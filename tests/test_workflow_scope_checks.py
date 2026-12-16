@@ -434,6 +434,55 @@ def test_viewer_scope_runs_only_for_viewer_inputs_and_fails_open(tmp_path) -> No
         assert output.read_text().splitlines() == [f"run={run}"], (changed, event)
 
 
+
+def test_ios_scope_runs_only_for_ios_inputs_and_fails_open(tmp_path) -> None:
+    import os
+
+    gate = yaml.safe_load((WORKFLOWS / "ios-gate.yml").read_text())
+    assert gate["jobs"]["ios"]["uses"] == "./.github/workflows/ios.yml"
+    assert gate["jobs"]["ios"]["with"] == {"scope_to_changes": True}
+    steps = yaml.safe_load((WORKFLOWS / "ios.yml").read_text())["jobs"]["ios"]["steps"]
+    scope = next(step for step in steps if step.get("id") == "scope")
+    # Every step after the scope check is skipped with it; the scope step itself always runs.
+    assert "if" not in scope
+    assert all("steps.scope.outputs.run == 'true'" in step["if"] for step in steps[steps.index(scope) + 1 :])
+    cases = [
+        ("ios/DossierMD/Screens/GrowthScreen.swift", "pull_request", False, "true"),
+        ("ios/DossierMDTests/TwinLogicTests.swift", "pull_request", False, "true"),
+        ("ios/project.yml", "pull_request", False, "true"),
+        ("tests/fixtures/account_format_v1.json", "pull_request", False, "true"),
+        ("shared/tno-pins.json", "pull_request", False, "true"),
+        ("NOTICE", "pull_request", False, "true"),
+        (".github/workflows/ios.yml", "pull_request", False, "true"),
+        ("android/app/src/main/java/com/dossiermd/ui/SleepScreen.kt", "pull_request", False, "false"),
+        ("tests/test_labs.py", "pull_request", False, "false"),
+        ("web/src/lib/sleep.ts", "pull_request", False, "false"),
+        ("web/src/lib/sleep.ts", "workflow_dispatch", False, "true"),
+        ("", "pull_request", True, "true"),
+    ]
+    for changed, event, diff_fails, run in cases:
+        output = tmp_path / "output"
+        output.write_text("")
+        env = {
+            **os.environ,
+            "SCOPED": "true",
+            "EVENT": event,
+            "BASE": "main",
+            "CHANGED": changed,
+            "GITHUB_OUTPUT": str(output),
+            "GITHUB_STEP_SUMMARY": str(tmp_path / "summary"),
+        }
+        git = "git() { return 1; }\n" if diff_fails else 'git() { printf "%s\\n" "$CHANGED"; }\n'
+        result = subprocess.run(  # noqa: S603 — repository workflow with a local git fixture
+            ["bash", "-c", git + scope["run"]],  # noqa: S607 — bash matches the CI runner
+            env=env,
+            capture_output=True,
+            text=True,
+        )
+        assert result.returncode == 0, result.stderr
+        assert output.read_text().splitlines() == [f"run={run}"], (changed, event)
+
+
 SKIPPED_ANDROID = "CI (Android skipped)"
 # A stand-in `gh` that applies each call's --jq filter to a fixture of CI runs, and logs calls.
 GH_STUB = r"""#!/bin/sh
@@ -499,6 +548,7 @@ def _run_with_runs(tmp_path: Path, script: str, runs: list[dict], **env: str):
 PR_GATES = (
     "backend-gate.yml",
     "android-gate.yml",
+    "ios-gate.yml",
     "viewer-gate.yml",
     "docs-gate.yml",
     "api-compat-gate.yml",
