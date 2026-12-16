@@ -54,7 +54,7 @@ struct EventDetailDialog: View {
     let onStartNewAfterReview: (() -> Void)?
     @State private var leaving = false
 
-    init(
+    @MainActor init(
         e: EventOut,
         today: String,
         readOnly: Bool = false,
