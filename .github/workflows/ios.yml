@@ -123,9 +123,10 @@ jobs:
               output.write(f"udid={available[0]}\n")
           PY
 
-      # One build for the app, its widget extension and the unit-test bundle; the test step below
-      # reuses it. Full log to a file, the tail to the console; the failure step extracts the
-      # actual `error:` lines.
+      # One build for the app, its widget extension and the test bundles; the test step below
+      # reuses it. `-continue-building-after-errors` compiles every file even after one fails, so a
+      # broken build lists all of its errors at once. Full log to a file, the tail to the console;
+      # the failure step extracts the actual `error:` lines.
       - name: Build the app, widgets and unit tests (signing disabled)
         if: steps.scope.outputs.run == 'true'
         working-directory: ios
@@ -140,6 +141,7 @@ jobs:
             -derivedDataPath DerivedData \
             -enableCodeCoverage YES \
             CODE_SIGNING_ALLOWED=NO \
+            'OTHER_SWIFT_FLAGS=$(inherited) -continue-building-after-errors' \
             2>&1 | tee build.log | tail -40
 
       - name: Unit tests + coverage

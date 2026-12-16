@@ -189,6 +189,40 @@ private struct NutritionBody: View {
         return out
     }
 
+    /// The meal sections: the person's slots plus any meal that already has entries. Its own view
+    /// builder, because inline it pushed `body` past the type checker's time limit.
+    @ViewBuilder
+    private func mealSections(_ meals: [String], list: [FoodEntryOut], foodKnown: Bool, editable: Bool, imperial: Bool, repo: DossierMDRepository) -> some View {
+        ForEach(meals, id: \.self) { meal in
+            let mealEntries = list.filter { $0.meal == meal }
+            let mealKcal = mealEntries.reduce(0.0) { $0 + $1.nutrients.calories }
+            let total: String = foodKnown ? "\(Int(mealKcal)) kcal" : "Total unknown"
+            SectionCard("\(mealLabel(meal)) · \(total)") {
+                if editable {
+                    Button { present(addFoodSheet, from: addFoodAnchors(meal)); addMeal = meal } label: {
+                        Text("Add to \(mealLabel(meal))").frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
+                    .focusReturnTarget(addFoodAnchors(meal))
+                    .accessibilityIdentifier("nutrition-add-food")
+                }
+                if mealEntries.isEmpty {
+                    MutedText(foodKnown ? "Nothing logged." : "Food history unavailable.")
+                } else {
+                    ForEach(mealEntries) { e in
+                        FoodEntryRow(
+                            entry: e,
+                            imperial: imperial,
+                            onClick: editable && !e.id.hasPrefix("pending:") ? { deleteEntry = e } : nil,
+                            repo: repo,
+                            familyId: fid
+                        )
+                    }
+                }
+            }
+        }
+    }
+
     var body: some View {
         let repo = vm.repo
         let captureRead = captures.current(repo)
@@ -221,6 +255,9 @@ private struct NutritionBody: View {
         }
         let expendedValues = expendedOriginals.compactMap { expendedEnergyKcal($0) }
         let expendedDay: Double? = expendedValues.isEmpty ? nil : expendedValues.reduce(0,+)
+        let intakeKcal: Double = list.reduce(0.0) { $0 + $1.nutrients.calories }
+        let foodWindowLabel: String = "\(fmtDate(trendStart))–\(fmtDate(day))"
+        let foodKnown = foodBaseline != nil
 
         ScreenColumn("Nutrition") {
             // First-run setup takes over the page for a fresh, editable account whose food diary is
@@ -284,7 +321,7 @@ private struct NutritionBody: View {
                 CaptureRefusalNotice(writes: captureRead.writes, familyId: fid, kinds: ["food_entry", "meal_preset_log", "measurement"])
 
                 // Daily summary.
-                if let foodRefreshError { MutedText("Showing food saved for \(fmtDate(addDays(day, -Int64(trendDays - 1))))–\(fmtDate(day)). Refresh unavailable: \(foodRefreshError)") }
+                if let foodRefreshError { MutedText("Showing food saved for \(foodWindowLabel). Refresh unavailable: \(foodRefreshError)") }
                 if goalRefreshError != nil { MutedText("Using your last saved targets.") }
                 if foodBaseline != nil {
                     DailySummaryCard(entries: list, goal: g, imperial: imperial)
@@ -342,7 +379,7 @@ private struct NutritionBody: View {
                 if let note = expendedEnergyExclusionNote(expendedOriginals) { MutedText(note) }
                 if let expendedDay {
                     CalorieBalanceCard(
-                        intake: list.reduce(0.0) { $0 + $1.nutrients.calories },
+                        intake: intakeKcal,
                         expended: expendedDay
                     )
                 }
@@ -358,33 +395,7 @@ private struct NutritionBody: View {
 
                 // Meals — the person's configured slots (custom or default) plus any meal that
                 // already has entries (so removing a slot never hides logged food).
-                ForEach(dayMeals(g, list), id: \.self) { meal in
-                    let mealEntries = list.filter { $0.meal == meal }
-                    let mealKcal = mealEntries.reduce(0.0) { $0 + $1.nutrients.calories }
-                    SectionCard("\(mealLabel(meal)) · " + (foodBaseline != nil ? "\(Int(mealKcal)) kcal" : "Total unknown")) {
-                        if editable {
-                            Button { present(addFoodSheet, from: addFoodAnchors(meal)); addMeal = meal } label: {
-                                Text("Add to \(mealLabel(meal))").frame(maxWidth: .infinity)
-                            }
-                            .buttonStyle(.bordered)
-                            .focusReturnTarget(addFoodAnchors(meal))
-                            .accessibilityIdentifier("nutrition-add-food")
-                        }
-                        if mealEntries.isEmpty {
-                            MutedText(foodBaseline != nil ? "Nothing logged." : "Food history unavailable.")
-                        } else {
-                            ForEach(mealEntries) { e in
-                                FoodEntryRow(
-                                    entry: e,
-                                    imperial: imperial,
-                                    onClick: editable && !e.id.hasPrefix("pending:") ? { deleteEntry = e } : nil,
-                                    repo: repo,
-                                    familyId: fid
-                                )
-                            }
-                        }
-                    }
-                }
+                mealSections(dayMeals(g, list), list: list, foodKnown: foodKnown, editable: editable, imperial: imperial, repo: repo)
 
                 // Saved meals — reusable presets re-logged to the diary in one tap.
                 if editable {
