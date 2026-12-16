@@ -10,8 +10,6 @@ import SwiftUI
 // UI/Nutrients.swift — never redefined here.
 
 fileprivate extension String {
-    var trimmed: String { trimmingCharacters(in: .whitespacesAndNewlines) }
-    var isBlank: Bool { trimmed.isEmpty }
     /// Kotlin `.trim().ifBlank { null }`.
     var blankToNil: String? {
         let t = trimmed

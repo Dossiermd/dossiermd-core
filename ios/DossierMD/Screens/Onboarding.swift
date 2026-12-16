@@ -433,9 +433,6 @@ private let ONBOARD_METRICS: [(String, String)] = [
     "weight", "height", "blood_pressure", "heart_rate", "blood_glucose", "temperature",
 ].map { key in (key, METRIC_OPTIONS.first(where: { $0.0 == key })?.1 ?? "") }
 
-private extension String {
-    var trimmed: String { trimmingCharacters(in: .whitespacesAndNewlines) }
-}
 
 /// Shared "Save" button for the inline onboarding forms (the follow-up steps reuse it).
 struct OnboardSaveButton: View {
