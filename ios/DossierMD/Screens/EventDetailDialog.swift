@@ -58,7 +58,7 @@ struct EventDetailDialog: View {
         e: EventOut,
         today: String,
         readOnly: Bool = false,
-        draft: EventDetailDraft = EventDetailDraft(),
+        draft: EventDetailDraft? = nil,
         write: CreateSubmit? = nil,
         error: String? = nil,
         busy: Bool = false,
@@ -73,7 +73,7 @@ struct EventDetailDialog: View {
         self.e = e
         self.today = today
         self.readOnly = readOnly
-        self.draft = draft
+        self.draft = draft ?? EventDetailDraft()
         self.write = write
         self.error = error
         self.busy = busy
