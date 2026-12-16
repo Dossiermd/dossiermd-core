@@ -1,0 +1,256 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { api } from "@/lib/api";
+import type { Member } from "@/lib/types";
+const auth = vi.hoisted(() => ({ user: { id: "u", is_demo: false, hidden_features: [], unit_system: "metric" } }));
+vi.mock("@/providers/AuthProvider", () => ({ useAuth: () => auth }));
+vi.mock("@/providers/UnitProvider", () => ({ useUnit: () => ({ activeUnit: { id: "f" } }) }));
+vi.mock("@/lib/memberRoute", () => ({ useMemberRoute: () => ({ activeMember: "m" }) }));
+vi.mock("@/lib/roles", () => ({ useUnitRole: () => ({ canEdit: true }) }));
+const member = { id: "m", display_name: "Maya", is_self: true, sex: "female", birth_year: 1990 } as Member;
+const valid = [["6,2", 6.2], ["6.2", 6.2], [" 6,2 ", 6.2], [",5", .5], [".5", .5], ["6,", 6], ["6.", 6], ["1,234", 1.234]] as const;
+const invalid = ["1,234,567", "1.234,5", "1,234.5", "1 234", "1\u00a0234", "1\u202f234", "1'234", "6,,2", "6..2", "1e3", "1E-7", "0x10", "NaN", "Infinity", "+", ",", "−6", "６.２"];
+function mount(node: React.ReactNode, data: [unknown[], unknown][] = []) {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity }, mutations: { retry: false } } });
+  qc.setQueryData(["members", "f"], [member]);
+  for (const [key, value] of data) qc.setQueryData(key, value);
+  // Keep the captured save separate from subsequent reads of this fictional fixture.
+  vi.spyOn(qc, "invalidateQueries").mockResolvedValue();
+  return render(<QueryClientProvider client={qc}><MemoryRouter>{node}</MemoryRouter></QueryClientProvider>);
+}
+function replace(label: string, raw: string) {
+  const field = screen.getByLabelText(label, { exact: true });
+  fireEvent.change(field, { target: { value: raw } }); fireEvent.blur(field);
+  expect((field as HTMLInputElement).value).toBe(raw);
+  return field;
+}
+beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date("2026-10-19T08:05:00Z")); });
+afterEach(() => { auth.user.unit_system = "metric"; localStorage.clear(); cleanup(); vi.restoreAllMocks(); vi.useRealTimers(); });
+
+import { AddWorkoutDialog } from "./AddWorkoutDialog";
+import { loadWorkoutDraft } from "./LiveWorkoutShell";
+import { emptySet } from "@/lib/workouts";
+import { DECIMAL_HINT } from "@/lib/utils";
+import type { WorkoutExercise } from "@/lib/types";
+const oversized = ["35791394.2", "35791394,2", "2147483647:00", "596523:14:08", "9223372036854775807:00", "0:9223372036854775807", "9".repeat(308) + ".5", "9".repeat(308) + ",5", "9".repeat(308) + ":00"];
+function workout(live = false) {
+  const exercises = [{id:"ex",name:"Synthetic lift",measurement_type:"weight_reps",sets:[{...emptySet(),weight:20,reps:6,rpe:2}],rest_seconds:60}, {id:"run",name:"Synthetic run",measurement_type:"distance_duration",sets:[{...emptySet(),distance_m:1000,duration_seconds:60}]}] as WorkoutExercise[];
+  return mount(<AddWorkoutDialog familyId="f" memberId="m" loggedOn="2026-10-01" open live={live} initialExercises={exercises} />, [
+    [["exercise-catalog", "f", "", null], []], [["routines", "f"], []], [["workouts", "f", "m"], []],
+  ]);
+}
+it("shares one decimal hint across compact set fields and retains a local RPE error", () => {
+  workout();
+  const hint = screen.getByText(DECIMAL_HINT);
+  for (const label of ["kg", "km", "RPE"]) {
+    const field = screen.getByLabelText(label, { exact: true });
+    expect(field.getAttribute("aria-describedby")).toBe(hint.id);
+    expect(field.parentElement?.contains(hint)).toBe(false);
+  }
+  const rpe = replace("RPE", "1e3");
+  const ids = rpe.getAttribute("aria-describedby")!.split(/\s+/);
+  expect(ids).toContain(hint.id);
+  const error = ids.map(id => document.getElementById(id)).find(node => node?.getAttribute("role") === "alert");
+  expect(error?.textContent).toBe("Enter a number of zero or more.");
+  expect(rpe.parentElement?.contains(error!)).toBe(true);
+  expect(screen.getAllByText(DECIMAL_HINT)).toHaveLength(1);
+});
+
+// DECIMAL_FORM_CASE D25.weight
+// DECIMAL_FORM_CASE D25.distance
+// DECIMAL_FORM_CASE D25.rpe
+it.each([["kg","weight",0,1],["km","distance_m",1,1000],["RPE","rpe",0,1]] as const)("%s commaAndDotReachTheRealSave / malformedNonblankBlocksTheRealSave", async (label,key,index,factor) => {
+  const save = vi.spyOn(api,"logWorkout").mockResolvedValue({} as never);
+  for (const [raw,n] of valid) {
+    workout();
+    for (const bad of raw === valid[0][0] ? invalid : []) {
+      const input = replace(label,bad); fireEvent.click(screen.getByRole("button",{name:"Log workout"}));
+      expect(input.getAttribute("aria-invalid")).toBe("true"); expect(save).not.toHaveBeenCalled();
+    }
+    replace(label,raw); fireEvent.click(screen.getByRole("button",{name:"Log workout"}));
+    fireEvent.click(screen.getByRole("button",{name:"Done"}));
+    await waitFor(() => expect(save).toHaveBeenCalledOnce());
+    const body = save.mock.calls[0][1] as {exercises:{sets:Record<string,number>[]}[]};
+    expect(body.exercises[index].sets[0][key]).toBeCloseTo(n*factor,10); cleanup();save.mockClear();
+  }
+});
+
+it.each(["kg", "km", "RPE", "Duration (mm:ss or minutes)"])("minimize/resume retains invalid %s and prevents a stale write", async label => {
+  const save = vi.spyOn(api, "logWorkout").mockResolvedValue({} as never);
+  workout(true);
+  replace(label, "1e3");
+  fireEvent.click(screen.getByRole("button", { name: "Minimize workout" }));
+  expect(screen.queryByLabelText(label, { exact: true })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: /Reopen workout in progress/ }));
+  expect((screen.getByRole("button", { name: "Finish workout" }) as HTMLButtonElement).disabled).toBe(true);
+  expect((screen.getByLabelText(label, { exact: true }) as HTMLInputElement).value).toBe("1e3");
+  fireEvent.click(screen.getByRole("button", { name: "Finish workout" }));
+  expect(save).not.toHaveBeenCalled();
+  replace(label, "6,2");
+  fireEvent.click(screen.getByRole("button", { name: "Finish workout" }));
+  fireEvent.click(screen.getByRole("button", { name: "Done" }));
+  await waitFor(() => expect(save).toHaveBeenCalledOnce());
+});
+
+it("distance keeps exact comma text through conversion, sibling updates and minimize/resume", async () => {
+  const save = vi.spyOn(api, "logWorkout").mockResolvedValue({} as never);
+  workout(true);
+  replace("km", "0,0021");
+  replace("RPE", "2,5");
+  fireEvent.click(screen.getByRole("button", { name: "Minimize workout" }));
+  fireEvent.click(screen.getByRole("button", { name: /Reopen workout in progress/ }));
+  expect((screen.getByLabelText("km") as HTMLInputElement).value).toBe("0,0021");
+  fireEvent.click(screen.getByRole("button", { name: "Finish workout" }));
+  fireEvent.click(screen.getByRole("button", { name: "Done" }));
+  await waitFor(() => expect(save).toHaveBeenCalledOnce());
+  expect((save.mock.calls[0][1] as { exercises: WorkoutExercise[] }).exercises[1].sets[0].distance_m).toBeCloseTo(2.1, 10);
+  expect(JSON.stringify(save.mock.calls[0][1])).not.toContain('"inputs"');
+});
+
+// TWIN: DecimalWorkoutFormsTest / DecimalWorkoutFormsTests tiny comma capture.
+it.each([["0,0021", 0.0021], ["0,0000001", 0.0000001]] as const)("metric weight %s keeps input precision through the real save", async (raw, expected) => {
+  const save = vi.spyOn(api, "logWorkout").mockResolvedValue({} as never);
+  workout(true);
+  replace("kg", raw); replace("km", "0,0021"); replace("RPE", "2,5");
+  fireEvent.click(screen.getByRole("button", { name: "Minimize workout" }));
+  fireEvent.click(screen.getByRole("button", { name: /Reopen workout in progress/ }));
+  expect((screen.getByLabelText("kg") as HTMLInputElement).value).toBe(raw);
+  expect((screen.getByLabelText("km") as HTMLInputElement).value).toBe("0,0021");
+  fireEvent.click(screen.getByRole("button", { name: "Finish workout" }));
+  fireEvent.click(screen.getByRole("button", { name: "Done" }));
+  await waitFor(() => expect(save).toHaveBeenCalledOnce());
+  const body = save.mock.calls[0][1] as { exercises: WorkoutExercise[] };
+  expect(body.exercises[0].sets[0].weight).toBe(expected);
+  expect(body.exercises[1].sets[0].distance_m).toBe(0.0021 * 1000);
+});
+
+it("persisted live drafts retain invalid raw input and refuse stale saves after remount", () => {
+  workout(true);
+  replace("kg", "1e3"); replace("km", "0,0021");
+  const draft = loadWorkoutDraft();
+  expect(draft).not.toBeNull();
+  cleanup();
+  mount(<AddWorkoutDialog familyId="f" memberId="m" loggedOn="2026-10-01" open live draft={draft!} />);
+  expect((screen.getByLabelText("kg") as HTMLInputElement).value).toBe("1e3");
+  expect((screen.getByLabelText("km") as HTMLInputElement).value).toBe("0,0021");
+  expect((screen.getByRole("button", { name: "Finish workout" }) as HTMLButtonElement).disabled).toBe(true);
+});
+
+it("removing an invalid exercise clears only its drafts, even when remaining row indices shift", () => {
+  workout();
+  replace("kg", "1e3"); replace("km", "6,");
+  fireEvent.click(screen.getAllByRole("button", { name: "Remove exercise" })[0]);
+  expect((screen.getByLabelText("km") as HTMLInputElement).value).toBe("6,");
+  expect((screen.getByRole("button", { name: "Log workout" }) as HTMLButtonElement).disabled).toBe(false);
+});
+
+it("marking a set complete never replaces malformed text with a previous value", () => {
+  const lift = { name: "Synthetic lift", measurement_type: "weight_reps", sets: [{ ...emptySet(), reps: 6, completed: false }] } as WorkoutExercise;
+  const previous = { ...lift, sets: [{ ...emptySet(), weight: 20, reps: 6 }] };
+  mount(<AddWorkoutDialog familyId="f" memberId="m" loggedOn="2026-10-01" open live initialExercises={[lift]}
+    priorSessions={[{ id: "prior", performed_on: "2026-09-30", exercises: [previous] } as never]} />);
+  replace("kg", "1e3");
+  fireEvent.click(screen.getByRole("button", { name: "Mark complete" }));
+  expect((screen.getByLabelText("kg") as HTMLInputElement).value).toBe("1e3");
+  expect((screen.getByRole("button", { name: "Finish workout" }) as HTMLButtonElement).disabled).toBe(true);
+});
+// DECIMAL_FORM_CASE D26.sessionDuration
+// DECIMAL_FORM_CASE D26.setDuration
+it.each(["Duration (mm:ss or minutes, optional)","Duration (mm:ss or minutes)"])("%s retains oversized drafts and refuses stale saves", async label => {
+  const save = vi.spyOn(api,"logWorkout").mockResolvedValue({} as never);
+  workout();
+  replace(label,"6,2");
+  for (const raw of oversized) {
+    const field = replace(label,raw); fireEvent.click(screen.getByRole("button",{name:"Log workout"}));
+    expect(field.getAttribute("aria-invalid")).toBe("true"); expect(save).not.toHaveBeenCalled();
+  }
+  replace(label,"2:29"); fireEvent.click(screen.getByRole("button",{name:"Log workout"}));
+  fireEvent.click(screen.getByRole("button",{name:"Done"}));
+  await waitFor(() => expect(save).toHaveBeenCalledOnce());
+  const body = save.mock.calls[0][1] as {duration_min:number;exercises:{sets:{duration_seconds:number}[]}[]};
+  expect(label.includes("optional") ? body.duration_min : body.exercises[1].sets[0].duration_seconds).toBe(label.includes("optional") ? 149/60 : 149);
+});
+
+
+it("adopting the previous set replaces an invalid draft even when the stored number is unchanged", async () => {
+  const lift = {name:"Synthetic lift",measurement_type:"weight_reps",sets:[{...emptySet(),weight:20,reps:6}]} as WorkoutExercise;
+  mount(<AddWorkoutDialog familyId="f" memberId="m" loggedOn="2026-10-01" open initialExercises={[lift]}
+    priorSessions={[{id:"prior",performed_on:"2026-09-30",exercises:[lift]} as never]} />);
+  replace("kg","1e3");
+  fireEvent.click(screen.getByRole("button",{name:/Use last time's values/}));
+  await waitFor(() => expect((screen.getByLabelText("kg") as HTMLInputElement).value).toBe("20"));
+  expect((screen.getByRole("button",{name:"Log workout"}) as HTMLButtonElement).disabled).toBe(false);
+});
+
+it.each(["metric","imperial"])("%s routine saves keep unit conversions and incomplete comma text", async system => {
+  auth.user.unit_system = system;
+  const create = vi.spyOn(api,"createRoutine").mockResolvedValue({id:"new"} as never);
+  const remove = vi.spyOn(api,"deleteRoutine").mockResolvedValue(undefined);
+  const lift = {name:"Synthetic lift",measurement_type:"weight_reps",sets:[{...emptySet(),weight:20,reps:6}],rest_seconds:60} as WorkoutExercise;
+  mount(<AddWorkoutDialog familyId="f" memberId="m" loggedOn="2026-10-01" open routineEdit={{id:"old",name:"Routine",exercises:[lift]} as never} />);
+  const label = system === "metric" ? "kg" : "lb";
+  replace(label,"6,"); replace("RPE","2,5"); expect((screen.getByLabelText(label) as HTMLInputElement).value).toBe("6,");
+  replace(label,"1e3"); fireEvent.click(screen.getByRole("button",{name:"Update routine"})); expect(create).not.toHaveBeenCalled();
+  replace(label,"6,2"); fireEvent.click(screen.getByRole("button",{name:"Update routine"}));
+  await waitFor(() => expect(create).toHaveBeenCalledOnce());
+  expect((create.mock.calls[0][1] as {exercises:WorkoutExercise[]}).exercises[0].sets[0].weight).toBe(system === "metric" ? 6.2 : Math.round(6.2 * .45359237 * 1000) / 1000);
+  expect((create.mock.calls[0][1] as {exercises:WorkoutExercise[]}).exercises[0].rest_seconds).toBe(60);
+  await waitFor(() => expect(remove).toHaveBeenCalledWith("f","old"));
+});
+
+// (TWIN: iOS WriteSubmitTests.testAPartialRefusalStaysLockedWithRetry):
+// the copy is stored and only the cleanup DELETE was refused. Unlocking the editor would let a
+// change ride the same key and replay the OLD copy, so it stays locked; Retry replays the copy
+// under the same key and deletes the original.
+it("a refused routine cleanup keeps the editor locked and Retry deletes the original", async () => {
+  const create = vi.spyOn(api,"createRoutine").mockResolvedValue({id:"new"} as never);
+  const { ApiError } = await import("@/lib/api");
+  const remove = vi.spyOn(api,"deleteRoutine")
+    .mockRejectedValueOnce(new ApiError(409, "Fictional conflict", { code: "conflict" }, true))
+    .mockResolvedValue(undefined);
+  const lift = {name:"Synthetic lift",measurement_type:"weight_reps",sets:[{...emptySet(),weight:20,reps:6}],rest_seconds:60} as WorkoutExercise;
+  mount(<AddWorkoutDialog familyId="f" memberId="m" loggedOn="2026-10-01" open routineEdit={{id:"old",name:"Routine",exercises:[lift]} as never} />);
+  replace("kg","25");
+  fireEvent.click(screen.getByRole("button",{name:"Update routine"}));
+  await screen.findByText(/The new copy was saved, but the original routine could not be removed/);
+  expect(screen.getByLabelText("kg").matches(":disabled")).toBe(true);
+  fireEvent.click(screen.getByRole("button",{name:"Retry"}));
+  await waitFor(() => expect(remove).toHaveBeenCalledTimes(2));
+  expect(create).toHaveBeenCalledTimes(2);
+  const [first, second] = create.mock.calls as unknown as [string, {exercises:WorkoutExercise[]}, {idempotencyKey?: string}][];
+  expect(second[2]?.idempotencyKey).toBe(first[2]?.idempotencyKey);
+  expect(second[1]).toEqual(first[1]);
+  expect(remove).toHaveBeenLastCalledWith("f","old");
+});
+
+it("a resumed live draft retains comma text across sibling updates and finish retry", async () => {
+  const save = vi.spyOn(api,"logWorkout").mockRejectedValueOnce(new Error("Synthetic refusal")).mockResolvedValue({} as never);
+  const exercise = {name:"Synthetic lift",measurement_type:"weight_reps",sets:[{...emptySet(),weight:20,reps:6,completed:true}]} as WorkoutExercise;
+  mount(<AddWorkoutDialog familyId="f" memberId="m" loggedOn="2026-10-01" open live
+    draft={{familyId:"f",memberId:"m",loggedOn:"2026-10-01",live:true,startedAtMs:Date.now()-60000,exercises:[exercise],title:"Resume",activity:"strength_training",notes:""} as never} />);
+  replace("kg","6,"); replace("RPE","2,5"); expect((screen.getByLabelText("kg") as HTMLInputElement).value).toBe("6,");
+  replace("kg","6,2"); fireEvent.click(screen.getByRole("button",{name:"Finish workout"})); fireEvent.click(screen.getByRole("button",{name:"Done"}));
+  // The canonical presenter; Retry resends the same frozen body and live-draft key.
+  await screen.findByText(/We couldn't confirm whether this was saved/); fireEvent.click(screen.getByRole("button",{name:"Retry"}));
+  await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
+  expect(save.mock.calls[1][1]).toEqual(save.mock.calls[0][1]);
+  expect(save.mock.calls[1][2]).toEqual(save.mock.calls[0][2]);
+  expect((save.mock.calls[0][2] as {idempotencyKey:string}).idempotencyKey).toMatch(/^wk-m-\d+$/);
+  expect((save.mock.calls[1][1] as {exercises:WorkoutExercise[]}).exercises[0].sets[0].weight).toBe(6.2);
+});
+
+it("collapsing set options retains invalid effort text and blocks stale saves", async () => {
+  localStorage.setItem("dm.exercise.effort","rir");
+  const save = vi.spyOn(api,"logWorkout").mockResolvedValue({} as never);
+  workout();
+  fireEvent.click(screen.getAllByRole("button",{name:"More set options"})[0]);
+  replace("RPE","1e3");
+  fireEvent.click(screen.getByRole("button",{name:"Hide set options"}));
+  fireEvent.click(screen.getByRole("button",{name:"Log workout"}));
+  expect((screen.getByRole("button",{name:"Log workout"}) as HTMLButtonElement).disabled).toBe(true);
+  expect(save).not.toHaveBeenCalled();
+  fireEvent.click(screen.getAllByRole("button",{name:"More set options"})[0]);
+  expect((screen.getByLabelText("RPE") as HTMLInputElement).value).toBe("1e3");
+});

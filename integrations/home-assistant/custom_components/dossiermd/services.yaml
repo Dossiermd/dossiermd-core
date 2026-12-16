@@ -1,0 +1,159 @@
+log_measurement:
+  target:
+    device:
+      integration: dossiermd
+  fields:
+    member:
+      required: false
+      example: Jane Doe
+      selector:
+        text:
+    metric:
+      required: true
+      example: weight
+      selector:
+        select:
+          custom_value: false
+          options:
+            - active_calories
+            - alcohol_units
+            - blood_glucose
+            - blood_pressure
+            - bmi
+            - calories_burned
+            - cigarettes
+            - head_circumference
+            - heart_rate
+            - height
+            - hip
+            - hrv
+            - hrv_sdnn
+            - inr
+            - oxygen_saturation
+            - other
+            - peak_flow
+            - respiratory_rate
+            - resting_heart_rate
+            - screen_time
+            - steps
+            - temperature
+            - vo2max
+            - waist
+            - weight
+    value:
+      required: true
+      example: 82.4
+      selector:
+        number:
+          mode: box
+          step: 0.01
+          min: -100000
+          max: 100000
+    value2:
+      required: false
+      example: 80
+      selector:
+        number:
+          mode: box
+          step: 0.01
+          min: -100000
+          max: 100000
+    unit:
+      required: false
+      example: kg
+      selector:
+        text:
+    custom_metric:
+      required: false
+      example: Water intake
+      selector:
+        text:
+    measured_at:
+      required: false
+      selector:
+        datetime:
+    notes:
+      required: false
+      selector:
+        text:
+          multiline: true
+
+log_dose:
+  target:
+    device:
+      integration: dossiermd
+  fields:
+    member:
+      required: false
+      example: Jane Doe
+      selector:
+        text:
+    supplement:
+      required: true
+      example: Vitamin D
+      selector:
+        text:
+    dose:
+      required: false
+      example: half a tablet
+      selector:
+        text:
+
+create_event:
+  target:
+    device:
+      integration: dossiermd
+  fields:
+    member:
+      required: false
+      example: Jane Doe
+      selector:
+        text:
+    title:
+      required: true
+      example: Dentist
+      selector:
+        text:
+    date:
+      required: true
+      selector:
+        date:
+    time:
+      required: false
+      selector:
+        time:
+    event_type:
+      required: false
+      default: appointment
+      # The appointment-shaped subset of EventType. The self-log reminder types
+      # (measurement/supplement/sleep/cycle/assessment/checkin/journal) are deliberately
+      # not offered: they are driven by their own pages in the app and need extra fields.
+      selector:
+        select:
+          custom_value: true
+          options:
+            - appointment
+            - test
+            - screening
+            - vaccination
+            - treatment
+            - review
+            - medication
+            - other
+    location:
+      required: false
+      selector:
+        text:
+    notes:
+      required: false
+      selector:
+        text:
+          multiline: true
+    reminder_days_before:
+      required: false
+      example: 7
+      selector:
+        number:
+          mode: box
+          min: 0
+          max: 365

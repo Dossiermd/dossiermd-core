@@ -1,0 +1,536 @@
+---
+title: "What an attacker gets"
+sidebar_label: "What an attacker gets"
+sidebar_position: 5.5
+hide_table_of_contents: true
+description: "An interactive matrix: tick what is compromised, from a database copy to a stolen phone, and see which data becomes readable, which stays sealed, and why."
+---
+
+import { AttackerMatrix, DataKind, Scenario, Yield, Rule, Preset } from "@site/src/components/attacker";
+
+# What an attacker gets
+
+This page is for auditors and self-hosters who want a precise answer to one question: if this is compromised, what can be read? Tick one or more compromises in the matrix. Each row says what that compromise yields on its own, and the last row combines everything ticked, with the reason for every verdict and a link to the code that decides it. The [threat model](threat-model.md) explains the actors and the design limits in prose.
+
+The combined row is computed, not written by hand. The page states once what each compromise yields alone, and a short list of rules says what a combination adds: a database copy together with the master key, for example, or a family backup together with its recovery phrase. Ticking two rows keeps the stronger verdict for each kind of data and applies every rule whose parts are all ticked.
+
+:::note[What the matrix assumes]
+The verdicts describe the standard Compose install ([Install on a server](../../how-to/self-hosting/install-on-a-server.md)): `DM_TNO_MODE=enforce`, so every family is in the zero-standing-key custody mode and the server stores no key that opens its data ([the encryption model](encryption-model.md#zero-standing-key-families)); the master key in `.env`, read only by the `kms` container (`DM_KMS_BACKEND=service`); and uploaded files stored in PostgreSQL (`DM_BLOB_BACKEND=db`, the default).
+
+A legacy family, created while the server ran `DM_TNO_MODE=compat`, has its key wrapped by the master key instead. For such a family a database copy together with the master key opens everything, Keep private uses the same key as Tier 1, and code running in the API can ask the key service for its key at any time. The matrix does not model that mode.
+
+Three more settings change answers. With `DM_KMS_BACKEND=local` the master key is in the API's memory, so code running in the API has it. With `vault` the master key is not on the app host's disk. With `fs` or `s3` the files sit, as the same ciphertext, in a file store instead of the database, so a database copy does not contain them.
+:::
+
+Every verdict uses the [diagram language](encryption-model.md) of these pages: a chip in the data's tier colour, an open padlock for plaintext and a closed padlock on a hatched chip for ciphertext. Two marks are added here: **Partly readable**, hatched on one half, when only some of the data is in reach, and **Hash only**, for passwords. The verdict is always written out as well. Select a cell to read why; with scripting off, every verdict and reason is listed under the matrix.
+
+<AttackerMatrix
+  title="What each compromise yields"
+  caption="Each row is one compromise on its own. Tick rows to combine them in the Together row at the bottom; select any cell to read the reason."
+  defaultTicks="db"
+>
+
+<DataKind id="t0" short="Tier 0" label="Tier 0 metadata" tier={0}>
+
+Tier 0 metadata is the plaintext the server needs to work without a key: login names and email addresses, the family's name, people's birth dates and relationships, record types and dates, measurement types, units and times, document tags, and which items are private. A zero-standing-key family stores people's names and document file names encrypted, and a few codes, such as the lab analyte and the custom metric name, as keyed hashes ([ADR-0060](/adr/0060-tno-metadata-and-connector-limits)). Tags and relationship labels are text people choose, so they can reveal a lot on their own. The [data tier reference](../../reference/data-tiers.md#plaintext-tier-0-columns) lists the columns.
+
+</DataKind>
+
+<DataKind id="t1" short="Tier 1" label="Tier 1 medical content" tier={1}>
+
+Tier 1 is the medical content, encrypted with AES-256-GCM under the family's standard key (`DK_Standard`): condition and medication names, doses, measurement values, lab results, notes, journal entries and the text extracted from documents. The tiers are defined in [`app/security/tiers.py`](gh:app/security/tiers.py).
+
+</DataKind>
+
+<DataKind id="t2" short="Tier 2" label="Tier 2 private items" tier={2}>
+
+Tier 2 is content someone marked "Keep private", and genetic variants, which are private by default. It is encrypted under a second key, `DK_Private`, which a member's app sends to the server only when a request asks for it. The flag keeps it out of automated processing and outward sharing; it does not hide it from the family's members ([data tiers](data-tiers.md)).
+
+</DataKind>
+
+<DataKind id="files" short="Files" label="Uploaded files" tier={1}>
+
+Uploaded files are the bytes of documents, profile photos and meal photos, stored as ciphertext under the family key. This page assumes the default `DM_BLOB_BACKEND=db`, which keeps them in PostgreSQL; the file store for `fs` and `s3` holds the same ciphertext ([`app/services/blobstore.py`](gh:app/services/blobstore.py)).
+
+</DataKind>
+
+<DataKind id="index" short="Search index" label="Search index (text and vectors)" tier={1}>
+
+The search index for the assistant holds chunks of record and document text and their embedding vectors, both encrypted under the family key. There is no plaintext vector column, so a vector cannot be matched against a dictionary without the key, and private items never enter the index ([`app/models/embedding.py`](gh:app/models/embedding.py)).
+
+</DataKind>
+
+<DataKind id="secrets" short="Login secrets" label="Two-factor and Email-in secrets">
+
+Login secrets are each login's authenticator-app (TOTP) secret and its Email-in address token. They are wrapped by the master key, not by a family key, and bound to `totp:<user id>` and `inbound_address:<address id>` ([`app/security/rotation.py`](gh:app/security/rotation.py)).
+
+</DataKind>
+
+<DataKind id="conn" short="Connectors" label="Connector credentials" tier={1}>
+
+Connector credentials are the OAuth tokens and sign-ins the server keeps for cloud health connections. In a zero-standing-key family they are wrapped by the master key, not by a family key, so the server can fetch new readings with no member present ([`seal_bundle`](gh:app/services/oauth_health.py#L3205-L3227)). A LibreLinkUp sign-in made in the phone app stays on the phone instead ([ADR-0027](/adr/0027-cgm-credentials-stay-on-the-phone)).
+
+</DataKind>
+
+<DataKind id="pw" short="Passwords" label="Login passwords">
+
+Under `DM_TNO_MODE=enforce` every account signs in with OPAQUE: the server never receives the password and keeps an OPAQUE record, which can be tested against a guessed password only with the server's OPRF key, derived from the master key ([`app/security/opaque.py`](gh:app/security/opaque.py)). The password unlocks the login's copy of its family's keys, so a guessed password opens that family's content, not only a sign-in. An account with a Client Secret Key cannot be guessed this way.
+
+</DataKind>
+
+<Scenario id="backup" label="Family backup file" group="copies">
+
+A family backup file is the encrypted ZIP that an admin or owner downloads, or that `python -m app.cli backup` writes ([`create_backup_archive`](gh:app/backup/archive.py#L708)).
+
+<Yield rows="t0" verdict="open">
+
+The backup's Tier 0 columns are plaintext in its `manifest.json`: that family's people and their names, record types and dates, measurement times and file names. Login accounts are not in a family backup.
+
+</Yield>
+
+<Yield rows="t1 t2 files" verdict="sealed">
+
+The backup's Tier 1 and Tier 2 fields and its files are copied exactly as stored, as ciphertext. The family key travels only wrapped by the recovery key, so opening them needs that family's recovery phrase.
+
+</Yield>
+
+<Yield rows="index secrets conn pw" verdict="none">
+
+A family backup leaves out the search index, login accounts with their secrets and password hashes, and connector credentials, each for a stated reason ([`BACKUP_EXCLUDED_TABLES`](gh:app/backup/archive.py#L283)).
+
+</Yield>
+
+</Scenario>
+
+<Scenario id="archive" label="Portable archive" group="copies">
+
+A portable archive without a passphrase is the browsable ZIP a family member downloads to take their data elsewhere ([`build_portable_archive`](gh:app/export/portable.py#L2306)).
+
+<Yield rows="t0 t1 t2 files" verdict="open">
+
+A portable archive is plaintext on purpose: Tier 0, Tier 1, private items with their flag, and the original files. It holds what the person who made it could read, so other logins' unshared journals are not in it.
+
+</Yield>
+
+<Yield rows="index secrets conn pw" verdict="none">
+
+A portable archive carries no key material, search index, login accounts or connector credentials.
+
+</Yield>
+
+</Scenario>
+
+<Scenario id="archiveEnc" label="Archive with a passphrase" group="copies">
+
+A portable archive downloaded with a passphrase is sealed as a whole with AES-256-GCM, under a key derived from the passphrase with Argon2id ([`app/export/archive_crypto.py`](gh:app/export/archive_crypto.py)).
+
+<Yield rows="t0 t1 t2 files" verdict="sealed">
+
+The passphrase-sealed archive is ciphertext from end to end, Tier 0 included. Argon2id makes each guess slow, but the strength of the passphrase decides how long guessing takes.
+
+</Yield>
+
+<Yield rows="index secrets conn pw" verdict="none">
+
+A passphrase-sealed archive, like any portable archive, carries no search index, login secrets, connector credentials or passwords.
+
+</Yield>
+
+</Scenario>
+
+<Scenario id="instBackup" label="Installation backup set" group="copies">
+
+An installation backup set comes from the optional nightly backup of the whole installation: a database dump and a copy of every stored file. Each object is sealed under its own random key, and each key is sealed to the operator's offline custody public key ([`app/backup/regional_crypto.py`](gh:app/backup/regional_crypto.py)).
+
+<Yield rows="t0 t1 t2 files index secrets conn pw" verdict="sealed">
+
+Everything in an installation backup set is ciphertext, Tier 0 and the password hashes included; only a manifest of ids, counts and hashes is plaintext. The worker that writes the set cannot read it.
+
+</Yield>
+
+</Scenario>
+
+<Scenario id="phrase" label="Recovery phrase" group="secrets">
+
+A recovery phrase is one family's 24 words. The server never stores it; it keeps the family's standard and private keys a second time, wrapped by a key derived from the phrase with Argon2id ([`wrap_recovery_v4`](gh:app/security/opaque.py#L828)).
+
+<Yield rows="t0 t1 t2 files index secrets conn pw" verdict="none">
+
+A recovery phrase opens no stored data by itself. Under `DM_TNO_MODE=enforce` the route that let a phrase reset an owner's password with no inbox answers `409 opaque_required`; a reset also needs the reset link mailed to the account, and then waits 72 hours with a notice to the owner ([account recovery](authentication-and-sessions.md#recovery-under-opaque)). It reveals no login secret, connector credential or password.
+
+</Yield>
+
+</Scenario>
+
+<Scenario id="archivePass" label="Archive passphrase" group="secrets">
+
+An archive passphrase is the passphrase someone chose for one portable archive. The server uses it once and never stores it.
+
+<Yield rows="t0 t1 t2 files index secrets conn pw" verdict="none">
+
+An archive passphrase decrypts nothing on the server. It seals and opens one archive file.
+
+</Yield>
+
+</Scenario>
+
+<Scenario id="mk" label="Master key" group="secrets">
+
+The master key is 32 bytes: `DM_MASTER_KEY` in `.env`, read only by the `kms` container in a Compose install ([`app/security/kms.py`](gh:app/security/kms.py)).
+
+<Yield rows="t0 t1 t2 files index secrets conn pw" verdict="none">
+
+The master key on its own decrypts nothing. It unwraps login secrets and connector credentials, and the key service derives the OPRF key for sign-in from it; all of those act on rows stored in the database. It wraps no zero-standing-key family's key.
+
+</Yield>
+
+</Scenario>
+
+<Scenario id="hsmSeed" label="Recovery service seed" group="secrets">
+
+The recovery service seed is `DM_RECOVERY_HSM_SEED`, read only by the optional `recovery-hsm` container that runs the 72-hour recovery escrow ([configuration](../../reference/configuration.md#recovery-service-sidecar)). It is in `.env` when the operator turned that service on.
+
+<Yield rows="t0 t1 t2 files index secrets conn pw" verdict="none">
+
+The seed on its own decrypts nothing. It opens the escrow copies of family keys, which are stored in the database.
+
+</Yield>
+
+</Scenario>
+
+<Scenario id="custody" label="Custody private key" group="secrets">
+
+The custody private key is the offline half of `DM_REGIONAL_BACKUP_CUSTODY_PUBLIC_KEY`. The server never holds it.
+
+<Yield rows="t0 t1 t2 files index secrets conn pw" verdict="none">
+
+The custody private key opens installation backup sets and nothing else.
+
+</Yield>
+
+</Scenario>
+
+<Scenario id="db" label="Database copy" group="server">
+
+A database copy is PostgreSQL without the master key: a dump, a stolen data volume, or a database backup the operator made.
+
+<Yield rows="t0" verdict="open">
+
+Every Tier 0 column of every family is plaintext in a database copy, with the audit log's metadata and the IP addresses kept on device records and verified audit rows.
+
+</Yield>
+
+<Yield rows="t1 t2 files" verdict="partial">
+
+Tier 1 and Tier 2 fields and stored files are ciphertext in a database copy. The family keys in it are wrapped to each login's own key pair, under a key derived from that login's password, to the recovery phrase, and, if the recovery service runs, to that service. A portable archive built as a background job, which waits in `export_jobs` for up to 24 hours, and an uploaded archive waiting to be imported are ciphertext as well: sealed to the family's vault key in a zero-standing-key family, under the family key otherwise ([`ExportJob`](gh:app/models/export_job.py)).
+
+</Yield>
+
+<Yield rows="index secrets conn" verdict="sealed">
+
+The search index in a database copy is ciphertext under the family's standard key, and the login secrets and connector credentials are wrapped by the master key.
+
+</Yield>
+
+<Yield rows="pw" verdict="sealed">
+
+A database copy holds OPAQUE records, not password hashes. Testing a guess against one needs the OPRF key, which the key service derives from the master key, so the copy alone allows no offline guessing.
+
+</Yield>
+
+</Scenario>
+
+<Scenario id="disk" label="Copy of the app host's disk" group="server" grants="db mk">
+
+A copy of the app host's disk is a stolen server, a disk image or a snapshot of the machine running the Compose install. It holds the PostgreSQL data volume and `.env`, and `.env` holds `DM_MASTER_KEY`, so it is a database copy together with the master key ([`docker-compose.yml`](gh:docker-compose.yml)). If the operator turned the recovery service on, `.env` also holds its seed; tick that row too. With `DM_KMS_BACKEND=vault` the master key is not on the disk, and the disk is a database copy only.
+
+</Scenario>
+
+<Scenario id="api" label="Code running in the API" group="server" grants="db">
+
+Code running in the API means an attacker executing code inside the API process, for example through a bug in it. The API holds the database credentials and a token that asks the key service to unwrap login secrets and connector credentials. The key service refuses it every family key ([`kms/main.py`](gh:kms/main.py#L359-L360)).
+
+<Yield rows="t1 t2 files index" verdict="partial">
+
+Code running in the API reads what the keys that reach it open: the key each member's request carries, the keys inside a personal access or connector token being used, and the tickets of queued jobs, each valid up to 30 minutes. A request can also be answered with `428 vault_private_key_required`, which makes a member's app send the private key. A family nobody uses while the attacker holds the API stays sealed. After the compromise, `revoke-active-tno-window` revokes tokens and escrow for the families opened in the window; keys already copied stay copied ([Operator command line](../../reference/cli.md)).
+
+</Yield>
+
+<Yield rows="secrets conn" verdict="open">
+
+Code running in the API can ask the key service to unwrap any login secret or connector credential, one at a time, for as long as it keeps access. It does not get the master key itself.
+
+</Yield>
+
+<Yield rows="pw" verdict="hash">
+
+Passwords never pass through the API. Code running there can ask the key service to evaluate the OPRF for a guessed password and test it against a stored record, one key-service call per guess.
+
+</Yield>
+
+</Scenario>
+
+<Scenario id="root" label="Root on the app host" group="server" grants="disk api">
+
+Root on the app host is full control of the running machine of a Compose install. Root controls every container, so it holds the disk, the database and the master key in the `kms` container, and can run code as the API.
+
+</Scenario>
+
+<Scenario id="consoleStaff" label="Console: support or admin" group="operators">
+
+A console account with the `support` or `admin` role, signed in by an attacker, for example after phishing an operator. The operator console is a separate app and auth realm, and it never receives a family key ([ADR-0014](/adr/0014-separate-operator-console-and-realm)).
+
+<Yield rows="t0" verdict="partial">
+
+The operator console shows some Tier 0 data: patient accounts (email, display name, whether the account is active or verified, when it was created), instance counts, and the global audit log with generic actor labels, action names and resource ids ([`app/api/admin.py`](gh:app/api/admin.py)). It does not show the people in a family, their records or their file names.
+
+</Yield>
+
+<Yield rows="t1 t2 files index secrets conn pw" verdict="none">
+
+No route of the operator console opens a family cipher, so no medical content, private item, file, search index, login secret, connector credential or password reaches it.
+
+</Yield>
+
+</Scenario>
+
+<Scenario id="consoleSuper" label="Console: super_admin" group="operators" grants="consoleStaff">
+
+A console account with the `super_admin` role can do what an admin does, and can also manage operators, change the AI provider, change audit retention and erase a patient account, each after a fresh passkey step-up ([operator access](operator-access.md)).
+
+<Yield rows="t1" verdict="partial">
+
+A super_admin still cannot read medical content in the console, but can change where the assistant sends the text it is given. Questions people ask after the change could reach an address the attacker chose: one on the server's own network, or an external host if the server's environment turns external AI on ([`put_ai_settings`](gh:app/api/admin.py#L1523-L1559)). Private items never reach the assistant.
+
+</Yield>
+
+</Scenario>
+
+<Scenario id="session" label="Signed-in session" group="people">
+
+A signed-in session means a patient's session in someone else's hands: an unlocked browser, or a stolen cookie or session token. It acts as that login in each family the login belongs to, until it is signed out or expires ([`require_family_access`](gh:app/deps.py#L326-L335)).
+
+<Yield rows="t0 t1 t2 files" verdict="partial">
+
+A signed-in session reads what that login reads in the app, in each of its families, private items included, because "Keep private" does not hide items from members. That needs the family keys the app holds: a stolen cookie or token on its own, without them, gets answers that need no key and a `428 vault_locked` for the rest. It does not reach other logins' unshared journals or Inbox items, and downloading a backup or an archive asks for the password or a passkey again ([`app/services/recent_auth.py`](gh:app/services/recent_auth.py)).
+
+</Yield>
+
+<Yield rows="index secrets conn pw" verdict="none">
+
+A signed-in session gets no search-index rows, connector credentials or password hashes from the API, and no authenticator secret once it is enrolled.
+
+</Yield>
+
+</Scenario>
+
+<Scenario id="pat" label="Personal access token" group="people">
+
+A personal access token is a bearer token for the public API, starting `dmk_`. Each token belongs to one login and one family and carries a set of scopes ([`app/services/api_scopes.py`](gh:app/services/api_scopes.py)).
+
+<Yield rows="t0 t1 files" verdict="partial">
+
+A personal access token reads, within its scopes, one family's roster, records, measurements, lab results, medications, calendar events and documents, and downloads the files. The public API has no route to journals or cycle days.
+
+</Yield>
+
+<Yield rows="t2" verdict="none">
+
+Private items never reach a personal access token: the public API filters them out in SQL before anything is decrypted ([`source_predicate`](gh:app/services/private_egress.py#L556-L567)).
+
+</Yield>
+
+<Yield rows="index secrets conn pw" verdict="none">
+
+The public API has no route to the search index, login secrets, connector credentials or passwords.
+
+</Yield>
+
+</Scenario>
+
+<Scenario id="phone" label="Unlocked phone" group="people" grants="session">
+
+An unlocked phone here is a stolen Android or iOS phone that is unlocked, with the DossierMD app signed in and its app lock open or turned off. The app is a signed-in session, and it also holds an encrypted offline snapshot ([devices and offline data](devices-and-offline-data.md)).
+
+<Yield rows="t0 t1 t2" verdict="partial">
+
+The phone's offline snapshot holds the current family's people, records, medications, recent measurements, events and recent tracker entries, private items included. It stays readable without a connection, until the app next reaches the server and learns the device was signed out. With the app lock off, the phone also keeps the family keys under a device key that needs no user present ([devices and offline data](devices-and-offline-data.md#family-keys-on-the-device)).
+
+</Yield>
+
+<Yield rows="conn" verdict="sealed">
+
+The phone may hold a LibreLinkUp email and password for glucose sync on the device, sealed under a device key that does not need the user present. The app does not show them; someone who can run code as the app can use them ([ADR-0027](/adr/0027-cgm-credentials-stay-on-the-phone)).
+
+</Yield>
+
+</Scenario>
+
+<Scenario id="phoneFiles" label="Phone's vault, copied off" group="people">
+
+The phone's vault, copied off, means the app's offline vault files taken to another device, for example from a forensic copy. Sign-in tokens are kept apart from the vault; without an app lock they rely on the phone's own sandbox and encryption alone ([devices and offline data](devices-and-offline-data.md#how-the-vault-is-encrypted)).
+
+<Yield rows="t0 t1 t2 conn" verdict="sealed">
+
+The copied vault files are AES-256-GCM ciphertext under a key held by the phone's Android Keystore or iOS Keychain, which never leaves that phone, so a copy does not open elsewhere. Tier 0 is inside the ciphertext too, and so is a LibreLinkUp sign-in kept on the phone.
+
+</Yield>
+
+<Yield rows="files index secrets pw" verdict="none">
+
+The phone's vault never holds document files, the search index, login secrets or passwords.
+
+</Yield>
+
+</Scenario>
+
+<Scenario id="share" label="Share link" group="people">
+
+A share link is a report, document or hub link that someone obtained. It is a bearer token, and the server stores only its SHA-256 digest ([`hash_token`](gh:app/services/share_link.py#L165-L168)).
+
+<Yield rows="t0 t1 files" verdict="partial">
+
+A share link shows what it was made to show, until it expires or is revoked: the sections of one report, or one document or collection and its files. In a zero-standing-key family it opens a copy sealed when the link was made, and the key is the part of the link after `#`, which the server never receives ([sealed copies](sharing-and-links.md#sealed-copies-in-a-zero-standing-key-family)).
+
+</Yield>
+
+<Yield rows="t2" verdict="partial">
+
+Ordinary share links never include private items. A break-glass emergency release is also a report link, and if its owner turned on "include private" when setting it up, it carries private records and documents ([data tiers](data-tiers.md#the-exception-emergency-access)).
+
+</Yield>
+
+<Yield rows="index secrets conn pw" verdict="none">
+
+A share link never carries the search index, login secrets, connector credentials or passwords.
+
+</Yield>
+
+</Scenario>
+
+<Rule id="dbMk" label="Database copy + master key" needs="db mk">
+
+A database copy together with the master key opens every login secret and connector credential, and turns each OPAQUE record into something that can be guessed offline. It unwraps no zero-standing-key family's key directly. For a legacy family it is a full compromise. This is why database backups and the master key must be kept apart.
+
+<Yield rows="secrets conn" verdict="open">
+
+With a database copy and the master key, every login secret and connector credential decrypts, for every family.
+
+</Yield>
+
+<Yield rows="pw" verdict="hash">
+
+With the master key the OPRF key can be derived, so each OPAQUE record can be guessed offline, at the cost of one Argon2id derivation (19 MiB) per guess. An account with a Client Secret Key cannot.
+
+</Yield>
+
+<Yield rows="t1 t2 files index" verdict="partial">
+
+A guessed password unwraps that login's copy of its family's keys, standard and private, and every field, file and search-index row of that family decrypts. Families with no guessed password stay sealed.
+
+</Yield>
+
+</Rule>
+
+<Rule id="dbSeed" label="Database copy + recovery service seed" needs="db hsmSeed">
+
+A database copy together with the recovery service seed opens the escrow copies stored in it, without the 72-hour wait the service would enforce.
+
+<Yield rows="t1 files index" verdict="partial">
+
+With a database copy and the seed, the standard key of every family that has an escrow copy unwraps, and its Tier 1 fields, files and search-index rows decrypt. A family whose owner turned on strict mode has no escrow copy.
+
+</Yield>
+
+<Yield rows="t2" verdict="sealed">
+
+The escrow never holds the private key, so private items stay sealed.
+
+</Yield>
+
+</Rule>
+
+<Rule id="dbPhrase" label="Database copy + recovery phrase" needs="db phrase">
+
+A database copy together with one family's recovery phrase opens that family: the database keeps the recovery-wrapped copy of its key.
+
+<Yield rows="t1 t2 files index" verdict="partial">
+
+With a database copy and one family's recovery phrase, that family's standard and private keys unwrap from its recovery wrap in `family_keys`, and all of that family's encrypted content decrypts. Other families stay sealed, and so do the login secrets and connector credentials, which the master key wraps.
+
+</Yield>
+
+</Rule>
+
+<Rule id="backupPhrase" label="Family backup + recovery phrase" needs="backup phrase">
+
+A family backup together with its recovery phrase is the family's whole record: this is exactly what a restore on a new server uses.
+
+<Yield rows="t1 t2 files" verdict="open">
+
+With a family backup and its recovery phrase, the family key carried in the backup unwraps, and every field and file in it decrypts, private items included. A backup made before the phrase was reissued still opens with the old phrase.
+
+</Yield>
+
+</Rule>
+
+<Rule id="archiveOpen" label="Archive + its passphrase" needs="archiveEnc archivePass" grants="archive">
+
+A passphrase-sealed archive together with its passphrase opens, and is then the same as a portable archive without a passphrase.
+
+</Rule>
+
+<Rule id="instOpen" label="Installation backup + custody key" needs="instBackup custody" grants="db">
+
+An installation backup set together with the custody private key opens to a full database dump and every stored file. The dump holds family keys only in wrapped form, so the result is a database copy; adding the master key opens everything.
+
+</Rule>
+
+<Rule id="backupMk" label="Family backup + master key" needs="backup mk">
+
+The master key adds nothing to a family backup: the backup carries its family key wrapped only by the recovery key, never by the master key.
+
+</Rule>
+
+<Rule id="instMk" label="Installation backup + master key" needs="instBackup mk">
+
+The master key does not open an installation backup set; only the custody private key does.
+
+</Rule>
+
+<Preset label="Database leak" ticks="db" />
+<Preset label="Database and master key" ticks="db mk" />
+<Preset label="Database and recovery seed" ticks="db hsmSeed" />
+<Preset label="Stolen family backup" ticks="backup" />
+<Preset label="Backup and its phrase" ticks="backup phrase" />
+<Preset label="Root on the server" ticks="root" />
+<Preset label="Phished operator" ticks="consoleSuper" />
+<Preset label="Stolen phone" ticks="phone" />
+
+</AttackerMatrix>
+
+## What the matrix shows
+
+- **The server stores no family key, but it handles them.** A database copy together with the master key, or a copy of the app host's disk, opens no family directly: it opens login secrets and connector credentials, and makes passwords guessable offline. Root on the host, or code in the API, reads each family as its members' keys arrive. This is not end-to-end encryption ([the encryption model](encryption-model.md#zero-standing-key-families)).
+- **The recovery escrow is a standing key, if it runs.** Its seed and a database copy open every escrowed family's standard keys without the wait.
+- **Tier 0 is plaintext wherever it is stored.** A database copy and a family backup both show names, dates, record types and file names without any key.
+- **A family backup needs its phrase, not the master key.** The master key adds nothing to a stolen backup. The phrase alone opens no file, and it no longer resets a password without the owner's inbox.
+- **A portable archive is plaintext unless it has a passphrase.** One built as a background job waits on the server for up to 24 hours, encrypted, and is plaintext once downloaded.
+- **The operator console cannot read health data.** A super_admin can still redirect the assistant's future questions. That change needs a fresh passkey step-up and leaves an audit row.
+- **People and links reach live data, within limits.** A stolen session with the app's keys reads private items, because they are hidden from automated processing, not from members. Personal access tokens and ordinary share links never carry private items.
+
+## What the matrix leaves out
+
+- **People in the same family.** Their access is a matter of roles, not keys; the [threat model](threat-model.md#members-of-the-same-family) has the table.
+- **The AI containers and the parser runner.** They hold no keys and see only the text they are given ([AI features and where data goes](ai-and-data-egress.md), [uploaded files and parsing](files-and-scanning.md)).
+- **The AI assistant connector's tokens.** They follow the same private-item rule as personal access tokens, but their scope is not modelled here.
+- **Copies that already left.** A report someone saved, an email that was delivered or a record another family received stays with them whatever is revoked later.
+
+## Related
+
+- [Threat model and design limits](threat-model.md)
+- [The encryption model](encryption-model.md)
+- [Data tiers and the processing opt-out](data-tiers.md)
+- [Backups, restore and erasure](backup-and-erasure-safeguards.md)
+- [What an operator can see and do](operator-access.md)
+- [Devices and offline data on phones](devices-and-offline-data.md)

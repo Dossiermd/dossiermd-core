@@ -1,0 +1,81 @@
+package com.dossiermd.ui
+
+import com.google.gson.JsonParseException
+import com.google.gson.stream.MalformedJsonException
+import java.io.IOException
+import kotlin.coroutines.AbstractCoroutineContextElement
+import kotlin.coroutines.CoroutineContext
+import kotlinx.coroutines.withContext
+import retrofit2.HttpException
+
+// Twins: web/src/lib/readFailure.ts ↔ ios/DossierMD/UI/ReadFailure.swift.
+internal enum class ReadFailureKind { CONNECTION, SERVER, UNAVAILABLE, DENIED, REMOVED }
+internal data class ReadFailure(val kind: ReadFailureKind, val requestId: String? = null)
+
+private val REQUEST_ID = Regex("[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}")
+internal fun sanitizeRequestId(value: String?): String? =
+    value?.takeIf { it.length == 36 && REQUEST_ID.matches(it) }
+
+internal fun readFailure(error: Throwable?): ReadFailure {
+    var current = error
+    var transport = false
+    var decoding = false
+    // Find an HTTP answer before a wrapping IOException can classify it as unreachable.
+    repeat(8) {
+        val cause = current ?: return@repeat
+        if (cause is HttpException) {
+            val response = cause.response()
+            val contentType = response?.raw()?.header("Content-Type")
+                ?: response?.errorBody()?.contentType()?.toString()
+            val status = cause.code()
+            if (contentType?.contains("json", ignoreCase = true) != true) {
+                return ReadFailure(if (status >= 500 || status == 401 || status == 403)
+                    ReadFailureKind.CONNECTION else ReadFailureKind.UNAVAILABLE)
+            }
+            val kind = when {
+                status >= 500 -> ReadFailureKind.SERVER
+                status == 401 || status == 403 -> ReadFailureKind.DENIED
+                status == 404 || status == 410 -> ReadFailureKind.REMOVED
+                else -> ReadFailureKind.UNAVAILABLE
+            }
+            val references = response?.headers()?.values("X-Request-ID")
+            return ReadFailure(kind, sanitizeRequestId(references?.singleOrNull()))
+        }
+        // Gson's malformed-JSON exception is also an IOException.
+        if (cause is MalformedJsonException || cause is JsonParseException) decoding = true
+        if (cause is IOException) transport = true
+        current = cause.cause
+    }
+    return ReadFailure(if (transport && !decoding) ReadFailureKind.CONNECTION else ReadFailureKind.UNAVAILABLE)
+}
+
+internal class ReadObservation : AbstractCoroutineContextElement(Key) {
+    companion object Key : CoroutineContext.Key<ReadObservation>
+    private val lock = Any()
+    private var savedFailure: ReadFailure? = null
+    private var savedAt: Long? = null
+    val failure: ReadFailure? get() = synchronized(lock) { savedFailure }
+    val syncedAt: Long? get() = synchronized(lock) { savedAt }
+    fun record(failure: ReadFailure, syncedAt: Long? = null) = synchronized(lock) {
+        savedFailure = failure
+        savedAt = syncedAt
+    }
+}
+
+internal data class ObservedRead<T>(val value: T, val observation: ReadObservation)
+
+internal suspend fun <T> withReadObservation(block: suspend () -> T): ObservedRead<T> {
+    val observation = ReadObservation()
+    return withContext(observation) { ObservedRead(block(), observation) }
+}
+
+// Fixed copy twins: web/src/lib/readState.ts ↔ iOS UI/ReadFailure.swift.
+internal fun retainedReadMessage(subject: String): String =
+    "Couldn't refresh $subject. Showing the last information that loaded."
+internal fun readFailureMessage(failure: ReadFailure): String = when (failure.kind) {
+    ReadFailureKind.CONNECTION -> "Couldn't reach DossierMD. Check your connection and try again."
+    ReadFailureKind.SERVER -> "DossierMD couldn't load this information. Try again."
+    ReadFailureKind.UNAVAILABLE -> "This information couldn't be loaded. Try again."
+    ReadFailureKind.DENIED -> "You don't have access to this information."
+    ReadFailureKind.REMOVED -> "This information is no longer available."
+}

@@ -1,0 +1,3251 @@
+"""TNO v3 OPAQUE authentication, vault unlock, and 72h recovery escrow."""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import hashlib
+import hmac
+import json
+import logging
+import secrets
+import time
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
+from functools import partial
+from typing import Annotated, Any, Literal, Self, cast
+from uuid import UUID, uuid4
+
+import httpx
+import jwt
+from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response, status
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+from sqlalchemy import delete, select, update
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.api import auth as auth_api
+from app.api.auth import admit_authenticated, admit_request, reserve_auth_email
+from app.audit.log import record_audit
+from app.config import get_settings
+from app.db import get_session
+from app.deps import (
+    CurrentUser,
+    get_current_user,
+    get_dispatcher,
+    get_redis,
+    recheck_current_session,
+)
+from app.extensions import signup_country_refusal
+from app.models.audit import ActorType, AuditAction
+from app.models.breakglass import BreakGlassGrant
+from app.models.device import UserDevice
+from app.models.email_challenge import EmailChallenge
+from app.models.family import Family, FamilyMember, Invitation, Membership, Role
+from app.models.family_key import FamilyKey, FamilyMemberKey
+from app.models.mcp_connector import McpGrant, McpToken
+from app.models.password_reset_authority import PasswordResetAuthority
+from app.models.password_reset_hold import PasswordResetHold
+from app.models.policy import SharingPolicy
+from app.models.report import ReportSchedule
+from app.models.user import User
+from app.schemas import (
+    AccountAcceptanceRequest,
+    CountryCode,
+    InvitationVerifiedOut,
+    LoginResult,
+    TokenPair,
+)
+from app.schemas.sessions import (
+    SESSION_ERROR_RESPONSES,
+    BrowserSessionOut,
+    NativeSessionOut,
+    PasskeyFactorChallengeOut,
+    SessionInvitationVerifiedOut,
+    SessionOut,
+    TwofaChallengeOut,
+)
+from app.security.boundary import (
+    CUSTODY_TNO_V3,
+    deterministic_demo_vault_bundle,
+    open_public_family_cipher,
+    provision_tno_family_key,
+)
+from app.security.browser_transport import patient_issuer_guard, patient_replacement_guard
+from app.security.grant_context import EPOCH_STORE
+from app.security.key_commitment import COMMITMENT_LEN
+from app.security.khs_client import get_khs_client
+from app.security.locks import acquire_family_crypto_lock, acquire_family_crypto_locks
+from app.security.opaque import (
+    OPAQUE_RECORD_LEN,
+    OpaqueProtocolError,
+    OpaqueRegistrationRecord,
+    OpaqueServerAuthState,
+    b64u_decode,
+    b64u_encode,
+    opaque_server_respond_login,
+)
+from app.security.principal import Principal
+from app.security.tokens import decode_token
+from app.security.xwing import XWING_PK_LEN, validate_xwing_public_key, xwing_encaps
+from app.services import auth_links, password_reset_hold, security_alerts
+from app.services import breakglass as breakglass_svc
+from app.services import email_verification as ev
+from app.services import invitation_proof as ip
+from app.services import password_reset as password_reset_svc
+from app.services import sessions as session_core
+from app.services.account_acceptance import (
+    record_account_acceptance,
+    require_open_signup,
+    validate_account_acceptance,
+)
+from app.services.account_rescue import email_reserved
+from app.services.api_key import lock_credential_user, revoke_all_for_user
+from app.services.device_hold import require_settled_device
+from app.services.email import MailIntent, send_email, spawn_email
+from app.services.invitations import get_valid_invitation_by_hash
+from app.services.measurement import mark_rollups_current
+from app.services.members import get_member
+from app.services.moveout import MoveOutError, prepare_move_out
+from app.services.passkeys import passkey_is_only_factor
+from app.services.quota import admit_person_creation
+from app.services.ratelimit import (
+    _REDIS_TIMEOUT_S,
+    StoreBudget,
+    auth_account_key,
+    auth_admit,
+    auth_finish,
+    auth_recipient_admit,
+    auth_store_transaction,
+    client_identity,
+    invitation_attempt_limit,
+    network_rate_limit,
+    require_auth_admission,
+    security_store_unavailable,
+)
+from app.services.recent_auth import recheck_receipt_binding, require_recent_auth
+from app.services.recovery_hold_cancels import (
+    queue_and_send_hold_end,
+    queue_hold_end,
+    send_hold_ends,
+)
+from app.services.recovery_hsm_client import (
+    cancel_user_holds_or_503,
+    get_recovery_hsm_client,
+    recovery_hsm_enabled,
+)
+from app.services.retry_errors import AUTH_RESPONSES, SECURITY_HOLD_RESPONSES
+from app.services.secops import SignalKind, emit
+from app.services.secops.response import unusable_password_hash
+from app.tasks import TaskDispatcher
+
+logger = logging.getLogger("dossiermd.opaque_auth")
+
+router = APIRouter(prefix="/auth", tags=["auth"], responses=AUTH_RESPONSES)
+
+_CEREMONY_TTL_S = 120
+_REBIND_CEREMONY_TTL_S = 300
+_ESCROW_V4_BLOB_LEN = 1286
+_LOCAL_CEREMONIES: dict[str, tuple[float, dict[str, Any]]] = {}
+OPAQUE_NOT_ENROLLED = {
+    "code": "opaque_not_enrolled",
+    "message": "This account does not use OPAQUE sign-in.",
+}
+
+
+async def _save_ceremony(
+    redis: Any, prefix: str, payload: dict[str, Any], *, ttl: int = _CEREMONY_TTL_S
+) -> str:
+    cid = uuid4().hex
+    key = f"opaque:v1:{prefix}:{cid}"
+    encoded = json.dumps(payload, separators=(",", ":"))
+    if redis is not None and hasattr(redis, "set"):
+        try:
+            async with asyncio.timeout(_REDIS_TIMEOUT_S):
+                await redis.set(key, encoded, ex=ttl)
+                return cid
+        except TypeError:
+            pass
+        except (TimeoutError, OSError):
+            raise security_store_unavailable() from None
+        except Exception as exc:
+            if exc.__class__.__module__.startswith("redis"):
+                raise security_store_unavailable() from None
+            raise
+    now = time.monotonic()
+    expired = [k for k, (exp, _) in _LOCAL_CEREMONIES.items() if exp <= now]
+    for k in expired:
+        _LOCAL_CEREMONIES.pop(k, None)
+    if len(_LOCAL_CEREMONIES) >= 500:
+        oldest = min(_LOCAL_CEREMONIES, key=lambda item: _LOCAL_CEREMONIES[item][0])
+        _LOCAL_CEREMONIES.pop(oldest, None)
+    _LOCAL_CEREMONIES[key] = (now + ttl, payload)
+    return cid
+
+
+async def _pop_ceremony(redis: Any, prefix: str, cid: str) -> dict[str, Any] | None:
+    if not cid or len(cid) > 64 or not cid.isalnum():
+        return None
+    key = f"opaque:v1:{prefix}:{cid}"
+    if redis is not None and hasattr(redis, "get"):
+        try:
+            async with asyncio.timeout(_REDIS_TIMEOUT_S):
+                if hasattr(redis, "getdel"):
+                    raw = await redis.getdel(key)
+                else:
+                    raw = await redis.get(key)
+                    if raw is not None and hasattr(redis, "delete"):
+                        await redis.delete(key)
+                if raw is not None:
+                    text = raw.decode("utf-8") if isinstance(raw, bytes) else str(raw)
+                    return cast(dict[str, Any], json.loads(text))
+        except TypeError:
+            pass
+        except (TimeoutError, OSError):
+            raise security_store_unavailable() from None
+        except Exception as exc:
+            if exc.__class__.__module__.startswith("redis"):
+                raise security_store_unavailable() from None
+            raise
+    entry = _LOCAL_CEREMONIES.pop(key, None)
+    if entry is None or entry[0] <= time.monotonic():
+        return None
+    return entry[1]
+
+
+def _ceremony_proof_state(state: OpaqueServerAuthState) -> dict[str, Any]:
+    """What a stored ceremony keeps to check ``KE3`` later: the SHA-256 of the expected client
+    MAC, never the MAC itself, and no session key (nothing reads it). A copy of the stored
+    state is therefore no ``KE3`` an attacker could replay."""
+    return {
+        "client_mac_sha256": b64u_encode(hashlib.sha256(state.expected_client_mac).digest()),
+        "is_dummy": state.is_dummy,
+    }
+
+
+def _ke3_matches(ceremony: dict[str, Any], ke3: bytes) -> bool:
+    """``KE3`` against a stored ceremony, in constant time. A dummy ceremony never matches."""
+    try:
+        expected = b64u_decode(str(ceremony["client_mac_sha256"]))
+    except (KeyError, ValueError):
+        return False
+    matches = hmac.compare_digest(hashlib.sha256(ke3).digest(), expected)
+    return matches and not bool(ceremony.get("is_dummy", True))
+
+
+async def start_credential_proof(
+    redis: Any, user: User, ke1_b64: str, *, prefix: str, field_name: str = "ke1"
+) -> tuple[str, str]:
+    """``KE1 -> KE2`` against a signed-in account's CURRENT OPAQUE record. Returns the
+    single-use ceremony id and ``KE2``; ``check_credential_proof`` verifies its ``KE3``.
+    Shared by every flow that proves the current credential without sending it (strict-mode
+    rebind, password change, re-authentication)."""
+    if user.opaque_record is None:
+        raise HTTPException(status.HTTP_409_CONFLICT, OPAQUE_NOT_ENROLLED)
+    ke1 = _decode_b64_exact(ke1_b64, 98, field_name)
+    record = OpaqueRegistrationRecord.from_bytes(user.opaque_record)
+    evaluation = await get_khs_client().evaluate_oprf(
+        user_ref=str(user.id),
+        cred_version=user.opaque_cred_version,
+        blinded_element=ke1[:33],
+        client_eph_pub=ke1[65:98],
+        is_dummy=False,
+    )
+    try:
+        ke2, state = opaque_server_respond_login(
+            ke1,
+            server_static_pub=evaluation.server_public_key,
+            record=record,
+            user_identity=user.email.strip().lower(),
+            precomputed_evaluated=evaluation.evaluated_element,
+            precomputed_dh2=evaluation.dh2,
+        )
+    except OpaqueProtocolError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"invalid {field_name}") from exc
+    cid = await _save_ceremony(
+        redis,
+        prefix,
+        {
+            "user_id": str(user.id),
+            "cred_version": user.opaque_cred_version,
+            **_ceremony_proof_state(state),
+        },
+        ttl=_REBIND_CEREMONY_TTL_S,
+    )
+    return cid, b64u_encode(ke2)
+
+
+async def check_credential_proof(
+    redis: Any, user: User, ceremony_id: str, ke3_b64: str, *, prefix: str, field_name: str = "ke3"
+) -> bool:
+    """Spend the ceremony and verify ``KE3``. True only for this account's current
+    credential version; a spent, expired, foreign or stale ceremony is simply False."""
+    ke3 = _decode_b64_exact(ke3_b64, 32, field_name)
+    ceremony = await _pop_ceremony(redis, prefix, ceremony_id)
+    if (
+        ceremony is None
+        or ceremony.get("user_id") != str(user.id)
+        or int(ceremony.get("cred_version", -1)) != user.opaque_cred_version
+    ):
+        return False
+    return _ke3_matches(ceremony, ke3)
+
+
+EMAIL_CODE_REQUIRED = {
+    "code": "email_code_required",
+    "message": "Enter the code we emailed you.",
+}
+SIGNUP_UNAVAILABLE = {
+    "code": "signup_unavailable",
+    "message": "This sign-up can no longer be completed. Sign in, or reset your password.",
+}
+
+
+def _ceremony_digest(ceremony_id: str) -> str:
+    return hashlib.sha256(f"dossiermd/opaque-signup/v1\0{ceremony_id}".encode()).hexdigest()
+
+
+def _signup_revision(ch: EmailChallenge) -> tuple[Any, ...]:
+    return (ch.id, ch.email, ch.code_hmac, ch.expires_at, dict(ch.payload or {}), ch.consumed_at)
+
+
+async def _pending_opaque_signup(
+    session: AsyncSession, ceremony_id: str, *, lock: bool
+) -> EmailChallenge | None:
+    """The unconsumed verify-first signup this ceremony id started, found by the id's digest
+    (the caller sends no address). A resend keeps the row, so its fresh code still finishes."""
+    if not ceremony_id.isalnum():
+        return None
+    stmt = (
+        select(EmailChallenge)
+        .where(
+            EmailChallenge.purpose == ev.ChallengePurpose.signup.value,
+            EmailChallenge.payload["opaque_ceremony"].as_string() == _ceremony_digest(ceremony_id),
+            EmailChallenge.consumed_at.is_(None),
+        )
+        .order_by(EmailChallenge.created_at.desc())
+        .execution_options(populate_existing=True)
+    )
+    if lock:
+        stmt = stmt.with_for_update()
+    return (await session.execute(stmt)).scalars().first()
+
+
+def opaque_dummy_seed() -> bytes:
+    """The secret seed of the dummy record an unknown address answers with. It is derived from
+    ``DM_JWT_SECRET`` (high entropy, refused in production when published), so it is never a
+    value in the source: with the seed, anyone could unmask a dummy ``KE2`` and learn whether an
+    email has an account."""
+    return HKDF(
+        algorithm=hashes.SHA256(), length=32, salt=None, info=b"dossiermd/opaque-dummy-seed/v1"
+    ).derive(get_settings().jwt_secret.get_secret_value().encode("utf-8"))
+
+
+def _decode_b64_exact(val: str, expected_len: int, field_name: str) -> bytes:
+    try:
+        raw = b64u_decode(val)
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"invalid {field_name}") from exc
+    if len(raw) != expected_len:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            f"{field_name} must decode to {expected_len} bytes",
+        )
+    return raw
+
+
+def _decode_commitment(val: str, field_name: str) -> bytes:
+    """A key commitment exactly as the clients encode it: unpadded base64url of 32 bytes, in its
+    one canonical spelling (``b64u_decode`` alone skips characters outside the alphabet)."""
+    raw = _decode_b64_exact(val, COMMITMENT_LEN, field_name)
+    if b64u_encode(raw) != val:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"invalid {field_name}")
+    return raw
+
+
+def _validate_xwing_pk(pk: bytes, field_name: str) -> None:
+    if len(pk) != XWING_PK_LEN:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            f"{field_name} must decode to {XWING_PK_LEN} bytes",
+        )
+    try:
+        validate_xwing_public_key(pk)
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"invalid {field_name}") from exc
+
+
+def _verify_ed25519(sign_pk: Ed25519PublicKey, sig: bytes, msg: bytes, field_name: str) -> None:
+    if len(sig) != 64:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"{field_name} is required")
+    try:
+        sign_pk.verify(sig, msg)
+    except InvalidSignature as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, f"invalid {field_name}") from exc
+
+
+# The 72-hour recovery escrow's fixed refusals, typed so a client maps ``detail.code`` and
+# never parses words. ``recovery_escrow_refused`` is ONE answer for every reason a start is
+# refused (unknown address, invalid or spent link, no escrowed family, a released recovery
+# still finishing): no account-existence oracle.
+RECOVERY_ESCROW_DISABLED = {
+    "code": "recovery_escrow_disabled",
+    "message": "72-hour recovery is not available on this server.",
+}
+RECOVERY_ESCROW_REFUSED = {
+    "code": "recovery_escrow_refused",
+    "message": "A 72-hour recovery can't be started with this link.",
+}
+RECOVERY_ESCROW_SERVICE_DOWN = {
+    "code": "recovery_escrow_unavailable",
+    "message": "The account recovery service is unavailable. Try again shortly.",
+}
+
+
+class VaultEpochOut(BaseModel):
+    epoch: dict[str, str | int]
+    tno_mode: str = "compat"
+    recovery_escrow_enabled: bool = False
+    pub_recovery: str | None = None
+
+
+class OpaqueRegisterStartIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    email: str = Field(min_length=3, max_length=320)
+    blinded_element: str = Field(max_length=128)  # base64url of 33B P-256 point
+    display_name: str = Field(min_length=1, max_length=120)
+    family_name: str = Field(min_length=1, max_length=120)
+    country: CountryCode
+    acceptance: AccountAcceptanceRequest
+
+
+class OpaqueRegisterStartOut(BaseModel):
+    ceremony_id: str
+    user_id: UUID
+    family_id: UUID
+    evaluated_element: str
+    server_public_key: str
+    recovery_escrow_enabled: bool = False
+    pub_recovery: str | None = None
+    # True: a code was mailed IF the address can register (identical either way), and
+    # ``/auth/opaque/register/finish`` needs it as ``email_code``. Nothing exists until then.
+    verification_required: bool = False
+
+
+class OpaqueRegisterFinishIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    ceremony_id: str = Field(min_length=16, max_length=64)
+    opaque_record: str = Field(max_length=300)  # 130B (0x02 || pk || mask || env)
+    has_secret_key: bool = False
+    pub_user_kem: str = Field(max_length=1800)  # 1,216B X-Wing pk
+    pub_user_sign: str = Field(max_length=64)  # 32B Ed25519 pk
+    wrapped_user_keys: str = Field(max_length=200)  # 93B MUK-wrapped seeds
+    wrapped_vk_journal: str | None = Field(default=None, max_length=200)
+    pub_vault: str = Field(max_length=1800)  # 1,216B X-Wing pk
+    pub_vault_owner_sig: str = Field(default="", max_length=128)
+    pub_vault_private: str = Field(max_length=1800)  # 1,216B X-Wing pk
+    pub_vault_private_owner_sig: str = Field(default="", max_length=128)
+    wrapped_vk: str = Field(max_length=2000)  # X-Wing sealed 128B VK bundle (1,276B)
+    wrapped_vk_sig: str = Field(default="", max_length=128)
+    recovery_wrapped: str = Field(max_length=2400)  # client-minted 24-word recovery wrap
+    strict_tno: bool = False
+    recovery_hsm_wrapped: str | None = Field(default=None, max_length=2400)  # 1,286B v4
+    # The epoch-1 key commitments, computed by this device from the keys it just made (
+    # ``app/security/key_commitment.py``). Required: a family without them could never write.
+    kc_std: str = Field(max_length=64)  # 32B
+    kc_priv: str = Field(max_length=64)  # 32B
+    # Verify-first signup: the code mailed by ``/auth/opaque/register/start``.
+    email_code: str | None = Field(default=None, min_length=1, max_length=32)
+
+
+class OpaqueLoginStartIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    email: str = Field(min_length=3, max_length=320)
+    ke1: str = Field(max_length=200)  # base64url of 98B KE1
+
+
+class OpaqueLoginStartOut(BaseModel):
+    ceremony_id: str
+    ke2: str
+
+
+class OpaqueLoginFinishIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    ceremony_id: str = Field(min_length=16, max_length=64)
+    ke3: str = Field(max_length=100)  # base64url of 32B KE3 MAC
+
+
+class FamilyMemberKeyOut(BaseModel):
+    family_id: UUID
+    key_epoch: int
+    strict_tno: bool
+    recovery_escrow_active: bool
+    pub_vault: str | None = None
+    pub_vault_private: str | None = None
+    pub_vault_owner_sig: str | None = None
+    pub_vault_private_owner_sig: str | None = None
+    wrapped_vk: str
+    signer_user_id: UUID | None = None
+    signer_pub_user_sign: str | None = None
+    signature: str = ""
+
+
+class DemoVaultBundleOut(BaseModel):
+    family_id: UUID
+    key_epoch: int
+    dk_standard: str
+    dk_private: str | None = None
+    priv_vault_seed: str | None = None
+    priv_vault_private_seed: str | None = None
+
+
+class PendingFamilyKeyOut(BaseModel):
+    """A family this login belongs to but holds no usable key for at the current epoch: a
+    new member, a key rotated without them, or a reset that could not recover it (its old
+    wrap is kept, sealed to the replaced public key). An owner/admin who holds the key shares
+    it with ``POST /units/{family_id}/member-keys``; until then the family's records stay
+    locked for this login."""
+
+    family_id: UUID
+    key_epoch: int
+    code: Literal["awaiting_family_key"] = "awaiting_family_key"
+
+
+class VaultKeysOut(BaseModel):
+    user_id: UUID
+    has_secret_key: bool
+    pub_user_kem: str | None = None
+    pub_user_sign: str | None = None
+    wrapped_user_keys: str | None = None
+    wrapped_vk_journal: str | None = None
+    family_keys: list[FamilyMemberKeyOut] = Field(default_factory=list)
+    pending_family_keys: list[PendingFamilyKeyOut] = Field(default_factory=list)
+    demo_bundles: list[DemoVaultBundleOut] = Field(default_factory=list)
+    vault_epoch: dict[str, str | int]
+
+
+class StrictTnoIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    family_id: UUID
+    strict_tno: bool | None = None
+    rebind_blinded_element: str | None = Field(default=None, max_length=120)
+    rebind_ke1: str | None = Field(default=None, max_length=200)
+    rebind_ceremony_id: str | None = Field(default=None, max_length=64)
+    rebind_ke3: str | None = Field(default=None, max_length=100)
+    recovery_hsm_wrapped: str | None = Field(default=None, max_length=2400)
+    opaque_record: str | None = Field(default=None, max_length=300)
+    cred_version: int | None = Field(default=None, ge=1)
+    wrapped_user_keys: str | None = Field(default=None, max_length=200)
+    wrapped_vk_journal: str | None = Field(default=None, max_length=200)
+    has_secret_key: bool | None = None
+    # The enrolled second factor, asked for on the step that carries the OPAQUE proof: a TOTP
+    # code, or on a passkey-only account a ``reauth`` passkey assertion (both fields or neither).
+    totp_code: str | None = Field(default=None, min_length=4, max_length=64, repr=False)
+    passkey_handle: str | None = Field(default=None, min_length=1, max_length=128, repr=False)
+    passkey_assertion: dict[str, Any] | None = Field(default=None, repr=False)
+
+    @model_validator(mode="after")
+    def paired_passkey_proof(self) -> Self:
+        if (self.passkey_handle is None) != (self.passkey_assertion is None):
+            raise ValueError("Supply both passkey proof fields")
+        if (
+            self.passkey_assertion is not None
+            and len(json.dumps(self.passkey_assertion).encode()) > 65536
+        ):
+            raise ValueError("Passkey proof is too large.")
+        return self
+
+
+class StrictTnoOut(BaseModel):
+    family_id: UUID
+    strict_tno: bool
+    recovery_escrow_active: bool
+    has_secret_key: bool
+    rebind_cred_version: int | None = None
+    rebind_evaluated_element: str | None = None
+    rebind_server_public_key: str | None = None
+    rebind_ceremony_id: str | None = None
+    rebind_ke2: str | None = None
+    # The replacement credential after a credential change: a rotating session under enforce.
+    tokens: TokenPair | NativeSessionOut | BrowserSessionOut | None = None
+
+
+class RecoveryEscrowStartIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    email: str = Field(min_length=3, max_length=320)
+    pub_client_rec: str = Field(max_length=1800)
+    reset_token: str | None = Field(default=None, max_length=2048)
+
+
+class RecoveryEscrowStartOut(BaseModel):
+    hold_id: str
+    release_at: int
+    # The login the hold is for. The device keeps it with the hold: the grant a release returns
+    # is sealed to the device key AND bound to this id (``seal_recovery_grant``), so the device
+    # needs it to open the grant. Only a valid reset link for the address gets this far.
+    user_id: UUID
+
+
+class RecoveryEscrowReleaseIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    email: str = Field(min_length=3, max_length=320)
+    # A UUID, never a free string: it becomes a recovery-service URL path segment.
+    hold_id: UUID
+
+
+class ReleasedFamilyBundleOut(BaseModel):
+    family_id: UUID
+    sealed_bundle: str
+
+
+class RecoveryEscrowReleaseOut(BaseModel):
+    hold_id: str
+    families: list[ReleasedFamilyBundleOut]
+    # base64url of the one-hour grant SEALED to the hold's ``pub_client_rec``
+    # (``password_reset_hold.seal_recovery_grant``): only the device that started the hold can
+    # open it. The grant authorizes ``/auth/opaque/reset/start|finish`` to set a new credential
+    # with the released keys, with no second 72-hour wait. The same sealed grant comes back on
+    # every release of the hold until the reset completes, the grant expires, or the hold is
+    # cancelled.
+    sealed_recovery_grant: str
+
+
+@router.get("/vault-epoch", response_model=VaultEpochOut)
+async def vault_epoch(
+    request: Request,
+    redis: Any = Depends(get_redis),
+) -> VaultEpochOut:
+    """Return the signed X-Wing grant epoch key, ``tno_mode``, and optional ``Pub_Recovery``
+    escrow key."""
+    await admit_request(redis, request, "vault_epoch")
+    settings = get_settings()
+    await EPOCH_STORE.sync_from_khs_if_needed()
+    pub_rec = await get_recovery_hsm_client().get_pub_recovery()
+    ep = EPOCH_STORE.current_epoch()
+    return VaultEpochOut(
+        epoch=ep.to_header_dict(),
+        tno_mode=settings.tno_mode,
+        recovery_escrow_enabled=pub_rec is not None,
+        pub_recovery=b64u_encode(pub_rec) if pub_rec is not None else None,
+    )
+
+
+@router.post(
+    "/opaque/register/start",
+    response_model=OpaqueRegisterStartOut,
+    status_code=status.HTTP_200_OK,
+)
+async def opaque_register_start(
+    req: OpaqueRegisterStartIn,
+    request: Request,
+    session: AsyncSession = Depends(get_session),
+    redis: Any = Depends(get_redis),
+) -> OpaqueRegisterStartOut:
+    """Verification on: verify-first, as ``/auth/register`` is. The reply is the same for a
+    taken address and a new one (the same key-service evaluation either way), the code goes
+    to the inbox, and nothing is created until ``/finish`` proves it. Verification off (a
+    self-host without mail): the ceremony completes at ``/finish`` with no code."""
+    require_open_signup()
+    validate_account_acceptance(req.acceptance)
+    email = req.email.strip().lower()
+    verify_first = ev.verification_enabled()
+    reservation = None
+    async with auth_store_transaction():
+        await admit_request(redis, request, "register", email=email)
+        if verify_first:
+            try:
+                reservation = await reserve_auth_email(
+                    MailIntent("verification", email, str(uuid4())), redis=redis
+                )
+            except HTTPException as exc:
+                if exc.status_code != 429:
+                    raise
+    # Market availability is checked BEFORE the duplicate-email lookup (as /auth/register):
+    # "that email is taken" for a country we won't serve would be an existence oracle.
+    refusal = await signup_country_refusal(session, req.country)
+    if refusal is not None:
+        raise HTTPException(
+            status.HTTP_451_UNAVAILABLE_FOR_LEGAL_REASONS,
+            {
+                "code": "country_unavailable",
+                "country": req.country,
+                "message": refusal,
+            },
+        )
+    blinded = _decode_b64_exact(req.blinded_element, 33, "blinded_element")
+    user_id, family_id = uuid4(), uuid4()
+    registration: dict[str, Any] = {
+        "user_id": str(user_id),
+        "family_id": str(family_id),
+        "email": email,
+        "display_name": req.display_name.strip(),
+        "family_name": req.family_name.strip(),
+        "country": req.country,
+        "acceptance": req.acceptance.model_dump(mode="json"),
+    }
+    if not verify_first:
+        exists = await session.scalar(select(User.id).where(User.email == email))
+        if exists is not None or await email_reserved(session, email):
+            raise HTTPException(status.HTTP_409_CONFLICT, "email already registered")
+    # Always evaluate: the taken-address branch must cost the same as the new one.
+    eval_out = await get_khs_client().evaluate_oprf(
+        user_ref=str(user_id), cred_version=1, blinded_element=blinded
+    )
+    pub_rec = await get_recovery_hsm_client().get_pub_recovery()
+    if verify_first:
+        cid = uuid4().hex
+        existing = await session.scalar(select(User).where(User.email == email))
+        if reservation is None:
+            pass  # mail budget spent: the same reply, and nothing to complete
+        elif existing is None and not await email_reserved(session, email):
+            issued = await ev.issue_challenge(
+                session,
+                purpose=ev.ChallengePurpose.signup,
+                reservation=reservation,
+                email=email,
+                payload={
+                    **registration,
+                    # Only the caller of this start holds the ceremony id.
+                    "opaque_ceremony": _ceremony_digest(cid),
+                    # No password exists server-side. The legacy code step reads this key,
+                    # so it holds a hash nothing matches: that step refuses, never crashes.
+                    "password_hash": unusable_password_hash(),
+                    "submitted_at": datetime.now(UTC).isoformat(),
+                },
+            )
+            await session.commit()
+            ev.spawn_code_mail(issued)
+        elif existing is not None and not existing.is_demo:
+            ev.spawn_already_registered_mail(existing.email, reservation=reservation)
+    else:
+        cid = await _save_ceremony(redis, "reg", registration)
+    return OpaqueRegisterStartOut(
+        ceremony_id=cid,
+        user_id=user_id,
+        family_id=family_id,
+        evaluated_element=b64u_encode(eval_out.evaluated_element),
+        server_public_key=b64u_encode(eval_out.server_public_key),
+        recovery_escrow_enabled=pub_rec is not None,
+        pub_recovery=b64u_encode(pub_rec) if pub_rec is not None else None,
+        verification_required=verify_first,
+    )
+
+
+@router.post(
+    "/opaque/register/finish",
+    response_model=TokenPair
+    | Annotated[NativeSessionOut | BrowserSessionOut, Field(discriminator="transport")],
+    status_code=status.HTTP_201_CREATED,
+    responses=SESSION_ERROR_RESPONSES,
+    dependencies=[Depends(patient_issuer_guard)],
+)
+async def opaque_register_finish(
+    req: OpaqueRegisterFinishIn,
+    request: Request,
+    response: Response,
+    session: AsyncSession = Depends(get_session),
+    redis: Any = Depends(get_redis),
+) -> TokenPair | NativeSessionOut | BrowserSessionOut:
+    """Verification on: nothing exists until the mailed code is proven here. A missing or
+    wrong code creates no account, issues no session and promotes nobody; the payload is
+    validated first, so a malformed request never spends one of the code's attempts."""
+    require_open_signup()
+    verify_first = ev.verification_enabled()
+    challenge: EmailChallenge | None = None
+    if verify_first:
+        await admit_request(redis, request, "signup_confirm")
+        if not req.email_code:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, EMAIL_CODE_REQUIRED)
+        challenge = await _pending_opaque_signup(session, req.ceremony_id, lock=False)
+        if challenge is None or not ev.is_live(challenge):
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, ev.CODE_INVALID)
+        ceremony: dict[str, Any] | None = dict(challenge.payload or {})
+        revision = _signup_revision(challenge)
+    else:
+        await admit_request(redis, request, "register")
+        ceremony = await _pop_ceremony(redis, "reg", req.ceremony_id)
+    if ceremony is None:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "registration ceremony expired")
+    record_bytes = _decode_b64_exact(req.opaque_record, OPAQUE_RECORD_LEN, "opaque_record")
+    OpaqueRegistrationRecord.from_bytes(record_bytes)
+    pub_user_kem = _decode_b64_exact(req.pub_user_kem, XWING_PK_LEN, "pub_user_kem")
+    pub_user_sign = _decode_b64_exact(req.pub_user_sign, 32, "pub_user_sign")
+    wrapped_user_keys = _decode_b64_exact(req.wrapped_user_keys, 93, "wrapped_user_keys")
+    wrapped_vk_journal = (
+        _decode_b64_exact(req.wrapped_vk_journal, 61, "wrapped_vk_journal")
+        if req.wrapped_vk_journal
+        else None
+    )
+    pub_vault = _decode_b64_exact(req.pub_vault, XWING_PK_LEN, "pub_vault")
+    pub_vault_private = _decode_b64_exact(req.pub_vault_private, XWING_PK_LEN, "pub_vault_private")
+    pv_owner_sig = (
+        _decode_b64_exact(req.pub_vault_owner_sig, 64, "pub_vault_owner_sig")
+        if req.pub_vault_owner_sig
+        else b""
+    )
+    pvp_owner_sig = (
+        _decode_b64_exact(req.pub_vault_private_owner_sig, 64, "pub_vault_private_owner_sig")
+        if req.pub_vault_private_owner_sig
+        else b""
+    )
+    w_vk = _decode_b64_exact(req.wrapped_vk, 1276, "wrapped_vk")
+    kc_std = _decode_commitment(req.kc_std, "kc_std")
+    kc_priv = _decode_commitment(req.kc_priv, "kc_priv")
+    w_vk_sig = (
+        _decode_b64_exact(req.wrapped_vk_sig, 64, "wrapped_vk_sig") if req.wrapped_vk_sig else b""
+    )
+    try:
+        recovery_wrapped = b64u_decode(req.recovery_wrapped)
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, "invalid recovery_wrapped"
+        ) from exc
+    if not (60 <= len(recovery_wrapped) <= 1600):
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "invalid recovery_wrapped")
+    escrow_blob: bytes | None = None
+    if not req.strict_tno and req.recovery_hsm_wrapped is not None:
+        escrow_blob = _decode_b64_exact(
+            req.recovery_hsm_wrapped, _ESCROW_V4_BLOB_LEN, "recovery_hsm_wrapped"
+        )
+
+    user_id = UUID(ceremony["user_id"])
+    family_id = UUID(ceremony["family_id"])
+    email = str(ceremony["email"])
+
+    _validate_xwing_pk(pub_user_kem, "pub_user_kem")
+    _validate_xwing_pk(pub_vault, "pub_vault")
+    _validate_xwing_pk(pub_vault_private, "pub_vault_private")
+    try:
+        sign_pk = Ed25519PublicKey.from_public_bytes(pub_user_sign)
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "invalid pub_user_sign") from exc
+    _verify_ed25519(
+        sign_pk,
+        pv_owner_sig,
+        f"dm-pv-sig-v3|{family_id}|1|1|".encode("ascii") + pub_vault,
+        "pub_vault_owner_sig",
+    )
+    _verify_ed25519(
+        sign_pk,
+        pvp_owner_sig,
+        f"dm-pv-sig-v3|{family_id}|1|2|".encode("ascii") + pub_vault_private,
+        "pub_vault_private_owner_sig",
+    )
+    _verify_ed25519(
+        sign_pk,
+        w_vk_sig,
+        b"dm-fmk-sig-v3|" + f"fmk:v3:{family_id}:{user_id}:1".encode("ascii") + b"|" + w_vk,
+        "wrapped_vk_sig",
+    )
+
+    await session.rollback()  # release the unlocked reads; locks start at the family
+    await acquire_family_crypto_lock(session, family_id, blocking=True)
+    accepted_at: datetime | None = None
+    if verify_first:
+        challenge = await _pending_opaque_signup(session, req.ceremony_id, lock=True)
+        if challenge is None or _signup_revision(challenge) != revision:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, ev.CODE_INVALID)
+        if not ev.check_code(challenge, cast(str, req.email_code)):
+            await session.commit()  # the miss counts
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, ev.CODE_INVALID)
+        ev.consume(challenge)
+        if await session.scalar(
+            select(User.id).where(User.email == email)
+        ) is not None or await email_reserved(session, email):
+            await session.commit()
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, SIGNUP_UNAVAILABLE)
+        try:
+            # A policy published since the code was sent was never shown to this person.
+            validate_account_acceptance(AccountAcceptanceRequest(**ceremony["acceptance"]))
+        except HTTPException as exc:
+            await session.commit()
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, exc.detail) from None
+        # The attestation is when the boxes were ticked, not when the code was typed.
+        accepted_at = datetime.fromisoformat(ceremony["submitted_at"])
+    elif await session.scalar(
+        select(User.id).where(User.email == email)
+    ) is not None or await email_reserved(session, email):
+        # Checked again here: an address can become reserved (a rescue link restoring it)
+        # between the start and this finish.
+        raise HTTPException(status.HTTP_409_CONFLICT, "email already registered")
+    context = None
+    if auth_api._enforced():
+        async with auth_api._session_refusals(session):
+            context = await auth_api._signin_context(session, request, purpose="signin")
+
+    user = User(
+        id=user_id,
+        email=email,
+        password_hash=unusable_password_hash(),
+        opaque_record=record_bytes,
+        opaque_cred_version=1,
+        has_secret_key=req.has_secret_key,
+        pub_user_kem=pub_user_kem,
+        pub_user_sign=pub_user_sign,
+        wrapped_user_keys=wrapped_user_keys,
+        wrapped_vk_journal=wrapped_vk_journal,
+        display_name=ceremony["display_name"],
+        country=ceremony["country"],
+        # Set only by the proven code; ``_maybe_promote_superuser`` trusts nothing else.
+        email_verified_at=datetime.now(UTC) if verify_first else None,
+        date_style="auto",
+        time_style="auto",
+    )
+    auth_api._maybe_promote_superuser(user)
+    session.add(user)
+    try:
+        await session.flush()
+    except IntegrityError:
+        # A concurrent signup or invitation won the address between the check and here.
+        await session.rollback()
+        if verify_first:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, SIGNUP_UNAVAILABLE) from None
+        raise HTTPException(status.HTTP_409_CONFLICT, "email already registered") from None
+
+    settings = get_settings()
+    await admit_person_creation(session, actor_user_id=user.id, incoming=1)
+    family = Family(
+        id=family_id,
+        name=ceremony["family_name"],
+        is_personal=True,
+        member_seats=settings.default_member_seats,
+        user_seats=settings.default_user_seats,
+        storage_quota_bytes=(
+            settings.default_storage_mb * 1024 * 1024
+            if settings.default_storage_mb is not None
+            else None
+        ),
+    )
+    session.add(family)
+    await session.flush()
+    session.add(Membership(user_id=user.id, family_id=family.id, role=Role.owner))
+    self_member = FamilyMember(
+        family_id=family.id,
+        user_id=user.id,
+        is_self=True,
+        display_name="",
+    )
+    session.add(self_member)
+    await session.flush()
+    session.add(SharingPolicy(family_id=family.id))
+    await mark_rollups_current(session, family.id)
+    await provision_tno_family_key(
+        session,
+        family.id,
+        owner_user_id=user.id,
+        wrapped_vk=w_vk,
+        owner_signature=w_vk_sig,
+        pub_vault=pub_vault,
+        pub_vault_owner_sig=pv_owner_sig,
+        pub_vault_private=pub_vault_private,
+        pub_vault_private_owner_sig=pvp_owner_sig,
+        recovery_wrapped_dek=recovery_wrapped,
+        recovery_hsm_wrapped=escrow_blob,
+        strict_tno=req.strict_tno,
+        kc_std=kc_std,
+        kc_priv=kc_priv,
+    )
+    async with open_public_family_cipher(session, family.id, member_id=self_member.id) as pub_c:
+        self_member.display_name_ciphertext = pub_c.encrypt_str(
+            ceremony["display_name"], context=self_member.aad_context("display_name_ciphertext")
+        )
+    await record_audit(
+        session,
+        actor_type=ActorType.user,
+        actor_id=str(user.id),
+        action=AuditAction.unit_create,
+        family_id=family.id,
+        resource=str(family.id),
+    )
+    await session.flush()
+    await record_account_acceptance(
+        session, user, AccountAcceptanceRequest(**ceremony["acceptance"]), accepted_at=accepted_at
+    )
+    device, _ = await security_alerts.resolve_device(
+        session,
+        user,
+        device_id=request.headers.get("x-device-id", ""),
+        device_name=request.headers.get("x-device-name", ""),
+        platform=request.headers.get("x-client", ""),
+        user_agent=request.headers.get("user-agent", ""),
+        identity=client_identity(request),
+    )
+    if auth_api._enforced():
+        async with auth_api._session_refusals(session):
+            out, _ = await auth_api._issue_session(
+                session, request, response, user=user, context=context, device=device
+            )
+        auth_api._emit_first_session(request, user.id)
+        return out
+    await session.commit()
+    auth_api._emit_first_session(request, user.id)
+    return auth_api._issue_tokens(user, device)
+
+
+@router.post("/opaque/login/start", response_model=OpaqueLoginStartOut)
+async def opaque_login_start(
+    req: OpaqueLoginStartIn,
+    request: Request,
+    session: AsyncSession = Depends(get_session),
+    redis: Any = Depends(get_redis),
+) -> OpaqueLoginStartOut:
+    """OPAQUE step 1 (``KE1 -> KE2``). Charges a per-account budget refunded on valid ``KE3``."""
+    ke1 = _decode_b64_exact(req.ke1, 98, "ke1")
+    email = req.email.strip().lower()
+    reservation = require_auth_admission(
+        await auth_admit(
+            redis,
+            purpose="login",
+            identity=client_identity(request),
+            account_key=auth_account_key(email),
+        )
+    )
+    reservation_finished = False
+    try:
+        user = await session.scalar(select(User).where(User.email == email))
+        if user is not None and (not user.is_active or user.is_demo or user.opaque_record is None):
+            user = None
+
+        blinded = ke1[:33]
+        client_eph_pub = ke1[65:98]
+        record: OpaqueRegistrationRecord | None = None
+        if user is not None:
+            try:
+                record = OpaqueRegistrationRecord.from_bytes(cast(bytes, user.opaque_record))
+            except OpaqueProtocolError:
+                # An account rescue leaves a record nothing can open. It answers like an
+                # unknown address (never a 500) until a reset installs a new credential.
+                user = None
+        if user is not None:
+            eval_out = await get_khs_client().evaluate_oprf(
+                user_ref=str(user.id),
+                cred_version=user.opaque_cred_version,
+                blinded_element=blinded,
+                client_eph_pub=client_eph_pub,
+                is_dummy=False,
+            )
+        else:
+            eval_out = await get_khs_client().evaluate_oprf(
+                user_ref=email,
+                cred_version=1,
+                blinded_element=blinded,
+                client_eph_pub=client_eph_pub,
+                is_dummy=True,
+            )
+
+        try:
+            ke2, state = opaque_server_respond_login(
+                ke1,
+                server_static_pub=eval_out.server_public_key,
+                record=record,
+                user_identity=email,
+                dummy_seed=opaque_dummy_seed(),
+                precomputed_evaluated=eval_out.evaluated_element,
+                precomputed_dh2=eval_out.dh2,
+            )
+        except OpaqueProtocolError as exc:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "invalid ke1") from exc
+
+        cid = await _save_ceremony(
+            redis,
+            "login",
+            {
+                "email": email,
+                "user_id": str(user.id) if user is not None else None,
+                "cred_version": user.opaque_cred_version if user is not None else 1,
+                **_ceremony_proof_state(state),
+            },
+        )
+        finished = await auth_finish(redis, reservation, outcome="failed")
+        reservation_finished = True
+        if not finished:
+            raise security_store_unavailable()
+        return OpaqueLoginStartOut(ceremony_id=cid, ke2=b64u_encode(ke2))
+    except BaseException:
+        if not reservation_finished:
+            with contextlib.suppress(Exception):
+                await auth_finish(redis, reservation, outcome="cancelled")
+        raise
+
+
+@router.post(
+    "/opaque/login/finish",
+    response_model=LoginResult | SessionOut | TwofaChallengeOut | PasskeyFactorChallengeOut,
+    responses=SESSION_ERROR_RESPONSES,
+    dependencies=[Depends(patient_issuer_guard)],
+)
+async def opaque_login_finish(
+    req: OpaqueLoginFinishIn,
+    request: Request,
+    response: Response,
+    session: AsyncSession = Depends(get_session),
+    redis: Any = Depends(get_redis),
+) -> (
+    LoginResult
+    | TwofaChallengeOut
+    | PasskeyFactorChallengeOut
+    | NativeSessionOut
+    | BrowserSessionOut
+):
+    """OPAQUE step 2 (``KE3`` verification). ``/opaque/login/start`` charged the account's
+    failure budget for this ceremony; a bad ``KE3`` adds no second failure, and only a valid
+    one with no second factor pending clears the ledger."""
+    ke3 = _decode_b64_exact(req.ke3, 32, "ke3")
+    ceremony = await _pop_ceremony(redis, "login", req.ceremony_id)
+    email = str(ceremony["email"]) if ceremony is not None else "expired@invalid.local"
+    reservation = require_auth_admission(
+        await auth_admit(
+            redis,
+            purpose="opaque_login_finish",
+            identity=client_identity(request),
+            account_key=auth_account_key(email),
+        )
+    )
+    reservation_finished = False
+    try:
+        user: User | None = None
+        valid = False
+        if ceremony is not None and ceremony.get("user_id"):
+            user = await session.get(User, UUID(str(ceremony["user_id"])))
+            if (
+                user is not None
+                and user.is_active
+                and not user.is_demo
+                and user.opaque_cred_version == int(ceremony["cred_version"])
+            ):
+                valid = _ke3_matches(ceremony, ke3)
+
+        if not valid or user is None:
+            account_id = user.id if user is not None else None
+            emit(
+                SignalKind.LOGIN_FAILED,
+                request=request,
+                user_id=account_id,
+                subject=None if account_id else email,
+            )
+            finished = await auth_finish(redis, reservation, outcome="failed")
+            reservation_finished = True
+            await auth_api._record_auth_signal(
+                session, AuditAction.login_failed, account_id, email=email
+            )
+            if not finished:
+                raise security_store_unavailable()
+            raise HTTPException(status.HTTP_401_UNAUTHORIZED, "invalid credentials")
+
+        version_before = user.token_version
+        cred_before = (
+            user.opaque_record,
+            user.opaque_cred_version,
+            user.totp_enabled,
+            user.totp_secret,
+        )
+        # Decided once here for the ledger; ``_signin_result`` rechecks it under the account
+        # lock. A valid KE3 refunds the attempt charged at /opaque/login/start by clearing
+        # the ledger, but never before a pending second factor completes (as /auth/login).
+        second_factor = user.totp_enabled or await passkey_is_only_factor(session, user)
+        finished = await auth_finish(
+            redis, reservation, outcome="passed" if second_factor else "complete"
+        )
+        reservation_finished = True
+        if not finished:
+            raise security_store_unavailable()
+
+        locked = await lock_credential_user(session, user.id, token_version=version_before)
+        if (
+            (
+                locked.opaque_record,
+                locked.opaque_cred_version,
+                locked.totp_enabled,
+                locked.totp_secret,
+            )
+            != cred_before
+            or not locked.is_active
+            or locked.is_demo
+        ):
+            raise HTTPException(status.HTTP_401_UNAUTHORIZED, "invalid credentials")
+        link_epoch = auth_links.auth_credential_epoch(locked)
+        auth_api._maybe_promote_superuser(locked)
+        uid = locked.id
+        result = await auth_api._signin_result(
+            session, redis, request, locked, response, password_path=True
+        )
+        await auth_links.invalidate_changed_auth_links(
+            redis, cast(User, await session.get(User, uid, populate_existing=True)), link_epoch
+        )
+        return result
+    except BaseException:
+        if not reservation_finished:
+            with contextlib.suppress(Exception):
+                await auth_finish(redis, reservation, outcome="cancelled")
+        raise
+
+
+@router.get("/vault-keys", response_model=VaultKeysOut)
+async def get_vault_keys(
+    request: Request,
+    current: CurrentUser = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+    redis: Any = Depends(get_redis),
+) -> VaultKeysOut:
+    """Fetch the authenticated user's MUK-wrapped key bundle and per-family wrapped keys."""
+    reservation = await admit_authenticated(redis, current, request, "security_read")
+    if not await auth_finish(redis, reservation, outcome="passed"):
+        raise security_store_unavailable()
+
+    user = current.user
+    rows = (
+        await session.execute(
+            select(FamilyMemberKey, FamilyKey)
+            .join(FamilyKey, FamilyKey.family_id == FamilyMemberKey.family_id)
+            .join(
+                Membership,
+                (Membership.family_id == FamilyMemberKey.family_id)
+                & (Membership.user_id == FamilyMemberKey.user_id),
+            )
+            .where(FamilyMemberKey.user_id == user.id)
+        )
+    ).all()
+
+    signer_ids = {fmk.signer_user_id for fmk, _ in rows if fmk.signer_user_id is not None}
+    signer_pubs: dict[UUID, bytes] = {}
+    if signer_ids:
+        signer_rows = (
+            await session.execute(
+                select(User.id, User.pub_user_sign).where(User.id.in_(signer_ids))
+            )
+        ).all()
+        for sid, spub in signer_rows:
+            if spub:
+                signer_pubs[sid] = bytes(spub)
+
+    family_out = [
+        FamilyMemberKeyOut(
+            family_id=fmk.family_id,
+            key_epoch=fmk.key_epoch,
+            strict_tno=fk.strict_tno,
+            recovery_escrow_active=fk.recovery_hsm_wrapped is not None and not fk.strict_tno,
+            pub_vault=b64u_encode(fk.pub_vault) if fk.pub_vault else None,
+            pub_vault_private=b64u_encode(fk.pub_vault_private) if fk.pub_vault_private else None,
+            pub_vault_owner_sig=(
+                b64u_encode(fk.pub_vault_sig[:64])
+                if fk.pub_vault_sig and len(fk.pub_vault_sig) >= 96
+                else None
+            ),
+            pub_vault_private_owner_sig=(
+                b64u_encode(fk.pub_vault_private_sig[:64])
+                if fk.pub_vault_private_sig and len(fk.pub_vault_private_sig) >= 96
+                else None
+            ),
+            wrapped_vk=b64u_encode(fmk.wrapped_vk),
+            signer_user_id=fmk.signer_user_id,
+            signer_pub_user_sign=(
+                b64u_encode(signer_pubs[fmk.signer_user_id])
+                if fmk.signer_user_id and fmk.signer_user_id in signer_pubs
+                else None
+            ),
+            signature=b64u_encode(fmk.signature) if fmk.signature else "",
+        )
+        for fmk, fk in rows
+        # A wrap kept through a reset is sealed to the replaced public key: not a held key.
+        if password_reset_hold.wrap_is_usable(user, fmk)
+    ]
+
+    held = {
+        (fmk.family_id, fmk.key_epoch)
+        for fmk, _ in rows
+        if password_reset_hold.wrap_is_usable(user, fmk)
+    }
+    pending = (
+        []
+        if user.is_demo
+        else [
+            PendingFamilyKeyOut(family_id=family_id, key_epoch=epoch)
+            for family_id, epoch in (
+                await session.execute(
+                    select(FamilyKey.family_id, FamilyKey.key_epoch)
+                    .join(Membership, Membership.family_id == FamilyKey.family_id)
+                    .where(
+                        Membership.user_id == user.id,
+                        FamilyKey.custody_mode == CUSTODY_TNO_V3,
+                    )
+                    .order_by(FamilyKey.family_id)
+                )
+            ).all()
+            if (family_id, epoch) not in held
+        ]
+    )
+
+    demo_bundles: list[DemoVaultBundleOut] = []
+    if user.is_demo:
+        demo_fks = (
+            await session.scalars(
+                select(FamilyKey)
+                .join(Membership, Membership.family_id == FamilyKey.family_id)
+                .where(Membership.user_id == user.id, FamilyKey.custody_mode == CUSTODY_TNO_V3)
+            )
+        ).all()
+        for dfk in demo_fks:
+            dbun = deterministic_demo_vault_bundle(dfk.family_id, key_epoch=dfk.key_epoch)
+            assert (  # noqa: S101
+                dbun.dk_private is not None
+                and dbun.priv_vault_seed is not None
+                and dbun.priv_vault_private_seed is not None
+            )
+            demo_bundles.append(
+                DemoVaultBundleOut(
+                    family_id=dfk.family_id,
+                    key_epoch=dfk.key_epoch,
+                    dk_standard=b64u_encode(bytes(dbun.dk_standard)),
+                    dk_private=b64u_encode(bytes(dbun.dk_private)),
+                    priv_vault_seed=b64u_encode(bytes(dbun.priv_vault_seed)),
+                    priv_vault_private_seed=b64u_encode(bytes(dbun.priv_vault_private_seed)),
+                )
+            )
+
+    return VaultKeysOut(
+        user_id=user.id,
+        has_secret_key=user.has_secret_key,
+        pub_user_kem=b64u_encode(user.pub_user_kem) if user.pub_user_kem else None,
+        pub_user_sign=b64u_encode(user.pub_user_sign) if user.pub_user_sign else None,
+        wrapped_user_keys=b64u_encode(user.wrapped_user_keys) if user.wrapped_user_keys else None,
+        wrapped_vk_journal=b64u_encode(user.wrapped_vk_journal)
+        if user.wrapped_vk_journal
+        else None,
+        family_keys=family_out,
+        pending_family_keys=pending,
+        demo_bundles=demo_bundles,
+        vault_epoch=EPOCH_STORE.current_epoch().to_header_dict(),
+    )
+
+
+def _strict_needs_opaque_proof(req: StrictTnoIn, user: User) -> bool:
+    """Whether a strict-mode commit proves the current OPAQUE credential."""
+    return (
+        req.opaque_record is not None
+        or req.wrapped_user_keys is not None
+        or (req.strict_tno is not None and user.opaque_record is not None)
+        or req.rebind_ceremony_id is not None
+        or req.rebind_ke3 is not None
+    )
+
+
+async def _factor_enrolled(session: AsyncSession, user: User) -> bool:
+    return user.totp_enabled or await passkey_is_only_factor(session, user)
+
+
+@router.post(
+    "/strict-tno",
+    response_model=StrictTnoOut,
+    responses=SECURITY_HOLD_RESPONSES,
+    dependencies=[Depends(patient_replacement_guard)],
+)
+async def configure_strict_tno(
+    req: StrictTnoIn,
+    request: Request,
+    response: Response,
+    current: CurrentUser = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+    redis: Any = Depends(get_redis),
+    step_up_token: str | None = Header(default=None, alias="X-Step-Up-Token"),
+) -> StrictTnoOut:
+    """Owner toggle for strict mode (wiping 72h ``Pub_Recovery`` escrow, pausing
+    scheduled email reports, and revoking hosted OAuth MCP grants) + optional 2-step 31-character
+    Client Secret Key enrollment.
+
+    Held on a new device like every credential change, and the step that carries the OPAQUE
+    proof also needs the enrolled second factor: the KE3 proves the password only."""
+    await require_settled_device(session, current)
+    rebind_start = req.rebind_blinded_element is not None or req.rebind_ke1 is not None
+    factor = (
+        await auth_api.prepare_second_factor(
+            redis,
+            current,
+            request,
+            session,
+            "credential_change",
+            req.totp_code,
+            auth_api.reauth_passkey(req),
+        )
+        if not rebind_start and _strict_needs_opaque_proof(req, current.user)
+        else None
+    )
+    reservation = await admit_authenticated(redis, current, request, "credential_change")
+    reservation_finished = False
+    try:
+        membership = await session.scalar(
+            select(Membership).where(
+                Membership.family_id == req.family_id, Membership.user_id == current.user_id
+            )
+        )
+        if membership is None or membership.role != Role.owner:
+            raise HTTPException(
+                status.HTTP_403_FORBIDDEN, "only a family owner can change this setting"
+            )
+
+        fk = await session.scalar(select(FamilyKey).where(FamilyKey.family_id == req.family_id))
+        if fk is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "family key not found")
+
+        if rebind_start:
+            next_version: int | None = None
+            eval_out_elem: str | None = None
+            eval_out_pk: str | None = None
+            if req.rebind_blinded_element is not None:
+                blinded = _decode_b64_exact(
+                    req.rebind_blinded_element, 33, "rebind_blinded_element"
+                )
+                next_version = current.user.opaque_cred_version + 1
+                eval_out = await get_khs_client().evaluate_oprf(
+                    user_ref=str(current.user_id),
+                    cred_version=next_version,
+                    blinded_element=blinded,
+                )
+                eval_out_elem = b64u_encode(eval_out.evaluated_element)
+                eval_out_pk = b64u_encode(eval_out.server_public_key)
+            rebind_cid: str | None = None
+            rebind_ke2_b64: str | None = None
+            if req.rebind_ke1 is not None and current.user.opaque_record is not None:
+                rebind_cid, rebind_ke2_b64 = await start_credential_proof(
+                    redis, current.user, req.rebind_ke1, prefix="rebind", field_name="rebind_ke1"
+                )
+            # KE2 lets the caller test one password guess offline, so a started proof is
+            # charged now; the valid KE3 on the second step clears it.
+            if not await auth_finish(
+                redis, reservation, outcome="failed" if rebind_cid is not None else "passed"
+            ):
+                raise security_store_unavailable()
+            reservation_finished = True
+            return StrictTnoOut(
+                family_id=req.family_id,
+                strict_tno=fk.strict_tno,
+                recovery_escrow_active=fk.recovery_hsm_wrapped is not None and not fk.strict_tno,
+                has_secret_key=current.user.has_secret_key,
+                rebind_cred_version=next_version,
+                rebind_evaluated_element=eval_out_elem,
+                rebind_server_public_key=eval_out_pk,
+                rebind_ceremony_id=rebind_cid,
+                rebind_ke2=rebind_ke2_b64,
+            )
+
+        changing_cred = req.opaque_record is not None or req.wrapped_user_keys is not None
+        changing_strict = req.strict_tno is not None
+        # Step-up / current OPAQUE credential proof: required for ANY credential change
+        # (whether or not has_secret_key is set) AND for toggling strict_tno in either direction.
+        # Verified (and its ceremony spent, once) HERE, before any lock, so the proof's Redis
+        # work never runs under the family crypto lock or the account row lock; so is the
+        # recent-auth receipt a strict toggle without an OPAQUE proof needs. Under the locks
+        # the proven credential version (or the receipt's binding, read from the database)
+        # must still be the current one. Three remote calls DO still run under both locks: on
+        # a request without an OPAQUE proof, ``auth_finish(..., "passed")`` (Redis); when an
+        # escrow blob is supplied, ``validate_escrow`` (recovery service); and when strict mode
+        # turns on or the credential advances, ``cancel_user_holds_or_503`` (recovery service),
+        # which must stay before the commit so a failed cancel rolls the change back.
+        needs_opaque_proof = _strict_needs_opaque_proof(req, current.user)
+        proven_version: int | None = None
+        if needs_opaque_proof:
+            if not req.rebind_ceremony_id or not req.rebind_ke3:
+                raise HTTPException(
+                    status.HTTP_400_BAD_REQUEST,
+                    "current OPAQUE credential proof is required",
+                )
+            rebind_valid = await check_credential_proof(
+                redis,
+                current.user,
+                req.rebind_ceremony_id,
+                req.rebind_ke3,
+                prefix="rebind",
+                field_name="rebind_ke3",
+            )
+            if not rebind_valid:
+                finished = await auth_finish(redis, reservation, outcome="failed")
+                reservation_finished = True
+                if not finished:
+                    raise security_store_unavailable()
+                raise HTTPException(status.HTTP_400_BAD_REQUEST, "invalid current credentials")
+            # A valid current-credential proof clears the attempt its start charged, whatever
+            # this request does next (a 409 or 422 below must not leave it charged).
+            if not await auth_finish(redis, reservation, outcome="complete"):
+                raise security_store_unavailable()
+            reservation_finished = True
+            proven_version = current.user.opaque_cred_version
+        recent_auth = (
+            await require_recent_auth(redis, current, request, req.family_id, token=step_up_token)
+            if not needs_opaque_proof and changing_strict
+            else None
+        )
+
+        await acquire_family_crypto_lock(session, req.family_id, blocking=True)
+        membership = await session.scalar(
+            select(Membership)
+            .where(Membership.family_id == req.family_id, Membership.user_id == current.user_id)
+            .execution_options(populate_existing=True)
+        )
+        if membership is None or membership.role != Role.owner:
+            raise HTTPException(
+                status.HTTP_403_FORBIDDEN, "only a family owner can change this setting"
+            )
+        fk = await session.scalar(
+            select(FamilyKey)
+            .where(FamilyKey.family_id == req.family_id)
+            .execution_options(populate_existing=True)
+        )
+        if fk is None:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "family key not found")
+
+        # A credential change ends every session, this one included, and hands this login a
+        # replacement: under enforce that is a rotating session, so the browser's context is
+        # locked here, before the account (family -> context -> account), as at sign-in.
+        context = None
+        if changing_cred and auth_api._enforced():
+            async with auth_api._session_refusals(session):
+                context = await auth_api._signin_context(session, request, purpose="replace")
+                if (context.id if context is not None else None) != current.browser_context_id:
+                    raise session_core.SessionRefusal(409, "auth_context_superseded")
+        locked_user = await lock_credential_user(
+            session, current.user_id, token_version=current.token_version
+        )
+        prior_epoch = auth_links.auth_credential_epoch(locked_user)
+        now = datetime.now(UTC)
+        needs_proof_now = (
+            changing_cred
+            or (changing_strict and locked_user.opaque_record is not None)
+            or needs_opaque_proof
+        )
+        if needs_proof_now and (
+            proven_version is None or locked_user.opaque_cred_version != proven_version
+        ):
+            # The credential changed (or became OPAQUE) between the proof and the locks.
+            raise HTTPException(status.HTTP_409_CONFLICT, CURRENT_CREDENTIAL_CHANGED)
+        if needs_proof_now and factor is None and await _factor_enrolled(session, locked_user):
+            # A factor enrolled after the preflight: this request never proved it.
+            raise HTTPException(status.HTTP_409_CONFLICT, CURRENT_CREDENTIAL_CHANGED)
+        if factor is not None:
+            await auth_api.recheck_reauth(session, locked_user, factor)
+        if recent_auth is not None:
+            # Database only: the receipt still binds this login's current credential.
+            await recheck_receipt_binding(session, current, request, recent_auth)
+
+        cred_advanced = False
+        if changing_cred:
+            if (
+                req.opaque_record is None
+                or req.wrapped_user_keys is None
+                or req.has_secret_key is None
+            ):
+                raise HTTPException(
+                    status.HTTP_422_UNPROCESSABLE_CONTENT,
+                    "opaque_record, wrapped_user_keys, and has_secret_key must be updated together",
+                )
+            if locked_user.wrapped_vk_journal is not None and req.wrapped_vk_journal is None:
+                raise HTTPException(
+                    status.HTTP_422_UNPROCESSABLE_CONTENT,
+                    "wrapped_vk_journal must be re-wrapped when replacing OPAQUE credentials",
+                )
+            if req.cred_version is None:
+                raise HTTPException(
+                    status.HTTP_422_UNPROCESSABLE_CONTENT,
+                    "cred_version is required when updating opaque_record",
+                )
+            if req.cred_version != locked_user.opaque_cred_version + 1:
+                raise HTTPException(
+                    status.HTTP_409_CONFLICT, "stale opaque credential version; retry"
+                )
+            rec = _decode_b64_exact(req.opaque_record, OPAQUE_RECORD_LEN, "opaque_record")
+            OpaqueRegistrationRecord.from_bytes(rec)
+            w_keys = _decode_b64_exact(req.wrapped_user_keys, 93, "wrapped_user_keys")
+            locked_user.opaque_cred_version = req.cred_version
+            locked_user.opaque_record = rec
+            locked_user.wrapped_user_keys = w_keys
+            if req.wrapped_vk_journal is not None:
+                locked_user.wrapped_vk_journal = _decode_b64_exact(
+                    req.wrapped_vk_journal, 61, "wrapped_vk_journal"
+                )
+            locked_user.has_secret_key = req.has_secret_key
+            if auth_api._enforced():
+                await session_core.revoke_user_sessions_locked(
+                    session,
+                    user=locked_user,
+                    now=now,
+                    reason="password_change",
+                    replacement_device_id=current.device_id,
+                )
+            else:
+                locked_user.token_version += 1
+                revoke_devices = update(UserDevice).where(
+                    UserDevice.user_id == locked_user.id,
+                    UserDevice.revoked_at.is_(None),
+                )
+                if current.device_id is not None:
+                    revoke_devices = revoke_devices.where(UserDevice.id != current.device_id)
+                await session.execute(revoke_devices.values(revoked_at=now))
+            await revoke_all_for_user(
+                session,
+                locked_user.id,
+                principal=current.principal,
+                reason="opaque credential change",
+            )
+            cred_advanced = True
+            await password_reset_hold.cancel_hold(
+                session,
+                locked_user.id,
+                reason=password_reset_hold.CANCELLED_BY_PASSWORD_CHANGE,
+            )
+
+        if not needs_opaque_proof:
+            if not await auth_finish(redis, reservation, outcome="passed"):
+                raise security_store_unavailable()
+            reservation_finished = True
+
+        next_strict = fk.strict_tno if req.strict_tno is None else req.strict_tno
+        fk.strict_tno = next_strict
+        if next_strict:
+            fk.recovery_hsm_wrapped = None
+            # No recovery-escrow hold, and no grant a released one left, outlives strict mode.
+            await password_reset_hold.cancel_escrow_hold(session, locked_user)
+            await session.execute(
+                update(ReportSchedule)
+                .where(ReportSchedule.family_id == req.family_id, ReportSchedule.active.is_(True))
+                .values(active=False)
+            )
+            oauth_grant_ids = select(McpGrant.id).where(
+                McpGrant.family_id == req.family_id,
+                McpGrant.client_id.is_not(None),
+            )
+            await session.execute(
+                update(McpToken)
+                .where(
+                    McpToken.family_id == req.family_id,
+                    McpToken.grant_id.in_(oauth_grant_ids),
+                )
+                .values(revoked_at=now, wrapped_dk_standard=None)
+            )
+            await session.execute(
+                update(McpGrant)
+                .where(
+                    McpGrant.family_id == req.family_id,
+                    McpGrant.client_id.is_not(None),
+                    McpGrant.revoked_at.is_(None),
+                )
+                .values(revoked_at=now)
+            )
+            bg_grants = (
+                await session.scalars(
+                    select(BreakGlassGrant).where(BreakGlassGrant.family_id == req.family_id)
+                )
+            ).all()
+            for bg in bg_grants:
+                if (
+                    bg.active
+                    or bg.wrapped_share_a is not None
+                    or bg.wrapped_share_b is not None
+                    or bg.wrapped_vault_bundle is not None
+                ):
+                    await breakglass_svc.retire_grant_requests(
+                        session, bg.id, reason="strict_tno_on"
+                    )
+                    bg.wrapped_share_a = None
+                    bg.wrapped_share_b = None
+                    bg.wrapped_vault_bundle = None
+                    bg.active = False
+        elif req.recovery_hsm_wrapped is not None:
+            escrow_blob = _decode_b64_exact(
+                req.recovery_hsm_wrapped, _ESCROW_V4_BLOB_LEN, "recovery_hsm_wrapped"
+            )
+            try:
+                await get_recovery_hsm_client().validate_escrow(
+                    user_id=current.user_id,
+                    email=locked_user.email,
+                    families=[(req.family_id, escrow_blob)],
+                )
+            except httpx.HTTPStatusError as exc:
+                if exc.response.status_code == 422:
+                    raise HTTPException(
+                        status.HTTP_422_UNPROCESSABLE_CONTENT, "invalid recovery escrow blob"
+                    ) from None
+                raise HTTPException(
+                    status.HTTP_503_SERVICE_UNAVAILABLE, RECOVERY_ESCROW_SERVICE_DOWN
+                ) from exc
+            except httpx.HTTPError as exc:
+                raise HTTPException(
+                    status.HTTP_503_SERVICE_UNAVAILABLE, RECOVERY_ESCROW_SERVICE_DOWN
+                ) from exc
+            fk.recovery_hsm_wrapped = escrow_blob
+
+        await record_audit(
+            session,
+            actor_type=ActorType.user,
+            actor_id=str(current.user_id),
+            action=AuditAction.strict_mode_change,
+            family_id=req.family_id,
+            reason="strict_tno_on" if next_strict else "strict_tno_off",
+        )
+        locked_email = locked_user.email
+        if next_strict or cred_advanced:
+            await cancel_user_holds_or_503(
+                current.user_id,
+                reason="strict_tno_on" if next_strict else "password_changed",
+            )
+        device: UserDevice | None = None
+        if cred_advanced and current.device_id is not None:
+            device = await session.get(UserDevice, current.device_id)
+        fresh_tokens: TokenPair | NativeSessionOut | BrowserSessionOut | None = None
+        if cred_advanced and auth_api._enforced():
+            # Commits the change with the replacement session, once.
+            async with auth_api._session_refusals(session):
+                fresh_tokens, _ = await auth_api._issue_session(
+                    session, request, response, user=locked_user, context=context, device=device
+                )
+        else:
+            await session.commit()
+            if cred_advanced:
+                fresh_tokens = auth_api._issue_tokens(locked_user, device)
+        if cred_advanced:
+            await auth_links.invalidate_auth_links(
+                redis, email=locked_email, credential_epoch=prior_epoch
+            )
+        return StrictTnoOut(
+            family_id=req.family_id,
+            strict_tno=fk.strict_tno,
+            recovery_escrow_active=fk.recovery_hsm_wrapped is not None and not fk.strict_tno,
+            has_secret_key=locked_user.has_secret_key,
+            tokens=fresh_tokens,
+        )
+    except BaseException:
+        if not reservation_finished:
+            with contextlib.suppress(Exception):
+                await auth_finish(redis, reservation, outcome="cancelled")
+        raise
+
+
+@router.post("/recovery-escrow/start", response_model=RecoveryEscrowStartOut, status_code=201)
+async def start_recovery_escrow(
+    req: RecoveryEscrowStartIn,
+    request: Request,
+    session: AsyncSession = Depends(get_session),
+    redis: Any = Depends(get_redis),
+) -> RecoveryEscrowStartOut:
+    """Start a 72-hour Tier-1 recovery hold inside ``recovery-hsm``."""
+    await admit_request(redis, request, "recover")
+    if not recovery_hsm_enabled():
+        raise HTTPException(status.HTTP_404_NOT_FOUND, RECOVERY_ESCROW_DISABLED)
+    pub_client_rec = _decode_b64_exact(req.pub_client_rec, XWING_PK_LEN, "pub_client_rec")
+    _validate_xwing_pk(pub_client_rec, "pub_client_rec")
+    email = req.email.strip().lower()
+    _unavailable = HTTPException(status.HTTP_400_BAD_REQUEST, RECOVERY_ESCROW_REFUSED)
+    if not req.reset_token:
+        raise _unavailable
+
+    user = await session.scalar(select(User).where(User.email == email))
+    if user is None or not user.is_active or user.is_demo or user.opaque_record is None:
+        # Mirror token decode work so unknown accounts have comparable timing and identical error.
+        # A login with no OPAQUE record has no zero-knowledge credential an escrow release
+        # could replace, and its hold must never reach the password-era release cron.
+        with contextlib.suppress(Exception):
+            decode_token(req.reset_token, expected_type="reset")
+        raise _unavailable
+    if _live_staged_grant(user, datetime.now(UTC)) is not None:
+        # A released hold's grant may still be finishing a reset on the device it went to;
+        # a new hold replaces that release only once the grant is gone (spent, expired or
+        # voided). Refused before the link is spent.
+        raise _unavailable
+    escrow_fks = (
+        await session.scalars(
+            select(FamilyKey)
+            .join(Membership, Membership.family_id == FamilyKey.family_id)
+            .where(
+                Membership.user_id == user.id,
+                Membership.role == Role.owner,
+                FamilyKey.strict_tno.is_(False),
+                FamilyKey.recovery_hsm_wrapped.is_not(None),
+            )
+        )
+    ).all()
+    if not escrow_fks:
+        # Nothing to escrow: refused before the link is spent, so it still works for the
+        # ordinary reset. Same token work and error as every other refusal.
+        with contextlib.suppress(Exception):
+            decode_token(req.reset_token, expected_type="reset")
+        raise _unavailable
+    families = [(fk.family_id, cast(bytes, fk.recovery_hsm_wrapped)) for fk in escrow_fks]
+    # One link starts escrow at most once, in every session mode: its mail record is spent
+    # HERE, before the recovery service is called, on the authority branch too (enforce). Of
+    # two concurrent starts with one link only one gets past this; the authority row is
+    # consumed again under the account lock below.
+    try:
+        authority_id = await _reset_token_authority(
+            session, redis, user, req.reset_token, consume_mail=True
+        )
+    except HTTPException as exc:
+        if exc.status_code == status.HTTP_400_BAD_REQUEST:
+            raise _unavailable from None
+        raise
+    user_id, user_email = user.id, user.email
+    # The only released recovery-service hold this start may replace: the one whose grant
+    # is staged here and no longer live (checked above). Any other released hold, including
+    # one released after this read, makes the recovery service refuse under its own lock.
+    released_hold_id = _lapsed_grant_hold_id(user)
+    # The recovery-service call is made before any row lock is taken; if the locked step
+    # below refuses, the hold it opened is cancelled again.
+    await session.rollback()
+    try:
+        hsm_out = await get_recovery_hsm_client().create_hold(
+            user_id=user_id,
+            email=user_email,
+            pub_client_rec=pub_client_rec,
+            families=families,
+            supersede_released_hold_id=released_hold_id,
+        )
+    except httpx.HTTPStatusError as exc:
+        if exc.response.status_code in (409, 422):
+            raise _unavailable from None
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE, RECOVERY_ESCROW_SERVICE_DOWN
+        ) from exc
+    except httpx.HTTPError as exc:
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE, RECOVERY_ESCROW_SERVICE_DOWN
+        ) from exc
+    try:
+        locked = await lock_credential_user(session, user_id)
+        now = datetime.now(UTC)
+        if authority_id is not None:
+            auth_row = await session.scalar(
+                select(PasswordResetAuthority)
+                .where(PasswordResetAuthority.id == authority_id)
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
+            if auth_row is None or auth_row.consumed_at is not None:
+                raise _unavailable
+            auth_row.consumed_at = now
+        if _live_staged_grant(locked, now) is not None:
+            raise _unavailable  # released since the check above: that recovery finishes first
+        # The later ceremony wins: a staged reset ends here, and the hold row this restarts no
+        # longer names one. The owner is told the earlier request was replaced.
+        earlier = await session.scalar(
+            select(PasswordResetHold.id).where(PasswordResetHold.user_id == locked.id)
+        )
+        replaced = earlier is not None or locked.staged_credential is not None
+        locked.staged_credential = None
+        held = await password_reset_hold.place_hold_locked(
+            session,
+            locked,
+            password_hash=locked.password_hash,
+            now=now,
+            hsm_hold_id=UUID(str(hsm_out["hold_id"])),
+        )
+        await session.commit()
+    except BaseException:
+        with contextlib.suppress(Exception):
+            await session.rollback()
+        # The hold just opened is named by nothing: cancelled durably, never left to mail
+        # the owner and, once released, to block the next start.
+        with contextlib.suppress(Exception):
+            await queue_and_send_hold_end(session, user_id, hsm_out["hold_id"], reason="superseded")
+        raise
+    # The owner is told when the RECOVERY SERVICE releases, which is what the mail says.
+    held = replace(held, release_at=datetime.fromtimestamp(int(hsm_out["release_at"]), UTC))
+    await password_reset_hold.notify_hold_placed(
+        session, redis, user_id=user_id, held=held, escrow=True, replaced=replaced
+    )
+    return RecoveryEscrowStartOut(
+        hold_id=str(hsm_out["hold_id"]),
+        release_at=int(hsm_out["release_at"]),
+        user_id=user_id,
+    )
+
+
+async def _escrow_family_ids(session: AsyncSession, user_id: UUID) -> set[UUID]:
+    """Families whose key this login may recover through the 72-hour escrow right now: an
+    owner membership of a family that is not in strict mode and still has an escrow wrap."""
+    return set(
+        await session.scalars(
+            select(FamilyKey.family_id)
+            .join(Membership, Membership.family_id == FamilyKey.family_id)
+            .where(
+                Membership.user_id == user_id,
+                Membership.role == Role.owner,
+                FamilyKey.strict_tno.is_(False),
+                FamilyKey.recovery_hsm_wrapped.is_not(None),
+            )
+        )
+    )
+
+
+def _live_staged_grant(user: User, now: datetime) -> dict[str, Any] | None:
+    """The grant a released escrow hold left, while unspent, unexpired and staged against the
+    current credential (any hold)."""
+    staged = password_reset_hold.staged_for_current_credential(user)
+    if staged is None or staged.get("kind") != password_reset_hold.STAGED_GRANT:
+        return None
+    try:
+        expires = datetime.fromisoformat(str(staged.get("expires_at")))
+    except ValueError:
+        return None
+    return staged if expires > now else None
+
+
+def _lapsed_grant_hold_id(user: User) -> UUID | None:
+    """The recovery-service hold a staged (no longer live) grant came from, if any."""
+    staged = user.staged_credential
+    if not isinstance(staged, dict) or staged.get("kind") != password_reset_hold.STAGED_GRANT:
+        return None
+    try:
+        return UUID(str(staged.get("hsm_hold_id")))
+    except ValueError:
+        return None
+
+
+def _replayable_grant(user: User, hold_id: UUID, now: datetime) -> dict[str, Any] | None:
+    """The grant an earlier release of ``hold_id`` left, while it is unspent, unexpired and
+    staged against the current credential."""
+    staged = password_reset_hold.staged_for_current_credential(user)
+    if (
+        staged is None
+        or staged.get("kind") != password_reset_hold.STAGED_GRANT
+        or staged.get("hsm_hold_id") != str(hold_id)
+        or not isinstance(staged.get("sealed_grant"), str)
+    ):
+        return None
+    try:
+        expires = datetime.fromisoformat(str(staged.get("expires_at")))
+    except ValueError:
+        return None
+    return staged if expires > now else None
+
+
+_RECOVERY_HOLD_CLOSED = {
+    "code": "recovery_hold_closed",
+    "message": "This recovery hold was cancelled or has already been used.",
+}
+# The same code and words the recovery service's own "no such hold" maps to
+# (``recovery_hsm_client._hold_refusal``): one answer for an unknown address, no hold, or
+# another hold id.
+_RECOVERY_HOLD_NOT_FOUND = {
+    "code": "recovery_hold_not_found",
+    "message": "No recovery hold was found.",
+}
+_RECOVERY_HOLD_SUPERSEDED = {
+    "code": "recovery_hold_superseded",
+    "message": "This recovery request was replaced: the account's password or email changed.",
+}
+
+
+@router.post("/recovery-escrow/release", response_model=RecoveryEscrowReleaseOut)
+async def release_recovery_escrow(
+    req: RecoveryEscrowReleaseIn,
+    request: Request,
+    session: AsyncSession = Depends(get_session),
+    redis: Any = Depends(get_redis),
+) -> RecoveryEscrowReleaseOut:
+    """Release Tier-1 keys re-sealed directly to ``pub_client_rec`` once 72h have elapsed.
+
+    Everything returned is sealed to the device key the hold was started with, so calling it
+    with someone else's email and hold id yields nothing usable, and it can be repeated (a
+    lost answer) until the reset completes or the hold is cancelled. At release the login
+    must still own a non-strict family with an escrow wrap; only those families' bundles are
+    returned, and a login with none left has its hold cancelled."""
+    await admit_request(redis, request, "recover")
+    if not recovery_hsm_enabled():
+        raise HTTPException(status.HTTP_404_NOT_FOUND, RECOVERY_ESCROW_DISABLED)
+    email = req.email.strip().lower()
+    user = await session.scalar(select(User).where(User.email == email))
+    usable = user is not None and user.is_active and not user.is_demo
+    # One answer, after the same reads, for an unknown or inactive address and for a known
+    # one with no hold or another hold id: no unauthenticated account-existence oracle.
+    live_hold = await session.scalar(
+        select(PasswordResetHold).where(
+            PasswordResetHold.user_id == (user.id if usable and user is not None else UUID(int=0))
+        )
+    )
+    no_hold = HTTPException(status.HTTP_404_NOT_FOUND, _RECOVERY_HOLD_NOT_FOUND)
+    if not usable or user is None:
+        raise no_hold
+    if live_hold is None and _replayable_grant(user, req.hold_id, datetime.now(UTC)) is None:
+        raise no_hold
+    if live_hold is not None and live_hold.hsm_hold_id != req.hold_id:
+        # The api row belongs to another ceremony (another escrow, or a reset link).
+        raise no_hold
+    if live_hold is not None and (
+        live_hold.password_fingerprint != password_reset_hold.password_fingerprint(user)
+        or live_hold.email_fingerprint != password_reset_hold.email_fingerprint(user.email)
+    ):
+        raise HTTPException(status.HTTP_409_CONFLICT, _RECOVERY_HOLD_SUPERSEDED)
+    if not await _escrow_family_ids(session, user.id):
+        # Strict mode, a demotion or a removal since the hold began: nothing may release.
+        locked = await lock_credential_user(session, user.id)
+        await password_reset_hold.cancel_escrow_hold(
+            session, locked, reason=password_reset_hold.CANCELLED_AT_RELEASE
+        )
+        queue_hold_end(locked, req.hold_id, reason=password_reset_hold.CANCELLED_AT_RELEASE)
+        locked_id = locked.id
+        await session.commit()
+        await send_hold_ends(session, user_id=locked_id)
+        raise HTTPException(status.HTTP_409_CONFLICT, _RECOVERY_HOLD_CLOSED)
+    user_id = user.id
+    await session.rollback()  # no transaction held across the recovery-service call
+    try:
+        # Refusals (403/404 -> 404, 409, 425 with its timer) arrive as fixed-code errors.
+        released = await get_recovery_hsm_client().release_hold(
+            hold_id=str(req.hold_id),
+            expected_user_id=str(user_id),
+        )
+    except httpx.HTTPError as exc:
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE, RECOVERY_ESCROW_SERVICE_DOWN
+        ) from exc
+    pub_client_rec = released.get("pub_client_rec")
+    if not isinstance(pub_client_rec, bytes):
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, RECOVERY_ESCROW_SERVICE_DOWN)
+    locked = await lock_credential_user(session, user_id)
+    now = datetime.now(UTC)
+    eligible = await _escrow_family_ids(session, locked.id)
+    hold = await session.scalar(
+        select(PasswordResetHold)
+        .where(PasswordResetHold.user_id == locked.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    replay = _replayable_grant(locked, req.hold_id, now) if hold is None else None
+    if not eligible or (
+        replay is None
+        and (
+            hold is None
+            or hold.hsm_hold_id != req.hold_id
+            or hold.password_fingerprint != password_reset_hold.password_fingerprint(locked)
+            or hold.email_fingerprint != password_reset_hold.email_fingerprint(locked.email)
+        )
+    ):
+        await session.rollback()
+        raise HTTPException(status.HTTP_409_CONFLICT, _RECOVERY_HOLD_CLOSED)
+    families = [
+        ReleasedFamilyBundleOut(
+            family_id=UUID(item["family_id"]), sealed_bundle=item["sealed_bundle"]
+        )
+        for item in released["families"]
+        if UUID(item["family_id"]) in eligible
+    ]
+    if replay is not None:
+        await session.rollback()  # a repeat changes nothing
+        return RecoveryEscrowReleaseOut(
+            hold_id=str(req.hold_id),
+            families=families,
+            sealed_recovery_grant=str(replay["sealed_grant"]),
+        )
+    # The 72 hours ran inside the recovery service, the owner was told at its start and
+    # could cancel. Leave a one-time grant (stored hashed, returned sealed to the requesting
+    # device) so that device can install a new credential with the keys.
+    grant = secrets.token_urlsafe(32)
+    sealed_grant = b64u_encode(
+        password_reset_hold.seal_recovery_grant(
+            grant, pub_client_rec, user_id=locked.id, hold_id=req.hold_id
+        )
+    )
+    locked.staged_credential = {
+        "kind": password_reset_hold.STAGED_GRANT,
+        "grant_hash": _grant_digest(grant),
+        "hsm_hold_id": str(req.hold_id),
+        "sealed_grant": sealed_grant,
+        "staged_cred_version": locked.opaque_cred_version,
+        "expires_at": (now + timedelta(seconds=_RECOVERY_GRANT_TTL_S)).isoformat(),
+    }
+    # Built before the hold goes, so a failure below rolls back with the hold intact.
+    out = RecoveryEscrowReleaseOut(
+        hold_id=str(req.hold_id), families=families, sealed_recovery_grant=sealed_grant
+    )
+    await session.delete(hold)
+    await session.commit()
+    return out
+
+
+# --- zero-knowledge account flows -----------------------------------------------------------
+# Invitation acceptance, password change, re-authentication and reset for accounts whose
+# password never reaches the server. Each mirrors its password-era route's authority rules.
+
+CURRENT_CREDENTIAL_CHANGED = "Your sign-in settings changed. Please try again."
+STALE_CREDENTIAL_VERSION = {
+    "code": "stale_credential_version",
+    "message": "Your sign-in settings changed. Start again.",
+}
+RESET_UNAVAILABLE = {
+    "code": "reset_unavailable",
+    "message": "This reset link is invalid or has expired.",
+}
+RECOVERY_KEY_REQUIRED = {
+    "code": "recovery_key_required",
+    "message": (
+        "You are the only one holding this family's key. Use your recovery phrase or the "
+        "72-hour recovery to reset your password."
+    ),
+}
+POSSESSION_PROOF_INVALID = {
+    "code": "possession_proof_invalid",
+    "message": "That recovery phrase or key doesn't match this family.",
+}
+_RESET_CEREMONY_TTL_S = 900
+_RECOVERY_GRANT_TTL_S = 3600
+_SECRET43 = r"^[A-Za-z0-9_-]{43}$"  # base64url of 32 random bytes
+
+
+class OpaqueCredentialIn(BaseModel):
+    """A login credential built on the device: the OPAQUE record, the public keys, and the
+    private keys wrapped under the password-derived key. No password, no private key."""
+
+    opaque_record: str = Field(max_length=300)  # 130B
+    has_secret_key: bool = False
+    pub_user_kem: str = Field(max_length=1800)  # 1,216B X-Wing pk
+    pub_user_sign: str = Field(max_length=64)  # 32B Ed25519 pk
+    wrapped_user_keys: str = Field(max_length=200)  # 93B
+    wrapped_vk_journal: str | None = Field(default=None, max_length=200)  # 61B
+
+
+def _opaque_record(value: str) -> bytes:
+    record = _decode_b64_exact(value, OPAQUE_RECORD_LEN, "opaque_record")
+    try:
+        OpaqueRegistrationRecord.from_bytes(record)
+    except OpaqueProtocolError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "invalid opaque_record") from exc
+    return record
+
+
+def _credential(req: OpaqueCredentialIn, user_id: UUID) -> auth_api.OpaqueAccount:
+    """Decode and validate every field; 422 before anything is spent or written."""
+    record = _opaque_record(req.opaque_record)
+    pub_user_kem = _decode_b64_exact(req.pub_user_kem, XWING_PK_LEN, "pub_user_kem")
+    _validate_xwing_pk(pub_user_kem, "pub_user_kem")
+    pub_user_sign = _decode_b64_exact(req.pub_user_sign, 32, "pub_user_sign")
+    try:
+        Ed25519PublicKey.from_public_bytes(pub_user_sign)
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "invalid pub_user_sign") from exc
+    return auth_api.OpaqueAccount(
+        user_id=user_id,
+        record=record,
+        has_secret_key=req.has_secret_key,
+        pub_user_kem=pub_user_kem,
+        pub_user_sign=pub_user_sign,
+        wrapped_user_keys=_decode_b64_exact(req.wrapped_user_keys, 93, "wrapped_user_keys"),
+        wrapped_vk_journal=(
+            _decode_b64_exact(req.wrapped_vk_journal, 61, "wrapped_vk_journal")
+            if req.wrapped_vk_journal
+            else None
+        ),
+    )
+
+
+class OpaqueInviteStartIn(BaseModel):
+    """The X-Capability-Handle header carries the opened invitation offer."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["join", "graduation"]
+    blinded_element: str = Field(max_length=128)  # base64url of 33B P-256 point
+    # 32 random bytes the device keeps for this ceremony and presents again at /finish, so a
+    # mailed code or link alone never completes it. Never the password.
+    ceremony_secret: str = Field(pattern=_SECRET43, repr=False)
+    # Optional: an invitation that claims a person takes that person's name.
+    display_name: str | None = Field(default=None, max_length=120)
+    country: CountryCode
+    acceptance: AccountAcceptanceRequest
+
+
+class OpaqueInviteStartOut(BaseModel):
+    """Identical whether or not the invitation is available: a code was mailed if it is."""
+
+    status: Literal["verification_sent"] = "verification_sent"
+    challenge_id: UUID
+    user_id: UUID
+    evaluated_element: str
+    server_public_key: str
+
+
+class OpaqueInviteFinishIn(OpaqueCredentialIn):
+    """An offer handle needs the challenge and the mailed code; a proof handle supplies both."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    challenge_id: UUID | None = None
+    code: str | None = Field(default=None, min_length=1, max_length=32)
+    ceremony_secret: str = Field(pattern=_SECRET43, repr=False)
+
+    @model_validator(mode="after")
+    def proof_shape(self) -> OpaqueInviteFinishIn:
+        if self.code is not None and self.challenge_id is None:
+            raise ValueError("challenge_id is required")
+        return self
+
+
+async def _invite_start_reply(
+    blinded: bytes, *, user_id: UUID, challenge_id: UUID, dummy: bool
+) -> OpaqueInviteStartOut:
+    evaluation = await get_khs_client().evaluate_oprf(
+        user_ref=str(user_id), cred_version=1, blinded_element=blinded, is_dummy=dummy
+    )
+    return OpaqueInviteStartOut(
+        challenge_id=challenge_id,
+        user_id=user_id,
+        evaluated_element=b64u_encode(evaluation.evaluated_element),
+        server_public_key=b64u_encode(evaluation.server_public_key),
+    )
+
+
+@router.post(
+    "/opaque/invitations/start",
+    response_model=OpaqueInviteStartOut,
+    status_code=status.HTTP_202_ACCEPTED,
+    response_description="If the invitation is available, inbox proof has been requested",
+)
+async def opaque_invitation_start(
+    req: OpaqueInviteStartIn,
+    request: Request,
+    session: AsyncSession = Depends(get_session),
+    redis: Any = Depends(get_redis),
+    x_capability_handle: auth_api.CapabilityHandle = None,
+) -> OpaqueInviteStartOut:
+    """OPAQUE twin of ``/auth/register-and-accept`` and ``/auth/register-and-graduate``:
+    the same admission, offer checks and mailed inbox proof, with an OPRF evaluation for the
+    new login in place of a password. An unavailable invitation gets the same reply (and a
+    dummy evaluation), with nothing mailed."""
+    budget = StoreBudget()
+    async with auth_store_transaction(budget=budget):
+        await network_rate_limit(
+            redis, request, "invitation", limit=60, window_seconds=60, fail_closed=True
+        )
+        # One sign-up budget for every new-account ceremony start, whichever invitation kind.
+        await admit_request(redis, request, "register")
+    validate_account_acceptance(req.acceptance)
+    blinded = _decode_b64_exact(req.blinded_element, 33, "blinded_element")
+    offer = await auth_api.invitation_offer_input(redis, handle=x_capability_handle)
+    invitation: Invitation | None = None
+    display_name = req.display_name
+    try:
+        if offer is None:
+            raise HTTPException(404, "invitation not found or already used")
+        invitation = await get_valid_invitation_by_hash(
+            session, offer.token_hash, invitation_id=offer.invitation_id, lock=False
+        )
+        if invitation.kind != req.kind:
+            raise HTTPException(404, "invitation not found or already used")
+        if invitation.member_id is not None:
+            member = await get_member(session, invitation.family_id, invitation.member_id)
+            display_name = member.display_name
+    except HTTPException:
+        invitation = None
+    if invitation is None:
+        return await _invite_start_reply(blinded, user_id=uuid4(), challenge_id=uuid4(), dummy=True)
+    if req.kind == "join" and not (display_name or "").strip():
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "a name is required")
+    user_id = uuid4()
+    try:
+        # Inside the suppression below: a recipient or per-invitation limit on a VALID
+        # invitation answers exactly like an unavailable one (202), never a telling 429.
+        async with auth_store_transaction(budget=budget):
+            await auth_recipient_admit(redis, purpose="register", email=invitation.email)
+            await invitation_attempt_limit(
+                redis, invitation.id, stage="start", email=invitation.email
+            )
+        issued = await ip.issue_invite_challenge(
+            session,
+            invitation,
+            password=req.ceremony_secret,
+            registration={
+                "display_name": req.display_name,
+                "country": req.country,
+                "acceptance": req.acceptance.model_dump(mode="json"),
+                "submitted_at": datetime.now(UTC).isoformat(),
+            },
+            admission_deadline=budget.deadline(),
+        )
+    except HTTPException as exc:
+        if exc.status_code not in (429, 503):
+            raise
+        # The caller sees the same 202 either way. Status and code only in the log.
+        detail: dict[str, Any] = exc.detail if isinstance(exc.detail, dict) else {}
+        logger.warning(
+            "opaque invite start suppressed status=%s code=%s kind=%s",
+            exc.status_code,
+            detail.get("code"),
+            req.kind,
+        )
+        # A code this device already holds stays usable: same challenge, same bound login id.
+        pending = await session.get(
+            EmailChallenge, await ip.pending_invite_challenge_id(session, invitation)
+        )
+        bound = (pending.payload or {}).get("opaque_user_id") if pending is not None else None
+        if pending is None or bound is None:
+            return await _invite_start_reply(
+                blinded, user_id=uuid4(), challenge_id=uuid4(), dummy=True
+            )
+        return await _invite_start_reply(
+            blinded, user_id=UUID(bound), challenge_id=pending.id, dummy=False
+        )
+    # Bind the new login's id (the OPRF key is derived from it) into the committed challenge.
+    binding = {
+        key: value
+        for key, value in cast(dict[str, Any], issued.challenge.payload).items()
+        if key != "credential_commitment"
+    }
+    binding["opaque_user_id"] = str(user_id)
+    issued.challenge.payload = {
+        **binding,
+        "credential_commitment": ip.credential_commitment(
+            issued.challenge.id, binding, req.ceremony_secret
+        ),
+    }
+    await session.flush()
+    reply = await _invite_start_reply(
+        blinded, user_id=user_id, challenge_id=issued.challenge.id, dummy=False
+    )
+    inviter, family_id = invitation.invited_by_user_id, invitation.family_id
+    await session.commit()
+    ip.spawn_invite_proof_mail(issued, inviter_user_id=cast(UUID, inviter), family_id=family_id)
+    return reply
+
+
+@router.post(
+    "/opaque/invitations/finish",
+    response_model=InvitationVerifiedOut | SessionInvitationVerifiedOut,
+    status_code=status.HTTP_201_CREATED,
+    responses=SESSION_ERROR_RESPONSES,
+    dependencies=[Depends(patient_issuer_guard)],
+    response_description="Invitation completed after inbox proof",
+)
+async def opaque_invitation_finish(
+    req: OpaqueInviteFinishIn,
+    request: Request,
+    response: Response,
+    session: AsyncSession = Depends(get_session),
+    redis: Any = Depends(get_redis),
+    dispatcher: TaskDispatcher = Depends(get_dispatcher),
+    x_capability_handle: auth_api.CapabilityHandle = None,
+) -> InvitationVerifiedOut | JSONResponse:
+    """OPAQUE twin of ``/auth/invitations/verify``. The invitation is consumed by the
+    same helpers (``_check_registration_proof``, ``_finish_proved_invitation``); the login is
+    created from the OPAQUE record and wrapped keys instead of a password hash.
+
+    A joining member holds no family key yet: the family's key is wrapped to each member's
+    public key by someone who has it. Until an owner/admin shares it
+    (``POST /units/{id}/member-keys``), ``GET /auth/vault-keys`` lists the family under
+    ``pending_family_keys`` with code ``awaiting_family_key``. A graduate owns a new family
+    whose key is wrapped to their public key at once."""
+    budget = StoreBudget()
+    async with auth_store_transaction(budget=budget):
+        await network_rate_limit(
+            redis, request, "invitation", limit=60, window_seconds=60, fail_closed=True
+        )
+        await admit_request(redis, request, "invitation_verify")
+    account = _credential(req, UUID(int=0))  # the bound id replaces this placeholder
+    offer, proof = await auth_api.invitation_proof_inputs(
+        redis,
+        handle=x_capability_handle,
+        challenge_id=req.challenge_id,
+        code=req.code,
+        mode="create",
+    )
+    if proof is None:
+        raise HTTPException(400, ev.CODE_INVALID)
+    invitation = await auth_api._proof_invitation(session, offer, lock=False)
+    async with auth_store_transaction(budget=budget):
+        await invitation_attempt_limit(redis, invitation.id, stage="verify", email=invitation.email)
+    # From here this mirrors ``/auth/invitations/verify`` step for step, through the same
+    # shared helpers (the proof check and ``_finish_proved_invitation`` hold every authority
+    # rule). Only the credential differs: nothing is screened or hashed.
+    secret = req.ceremony_secret
+    ch = await auth_api._check_registration_proof(session, invitation, proof, secret, opaque=True)
+    # No account lookup before valid independent proof and its ceremony commitment.
+    if await session.scalar(select(User.id).where(User.email == invitation.email)) is not None:
+        ev.consume(ch)
+        await session.commit()
+        raise HTTPException(
+            409,
+            auth_api._GRADUATION_SIGN_IN_REQUIRED
+            if invitation.kind == "graduation"
+            else auth_api._SIGN_IN_REQUIRED,
+        )
+    account = replace(account, user_id=UUID(cast(dict[str, Any], ch.payload)["opaque_user_id"]))
+    subject_proof = None
+    if invitation.member_id is not None:
+        try:
+            member = await get_member(session, invitation.family_id, invitation.member_id)
+        except HTTPException:
+            raise HTTPException(400, auth_api._INVITE_UNAVAILABLE) from None
+        subject_proof = (
+            member.id,
+            member.display_name,
+            member.user_id,
+            member.birth_date,
+            member.birth_year,
+        )
+    family_id, member_id, kind = invitation.family_id, invitation.member_id, invitation.kind
+    await session.commit()  # Release the short challenge-only transaction before the move-out.
+    engine = ip.invitation_engine(session)
+    if kind == "graduation":
+        if member_id is None:
+            raise HTTPException(400, auth_api._INVITE_UNAVAILABLE)
+        async with ip.invitation_graduation_slot(engine, family_id):
+            try:
+                async with prepare_move_out(
+                    session,
+                    family_id=family_id,
+                    member_id=member_id,
+                    principal=Principal.worker("graduation"),
+                    lock_families=None,
+                    recovery_kdf=partial(
+                        auth_api._invitation_kdf, family_id=family_id, engine=engine
+                    ),
+                ) as prepared:
+                    await ip.check_graduation_lease()
+                    return await auth_api._finish_proved_invitation(
+                        session,
+                        request,
+                        offer,
+                        proof,
+                        secret,
+                        password_hash="",
+                        prepared=prepared,
+                        redis=redis,
+                        dispatcher=dispatcher,
+                        subject_proof=subject_proof,
+                        response=response,
+                        opaque=account,
+                    )
+            except (ValueError, MoveOutError) as exc:
+                if (
+                    isinstance(exc, ValueError)
+                    and str(exc) == "archive is too large when decompressed"
+                ) or (isinstance(exc, MoveOutError) and exc.status_code == 413):
+                    raise HTTPException(
+                        413,
+                        {
+                            "code": "invitation_record_too_large",
+                            "message": (
+                                "This record is too large to hand over in one step. "
+                                "Ask the person who invited you for help."
+                            ),
+                        },
+                    ) from None
+                if isinstance(exc, MoveOutError):
+                    raise HTTPException(exc.status_code, exc.detail) from exc
+                raise
+    return await auth_api._finish_proved_invitation(
+        session,
+        request,
+        offer,
+        proof,
+        secret,
+        password_hash="",
+        prepared=None,
+        redis=redis,
+        dispatcher=dispatcher,
+        subject_proof=subject_proof,
+        response=response,
+        opaque=account,
+    )
+
+
+class OpaqueProofStartIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    ke1: str = Field(max_length=200)  # base64url of 98B KE1
+
+
+class OpaqueProofStartOut(BaseModel):
+    ceremony_id: str
+    ke2: str
+
+
+async def _charged_proof_start(
+    redis: Any, current: CurrentUser, request: Request, ke1: str, *, purpose: Any, prefix: str
+) -> tuple[str, str]:
+    """Open a current-credential proof and charge the account's failure budget for it now.
+    ``KE2`` lets the caller test one password guess offline whether or not it ever sends
+    ``KE3``, so the charge cannot wait for the final message; a valid ``KE3`` clears it."""
+    reservation = await admit_authenticated(redis, current, request, purpose)
+    try:
+        ceremony_id, ke2 = await start_credential_proof(redis, current.user, ke1, prefix=prefix)
+    except BaseException:
+        with contextlib.suppress(Exception):
+            await auth_finish(redis, reservation, outcome="cancelled")
+        raise
+    if not await auth_finish(redis, reservation, outcome="failed"):
+        raise security_store_unavailable()
+    return ceremony_id, ke2
+
+
+@router.post("/opaque/reauth/start", response_model=OpaqueProofStartOut)
+async def opaque_reauth_start(
+    req: OpaqueProofStartIn,
+    request: Request,
+    current: CurrentUser = Depends(get_current_user),
+    redis: Any = Depends(get_redis),
+) -> OpaqueProofStartOut:
+    """Open a proof of the current password for ONE sensitive request (leave, erase, close
+    account, API key, claim permission, step-up, cancelling a held reset, ...). That request
+    then carries ``opaque_ceremony_id`` + ``opaque_ke3`` where it carried the password."""
+    ceremony_id, ke2 = await _charged_proof_start(
+        redis, current, request, req.ke1, purpose="reauth", prefix="reauth"
+    )
+    return OpaqueProofStartOut(ceremony_id=ceremony_id, ke2=ke2)
+
+
+class OpaqueProofFinishIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    ceremony_id: str = Field(min_length=16, max_length=64)
+    ke3: str = Field(max_length=100)
+
+
+@router.post("/opaque/reauth/finish", status_code=status.HTTP_204_NO_CONTENT)
+async def opaque_reauth_finish(
+    req: OpaqueProofFinishIn,
+    request: Request,
+    current: CurrentUser = Depends(get_current_user),
+    redis: Any = Depends(get_redis),
+) -> Response:
+    """Settle a proof that was used only on the device (unlocking the keys in place, sharing
+    a family key): the start charged one attempt, and a valid ``KE3`` clears it. It grants
+    nothing and changes nothing else; the ceremony is spent either way."""
+    reservation = await admit_authenticated(redis, current, request, "reauth")
+    settled = False
+    try:
+        valid = await check_credential_proof(
+            redis, current.user, req.ceremony_id, req.ke3, prefix="reauth"
+        )
+        # Charged once, at /start. A valid proof clears the account's ledger.
+        if not await auth_finish(redis, reservation, outcome="complete" if valid else "cancelled"):
+            raise security_store_unavailable()
+        settled = True
+    except BaseException:
+        if not settled:
+            with contextlib.suppress(Exception):
+                await auth_finish(redis, reservation, outcome="cancelled")
+        raise
+    if not valid:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "current password is incorrect")
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+class OpaqueChangePasswordStartIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    ke1: str = Field(max_length=200)  # proof of the CURRENT password
+    blinded_element: str = Field(max_length=128)  # the NEW password, blinded
+
+
+class OpaqueChangePasswordStartOut(BaseModel):
+    ceremony_id: str
+    ke2: str
+    cred_version: int
+    evaluated_element: str
+    server_public_key: str
+
+
+class OpaqueChangePasswordFinishIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    ceremony_id: str = Field(min_length=16, max_length=64)
+    ke3: str = Field(max_length=100)
+    cred_version: int = Field(ge=2)
+    opaque_record: str = Field(max_length=300)
+    # The SAME private keys, wrapped again under the new password-derived key.
+    wrapped_user_keys: str = Field(max_length=200)
+    wrapped_vk_journal: str | None = Field(default=None, max_length=200)
+    # The enrolled second factor: the KE3 proves the current password only. A TOTP code, or on
+    # a passkey-only account a ``reauth`` passkey assertion (both fields or neither).
+    totp_code: str | None = Field(default=None, min_length=4, max_length=64, repr=False)
+    passkey_handle: str | None = Field(default=None, min_length=1, max_length=128, repr=False)
+    passkey_assertion: dict[str, Any] | None = Field(default=None, repr=False)
+
+    @model_validator(mode="after")
+    def paired_passkey_proof(self) -> Self:
+        if (self.passkey_handle is None) != (self.passkey_assertion is None):
+            raise ValueError("Supply both passkey proof fields")
+        if (
+            self.passkey_assertion is not None
+            and len(json.dumps(self.passkey_assertion).encode()) > 65536
+        ):
+            raise ValueError("Passkey proof is too large.")
+        return self
+
+
+@router.post("/opaque/change-password/start", response_model=OpaqueChangePasswordStartOut)
+async def opaque_change_password_start(
+    req: OpaqueChangePasswordStartIn,
+    request: Request,
+    current: CurrentUser = Depends(get_current_user),
+    redis: Any = Depends(get_redis),
+) -> OpaqueChangePasswordStartOut:
+    """Step 1 of an OPAQUE password change: the ``KE2`` challenge for the CURRENT
+    credential, and the OPRF evaluation for the next credential version."""
+    blinded = _decode_b64_exact(req.blinded_element, 33, "blinded_element")
+    if current.user.opaque_record is None:
+        raise HTTPException(status.HTTP_409_CONFLICT, OPAQUE_NOT_ENROLLED)
+    next_version = current.user.opaque_cred_version + 1
+    ceremony_id, ke2 = await _charged_proof_start(
+        redis, current, request, req.ke1, purpose="credential_change", prefix="pwchange"
+    )
+    evaluation = await get_khs_client().evaluate_oprf(
+        user_ref=str(current.user_id), cred_version=next_version, blinded_element=blinded
+    )
+    return OpaqueChangePasswordStartOut(
+        ceremony_id=ceremony_id,
+        ke2=ke2,
+        cred_version=next_version,
+        evaluated_element=b64u_encode(evaluation.evaluated_element),
+        server_public_key=b64u_encode(evaluation.server_public_key),
+    )
+
+
+async def _spend_change_factor(
+    session: AsyncSession, user: User, factor: auth_api.VerifiedReauth | None
+) -> None:
+    """Under the account lock, before the credential changes: spend the factor the change
+    was proved with, or refuse when one was enrolled after the preflight."""
+    if factor is not None:
+        await auth_api.recheck_reauth(session, user, factor)
+    elif await _factor_enrolled(session, user):
+        raise HTTPException(status.HTTP_409_CONFLICT, CURRENT_CREDENTIAL_CHANGED)
+
+
+@router.post(
+    "/opaque/change-password/finish",
+    response_model=TokenPair | SessionOut,
+    responses=SESSION_ERROR_RESPONSES,
+    dependencies=[Depends(patient_replacement_guard)],
+    response_description="Successful sign-in flow result.",
+)
+async def opaque_change_password_finish(
+    req: OpaqueChangePasswordFinishIn,
+    request: Request,
+    response: Response,
+    current: CurrentUser = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+    redis: Any = Depends(get_redis),
+) -> TokenPair | NativeSessionOut | BrowserSessionOut:
+    """Step 2: verify the proof of the current credential, then replace the record and the
+    password-wrapped private keys together. The key pair and every family-key wrap stay as
+    they are. Every other session and API token ends; the caller keeps a fresh one.
+
+    The enrolled second factor rides this step: the KE3 proves the password only. Like
+    ``/auth/change-password`` it is not held on a new device, so an owner can always respond."""
+    factor = await auth_api.prepare_second_factor(
+        redis,
+        current,
+        request,
+        session,
+        "credential_change",
+        req.totp_code,
+        auth_api.reauth_passkey(req),
+    )
+    reservation = await admit_authenticated(redis, current, request, "credential_change")
+    settled = False
+    try:
+        if current.user.opaque_record is None:
+            raise HTTPException(status.HTTP_409_CONFLICT, OPAQUE_NOT_ENROLLED)
+        snapshot = (bytes(current.user.opaque_record), current.user.opaque_cred_version)
+        record = _opaque_record(req.opaque_record)
+        wrapped_user_keys = _decode_b64_exact(req.wrapped_user_keys, 93, "wrapped_user_keys")
+        journal = (
+            _decode_b64_exact(req.wrapped_vk_journal, 61, "wrapped_vk_journal")
+            if req.wrapped_vk_journal
+            else None
+        )
+        if current.user.wrapped_vk_journal is not None and journal is None:
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_CONTENT,
+                "wrapped_vk_journal must be re-wrapped when replacing OPAQUE credentials",
+            )
+        valid = await check_credential_proof(
+            redis, current.user, req.ceremony_id, req.ke3, prefix="pwchange"
+        )
+        # Charged once, at /start. A valid proof clears the account's ledger.
+        if not await auth_finish(redis, reservation, outcome="complete" if valid else "cancelled"):
+            raise security_store_unavailable()
+        settled = True
+        if not valid:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, "current password is incorrect")
+        if req.cred_version != snapshot[1] + 1:
+            raise HTTPException(status.HTTP_409_CONFLICT, STALE_CREDENTIAL_VERSION)
+    except BaseException:
+        if not settled:
+            with contextlib.suppress(Exception):
+                await auth_finish(redis, reservation, outcome="cancelled")
+        raise
+
+    async def replace_locked(user: User) -> None:
+        """Under the account lock (and, in enforce, after the session cut)."""
+        if user.opaque_record is None or (bytes(user.opaque_record), user.opaque_cred_version) != (
+            snapshot
+        ):
+            raise HTTPException(status.HTTP_409_CONFLICT, CURRENT_CREDENTIAL_CHANGED)
+        user.opaque_record = record
+        user.opaque_cred_version = req.cred_version
+        user.wrapped_user_keys = wrapped_user_keys
+        if journal is not None:
+            user.wrapped_vk_journal = journal
+        await password_reset_hold.cancel_hold(
+            session, user.id, reason=password_reset_hold.CANCELLED_BY_PASSWORD_CHANGE
+        )
+        user.staged_credential = None  # a released-escrow grant ends with the old password
+        await ev.discard_user_challenges(session, user.id)  # a pending email change ends
+        await revoke_all_for_user(
+            session, user.id, principal=current.principal, reason="password change"
+        )
+        await record_audit(
+            session,
+            actor_type=ActorType.user,
+            actor_id=str(user.id),
+            action=AuditAction.password_change,
+        )
+
+    await session.rollback()  # release the reads above; locks start in the shared order
+    if auth_api._enforced():
+        async with auth_api._session_refusals(session):
+            context = await auth_api._signin_context(session, request, purpose="replace")
+            if (context.id if context is not None else None) != current.browser_context_id:
+                raise session_core.SessionRefusal(409, "auth_context_superseded")
+            user = await lock_credential_user(
+                session, current.user_id, token_version=current.token_version
+            )
+            await recheck_current_session(session, current)
+            await _spend_change_factor(session, user, factor)
+            link_epoch, email = auth_links.auth_credential_epoch(user), user.email
+            await session_core.revoke_user_sessions_locked(
+                session,
+                user=user,
+                now=datetime.now(UTC),
+                reason="password_change",
+                replacement_device_id=current.device_id,
+            )
+            await replace_locked(user)
+            await cancel_user_holds_or_503(user.id, reason="password_changed")
+            device = (
+                await session.get(UserDevice, current.device_id)
+                if current.device_id is not None
+                else None
+            )
+            out, _ = await auth_api._issue_session(
+                session, request, response, user=user, context=context, device=device
+            )
+        await auth_links.invalidate_auth_links(redis, email=email, credential_epoch=link_epoch)
+        return out
+    user = await lock_credential_user(session, current.user_id, token_version=current.token_version)
+    await _spend_change_factor(session, user, factor)
+    link_epoch = auth_links.auth_credential_epoch(user)
+    await replace_locked(user)
+    user.token_version += 1  # invalidate all existing tokens
+    await cancel_user_holds_or_503(user.id, reason="password_changed")
+    device = (
+        await session.get(UserDevice, current.device_id) if current.device_id is not None else None
+    )
+    # Commit BEFORE handing out the pair: one carrying the new token_version is refused until
+    # the bump is durable.
+    await session.commit()
+    await auth_links.invalidate_auth_links(redis, email=user.email, credential_epoch=link_epoch)
+    return auth_api._issue_tokens(user, device)
+
+
+class OpaqueResetStartIn(BaseModel):
+    """Exactly one authority: the mailed reset link's token, or the one-time grant a released
+    72-hour recovery escrow returned."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    email: str = Field(min_length=3, max_length=320)
+    reset_token: str | None = Field(default=None, min_length=1, max_length=2048, repr=False)
+    recovery_grant: str | None = Field(default=None, pattern=_SECRET43, repr=False)
+    blinded_element: str = Field(max_length=128)
+
+    @model_validator(mode="after")
+    def one_authority(self) -> OpaqueResetStartIn:
+        if (self.reset_token is None) == (self.recovery_grant is None):
+            raise ValueError("Supply the reset token or the recovery grant")
+        return self
+
+
+class ResetFamilyOut(BaseModel):
+    family_id: UUID
+    key_epoch: int
+    role: Role
+    # This login is the only holder of this family's key: the reset must prove the key.
+    sole_key_holder: bool
+    pub_vault: str | None = None
+    # An X-Wing ciphertext to ``pub_vault``: decapsulating it proves the vault private key.
+    possession_challenge: str | None = None
+    # Owners only: the family key wrapped under the 24-word recovery phrase.
+    recovery_wrapped: str | None = None
+    recovery_salt: str | None = None
+    # Owners only: this family's key can come back through the 72-hour recovery (an escrow copy
+    # exists and the family is not in strict mode). Whether the server runs the recovery service
+    # at all is ``GET /auth/vault-epoch`` ``recovery_escrow_enabled``.
+    recovery_escrow: bool = False
+
+
+class OpaqueResetStartOut(BaseModel):
+    ceremony_id: str
+    user_id: UUID
+    cred_version: int
+    evaluated_element: str
+    server_public_key: str
+    families: list[ResetFamilyOut]
+
+
+class ResetFamilyKeyIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    family_id: UUID
+    key_epoch: int = Field(ge=1)
+    wrapped_vk: str = Field(min_length=1, max_length=4096)
+    signature: str = Field(min_length=1, max_length=128)
+    possession_proof: str = Field(min_length=43, max_length=44)
+
+
+class OpaqueResetFinishIn(OpaqueCredentialIn):
+    model_config = ConfigDict(extra="forbid")
+
+    ceremony_id: str = Field(min_length=16, max_length=64)
+    email: str = Field(min_length=3, max_length=320)
+    reset_token: str | None = Field(default=None, min_length=1, max_length=2048, repr=False)
+    recovery_grant: str | None = Field(default=None, pattern=_SECRET43, repr=False)
+    cred_version: int = Field(ge=2)
+    family_keys: list[ResetFamilyKeyIn] = Field(default_factory=list, max_length=8)
+
+    @model_validator(mode="after")
+    def one_authority(self) -> OpaqueResetFinishIn:
+        if (self.reset_token is None) == (self.recovery_grant is None):
+            raise ValueError("Supply the reset token or the recovery grant")
+        return self
+
+
+class OpaqueResetOut(BaseModel):
+    """``held``: nothing has changed yet; the new credential applies at ``release_at`` unless
+    the owner cancels. Not held (a released recovery escrow): it applies now."""
+
+    held: bool
+    release_at: datetime | None = None
+
+
+def _grant_digest(grant: str) -> str:
+    return hashlib.sha256(f"dossiermd/recovery-grant/v1\0{grant}".encode()).hexdigest()
+
+
+def _live_grant(user: User, grant: str, now: datetime) -> bool:
+    # Only a grant staged against the CURRENT credential: any credential change since voids it.
+    staged = password_reset_hold.staged_for_current_credential(user)
+    if staged is None or staged.get("kind") != password_reset_hold.STAGED_GRANT:
+        return False
+    try:
+        expires = datetime.fromisoformat(str(staged.get("expires_at")))
+    except ValueError:
+        return False
+    return expires > now and hmac.compare_digest(
+        str(staged.get("grant_hash")), _grant_digest(grant)
+    )
+
+
+async def _grant_hold_still_live(staged_hold_id: object, user_id: UUID) -> UUID:
+    """The recovery-service hold a grant came from must still be open (and released): the
+    owner may have cancelled it from the emailed link after it released. A status read that
+    touches no key material. Called with no transaction or lock held, so it takes plain
+    values read before the rollback, never the (expired) user row. Returns the hold id."""
+    try:
+        hold_id = UUID(str(staged_hold_id))
+    except ValueError:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, RESET_UNAVAILABLE) from None
+    try:
+        state = await get_recovery_hsm_client().hold_status(
+            hold_id=hold_id, expected_user_id=user_id
+        )
+        if state != "released":
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, RESET_UNAVAILABLE)
+    except HTTPException as exc:
+        if exc.status_code in (404, 409):
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, RESET_UNAVAILABLE) from None
+        raise
+    except httpx.HTTPError as exc:
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE, RECOVERY_ESCROW_SERVICE_DOWN
+        ) from exc
+    return hold_id
+
+
+async def _reset_token_authority(
+    session: AsyncSession, redis: Any, user: User, token: str, *, consume_mail: bool
+) -> UUID | None:
+    """The mailed reset link's authority for ``user``, exactly as ``/auth/reset-password``
+    reads it. Returns the hash-indexed authority row to consume under the account lock
+    (enforce), or None for a signed link, whose mail record is spent here when asked."""
+    unavailable = HTTPException(status.HTTP_400_BAD_REQUEST, RESET_UNAVAILABLE)
+    ref = await password_reset_svc.lookup_reset_authority(
+        session, token_hash=password_reset_svc.reset_token_hash(token)
+    )
+    authority_id = ref.reference_id if ref is not None and ref.user_id == user.id else None
+    try:
+        payload = decode_token(token, expected_type="reset")
+        subject = UUID(str(payload["sub"]))
+    except (jwt.PyJWTError, ValueError, KeyError, TypeError) as exc:
+        raise unavailable from exc
+    if authority_id is None and (
+        subject != user.id
+        or not password_reset_svc._reset_claims_match(payload, user, datetime.now(UTC))
+    ):
+        raise unavailable
+    # The mailed link's record is checked (and, when asked, spent) on BOTH branches. Once
+    # the authority row is consumed the lookup above finds nothing and the link falls to the
+    # signed branch: only a spent record stops that second use (enforce).
+    if payload.get("mail_ref") is True:
+        record = await auth_links._lookup(redis, token=token, live=True, purpose="reset")
+        if (
+            not record
+            or record["purpose"] != "reset"
+            or record.get("used")
+            or record["credential_epoch"] != auth_links.auth_credential_epoch(user)
+            or (consume_mail and not await auth_links.consume_reset_mail(redis, record))
+        ):
+            raise unavailable
+    return authority_id
+
+
+async def _consume_reset_authority_locked(
+    session: AsyncSession, authority_id: UUID | None, now: datetime
+) -> None:
+    if authority_id is None:
+        return
+    row = await session.scalar(
+        select(PasswordResetAuthority)
+        .where(PasswordResetAuthority.id == authority_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if row is None or row.consumed_at is not None:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, RESET_UNAVAILABLE)
+    row.consumed_at = now
+
+
+async def _reset_subject(session: AsyncSession, email: str, token: str | None) -> User:
+    """The live OPAQUE account behind ``email``, or the one fixed refusal. An
+    unknown address spends the same token-decoding work as a known one."""
+    user = await session.scalar(select(User).where(User.email == email.strip().lower()))
+    if user is None or not user.is_active or user.is_demo or user.opaque_record is None:
+        if token is not None:
+            with contextlib.suppress(Exception):
+                decode_token(token, expected_type="reset")
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, RESET_UNAVAILABLE)
+    return user
+
+
+async def _reset_families(
+    session: AsyncSession, user_id: UUID
+) -> list[tuple[FamilyKey, Role, bool]]:
+    """Each client-key (tno_v3) family this login belongs to, with its role and whether it is the
+    ONLY login able to open the family's key at the current epoch (losing that wrap loses the
+    data). The rule itself lives in ``password_reset_hold.sole_holder_families``."""
+    sole = await password_reset_hold.sole_holder_families(session, user_id)
+    rows = (
+        await session.execute(
+            select(FamilyKey, Membership.role)
+            .join(Membership, Membership.family_id == FamilyKey.family_id)
+            .where(Membership.user_id == user_id, FamilyKey.custody_mode == CUSTODY_TNO_V3)
+            .order_by(FamilyKey.family_id)
+        )
+    ).all()
+    return [(fk, role, sole.get(fk.family_id) == fk.key_epoch) for fk, role in rows]
+
+
+def _possession_tag(
+    shared_secret: bytes, *, family_id: UUID, user_id: UUID, key_epoch: int, binding: bytes
+) -> bytes:
+    """The proof a reset presents for one family: an HMAC, keyed by the secret only the vault
+    private key can decapsulate, over the new public key and the new wrap it authorizes."""
+    message = b"dm-reset-pop-v1|" + f"{family_id}|{user_id}|{key_epoch}|".encode("ascii") + binding
+    return hmac.new(shared_secret, message, hashlib.sha256).digest()
+
+
+@router.post("/opaque/reset/start", response_model=OpaqueResetStartOut)
+async def opaque_reset_start(
+    req: OpaqueResetStartIn,
+    request: Request,
+    session: AsyncSession = Depends(get_session),
+    redis: Any = Depends(get_redis),
+) -> OpaqueResetStartOut:
+    """Step 1 of an OPAQUE reset. The authority (reset link or recovery grant) is
+    checked but not spent. Returns the OPRF evaluation for the next credential version and,
+    for each family, what the device needs to prove it still holds that family's key: a
+    possession challenge, and for an owner the recovery-phrase wrap (useless without the
+    256-bit phrase)."""
+    await admit_request(redis, request, "reset_password")
+    blinded = _decode_b64_exact(req.blinded_element, 33, "blinded_element")
+    user = await _reset_subject(session, req.email, req.reset_token)
+    if req.recovery_grant is not None:
+        if not _live_grant(user, req.recovery_grant, datetime.now(UTC)):
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, RESET_UNAVAILABLE)
+        await _grant_hold_still_live(
+            (password_reset_hold.staged_for_current_credential(user) or {}).get("hsm_hold_id"),
+            user.id,
+        )
+    else:
+        await _reset_token_authority(
+            session, redis, user, cast(str, req.reset_token), consume_mail=False
+        )
+    next_version = user.opaque_cred_version + 1
+    evaluation = await get_khs_client().evaluate_oprf(
+        user_ref=str(user.id), cred_version=next_version, blinded_element=blinded
+    )
+    families: list[ResetFamilyOut] = []
+    challenges: dict[str, dict[str, Any]] = {}
+    for fk, role, sole in await _reset_families(session, user.id):
+        challenge = None
+        if fk.pub_vault:
+            ciphertext, shared = xwing_encaps(bytes(fk.pub_vault))
+            challenge = b64u_encode(ciphertext)
+            challenges[str(fk.family_id)] = {"epoch": fk.key_epoch, "ss": b64u_encode(shared)}
+        owner = role == Role.owner and fk.recovery_wrapped_dek is not None
+        families.append(
+            ResetFamilyOut(
+                family_id=fk.family_id,
+                key_epoch=fk.key_epoch,
+                role=role,
+                sole_key_holder=sole,
+                pub_vault=b64u_encode(fk.pub_vault) if fk.pub_vault else None,
+                possession_challenge=challenge,
+                recovery_wrapped=b64u_encode(cast(bytes, fk.recovery_wrapped_dek))
+                if owner
+                else None,
+                recovery_salt=b64u_encode(fk.recovery_salt) if owner and fk.recovery_salt else None,
+                recovery_escrow=role == Role.owner
+                and not fk.strict_tno
+                and fk.recovery_hsm_wrapped is not None,
+            )
+        )
+    authority = req.recovery_grant if req.recovery_grant is not None else req.reset_token
+    ceremony_id = await _save_ceremony(
+        redis,
+        "reset",
+        {
+            "user_id": str(user.id),
+            "cred_version": next_version,
+            "authority": _grant_digest(cast(str, authority)),
+            "families": challenges,
+        },
+        ttl=_RESET_CEREMONY_TTL_S,
+    )
+    return OpaqueResetStartOut(
+        ceremony_id=ceremony_id,
+        user_id=user.id,
+        cred_version=next_version,
+        evaluated_element=b64u_encode(evaluation.evaluated_element),
+        server_public_key=b64u_encode(evaluation.server_public_key),
+        families=families,
+    )
+
+
+@router.post("/opaque/reset/finish", response_model=OpaqueResetOut)
+async def opaque_reset_finish(
+    req: OpaqueResetFinishIn,
+    request: Request,
+    session: AsyncSession = Depends(get_session),
+    redis: Any = Depends(get_redis),
+) -> OpaqueResetOut:
+    """Step 2. Forgetting the password loses the password-derived key, so the reset carries a
+    whole new credential: record, key pair, wrapped private keys and, for each family whose
+    key the device could recover, that key wrapped to the new public key.
+
+    What the server verifies: the inbox proof (or recovery grant); and, per family wrap, a
+    possession proof only the family's vault private key can produce, bound to the new public
+    key and the new wrap. It cannot tell a recovery phrase from an escrow release or a device
+    that still held the key, and it cannot check the wrap's contents. A family whose only key
+    holder is this login must be proven, or nothing is staged (409 ``recovery_key_required``):
+    an inbox reader alone can never replace the only copy of a family's key.
+
+    With a reset link the new credential is only STAGED: the current record, keys and wraps
+    stay untouched for 72 hours, the owner is told at once and can cancel, and cancelling
+    discards the stage. When the hold releases the sole-holder rule is checked again under
+    the family locks (a key may have rotated since): a stage that no longer covers a family
+    only this login can open is refused and its hold cancelled. Applying never deletes a wrap
+    it does not replace. With a recovery grant (the 72 hours already ran inside the recovery
+    service) it applies now. No session is issued either way; sign in afterwards."""
+    await admit_request(redis, request, "reset_password")
+    account = _credential(req, UUID(int=0))
+    refused = HTTPException(status.HTTP_400_BAD_REQUEST, RESET_UNAVAILABLE)
+    user = await _reset_subject(session, req.email, req.reset_token)
+    account = replace(account, user_id=user.id)
+    presented = req.recovery_grant if req.recovery_grant is not None else req.reset_token
+    ceremony = await _pop_ceremony(redis, "reset", req.ceremony_id)
+    authority = ceremony.get("authority") if ceremony is not None else None
+    if (
+        ceremony is None
+        or ceremony.get("user_id") != str(user.id)
+        or not isinstance(authority, str)
+        or not authority.isascii()
+        or not hmac.compare_digest(authority, _grant_digest(cast(str, presented)))
+    ):
+        raise refused
+    if int(ceremony["cred_version"]) != req.cred_version or (
+        req.cred_version != user.opaque_cred_version + 1
+    ):
+        raise HTTPException(status.HTTP_409_CONFLICT, STALE_CREDENTIAL_VERSION)
+    signer = Ed25519PublicKey.from_public_bytes(account.pub_user_sign)
+    challenges = cast(dict[str, dict[str, Any]], ceremony.get("families") or {})
+    staged_keys: list[dict[str, Any]] = []
+    for item in req.family_keys:
+        issued = challenges.get(str(item.family_id))
+        try:
+            wrapped_vk = b64u_decode(item.wrapped_vk)
+            signature = b64u_decode(item.signature)
+            possession = b64u_decode(item.possession_proof)
+        except Exception as exc:  # noqa: BLE001
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_CONTENT, "invalid base64url encoding"
+            ) from exc
+        if not wrapped_vk or len(wrapped_vk) > 3072 or issued is None:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, POSSESSION_PROOF_INVALID)
+        if int(issued["epoch"]) != item.key_epoch:
+            raise HTTPException(status.HTTP_409_CONFLICT, STALE_CREDENTIAL_VERSION)
+        expected = _possession_tag(
+            b64u_decode(str(issued["ss"])),
+            family_id=item.family_id,
+            user_id=user.id,
+            key_epoch=item.key_epoch,
+            binding=hashlib.sha256(account.pub_user_kem + wrapped_vk).digest(),
+        )
+        if not hmac.compare_digest(expected, possession):
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, POSSESSION_PROOF_INVALID)
+        _verify_ed25519(
+            signer,
+            signature,
+            b"dm-fmk-sig-v3|"
+            + f"fmk:v3:{item.family_id}:{user.id}:{item.key_epoch}".encode("ascii")
+            + b"|"
+            + wrapped_vk,
+            "family key signature",
+        )
+        staged_keys.append(
+            {
+                "family_id": str(item.family_id),
+                "key_epoch": item.key_epoch,
+                "wrapped_vk": b64u_encode(wrapped_vk),
+                "signature": b64u_encode(signature),
+            }
+        )
+    credential = {
+        "cred_version": req.cred_version,
+        "opaque_record": b64u_encode(account.record),
+        "has_secret_key": account.has_secret_key,
+        "pub_user_kem": b64u_encode(account.pub_user_kem),
+        "pub_user_sign": b64u_encode(account.pub_user_sign),
+        "wrapped_user_keys": b64u_encode(account.wrapped_user_keys),
+        "wrapped_vk_journal": b64u_encode(account.wrapped_vk_journal)
+        if account.wrapped_vk_journal
+        else None,
+        "family_keys": staged_keys,
+    }
+    snapshot = (
+        bytes(cast(bytes, user.opaque_record)),
+        user.opaque_cred_version,
+        user.token_version,
+    )
+    # Refused before the link is spent, and checked again under the locks below.
+    if await password_reset_hold.unprotected_sole_families(session, user.id, credential):
+        raise HTTPException(status.HTTP_409_CONFLICT, RECOVERY_KEY_REQUIRED)
+    authority_id: UUID | None = None
+    grant_hold_id: UUID | None = None
+    if req.recovery_grant is not None and not _live_grant(
+        user, req.recovery_grant, datetime.now(UTC)
+    ):
+        raise refused
+    if req.reset_token is not None:
+        # Spend the link's mail record before the lock (no Redis under it).
+        authority_id = await _reset_token_authority(
+            session, redis, user, req.reset_token, consume_mail=True
+        )
+    subject_id = user.id
+    staged_hold_id = (password_reset_hold.staged_for_current_credential(user) or {}).get(
+        "hsm_hold_id"
+    )
+    family_ids = await password_reset_hold.reset_family_ids(session, subject_id, credential)
+    await session.rollback()  # release the reads; locks start at the families
+    if req.recovery_grant is not None:
+        # The LAST await before the locks: no recovery-service call is made under a row lock,
+        # so the hold's status is read as late as that allows. Remaining window: a cancel
+        # from the emailed link that lands after this read and before the commit below (the
+        # lock waits plus the apply) does not stop this reset.
+        grant_hold_id = await _grant_hold_still_live(staged_hold_id, subject_id)
+    await acquire_family_crypto_locks(session, family_ids)
+    try:
+        locked = await lock_credential_user(session, subject_id, token_version=snapshot[2])
+    except HTTPException:
+        # Changed or closed since the checks above. Never a 401 on this anonymous route: a
+        # client would read it as its own session ending.
+        raise refused from None
+    now = datetime.now(UTC)
+    if (
+        locked.opaque_record is None
+        or (bytes(locked.opaque_record), locked.opaque_cred_version) != snapshot[:2]
+        or not locked.is_active
+        or locked.is_demo
+        or await password_reset_hold.reset_family_ids(session, locked.id, credential) != family_ids
+    ):
+        raise refused
+    if await password_reset_hold.unprotected_sole_families(session, locked.id, credential):
+        raise HTTPException(status.HTTP_409_CONFLICT, RECOVERY_KEY_REQUIRED)
+    if req.recovery_grant is None:
+        await _consume_reset_authority_locked(session, authority_id, now)
+        held = await password_reset_hold.stage_opaque_reset_locked(
+            session, locked, credential=credential, now=now
+        )
+        user_id = locked.id
+        await session.commit()
+        await password_reset_hold.notify_hold_placed(session, redis, user_id=user_id, held=held)
+        return OpaqueResetOut(held=True, release_at=held.release_at)
+    if not _live_grant(locked, req.recovery_grant, now) or (
+        password_reset_hold.staged_for_current_credential(locked) or {}
+    ).get("hsm_hold_id") != str(grant_hold_id):
+        raise refused
+    prior_epoch, email, user_id = (
+        auth_links.auth_credential_epoch(locked),
+        locked.email,
+        locked.id,
+    )
+    session_state = None
+    if auth_api._enforced():
+        session_state = await session_core.lock_user_session_state_locked(session, user=locked)
+    try:
+        await password_reset_hold.apply_opaque_reset_locked(
+            session, locked, credential, now=now, locked=session_state
+        )
+    except password_reset_hold.SoleKeyHolderError:
+        raise HTTPException(status.HTTP_409_CONFLICT, RECOVERY_KEY_REQUIRED) from None
+    await session.execute(delete(PasswordResetHold).where(PasswordResetHold.user_id == user_id))
+    # The reset is done: the released hold's row (address, device key, wrapped bundles) is
+    # deleted after the commit, queued here so a failed call is retried by the minute cron.
+    queue_hold_end(locked, grant_hold_id, reason="completed", op="complete")
+    await session.commit()
+    await send_hold_ends(session, user_id=user_id)
+    emit(SignalKind.RESET_COMPLETED, request=request, user_id=user_id)
+    await auth_links.invalidate_auth_links(redis, email=email, credential_epoch=prior_epoch)
+    spawn_email(
+        send_email(
+            MailIntent("security", email, str(uuid4()), user_id, None),
+            subject="Your DossierMD password was reset",
+            text=(
+                "Your account recovery has finished and your new password is now in effect. "
+                "Every device was signed out and your passkeys were removed. Sign in with "
+                "your new password.\n\nIf this wasn't you, reset your password now and review "
+                "Settings → Security."
+            ),
+        ),
+        label="password-reset",
+    )
+    return OpaqueResetOut(held=False)

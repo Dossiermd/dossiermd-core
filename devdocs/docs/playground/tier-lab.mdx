@@ -1,0 +1,60 @@
+---
+title: Tier lab
+sidebar_label: Tier lab
+sidebar_position: 4
+description: Set a sample medical record's tier and Keep private flag and see which ways out of DossierMD still carry it, with the code that enforces each answer.
+---
+
+import TierLab from "@site/src/components/playground/tiers/TierLab";
+import TierMatrix from "@site/src/components/playground/tiers/TierMatrix";
+
+This lab is for people who want to check what DossierMD's data tiers and its Keep private flag actually do. Pick a part of a sample medical record, turn Keep private on or off, and every way the record can leave the system answers with the code that enforces it.
+
+<TierLab />
+
+## What the two controls mean
+
+A tier belongs to a field, not to a record. On a medical record the type, the dates and the hereditary marker are plaintext columns (Tier 0); the name, notes, code and details are AES-256-GCM ciphertext under the family's key (Tier 1). The columns are in [`MedicalRecord`](gh:app/models/record.py#L108-L144), and the three tiers are named in [`app/security/tiers.py`](gh:app/security/tiers.py).
+
+Tier 2 is not a column or a separate setting. It is Tier 1 content on a row whose `exclude_from_processing` flag is true, which the apps call **Keep private**. On a record the two cannot differ: turning the flag on is what makes the content Tier 2. The flag exists on medical records, documents, medications and supplements, lab panels, cycle-tracking days, pregnancies, treatment cycles, calendar events and genetic variants. A measurement has no flag, so its value is always Tier 1.
+
+The flag filters whole rows. A path that leaves private items out drops the record's Tier 0 fields with it, which is why "Tier 0 of a private record" answers differently from plain Tier 0. The fields themselves stay plaintext: Keep private encrypts nothing.
+
+## A copy of record is not a share
+
+Every path builds its query with one filter, [`source_predicate`](gh:app/services/private_egress.py#L557-L567), and one of three purposes ([`EgressPurpose`](gh:app/services/private_egress.py#L54-L57)). Automated processing and anything shared outside the family leave private rows out; a filtered query applies [the rule](gh:app/services/private_egress.py#L460-L463) in SQL, before anything is counted or decrypted. The family's own copies use the third purpose and keep them.
+
+That difference is deliberate. A backup is for getting everything back: one that dropped private records would lose them on the first restore. The encrypted backup copies ciphertext and never decrypts it. The portable archive, the readable export and the move-out copy keep the flag, so the choice survives a re-import.
+
+:::warning[A portable archive is readable]
+The portable archive and the readable export are decrypted, private items included. Anyone who gets the file can read it. Download the archive with a passphrase if the file will be stored or sent anywhere you do not control.
+:::
+
+## The one opt-in
+
+An emergency (break-glass) release to a connected family is the only outward path that can carry a private record. It does so only if the grant was set up in advance to include private items ([`include_private`](gh:app/models/breakglass.py#L54), off by default), and for a person with their own login only that person can make that choice ([the check](gh:app/api/breakglass.py#L133-L139)). Even then the family-history section of the release leaves private hereditary conditions out.
+
+## What the operator can read
+
+The tiers control what the software does with data. They do not control what the people who run the server can read. Tier 0 fields are plaintext in the database in every family. What the operator can do with Tier 1 and Tier 2 depends on how the family's keys are held:
+
+- In a family created while the server runs `DM_TNO_MODE=enforce` (the setting the Compose install ships), the server stores no key that opens the family's data. It decrypts only while a key is in reach: a member's request, a token in use, a background job, or the recovery escrow. Keep private uses a [second key](gh:app/security/envelope.py#L333-L337) that a member's device sends only when a request needs it.
+- In a family created under `compat`, the server holds the family key and can decrypt Tier 1 and Tier 2 alike, because Keep private falls back to that same key.
+
+In both modes the data is not end-to-end encrypted: the server decrypts whenever a key is in reach. See [The encryption model](../explanation/security/encryption-model.md) and [What an operator can see and do](../explanation/security/operator-access.md).
+
+Keep private also does not hide an item from the family: everyone who can read the family's data sees private items in the app.
+
+## The whole matrix
+
+The same answers in one table, for reading straight through or with a screen reader. The reasons for each cell are in the lab above.
+
+<TierMatrix />
+
+## What this lab does not cover
+
+The lab follows one medical record. Documents, medications, lab panels and the other domains with the flag go through the same filter, with differences of their own. For example, an emergency release never carries a private medication or lab panel. Every domain and every path is listed in the [Data tier reference](../reference/data-tiers.md), and the reasoning is in [Data tiers and the processing opt-out](../explanation/security/data-tiers.md) and [ADR-0006](/adr/0006-data-tiers-and-processing-opt-out).
+
+## How the lab is checked
+
+The answers live in one data file, [`matrix.ts`](gh:devdocs/src/components/playground/tiers/matrix.ts). Each way out cites the lines of code that enforce it, together with a fragment of that code. A test, [`matrix.test.ts`](gh:devdocs/src/components/playground/tiers/matrix.test.ts), reads every cited file from the repository and fails if a path is missing, a line is out of range, or the quoted code is no longer on the cited lines. It also checks that the family's own copies carry everything and that every other path leaves private items out, apart from the opt-in emergency release.

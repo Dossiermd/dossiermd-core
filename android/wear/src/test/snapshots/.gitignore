@@ -1,0 +1,8 @@
+# Only the goldens themselves belong here.
+#
+# A failing `verifyRoborazziDebug` writes the actual render and a side-by-side diff, which with
+# the current `roborazzi { outputDir }` setting land under build/outputs/roborazzi (already
+# ignored). These patterns guard the golden directory in case that ever changes: committing an
+# `_actual` next to the golden it failed against is how a real regression gets blessed by accident.
+*_actual.png
+*_compare.png

@@ -1,0 +1,59 @@
+name: Backend gate
+
+# The pre-merge backend check. Companion to viewer-gate.yml, and it exists for the same
+# reason that one does: a run after merge cannot block a bad merge, and a workflow_dispatch
+# run never joins a PR's status rollup, so it cannot be made a required check either. That
+# left the repo with exactly one required pre-merge check (the viewer gate), which builds the offline archive
+# viewer and runs no pytest at all: a backend-only pull request could merge without a single
+# Python test having run against it.
+#
+# The work itself lives in backend.yml, which a post-merge run can call too, so the two can
+# never drift into attesting different things.
+#
+# Cost: the backend suite is the most expensive in the repo (nearly all pytest).
+# backend.yml splits it into shards that run side by side, and `scope_to_changes` makes a pull request touching no backend file
+# short-circuit in seconds. See backend.yml for why its reported job always runs.
+#
+# TO MAKE THIS A GATE RATHER THAN A SIGNAL it must be added to the branch protection rule for
+# the default branch as a required status check, under exactly this name:
+#
+#     Pre-merge / Backend (lint + types + tests + coverage)
+#
+# A called workflow's check run is named "<calling job> / <called job>", which is why the job
+# below is named, and why a post-merge caller is named differently.
+
+#
+# DRAFT PULL REQUESTS DO NOT RUN THIS GATE (Actions-minute cost, pre-launch): open a PR as a
+# draft while it is being worked on, and mark it ready (`gh pr ready`) for the final checks —
+# `ready_for_review` starts the run, and every push after that runs it as before. The draft
+# skip is a JOB-level condition on purpose: a skipped job bills nothing, and the check it leaves
+# missing cannot block anything because a draft cannot be merged. See viewer-gate.yml.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_dispatch: {}
+
+concurrency:
+  group: backend-gate-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    # Distinct from a post-merge caller ("Post-merge") on purpose. This makes
+    # the required check unambiguously:
+    #     Pre-merge / Backend (lint + types + tests + coverage)
+    name: Pre-merge
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    uses: ./.github/workflows/backend.yml
+    with:
+      scope_to_changes: true
+
+  postgresql:
+    # Required check: Pre-merge PostgreSQL / Security races and foundation admission
+    name: Pre-merge PostgreSQL
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    uses: ./.github/workflows/backend-pg-security.yml

@@ -1,0 +1,178 @@
+import type { Schemas } from "./schema";
+import type { BiologicalSex, Relationship, RelationType } from "./types";
+
+/**
+ * Direct relationships you can set while adding a person, relative to a chosen
+ * member. Only parent / sibling / partner are edges in the model — indirect
+ * relations (grandparent, aunt, niece, …) are expressed by relating to the right
+ * person (e.g. add a grandmother as "Mother of <your parent>"). Gendered terms
+ * pre-fill sex at birth.
+ */
+export interface RelationOption {
+  label: string;
+  relation: RelationType;
+  // For a parent edge: is the NEW person the parent (true) or the child (false)?
+  newIsParent?: boolean;
+  sex?: BiologicalSex; // inferred, pre-selected, still editable
+}
+
+export const RELATION_OPTIONS: RelationOption[] = [
+  { label: "Father", relation: "parent", newIsParent: true, sex: "male" },
+  { label: "Mother", relation: "parent", newIsParent: true, sex: "female" },
+  { label: "Parent", relation: "parent", newIsParent: true },
+  { label: "Son", relation: "parent", newIsParent: false, sex: "male" },
+  { label: "Daughter", relation: "parent", newIsParent: false, sex: "female" },
+  { label: "Child", relation: "parent", newIsParent: false },
+  { label: "Brother", relation: "sibling", sex: "male" },
+  { label: "Sister", relation: "sibling", sex: "female" },
+  { label: "Sibling", relation: "sibling" },
+  { label: "Husband", relation: "partner", sex: "male" },
+  { label: "Wife", relation: "partner", sex: "female" },
+  { label: "Partner", relation: "partner" },
+];
+
+/**
+ * The `relationship` of a POST /members body: relates the person being created to `targetId`
+ * in the SAME request, so a failure saves nothing — never a person without the link they were
+ * added for. The server resolves the direction from `new_is_parent`.
+ */
+export function newMemberRelationship(
+  opt: RelationOption,
+  targetId: string,
+  flags: { shareParents: boolean; biological: boolean },
+): Schemas["NewMemberRelationship"] {
+  return {
+    other_member_id: targetId,
+    relation_type: opt.relation,
+    new_is_parent: opt.newIsParent ?? true,
+    link_shared_parents: flags.shareParents,
+    // A sibling added without sharing parents is recorded as a half-sibling, so parents added
+    // later skip them too.
+    half: opt.relation === "sibling" && !flags.shareParents,
+    // Parent/sibling links can be adoptive or step; a partner link is non-genetic already.
+    biological: opt.relation === "partner" ? true : flags.biological,
+  };
+}
+
+/**
+ * The relationship choice/copy contract. Twin: Android `ui/Relationships.kt` ↔ iOS
+ * `UI/Relationships.swift`, all three pinned by `tests/fixtures/family_relationships_v1.json`.
+ * A choice is `UNSELECTED_RELATIONSHIP` (nothing picked yet — never a silent first option),
+ * `NO_RELATIONSHIP` (deliberately "No relationship recorded", which sends no relationship
+ * object), or a `RELATION_OPTIONS` label.
+ */
+export const UNSELECTED_RELATIONSHIP = "";
+export const NO_RELATIONSHIP = "none";
+export const RELATIONSHIP_PLACEHOLDER = "Choose relationship";
+export const NO_RELATIONSHIP_LABEL = "No relationship recorded";
+/** The "Of" picker's placeholder: nobody is preselected as the anchor of a direct choice. */
+export const RELATIONSHIP_ANCHOR_PLACEHOLDER = "Choose person";
+
+/** The sentence shown once a direct choice or the explicit no-edge choice is made. */
+export function relationshipPreview(
+  name: string,
+  term: string,
+  anchorName: string,
+  anchorIsYou: boolean,
+): string {
+  const person = name.trim() || "This person";
+  if (term === NO_RELATIONSHIP) return `${person} will be added with no relationship recorded`;
+  const possessive = anchorIsYou ? "your" : `${anchorName}'s`;
+  return `${person} will be added as ${possessive} ${term.toLowerCase()}`;
+}
+
+/**
+ * True once the choice can be saved: the explicit no-edge choice always can; a direct choice
+ * needs a known option AND an anchor from the current family roster.
+ */
+export function relationshipChoiceReady(
+  choice: string,
+  anchorId: string,
+  memberIds: readonly string[],
+): boolean {
+  if (choice === NO_RELATIONSHIP) return true;
+  if (!RELATION_OPTIONS.some((o) => o.label === choice)) return false;
+  return anchorId !== "" && memberIds.includes(anchorId);
+}
+
+/** Ids of a member's parents (stored parent edges where they are the child). */
+export function parentIdsOf(rels: Relationship[], memberId: string): string[] {
+  return rels
+    .filter((r) => r.relation_type === "parent" && r.to_member_id === memberId)
+    .map((r) => r.from_member_id);
+}
+
+/**
+ * Ids of a member's siblings — explicit sibling edges plus implicit ones (anyone
+ * sharing a parent). Mirrors the backend's parent→sibling inference so the
+ * "shared parents" prompt previews exactly who the change will touch.
+ */
+export function siblingIdsOf(rels: Relationship[], memberId: string): string[] {
+  const out = new Set<string>();
+  for (const r of rels) {
+    if (r.relation_type === "sibling") {
+      if (r.from_member_id === memberId) out.add(r.to_member_id);
+      else if (r.to_member_id === memberId) out.add(r.from_member_id);
+    }
+  }
+  const myParents = new Set(parentIdsOf(rels, memberId));
+  for (const r of rels) {
+    if (r.relation_type === "parent" && myParents.has(r.from_member_id) && r.to_member_id !== memberId) {
+      out.add(r.to_member_id);
+    }
+  }
+  return [...out];
+}
+
+/**
+ * The stored parent links that keep `a` and `b` related even after their sibling edge is
+ * removed: every parent edge from someone who is a parent of BOTH, into `a` or `b` — `b`'s
+ * links first. Any `biological` value counts, because the tree's kinship label reads every
+ * parent edge. Auto-created shared-parent links carry no marker, so both people's are listed
+ * and the user picks which (if any) are wrong.
+ */
+export function sharedParentLinks(
+  rels: readonly Relationship[],
+  a: string,
+  b: string,
+): Relationship[] {
+  const parentEdges = rels.filter((r) => r.relation_type === "parent");
+  const parentsOf = (id: string) =>
+    new Set(parentEdges.filter((r) => r.to_member_id === id).map((r) => r.from_member_id));
+  const parentsOfA = parentsOf(a);
+  const parentsOfB = parentsOf(b);
+  const sharedInto = (id: string) =>
+    parentEdges.filter(
+      (r) =>
+        r.to_member_id === id &&
+        parentsOfA.has(r.from_member_id) &&
+        parentsOfB.has(r.from_member_id),
+    );
+  return [...sharedInto(b), ...sharedInto(a)];
+}
+
+// A finite, curated set of relationship labels (legacy free-text descriptor).
+export const RELATIONSHIP_LABELS = [
+  "Mother",
+  "Father",
+  "Parent",
+  "Daughter",
+  "Son",
+  "Child",
+  "Sister",
+  "Brother",
+  "Sibling",
+  "Grandmother",
+  "Grandfather",
+  "Granddaughter",
+  "Grandson",
+  "Aunt",
+  "Uncle",
+  "Niece",
+  "Nephew",
+  "Cousin",
+  "Wife",
+  "Husband",
+  "Partner",
+  "Other",
+] as const;

@@ -1,0 +1,51 @@
+// Life-date sanity checks for the add/edit person forms.
+//
+// Assist twin of app/api/members.py `_life_date_errors` — same rules, same messages — so a form
+// can say what's wrong before Save. The SERVER is the guard (it refuses these with a 422); this
+// only saves a round trip. Differences, both deliberate: `today` is the caller's local date (the
+// server allows UTC today + 1 day for callers ahead of UTC), and only the FIRST problem is
+// reported, in the server's order. Pure and import-free (a viewer build input).
+//
+// Dates are `YYYY-MM-DD` strings compared as strings; "" means not entered.
+
+export type LifeDateField = "birth_year" | "birth_date" | "deceased_on";
+
+export interface LifeDatesProblem {
+  field: LifeDateField;
+  message: string;
+}
+
+export function lifeDatesProblem(v: {
+  birthDate: string;
+  birthYear: string;
+  deceased: boolean;
+  deceasedOn: string;
+  deceasedApproximate: boolean;
+  today: string;
+}): LifeDatesProblem | null {
+  const birthYear = v.birthYear ? Number(v.birthYear) : null;
+  if (birthYear != null && birthYear > Number(v.today.slice(0, 4))) {
+    return { field: "birth_year", message: "Birth year can't be in the future." };
+  }
+  if (v.birthDate && v.birthDate > v.today) {
+    return { field: "birth_date", message: "Date of birth can't be in the future." };
+  }
+  // Death checks only for someone marked deceased: a stale date of passing left on a person
+  // marked alive again must never block an edit.
+  if (!v.deceased || !v.deceasedOn) return null;
+  if (v.deceasedOn > v.today) {
+    return { field: "deceased_on", message: "Date of passing can't be in the future." };
+  }
+  // Compare at the coarsest precision the data has: an approximate date of passing is only its
+  // year, so an approximate death earlier in the birth year is possible.
+  const deathYear = Number(v.deceasedOn.slice(0, 4));
+  const beforeBirth =
+    (birthYear != null && deathYear < birthYear) ||
+    (!!v.birthDate &&
+      (v.deceasedApproximate
+        ? deathYear < Number(v.birthDate.slice(0, 4))
+        : v.deceasedOn < v.birthDate));
+  return beforeBirth
+    ? { field: "deceased_on", message: "Date of passing can't be before the date of birth." }
+    : null;
+}

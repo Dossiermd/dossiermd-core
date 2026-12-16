@@ -1,0 +1,1916 @@
+{
+  "version": 1,
+  "origin": "https://app.eu.example.org",
+  "cases": [
+    {
+      "input": "/",
+      "web": "/",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/people",
+      "web": "/people",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/caregiver",
+      "web": "/caregiver",
+      "android": "/caregiver",
+      "ios": "/caregiver"
+    },
+    {
+      "input": "/calendar",
+      "web": "/calendar",
+      "android": "/calendar",
+      "ios": "/calendar"
+    },
+    {
+      "input": "/reminders",
+      "web": "/reminders",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/measurements/table",
+      "web": "/measurements/table",
+      "android": "/measurements/table",
+      "ios": "/measurements/table"
+    },
+    {
+      "input": "/reports",
+      "web": "/reports",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/hubs",
+      "web": "/hubs",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/pedigree",
+      "web": "/pedigree",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/care-team",
+      "web": "/care-team",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/insurance",
+      "web": "/insurance",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/data-quality",
+      "web": "/data-quality",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/assistant",
+      "web": "/assistant",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/integrations",
+      "web": "/integrations",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/import-data",
+      "web": "/import-data",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/your-data",
+      "web": "/your-data",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/documents",
+      "web": "/documents",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/documents/extract",
+      "web": "/documents/extract",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/inbox",
+      "web": "/inbox",
+      "android": "/inbox",
+      "ios": "/inbox"
+    },
+    {
+      "input": "/family-history",
+      "web": "/family-history",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/connections",
+      "web": "/connections",
+      "android": "/connections",
+      "ios": "/connections"
+    },
+    {
+      "input": "/notifications",
+      "web": "/notifications",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/users",
+      "web": "/users",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/sharing",
+      "web": "/sharing",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/settings",
+      "web": "/settings",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/security",
+      "web": "/security",
+      "android": "/security",
+      "ios": "/security"
+    },
+    {
+      "input": "/developer",
+      "web": "/developer",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/plan",
+      "web": "/plan",
+      "android": "/plan",
+      "ios": "/plan",
+      "note": "Plan & limits is registered without a feature flag on all three clients."
+    },
+    {
+      "input": "/plan?member=member-a&upgrade=true&next=%2Fdeveloper#proof",
+      "web": "/plan",
+      "android": "/plan",
+      "ios": "/plan"
+    },
+    {
+      "input": "/plan/member-a",
+      "web": "/",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/developer?next=%2Fplan#proof",
+      "web": "/developer",
+      "android": "/",
+      "ios": "/",
+      "note": "Web Developer is ungated; native API keys uses api-keys, so developer remains unsupported there."
+    },
+    {
+      "input": "/audit",
+      "web": "/audit",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/support",
+      "web": "/support",
+      "android": "/support",
+      "ios": "/support"
+    },
+    {
+      "input": "/reports/print",
+      "web": "/reports/print",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/measurements",
+      "web": "/measurements",
+      "android": "/measurements",
+      "ios": "/measurements"
+    },
+    {
+      "input": "/measurements/member-a",
+      "web": "/measurements/member-a",
+      "android": "/measurements/member-a",
+      "ios": "/measurements/member-a"
+    },
+    {
+      "input": "/journal",
+      "web": "/journal",
+      "android": "/journal",
+      "ios": "/journal"
+    },
+    {
+      "input": "/journal/member-a",
+      "web": "/journal/member-a",
+      "android": "/journal/member-a",
+      "ios": "/journal/member-a"
+    },
+    {
+      "input": "/assessments",
+      "web": "/assessments",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/assessments/member-a",
+      "web": "/assessments/member-a",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/episodes",
+      "web": "/episodes",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/episodes/member-a",
+      "web": "/episodes/member-a",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/screening",
+      "web": "/screening",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/screening/member-a",
+      "web": "/screening/member-a",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/treatments",
+      "web": "/treatments",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/treatments/member-a",
+      "web": "/treatments/member-a",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/genetics",
+      "web": "/genetics",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/genetics/member-a",
+      "web": "/genetics/member-a",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/newborn",
+      "web": "/newborn",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/newborn/member-a",
+      "web": "/newborn/member-a",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/year-review",
+      "web": "/year-review",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/year-review/member-a",
+      "web": "/year-review/member-a",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/sleep",
+      "web": "/sleep",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/sleep/member-a",
+      "web": "/sleep/member-a",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/cycle",
+      "web": "/cycle",
+      "android": "/cycle",
+      "ios": "/cycle"
+    },
+    {
+      "input": "/cycle/member-a",
+      "web": "/cycle/member-a",
+      "android": "/cycle/member-a",
+      "ios": "/cycle/member-a"
+    },
+    {
+      "input": "/intimacy",
+      "web": "/intimacy",
+      "android": "/intimacy",
+      "ios": "/intimacy"
+    },
+    {
+      "input": "/intimacy/member-a",
+      "web": "/intimacy/member-a",
+      "android": "/intimacy/member-a",
+      "ios": "/intimacy/member-a"
+    },
+    {
+      "input": "/pregnancy",
+      "web": "/pregnancy",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/pregnancy/member-a",
+      "web": "/pregnancy/member-a",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/growth",
+      "web": "/growth",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/growth/member-a",
+      "web": "/growth/member-a",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/immunizations",
+      "web": "/immunizations",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/immunizations/member-a",
+      "web": "/immunizations/member-a",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/travel",
+      "web": "/travel",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/travel/member-a",
+      "web": "/travel/member-a",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/history",
+      "web": "/history",
+      "android": "/history",
+      "ios": "/history"
+    },
+    {
+      "input": "/history/member-a",
+      "web": "/history/member-a",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/labs",
+      "web": "/labs",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/labs/member-a",
+      "web": "/labs/member-a",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/nutrition",
+      "web": "/nutrition",
+      "android": "/nutrition",
+      "ios": "/nutrition"
+    },
+    {
+      "input": "/nutrition/member-a",
+      "web": "/nutrition/member-a",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/nutrition/trends",
+      "web": "/nutrition/trends",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/nutrition/trends/member-a",
+      "web": "/nutrition/trends/member-a",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/exercise",
+      "web": "/exercise",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/exercise/member-a",
+      "web": "/exercise/member-a",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/exercise/strength",
+      "web": "/exercise/strength",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/exercise/strength/member-a",
+      "web": "/exercise/strength/member-a",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/exercise/cardio",
+      "web": "/exercise/cardio",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/exercise/cardio/member-a",
+      "web": "/exercise/cardio/member-a",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/exercise/classes",
+      "web": "/exercise/classes",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/exercise/classes/member-a",
+      "web": "/exercise/classes/member-a",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/exercise/sport",
+      "web": "/exercise/sport",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/exercise/sport/member-a",
+      "web": "/exercise/sport/member-a",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/supplements",
+      "web": "/supplements",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/supplements/member-a",
+      "web": "/supplements/member-a",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/medications",
+      "web": "/medications",
+      "android": "/medications",
+      "ios": "/medications"
+    },
+    {
+      "input": "/medications/member-a",
+      "web": "/medications/member-a",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/allergies",
+      "web": "/allergies",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/allergies/member-a",
+      "web": "/allergies/member-a",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/people/member-a",
+      "web": "/people/member-a",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/calendar/member-a",
+      "web": "/calendar/member-a",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/emergency/member-a",
+      "web": "/emergency/member-a",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/log/member-a",
+      "web": "/log/member-a",
+      "android": "/log/member-a",
+      "ios": "/log/member-a"
+    },
+    {
+      "input": "/condition/member-a",
+      "web": "/condition/member-a",
+      "android": "/condition/member-a",
+      "ios": "/condition/member-a"
+    },
+    {
+      "input": "/documents/member-a",
+      "web": "/documents/member-a",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/collections/member-a",
+      "web": "/collections/member-a",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/inbox/member-a",
+      "web": "/inbox/member-a",
+      "android": "/inbox/member-a",
+      "ios": "/inbox/member-a"
+    },
+    {
+      "input": "/connections/member-a",
+      "web": "/connections/member-a",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/hubs/member-a",
+      "web": "/hubs/member-a",
+      "android": "/hubs/member-a",
+      "ios": "/hubs/member-a"
+    },
+    {
+      "input": "/hubs/member-a/print",
+      "web": "/hubs/member-a/print",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/hubs/r%3Arec%3A0",
+      "web": "/hubs/r%3Arec%3A0",
+      "android": "/hubs/r%3Arec%3A0",
+      "ios": "/hubs/r%3Arec%3A0"
+    },
+    {
+      "input": "/hubs/r%3Arec%3A0/print",
+      "web": "/hubs/r%3Arec%3A0/print",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/api-keys",
+      "web": "/",
+      "android": "/api-keys",
+      "ios": "/api-keys"
+    },
+    {
+      "input": "/document/member-a",
+      "web": "/",
+      "android": "/document/member-a",
+      "ios": "/document/member-a"
+    },
+    {
+      "input": "/health",
+      "web": "/",
+      "android": "/health",
+      "ios": "/health"
+    },
+    {
+      "input": "/person/member-a",
+      "web": "/",
+      "android": "/person/member-a",
+      "ios": "/person/member-a"
+    },
+    {
+      "input": "/support/member-a",
+      "web": "/",
+      "android": "/support/member-a",
+      "ios": "/support/member-a"
+    },
+    {
+      "input": "/dashboard",
+      "web": "/",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/digest",
+      "web": "/",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/measurements/member-a?metric=glucose&token=proof&note=medical",
+      "web": "/measurements/member-a?metric=glucose",
+      "android": "/measurements/member-a?metric=glucose",
+      "ios": "/measurements/member-a?metric=glucose"
+    },
+    {
+      "input": "/measurements?member=member-a&metric=glucose",
+      "web": "/measurements?member=member-a&metric=glucose",
+      "android": "/measurements?metric=glucose",
+      "ios": "/measurements?metric=glucose"
+    },
+    {
+      "input": "/measurements?metric=glucose&metric=weight&unknown=x",
+      "web": "/measurements",
+      "android": "/measurements",
+      "ios": "/measurements"
+    },
+    {
+      "input": "/measurements?%6detric=glucose",
+      "web": "/measurements?metric=glucose",
+      "android": "/measurements?metric=glucose",
+      "ios": "/measurements?metric=glucose"
+    },
+    {
+      "input": "/measurements?metric=bad%2Fkey",
+      "web": "/measurements",
+      "android": "/measurements",
+      "ios": "/measurements"
+    },
+    {
+      "input": "/measurements?metric=glucose%26token%3Dproof",
+      "web": "/measurements",
+      "android": "/measurements",
+      "ios": "/measurements"
+    },
+    {
+      "input": "/measurements?metric=a+b",
+      "web": "/measurements",
+      "android": "/measurements",
+      "ios": "/measurements"
+    },
+    {
+      "input": "/measurements?metric=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "web": "/measurements?metric=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "android": "/measurements?metric=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "ios": "/measurements?metric=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    {
+      "input": "/measurements?metric=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "web": "/measurements",
+      "android": "/measurements",
+      "ios": "/measurements"
+    },
+    {
+      "input": "/measurements?discard=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "web": "/measurements",
+      "android": "/measurements",
+      "ios": "/measurements"
+    },
+    {
+      "input": "/measurements?discard=xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "web": "/",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/measurements?discard=\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9",
+      "web": "/measurements",
+      "android": "/measurements",
+      "ios": "/measurements"
+    },
+    {
+      "input": "/measurements?discard=\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9",
+      "web": "/",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/settings#plan",
+      "web": "/settings#plan",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/settings#//evil",
+      "web": "/settings",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/settings?plan=family#plan",
+      "web": "/settings#plan",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/reports?member=member-a&window=7",
+      "web": "/reports?member=member-a&window=7",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/reports/print?window=365&member=member-a",
+      "web": "/reports/print?member=member-a&window=365",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/reports?window=0060",
+      "web": "/reports?window=60",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/reports?window=366",
+      "web": "/reports",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/reports?window=6",
+      "web": "/reports",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/reports?window=7&window=7",
+      "web": "/reports",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/reports?window=7.0",
+      "web": "/reports",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/hubs/r%3arec%3a0?do=checkin",
+      "web": "/hubs/r%3Arec%3A0",
+      "android": "/hubs/r%3Arec%3A0?do=checkin",
+      "ios": "/hubs/r%3Arec%3A0?do=checkin"
+    },
+    {
+      "input": "/hubs/member-a/print?window=2024-02-29..2024-03-01",
+      "web": "/hubs/member-a/print?window=2024-02-29..2024-03-01",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/hubs/member-a/print?window=2023-02-29..2023-03-01",
+      "web": "/hubs/member-a/print",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/hubs/member-a/print?window=2024-03-02..2024-03-01",
+      "web": "/hubs/member-a/print",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/hubs/member-a/print?window=0000-01-01..2024-03-01",
+      "web": "/hubs/member-a/print",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/hubs/member-a/print?window=2024-03-01..2024-03-01",
+      "web": "/hubs/member-a/print?window=2024-03-01..2024-03-01",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/people/member-a?view=intimacy",
+      "web": "/people/member-a",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/inbox/item-1?x=1",
+      "web": "/inbox/item-1",
+      "android": "/inbox/item-1",
+      "ios": "/inbox/item-1"
+    },
+    {
+      "input": "/inbox/item-1?next=settings",
+      "web": "/inbox/item-1",
+      "android": "/inbox/item-1",
+      "ios": "/inbox/item-1"
+    },
+    {
+      "input": "/inbox/item-1?",
+      "web": "/inbox/item-1",
+      "android": "/inbox/item-1",
+      "ios": "/inbox/item-1"
+    },
+    {
+      "input": "/document/doc-9?share=true",
+      "web": "/",
+      "android": "/document/doc-9",
+      "ios": "/document/doc-9"
+    },
+    {
+      "input": "/person/member-a?admin=true",
+      "web": "/",
+      "android": "/person/member-a",
+      "ios": "/person/member-a"
+    },
+    {
+      "input": "/sleep/member-2?log=true&next=settings",
+      "web": "/sleep/member-2",
+      "android": "/sleep/member-2?log=true",
+      "ios": "/sleep/member-2?log=true"
+    },
+    {
+      "input": "/sleep?log=true",
+      "web": "/sleep",
+      "android": "/sleep?log=true",
+      "ios": "/sleep?log=true"
+    },
+    {
+      "input": "/sleep/member-2?log=false",
+      "web": "/sleep/member-2",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/sleep/member-2?log=true&log=true",
+      "web": "/sleep/member-2",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/assessments/mem-2?take=phq9&save=true",
+      "web": "/assessments/mem-2",
+      "android": "/assessments/mem-2?take=phq9",
+      "ios": "/assessments/mem-2?take=phq9"
+    },
+    {
+      "input": "/assessments?take=phq9",
+      "web": "/assessments",
+      "android": "/assessments?take=phq9",
+      "ios": "/assessments?take=phq9"
+    },
+    {
+      "input": "/assessments/member-2?take=gad7&take=phq9",
+      "web": "/assessments/member-2",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/api-keys?create=true",
+      "web": "/",
+      "android": "/api-keys",
+      "ios": "/api-keys"
+    },
+    {
+      "input": "/condition/record-1?do=delete",
+      "web": "/condition/record-1",
+      "android": "/condition/record-1",
+      "ios": "/condition/record-1"
+    },
+    {
+      "input": "/condition/record-1?do=checkin&next=settings",
+      "web": "/condition/record-1",
+      "android": "/condition/record-1?do=checkin",
+      "ios": "/condition/record-1?do=checkin"
+    },
+    {
+      "input": "/condition/a?do=evil",
+      "web": "/condition/a",
+      "android": "/condition/a",
+      "ios": "/condition/a"
+    },
+    {
+      "input": "/condition/a?",
+      "web": "/condition/a",
+      "android": "/condition/a",
+      "ios": "/condition/a"
+    },
+    {
+      "input": "/condition/a#fragment",
+      "web": "/condition/a",
+      "android": "/condition/a",
+      "ios": "/condition/a"
+    },
+    {
+      "input": "/condition/a?do=checkin&x=1",
+      "web": "/condition/a",
+      "android": "/condition/a?do=checkin",
+      "ios": "/condition/a?do=checkin"
+    },
+    {
+      "input": "/cycle?view=intimacy&token=proof",
+      "web": "/cycle?view=intimacy",
+      "android": "/cycle",
+      "ios": "/cycle"
+    },
+    {
+      "input": "/cycle?view=cycle",
+      "web": "/cycle",
+      "android": "/cycle",
+      "ios": "/cycle"
+    },
+    {
+      "input": "/cycle?view=other",
+      "web": "/cycle",
+      "android": "/cycle",
+      "ios": "/cycle"
+    },
+    {
+      "input": "/cycle?view=intimacy&view=intimacy",
+      "web": "/cycle",
+      "android": "/cycle",
+      "ios": "/cycle"
+    },
+    {
+      "input": "/cycle?view=intimacy&view=other",
+      "web": "/cycle",
+      "android": "/cycle",
+      "ios": "/cycle"
+    },
+    {
+      "input": "/cycle/member-a?view=intimacy&token=proof",
+      "web": "/cycle/member-a?view=intimacy",
+      "android": "/cycle/member-a",
+      "ios": "/cycle/member-a"
+    },
+    {
+      "input": "/cycle/member-a?view=cycle",
+      "web": "/cycle/member-a",
+      "android": "/cycle/member-a",
+      "ios": "/cycle/member-a"
+    },
+    {
+      "input": "/cycle/member-a?view=other",
+      "web": "/cycle/member-a",
+      "android": "/cycle/member-a",
+      "ios": "/cycle/member-a"
+    },
+    {
+      "input": "/cycle/member-a?view=intimacy&view=intimacy",
+      "web": "/cycle/member-a",
+      "android": "/cycle/member-a",
+      "ios": "/cycle/member-a"
+    },
+    {
+      "input": "/cycle/member-a?view=intimacy&view=other",
+      "web": "/cycle/member-a",
+      "android": "/cycle/member-a",
+      "ios": "/cycle/member-a"
+    },
+    {
+      "input": "/hubs/member-a/print?window=7d",
+      "web": "/hubs/member-a/print?window=7d",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/hubs/member-a/print?window=14d",
+      "web": "/hubs/member-a/print?window=14d",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/hubs/member-a/print?window=30d",
+      "web": "/hubs/member-a/print?window=30d",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/hubs/member-a/print?window=90d",
+      "web": "/hubs/member-a/print?window=90d",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/hubs/member-a/print?window=1y",
+      "web": "/hubs/member-a/print?window=1y",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/hubs/member-a/print?window=all",
+      "web": "/hubs/member-a/print?window=all",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "https://evil.test/measurements",
+      "web": "/",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "https://app.eu.example.org/measurements",
+      "web": "/",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "//evil.test",
+      "web": "/",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/\\evil.test",
+      "web": "/",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/%5cevil.test",
+      "web": "/",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/%5Cevil.test",
+      "web": "/",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/%2f%2fevil.test",
+      "web": "/",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/%252f%252fevil.test",
+      "web": "/",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/%255cevil.test",
+      "web": "/",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "javascript:alert(1)",
+      "web": "/",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/measurements\n",
+      "web": "/",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/measurements%0d%0a",
+      "web": "/",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/measurements%00",
+      "web": "/",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/measurements%",
+      "web": "/",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/measurements%GG",
+      "web": "/",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/measurements%C0%AF",
+      "web": "/",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/people/../login",
+      "web": "/",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/people/%2e%2e/measurements",
+      "web": "/",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/login?next=/measurements",
+      "web": "/",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/register",
+      "web": "/",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/signin-link",
+      "web": "/",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/reset#token=proof",
+      "web": "/",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/accept-invite?token=proof",
+      "web": "/",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/report/proof",
+      "web": "/",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/s/proof",
+      "web": "/",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/gift/proof",
+      "web": "/",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/integrations/callback?code=proof",
+      "web": "/",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/measurements/",
+      "web": "/",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/measurements//member-a",
+      "web": "/",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/measurements/%252e",
+      "web": "/",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/measurements/%25",
+      "web": "/",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/measurements/%2500",
+      "web": "/",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/measurements/%2Fmember-a",
+      "web": "/",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/measurements/%3Fmetric",
+      "web": "/",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/measurements/%ED%A0%80",
+      "web": "/",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/measurements/%FF",
+      "web": "/",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/measurements/%E2%82",
+      "web": "/",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/measurements?discard=%FF",
+      "web": "/",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/measurements?discard=%7F",
+      "web": "/",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/measurements?discard=%C2%80",
+      "web": "/",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/measurements?discard=%C2%9F",
+      "web": "/",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/measurements?discard=%09",
+      "web": "/",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/measurements?discard=%5c",
+      "web": "/",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/measurements\u007f",
+      "web": "/",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/measurements\u0085",
+      "web": "/",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": " /measurements",
+      "web": "/",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/measurements ",
+      "web": "/",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "",
+      "web": "/",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "measurements",
+      "web": "/",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "//user:pass@evil:443/measurements",
+      "web": "/",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "https://app.eu.example.org.evil/measurements",
+      "web": "/",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "https://app.eu.example.org:443/measurements",
+      "web": "/",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "https://user@app.eu.example.org/measurements",
+      "web": "/",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/inbox/..%2Fsettings",
+      "web": "/",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/condition/%2e%2e",
+      "web": "/",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/condition/a/extra",
+      "web": "/",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/condition/",
+      "web": "/",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/document/",
+      "web": "/",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/document//doc-9",
+      "web": "/",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/document/doc-9/content",
+      "web": "/",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/api-keys/other",
+      "web": "/",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/hubs/r:rec:0",
+      "web": "/",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/people/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "web": "/",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/measurements/.",
+      "web": "/",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/measurements/%2E",
+      "web": "/",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/measurements/member-a/..",
+      "web": "/",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/measurements/%252E",
+      "web": "/",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/measurements?discard=%C1%BF",
+      "web": "/",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/measurements?discard=%F4%90%80%80",
+      "web": "/",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/measurements?discard=%E0%80%AF",
+      "web": "/",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/measurements?discard=%C2%7F",
+      "web": "/",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/measurements?discard=%C2",
+      "web": "/",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/measurements?discard=%",
+      "web": "/",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/measurements?discard=%0A",
+      "web": "/",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/measurements?discard=%1F",
+      "web": "/",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/measurements?discard=%C2%9f",
+      "web": "/",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/measurements?discard=\\",
+      "web": "/",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/measurements?discard=\u009f",
+      "web": "/",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/measurements?discard=\r",
+      "web": "/",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/measurements#%00",
+      "web": "/",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/measurements#%5C",
+      "web": "/",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/measurements#%GG",
+      "web": "/",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/measurements/%EF%BC%8F",
+      "web": "/",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/measurements;token=proof",
+      "web": "/",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/condition//a",
+      "web": "/",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/people/@evil.test",
+      "web": "/",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/measurements@evil.test",
+      "web": "/",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/measurements:443",
+      "web": "/",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/hubs/r%253Arec%253A0",
+      "web": "/",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/hubs/r%3Arec%3A-1",
+      "web": "/",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/hubs/r%3Arec%3Ax",
+      "web": "/",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/measurements\u2028",
+      "web": "/",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "\ufeff/measurements",
+      "web": "/",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/measurements\u00a0",
+      "web": "/",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/hubs/print",
+      "web": "/hubs/print",
+      "android": "/hubs/print",
+      "ios": "/hubs/print"
+    },
+    {
+      "input": "/hubs/print/print",
+      "web": "/hubs/print/print",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/measurements?metric=glucose&%6detric=weight",
+      "web": "/measurements",
+      "android": "/measurements",
+      "ios": "/measurements"
+    },
+    {
+      "input": "/measurements?discard=ordinary text",
+      "web": "/measurements",
+      "android": "/measurements",
+      "ios": "/measurements"
+    },
+    {
+      "input": "/measurements?discard=%252F",
+      "web": "/measurements",
+      "android": "/measurements",
+      "ios": "/measurements"
+    },
+    {
+      "input": "/measurements#//evil",
+      "web": "/measurements",
+      "android": "/measurements",
+      "ios": "/measurements"
+    },
+    {
+      "input": "/measurements?member=member-a&member=member-b",
+      "web": "/measurements",
+      "android": "/measurements",
+      "ios": "/measurements"
+    },
+    {
+      "input": "/measurements?member=not_valid",
+      "web": "/measurements",
+      "android": "/measurements",
+      "ios": "/measurements"
+    },
+    {
+      "input": "/settings?metric=glucose&view=intimacy&window=7",
+      "web": "/settings",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/calendar?member=member-a&event=secret",
+      "web": "/calendar?member=member-a",
+      "android": "/calendar",
+      "ios": "/calendar"
+    },
+    {
+      "input": "/calendar/event-a?member=member-a",
+      "web": "/calendar/event-a?member=member-a",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/journal?member=member-a",
+      "web": "/journal?member=member-a",
+      "android": "/journal",
+      "ios": "/journal"
+    },
+    {
+      "input": "/exercise/classes/member-a?member=member-b",
+      "web": "/exercise/classes/member-a?member=member-b",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/reports?window=7e1",
+      "web": "/reports",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/reports?window=%D9%A7",
+      "web": "/reports",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/hubs/member-a/print?window=2024-13-01..2024-13-02",
+      "web": "/hubs/member-a/print",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/hubs/member-a/print?window=2024-02-30..2024-03-01",
+      "web": "/hubs/member-a/print",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/hubs/member-a/print?window=7d&window=all",
+      "web": "/hubs/member-a/print",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/condition/a?do=checkin&do=checkin",
+      "web": "/condition/a",
+      "android": "/condition/a",
+      "ios": "/condition/a"
+    },
+    {
+      "input": "/assessments/member-a?take=phq9&%74ake=phq9",
+      "web": "/assessments/member-a",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/sleep/member-a?log=true&log=false",
+      "web": "/sleep/member-a",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/sleep/member-a?%6cog=true",
+      "web": "/sleep/member-a",
+      "android": "/sleep/member-a?log=true",
+      "ios": "/sleep/member-a?log=true"
+    },
+    {
+      "input": "/measurements/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "web": "/measurements/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "android": "/measurements/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "ios": "/measurements/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    {
+      "input": "/assessments/member-a?take=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "web": "/assessments/member-a",
+      "android": "/assessments/member-a?take=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "ios": "/assessments/member-a?take=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    {
+      "input": "/assessments/member-a?take=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "web": "/assessments/member-a",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/measurements?discard=x\ufeff",
+      "web": "/",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/people/tom?historySubject=alex",
+      "web": "/people/tom?historySubject=alex",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/people/tom?historySubject=alex&historySubject=robin",
+      "web": "/people/tom",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/people/tom?historySubject=al%2Fex",
+      "web": "/people/tom",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/people/tom?historySubject=alex&token=secret",
+      "web": "/people/tom?historySubject=alex",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/people?historySubject=alex",
+      "web": "/people",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/family-history?historySubject=alex",
+      "web": "/family-history",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/family-history?member=alex",
+      "web": "/family-history?member=alex",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/family-history?member=alex&member=robin",
+      "web": "/family-history",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/ai-assistants",
+      "web": "/ai-assistants",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/ai-assistants?request=abc",
+      "web": "/ai-assistants",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/connect/authorize",
+      "web": "/connect/authorize",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/connect/authorize?request=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "web": "/connect/authorize?request=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/connect/authorize?request=Ab_9-z",
+      "web": "/connect/authorize?request=Ab_9-z",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/connect/authorize?request=abc&request=def",
+      "web": "/connect/authorize",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/connect/authorize?request=ab%2Fc",
+      "web": "/connect/authorize",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/connect/authorize?request=ab%2541",
+      "web": "/connect/authorize",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/connect/authorize?request=ab+c",
+      "web": "/connect/authorize",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/connect/authorize?request=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "web": "/connect/authorize",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/connect/authorize?request=abc&member=alex&token=secret",
+      "web": "/connect/authorize?request=abc",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/connect/authorize?request=abc#proof",
+      "web": "/connect/authorize?request=abc",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/people?request=abc",
+      "web": "/people",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/connect/authorize/extra",
+      "web": "/",
+      "android": "/",
+      "ios": "/"
+    },
+    {
+      "input": "/connect?request=abc",
+      "web": "/",
+      "android": "/",
+      "ios": "/"
+    }
+  ]
+}

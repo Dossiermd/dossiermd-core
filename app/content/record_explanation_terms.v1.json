@@ -1,0 +1,124 @@
+{
+  "version": "1",
+  "entries": [
+    {
+      "id": "record.approximate_date",
+      "match": ["occurred_on_approximate"],
+      "applies_to": [
+        {"source_kind": "record", "field_paths": ["/occurred_on_approximate"]}
+      ],
+      "definition": "The date on this DossierMD record is marked as approximate, so the exact date was not recorded.",
+      "source_title": "DossierMD RecordOut schema: occurred_on_approximate",
+      "source_url": null,
+      "reviewed_on": "2026-09-21",
+      "version": "1",
+      "review_status": "product_semantics"
+    },
+    {
+      "id": "lab.reference_range_fields",
+      "match": ["ref_low", "ref_high", "ref_text"],
+      "applies_to": [
+        {"source_kind": "lab_panel", "field_path_prefixes": ["/results/"]}
+      ],
+      "definition": "These fields preserve the reference limits or reference text recorded with a lab result.",
+      "source_title": "DossierMD LabResultOut schema: ref_low, ref_high and ref_text",
+      "source_url": null,
+      "reviewed_on": "2026-09-21",
+      "version": "1",
+      "review_status": "product_semantics"
+    },
+    {
+      "id": "lab.reported_flag_field",
+      "match": ["flag"],
+      "applies_to": [
+        {"source_kind": "lab_panel", "field_path_prefixes": ["/results/"]}
+      ],
+      "definition": "This is the result flag DossierMD stores or resolves for the lab result; this explanation feature does not create a new diagnosis from it.",
+      "source_title": "DossierMD lab result schema and resolve_flag service",
+      "source_url": null,
+      "reviewed_on": "2026-09-21",
+      "version": "1",
+      "review_status": "product_semantics"
+    },
+    {
+      "id": "medication.route_field",
+      "match": ["route"],
+      "applies_to": [
+        {"source_kind": "supplement", "field_paths": ["/route"]},
+        {"source_kind": "record", "record_types": ["medication"], "field_paths": ["/details"]}
+      ],
+      "definition": "The route field records how the medication or supplement is taken when that information was entered.",
+      "source_title": "DossierMD RecordOut details and SupplementOut route schemas",
+      "source_url": null,
+      "reviewed_on": "2026-09-21",
+      "version": "1",
+      "review_status": "product_semantics"
+    },
+    {
+      "id": "medication.scheduled_frequency",
+      "match": ["frequency"],
+      "applies_to": [
+        {"source_kind": "supplement", "field_paths": ["/frequency"]},
+        {"source_kind": "record", "record_types": ["medication"], "field_paths": ["/details"]}
+      ],
+      "definition": "For a tracked medication or supplement, DossierMD derives the frequency field from the item's dose schedule as a short summary: daily, twice daily, three times daily, weekly or as needed, or custom when the schedule is richer than those, such as specific weekdays, every few days or an on/off cycle. The dose schedule holds the actual dose days and times. On a medication record, the frequency field holds the frequency entered for that record.",
+      "source_title": "DossierMD record details, supplement dose schedule and derived frequency schemas",
+      "source_url": null,
+      "reviewed_on": "2026-09-26",
+      "version": "1",
+      "review_status": "product_semantics"
+    },
+    {
+      "id": "medication.as_needed_frequency",
+      "match": ["as_needed"],
+      "applies_to": [
+        {"source_kind": "supplement", "field_paths": ["/frequency"]},
+        {"source_kind": "record", "record_types": ["medication"], "field_paths": ["/details"]}
+      ],
+      "definition": "In DossierMD, an as-needed frequency has no fixed expected-dose schedule; doses can still be recorded when taken.",
+      "source_title": "DossierMD supplement service: as_needed schedule semantics",
+      "source_url": null,
+      "reviewed_on": "2026-09-21",
+      "version": "1",
+      "review_status": "product_semantics"
+    }
+  ],
+  "pending_entries": [
+    {
+      "id": "medical.possibility_confirmation",
+      "topic": "Possibility compared with confirmation",
+      "match": ["possible", "confirmed"],
+      "reason": "qualified_clinical_review_required"
+    },
+    {
+      "id": "medical.history_family_history",
+      "topic": "Personal history compared with family history",
+      "match": ["history of", "family history"],
+      "reason": "qualified_clinical_review_required"
+    },
+    {
+      "id": "medical.negation",
+      "topic": "Clinical negation",
+      "match": ["no evidence of", "negative for"],
+      "reason": "qualified_clinical_review_required"
+    },
+    {
+      "id": "medical.lab_interpretation",
+      "topic": "Clinical interpretation of reference ranges and reported flags",
+      "match": ["reference range", "normal", "abnormal"],
+      "reason": "qualified_clinical_review_required"
+    },
+    {
+      "id": "medical.follow_up_referral",
+      "topic": "Follow-up and referral language",
+      "match": ["follow-up", "referral"],
+      "reason": "qualified_clinical_review_required"
+    },
+    {
+      "id": "medical.extracted_text_uncertainty",
+      "topic": "Medical uncertainty in extracted text",
+      "match": ["uncertain", "unclear"],
+      "reason": "qualified_clinical_review_required"
+    }
+  ]
+}

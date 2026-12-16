@@ -1,0 +1,10 @@
+<?xml version="1.0"?>
+<!-- Every fix is outside the RoutePoint bounds — nothing survives ingest, so the file counts as
+     "no route found" (422) rather than becoming an empty, unreadable session. -->
+<gpx version="1.1" xmlns="http://www.topografix.com/GPX/1/1">
+ <trk><name>All junk</name><type>cycling</type><trkseg>
+  <trkpt lat="9999.5" lon="-88888.25"><ele>999999</ele><time>2024-02-01T08:00:00Z</time></trkpt>
+  <trkpt lat="91.0" lon="181.0"><ele>-99999</ele><time>2024-02-01T08:00:30Z</time></trkpt>
+  <trkpt lat="-90.5" lon="-180.5"><ele>500</ele><time>2024-02-01T08:01:00Z</time></trkpt>
+ </trkseg></trk>
+</gpx>

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  DEBUG ONLY. This file replaces src/main's deny-cleartext policy in debug builds, because a
+  build-type resource of the same name wins the resource merge. It is never packaged into a
+  release APK — confirm with the merged release manifest and the packaged res/xml, which is
+  what the gate on this change actually reads.
+
+  Cleartext is permitted for ANY host rather than an allowlist on purpose: the dev API's
+  address is per-machine. It may be 10.0.2.2 (the emulator's view of the host), an
+  adb-reversed loopback on a physical device, a LAN address, or whatever
+  `local.properties`'s apiBaseUrl says. A static allowlist would silently break a
+  colleague's loop. It also keeps the ~100 MockWebServer-backed Robolectric tests on a
+  permissive policy.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

@@ -1,0 +1,138 @@
+{
+  "schema_version": 1,
+  "about": "Record date/vocabulary/coding twins. Consumed by web/src/lib/records.test.ts, Android RecordDatePrecisionTest.kt, iOS RecordDatePrecisionTests.swift and tests/test_record_dates_fixture.py. Day labels depend on the account date format, so day cases carry `day` and the expected label is formatDate(day) (prefixed '~' when approximate).",
+  "labels": [
+    {"record": {"date_precision": "year", "occurred_year": 2015}, "label": "2015"},
+    {"record": {"date_precision": "year", "occurred_year": 2015, "occurred_on_approximate": true}, "label": "Around 2015"},
+    {"record": {"date_precision": "year", "occurred_year": 1}, "label": "0001"},
+    {"record": {"date_precision": "year", "occurred_year": 9999, "occurred_on_approximate": true}, "label": "Around 9999"},
+    {"record": {"date_precision": "unknown"}, "label": "Date unknown"},
+    {"record": {"occurred_on": null}, "label": "Date unknown"},
+    {"record": {}, "label": "Date unknown"},
+    {"record": {"date_precision": "year", "occurred_year": null}, "label": "Date unknown"},
+    {"record": {"date_precision": "year", "occurred_year": 0}, "label": "Date unknown"},
+    {"record": {"date_precision": "day", "occurred_on": null}, "label": "Date unknown"}
+  ],
+  "day_labels": [
+    {"record": {"date_precision": "day", "occurred_on": "2020-04-03"}, "day": "2020-04-03", "approximate": false},
+    {"record": {"occurred_on": "2015-01-01"}, "day": "2015-01-01", "approximate": false},
+    {"record": {"occurred_on": "2020-04-03", "occurred_on_approximate": true}, "day": "2020-04-03", "approximate": true}
+  ],
+  "ranges": [
+    {"record": {"date_precision": "year", "occurred_year": 2015, "ended_on": "2021-05-06"}, "start": "2015", "end": "2021-05-06"},
+    {"record": {"date_precision": "unknown", "ended_on": "2021-05-06"}, "start": "Date unknown", "end": "2021-05-06"},
+    {"record": {"date_precision": "unknown"}, "start": "Date unknown", "end": null}
+  ],
+  "groups": [
+    {"record": {"date_precision": "day", "occurred_on": "2020-04-03"}, "group": {"kind": "day", "date": "2020-04-03"}},
+    {"record": {"occurred_on": "2015-01-01"}, "group": {"kind": "day", "date": "2015-01-01"}},
+    {"record": {"date_precision": "year", "occurred_year": 2015, "occurred_on_approximate": true}, "group": {"kind": "year", "year": 2015}},
+    {"record": {"date_precision": "unknown"}, "group": {"kind": "unknown"}},
+    {"record": {}, "group": {"kind": "unknown"}}
+  ],
+  "vocabulary": {
+    "condition": {"titleExample": "e.g. Type 2 diabetes", "dateLabel": "Diagnosed", "statusFallback": "Ongoing"},
+    "allergy": {"titleExample": "e.g. Penicillin allergy", "dateLabel": "First noticed", "statusFallback": "Recorded allergy"},
+    "intolerance": {"titleExample": "e.g. Lactose intolerance", "dateLabel": "First noticed", "statusFallback": "Recorded intolerance"},
+    "procedure": {"titleExample": "e.g. Knee replacement", "dateLabel": "Procedure date", "statusFallback": "Procedure"},
+    "note": {"titleExample": "e.g. Questions for my next appointment", "dateLabel": "Note date", "statusFallback": "Note"},
+    "visit": {"titleExample": "e.g. Cardiology appointment", "dateLabel": "Visit date", "statusFallback": "Visit"},
+    "incident": {"titleExample": "e.g. Fall at home", "dateLabel": "Incident date", "statusFallback": "Incident"},
+    "family_history": {"titleExample": "e.g. Family history of asthma", "dateLabel": "Recorded date", "statusFallback": "Family history"},
+    "medication": {"titleExample": "e.g. Amoxicillin", "dateLabel": "Started", "statusFallback": "Current"},
+    "lab_result": {"titleExample": "e.g. Blood count", "dateLabel": "Test date", "statusFallback": "Test result"},
+    "immunization": {"titleExample": "e.g. Flu vaccination", "dateLabel": "Given", "statusFallback": "Immunization"}
+  },
+  "statuses": {
+    "today": "2026-10-25",
+    "cases": [
+      {"record": {"record_type": "condition"}, "status": "Ongoing"},
+      {"record": {"record_type": "condition", "ended_on": "2026-03-29"}, "status": "Resolved"},
+      {"record": {"record_type": "condition", "ended_on": "2026-10-25"}, "status": "Resolved"},
+      {"record": {"record_type": "condition", "ended_on": "2026-10-26"}, "status": "Ongoing"},
+      {"record": {"record_type": "allergy"}, "status": "Recorded allergy"},
+      {"record": {"record_type": "allergy", "ended_on": "2026-03-29"}, "status": "Resolved"},
+      {"record": {"record_type": "intolerance"}, "status": "Recorded intolerance"},
+      {"record": {"record_type": "procedure"}, "status": "Procedure"},
+      {"record": {"record_type": "procedure", "details": {"outcome": "Successful"}}, "status": "Successful"},
+      {"record": {"record_type": "procedure", "details": {"outcome": "  "}}, "status": "Procedure"},
+      {"record": {"record_type": "note"}, "status": "Note"},
+      {"record": {"record_type": "visit"}, "status": "Visit"},
+      {"record": {"record_type": "incident"}, "status": "Incident"},
+      {"record": {"record_type": "family_history"}, "status": "Family history"},
+      {"record": {"record_type": "medication"}, "status": "Current"},
+      {"record": {"record_type": "medication", "ended_on": "2026-03-29"}, "status": "Ended"},
+      {"record": {"record_type": "lab_result"}, "status": "Test result"},
+      {"record": {"record_type": "immunization"}, "status": "Immunization"}
+    ]
+  },
+  "coding_after_title_edit": [
+    {"state": "preserve", "has_code": true, "original": "Type 2 diabetes", "edited": "type 2  DIABETES ", "next": "preserve"},
+    {"state": "preserve", "has_code": true, "original": "Type 2 diabetes", "edited": "Diabetes", "next": "choice_required"},
+    {"state": "preserve", "has_code": false, "original": "Asthma", "edited": "Wheeze", "next": "preserve"},
+    {"state": "choice_required", "has_code": true, "original": "Type 2 diabetes", "edited": "Type 2 diabetes", "next": "preserve"},
+    {"state": "clear", "has_code": true, "original": "Type 2 diabetes", "edited": "Diabetes", "next": "clear"},
+    {"state": "replace", "has_code": true, "original": "Type 2 diabetes", "edited": "Diabetes", "next": "replace"}
+  ],
+  "update_bodies": [
+    {
+      "name": "year",
+      "form": {"precision": "year", "occurred_on": "", "occurred_year": "2015", "approximate": true, "ended_on": "", "coding": "preserve"},
+      "dates": {"date_precision": "year", "occurred_on": null, "occurred_year": 2015, "occurred_on_approximate": true, "ended_on": null},
+      "coding": null
+    },
+    {
+      "name": "day",
+      "form": {"precision": "day", "occurred_on": "2020-04-03", "occurred_year": "2015", "approximate": false, "ended_on": "2021-05-06", "coding": "preserve"},
+      "dates": {"date_precision": "day", "occurred_on": "2020-04-03", "occurred_year": null, "occurred_on_approximate": false, "ended_on": "2021-05-06"},
+      "coding": null
+    },
+    {
+      "name": "unknown",
+      "form": {"precision": "unknown", "occurred_on": "2020-04-03", "occurred_year": "2015", "approximate": true, "ended_on": "", "coding": "clear"},
+      "dates": {"date_precision": "unknown", "occurred_on": null, "occurred_year": null, "occurred_on_approximate": false, "ended_on": null},
+      "coding": {"code_system": null, "code": null, "code_display": null}
+    }
+  ],
+  "years": [
+    {"text": "2015", "year": 2015},
+    {"text": "1", "year": 1},
+    {"text": "0015", "year": 15},
+    {"text": "9999", "year": 9999},
+    {"text": "0", "year": null},
+    {"text": "0000", "year": null},
+    {"text": "02015", "year": null},
+    {"text": "10000", "year": null},
+    {"text": "2015 ", "year": null},
+    {"text": " 2015", "year": null},
+    {"text": "+2015", "year": null},
+    {"text": "-2015", "year": null},
+    {"text": "20.5", "year": null},
+    {"text": "２０１５", "year": null},
+    {"text": "", "year": null}
+  ],
+  "invalid_forms": [
+    {"precision": "day", "occurred_on": "", "occurred_year": "", "approximate": false, "ended_on": ""},
+    {"precision": "year", "occurred_on": "", "occurred_year": "", "approximate": false, "ended_on": ""},
+    {"precision": "year", "occurred_on": "", "occurred_year": "0", "approximate": false, "ended_on": ""},
+    {"precision": "year", "occurred_on": "", "occurred_year": "10000", "approximate": false, "ended_on": ""},
+    {"precision": "year", "occurred_on": "", "occurred_year": "20.5", "approximate": false, "ended_on": ""},
+    {"precision": "year", "occurred_on": "", "occurred_year": "2015", "approximate": false, "ended_on": "2014-12-31"},
+    {"precision": "day", "occurred_on": "2020-04-03", "occurred_year": "", "approximate": false, "ended_on": "2020-04-02"}
+  ],
+  "copy": {
+    "precision_day": "Date",
+    "precision_year": "Year only",
+    "precision_unknown": "I don't know",
+    "approximate": "Approximate",
+    "year_field": "Year",
+    "date_unknown": "Date unknown",
+    "around": "Around",
+    "choose_code": "Choose a matching code",
+    "save_free_text": "Save as free text",
+    "coding_error": "Couldn't load coded suggestions. Try again, or save as free text.",
+    "coding_choice_required": "This name changed. Choose a matching code, or save as free text.",
+    "invalid_date": "Choose a valid date: a full date, a year between 1 and 9999, or I don't know. The end can't be before the start.",
+    "year_group_unknown": "Date unknown"
+  }
+}

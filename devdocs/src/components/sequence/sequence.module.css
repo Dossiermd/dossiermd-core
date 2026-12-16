@@ -1,0 +1,550 @@
+/* <Sequence>: lanes across the top, numbered messages down the page.
+
+   Two layouts, chosen by the diagram's own width (a container query), never the viewport:
+
+   - Lanes (34rem and wider): one grid column per participant. A lifeline runs down the
+     centre of each column; a message is a row whose arrow runs from one lifeline to another.
+   - List (narrower): the lanes become a row of names, and each message is a numbered line
+     that says who sends it to whom, on a spine like <Steps>.
+
+   Either way the selected message's text opens under it, and with scripting off every
+   message's text is shown. Colours are the --dg-* tokens; this file adds no new colour. */
+
+.wrap {
+  container: dgseq / inline-size;
+  margin-top: 16px;
+}
+.sequence {
+  --dg-num: 26px;
+  --dg-list-text: calc(var(--dg-num) + 12px);
+  position: relative;
+}
+
+/* ---------- Participants ---------- */
+
+.lanes {
+  position: sticky;
+  top: var(--ifm-navbar-height, 60px);
+  z-index: 3;
+  display: grid;
+  grid-template-columns: repeat(var(--dg-lanes), minmax(0, 1fr));
+  margin: 0;
+  padding: 6px 0 10px;
+  list-style: none;
+  background: var(--dg-plate);
+}
+.lanes > .lane {
+  grid-column: var(--col);
+  display: flex;
+  justify-content: center;
+  min-width: 0;
+  margin: 0;
+  padding: 0 6px;
+}
+.laneBox {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 7px 13px 7px 10px;
+  color: var(--dg-ink);
+  background: var(--dg-fill);
+  border: 1.25px solid var(--dg-stroke);
+  border-radius: 12px;
+}
+.laneGlyph {
+  display: flex;
+  flex: none;
+  color: var(--dg-muted);
+}
+.laneText {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  text-align: left;
+}
+.laneLabel {
+  font: 600 14px/1.3 var(--dg-font);
+  letter-spacing: -0.005em;
+  overflow-wrap: break-word;
+}
+.laneSub {
+  font: 500 12px/1.3 var(--dg-font);
+  color: var(--dg-muted);
+  overflow-wrap: break-word;
+}
+.laneFocus .laneBox {
+  background: var(--dg-accent-tint);
+  border-color: var(--dg-accent);
+}
+.laneFocus .laneGlyph {
+  color: var(--dg-accent);
+}
+
+/* ---------- The body: lifelines, phases and messages ---------- */
+
+.body {
+  position: relative;
+  padding-bottom: 4px;
+}
+/* Lifelines sit above a row's background and below its arrow, label and text, so they
+   run unbroken through a selected row and stop at the text panel under it. */
+.lifeline {
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  bottom: 0;
+  left: calc((var(--col) - 0.5) * 100% / var(--dg-lanes));
+  width: 1.5px;
+  margin-left: -0.75px;
+  background: var(--dg-stroke);
+  pointer-events: none;
+}
+
+.phase {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 12px 0 4px;
+}
+.phase::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--dm-border);
+}
+.phaseLabel {
+  padding: 2px 8px 2px 0;
+  font: 650 11px/1.3 var(--dg-font);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--dg-muted);
+  background: var(--dg-plate);
+}
+
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.list > .item,
+.list > .item + .item {
+  margin: 0;
+}
+
+.row {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(var(--dg-lanes), minmax(0, 1fr));
+  align-items: center;
+  width: 100%;
+  margin: 0;
+  padding: 7px 0 9px;
+  font: inherit;
+  color: var(--dg-body);
+  text-align: center;
+  background: transparent;
+  border: none;
+  border-radius: 10px;
+}
+.button {
+  cursor: pointer;
+  transition: background-color 120ms ease;
+}
+.button:hover {
+  background: var(--dg-hover);
+}
+.button:focus-visible {
+  outline: 2px solid var(--dg-accent);
+  outline-offset: -2px;
+}
+.current > .row,
+.current > .row:hover {
+  background: var(--dg-panel);
+  border-radius: 10px 10px 0 0;
+}
+
+/* ---------- A message ---------- */
+
+.track {
+  position: relative;
+  z-index: 2;
+  grid-column: var(--lo) / var(--hi);
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.label {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-width: 0;
+  padding: 0 6px 6px;
+}
+.labelText {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 2px 7px;
+  min-width: 0;
+}
+.code {
+  min-width: 0;
+  padding: 1px 5px;
+  font: 500 12.5px/1.45 var(--dg-mono);
+  color: var(--dg-ink);
+  overflow-wrap: break-word;
+  background: var(--dg-plate);
+  border-radius: 5px;
+}
+.current .code {
+  background: var(--dg-panel);
+}
+.route {
+  display: none;
+}
+.routeArrow {
+  color: var(--dg-muted);
+}
+.lostTag {
+  padding: 0 6px;
+  font: 650 10.5px/1.6 var(--dg-font);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--dg-muted);
+  background: var(--dg-plate);
+  border: 1px solid var(--dg-stroke-strong);
+  border-radius: 5px;
+}
+
+/* The number: filled for a request, outlined for a response. Selection fills it teal. */
+.num {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  min-width: var(--dg-num);
+  height: 20px;
+  padding: 0 5px;
+  font: 700 11px/1 var(--dg-font);
+  font-variant-numeric: tabular-nums;
+  color: var(--dg-plate);
+  background: var(--dg-body);
+  border: 1.25px solid var(--dg-body);
+  border-radius: 999px;
+  transition:
+    background-color 120ms ease,
+    border-color 120ms ease,
+    color 120ms ease;
+}
+.isResponse .num {
+  color: var(--dg-body);
+  background: var(--dg-plate);
+}
+.current .num {
+  color: #fff;
+  background: var(--dg-accent);
+  border-color: var(--dg-accent);
+}
+:global([data-theme="dark"]) .current .num {
+  color: #10201d;
+}
+.current.isResponse .num {
+  color: var(--dg-accent);
+  background: var(--dg-plate);
+  box-shadow: inset 0 0 0 1px var(--dg-accent);
+}
+:global([data-theme="dark"]) .current.isResponse .num {
+  color: var(--dg-accent);
+}
+
+/* The arrow. A request is drawn heavier, with a filled head; a response lighter, with an
+   open head. A lost message stops half way at a cut. */
+.shaft {
+  position: relative;
+  display: block;
+  /* From the centre of the first lane to the centre of the last one. The label above it
+     may use the whole width of the lanes it spans. */
+  margin-inline: calc(100% / (var(--k) * 2));
+  height: 2px;
+  color: var(--dg-line);
+  background: currentColor;
+  border-radius: 1px;
+}
+.isResponse .shaft {
+  height: 1.25px;
+}
+.current .shaft {
+  color: var(--dg-accent);
+}
+.head {
+  position: absolute;
+  top: 50%;
+  right: -2px;
+  transform: translateY(-50%);
+}
+.leftward .head {
+  right: auto;
+  left: -2px;
+  transform: translateY(-50%) rotate(180deg);
+}
+.lostShaft {
+  width: calc((100% - 100% / var(--k)) * 0.55);
+}
+.lostShaft.leftward {
+  margin-left: auto;
+}
+.cut {
+  position: absolute;
+  top: 50%;
+  right: -9px;
+  padding: 0 1px;
+  background: var(--dg-plate);
+  transform: translateY(-50%);
+}
+.current .cut {
+  background: var(--dg-panel);
+}
+.leftward .cut {
+  right: auto;
+  left: -9px;
+}
+
+/* ---------- A note ---------- */
+
+.isNote > .row {
+  padding: 6px 0;
+}
+.note {
+  position: relative;
+  z-index: 2;
+  grid-column: var(--lo) / var(--hi);
+  justify-self: center;
+  display: inline-flex;
+  align-items: flex-start;
+  gap: 8px;
+  max-width: calc(100% - 12px);
+  padding: 6px 11px 7px 9px;
+  font: 500 13px/1.4 var(--dg-font);
+  color: var(--dg-ink);
+  text-align: left;
+  background: var(--dg-fill);
+  border: 1.25px solid var(--dg-stroke);
+  border-left-width: 4px;
+  border-radius: 7px;
+  overflow-wrap: break-word;
+}
+.noteMark {
+  display: none;
+}
+.noteText {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.isNote.current .note {
+  border-color: var(--dg-accent);
+  box-shadow: 0 0 0 1px var(--dg-accent);
+}
+
+/* ---------- The text under a part ---------- */
+
+.detail {
+  position: relative;
+  z-index: 2;
+  min-width: 0;
+  margin: 0 0 10px;
+  padding: 12px 18px 4px;
+  text-align: left;
+  background: var(--dg-panel);
+  border-radius: 0 0 14px 14px;
+}
+.item:not(.current) > .detail {
+  margin-top: 2px;
+  border-radius: 14px;
+}
+.detail pre {
+  font-size: 12.5px;
+}
+.detail :global(.theme-code-block) {
+  margin-bottom: 0.85rem;
+}
+
+@media (scripting: enabled) {
+  .body:not(.all) .item:not(.current) > .detail {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .body:not(.all) .current > .detail {
+    animation: dg-seq-in 160ms ease-out;
+  }
+}
+@keyframes dg-seq-in {
+  from {
+    opacity: 0.35;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .button,
+  .num {
+    transition: none;
+  }
+}
+@media print {
+  .body .item > .detail {
+    display: block !important;
+  }
+  .lanes {
+    position: static;
+  }
+}
+
+/* ---------- Legend entries ---------- */
+
+.legendLine {
+  position: relative;
+  display: inline-block;
+  width: 26px;
+  height: 1.5px;
+  color: var(--dg-line);
+  background: currentColor;
+}
+.legendLine .head {
+  right: -3px;
+}
+.legendLost {
+  width: 16px;
+  margin-right: 8px;
+}
+.legendLost .cut {
+  right: -10px;
+}
+.legendNum {
+  display: inline-grid;
+  place-items: center;
+  min-width: 22px;
+  height: 17px;
+  padding: 0 4px;
+  font: 700 10px/1 var(--dg-font);
+  color: var(--dg-plate);
+  background: var(--dg-body);
+  border: 1.25px solid var(--dg-body);
+  border-radius: 999px;
+}
+.legendNumOpen {
+  color: var(--dg-body);
+  background: var(--dg-plate);
+}
+.legendNote {
+  display: inline-block;
+  width: 20px;
+  height: 13px;
+  background: var(--dg-fill);
+  border: 1.25px solid var(--dg-stroke);
+  border-left-width: 4px;
+  border-radius: 4px;
+}
+
+/* ---------- List layout: a narrow diagram ---------- */
+
+@container dgseq (max-width: 34rem) {
+  .lanes {
+    position: static;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 2px 0 8px;
+  }
+  .lanes > .lane {
+    padding: 0;
+  }
+  .laneBox {
+    padding: 5px 11px 5px 9px;
+  }
+  .lifeline {
+    display: none;
+  }
+  /* One spine down the numbers, as on <Steps>. */
+  .body::before {
+    content: "";
+    position: absolute;
+    z-index: 1;
+    top: 6px;
+    bottom: 6px;
+    left: calc(var(--dg-num) / 2 + 6px);
+    width: 1.5px;
+    margin-left: -0.75px;
+    background: var(--dg-stroke);
+  }
+  .row {
+    display: block;
+    padding: 8px 8px 9px 6px;
+    text-align: left;
+  }
+  .label {
+    justify-content: flex-start;
+    align-items: flex-start;
+    gap: 12px;
+    padding: 0;
+  }
+  .num {
+    margin-top: 1px;
+  }
+  .labelText {
+    justify-content: flex-start;
+    gap: 3px 7px;
+  }
+  .route {
+    display: block;
+    flex-basis: 100%;
+    font: 650 11px/1.45 var(--dg-font);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--dg-muted);
+  }
+  .code {
+    margin-left: -5px;
+  }
+  .shaft {
+    display: none;
+  }
+  .isNote > .row {
+    padding: 6px 8px 6px calc(var(--dg-list-text) + 6px);
+  }
+  .note {
+    max-width: 100%;
+  }
+  .route + span {
+    display: block;
+  }
+  .note .route {
+    flex-basis: auto;
+  }
+  .phase {
+    margin-left: 0;
+  }
+  .detail {
+    margin-left: calc(var(--dg-list-text) + 6px);
+    padding: 10px 14px 2px;
+    border-radius: 0 0 12px 12px;
+  }
+  .item:not(.current) > .detail {
+    border-radius: 12px;
+  }
+  .current > .row,
+  .current > .row:hover {
+    border-radius: 10px;
+  }
+  .current > .detail {
+    margin-top: 2px;
+    border-radius: 12px;
+  }
+}

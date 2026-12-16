@@ -1,0 +1,98 @@
+import { describe, expect, it } from "vitest";
+import { lifeDatesProblem } from "@/lib/lifeDates";
+
+// The add/edit person forms let impossible life dates through to
+// the server. This assist mirrors the server's rules (app/api/members.py _life_date_errors, pinned
+// by tests/test_member_integrity.py) so the form can say what's wrong before Save. A fixed
+// reference date keeps the table independent of the day it runs.
+const TODAY = "2026-09-25";
+
+const blank = {
+  birthDate: "",
+  birthYear: "",
+  deceased: false,
+  deceasedOn: "",
+  deceasedApproximate: false,
+  today: TODAY,
+};
+
+const FUTURE_BIRTH_YEAR = "Birth year can't be in the future.";
+const FUTURE_BIRTH_DATE = "Date of birth can't be in the future.";
+const FUTURE_DEATH = "Date of passing can't be in the future.";
+const BEFORE_BIRTH = "Date of passing can't be before the date of birth.";
+
+describe("lifeDatesProblem", () => {
+  it.each([
+    ["a future birth year", { birthYear: "2028" }, "birth_year", FUTURE_BIRTH_YEAR],
+    ["a future birth date", { birthDate: "2026-10-25" }, "birth_date", FUTURE_BIRTH_DATE],
+    [
+      "a future date of passing",
+      { deceased: true, deceasedOn: "2026-10-25" },
+      "deceased_on",
+      FUTURE_DEATH,
+    ],
+    [
+      "death before an exact birth",
+      { birthDate: "2000-01-01", birthYear: "2000", deceased: true, deceasedOn: "1990-01-01" },
+      "deceased_on",
+      BEFORE_BIRTH,
+    ],
+    [
+      "a year-only birth after an (approximate) death",
+      { birthYear: "1960", deceased: true, deceasedOn: "1959-12-31", deceasedApproximate: true },
+      "deceased_on",
+      BEFORE_BIRTH,
+    ],
+    [
+      "an EXACT death earlier in the birth year",
+      { birthDate: "1950-06-01", deceased: true, deceasedOn: "1950-03-01" },
+      "deceased_on",
+      BEFORE_BIRTH,
+    ],
+  ] as const)("flags %s", (_label, input, field, message) => {
+    expect(lifeDatesProblem({ ...blank, ...input })).toEqual({ field, message });
+  });
+
+  it.each([
+    ["nothing entered", {}],
+    [
+      "an APPROXIMATE death earlier in the birth year (only the year is known)",
+      { birthDate: "1950-06-01", deceased: true, deceasedOn: "1950-03-01", deceasedApproximate: true },
+    ],
+    [
+      "a year-only birth with an approximate death in the same year",
+      { birthYear: "1950", deceased: true, deceasedOn: "1950-06-01", deceasedApproximate: true },
+    ],
+    [
+      "born and died on the same day",
+      { birthDate: "1990-04-12", deceased: true, deceasedOn: "1990-04-12" },
+    ],
+    ["born today", { birthDate: TODAY, birthYear: "2026" }],
+    ["died today", { birthYear: "1940", deceased: true, deceasedOn: TODAY }],
+    [
+      "a stale date of passing on someone marked alive",
+      { birthDate: "2001-01-01", deceased: false, deceasedOn: "2000-01-01" },
+    ],
+    ["a deceased person with no date of passing", { birthYear: "1940", deceased: true }],
+  ] as const)("accepts %s", (_label, input) => {
+    expect(lifeDatesProblem({ ...blank, ...input })).toBeNull();
+  });
+
+  it("reports the first problem only, in the server's order", () => {
+    expect(
+      lifeDatesProblem({
+        ...blank,
+        birthYear: "2030",
+        birthDate: "2030-01-01",
+        deceased: true,
+        deceasedOn: "2029-01-01",
+      }),
+    ).toEqual({ field: "birth_year", message: FUTURE_BIRTH_YEAR });
+    expect(
+      lifeDatesProblem({ ...blank, birthDate: "2030-01-01", deceased: true, deceasedOn: "2031-01-01" }),
+    ).toEqual({ field: "birth_date", message: FUTURE_BIRTH_DATE });
+    expect(
+      lifeDatesProblem({ ...blank, birthYear: "1950", deceased: true, deceasedOn: "2031-01-01" }),
+    ).toEqual({ field: "deceased_on", message: FUTURE_DEATH });
+  });
+});

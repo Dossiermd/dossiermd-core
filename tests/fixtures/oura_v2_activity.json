@@ -1,0 +1,35 @@
+{
+  "sleep": {
+    "id": "sleep-main-1",
+    "type": "long_sleep",
+    "day": "2024-01-16",
+    "bedtime_start": "2024-01-15T23:00:00+02:00",
+    "bedtime_end": "2024-01-16T07:00:00+02:00",
+    "total_sleep_duration": 27000,
+    "time_in_bed": 28800,
+    "deep_sleep_duration": 5400,
+    "light_sleep_duration": 14400,
+    "rem_sleep_duration": 7200,
+    "awake_time": 1800,
+    "latency": 300,
+    "efficiency": 94,
+    "score": 90,
+    "average_hrv": 52.5,
+    "lowest_heart_rate": 48,
+    "average_breath": 14.2,
+    "sleep_phase_30_sec": "112234",
+    "sleep_phase_5_min": "4444"
+  },
+  "workout": {
+    "id": "workout-abc123",
+    "activity": "running",
+    "day": "2024-01-15",
+    "start_datetime": "2024-01-15T23:30:00+02:00",
+    "end_datetime": "2024-01-16T00:30:00+02:00",
+    "calories": 350.5,
+    "distance": 5000.0,
+    "intensity": "moderate",
+    "label": "Evening run",
+    "source": "manual"
+  }
+}

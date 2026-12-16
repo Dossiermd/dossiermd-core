@@ -1,0 +1,92 @@
+package com.dossiermd.ui.design
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.autofill.ContentType
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.semantics.contentType
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.dp
+import com.dossiermd.ui.theme.ControlShape
+import com.dossiermd.ui.theme.Space
+
+/**
+ * The one text-input field style across the app: a label above a bordered, rounded
+ * surface. Lifted from the login screen's [BasicTextField]-based field, which is the only one of
+ * the three stylings the app had (a bare M3 `OutlinedTextField` in `WriteDialogs.kt`'s `field()`
+ * and in `RecoveryPhraseScreen.kt`, a local `OutlinedTextField` variant in
+ * `OnboardingScreens.kt`'s `numericField`, and this boxed look on the auth screens) that matched
+ * the design system's own drawings — so this one is what the other three now render through, not
+ * the reverse.
+ *
+ * **Never pass [contentType] for a PIN or duress field.** A password manager offering to save or
+ * autofill a PIN is not a convenience, and duress must never be reachable via a saved credential.
+ */
+@Composable
+fun DossierTextField(
+    value: String,
+    label: String,
+    onChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    password: Boolean = false,
+    placeholder: String? = null,
+    keyboardType: KeyboardType = KeyboardType.Text,
+    contentType: ContentType? = null,
+    imeAction: ImeAction = ImeAction.Default,
+    keyboardActions: KeyboardActions = KeyboardActions.Default,
+) {
+    val textColor = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+    BasicTextField(
+        value = value,
+        onValueChange = onChange,
+        enabled = enabled,
+        singleLine = true,
+        textStyle = MaterialTheme.typography.bodyMedium.copy(color = textColor),
+        keyboardOptions = KeyboardOptions(keyboardType = keyboardType, imeAction = imeAction),
+        keyboardActions = keyboardActions,
+        visualTransformation = if (password) PasswordVisualTransformation() else VisualTransformation.None,
+        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+        modifier = modifier.fillMaxWidth().then(
+            if (contentType != null) Modifier.semantics { this.contentType = contentType } else Modifier,
+        ),
+        decorationBox = { inner ->
+            Column(verticalArrangement = Arrangement.spacedBy(Space.eyebrowToTitle)) {
+                Text(label, style = MaterialTheme.typography.labelMedium)
+                Surface(
+                    shape = ControlShape,
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                ) {
+                    Box(
+                        Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 10.dp),
+                        contentAlignment = Alignment.CenterStart,
+                    ) {
+                        if (value.isEmpty() && placeholder != null) {
+                            Text(placeholder, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        inner()
+                    }
+                }
+            }
+        },
+    )
+}

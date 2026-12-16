@@ -1,0 +1,18 @@
+[
+  {
+    "id": "aa000000-0000-4000-8000-000000000012",
+    "member_id": null,
+    "name": "Two-day split",
+    "notes": null,
+    "days": [
+      {
+        "label": "Mon",
+        "routine_id": "0a0b0501-0000-4000-8000-000000000501"
+      },
+      {
+        "label": "Thu",
+        "routine_id": null
+      }
+    ]
+  }
+]

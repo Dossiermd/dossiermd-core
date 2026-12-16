@@ -1,0 +1,93 @@
+---
+title: "The C4 model"
+sidebar_label: "C4 model"
+sidebar_position: 1.2
+description: "DossierMD as a C4 model you can move through: the system in its context, the containers a deployment runs, and the components inside the API."
+hide_table_of_contents: true
+---
+
+import { C4Explorer } from "@site/src/components/c4";
+
+# The C4 model
+
+This page draws DossierMD at three levels of the [C4 model](https://c4model.com): the system
+among the people and outside systems it deals with, the containers a deployment runs, and the
+components inside the API. It is for anyone who wants to find a part of the system and then the
+code behind it. The [architecture overview](overview.md) tells the same story in prose.
+
+## The diagram
+
+The diagram opens on the container level with the API selected. Its lines show every relation;
+the selected part's relations are drawn in teal with their labels.
+
+<C4Explorer defaultView="containers" defaultElement="api" />
+
+To use it:
+
+- Select a part to read what it does, the facts read from the code, its relations and links to
+  its source and its explanation. Point at a part to preview its relations.
+- Choose a level with the numbered buttons. A part marked with the stacked-squares sign has a
+  level inside it: double-click it, or use the button in its details.
+- Type a name in **Find** to jump to a part on any level.
+- Clear **Show optional parts** to see only what a default install runs.
+- With the keyboard, Tab reaches the parts and the arrow keys move between them.
+- **Read the model as text** under the diagram lists every part and relation on all three
+  levels.
+
+## The three levels
+
+**Level 1, system context.** DossierMD is one box. Around it are the people who use it (a
+patient or family member, a clinician who receives a link, the operator) and the outside systems
+it can reach. Most outside systems are optional and off until the operator configures them;
+[outbound connections](outbound-connections.mdx) lists each one and the setting that stops it.
+
+**Level 2, containers.** A container, in C4's sense, is something that runs or is deployed
+separately: an app on a person's device, a server process, a database. The server's containers
+are the services of [`docker-compose.yml`](gh:docker-compose.yml), and each sits inside the
+Docker network that file gives it. A network marked "no internet" is an internal network: the
+database, the key service and the model host cannot call out.
+[Sidecars and isolated runners](sidecars.md) explains why each one is kept apart.
+
+**Level 3, components.** The API and the worker run one code base, [`app/`](gh:app/). Its
+components are the packages a request passes through: the routers, the request guards, the
+domain services, and under them the keys and the one sanctioned path to plaintext. The level
+also shows the containers those components reach. [The backend API](backend.md) walks through a
+request.
+
+C4 has a fourth level, code. This site does not draw it. Each part links to its source instead.
+
+## How the diagram stays correct
+
+The diagram has no data of its own. It is built with the site, from two sources:
+
+- **Read from the code at build time:** which services compose runs, their images, published
+  ports, networks, profiles and volumes; the base image of each Dockerfile; the major versions
+  in each client's `package.json`; and the number of modules in each backend component. Nothing
+  read this way is stored, so it cannot fall behind.
+- **Written by hand:** the names, the one or two sentences of purpose, and who talks to whom, in
+  [`devdocs/c4/model.mjs`](gh:devdocs/c4/model.mjs).
+
+The hand-written half is checked against the repository by
+[`scripts/c4-model.mjs`](gh:devdocs/scripts/c4-model.mjs). The site build runs the check and
+stops on a failure, and so does the pull-request check for these docs. It fails when:
+
+- a service is added to, removed from or renamed in the compose file, and the model has not
+  followed
+- the model draws a relation between two services that share no Docker network, so the call
+  could not happen
+- compose says one service depends on another, and the model has no relation between them
+- a new top-level directory, or a new package or module directly under `app/`, belongs to no
+  part of the model
+- a source path, a setting or a function the model cites has gone, or a link to a page of this
+  site no longer resolves
+
+The check cannot read meaning. A sentence of purpose can still age when a part changes what it
+does without changing its name, its place or its connections. Those sentences are short and
+avoid versions and counts for that reason.
+
+## Related
+
+- [Architecture overview](overview.md)
+- [Sidecars and isolated runners](sidecars.md)
+- [Outbound connections from the server](outbound-connections.mdx)
+- [Threat model and design limits](../security/threat-model.md)

@@ -1,0 +1,16 @@
+[
+  {
+    "id": "0a0b0007-0000-4000-8000-000000000007",
+    "member_id": "11111111-1111-4111-8111-111111111111",
+    "gene": "BRCA2",
+    "variant": "c.5946delT",
+    "zygosity": "heterozygous",
+    "classification": "pathogenic",
+    "condition": "Hereditary breast and ovarian cancer",
+    "lab": "Zurich Genetics",
+    "tested_on": "2024-11-08",
+    "notes": null,
+    "exclude_from_processing": false,
+    "created_at": "2026-07-21T09:15:00+00:00"
+  }
+]

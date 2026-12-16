@@ -1,0 +1,193 @@
+/* Exploded file views. Colours are the diagram language's --dg-* tokens, which every
+   diagram plate defines (light and dark); nothing here sets a colour of its own. Layout
+   follows the plate's width (the plate is the `dgplate` container), not the viewport. */
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* ---------- Tree beside its detail panel ---------- */
+
+.anatomy {
+  --an-indent: 34px; /* one tree level */
+  --an-spine: 20px; /* where a level's spine runs: under its parent's glyph */
+  --an-tick: 30px; /* how far down a card its tick meets it */
+  display: grid;
+  gap: 4px 26px;
+  margin-top: 18px;
+}
+.treeCol,
+.sideCol {
+  min-width: 0;
+}
+.sideCol > * {
+  margin-top: 0;
+}
+@container dgplate (max-width: 30rem) {
+  .anatomy {
+    --an-indent: 24px;
+    --an-spine: 11px;
+  }
+}
+@container dgplate (min-width: 50rem) {
+  .anatomy {
+    grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr);
+    align-items: start;
+  }
+}
+@media (scripting: enabled) {
+  @container dgplate (min-width: 50rem) {
+    .sideCol {
+      position: sticky;
+      top: calc(var(--ifm-navbar-height, 60px) + 14px);
+    }
+  }
+}
+/* Without the side column, the panel sits under the tree: keep the library's gap. */
+@container dgplate (max-width: 49.99rem) {
+  .sideCol {
+    margin-top: 4px;
+  }
+}
+
+/* ---------- The root card and the branches ---------- */
+
+.root {
+  padding: 4px 3px 6px;
+}
+/* The diagram's Node, stretched to the width of its row. */
+.rootCard > *,
+.card > * {
+  width: 100%;
+  max-width: none;
+}
+.rootCard > * {
+  padding-block: 13px 13px;
+}
+.branch {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.entry {
+  position: relative;
+  margin: 0;
+  padding: 8px 0 0 var(--an-indent);
+}
+/* The spine: from the top of this row down past it, continuing to the next sibling. */
+.entry::before {
+  content: "";
+  position: absolute;
+  left: var(--an-spine);
+  top: 0;
+  bottom: 0;
+  border-left: 1.5px solid var(--dg-line);
+}
+/* The last sibling's spine stops at its tick. */
+.entry:last-child::before {
+  bottom: auto;
+  height: calc(8px + var(--an-tick));
+}
+/* The tick: from the spine to the card. */
+.entry::after {
+  content: "";
+  position: absolute;
+  left: var(--an-spine);
+  top: calc(8px + var(--an-tick));
+  width: calc(var(--an-indent) - var(--an-spine));
+  border-top: 1.5px solid var(--dg-line);
+}
+
+/* ---------- Cards ---------- */
+
+.card {
+  position: relative;
+}
+.card > * {
+  z-index: 1;
+}
+/* One of many: a second card drawn behind, offset down and right. */
+.many {
+  margin: 0 5px 5px 0;
+}
+.many::before {
+  content: "";
+  position: absolute;
+  inset: 5px -5px -5px 5px;
+  background: var(--dg-fill);
+  border: 1.25px solid var(--dg-stroke);
+  border-radius: 7px;
+}
+
+/* The key line inside a card: after the chips, pushed to the right edge (on a line of its
+   own when the chips fill the row). The root card's "Opens with" always has its own line. */
+.keyLine {
+  display: block;
+  max-width: 100%;
+  margin-left: auto;
+  padding-left: 6px;
+  font: 500 12.5px/1.4 var(--dg-font);
+  color: var(--dg-body);
+}
+.keyOwnLine {
+  flex-basis: 100%;
+  margin: 3px 0 0;
+  padding-left: 0;
+}
+.keyLabel {
+  margin-right: 7px;
+  font: 650 10.5px/1.4 var(--dg-font);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--dg-muted);
+}
+
+/* ---------- Folders: headings in the tree, not parts ---------- */
+
+.folder {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 4px 0 2px 12px;
+}
+.folderGlyph {
+  display: flex;
+  flex: none;
+  color: var(--dg-muted);
+}
+.folderText {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.folderPath {
+  font: 600 14.5px/1.3 var(--dg-font);
+  color: var(--dg-ink);
+  overflow-wrap: anywhere;
+}
+.folderSub {
+  font: 500 12.5px/1.35 var(--dg-font);
+  color: var(--dg-muted);
+}
+/* A folder row's tick meets its glyph, which sits higher than a card's. */
+.entry:has(> .folder)::after {
+  top: calc(8px + 20px);
+}
+.entry:has(> .folder):last-child::before {
+  height: calc(8px + 20px);
+}
+
+@media print {
+  .sideCol {
+    position: static;
+  }
+}

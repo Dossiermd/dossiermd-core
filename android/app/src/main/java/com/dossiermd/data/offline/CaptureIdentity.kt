@@ -1,0 +1,20 @@
+package com.dossiermd.data.offline
+
+import kotlin.coroutines.AbstractCoroutineContextElement
+import kotlin.coroutines.CoroutineContext
+
+/** An Undo completion and its eventual durable write share one key. TWIN: iOS CaptureIdentity.swift. */
+class CaptureIdentity(val idempotencyKey: String, val notificationId: String? = null, val sourceDocumentId: String? = null, val capturedAtEpochMs: Long? = null, val ownerGeneration: Long? = null, val frozenBodyJson: String? = null, val userId: String? = null, val familyId: String? = null, val endpoint: String? = null) : AbstractCoroutineContextElement(Key) {
+    companion object Key : CoroutineContext.Key<CaptureIdentity>
+}
+
+/** Enqueue failed before dispatch; a form may correct its retained draft. TWIN: Swift CaptureStorageError. */
+class CaptureStorageException(message: String = "Could not save on this device. Your details are still here.") : Exception(message)
+
+/** The enqueue failure a form shows: the queue's own line when it cannot be opened, else the default. */
+internal fun captureStorageFailure(cause: Throwable): CaptureStorageException =
+    if (generateSequence(cause) { it.cause }.take(8).any { it is QueueCannotOpenException }) {
+        CaptureStorageException(QUEUE_CANNOT_OPEN_MESSAGE)
+    } else {
+        CaptureStorageException()
+    }

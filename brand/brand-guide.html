@@ -1,0 +1,499 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="The DossierMD brand guide: the dossier D logo system, clear space and sizes, icons, colour, typography, the logo in the product, media templates and voice. Works offline.">
+  <title>DossierMD brand guide</title>
+  <link rel="icon" href="app-icons/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="fonts/fonts.css">
+  <style>
+    :root { color-scheme: light; --teal: #117067; --paper: #FDFBF7; --cream: #F3EFE7; --ink: #221F1A; --mint: #A6D9CB; --muted: #655E54; --line: #DAD3C7; --night: #16120E; --night-card: #231F1A; }
+    * { box-sizing: border-box; }
+    html { scroll-padding-top: 24px; }
+    body { margin: 0; background: var(--cream); color: var(--ink); font-family: "Hanken Grotesk", system-ui, sans-serif; font-size: 16px; line-height: 1.6; }
+    a { color: var(--teal); text-underline-offset: .2em; text-decoration-thickness: 1px; }
+    a:hover { text-decoration-thickness: 2px; }
+    a:focus-visible { outline: 3px solid var(--teal); outline-offset: 5px; border-radius: 2px; }
+    img { display: block; max-width: 100%; height: auto; }
+    h1, h2, h3, p, figure { margin: 0; }
+    h1, h2, .display { font-family: "Newsreader", Georgia, serif; font-weight: 500; letter-spacing: -.025em; }
+    h1 { max-width: 12ch; font-size: clamp(48px, 6.2vw, 82px); line-height: 1.04; }
+    h2 { font-size: clamp(32px, 4vw, 48px); line-height: 1.1; }
+    h3 { font-size: 18px; line-height: 1.35; font-weight: 600; }
+    p + p { margin-top: 12px; }
+    code { font: .86em ui-monospace, SFMono-Regular, Consolas, monospace; }
+    .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+    .wrap { width: min(1120px, calc(100% - 64px)); margin-inline: auto; }
+    .skip { position: absolute; left: 16px; top: -100px; padding: 12px 18px; background: var(--paper); z-index: 2; }
+    .skip:focus { top: 16px; }
+    .top { padding: 28px 0; border-bottom: 1px solid var(--line); }
+    .top-inner { display: flex; align-items: center; justify-content: space-between; gap: 24px; }
+    .top-logo { width: 178px; }
+    .edition { font-size: 12px; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); text-align: right; }
+    .hero { display: grid; grid-template-columns: 1.45fr 1fr; gap: 72px; align-items: center; padding-block: 76px 64px; }
+    .eyebrow { color: var(--teal); font-size: 12px; font-weight: 700; letter-spacing: .16em; text-transform: uppercase; margin-bottom: 18px; }
+    .intro { max-width: 46ch; color: var(--muted); font-size: 18px; line-height: 1.65; margin-top: 24px; }
+    .actions { display: flex; align-items: center; flex-wrap: wrap; gap: 14px 24px; margin-top: 28px; }
+    .button { display: inline-flex; justify-content: center; align-items: center; min-height: 48px; padding: 11px 20px; background: var(--teal); color: var(--paper); border: 1px solid var(--teal); border-radius: 7px; font-weight: 600; text-decoration: none; }
+    .button:hover { background: #0C5B54; text-decoration: none; }
+    .hero-art { padding: 34px; background: var(--paper); border: 1px solid var(--line); border-radius: 18px; }
+    .hero-art img { width: min(100%, 270px); margin-inline: auto; }
+    figcaption { color: var(--muted); font-size: 13px; margin-top: 18px; }
+    .hero-art figcaption { text-align: center; }
+    .nav { display: flex; flex-wrap: wrap; gap: 10px 26px; border-block: 1px solid var(--line); padding-block: 18px; font-size: 14px; }
+    .nav a { color: var(--ink); text-decoration: none; min-height: 32px; display: inline-flex; align-items: center; }
+    .nav a:hover { text-decoration: underline; }
+    .section { padding-block: 64px; border-bottom: 1px solid var(--line); }
+    .section-head { display: grid; grid-template-columns: 1fr 1fr; gap: 40px; align-items: end; margin-bottom: 30px; }
+    .section-head p { color: var(--muted); max-width: 48ch; }
+    .number { display: block; color: var(--teal); font-size: 12px; font-weight: 600; letter-spacing: .13em; margin-bottom: 14px; }
+    .subhead { margin-top: 44px; margin-bottom: 18px; }
+    .grid { display: grid; gap: 20px; }
+    .three { grid-template-columns: repeat(3, 1fr); }
+    .two { grid-template-columns: repeat(2, 1fr); }
+    .tile { min-width: 0; }
+    .sample { display: flex; align-items: center; justify-content: center; height: 190px; padding: 30px; border: 1px solid var(--line); border-radius: 10px; background: var(--paper); }
+    .sample img { width: min(100%, 250px); max-height: 130px; object-fit: contain; }
+    .sample.dark { background: var(--teal); border-color: var(--teal); }
+    .sample.mark img { width: 76px; }
+    .sample.stacked img { width: min(100%, 170px); max-height: 120px; }
+    .sample.wordmark img { width: min(100%, 210px); }
+    .tile h3 { margin-top: 17px; }
+    .detail { color: var(--muted); font-size: 14px; margin-top: 6px; }
+    .file-links { display: flex; flex-wrap: wrap; gap: 10px 18px; font-size: 13px; margin-top: 12px; }
+    .small-note { margin-top: 24px; color: var(--muted); font-size: 14px; max-width: 82ch; }
+    .panel { padding: 26px; border: 1px solid var(--line); border-radius: 10px; background: var(--paper); }
+    .rules-grid { display: grid; grid-template-columns: 1.2fr 1fr; gap: 28px; align-items: start; }
+    .rule-list { padding-left: 20px; margin: 12px 0 0; font-size: 14px; }
+    .rule-list li + li { margin-top: 8px; }
+    .art { border: 1px solid var(--line); border-radius: 10px; background: var(--paper); overflow: hidden; }
+    .art img { width: 100%; }
+    .size-row { display: flex; flex-wrap: wrap; align-items: end; gap: 28px 36px; }
+    .size-row span { display: block; font-size: 12px; color: var(--muted); text-align: center; margin-top: 10px; }
+    .size-row img { margin-inline: auto; }
+    .pixel { image-rendering: pixelated; }
+    .size-row + .rule-list { margin-top: 24px; }
+    .misuse-grid { grid-template-columns: repeat(3, 1fr); }
+    .misuse figure { min-width: 0; }
+    .misuse img { width: 100%; border: 1px solid var(--line); border-radius: 10px; }
+    .misuse figcaption { color: var(--ink); font-size: 14px; margin-top: 10px; }
+    .platforms { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; }
+    .icon-row { display: flex; align-items: end; flex-wrap: wrap; gap: 24px; padding: 30px; min-height: 204px; background: var(--paper); border: 1px solid var(--line); border-radius: 10px; }
+    .app-preview { width: 138px; border-radius: 30px; }
+    .adaptive-preview { background: var(--teal); border-radius: 50%; border: 1px dashed var(--mint); }
+    .mono-preview { padding: 10px; background: var(--teal); border-radius: 8px; }
+    .notify-preview { display: flex; align-items: center; gap: 12px; padding: 14px 18px; background: var(--night-card); color: var(--paper); border-radius: 14px; font-size: 14px; }
+    .notify-preview img { width: 24px; height: 24px; }
+    .wear-preview { display: grid; place-items: center; width: 138px; height: 138px; border-radius: 50%; background: #000; border: 6px solid #3A3631; }
+    .wear-preview img { width: 64px; }
+    .icon-sizes { display: flex; align-items: end; gap: 18px; }
+    .icon-sizes span { display: block; font-size: 11px; color: var(--muted); text-align: center; margin-top: 12px; }
+    .icon-sizes img { object-fit: contain; }
+    .platform-description { margin-top: 20px; }
+    .swatches { grid-template-columns: repeat(6, 1fr); }
+    .swatch { min-width: 0; }
+    .swatch-color { height: 100px; border-radius: 8px; border: 1px solid #221F1A1A; background: var(--swatch); }
+    .swatch h3 { font-size: 14px; margin-top: 12px; }
+    .swatch code { color: var(--muted); }
+    .supporting { margin-top: 24px; }
+    .table { width: 100%; border-collapse: collapse; text-align: left; font-size: 14px; }
+    .table caption { text-align: left; font-weight: 600; margin-bottom: 10px; }
+    .table th, .table td { padding: 14px 12px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+    .table th:first-child, .table td:first-child { padding-left: 0; }
+    .table th { color: var(--muted); font-weight: 500; font-size: 12px; }
+    .pair { display: flex; align-items: center; gap: 14px; }
+    .pair-chip { flex: none; display: grid; place-items: center; width: 52px; height: 36px; border-radius: 7px; border: 1px solid #221F1A1A; background: var(--bg); }
+    .pair-chip::after { content: ""; width: 26px; height: 8px; border-radius: 4px; background: var(--fg); }
+    .verdict { font-weight: 600; }
+    .verdict.fail { color: #9B3F2B; }
+    .scroll { overflow-x: auto; margin-top: 28px; }
+    .type-sample { border: 1px solid var(--line); border-radius: 10px; background: var(--paper); padding: 32px; overflow-wrap: anywhere; }
+    .font-name { font-size: 12px; letter-spacing: .1em; text-transform: uppercase; color: var(--teal); }
+    .type-sample .display { font-size: clamp(38px, 4vw, 54px); line-height: 1.12; margin-top: 20px; }
+    .body-specimen { font-size: clamp(32px, 3.8vw, 48px); line-height: 1.15; font-weight: 500; letter-spacing: -.03em; margin-top: 20px; }
+    .alphabet { color: var(--muted); font-size: 15px; margin-top: 25px; }
+    .product-grid { grid-template-columns: repeat(2, 1fr); }
+    .mock { border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--cream); }
+    .mock-bar { display: flex; align-items: center; height: 64px; padding-inline: 20px; background: var(--paper); border-bottom: 1px solid var(--line); }
+    .mock-bar img { height: 26px; width: auto; }
+    .mock.night { background: var(--night); border-color: var(--night); }
+    .mock.night .mock-bar { background: var(--night-card); border-color: #36302B; }
+    .mock-body { height: 92px; padding: 18px 20px; }
+    .mock-line { height: 10px; border-radius: 5px; background: #E6E0D4; width: 62%; }
+    .mock-line + .mock-line { margin-top: 12px; width: 44%; }
+    .mock.night .mock-line { background: #36302B; }
+    .mock-rail { display: flex; height: 156px; }
+    .mock-rail .rail { display: flex; flex-direction: column; align-items: center; gap: 14px; width: 64px; padding-top: 16px; background: #E8E1D5; border-right: 1px solid var(--line); }
+    .mock-rail .rail img { width: 36px; height: 36px; }
+    .rail-dot { width: 22px; height: 22px; border-radius: 6px; background: #D6CDBE; }
+    .mock-rail .content { flex: 1; padding: 18px 20px; }
+    .mock-signin { display: grid; place-items: center; height: 156px; }
+    .mock-card { display: grid; justify-items: center; gap: 12px; padding: 18px 30px; background: var(--paper); border: 1px solid var(--line); border-radius: 14px; }
+    .mock-card img { height: 72px; width: auto; }
+    .mock-card .mock-line { width: 120px; }
+    .mock h3 { padding: 16px 20px 0; }
+    .mock .detail { padding: 0 20px 18px; }
+    .mock.night h3 { color: var(--paper); }
+    .mock.night .detail { color: #C9C0B2; }
+    .media-grid { grid-template-columns: 1.3fr 1fr; align-items: start; }
+    .media-preview { overflow: hidden; background: var(--paper); border: 1px solid var(--line); border-radius: 10px; }
+    .media-preview img { width: 100%; }
+    .media-preview .caption { padding: 19px 22px 22px; }
+    .media-preview h3 { margin-top: 0; }
+    .editorial img { aspect-ratio: 3 / 2; object-fit: contain; }
+    .templates { display: grid; grid-template-columns: auto auto 1fr; gap: 24px; align-items: start; margin-top: 36px; }
+    .template img { width: 150px; border: 1px solid var(--line); border-radius: 10px; }
+    .template h3 { font-size: 15px; margin-top: 12px; }
+    .formats td:last-child { text-align: right; padding-right: 0; }
+    .voice { display: grid; grid-template-columns: 1fr 1fr; gap: 32px; }
+    .voice blockquote { margin: 0; font-family: "Newsreader", Georgia, serif; font-size: 28px; line-height: 1.3; }
+    .voice p { color: var(--muted); font-size: 14px; margin-top: 12px; }
+    .say { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-top: 32px; }
+    .say h3 { font-size: 15px; }
+    .downloads { display: grid; grid-template-columns: 1.2fr 1fr; gap: 64px; align-items: center; }
+    .download-list { list-style: none; padding: 0; margin: 0; }
+    .download-list li { border-bottom: 1px solid var(--line); }
+    .download-list a { display: flex; justify-content: space-between; gap: 20px; align-items: center; padding-block: 17px; text-decoration: none; min-height: 48px; }
+    .download-list a:hover span:first-child { text-decoration: underline; }
+    .download-list .ext { color: var(--muted); font-size: 12px; }
+    footer { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 16px; padding-block: 28px 40px; color: var(--muted); font-size: 12px; }
+    @media (max-width: 760px) {
+      .wrap { width: calc(100% - 32px); }
+      .top { padding-block: 20px; }
+      .edition { font-size: 10px; letter-spacing: .07em; }
+      .top-logo { width: 150px; }
+      .hero { grid-template-columns: 1fr; padding-block: 44px; gap: 32px; }
+      .hero-art { padding: 28px; }
+      .hero-art img { width: 190px; }
+      .intro { font-size: 16px; }
+      .section { padding-block: 44px; }
+      .section-head, .rules-grid, .platforms, .media-grid, .downloads, .voice, .say, .product-grid { grid-template-columns: 1fr; gap: 24px; }
+      .section-head { margin-bottom: 24px; }
+      .three, .two { grid-template-columns: 1fr; }
+      .misuse-grid { grid-template-columns: repeat(2, 1fr); gap: 16px; }
+      .sample { height: 158px; }
+      .swatches { grid-template-columns: repeat(2, 1fr); gap: 20px; }
+      .swatch-color { height: 82px; }
+      .panel { padding: 22px; }
+      .type-sample { padding: 26px; }
+      .templates { grid-template-columns: 1fr 1fr; }
+      .templates > div:last-child { grid-column: 1 / -1; }
+      .template img { width: 100%; }
+      .table th, .table td { padding-inline: 6px; font-size: 12px; }
+      .downloads { gap: 30px; }
+    }
+    @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+    @media print {
+      .wrap { width: 100%; }
+      .skip, .nav, .button { display: none; }
+      .hero, .section { padding-block: 24px; }
+      .sample, .type-sample, .panel, .media-preview, .swatch, .mock, .misuse figure { break-inside: avoid; }
+      body { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+    }
+  </style>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to brand guide</a>
+  <header class="top">
+    <div class="wrap top-inner">
+      <img class="top-logo" src="logos/logo-primary.svg" alt="DossierMD" width="430" height="100">
+      <span class="edition">Brand guide<br>The dossier D</span>
+    </div>
+  </header>
+  <main id="main" class="wrap">
+    <section class="hero" aria-labelledby="intro-title">
+      <div>
+        <p class="eyebrow">DossierMD brand guide</p>
+        <h1 id="intro-title">Your story, in one dossier.</h1>
+        <p class="intro">A serif D whose own corner folds into a dossier cover. A familiar initial that gives a personal health history a place to belong, in a warm teal and paper palette.</p>
+        <div class="actions">
+          <a class="button" href="app-icons/app-icon-ios-1024.png" download>Download the app icon <span aria-hidden="true">&nbsp;↓</span></a>
+          <a href="UI.md">Building an app screen? Read the UI reference</a>
+        </div>
+      </div>
+      <figure class="hero-art">
+        <img src="app-icons/app-icon.svg" alt="The DossierMD app icon: a paper serif D on teal, its upper-left corner folded in mint" width="270" height="270">
+        <figcaption>The dossier D, as the app icon.</figcaption>
+      </figure>
+    </section>
+    <nav class="nav" aria-label="Brand guide sections">
+      <a href="#logos">01 · Logo system</a><a href="#space">02 · Clear space &amp; size</a><a href="#small">03 · Small sizes</a><a href="#misuse">04 · Misuse</a><a href="#icons">05 · Icons</a><a href="#colour">06 · Colour</a><a href="#type">07 · Typography</a><a href="#product">08 · In the product</a><a href="#media">09 · Media &amp; templates</a><a href="#voice">10 · Voice</a><a href="#resources">11 · Resources</a>
+    </nav>
+
+    <section class="section" id="logos" aria-labelledby="logos-title">
+      <div class="section-head">
+        <div><span class="number">01 / THE SIGNATURE</span><h2 id="logos-title">A dossier, drawn into a D.</h2></div>
+        <p>The D keeps its Newsreader curves and lower serif. Its own upper-left corner folds into a dossier cover, with a mint triangle and a gently curved inner edge. In the logo the D sits in a rounded box, as the letter did before it. Every form below comes in primary teal, reversed paper and single-colour ink.</p>
+      </div>
+      <h3 class="subhead">The horizontal lockup</h3>
+      <div class="grid three">
+        <article class="tile">
+          <div class="sample"><img src="logos/logo-primary.svg" alt="Primary DossierMD logo: the D in a teal box beside the wordmark" width="393" height="100"></div>
+          <h3>Primary</h3><p class="detail">Teal on paper or cream. The everyday signature, and the one app headers use.</p>
+          <div class="file-links"><a href="logos/logo-primary.svg" download>SVG<span class="sr-only"> of the primary logo</span> <span aria-hidden="true">↓</span></a><a href="logos/logo-primary.png" download>PNG<span class="sr-only"> of the primary logo</span> <span aria-hidden="true">↓</span></a></div>
+        </article>
+        <article class="tile">
+          <div class="sample dark"><img src="logos/logo-reversed.svg" alt="Reversed DossierMD logo: a teal D in a cream box, with a paper wordmark" width="393" height="100"></div>
+          <h3>Reversed</h3><p class="detail">A cream box with a teal D, for teal or another dark surface, as the old letter box was.</p>
+          <div class="file-links"><a href="logos/logo-reversed.svg" download>SVG<span class="sr-only"> of the reversed logo</span> <span aria-hidden="true">↓</span></a><a href="logos/logo-reversed.png" download>PNG<span class="sr-only"> of the reversed logo</span> <span aria-hidden="true">↓</span></a></div>
+        </article>
+        <article class="tile">
+          <div class="sample"><img src="logos/logo-ink.svg" alt="Single-colour ink DossierMD logo, the D cut out of the box" width="393" height="100"></div>
+          <h3>Single colour</h3><p class="detail">Ink, with the D cut out of the box, for monochrome or one-colour print reproduction.</p>
+          <div class="file-links"><a href="logos/logo-ink.svg" download>SVG<span class="sr-only"> of the ink logo</span> <span aria-hidden="true">↓</span></a><a href="logos/logo-ink.png" download>PNG<span class="sr-only"> of the ink logo</span> <span aria-hidden="true">↓</span></a></div>
+        </article>
+      </div>
+      <h3 class="subhead">The stacked lockup</h3>
+      <div class="grid three">
+        <article class="tile">
+          <div class="sample stacked"><img src="logos/logo-stacked-primary.svg" alt="Stacked DossierMD logo: the boxed D centred above the wordmark" width="221" height="151"></div>
+          <h3>Stacked primary</h3><p class="detail">For centred, narrow layouts such as a sign-in page or a title card.</p>
+          <div class="file-links"><a href="logos/logo-stacked-primary.svg" download>SVG<span class="sr-only"> of the stacked primary logo</span> <span aria-hidden="true">↓</span></a><a href="logos/logo-stacked-primary.png" download>PNG<span class="sr-only"> of the stacked primary logo</span> <span aria-hidden="true">↓</span></a></div>
+        </article>
+        <article class="tile">
+          <div class="sample stacked dark"><img src="logos/logo-stacked-reversed.svg" alt="Stacked DossierMD logo: a cream box above a paper wordmark" width="221" height="151"></div>
+          <h3>Stacked reversed</h3><p class="detail">The same arrangement on a dark surface.</p>
+          <div class="file-links"><a href="logos/logo-stacked-reversed.svg" download>SVG<span class="sr-only"> of the stacked reversed logo</span> <span aria-hidden="true">↓</span></a><a href="logos/logo-stacked-reversed.png" download>PNG<span class="sr-only"> of the stacked reversed logo</span> <span aria-hidden="true">↓</span></a></div>
+        </article>
+        <article class="tile">
+          <div class="sample stacked"><img src="logos/logo-stacked-ink.svg" alt="Stacked single-colour ink DossierMD logo" width="221" height="151"></div>
+          <h3>Stacked single colour</h3><p class="detail">Ink, for one-colour reproduction.</p>
+          <div class="file-links"><a href="logos/logo-stacked-ink.svg" download>SVG<span class="sr-only"> of the stacked ink logo</span> <span aria-hidden="true">↓</span></a><a href="logos/logo-stacked-ink.png" download>PNG<span class="sr-only"> of the stacked ink logo</span> <span aria-hidden="true">↓</span></a></div>
+        </article>
+      </div>
+      <h3 class="subhead">The boxed D, the bare mark, the tile and the wordmark</h3>
+      <div class="grid two">
+        <article class="tile">
+          <div class="sample mark"><img src="logos/mark-boxed-primary.svg" alt="The boxed D: a paper dossier D with a mint fold in a teal rounded box" width="100" height="100"></div>
+          <h3>The boxed D</h3><p class="detail">The logo without its wordmark, for a compact square where the name is already clear, such as the collapsed sidebar. The D is 53% of the box's height; the corners are 29% of its width.</p>
+          <div class="file-links"><a href="logos/mark-boxed-primary.svg" download>Teal SVG <span aria-hidden="true">↓</span></a><a href="logos/mark-boxed-reversed.svg" download>Reversed SVG <span aria-hidden="true">↓</span></a><a href="logos/mark-boxed-ink.svg" download>Ink SVG <span aria-hidden="true">↓</span></a><a href="logos/mark-boxed-primary.png" download>Teal PNG <span aria-hidden="true">↓</span></a><a href="logos/mark-boxed-reversed.png" download>Reversed PNG <span aria-hidden="true">↓</span></a><a href="logos/mark-boxed-ink.png" download>Ink PNG <span aria-hidden="true">↓</span></a></div>
+        </article>
+        <article class="tile">
+          <div class="sample mark"><img src="logos/mark-primary.svg" alt="The dossier D mark in teal" width="100" height="100"></div>
+          <h3>The bare mark</h3><p class="detail">The D on its own, for artwork and large display, such as the chapters motif on the social graphics. It never replaces the boxed D in a header.</p>
+          <div class="file-links"><a href="logos/mark-primary.svg" download>Teal SVG <span aria-hidden="true">↓</span></a><a href="logos/mark-reversed.svg" download>Reversed SVG <span aria-hidden="true">↓</span></a><a href="logos/mark-ink.svg" download>Ink SVG <span aria-hidden="true">↓</span></a><a href="logos/mark-primary.png" download>Teal PNG <span aria-hidden="true">↓</span></a><a href="logos/mark-reversed.png" download>Reversed PNG <span aria-hidden="true">↓</span></a><a href="logos/mark-ink.png" download>Ink PNG <span aria-hidden="true">↓</span></a></div>
+        </article>
+        <article class="tile">
+          <div class="sample mark"><img src="logos/tile.svg" alt="The tile: a paper dossier D with a mint fold on a teal rounded square" width="100" height="100"></div>
+          <h3>The tile</h3><p class="detail">The app-icon square, with the D larger in its box. It is the source of the favicons; in the product, use the boxed D instead.</p>
+          <div class="file-links"><a href="logos/tile.svg" download>SVG<span class="sr-only"> of the tile</span> <span aria-hidden="true">↓</span></a><a href="logos/tile.png" download>PNG<span class="sr-only"> of the tile</span> <span aria-hidden="true">↓</span></a></div>
+        </article>
+        <article class="tile">
+          <div class="sample wordmark"><img src="logos/wordmark-primary.svg" alt="The DossierMD wordmark, with MD in teal" width="322" height="72"></div>
+          <h3>The wordmark</h3><p class="detail">Hanken Grotesk, weight 600. Always written DossierMD.</p>
+          <div class="file-links"><a href="logos/wordmark-primary.svg" download>Primary SVG <span aria-hidden="true">↓</span></a><a href="logos/wordmark-reversed.svg" download>Reversed SVG <span aria-hidden="true">↓</span></a><a href="logos/wordmark-ink.svg" download>Ink SVG <span aria-hidden="true">↓</span></a><a href="logos/wordmark-primary.png" download>Primary PNG <span aria-hidden="true">↓</span></a><a href="logos/wordmark-reversed.png" download>Reversed PNG <span aria-hidden="true">↓</span></a><a href="logos/wordmark-ink.png" download>Ink PNG <span aria-hidden="true">↓</span></a></div>
+        </article>
+      </div>
+      <p class="small-note">Pick the colourway for the background: primary on paper or cream, reversed on teal or another dark surface, ink for single-colour work. The lettering is outlined in every file, so nobody needs the fonts installed. Logo PNGs are transparent and four times the SVG's nominal size.</p>
+    </section>
+
+    <section class="section" id="space" aria-labelledby="space-title">
+      <div class="section-head">
+        <div><span class="number">02 / ROOM TO BREATHE</span><h2 id="space-title">Clear space and minimum size.</h2></div>
+        <p>Give the identity room, and show it large enough to read. Measure from the visible mark, not from the file's canvas padding.</p>
+      </div>
+      <div class="rules-grid">
+        <figure class="art"><img src="guide/clear-space.svg" alt="Clear-space diagram: a tinted margin around the logo, as wide as a quarter of the box's width" width="640" height="260"></figure>
+        <div class="panel">
+          <h3>Clear space</h3>
+          <ul class="rule-list"><li>Leave at least <strong>one quarter of the box's width</strong> clear on every side of the boxed D or the complete logo (for the bare mark, a quarter of its width).</li><li>Keep text, edges, other logos and busy imagery out of that space.</li><li>When space is tight, use the boxed D alone rather than shrinking the margin.</li></ul>
+        </div>
+        <figure class="art"><img src="guide/min-size.svg" alt="Minimum sizes: the 16 px favicon, then the boxed D at 24, 32 and 48 pixels" width="520" height="200"></figure>
+        <div class="panel">
+          <h3>Minimum size</h3>
+          <ul class="rule-list"><li>Show the boxed D, and the bare mark, at <strong>24 px or larger</strong>.</li><li>A D drawn shorter than 24 px uses the purpose-made small mark: inside a box under about 45 px, and in the 16 px favicon. Section 03 explains why.</li><li>Keep the wordmark legible at its final size; if it isn't, use the boxed D alone.</li></ul>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="small" aria-labelledby="small-title">
+      <div class="section-head">
+        <div><span class="number">03 / SMALL SIZES</span><h2 id="small-title">Drawn again for 16 pixels.</h2></div>
+        <p>At 16 px the full mark's thin bowl strokes fall under a pixel and fade. The small mark keeps the silhouette, the lower serif and the fold, and thickens the top and bottom of the bowl so the D still reads.</p>
+      </div>
+      <div class="panel">
+        <div class="size-row">
+          <div><img src="source/mark.svg" alt="The full mark at 16 pixels" width="16" height="16"><span>Full mark, 16 px</span></div>
+          <div><img src="source/mark-small.svg" alt="The small mark at 16 pixels, with a thicker bowl" width="16" height="16"><span>Small mark, 16 px</span></div>
+          <div><img src="source/mark-small.svg" alt="The small mark at 24 pixels" width="24" height="24"><span>Small mark, 24 px</span></div>
+          <div><img class="pixel" src="app-icons/favicon-16.png" alt="The 16 pixel favicon, enlarged four times to show its pixels" width="64" height="64"><span>favicon-16.png, enlarged 4×</span></div>
+          <div><img src="app-icons/favicon.svg" alt="The SVG favicon: the small mark on a teal rounded square" width="32" height="32"><span>favicon.svg, 32 px</span></div>
+        </div>
+        <ul class="rule-list">
+          <li>Use the small mark <strong>only where the D is drawn below 24 px</strong>. It is already built into <code>favicon.svg</code>, <code>favicon-16.png</code>, the 16 px frame of <code>favicon.ico</code> and the Android notification icon (whose glyph is 20 dp). In the product, the logo component switches to it on its own: a header's 34 px box draws its D 18 px tall.</li>
+          <li>Everywhere else, including the 32 and 48 px favicons, use the full mark.</li>
+        </ul>
+        <div class="file-links"><a href="source/mark-small.svg" download>Small mark SVG <span aria-hidden="true">↓</span></a><a href="source/README.md">How the small mark is derived</a></div>
+      </div>
+    </section>
+
+    <section class="section" id="misuse" aria-labelledby="misuse-title">
+      <div class="section-head">
+        <div><span class="number">04 / MISUSE</span><h2 id="misuse-title">Keep the D intact.</h2></div>
+        <p>Use the supplied files as they are. These six changes are the most common ways a logo goes wrong.</p>
+      </div>
+      <div class="grid misuse-grid misuse">
+        <figure><img src="guide/misuse-stretch.svg" alt="Incorrect: the mark stretched sideways" width="240" height="160"><figcaption>Don't stretch or squash it.</figcaption></figure>
+        <figure><img src="guide/misuse-rotate.svg" alt="Incorrect: the mark rotated" width="240" height="160"><figcaption>Don't rotate it.</figcaption></figure>
+        <figure><img src="guide/misuse-recolour.svg" alt="Incorrect: the mark recoloured in clay and blue" width="240" height="160"><figcaption>Don't recolour it, including with an app accent colour.</figcaption></figure>
+        <figure><img src="guide/misuse-shadow.svg" alt="Incorrect: the mark with a drop shadow" width="240" height="160"><figcaption>Don't add shadows or other effects.</figcaption></figure>
+        <figure><img src="guide/misuse-busy.svg" alt="Incorrect: the mark on a busy striped background" width="240" height="160"><figcaption>Don't place it on busy patterns or imagery.</figcaption></figure>
+        <figure><img src="guide/misuse-split.svg" alt="Incorrect: the wordmark split into Dossier and MD" width="240" height="160"><figcaption>Don't split the wordmark. It is always DossierMD.</figcaption></figure>
+      </div>
+      <p class="small-note">Also keep the curved D, the lower serif, the open counter and the folded corner clear, and don't redraw the mark. Don't add red-cross symbols, certification seals or claims of clinical endorsement.</p>
+    </section>
+
+    <section class="section" id="icons" aria-labelledby="icons-title">
+      <div class="section-head"><div><span class="number">05 / THE SMALL SCREEN</span><h2 id="icons-title">Recognizable at a glance.</h2></div><p>The same D, prepared for each platform: an opaque square for iOS and the stores, layered artwork for Android launchers, a single-colour silhouette for themed icons and the watch, and a white small mark for notifications.</p></div>
+      <div class="platforms">
+        <article>
+          <div class="icon-row"><img class="app-preview" src="app-icons/app-icon-ios-1024.png" alt="The DossierMD app icon shown with a rounded preview mask" width="138" height="138"><div class="icon-sizes"><div><img src="app-icons/favicon-48.png" alt="The DossierMD icon at 48 pixels" width="48" height="48"><span>48 px</span></div><div><img src="app-icons/favicon-16.png" alt="The DossierMD favicon at 16 pixels" width="16" height="16"><span>16 px</span></div></div></div>
+          <div class="platform-description"><h3>App and browser icons</h3><p class="detail">iOS uses a 1024 × 1024 opaque square, and store artwork stays square too. The rounded preview above shows a mask; the download has square corners.</p><div class="file-links"><a href="app-icons/app-icon-ios-1024.png" download>iOS 1024 PNG <span aria-hidden="true">↓</span></a><a href="app-icons/app-icon-play-512.png" download>Play 512 PNG <span aria-hidden="true">↓</span></a><a href="app-icons/favicon.ico" download>Favicon ICO <span aria-hidden="true">↓</span></a><a href="app-icons/favicon.svg" download>Favicon SVG <span aria-hidden="true">↓</span></a><a href="app-icons/apple-touch-icon.png" download>Touch icon PNG <span aria-hidden="true">↓</span></a></div></div>
+        </article>
+        <article>
+          <div class="icon-row"><img class="adaptive-preview" src="app-icons/android-adaptive-foreground.png" alt="The Android adaptive foreground previewed over teal inside a circular mask" width="138" height="138"><img class="mono-preview" src="app-icons/android-monochrome.svg" alt="The single-colour silhouette for Android themed icons" width="78" height="78"></div>
+          <div class="platform-description"><h3>Adaptive and themed</h3><p class="detail">Android keeps the foreground separate from the teal background. The mark fits inside the central safe circle, so every launcher mask keeps the curved D and the folded corner. Themed icons use the single-colour silhouette, and the system supplies its tint. The preview adds a teal backing; the foreground download is transparent.</p><div class="file-links"><a href="app-icons/android-adaptive-foreground.svg" download>Foreground SVG <span aria-hidden="true">↓</span></a><a href="app-icons/android-adaptive-foreground.png" download>Foreground PNG <span aria-hidden="true">↓</span></a><a href="app-icons/android-monochrome.svg" download>Monochrome SVG <span aria-hidden="true">↓</span></a><a href="app-icons/ic_launcher_foreground.xml" download>Foreground XML <span aria-hidden="true">↓</span></a><a href="app-icons/ic_launcher_background.xml" download>Background XML <span aria-hidden="true">↓</span></a><a href="app-icons/ic_launcher_monochrome.xml" download>Monochrome XML <span aria-hidden="true">↓</span></a></div></div>
+        </article>
+        <article>
+          <div class="icon-row"><div class="notify-preview"><img src="app-icons/android-notification.svg" alt="The Android notification icon: a white small-mark silhouette" width="24" height="24"><span>DossierMD · Time for your evening dose</span></div></div>
+          <div class="platform-description"><h3>Notification</h3><p class="detail">Android draws a notification's small icon from its alpha channel alone, so the icon is the small mark in white, filling 20 of its 24 dp. The fold is part of the silhouette.</p><div class="file-links"><a href="app-icons/android-notification.svg" download>Notification SVG <span aria-hidden="true">↓</span></a></div></div>
+        </article>
+        <article>
+          <div class="icon-row"><div class="wear-preview"><img src="app-icons/android-monochrome.svg" alt="The single-colour silhouette on a round watch face" width="64" height="64"></div></div>
+          <div class="platform-description"><h3>Wear OS</h3><p class="detail">The watch uses the same single-colour silhouette as the themed icon, cropped to fill most of a 24 dp square. The builder installs it in the Wear app; the same vector is <a href="app-icons/ic_dossiermd.xml">app-icons/ic_dossiermd.xml</a>.</p></div>
+        </article>
+      </div>
+      <p class="small-note">Don't pre-round iOS or store source artwork: each platform applies its own mask.</p>
+    </section>
+
+    <section class="section" id="colour" aria-labelledby="colour-title">
+      <div class="section-head"><div><span class="number">06 / THE PALETTE</span><h2 id="colour-title">Warmth, with a clear anchor.</h2></div><p>Teal gives the identity its anchor. Paper and cream make a calm canvas, ink carries the words and mint highlights the cover fold.</p></div>
+      <div class="grid swatches">
+        <article class="swatch"><div class="swatch-color" style="--swatch:#117067" aria-hidden="true"></div><h3>Primary teal</h3><code>#117067</code></article>
+        <article class="swatch"><div class="swatch-color" style="--swatch:#FDFBF7" aria-hidden="true"></div><h3>Paper</h3><code>#FDFBF7</code></article>
+        <article class="swatch"><div class="swatch-color" style="--swatch:#F3EFE7" aria-hidden="true"></div><h3>Cream</h3><code>#F3EFE7</code></article>
+        <article class="swatch"><div class="swatch-color" style="--swatch:#221F1A" aria-hidden="true"></div><h3>Ink</h3><code>#221F1A</code></article>
+        <article class="swatch"><div class="swatch-color" style="--swatch:#6E695D" aria-hidden="true"></div><h3>Muted</h3><code>#6E695D</code></article>
+        <article class="swatch"><div class="swatch-color" style="--swatch:#A6D9CB" aria-hidden="true"></div><h3>Mint</h3><code>#A6D9CB</code></article>
+      </div>
+      <div class="grid swatches supporting">
+        <article class="swatch"><div class="swatch-color" style="--swatch:#5F8A4F" aria-hidden="true"></div><h3>Sage</h3><code>#5F8A4F</code></article>
+        <article class="swatch"><div class="swatch-color" style="--swatch:#BB6A4C" aria-hidden="true"></div><h3>Clay</h3><code>#BB6A4C</code></article>
+        <article class="swatch"><div class="swatch-color" style="--swatch:#547290" aria-hidden="true"></div><h3>Steel</h3><code>#547290</code></article>
+        <article class="swatch"><div class="swatch-color" style="--swatch:#7E5F7B" aria-hidden="true"></div><h3>Plum</h3><code>#7E5F7B</code></article>
+        <article class="swatch"><div class="swatch-color" style="--swatch:#B98D3F" aria-hidden="true"></div><h3>Ochre</h3><code>#B98D3F</code></article>
+        <article class="swatch"><div class="swatch-color" style="--swatch:#E6E0D4" aria-hidden="true"></div><h3>Border</h3><code>#E6E0D4</code></article>
+      </div>
+      <div class="scroll">
+        <table class="table">
+          <caption>Accessible pairings. Ratios use the WCAG 2 relative-luminance formula; AA needs 4.5:1 for body text and 3:1 for large text and meaningful graphics.</caption>
+          <thead><tr><th scope="col">Pairing</th><th scope="col">Ratio</th><th scope="col">Body text</th><th scope="col">Large text and graphics</th></tr></thead>
+          <tbody>
+            <tr><td><div class="pair"><span class="pair-chip" style="--bg:#FDFBF7;--fg:#117067" aria-hidden="true"></span>Teal on paper</div></td><td>5.74:1</td><td class="verdict">Passes AA</td><td class="verdict">Passes</td></tr>
+            <tr><td><div class="pair"><span class="pair-chip" style="--bg:#F3EFE7;--fg:#117067" aria-hidden="true"></span>Teal on cream</div></td><td>5.18:1</td><td class="verdict">Passes AA</td><td class="verdict">Passes</td></tr>
+            <tr><td><div class="pair"><span class="pair-chip" style="--bg:#FDFBF7;--fg:#221F1A" aria-hidden="true"></span>Ink on paper</div></td><td>15.89:1</td><td class="verdict">Passes AAA</td><td class="verdict">Passes</td></tr>
+            <tr><td><div class="pair"><span class="pair-chip" style="--bg:#F3EFE7;--fg:#221F1A" aria-hidden="true"></span>Ink on cream</div></td><td>14.32:1</td><td class="verdict">Passes AAA</td><td class="verdict">Passes</td></tr>
+            <tr><td><div class="pair"><span class="pair-chip" style="--bg:#FDFBF7;--fg:#6E695D" aria-hidden="true"></span>Muted on paper</div></td><td>5.29:1</td><td class="verdict">Passes AA</td><td class="verdict">Passes</td></tr>
+            <tr><td><div class="pair"><span class="pair-chip" style="--bg:#F3EFE7;--fg:#6E695D" aria-hidden="true"></span>Muted on cream</div></td><td>4.77:1</td><td class="verdict">Passes AA</td><td class="verdict">Passes</td></tr>
+            <tr><td><div class="pair"><span class="pair-chip" style="--bg:#117067;--fg:#FDFBF7" aria-hidden="true"></span>Paper on teal</div></td><td>5.74:1</td><td class="verdict">Passes AA</td><td class="verdict">Passes</td></tr>
+            <tr><td><div class="pair"><span class="pair-chip" style="--bg:#117067;--fg:#A6D9CB" aria-hidden="true"></span>Mint on teal</div></td><td>3.79:1</td><td class="verdict fail">Fails: not for body text</td><td class="verdict">Passes: the fold, large display type</td></tr>
+            <tr><td><div class="pair"><span class="pair-chip" style="--bg:#FDFBF7;--fg:#A6D9CB" aria-hidden="true"></span>Mint on paper</div></td><td>1.52:1</td><td class="verdict fail">Fails</td><td class="verdict fail">Fails: mint is never text or a shape's only edge</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="small-note">The supporting tones are for fills and graphics. Check contrast before using any of them for text, and always give a status a written label, never colour alone. This palette is the identity; app screens use the product's semantic tokens, described in <a href="UI.md">the UI reference</a>.</p>
+      <div class="file-links"><a href="tokens.json" download>Download JSON tokens <span aria-hidden="true">↓</span></a><a href="tokens.css" download>Download CSS tokens <span aria-hidden="true">↓</span></a></div>
+    </section>
+
+    <section class="section" id="type" aria-labelledby="type-title">
+      <div class="section-head"><div><span class="number">07 / WORDS &amp; TYPE</span><h2 id="type-title">Clear words. Human rhythm.</h2></div><p>A practical sans serif keeps everyday information readable. An editorial serif gives the bigger story its own space, and the mark is drawn from its D.</p></div>
+      <div class="grid two">
+        <article class="type-sample"><span class="font-name">Newsreader · Display</span><p class="display">A dossier for your story.</p><p class="alphabet">Aa Bb Cc Dd Ee Ff Gg Hh Ii Jj Kk Ll Mm<br>0123456789 &amp; . , ? !</p><p class="detail">For headings and editorial moments. Use a comfortable line length and sentence case.</p><div class="file-links"><a href="fonts/newsreader.ttf" download>Newsreader TTF <span aria-hidden="true">↓</span></a><a href="fonts/Newsreader-OFL.txt">Newsreader licence</a></div></article>
+        <article class="type-sample"><span class="font-name">Hanken Grotesk · UI &amp; wordmark</span><p class="body-specimen">Your records. Your history.</p><p class="alphabet">Aa Bb Cc Dd Ee Ff Gg Hh Ii Jj Kk Ll Mm<br>0123456789 &amp; . , ? !</p><p class="detail">For body copy, labels and the DossierMD name (weight 600 in the wordmark). Favour clarity over decoration.</p><div class="file-links"><a href="fonts/hanken-grotesk.ttf" download>Hanken Grotesk TTF <span aria-hidden="true">↓</span></a><a href="fonts/Hanken-Grotesk-OFL.txt">Hanken Grotesk licence</a></div></article>
+      </div>
+      <p class="small-note">The fonts load locally in this guide. Keep their OFL notices with the font files when you redistribute them. Each app loads its fonts its own way; <a href="UI.md">the UI reference</a> lists where.</p>
+    </section>
+
+    <section class="section" id="product" aria-labelledby="product-title">
+      <div class="section-head"><div><span class="number">08 / IN THE PRODUCT</span><h2 id="product-title">The same D, on every screen.</h2></div><p>Every surface draws the mark through one component per client, so the logo never drifts. Every header shows the boxed D, at the size the letter box had before it.</p></div>
+      <div class="grid product-grid">
+        <article class="mock">
+          <div class="mock-bar"><img src="logos/logo-primary.svg" alt="Primary logo in a light app header" width="102" height="26"></div>
+          <div class="mock-body" aria-hidden="true"><div class="mock-line"></div><div class="mock-line"></div></div>
+          <h3>Header, light</h3><p class="detail">The teal box beside the live "Dossier<strong>MD</strong>" wordmark: 34 px on the site, 36 px in the web app's sidebar.</p>
+        </article>
+        <article class="mock night">
+          <div class="mock-bar"><img src="logos/logo-reversed.svg" alt="Reversed logo in a dark app header" width="102" height="26"></div>
+          <div class="mock-body" aria-hidden="true"><div class="mock-line"></div><div class="mock-line"></div></div>
+          <h3>Header, dark</h3><p class="detail">Dark surfaces switch to a cream box with a teal D. A teal shape on the app's dark card measures only 2.76:1; the cream box measures 14.26:1, and its teal D 5.18:1.</p>
+        </article>
+        <article class="mock">
+          <div class="mock-rail"><div class="rail"><img src="logos/mark-boxed-primary.svg" alt="The boxed D at the top of a collapsed sidebar" width="36" height="36"><span class="rail-dot" aria-hidden="true"></span><span class="rail-dot" aria-hidden="true"></span><span class="rail-dot" aria-hidden="true"></span></div><div class="content" aria-hidden="true"><div class="mock-line"></div><div class="mock-line"></div></div></div>
+          <h3>Collapsed sidebar</h3><p class="detail">With no room for the wordmark, the web app's collapsed sidebar keeps the same 36 px boxed D.</p>
+        </article>
+        <article class="mock">
+          <div class="mock-signin"><div class="mock-card"><img src="logos/logo-stacked-primary.svg" alt="Stacked logo above a sign-in form" width="105" height="72"><span class="mock-line" aria-hidden="true"></span></div></div>
+          <h3>Sign-in</h3><p class="detail">Sign-in pages stack the boxed D above the name: 60 px on the web, 44 dp on Android and 64 pt on iOS.</p>
+        </article>
+      </div>
+      <div class="panel" style="margin-top: 28px">
+        <h3>Rules for the logo in the product</h3>
+        <ul class="rule-list">
+          <li>The mark keeps its brand colours. It never takes the app's accent colour, so a violet theme still shows a teal D.</li>
+          <li>Dark mode shows the reversed box. On the web, high-contrast mode shows a box in the text colour with the D in the page colour.</li>
+          <li>Beside the wordmark, or inside a link already named DossierMD, the mark is decorative and hidden from screen readers, so the name isn't read twice.</li>
+          <li>The mark appears in the web app, the marketing site, the operator console, the offline archive viewer, and the Android and iOS sign-in screens, plus every favicon, app, notification and watch icon.</li>
+        </ul>
+        <p class="detail" style="margin-top: 14px">The component on each client, its variants and every call site are listed in <a href="UI.md">the UI reference</a>.</p>
+      </div>
+    </section>
+
+    <section class="section" id="media" aria-labelledby="media-title">
+      <div class="section-head"><div><span class="number">09 / READY TO SHARE</span><h2 id="media-title">Media and store templates.</h2></div><p>Ready-made compositions for links and social posts, an editorial image for stories that need a more expressive visual, and frames for store screenshots.</p></div>
+      <div class="grid media-grid">
+        <article class="media-preview"><img src="social/og-image.png" alt="Open Graph image: the DossierMD logo with the line A dossier for your story" width="1200" height="630"><div class="caption"><h3>For a shared link</h3><p class="detail">Open Graph · 1200 × 630 px</p><div class="file-links"><a href="social/og-image.png" download>PNG<span class="sr-only"> of the Open Graph image</span> <span aria-hidden="true">↓</span></a><a href="social/og-image.svg" download>SVG<span class="sr-only"> of the Open Graph image</span> <span aria-hidden="true">↓</span></a></div></div></article>
+        <article class="media-preview editorial"><img src="illustrations/health-history-editorial.png" alt="Editorial illustration: a hand-cut paper sculpture of a dossier D beside a slim record booklet" width="1536" height="1024"><div class="caption"><h3>A story with a place to belong</h3><p class="detail">AI-generated editorial concept art. <a href="illustrations/README.md">Prompt and provenance</a>.</p><div class="file-links"><a href="illustrations/health-history-editorial.png" download>Illustration PNG <span aria-hidden="true">↓</span></a></div></div></article>
+      </div>
+      <div class="scroll">
+        <table class="table formats"><caption>More ready-made formats</caption><thead><tr><th scope="col">Composition</th><th scope="col">Size in pixels</th><th scope="col">Download</th></tr></thead><tbody>
+          <tr><td>Social square</td><td>1080 × 1080</td><td><div class="file-links"><a href="social/social-square.png" download>PNG<span class="sr-only"> of the social square</span> <span aria-hidden="true">↓</span></a><a href="social/social-square.svg" download>SVG<span class="sr-only"> of the social square</span> <span aria-hidden="true">↓</span></a></div></td></tr>
+          <tr><td>Social story</td><td>1080 × 1920</td><td><div class="file-links"><a href="social/social-story.png" download>PNG<span class="sr-only"> of the social story</span> <span aria-hidden="true">↓</span></a><a href="social/social-story.svg" download>SVG<span class="sr-only"> of the social story</span> <span aria-hidden="true">↓</span></a></div></td></tr>
+          <tr><td>Social banner</td><td>1500 × 500</td><td><div class="file-links"><a href="social/social-banner.png" download>PNG<span class="sr-only"> of the social banner</span> <span aria-hidden="true">↓</span></a><a href="social/social-banner.svg" download>SVG<span class="sr-only"> of the social banner</span> <span aria-hidden="true">↓</span></a></div></td></tr>
+          <tr><td>Play feature graphic</td><td>1024 × 500</td><td><div class="file-links"><a href="social/play-feature-graphic.png" download>PNG<span class="sr-only"> of the Play feature graphic</span> <span aria-hidden="true">↓</span></a><a href="social/play-feature-graphic.svg" download>SVG<span class="sr-only"> of the Play feature graphic</span> <span aria-hidden="true">↓</span></a></div></td></tr>
+        </tbody></table>
+      </div>
+      <div class="templates">
+        <article class="template"><img src="templates/app-store-6.9.png" alt="App Store screenshot template: the logo, the sample headline Your story, in one dossier, and an empty screenshot frame" width="1320" height="2868"><h3>App Store 6.9"</h3><p class="detail">1320 × 2868 px</p><div class="file-links"><a href="templates/app-store-6.9.svg" download>SVG<span class="sr-only"> of the App Store template</span> <span aria-hidden="true">↓</span></a><a href="templates/app-store-6.9.png" download>PNG<span class="sr-only"> of the App Store template</span> <span aria-hidden="true">↓</span></a></div></article>
+        <article class="template"><img src="templates/play-phone.png" alt="Google Play phone screenshot template: the logo, the sample headline A dossier for your story, and an empty screenshot frame" width="1080" height="1920"><h3>Play phone</h3><p class="detail">1080 × 1920 px</p><div class="file-links"><a href="templates/play-phone.svg" download>SVG<span class="sr-only"> of the Play template</span> <span aria-hidden="true">↓</span></a><a href="templates/play-phone.png" download>PNG<span class="sr-only"> of the Play template</span> <span aria-hidden="true">↓</span></a></div></article>
+        <div class="panel">
+          <h3>Using the store templates</h3>
+          <ul class="rule-list">
+            <li>The headline is a <strong>sample, outlined</strong> so the previews look the same everywhere. Replace it with your own words, set in the bundled Newsreader.</li>
+            <li>Drop in only <strong>privacy-reviewed captures made from demo data</strong>. Never use a real person's record, name or result.</li>
+            <li>Keep the logo, the cream background and the frame as supplied. Check each store's current requirements before you submit.</li>
+          </ul>
+        </div>
+      </div>
+      <p class="small-note">These are illustrative assets and branded compositions, not app screenshots, real patient records or evidence of medical results. The artwork doesn't imply certification, clinical endorsement or store availability.</p>
+    </section>
+
+    <section class="section" id="voice" aria-labelledby="voice-title">
+      <div class="section-head"><div><span class="number">10 / VOICE</span><h2 id="voice-title">Calm, concrete and useful.</h2></div><p>DossierMD speaks the way a good record keeper would: plainly, without alarm, and always with the next step in view.</p></div>
+      <div class="voice"><div><h3>Plain language, real agency.</h3><p>Explain what something does and what happens next. Give people control over their information, without promising medical outcomes. Keep technical depth available for those who want it.</p></div><div><blockquote>“A dossier for your story.”</blockquote><p>Say what the product helps people do, in sentence case.</p></div></div>
+      <div class="say">
+        <div class="panel"><h3>Say</h3><ul class="rule-list"><li>“Keep your records and your family's history in one place.”</li><li>“You choose what to share, and with whom.”</li><li>“Export your records, or keep an encrypted backup.”</li></ul></div>
+        <div class="panel"><h3>Avoid</h3><ul class="rule-list"><li>Diagnosis or treatment claims, such as “finds what's wrong”.</li><li>Absolute security claims, such as “zero knowledge” or “unhackable”.</li><li>Alarm and urgency, such as “don't risk losing everything”.</li></ul></div>
+      </div>
+    </section>
+
+    <section class="section" id="resources" aria-labelledby="resources-title">
+      <div class="downloads">
+        <div><span class="number">11 / KEEP IT CONSISTENT</span><h2 id="resources-title">Everything in one folder.</h2><p class="intro">Keep this guide, the artwork and the font licences together, and the guide keeps working offline. The source repository also holds the whole kit as <code>DossierMD-media-pack.zip</code>, ready to send; extract it and keep the folder structure intact.</p><div class="actions"><a class="button" href="README.md" download>Download the asset index <span aria-hidden="true">&nbsp;↓</span></a></div></div>
+        <ul class="download-list"><li><a href="UI.md"><span>UI reference for app screens</span><span class="ext">MD <span aria-hidden="true">→</span></span></a></li><li><a href="PRESS.md" download><span>Press notes and boilerplate</span><span class="ext">MD <span aria-hidden="true">↓</span></span></a></li><li><a href="README.md" download><span>Asset index and rebuild instructions</span><span class="ext">MD <span aria-hidden="true">↓</span></span></a></li><li><a href="tokens.json" download><span>Colour tokens</span><span class="ext">JSON <span aria-hidden="true">↓</span></span></a></li><li><a href="tokens.css" download><span>CSS colour tokens</span><span class="ext">CSS <span aria-hidden="true">↓</span></span></a></li><li><a href="source/mark.svg" download><span>Canonical vector mark</span><span class="ext">SVG <span aria-hidden="true">↓</span></span></a></li><li><a href="source/mark-small.svg" download><span>Small-size mark</span><span class="ext">SVG <span aria-hidden="true">↓</span></span></a></li><li><a href="fonts/fonts.css" download><span>Local font declarations</span><span class="ext">CSS <span aria-hidden="true">↓</span></span></a></li></ul>
+      </div>
+    </section>
+  </main>
+  <footer class="wrap"><span>DossierMD brand guide</span><span>The dossier D · Teal, paper &amp; ink</span></footer>
+</body>
+</html>

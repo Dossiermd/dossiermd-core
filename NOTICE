@@ -1,0 +1,219 @@
+Third-party material distributed with DossierMD
+
+DossierMD is licensed under the PolyForm Shield License 1.0.0 (see LICENSE,
+or https://polyformproject.org/licenses/shield/1.0.0).
+
+Required Notice: Copyright 2026 DossierMD (https://github.com/Dossiermd/dossiermd-core)
+
+That licence covers the software and its documentation, including README.md,
+SECURITY.md, devdocs/ and the in-app help. It does not cover the DossierMD
+trademarks: it grants no rights in the DossierMD name, the dossier D logo or the
+other brand marks and brand assets in brand/, which remain trademarks of
+DossierMD. You may use them to refer to the project, but not to name or brand a
+fork, a product or a service. The fonts in brand/fonts/ keep their own licence,
+the SIL Open Font License 1.1 (see Fonts below).
+
+The PolyForm Shield License does not apply to third-party material. Everything
+listed below, and every dependency named in the THIRD-PARTY-LICENSES files and
+licence screens, stays under its own licence and terms.
+
+Clinical questionnaires: PHQ-9, PHQ-15, GAD-7, AUDIT-C, the MRC Dyspnoea Scale,
+Katz ADL and CDC STEADI Stay Independent. PHQ-9, PHQ-15 and GAD-7 use the
+original wording. They were developed by Drs. Robert L. Spitzer, Janet B.W.
+Williams, Kurt Kroenke and colleagues, with an educational grant from Pfizer Inc.
+No permission is required to reproduce, translate, display or distribute them.
+AUDIT-C uses the US Department of Veterans Affairs wording (Bush et al., 1998), a
+work of the US federal government; the VA form's "None, I do not drink" answer is
+left out. The Katz ADL index (Katz et al., JAMA 1963) is the six-item version
+published by the Hartford Institute for Geriatric Nursing, New York University,
+Rory Meyers College of Nursing (Shelkey and Wallace, Try This: Best Practices in
+Nursing Care to Older Adults, Issue 2), which is cited as the source. CDC STEADI
+Stay Independent is the checklist from the US Centers for Disease Control and
+Prevention's STEADI materials, adapted with permission of the authors from
+Rubenstein LZ et al., Journal of Safety Research 2011;42(6):493-499. Use of the
+CDC's material does not imply endorsement by the CDC or the US Department of
+Health and Human Services. The MRC Dyspnoea Scale is the Medical Research Council's 1959
+Breathlessness Scale, grades 1 to 5. Used with the permission of the Medical
+Research Council. Change made: each grade is put as a first-person statement so
+that one choice gives the grade. The Medical Research Council does not endorse
+DossierMD. Reuse terms:
+https://www.ukri.org/councils/mrc/facilities-and-resources/find-an-mrc-facility-or-resource/mrc-dyspnoea-scale/ Author credits,
+source citations and rights notices are carried by
+app/services/questionnaire_catalog.py, served by the questionnaire catalog API,
+and displayed as a Source line in the web, Android and iOS take flows, embedded
+intake screeners and expanded per-question trends.
+
+Medical codes: DossierMD bundles only a small curated set of codes. Operators
+who import a full code system (python -m app.cli import-snomed, import-loinc or
+import-icd10) supply that release themselves and need their own licence for it.
+
+LOINC: app/services/lab_catalog.py and the lab tests contain LOINC codes. This
+material contains content from LOINC (https://loinc.org). LOINC is copyright
+(c) 1995-2026, Regenstrief Institute, Inc. and the Logical Observation
+Identifiers Names and Codes (LOINC) Committee and is available at no cost under
+the license at https://loinc.org/license. LOINC(R) is a registered United States
+trademark of Regenstrief Institute, Inc.
+
+SNOMED CT: the condition picker (app/services/condition_catalog.py and
+app/services/intake_catalog.py) and tests/fixtures/condition_catalog_reference.json
+contain SNOMED CT concept identifiers. All of them are in the SNOMED CT Global
+Patient Set (GPS), which SNOMED International publishes under the Creative
+Commons Attribution-NoDerivatives 4.0 International licence
+(https://creativecommons.org/licenses/by-nd/4.0/; see https://www.snomed.org/gps).
+tests/fixtures/snomed_gps_evidence.json records the check. Where the fixtures
+hold a description beside a code, it is the concept's GPS Fully Specified Name,
+unchanged (GPS release 20200930). The labels the condition picker shows are
+DossierMD's own plain-language wording, not SNOMED CT descriptions. This material
+includes SNOMED Clinical Terms(R) (SNOMED CT(R)), used by permission of SNOMED
+International. SNOMED CT is (c) and (R) SNOMED International. SNOMED, SNOMED CT
+and SNOMED Clinical Terms are registered trademarks of SNOMED International.
+
+ICD-10-CM: the condition picker and tests/fixtures/condition_catalog_reference.json
+contain ICD-10-CM codes, and the fixture also holds their descriptions, taken
+from the FY2027 code descriptions the US Centers for Medicare & Medicaid
+Services publishes (https://www.cms.gov/medicare/coding-billing/icd-10-codes).
+ICD-10-CM is the US clinical modification, by the National Center for Health
+Statistics, of the World Health Organization's ICD-10. ICD-10 is copyright of
+the World Health Organization, which has authorised the modification for the
+United States.
+
+Country date and time conventions: app/data/country_formats.v1.json and its
+generated copies (web/src/lib/countryFormats.ts, the Android CountryFormats.kt and
+the iOS CountryFormats.swift) hold each country's date order and clock style,
+derived from Unicode CLDR 48.0 data through ICU 78.3. That data is covered by the
+Unicode License v3 (SPDX: Unicode-3.0):
+
+  UNICODE LICENSE V3
+
+  COPYRIGHT AND PERMISSION NOTICE
+
+  Copyright (c) 1991-2025 Unicode, Inc.
+
+  NOTICE TO USER: Carefully read the following legal agreement. BY
+  DOWNLOADING, INSTALLING, COPYING OR OTHERWISE USING DATA FILES, AND/OR
+  SOFTWARE, YOU UNEQUIVOCALLY ACCEPT, AND AGREE TO BE BOUND BY, ALL OF THE
+  TERMS AND CONDITIONS OF THIS AGREEMENT. IF YOU DO NOT AGREE, DO NOT
+  DOWNLOAD, INSTALL, COPY, DISTRIBUTE OR USE THE DATA FILES OR SOFTWARE.
+
+  Permission is hereby granted, free of charge, to any person obtaining a
+  copy of data files and any associated documentation (the "Data Files") or
+  software and any associated documentation (the "Software") to deal in the
+  Data Files or Software without restriction, including without limitation
+  the rights to use, copy, modify, merge, publish, distribute, and/or sell
+  copies of the Data Files or Software, and to permit persons to whom the
+  Data Files or Software are furnished to do so, provided that either (a)
+  this copyright and permission notice appear with all copies of the Data
+  Files or Software, or (b) this copyright and permission notice appear in
+  associated Documentation.
+
+  THE DATA FILES AND SOFTWARE ARE PROVIDED "AS IS", WITHOUT WARRANTY OF ANY
+  KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+  MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT OF
+  THIRD PARTY RIGHTS.
+
+  IN NO EVENT SHALL THE COPYRIGHT HOLDER OR HOLDERS INCLUDED IN THIS NOTICE
+  BE LIABLE FOR ANY CLAIM, OR ANY SPECIAL INDIRECT OR CONSEQUENTIAL DAMAGES,
+  OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS,
+  WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION,
+  ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THE DATA
+  FILES OR SOFTWARE.
+
+  Except as contained in this notice, the name of a copyright holder shall
+  not be used in advertising or otherwise to promote the sale, use or other
+  dealings in these Data Files or Software without prior written
+  authorization of the copyright holder.
+
+Route maps: the web and Android apps draw GPS routes on OpenStreetMap tiles. Map
+data (c) OpenStreetMap contributors, available under the Open Database License
+(https://www.openstreetmap.org/copyright). Both apps show the credit
+"(c) OpenStreetMap contributors" on the map. The iOS app uses Apple Maps instead.
+
+Common-password screening list: app/security/data/common_passwords.sha256 holds
+SHA-256 digests of the UK National Cyber Security Centre's list of the 100,000
+most common passwords, taken from SecLists (Copyright (c) 2018 Daniel Miessler,
+MIT License; the text is in app/security/data/common_passwords.LICENSE). The NCSC
+list is Crown copyright and contains public sector information licensed under the
+Open Government Licence v3.0
+(https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/). It
+is derived from Have I Been Pwned's Pwned Passwords (https://haveibeenpwned.com/).
+
+Food data: DossierMD bundles no food database. An operator can import Open Food
+Facts (python -m app.cli import-off, or from the operator console), which is
+made available under the Open Database License 1.0
+(https://opendatacommons.org/licenses/odbl/1-0/) at
+https://world.openfoodfacts.org. Every food the API returns names its source,
+and the web, Android and iOS apps show "Product data from Open Food Facts
+(ODbL)", linking to Open Food Facts, wherever one of its products is on screen.
+USDA FoodData Central, the other importable source, is in the public domain.
+
+Polar workout types: the Polar sport-to-activity table in
+app/services/oauth_health.py is adapted from Open Wearables (Copyright (c) 2025
+Momentum, MIT License); the licence text is kept beside it in that file.
+
+FIT file import: .fit workout and route files are read with Garmin's FIT Python
+SDK (the garmin-fit-sdk Python package, Copyright Garmin International, Inc.). It
+is licensed under Garmin's Flexible and Interoperable Data Transfer (FIT)
+Protocol License Agreement, which is not an open-source licence:
+https://developer.garmin.com/fit/download/ (the text ships with the package, and is
+at https://github.com/garmin/fit-python-sdk/blob/main/LICENSE.txt). That agreement
+forbids using the SDK in safety-critical applications or wherever its failure could
+lead to personal injury; DossierMD uses it only to read workout and route files.
+The SDK is also installed in the API and parser-runner container images, so anyone
+who distributes those images distributes it under Garmin's agreement.
+
+Browser bundles: the patient web app, the operator console and the offline
+archive viewer include third-party npm code and generated Tailwind CSS. Each
+build writes the notices and complete licence texts of the packages it actually
+bundles to THIRD-PARTY-LICENSES.txt (and one THIRD-PARTY-LICENSES-<worker>.txt
+per web worker) beside its assets, derived from the bundle's module graph. The
+web app links them from Settings > Security. The viewer's copy is committed at
+app/export/viewer_assets/THIRD-PARTY-LICENSES.txt and copied to
+viewer/THIRD-PARTY-LICENSES.txt inside every portable archive.
+
+The Android phone and separately distributed Wear APKs include third-party libraries.
+AboutLibraries generates each variant's raw/aboutlibraries.json resource from its
+resolved dependencies. It contains library credits and licence texts. On the phone,
+open Settings > Security > Third-party licences. Wear notices, and a copy of this
+NOTICE, ship inside its APK; there is no on-watch licences screen.
+
+The iOS app includes the Argon2 reference implementation (phc-winner-argon2,
+CC0 1.0 or Apache License 2.0). Its licence is shown in Settings > Security >
+Third-party licences.
+
+Fonts, all under the SIL Open Font License 1.1: Hanken Grotesk and Newsreader
+(brand/fonts/Hanken-Grotesk-OFL.txt, brand/fonts/Newsreader-OFL.txt, also served
+beside the web app's fonts and included in the Android phone's Third-party
+licences screen) and Inter (admin/public/fonts/Inter-OFL.txt, served beside the
+operator console's fonts).
+
+Container images: the Dockerfiles install third-party system packages and Python
+wheels under their own licences, some of them copyleft. Anyone who distributes
+prebuilt images must meet those licences, including offering the corresponding
+source where they require it. Among them:
+- poppler-utils (GPL-2.0-or-later) and tesseract-ocr (Apache-2.0), run as
+  separate programs for the OCR fallback, in the API and parser-runner images;
+- pikepdf (MPL-2.0) and the qpdf library it bundles (Apache-2.0);
+- shapely (BSD-3-Clause), whose wheels bundle the GEOS library (LGPL-2.1);
+- in the API and worker image, PostgreSQL 16's pg_dump and pg_restore and the
+  libraries they link (among them GnuTLS, LGPL-2.1-or-later), copied into
+  /opt/pg16 with each package's Debian copyright file in /opt/pg16/copyright;
+- in the AI image, the PyAV (av) wheels pulled in by faster-whisper, which bundle
+  FFmpeg libraries built with GPL components (x264, x265). The GPL's terms
+  conflict with the PolyForm Shield License, so the AI image is meant to be built
+  locally from ai/Dockerfile: do not distribute a prebuilt AI image while it
+  contains those wheels.
+
+AI models: the AI image (ai/Dockerfile) bakes in three model files from Hugging
+Face, each pinned to a reviewed commit: sentence-transformers/all-MiniLM-L6-v2
+(Apache License 2.0), dropbox-dash/faster-whisper-large-v3-turbo (MIT, a
+conversion of OpenAI's whisper-large-v3-turbo, MIT) and
+Systran/faster-whisper-small (MIT). Anyone who distributes the AI image must keep
+those licences with it. The grounded-answer model is not in any image: the
+ollama-pull setup service downloads llama3.2:3b (by default) on the operator's
+own machine. Llama 3.2 is licensed under the Llama 3.2 Community License,
+Copyright (c) Meta Platforms, Inc. All Rights Reserved, and its use is subject to
+Meta's Acceptable Use Policy (https://www.llama.com/llama3_2/license/). An
+operator who chooses another model accepts that model's licence.
+
+Other third-party notices and catalog source credits remain alongside their
+material.

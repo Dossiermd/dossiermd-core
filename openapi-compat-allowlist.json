@@ -1,0 +1,5 @@
+{
+  "version": 1,
+  "about": "Reviewed incompatible changes to openapi.json. scripts/check_openapi_compat.py fails a pull request for every breaking finding that is not listed here. Each entry: \"change\" is the exact finding id the check printed, \"reason\" says why no released client breaks (or why the break is accepted), \"added\" is the date. This file is a ledger: once a pull request merges, its base moves and its entries no longer match anything, which the check reports and tolerates. Old entries may be pruned at any time.",
+  "allowed": []
+}

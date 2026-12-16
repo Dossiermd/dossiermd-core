@@ -1,0 +1,342 @@
+---
+title: "Make writes safe to retry"
+sidebar_label: "Retry writes safely"
+sidebar_position: 5
+description: "Send an Idempotency-Key so a retried write after a timeout does not save a reading, event or document twice, and know which writes cannot be retried blindly."
+---
+
+import { Diagram } from "@site/src/components/diagram";
+import { Sequence, Lane, Message, Note, Phase } from "@site/src/components/sequence";
+
+# Make writes safe to retry
+
+A write can time out after the server saved it. If your script then sends it again, the record
+gets the reading twice. This guide shows how to send an `Idempotency-Key` so the server
+recognises a retry, and what to do for the one write that does not accept a key.
+
+## Know which writes accept a key
+
+| Operation | Accepts `Idempotency-Key` | A retry with the same key gets |
+| --- | --- | --- |
+| `POST /measurements` | Yes | `201` and `{"id": "...", "idempotent_replay": true}` |
+| `POST /measurements/batch` | Yes | `201` and `{"ids": [...], "idempotent_replay": true}` |
+| `POST /events` | Yes | The event the first request created |
+| `POST /documents` | Yes | The documents the first request stored |
+| `POST /supplements/{supplement_id}/log` | No | A second dose |
+
+The reference declares the header for the two measurement writes. The event and document creates
+run the same code as the apps, which reads the header too.
+
+How long the server remembers a key:
+
+- `POST /measurements` remembers it for 24 hours in Redis, and for up to a year in the database.
+- `POST /measurements/batch` remembers it for 24 hours, and only while Redis is available.
+- `POST /events` and `POST /documents` remember it for 7 days, in the database.
+
+The database only records keys of 8 to 64 characters made of letters, digits, `_` and `-`. A
+UUID qualifies. Other keys are ignored there, so use a UUID.
+
+## Send a key with every write
+
+1. Make a new random key for each new write, before the first attempt. Keep it with the write
+   until you know the outcome.
+2. Send it as the `Idempotency-Key` header.
+3. If the request times out, the connection drops, or the answer is a `5xx`, send the same
+   request again with the **same** key.
+4. If the answer is `429`, nothing was saved. Wait, then send it again with the same key.
+5. If the answer is `409` with `conflict`, the first attempt is still running. Wait a second,
+   then send it again with the same key. If the `409` still comes back after 30 seconds, the
+   key was already used for a different kind of write, and nothing was saved: make a new key.
+6. When you get a `2xx`, the write is saved exactly once. Forget the key.
+
+<Tabs groupId="language">
+<TabItem value="curl" label="curl">
+
+```bash
+KEY=$(python3 -c 'import uuid; print(uuid.uuid4())')
+
+# Run this as many times as you like: the reading is saved once.
+curl -s -X POST \
+  -H "Authorization: Bearer $DOSSIERMD_TOKEN" \
+  -H "Content-Type: application/json" \
+  -H "Idempotency-Key: $KEY" \
+  -d "{\"member_id\": \"$DOSSIERMD_MEMBER\", \"metric_type\": \"blood_pressure\", \"unit\": \"mmHg\", \"value\": 121, \"value2\": 79, \"measured_at\": \"2026-11-20T08:30:00Z\"}" \
+  "$DOSSIERMD_URL/api/v1/measurements"
+```
+
+</TabItem>
+<TabItem value="python" label="Python">
+
+```python
+import os
+import time
+import uuid
+
+import requests
+
+BASE = os.environ["DOSSIERMD_URL"] + "/api/v1"
+HEADERS = {"Authorization": "Bearer " + os.environ["DOSSIERMD_TOKEN"]}
+
+
+def save_reading(reading, attempts=5):
+    key = str(uuid.uuid4())  # one key for every attempt of this one write
+    for attempt in range(attempts):
+        try:
+            response = requests.post(
+                f"{BASE}/measurements",
+                headers={**HEADERS, "Idempotency-Key": key},
+                json=reading,
+                timeout=30,
+            )
+        except (requests.ConnectionError, requests.Timeout):
+            time.sleep(2**attempt)
+            continue
+        if response.status_code in (409, 429) or response.status_code >= 500:
+            time.sleep(int(response.headers.get("Retry-After", 2**attempt)))
+            continue
+        response.raise_for_status()
+        return response.json()  # the reading, or {"id": ..., "idempotent_replay": True}
+    raise RuntimeError("outcome unknown: keep the key and try again later")
+
+
+save_reading({
+    "member_id": os.environ["DOSSIERMD_MEMBER"],
+    "metric_type": "blood_pressure",
+    "unit": "mmHg",
+    "value": 121,
+    "value2": 79,
+    "measured_at": "2026-11-20T08:30:00Z",
+})
+```
+
+</TabItem>
+<TabItem value="javascript" label="JavaScript">
+
+Save it as an ES module, for example `save-reading.mjs`, and run it with Node.js 18 or later.
+
+```js
+import { randomUUID } from "node:crypto";
+
+const base = `${process.env.DOSSIERMD_URL}/api/v1`;
+const headers = { Authorization: `Bearer ${process.env.DOSSIERMD_TOKEN}` };
+const sleep = (seconds) => new Promise((done) => setTimeout(done, seconds * 1000));
+
+async function saveReading(reading, attempts = 5) {
+  const key = randomUUID(); // one key for every attempt of this one write
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    let response;
+    try {
+      response = await fetch(`${base}/measurements`, {
+        method: "POST",
+        headers: { ...headers, "Content-Type": "application/json", "Idempotency-Key": key },
+        body: JSON.stringify(reading),
+        signal: AbortSignal.timeout(30_000),
+      });
+    } catch {
+      await sleep(2 ** attempt); // network failure or timeout
+      continue;
+    }
+    if (response.status === 409 || response.status === 429 || response.status >= 500) {
+      await sleep(Number(response.headers.get("Retry-After") ?? 2 ** attempt));
+      continue;
+    }
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    return response.json(); // the reading, or { id, idempotent_replay: true }
+  }
+  throw new Error("outcome unknown: keep the key and try again later");
+}
+
+await saveReading({
+  member_id: process.env.DOSSIERMD_MEMBER,
+  metric_type: "blood_pressure",
+  unit: "mmHg",
+  value: 121,
+  value2: 79,
+  measured_at: "2026-11-20T08:30:00Z",
+});
+```
+
+</TabItem>
+</Tabs>
+
+:::warning[Never reuse a key for a different write]
+The server matches a key, not the body. A new reading sent with an old key is not saved: the
+server answers with the id of the first reading as if it were a retry. Make a new key for every
+new write.
+:::
+
+A replay of a measurement write answers with the id only, not the whole reading. If you need the
+reading's details after a replay, read them back with `GET /measurements`.
+
+## See what the server does with a key
+
+The diagram follows one blood-pressure reading through a lost answer, a retry with the same key,
+and a second reading sent by mistake with that key. Select a message to see the request or
+response and what the server did, or choose **Show all**.
+
+<Diagram
+  title="A retried write"
+  caption="One reading, sent to POST /api/v1/measurements with an Idempotency-Key. The first answer is lost; the retry and a reused key both get the first reading's id."
+>
+
+<Sequence>
+
+<Lane id="script" label="Your script" sub="personal access token" shape="actor" />
+<Lane id="api" label="DossierMD API" sub="api container" shape="service" focus />
+
+<Phase label="First attempt" />
+
+<Message part="first" from="script" to="api" label="POST /api/v1/measurements" title="The script sends the reading with a new key">
+
+The script makes a new key for this one reading and sends it in the `Idempotency-Key` header.
+
+```text
+POST /api/v1/measurements HTTP/1.1
+Authorization: Bearer dmk_…
+Content-Type: application/json
+Idempotency-Key: 3f9c2b1e-6a0d-4c8e-9f12-5b7d0e4a8c31
+```
+
+```json
+{"member_id": "8b0f…", "metric_type": "blood_pressure", "unit": "mmHg",
+ "value": 121, "value2": 79, "measured_at": "2026-11-20T08:30:00Z"}
+```
+
+</Message>
+
+<Note part="save" on="api" label="Saves the reading and the key" title="The server saves the reading and remembers the key">
+
+The server finds no earlier use of the key, so it takes a 30-second lock on it in Redis. In the
+same database transaction it records the key in `idempotency_keys` and saves the reading, so both
+land or neither does. Then it stores the new reading's id under the key in Redis for 24 hours.
+Neither store keeps the reading's value: only its id.
+
+The code is [`_idempotent`](gh:app/api/v1/measurements.py#L74-L119) for the Redis layer and
+[`reserve_idempotent`](gh:app/services/idempotency.py#L308-L325) for the database layer.
+
+</Note>
+
+<Message part="lost" from="api" to="script" label="201 Created" response lost title="The answer never arrives">
+
+The server answers `201 Created` with the whole reading, but the connection drops or the script's
+timeout fires first. The reading is saved; the script cannot tell.
+
+```text
+HTTP/1.1 201 Created
+Content-Type: application/json
+```
+
+```json
+{"id": "c41a9e57-2f3b-4d1a-8e6c-0b9f7a3d5e21", "metric_type": "blood_pressure",
+ "value": 121.0, "value2": 79.0, "source": "manual", …}
+```
+
+</Message>
+
+<Phase label="Retry with the same key" />
+
+<Message part="retry" from="script" to="api" label="POST /api/v1/measurements" title="The script sends the same request again">
+
+The script sends exactly the same request, with the **same** `Idempotency-Key`.
+
+```text
+POST /api/v1/measurements HTTP/1.1
+Authorization: Bearer dmk_…
+Idempotency-Key: 3f9c2b1e-6a0d-4c8e-9f12-5b7d0e4a8c31
+```
+
+If the first attempt were still running, this request would get `409` with the code `conflict`
+and the message "a request with this Idempotency-Key is already in progress". Wait a second and
+send it again.
+
+</Message>
+
+<Note part="found" on="api" label="Finds the key, saves nothing" title="The server finds the key and saves nothing">
+
+The server finds the key in Redis and answers with the id stored there. It does not save a
+second reading. If Redis has been cleared or restarted since, the database record of the key
+answers instead, with the same body. That record is kept for a year.
+
+</Note>
+
+<Message part="replay" from="api" to="script" label="201 · idempotent_replay" response title="The answer names the first reading">
+
+The answer is `201`, with the first reading's id and a marker that this is a replay. It does
+not repeat the reading's values. Read them back with `GET /measurements` if you need them.
+
+```text
+HTTP/1.1 201 Created
+```
+
+```json
+{"id": "c41a9e57-2f3b-4d1a-8e6c-0b9f7a3d5e21", "idempotent_replay": true}
+```
+
+</Message>
+
+<Phase label="Same key, different reading" />
+
+<Message part="reuse" from="script" to="api" label="POST /api/v1/measurements" title="A bug sends a new reading with the old key">
+
+A later reading, 135 over 88, goes out with the key of the first one.
+
+```text
+POST /api/v1/measurements HTTP/1.1
+Idempotency-Key: 3f9c2b1e-6a0d-4c8e-9f12-5b7d0e4a8c31
+```
+
+```json
+{"member_id": "8b0f…", "metric_type": "blood_pressure", "unit": "mmHg",
+ "value": 135, "value2": 88, "measured_at": "2026-11-20T19:05:00Z"}
+```
+
+</Message>
+
+<Note part="match" on="api" label="Matches the key, not the body" title="The server matches the key and ignores the body">
+
+The server looks up the key only. It never compares the body, so it treats this request as a
+retry of the first one and saves nothing. The key of a measurement belongs to its token, and in
+the database to the login and the family.
+
+If the key was first used for a different kind of write, such as `POST /events`, the database
+record does not match this one, and the answer is `409 conflict` with the message "idempotency
+key already used for a different request". Nothing is saved then either.
+
+</Note>
+
+<Message part="wrong" from="api" to="script" label="201 · first reading's id" response title="The new reading is not saved">
+
+The answer looks like a successful replay and carries the **first** reading's id. The 135 over
+88 reading is not in the record. Make a new key for every new write.
+
+```json
+{"id": "c41a9e57-2f3b-4d1a-8e6c-0b9f7a3d5e21", "idempotent_replay": true}
+```
+
+</Message>
+
+</Sequence>
+
+</Diagram>
+
+## Retry a dose log by checking first
+
+`POST /supplements/{supplement_id}/log` takes no key, so sending it twice logs two doses.
+
+1. Before you log the dose, read `GET /supplements?member_id=...` and note the item's
+   `doses_today`.
+2. Log the dose.
+3. If the outcome is unknown, read `GET /supplements?member_id=...` again.
+4. If `doses_today` went up by one, the dose is saved. Do not send it again.
+5. If it did not change, send the dose log again.
+
+## Give each reading its real time
+
+Send `measured_at` with every reading you sync from a device. Without it, the server stamps the
+time it received the request, so a retry after a delay records the wrong time.
+
+## Related
+
+- [Handle errors and status codes](handle-errors.mdx)
+- [Add a measurement](/reference/api/add-a-measurement) and
+  [Add measurements in bulk](/reference/api/add-measurements-in-bulk) in the reference

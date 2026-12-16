@@ -1,0 +1,11 @@
+{
+  "label": "Self-hosting",
+  "position": 1,
+  "description": "Install, configure, back up, upgrade and secure your own DossierMD.",
+  "link": {
+    "type": "generated-index",
+    "slug": "/how-to/self-hosting",
+    "title": "Self-hosting",
+    "description": "Install, configure, back up, upgrade and secure your own DossierMD."
+  }
+}

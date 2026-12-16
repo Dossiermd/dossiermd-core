@@ -1,0 +1,264 @@
+/* The egress map. The server is the dashed column on the left; each row's arrow crosses its
+   edge to a destination outside. Colours are the diagram language's --dg-* tokens from the
+   enclosing <Diagram> plate. Columns narrow with the map's own width (container queries);
+   the rows never scroll sideways. */
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+.frame {
+  container: egress / inline-size;
+  padding: 14px 2px 4px;
+}
+.egress {
+  --c1: 76px;
+  --c2: 26px;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 26px 0 16px;
+}
+
+/* The server: one dashed boundary down the whole left column. */
+.server {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: var(--c1);
+  border: 1.5px dashed var(--dg-boundary);
+  border-radius: 16px;
+}
+.serverLabel,
+.outsideLabel,
+.groupLabel {
+  font: 650 11px/1.2 var(--dg-font);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--dg-muted);
+}
+.serverLabel {
+  position: absolute;
+  top: -0.62em;
+  left: 8px;
+  padding: 0 5px;
+  white-space: nowrap;
+  background: var(--dg-plate);
+}
+.outsideLabel {
+  position: absolute;
+  top: 4px;
+  left: calc(var(--c1) + var(--c2) + 2px);
+}
+
+.group {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.groupLabel {
+  margin: 0 0 -2px calc(var(--c1) + var(--c2));
+  color: var(--dg-ink);
+}
+
+.row {
+  display: grid;
+  grid-template-columns: var(--c1) var(--c2) minmax(0, 1fr);
+  grid-template-areas:
+    "from arrow dest"
+    "when arrow dest"
+    "when . meta";
+  grid-template-rows: auto 1fr auto;
+  column-gap: 0;
+  align-items: start;
+}
+
+.from {
+  grid-area: from;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px;
+  min-width: 0;
+  padding: 9px 7px 0 6px;
+}
+.source {
+  display: inline-block;
+  max-width: 100%;
+  padding: 1px 6px;
+  overflow-wrap: anywhere;
+  font: 500 11.5px/1.45 var(--dg-mono);
+  color: var(--dg-ink);
+  background: var(--dg-fill);
+  border: 1px solid var(--dg-stroke);
+  border-radius: 6px;
+}
+.when {
+  grid-area: when;
+  min-width: 0;
+  padding: 4px 7px 0 6px;
+  font: 500 11.5px/1.35 var(--dg-font);
+  text-align: right;
+  overflow-wrap: break-word;
+  color: var(--dg-muted);
+}
+
+/* The arrow starts beside the source and crosses the boundary's right edge. */
+.arrow {
+  grid-area: arrow;
+  align-self: start;
+  margin: 19px 6px 0 -6px;
+  color: var(--dg-line);
+}
+.shaft {
+  position: relative;
+  display: block;
+  height: 1.5px;
+  background: currentColor;
+  border-radius: 1px;
+}
+.shaft > svg {
+  position: absolute;
+  top: 50%;
+  right: -2px;
+  transform: translateY(-50%);
+}
+
+.dest {
+  grid-area: dest;
+  display: flex;
+  min-width: 0;
+}
+.dest > :not(.srOnly) {
+  width: 100%;
+  max-width: none;
+}
+
+.meta {
+  grid-area: meta;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  min-width: 0;
+  padding: 6px 0 0 2px;
+}
+.status {
+  display: inline-block;
+  padding: 0 8px;
+  font: 600 11.5px/1.6 var(--dg-font);
+  white-space: nowrap;
+  color: var(--dg-body);
+  border: 1px solid var(--dg-stroke-strong);
+  border-radius: 999px;
+}
+/* On by default is the one fact a reviewer looks for first: drawn solid, and said in words. */
+.statusOn {
+  color: var(--dg-plate);
+  background: var(--dg-ink);
+  border-color: var(--dg-ink);
+}
+.off {
+  min-width: 0;
+  font: 500 12.5px/1.45 var(--dg-font);
+  overflow-wrap: anywhere;
+  color: var(--dg-muted);
+}
+.off strong {
+  font-weight: 650;
+  color: var(--dg-ink);
+}
+.offLabel {
+  color: var(--dg-muted);
+}
+.code {
+  padding: 0 3px;
+  font: 500 11.5px/1.4 var(--dg-mono);
+  color: var(--dg-ink);
+  background: var(--dg-panel);
+  border: 0;
+  border-radius: 4px;
+}
+
+/* The selected row's arrow and source take the selection colour. */
+.rowOn .arrow {
+  color: var(--dg-accent);
+}
+.rowOn .shaft {
+  height: 2.25px;
+}
+.rowOn .source {
+  border-color: var(--dg-accent);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .arrow,
+  .source {
+    transition:
+      color 120ms ease,
+      border-color 120ms ease;
+  }
+}
+
+/* Middle widths: a labelled arrow, the status under the destination. */
+@container egress (min-width: 470px) {
+  .egress {
+    --c1: 112px;
+    --c2: 74px;
+  }
+  .row {
+    grid-template-areas:
+      "from when dest"
+      "from arrow dest"
+      ". . meta";
+    grid-template-rows: auto 1fr auto;
+  }
+  .from {
+    padding-right: 10px;
+  }
+  .when {
+    padding: 0 8px 3px 2px;
+    text-align: center;
+  }
+  .arrow {
+    margin: 4px 8px 0 -10px;
+  }
+  .serverLabel {
+    left: 12px;
+  }
+}
+
+/* Wide: status and off switch in their own column. */
+@container egress (min-width: 760px) {
+  .egress {
+    --c1: 128px;
+    --c2: 104px;
+  }
+  .row {
+    grid-template-columns: var(--c1) var(--c2) minmax(0, 1fr) 17rem;
+    grid-template-areas:
+      "from when dest meta"
+      "from arrow dest meta";
+    grid-template-rows: auto 1fr;
+  }
+  .meta {
+    flex-direction: column;
+    align-items: flex-start;
+    padding: 6px 0 0 14px;
+  }
+}
+
+@media print {
+  .rowOn .arrow {
+    color: var(--dg-line);
+  }
+}

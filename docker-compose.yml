@@ -1,0 +1,518 @@
+x-auth-env: &auth-env
+  DM_SESSION_MODE: ${DM_SESSION_MODE:-enforce}
+  # Zero-standing-key custody. This stack and .env.example both run `enforce`; the code's own
+  # default (`compat`) is for the unit suite and for running the app without a key service.
+  # The kms service below must carry the same value. An install that already holds families
+  # from before this mode cannot open them under `enforce`: set DM_TNO_MODE=compat in .env.
+  DM_TNO_MODE: ${DM_TNO_MODE:-enforce}
+  # Extension packages the api and worker load (app/extensions.py). Empty runs the core.
+  DM_EXTENSIONS: ${DM_EXTENSIONS-}
+  DM_AUTH_DEPLOYMENT_EPOCH: ${DM_AUTH_DEPLOYMENT_EPOCH:-00000000-0000-0000-0000-000000000001}
+  DM_AUTH_REGION: ${DM_AUTH_REGION:-development}
+  DM_AUTH_USER_ISSUER: ${DM_AUTH_USER_ISSUER:-http://localhost:7400}
+  DM_AUTH_ADMIN_ISSUER: ${DM_AUTH_ADMIN_ISSUER:-http://localhost:7402}
+  DM_AUTH_USER_AUDIENCE: ${DM_AUTH_USER_AUDIENCE:-dossiermd:development:user}
+  DM_AUTH_ADMIN_AUDIENCE: ${DM_AUTH_ADMIN_AUDIENCE:-dossiermd:development:admin}
+  DM_BROWSER_COOKIE_MODE: ${DM_BROWSER_COOKIE_MODE:-secure}
+  DM_BROWSER_USER_ORIGINS: '${DM_BROWSER_USER_ORIGINS:-["http://localhost:7401","http://127.0.0.1:7401"]}'
+  DM_BROWSER_ADMIN_ORIGINS: '${DM_BROWSER_ADMIN_ORIGINS:-["http://localhost:7402"]}'
+  DM_ADMIN_CONSOLE_ORIGIN: ${DM_ADMIN_CONSOLE_ORIGIN:-http://localhost:7402}
+  DM_ADMIN_PRIVATE: ${DM_ADMIN_PRIVATE:-false}
+  DM_LEGACY_ISSUANCE_CUTOFF: ${DM_LEGACY_ISSUANCE_CUTOFF:-}
+  DM_LEGACY_REGIONAL_KEYS_ATTESTED: ${DM_LEGACY_REGIONAL_KEYS_ATTESTED:-false}
+  DM_LEGACY_REFRESH_UNTIL: ${DM_LEGACY_REFRESH_UNTIL:-}
+  DM_SESSION_IDLE_TTL_SECONDS: ${DM_SESSION_IDLE_TTL_SECONDS:-2592000}
+  DM_SESSION_ABSOLUTE_TTL_SECONDS: ${DM_SESSION_ABSOLUTE_TTL_SECONDS:-7776000}
+  DM_ADMIN_ACCESS_TOKEN_TTL_SECONDS: ${DM_ADMIN_ACCESS_TOKEN_TTL_SECONDS:-300}
+  DM_ADMIN_SESSION_IDLE_TTL_SECONDS: ${DM_ADMIN_SESSION_IDLE_TTL_SECONDS:-1800}
+  DM_ADMIN_SESSION_ABSOLUTE_TTL_SECONDS: ${DM_ADMIN_SESSION_ABSOLUTE_TTL_SECONDS:-28800}
+
+services:
+  db:
+    # Pinned by digest (supply-chain: a tag can be re-pointed at a malicious image).
+    # Bump them in a reviewed change; re-resolve with
+    # `docker buildx imagetools inspect <ref>`.
+    image: pgvector/pgvector:pg16@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f
+    networks: [data_internal]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      POSTGRES_USER: dossiermd
+      # Set DM_POSTGRES_PASSWORD in .env (scripts/make_env.py does). Postgres reads it only
+      # when it first creates the database: change it later with ALTER USER as well.
+      POSTGRES_PASSWORD: ${DM_POSTGRES_PASSWORD:?run python3 scripts/make_env.py}
+      POSTGRES_DB: dossiermd
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U dossiermd"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine@sha256:6ab0b6e7381779332f97b8ca76193e45b0756f38d4c0dcda72dbb3c32061ab99
+    networks: [data_internal]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # Optional malware scanning of uploaded files (opt-in): `docker compose --profile scan up`.
+  # A LOCAL ClamAV daemon — the API streams each upload's decrypted bytes to it over the compose
+  # network (INSTREAM; no file egress, matching the privacy posture). Enable by setting
+  # DM_CLAMAV_HOST=clamav in .env. Behind a profile because it bundles + freshclam-updates the
+  # ~virus DB (heavy), so it isn't started by a plain `docker compose up`.
+  # NO EGRESS: clamd reads decrypted files, so it sits only on scan_internal, which api and
+  # worker join. Signature updates come from `clamav-update` below through the shared volume;
+  # clamd reloads them on its own (SelfCheck, every 600 seconds).
+  clamav:
+    image: clamav/clamav:1.4@sha256:4cc4350d3fded380caf1799e76c0d1c93f3fa40af99c0cb2862ec0c9b117718a
+    profiles: ["scan"]
+    networks: [scan_internal]
+    # The image's /init starts as root to edit clamd.conf, own its run directory and log, then
+    # clamd drops to the clamav user: these five capabilities are all that takes.
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      CLAMAV_NO_FRESHCLAMD: "true"
+    # Keep this override identical to the production scanner's run command.
+    # /init disables clamd when executing a supplied command; clear that inherited flag.
+    command: ["/bin/sh", "-ec", "sed -i -E \"/^[#[:space:]]*(ConcurrentDatabaseReload|StreamMaxLength|MaxFileSize|MaxScanSize|AlertExceedsMax)[[:space:]]/d\" /etc/clamav/clamd.conf; printf \"%s\\n\" \"ConcurrentDatabaseReload no\" \"StreamMaxLength 50M\" \"MaxFileSize 50M\" \"MaxScanSize 100M\" \"AlertExceedsMax yes\" >> /etc/clamav/clamd.conf; unset CLAMAV_NO_CLAMD; export TINI_SUBREAPER=1; exec /init"]
+    volumes:
+      - clamav_db:/var/lib/clamav
+    healthcheck:
+      test: ["CMD-SHELL", "clamdcheck.sh || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 8
+      start_period: 120s  # first start loads the signature DB
+
+  # The scanner's signature updater: freshclam alone, as the clamav user with no capabilities,
+  # on the default network. It never sees a file; it writes the clamav_db volume clamd reads.
+  clamav-update:
+    image: clamav/clamav:1.4@sha256:4cc4350d3fded380caf1799e76c0d1c93f3fa40af99c0cb2862ec0c9b117718a
+    profiles: ["scan"]
+    user: "100:101"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs:
+      - /tmp:size=16m,noexec,nosuid,nodev
+    # No clamd to notify on this side, and no log file on a read-only root.
+    entrypoint: ["/bin/sh", "-ec"]
+    command: ["sed -E '/^(NotifyClamd|UpdateLogFile)[[:space:]]/d' /etc/clamav/freshclam.conf > /tmp/freshclam.conf; exec freshclam --config-file=/tmp/freshclam.conf --daemon --foreground --stdout --checks=12"]
+    volumes:
+      - clamav_db:/var/lib/clamav
+    # The image's own check asks clamd, which does not run here.
+    healthcheck:
+      disable: true
+
+  # Local LLM host (no PHI egress). OpenAI-compatible API at :11434/v1, consumed by the ai
+  # service. CPU inference; models persist in the ollama_models volume (pull once).
+  ollama:
+    # Was untagged (implicit :latest) — now an explicit version pinned by digest.
+    image: ollama/ollama:0.31.1@sha256:f1a705f2bd113fb8d15f85f7c217f0dc5f6bebda6b0cc42b82c3ad165ffcb9dc
+    # NO EGRESS: this process receives decrypted PHI (the assistant sends record excerpts here
+    # for grounded answers), so it must not be able to reach the internet. Models are
+    # provisioned once via the `ollama-pull` setup service below, not on demand.
+    networks: [ai_internal]
+    # Root in the image owns the model volume, so it needs no capability.
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    volumes:
+      - ollama_models:/root/.ollama
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+  # The key service: holds DM_MASTER_KEY so the api/worker processes don't. Internal only —
+  # no published port, no egress — and addressed by name (http://kms:8002). It sits on its own network that
+  # only api and worker join, so the model containers (which see decrypted PHI) cannot ask it
+  # for keys. It also raises the `kms.alert` tripwires (devdocs: "Run the key service sidecar").
+  kms:
+    build:
+      context: .
+      dockerfile: kms/Dockerfile
+    networks: [kms_internal]
+    # Container hardening shared with api and worker: no root filesystem writes, no Linux
+    # capabilities, no privilege gain through setuid binaries. A compromised process can't
+    # drop tools onto disk or escalate. Writable paths are listed per service.
+    <<: &hardened
+      read_only: true
+      cap_drop: [ALL]
+      security_opt: ["no-new-privileges:true"]
+    tmpfs:
+      - /tmp:size=16m,noexec,nosuid,nodev
+    environment:
+      DM_MASTER_KEY: ${DM_MASTER_KEY:-}
+      # Optional: pins the seed of the sign-in and signing keys so the master key can be
+      # rotated (devdocs: Rotate the master key). Blank derives them from DM_MASTER_KEY.
+      DM_KHS_SEED: ${DM_KHS_SEED:-}
+      # api and worker present DIFFERENT tokens, so the key service can cap the
+      # internet-facing api without throttling the worker's crons. All three tokens are required
+      # (no published fallback): scripts/make_env.py writes them into .env.
+      DM_KMS_SERVICE_TOKEN: ${DM_KMS_SERVICE_TOKEN:?run python3 scripts/make_env.py}
+      DM_KMS_WORKER_TOKEN: ${DM_KMS_WORKER_TOKEN:?run python3 scripts/make_env.py}
+      # The api's readiness probe has its own credential (wrap 32 zero bytes under
+      # `readyz`, 60/min, nothing else).
+      DM_KMS_PROBE_TOKEN: ${DM_KMS_PROBE_TOKEN:?run python3 scripts/make_env.py}
+      DM_ENVIRONMENT: ${DM_ENVIRONMENT:-development}
+      DM_TNO_MODE: ${DM_TNO_MODE:-enforce}
+      # The GLOBAL ceiling, 601..6000 (kms/budgets.py): 600/family, 540 identity, 60 probe.
+      DM_KMS_RATE_LIMIT_PER_MIN: ${DM_KMS_RATE_LIMIT_PER_MIN:-6000}
+      DM_KMS_API_SPREAD_ALERT: ${DM_KMS_API_SPREAD_ALERT:-100}
+      DM_KMS_API_SPREAD_LIMIT: ${DM_KMS_API_SPREAD_LIMIT:-0}
+      DM_KMS_SPREAD_WINDOW_SECONDS: ${DM_KMS_SPREAD_WINDOW_SECONDS:-600}
+      DM_KMS_CANARY_FAMILIES: ${DM_KMS_CANARY_FAMILIES:-}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8002/health')"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  # Isolated 72-hour recovery escrow HSM: holds Priv_Recovery and its own SQLite timer
+  # ledger on /data so an api/DB compromise cannot bypass the 72h hold or suppress cancel links.
+  # No published port. api and worker reach it on recovery_hsm_internal; the web server
+  # forwards ONLY /recovery-hsm/public/* (the emailed cancel/veto links) to it on
+  # recovery_cancel_internal; recovery_hsm_egress is its one way out, for its own SMTP
+  # connection, and nothing else is on that network.
+  # It stays off for the application until DM_RECOVERY_HSM_TOKEN, DM_RECOVERY_HSM_SEED and
+  # SMTP are all set in .env (see .env.example).
+  recovery-hsm:
+    build:
+      context: .
+      dockerfile: recovery_hsm/Dockerfile
+    networks: [recovery_hsm_internal, recovery_cancel_internal, recovery_hsm_egress]
+    <<: *hardened
+    tmpfs:
+      - /tmp:size=16m,noexec,nosuid,nodev
+    volumes:
+      - recovery-hsm-data:/data
+    environment:
+      DM_RECOVERY_HSM_SEED: ${DM_RECOVERY_HSM_SEED:-}
+      DM_RECOVERY_HSM_TOKEN: ${DM_RECOVERY_HSM_TOKEN:-}
+      DM_RECOVERY_HSM_DB_PATH: /data/recovery-hsm.sqlite3
+      DM_WEB_BASE_URL: ${DM_WEB_BASE_URL:-http://localhost:7401}
+      DM_ENVIRONMENT: ${DM_ENVIRONMENT:-development}
+      DM_SMTP_HOST: ${DM_SMTP_HOST:-}
+      DM_SMTP_PORT: ${DM_SMTP_PORT:-587}
+      DM_SMTP_USE_TLS: ${DM_SMTP_USE_TLS:-true}
+      DM_SMTP_USERNAME: ${DM_SMTP_USERNAME:-}
+      DM_SMTP_PASSWORD: ${DM_SMTP_PASSWORD:-}
+      DM_EMAIL_FROM: ${DM_EMAIL_FROM:-security@dossiermd.local}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8003/health')"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  # Swappable model host (embeddings + grounded chat). Separate image so heavy ML deps stay
+  # out of the API. Optional: the API falls back to a local stub embedder if it's absent.
+  ai:
+    build:
+      context: .
+      dockerfile: ai/Dockerfile
+    environment:
+      DM_AI_EMBED_MODEL: sentence-transformers/all-MiniLM-L6-v2
+      DM_AI_CHAT_PROVIDER: openai  # grounded answers via the local Ollama LLM (no egress)
+      DM_AI_CHAT_BASE_URL: http://ollama:11434/v1
+      DM_AI_CHAT_MODEL: llama3.2:3b
+      # Meal-photo estimation needs a VISION model, which llama3.2:3b is not — so the photo
+      # tier is OFF out of the box and the clients hide the camera (the typed-description
+      # tier needs nothing and always works). To enable it, set DM_AI_VISION_MODEL in .env
+      # (e.g. qwen2.5vl:3b), run the `ollama-pull` setup service below to fetch it (ollama
+      # itself has no egress), then `docker compose up -d ai`, then save the provider URL
+      # (http://ollama:11434/v1) in the admin console under Data sources → AI assistant: the API
+      # sends a photo only to an explicitly configured provider. Distinct from
+      # DM_AI_OCR_MODEL below: that one reads DOCUMENT pages, this one reads a plate of food.
+      DM_AI_VISION_MODEL: ${DM_AI_VISION_MODEL:-}
+      # DM_AI_CHAT_API_KEY only ever travels to the host of DM_AI_CHAT_BASE_URL (above).
+      # Name any extra host here if you switch provider from the admin console without
+      # changing that URL; the local ollama default needs no key at all.
+      DM_AI_CHAT_ALLOWED_HOSTS: ${DM_AI_CHAT_ALLOWED_HOSTS:-}
+      # Explicit deployment ownership and measured model profile; empty means basic only.
+      DM_AI_RECORD_EXPLANATION_ALLOWED_ORIGINS: ${DM_AI_RECORD_PROVIDER_ORIGINS:-}
+      DM_AI_RECORD_EXPLANATION_PROFILE: ${DM_AI_RECORD_EXPLANATION_PROFILE:-}
+      DM_AI_WHISPER_MODEL: large-v3-turbo  # local STT fallback (no egress); WebGPU browsers transcribe on-device
+      # Document vision-OCR. /ocr is a ROUTER: it forwards page rasters to whatever
+      # OpenAI-compatible vision endpoint these name. Empty = the tier is unavailable and the local OCR engine's text stands.
+      DM_AI_OCR_BASE_URL: ${DM_AI_OCR_BASE_URL:-}
+      DM_AI_OCR_MODEL: ${DM_AI_OCR_MODEL:-}
+      # The sidecar checks every provider address itself too: a public one only when this is
+      # true, and never a metadata, link-local or reserved one.
+      DM_AI_EXTERNAL_ENABLED: ${DM_AI_EXTERNAL_ENABLED:-false}
+      # Every call but /health must carry this (the api and worker send it), so nothing else
+      # on the network can use this service.
+      DM_AI_SERVICE_TOKEN: ${DM_AI_SERVICE_TOKEN:?run python3 scripts/make_env.py}
+    # NO EGRESS, and no published port. This service sees decrypted document text, record
+    # excerpts and voice audio. `DM_AI_EXTERNAL_ENABLED=false` is an APPLICATION flag the app
+    # could get wrong; `internal: true` is a control the application cannot undo. The API
+    # reaches it as http://ai:8001 over the internal network.
+    networks: [ai_internal]
+    # It decodes untrusted audio and images, so it gets the same container hardening as api.
+    # Whisper's clip files go to /tmp; the baked /models cache is only read (offline mode).
+    <<: *hardened
+    tmpfs:
+      - /tmp:size=64m,noexec,nosuid,nodev
+    depends_on:
+      ollama:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8001/health')"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 40s
+
+  api:
+    build: .
+    env_file: .env
+    # Egress for OAuth/SMTP, inference services on ai_internal, the key service on
+    # kms_internal, and DB/Redis on data_internal. Frontends, scanners and model/key services
+    # cannot reach DB/Redis.
+    networks: [default, ai_internal, data_internal, kms_internal, recovery_hsm_internal, scan_internal]
+    <<: *hardened
+    environment:
+      # DM_CLIENT_IP_MODE comes from .env only: production refuses to start until it is chosen.
+      DM_TRUSTED_PROXY_PEERS: ${DM_TRUSTED_PROXY_PEERS:-}
+      <<: *auth-env
+      # Key custody: the master key lives ONLY in the kms container. These
+      # override whatever .env says, because .env also feeds the kms container its key and
+      # the api must not hold it, or the canary list: an RCE here would read them from
+      # /proc/self/environ. A vault or local deployment overrides these in
+      # docker-compose.override.yml.
+      DM_KMS_BACKEND: service
+      DM_KMS_SERVICE_URL: http://kms:8002
+      DM_KMS_SERVICE_TOKEN: ${DM_KMS_SERVICE_TOKEN:?run python3 scripts/make_env.py}
+      DM_KMS_PROBE_TOKEN: ${DM_KMS_PROBE_TOKEN:?run python3 scripts/make_env.py}
+      # 72-hour recovery and emergency-access escrow. No fallback token here on purpose: the
+      # feature stays off until the operator sets a real token (and seed) in .env.
+      DM_RECOVERY_HSM_URL: http://recovery-hsm:8003
+      DM_RECOVERY_HSM_TOKEN: ${DM_RECOVERY_HSM_TOKEN:-}
+      # The seed belongs to the recovery-hsm container alone, like the master key to kms.
+      DM_RECOVERY_HSM_SEED: ""
+      DM_MASTER_KEY: ""
+      DM_KHS_SEED: ""
+      DM_KMS_WORKER_TOKEN: ""
+      DM_KMS_RATE_LIMIT_PER_MIN: ""
+      DM_KMS_API_SPREAD_ALERT: ""
+      DM_KMS_API_SPREAD_LIMIT: ""
+      DM_KMS_SPREAD_WINDOW_SECONDS: ""
+      DM_KMS_CANARY_FAMILIES: ""
+      DM_DATABASE_URL: postgresql+asyncpg://dossiermd:${DM_POSTGRES_PASSWORD:?run python3 scripts/make_env.py}@db:5432/dossiermd
+      DM_REDIS_URL: redis://redis:6379/0
+      DM_AI_SERVICE_URL: http://ai:8001
+      DM_AI_SERVICE_TOKEN: ${DM_AI_SERVICE_TOKEN:?run python3 scripts/make_env.py}
+      DM_AI_RECORD_EXPLANATION_ALLOWED_ORIGINS: ${DM_AI_RECORD_SIDECAR_ORIGINS:-}
+      DM_EMBEDDING_BACKEND: remote
+      DM_DB_ROLE: api
+      DM_ERASURE_LEDGER_DIR: /var/lib/dossiermd/erasure-ledger
+      DM_DB_POOL_SIZE: "10"
+      DM_DB_MAX_OVERFLOW: "10"
+      # Uvicorn worker processes (the image CMD honours this). DB connections scale as
+      # workers × (pool + overflow): 2 × 20 = 40, + worker service 10 — under PG's 100.
+      DM_API_WORKERS: "2"
+    volumes:
+      - erasure-ledger:/var/lib/dossiermd/erasure-ledger
+      # Disk-backed scratch: uploads and archives spool past their RAM caps into /tmp.
+      - api-tmp:/tmp
+    # Published on this computer only. The install guide removes it; behind a proxy, nothing
+    # but the proxy reaches the API.
+    ports:
+      - "127.0.0.1:7400:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      kms:
+        condition: service_healthy
+        # Optional, so a vault or local install that runs no kms container still starts.
+        required: false
+    healthcheck:
+      # Ready only once the app is serving and the DB is reachable (covers the
+      # startup-migration window). Stdlib only, so no curl needed in the image.
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/readyz')"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+
+  worker:
+    build: .
+    command: ["arq", "app.worker.main.WorkerSettings"]
+    env_file: .env
+    # Same networks as the API: inference, key service, DB/Redis, and egress for
+    # integrations sync (Withings/Oura/Fitbit/Strava).
+    networks: [default, ai_internal, data_internal, kms_internal, recovery_hsm_internal, scan_internal]
+    <<: *hardened
+    environment:
+      DM_CLIENT_IP_MODE: unverified_proxy
+      DM_TRUSTED_PROXY_PEERS: ""
+      <<: *auth-env
+      # As the api, but with the worker's own key-service token (see the kms service).
+      DM_KMS_BACKEND: service
+      DM_KMS_SERVICE_URL: http://kms:8002
+      DM_KMS_SERVICE_TOKEN: ${DM_KMS_WORKER_TOKEN:?run python3 scripts/make_env.py}
+      # The probe credential is the api's alone, even if .env sets it.
+      DM_KMS_PROBE_TOKEN: ""
+      # As the api: off until .env sets a real token.
+      DM_RECOVERY_HSM_URL: http://recovery-hsm:8003
+      DM_RECOVERY_HSM_TOKEN: ${DM_RECOVERY_HSM_TOKEN:-}
+      # The seed belongs to the recovery-hsm container alone, like the master key to kms.
+      DM_RECOVERY_HSM_SEED: ""
+      DM_MASTER_KEY: ""
+      DM_KHS_SEED: ""
+      DM_KMS_WORKER_TOKEN: ""
+      DM_KMS_RATE_LIMIT_PER_MIN: ""
+      DM_KMS_API_SPREAD_ALERT: ""
+      DM_KMS_API_SPREAD_LIMIT: ""
+      DM_KMS_SPREAD_WINDOW_SECONDS: ""
+      DM_KMS_CANARY_FAMILIES: ""
+      DM_DATABASE_URL: postgresql+asyncpg://dossiermd:${DM_POSTGRES_PASSWORD:?run python3 scripts/make_env.py}@db:5432/dossiermd
+      DM_REDIS_URL: redis://redis:6379/0
+      DM_AI_SERVICE_URL: http://ai:8001
+      DM_AI_SERVICE_TOKEN: ${DM_AI_SERVICE_TOKEN:?run python3 scripts/make_env.py}
+      DM_AI_RECORD_EXPLANATION_ALLOWED_ORIGINS: ${DM_AI_RECORD_SIDECAR_ORIGINS:-}
+      DM_EMBEDDING_BACKEND: remote
+      # Separate, bounded pool from the API's so the worker can never starve the API of
+      # DB connections (api + worker stay well under Postgres max_connections).
+      DM_DB_ROLE: worker
+      DM_ERASURE_LEDGER_DIR: /var/lib/dossiermd/erasure-ledger
+      DM_DB_POOL_SIZE: "5"
+      DM_DB_MAX_OVERFLOW: "5"
+    volumes:
+      - erasure-ledger:/var/lib/dossiermd/erasure-ledger
+      # Disk-backed scratch: bulk catalog imports download multi-GB dumps into /tmp.
+      - worker-tmp:/tmp
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      kms:
+        condition: service_healthy
+        # Optional, so a vault or local install that runs no kms container still starts.
+        required: false
+      # On a new database the api creates the tables at startup; a worker started earlier stops.
+      api:
+        condition: service_healthy
+
+  # Web SPA (Vite dev server). VITE_API_URL is what the browser calls, so it
+  # points at the host-exposed API on :7400.
+  web:
+    image: node:20-alpine@sha256:fb4cd12c85ee03686f6af5362a0b0d56d50c58a04632e6c0fb8363f609372293
+    working_dir: /app
+    # npm ci installs exactly the lock file, and --ignore-scripts runs no package's install
+    # script. The dev server needs no capability, so it gets none.
+    command: sh -c "npm ci --ignore-scripts --no-audit --no-fund && npm run dev -- --host 0.0.0.0 --port 7401"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    # recovery_cancel_internal: the dev server forwards /recovery-hsm/public/* there.
+    networks: [default, recovery_cancel_internal]
+    environment:
+      VITE_API_URL: /api
+      DM_API_PROXY_TARGET: http://api:8000
+      DM_RECOVERY_HSM_PROXY_TARGET: http://recovery-hsm:8003
+      # On-device voice transcription (web/src/lib/speech.ts). Point at an origin WE control
+      # that serves the ONNX whisper weights — never the Hugging Face CDN, which would be
+      # third-party egress from a page rendering health data. Unset (the default) simply
+      # disables the on-device tier; the /voice/transcribe sidecar still handles it.
+      VITE_WHISPER_MODEL_URL: ""
+    volumes:
+      - ./web:/app
+      # The shared UI + Help Center package (consumed as source; web's vite alias resolves
+      # @dossiermd/shared -> ../shared/src == /shared/src). Mounted so the container can find it.
+      - ./shared:/shared
+      - web_node_modules:/app/node_modules
+    ports:
+      - "127.0.0.1:7401:7401"
+    depends_on:
+      - api
+
+  # Standalone operator console (Vite dev server). A SEPARATE app from the patient
+  # web SPA — its own auth realm (admin_users) + port. Shares only the API.
+  admin:
+    image: node:20-alpine@sha256:fb4cd12c85ee03686f6af5362a0b0d56d50c58a04632e6c0fb8363f609372293
+    working_dir: /app
+    command: sh -c "npm ci --ignore-scripts --no-audit --no-fund && npm run dev -- --host 0.0.0.0 --port 7402"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      VITE_API_URL: /api
+      DM_API_PROXY_TARGET: http://api:8000
+    volumes:
+      - ./admin:/app
+      - ./shared:/shared
+      - admin_node_modules:/app/node_modules
+    ports:
+      - "127.0.0.1:7402:7402"
+    depends_on:
+      - api
+
+# One-shot model provisioning. `ollama` itself has no egress, so pull models through this
+# helper, which is the ONLY thing here allowed to reach the internet and never sees PHI:
+#     docker compose --profile setup run --rm ollama-pull
+# Re-run it when DM_AI_CHAT_MODEL or DM_AI_VISION_MODEL changes (the vision model is pulled
+# only when set). In production, bake the model into an image instead so no egress path exists
+# at all.
+  ollama-pull:
+    image: ollama/ollama:0.31.1@sha256:f1a705f2bd113fb8d15f85f7c217f0dc5f6bebda6b0cc42b82c3ad165ffcb9dc
+    profiles: ["setup"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    volumes:
+      - ollama_models:/root/.ollama
+    entrypoint: ["/bin/sh", "-c"]
+    command: >
+      "ollama serve & for i in $$(seq 1 30); do ollama list >/dev/null 2>&1 && break; sleep 1; done;
+       ollama pull $${DM_AI_CHAT_MODEL:-llama3.2:3b} &&
+       { test -z $${DM_AI_VISION_MODEL:-} || ollama pull $${DM_AI_VISION_MODEL}; }"
+    environment:
+      DM_AI_CHAT_MODEL: llama3.2:3b
+      DM_AI_VISION_MODEL: ${DM_AI_VISION_MODEL:-}
+
+networks:
+  # Default bridge — normal egress, for services that legitimately call out.
+  default:
+  # DB/queue access belongs only to api + worker; no published ports or outbound access.
+  data_internal:
+    internal: true
+  # Egress-free. Anything holding decrypted PHI for inference lives here and ONLY here, so
+  # "no PHI leaves the deployment" is enforced by Docker rather than promised by a config flag.
+  ai_internal:
+    internal: true
+  # Egress-free. Only api and worker may ask the key service for keys.
+  kms_internal:
+    internal: true
+  # Isolated network for the 72-hour recovery escrow HSM.
+  recovery_hsm_internal:
+    internal: true
+  # Egress-free. The web server's one path to the recovery HSM's public cancel/veto endpoints.
+  recovery_cancel_internal:
+    internal: true
+  # Egress-free. Only api and worker reach the malware scanner, which reads decrypted files.
+  scan_internal:
+    internal: true
+  # Outbound only, for the recovery HSM's own SMTP connection. It publishes no port and is
+  # the only service here, so nothing reaches it from outside or from another container.
+  recovery_hsm_egress:
+
+volumes:
+  pgdata:
+  erasure-ledger:
+  recovery-hsm-data:
+  api-tmp:
+  worker-tmp:
+  web_node_modules:
+  admin_node_modules:
+  ollama_models:
+  clamav_db:

@@ -1,0 +1,592 @@
+import XCTest
+#if canImport(UIKit)
+import UIKit
+import UniformTypeIdentifiers
+#endif
+@testable import DossierMD
+
+final class SharePasswordsTests: XCTestCase {
+#if canImport(UIKit)
+    @MainActor
+    func testSecretClipboardUsesLocalPlainTextWithoutExpiry() {
+        let secret = "dmk_clipboard_secret"
+        var copiedItems: [[String: Any]] = []
+        var copiedOptions: [UIPasteboard.OptionsKey: Any] = [:]
+        copyShareText(secret) { items, options in copiedItems = items; copiedOptions = options }
+        XCTAssertEqual(secret, copiedItems.first?[UTType.plainText.identifier] as? String)
+        XCTAssertEqual(true, copiedOptions[.localOnly] as? Bool)
+        XCTAssertNil(copiedOptions[.expirationDate])
+        copyShareText(secret)
+        XCTAssertEqual(secret, UIPasteboard.general.string)
+    }
+
+    @MainActor
+    func testSensitiveClipboardIsLocalOnlyAndExpiresAfterOneMinute() throws {
+        let before = Date()
+        var copiedItems: [[String: Any]] = []
+        var copiedOptions: [UIPasteboard.OptionsKey: Any] = [:]
+        copyShareText("example-secret", sensitive: true) { items, options in
+            copiedItems = items; copiedOptions = options
+        }
+        XCTAssertEqual("example-secret", copiedItems.first?[UTType.plainText.identifier] as? String)
+        XCTAssertEqual(true, copiedOptions[.localOnly] as? Bool)
+        let expiry = try XCTUnwrap(copiedOptions[.expirationDate] as? Date)
+        XCTAssertGreaterThanOrEqual(expiry, before.addingTimeInterval(60))
+        XCTAssertLessThanOrEqual(expiry, Date().addingTimeInterval(60))
+    }
+#endif
+
+    func testTotpSecretUsesSensitiveCopyWithoutSystemSelection() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("DossierMD")
+        let source = try String(contentsOf: root.appendingPathComponent("Screens/TwoFactorSettings.swift"), encoding: .utf8)
+        XCTAssertTrue(source.contains("copyShareText(setup.secret, sensitive: true)"))
+        XCTAssertTrue(source.contains(".accessibilityLabel(\"Copy setup secret\")"))
+        XCTAssertTrue(source.contains("msg = \"Secret copied\""))
+        XCTAssertFalse(source.contains(".textSelection(.enabled)"))
+        XCTAssertFalse(source.contains("UIPasteboard"))
+    }
+
+    func testEmailInAddressUsesSensitiveCopyWithoutSystemSelection() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("DossierMD")
+        let source = try String(contentsOf: root.appendingPathComponent("Screens/EmailInSettings.swift"), encoding: .utf8)
+        XCTAssertTrue(source.contains("copyShareText(value, sensitive: true)"))
+        XCTAssertTrue(source.contains(".accessibilityLabel(\"Copy Your address\")"))
+        XCTAssertTrue(source.contains("toast = \"Address copied\""))
+        XCTAssertFalse(source.contains(".textSelection(.enabled)"))
+        XCTAssertFalse(source.contains("UIPasteboard"))
+    }
+
+    func testEmailInCopyMethodIsMainActorIsolated() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("DossierMD")
+        let source = try String(contentsOf: root.appendingPathComponent("Screens/EmailInSettings.swift"), encoding: .utf8)
+        XCTAssertTrue(source.contains("@MainActor\n    private func copyAddress(_ value: String)"))
+    }
+
+    func testSharedCreatedReportLinkUsesClipboardPolicyForPersonAndHubShares() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("DossierMD")
+        let person = try String(contentsOf: root.appendingPathComponent("Screens/PersonScreen.swift"), encoding: .utf8)
+        let shared = String(person[person.range(of: "struct CreatedReportLink: View")!.lowerBound...])
+        XCTAssertTrue(shared.contains("copyShareText(value)"))
+        XCTAssertFalse(shared.contains("UIPasteboard"))
+        // Person, document and hub shares are ONE DoctorSharingFlow; its show-once result is
+        // the shared CreatedReportLink, and neither former owner keeps a second copy.
+        let flow = try String(contentsOf: root.appendingPathComponent("UI/DoctorSharingFlow.swift"), encoding: .utf8)
+        XCTAssertTrue(flow.contains("CreatedReportLink(link: link, onCopied:"))
+        XCTAssertFalse(flow.contains("UIPasteboard"))
+        let hub = try String(contentsOf: root.appendingPathComponent("UI/HubShare.swift"), encoding: .utf8)
+        XCTAssertFalse(hub.contains("CreatedReportLink("))
+        XCTAssertFalse(hub.contains("UIPasteboard"))
+        XCTAssertFalse(person.contains("struct ReportLinkDialog"))
+    }
+
+    func testApiKeyRevealUsesLocalOnlyCopyWithoutSystemSelection() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("DossierMD")
+        let source = try String(contentsOf: root.appendingPathComponent("Screens/ApiKeysScreen.swift"), encoding: .utf8)
+        let start = try XCTUnwrap(source.range(of: "private struct CreateApiKeyDialog: View"))
+        let end = try XCTUnwrap(source.range(of: "/// Small muted status pill", range: start.upperBound..<source.endIndex))
+        let dialog = String(source[start.lowerBound..<end.lowerBound])
+        XCTAssertTrue(dialog.contains("copyShareText(token)"))
+        XCTAssertFalse(dialog.contains(".textSelection(.enabled)"))
+        XCTAssertFalse(dialog.contains("UIPasteboard"))
+    }
+
+    func testRecipientComparisonMatchesWebNormalization() {
+        XCTAssertEqual(comparableRecipient("Dr Smith <Smith@Clinic.example.org>"), comparableRecipient("smith@clinic.example.org"))
+        XCTAssertEqual(comparableRecipient("recipient@xn--bcher-kva.example"), comparableRecipient("recipient@bücher.example"))
+        XCTAssertEqual(comparableRecipient("recipient@BÜCHER.example"), comparableRecipient("recipient@bücher.example"))
+        XCTAssertEqual(comparableRecipient(" e\u{0301}@CLINIC.EXAMPLE.ORG "), comparableRecipient("é@clinic.example.org"))
+        XCTAssertEqual(comparableRecipient("recipient@faß.example"), comparableRecipient("recipient@xn--fa-hia.example"))
+        XCTAssertEqual(comparableRecipient("bad address@"), "bad address@")
+        XCTAssertEqual(comparableRecipient("not-an-address"), "not-an-address")
+        XCTAssertEqual(comparableRecipient("@bücher.example"), "@bücher.example")
+    }
+
+    func testCreatedScheduleReusesFlatScheduleDecoderAndAllowsNullPassword() throws {
+        let json = #"{"id":"s1","template_id":"t1","member_id":"m1","template_name":"Report","recipient_email":"recipient@example.test","cadence":"weekly","active":true,"password_set":true,"next_run_at":"2026-10-11T00:30:00Z","created_at":"2026-10-01","last_status":"Set a password to resume sending this schedule.","password":null}"#
+        let data = Data(json.utf8)
+        let created = try JSONDecoder().decode(ReportScheduleCreated.self, from: data)
+        XCTAssertNil(created.password)
+        XCTAssertEqual(created.schedule.password_set, true)
+        let paused = json.replacingOccurrences(of: #""password_set":true"#, with: #""password_set":false"#)
+        XCTAssertEqual(try JSONDecoder().decode(ReportScheduleCreated.self, from: Data(paused.utf8)).schedule.password_set, false)
+        let missing = json.replacingOccurrences(of: #""password_set":true,"#, with: "")
+        let null = json.replacingOccurrences(of: #""password_set":true"#, with: #""password_set":null"#)
+        for legacy in [missing, null] {
+            XCTAssertNil(try JSONDecoder().decode(ReportScheduleOut.self, from: Data(legacy.utf8)).password_set)
+            XCTAssertNil(try JSONDecoder().decode(ReportScheduleCreated.self, from: Data(legacy.utf8)).schedule.password_set)
+        }
+        XCTAssertEqual(created.schedule, try JSONDecoder().decode(ReportScheduleOut.self, from: data))
+        let encoded = try JSONSerialization.jsonObject(with: JSONEncoder().encode(created)) as! [String: Any]
+        XCTAssertNil(encoded["schedule"])
+        XCTAssertEqual(encoded["id"] as? String, "s1")
+        XCTAssertTrue(encoded["password"] is NSNull)
+        let active = json.replacingOccurrences(of: #""password":null"#, with: #""password":"secret""#)
+        XCTAssertEqual(try JSONDecoder().decode(ReportScheduleCreated.self, from: Data(active.utf8)).password, "secret")
+        let request = ReportScheduleCreate(template_id: "t1", recipient_email: "recipient@example.test", cadence: "weekly", shows_password: true)
+        let body = try JSONSerialization.jsonObject(with: JSONEncoder().encode(request)) as! [String: Any]
+        XCTAssertEqual(body["shows_password"] as? Bool, true)
+    }
+
+    func testPasswordFailuresUseUnknownOutcomeExceptForExplicitRefusal() async {
+        for error in [URLError(.networkConnectionLost) as Error, URLError(.notConnectedToInternet),
+                      ApiError.http(status: 503, body: "{}", contentType: "application/json", requestId: nil, retryAfterSeconds: nil)] {
+            XCTAssertTrue(passwordWriteOutcomeUnknown(error))
+            XCTAssertEqual(passwordWriteFailure(error, SCHEDULE_CREATE_FAILED), UNCONFIRMED_WRITE_MESSAGE)
+        }
+        let refusal = ApiError.http(status: 422, body: "{}", contentType: "application/json", requestId: nil, retryAfterSeconds: nil)
+        XCTAssertFalse(passwordWriteOutcomeUnknown(refusal))
+        XCTAssertEqual(passwordWriteFailure(refusal, SCHEDULE_CREATE_FAILED), SCHEDULE_CREATE_FAILED)
+        let offline = KnownOfflineError()
+        XCTAssertFalse(passwordWriteOutcomeUnknown(offline))
+        XCTAssertEqual(passwordWriteFailure(offline, SCHEDULE_CREATE_FAILED), OFFLINE_WRITE_MESSAGE)
+        let expired = await runFormWrite(key: "stable-key", failure: SCHEDULE_CREATE_FAILED, deadline: 0.02) { _ in
+            try await Task.sleep(nanoseconds: 1_000_000_000)
+        }
+        XCTAssertEqual(expired, UNCONFIRMED_WRITE_MESSAGE)
+    }
+
+    func testNextRunAccountDayAtUtcBoundary() {
+        let oldZone = DateFormatPrefs.timeZone
+        let oldStyle = DateFormatPrefs.dateStyle
+        defer { DateFormatPrefs.timeZone = oldZone; DateFormatPrefs.dateStyle = oldStyle }
+        DateFormatPrefs.timeZone = "Pacific/Honolulu"
+        DateFormatPrefs.dateStyle = "ymd"
+        XCTAssertEqual(isoMillis("2026-10-11T00:30:00Z").map { fmtDay($0) }, "2026-10-10")
+    }
+
+    @MainActor
+    func testSubmitGuardAndMemoryOnlyNewState() {
+        var submit = CreateSubmit()
+        let key = submit.begin()
+        XCTAssertNotNil(key)
+        XCTAssertNil(submit.begin())
+        submit.end(UNCONFIRMED_WRITE_MESSAGE)
+        XCTAssertEqual(submit.begin(), key)
+        let state = ReportScheduleWrites()
+        XCTAssertNil(state.password)
+        XCTAssertFalse(state.passwordBusy)
+    }
+
+    private let scheduleJSON = #"{"id":"s1","template_id":"t1","member_id":"m1","template_name":"Report","recipient_email":"recipient@example.test","cadence":"weekly","active":true,"password_set":true,"next_run_at":"2026-10-11T00:30:00Z","created_at":"2026-10-01","password":"returned-password"}"#
+
+    private func testRepo() -> DossierMDRepository {
+        let tokens = TokenStore()
+        let api = ApiService(tokens: tokens, session: RepoStubURLProtocol.session(),
+            baseURL: { URL(string: "https://fixture.invalid/")! })
+        return DossierMDRepository(api: api, rawApi: api, tokens: tokens)
+    }
+
+    @MainActor
+    private func settle(_ state: ReportScheduleWrites) async throws {
+        let deadline = Date().addingTimeInterval(5)
+        while state.submit.saving {
+            guard Date() < deadline else { XCTFail("Password write did not settle"); return }
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+    }
+
+    @MainActor
+    private func openCreate(_ state: ReportScheduleWrites, email: String = "recipient@example.test") {
+        state.open(ReportTemplateOut(id: "t1", member_id: "m1", name: "Report", created_at: "2026-10-01"))
+        state.email = email
+    }
+
+    @MainActor
+    func testUnknownCreateRetryKeepsKeyAndNamesRecoveredRecipient() async throws {
+        RepoStubURLProtocol.reset()
+        defer { RepoStubURLProtocol.reset() }
+        let repo = testRepo(), state = ReportScheduleWrites()
+        openCreate(state, email: "changed@example.test")
+        RepoStubURLProtocol.respond { _ in .init(status: 503, contentType: "application/json", body: "{}") }
+        state.create(repo, "f1")
+        try await settle(state)
+        XCTAssertEqual(state.createError, KEYED_WRITE_UNKNOWN, "the canonical unknown-outcome copy")
+        XCTAssertTrue(state.createOutcomeUnknown)
+        XCTAssertTrue(state.createFieldsReadOnly)
+        XCTAssertEqual(state.refresh, 1, "an unknown create re-reads schedules")
+        state.cadence = "weekly"
+        state.dismissCreate()
+        XCTAssertEqual(state.refresh, 2, "closing an unknown create re-reads schedules")
+        state.open(ReportTemplateOut(id: "t2", member_id: "m1", name: "Other", created_at: "2026-10-01"))
+        XCTAssertFalse(state.createOutcomeUnknown)
+        state.email = "other@example.test"
+        state.dismissCreate()
+        state.open(ReportTemplateOut(id: "t1", member_id: "m1", name: "Report", created_at: "2026-10-01"))
+        XCTAssertEqual(state.email, "changed@example.test")
+        XCTAssertEqual(state.cadence, "monthly", "an unknown create retains its first submitted cadence")
+        XCTAssertTrue(state.createOutcomeUnknown)
+        let retainedKey = state.submit.key
+        state.email = "ignored-edit@example.test"
+        state.cadence = "fortnightly"
+        RepoStubURLProtocol.respond { _ in .init(status: 0, contentType: nil, body: "", error: URLError(.notConnectedToInternet)) }
+        state.create(repo, "f1")
+        try await settle(state)
+        XCTAssertEqual(state.createError, KEYED_WRITE_UNKNOWN)
+        XCTAssertTrue(state.createOutcomeUnknown, "an offline replay cannot resolve the original unknown create")
+        XCTAssertEqual(state.submit.key, retainedKey)
+        XCTAssertEqual(state.email, "changed@example.test")
+        XCTAssertEqual(state.cadence, "monthly")
+        let answer = scheduleJSON
+        RepoStubURLProtocol.respond { _ in .init(status: 201, contentType: "application/json", body: answer) }
+        state.create(repo, "f1")
+        try await settle(state)
+        let requests = RepoStubURLProtocol.requests(pathSuffix: "/report-schedules")
+        XCTAssertEqual(requests.count, 3)
+        XCTAssertNotNil(requests[0].request.value(forHTTPHeaderField: "Idempotency-Key"))
+        XCTAssertEqual(requests[0].request.value(forHTTPHeaderField: "Idempotency-Key"), requests[1].request.value(forHTTPHeaderField: "Idempotency-Key"))
+        XCTAssertEqual(requests[0].request.value(forHTTPHeaderField: "Idempotency-Key"), requests[2].request.value(forHTTPHeaderField: "Idempotency-Key"))
+        let body = try JSONSerialization.jsonObject(with: XCTUnwrap(requests[2].body)) as! [String: Any]
+        XCTAssertEqual(body["shows_password"] as? Bool, true)
+        let firstBody = try JSONDecoder().decode(ReportScheduleCreate.self, from: XCTUnwrap(requests[0].body))
+        for sent in requests.dropFirst() {
+            XCTAssertEqual(try JSONDecoder().decode(ReportScheduleCreate.self, from: XCTUnwrap(sent.body)), firstBody,
+                "every unknown retry must replay the complete first submitted body")
+        }
+        XCTAssertEqual(state.password?.password, "returned-password")
+        XCTAssertEqual(state.password?.recipient, "recipient@example.test")
+        XCTAssertEqual(state.password?.recoveredRecipient, true)
+    }
+
+    @MainActor
+    func testRefusedUnknownCreateReplayUnlocksDraftAndKeepsKey() async throws {
+        RepoStubURLProtocol.reset()
+        defer { RepoStubURLProtocol.reset() }
+        for status in [422, 400] {
+            RepoStubURLProtocol.reset()
+            let repo = testRepo(), state = ReportScheduleWrites()
+            openCreate(state, email: " bad address@ ")
+            state.cadence = "weekly"
+            RepoStubURLProtocol.respond { _ in .init(status: 0, contentType: nil, body: "", error: URLError(.networkConnectionLost)) }
+            // A malformed body can only be frozen by an older build (no preflight then).
+            let preflight = state.recipientPreflight
+            state.recipientPreflight = { _ in nil }
+            state.create(repo, "f1")
+            try await settle(state)
+            state.recipientPreflight = preflight
+            XCTAssertTrue(state.createFieldsReadOnly)
+            let key = state.submit.key
+            state.dismissCreate()
+            state.open(ReportTemplateOut(id: "t1", member_id: "m1", name: "Report", created_at: "2026-10-01"))
+            RepoStubURLProtocol.respond { _ in .init(status: status, contentType: "application/json", body: "{}") }
+            state.create(repo, "f1")
+            try await settle(state)
+            XCTAssertEqual(state.createError, SCHEDULE_CREATE_FAILED)
+            XCTAssertFalse(state.createOutcomeUnknown)
+            XCTAssertFalse(state.createFieldsReadOnly)
+            XCTAssertEqual(state.email, "bad address@")
+            XCTAssertEqual(state.cadence, "weekly")
+            XCTAssertEqual(state.createAttemptKey, key, "a definite refusal keeps the draft key")
+            state.dismissCreate()
+            state.open(ReportTemplateOut(id: "t1", member_id: "m1", name: "Report", created_at: "2026-10-01"))
+            XCTAssertFalse(state.createFieldsReadOnly)
+            XCTAssertEqual(state.email, "bad address@")
+            XCTAssertEqual(state.cadence, "weekly")
+            state.email = "corrected@example.test"
+            let answer = scheduleJSON.replacingOccurrences(of: "recipient@example.test", with: "corrected@example.test")
+            RepoStubURLProtocol.respond { _ in .init(status: 201, contentType: "application/json", body: answer) }
+            state.create(repo, "f1")
+            try await settle(state)
+            let requests = RepoStubURLProtocol.requests(pathSuffix: "/report-schedules")
+            XCTAssertEqual(requests.count, 3)
+            XCTAssertTrue(requests.allSatisfy { $0.request.value(forHTTPHeaderField: "Idempotency-Key") == key })
+            let bodies = try requests.map { try JSONDecoder().decode(ReportScheduleCreate.self, from: XCTUnwrap($0.body)) }
+            XCTAssertEqual(bodies[0], bodies[1])
+            XCTAssertEqual(bodies[2], ReportScheduleCreate(template_id: "t1", recipient_email: "corrected@example.test", cadence: "weekly", shows_password: true))
+            XCTAssertEqual(state.password?.recipient, "corrected@example.test")
+        }
+    }
+
+    @MainActor
+    func testNonJSONUnknownCreateReplayKeepsFieldsReadOnly() async throws {
+        RepoStubURLProtocol.reset()
+        defer { RepoStubURLProtocol.reset() }
+        let repo = testRepo(), state = ReportScheduleWrites()
+        openCreate(state)
+        state.cadence = "weekly"
+        RepoStubURLProtocol.respond { _ in .init(status: 0, contentType: nil, body: "", error: URLError(.networkConnectionLost)) }
+        state.create(repo, "f1")
+        try await settle(state)
+        let key = state.submit.key
+        RepoStubURLProtocol.respond { _ in .init(status: 422, contentType: "text/html", body: "<html>Portal</html>") }
+        state.create(repo, "f1")
+        try await settle(state)
+        XCTAssertTrue(state.createOutcomeUnknown)
+        XCTAssertTrue(state.createFieldsReadOnly)
+        XCTAssertEqual(state.email, "recipient@example.test")
+        XCTAssertEqual(state.cadence, "weekly")
+        XCTAssertEqual(state.submit.key, key)
+        let requests = RepoStubURLProtocol.requests(pathSuffix: "/report-schedules")
+        XCTAssertEqual(requests.count, 2)
+        XCTAssertTrue(requests.allSatisfy { $0.request.value(forHTTPHeaderField: "Idempotency-Key") == key })
+        XCTAssertEqual(try JSONDecoder().decode(ReportScheduleCreate.self, from: XCTUnwrap(requests[0].body)),
+            try JSONDecoder().decode(ReportScheduleCreate.self, from: XCTUnwrap(requests[1].body)))
+    }
+
+    @MainActor
+    func testQueuedCreateCannotDispatchAfterClearInTheSameActorTurn() async throws {
+        RepoStubURLProtocol.reset()
+        defer { RepoStubURLProtocol.reset() }
+        let repo = testRepo(), state = ReportScheduleWrites()
+        openCreate(state)
+        state.create(repo, "f1")
+        let queued = try XCTUnwrap(state.writeTask)
+        state.clear()
+        await queued.value
+        XCTAssertTrue(RepoStubURLProtocol.requests(pathSuffix: "/report-schedules").isEmpty)
+        XCTAssertNil(state.password)
+    }
+
+    @MainActor
+    func testQueuedReplacementCannotDispatchAfterClearInTheSameActorTurn() async throws {
+        RepoStubURLProtocol.reset()
+        defer { RepoStubURLProtocol.reset() }
+        let repo = testRepo(), state = ReportScheduleWrites()
+        let schedule = try JSONDecoder().decode(ReportScheduleCreated.self, from: Data(scheduleJSON.utf8)).schedule
+        state.replace(repo, "f1", schedule)
+        let queued = try XCTUnwrap(state.writeTask)
+        state.clear()
+        await queued.value
+        XCTAssertTrue(RepoStubURLProtocol.requests(pathSuffix: "/password").isEmpty)
+        XCTAssertNil(state.password)
+    }
+
+    @MainActor
+    func testNonJSONMissingOrConflictReplyCannotRetireTheFrozenCreateKey() async throws {
+        for status in [404, 409] {
+            RepoStubURLProtocol.reset()
+            let repo = testRepo(), state = ReportScheduleWrites()
+            openCreate(state)
+            state.cadence = "weekly"
+            RepoStubURLProtocol.respond { _ in .init(status: 503, contentType: "application/json", body: "{}") }
+            state.create(repo, "f1")
+            try await settle(state)
+            let key = state.submit.key
+            RepoStubURLProtocol.respond { _ in .init(status: status, contentType: "text/html", body: "<html>Gateway</html>") }
+            state.create(repo, "f1")
+            try await settle(state)
+            XCTAssertTrue(state.createOutcomeUnknown)
+            XCTAssertEqual(state.submit.key, key)
+            state.dismissCreate()
+            openCreate(state)
+            XCTAssertEqual(state.submit.key, key)
+            XCTAssertEqual(state.email, "recipient@example.test")
+            XCTAssertEqual(state.cadence, "weekly")
+        }
+        RepoStubURLProtocol.reset()
+    }
+
+    @MainActor
+    func testRateLimitedUnknownCreateReplayKeepsFieldsReadOnly() async throws {
+        RepoStubURLProtocol.reset()
+        defer { RepoStubURLProtocol.reset() }
+        let repo = testRepo(), state = ReportScheduleWrites()
+        openCreate(state)
+        state.cadence = "weekly"
+        RepoStubURLProtocol.respond { _ in .init(status: 0, contentType: nil, body: "", error: URLError(.networkConnectionLost)) }
+        state.create(repo, "f1")
+        try await settle(state)
+        let key = state.submit.key
+        RepoStubURLProtocol.respond { _ in .init(status: 429, contentType: "application/json", body: "{}") }
+        state.create(repo, "f1")
+        try await settle(state)
+        XCTAssertTrue(state.createOutcomeUnknown)
+        XCTAssertTrue(state.createFieldsReadOnly)
+        XCTAssertEqual(state.email, "recipient@example.test")
+        XCTAssertEqual(state.cadence, "weekly")
+        XCTAssertEqual(state.submit.key, key)
+        let requests = RepoStubURLProtocol.requests(pathSuffix: "/report-schedules")
+        XCTAssertEqual(requests.count, 2)
+        XCTAssertTrue(requests.allSatisfy { $0.request.value(forHTTPHeaderField: "Idempotency-Key") == key })
+        XCTAssertEqual(try JSONDecoder().decode(ReportScheduleCreate.self, from: XCTUnwrap(requests[0].body)),
+            try JSONDecoder().decode(ReportScheduleCreate.self, from: XCTUnwrap(requests[1].body)))
+    }
+
+    @MainActor
+    func testCreateKeysResetOnlyAfterResolutionOrMissingTemplate() async throws {
+        RepoStubURLProtocol.reset()
+        defer { RepoStubURLProtocol.reset() }
+        let repo = testRepo(), state = ReportScheduleWrites()
+        for refusal in [404, 409] {
+            openCreate(state)
+            let key = state.submit.key
+            RepoStubURLProtocol.respond { _ in .init(status: refusal, contentType: "application/json", body: "{}") }
+            state.create(repo, "f1")
+            try await settle(state)
+            XCTAssertNotEqual(state.submit.key, key)
+            XCTAssertFalse(state.createOutcomeUnknown)
+            XCTAssertFalse(state.createFieldsReadOnly)
+            state.dismissCreate()
+            openCreate(state)
+            XCTAssertNotEqual(state.submit.key, key)
+            XCTAssertEqual(state.cadence, "monthly")
+            state.dismissCreate()
+        }
+        openCreate(state)
+        let key = state.submit.key
+        let answer = scheduleJSON
+        RepoStubURLProtocol.respond { _ in .init(status: 201, contentType: "application/json", body: answer) }
+        state.create(repo, "f1")
+        try await settle(state)
+        state.done()
+        openCreate(state)
+        XCTAssertNotEqual(state.submit.key, key, "success starts the next intentional create with a fresh key")
+    }
+
+    @MainActor
+    func testKnownOfflineCreateKeepsDefiniteCopyWithoutUnknownRecovery() async throws {
+        RecoveryURLProtocol.reset()
+        OfflineState.shared.markOnline()
+        defer { RecoveryURLProtocol.reset(); OfflineState.shared.markOnline() }
+        let fixture = VMFixture.make()
+        defer { fixture.tearDown() }
+        let state = ReportScheduleWrites()
+        openCreate(state)
+        // The real local gate, not a URLProtocol failure after dispatch.
+        OfflineState.shared.markOffline(nil)
+        state.create(fixture.repository, "f1")
+        try await settle(state)
+        XCTAssertEqual(state.createError, OFFLINE_WRITE_MESSAGE)
+        XCTAssertFalse(state.createOutcomeUnknown)
+        XCTAssertFalse(state.createFieldsReadOnly)
+        XCTAssertEqual(state.refresh, 0)
+        XCTAssertEqual(RecoveryURLProtocol.count("/report-schedules"), 0)
+    }
+
+    @MainActor
+    func testTransportOfflineCreateKeepsUnknownRecoveryAndFrozenFields() async throws {
+        RecoveryURLProtocol.reset()
+        OfflineState.shared.markOnline()
+        defer { RecoveryURLProtocol.reset(); OfflineState.shared.markOnline() }
+        let fixture = VMFixture.make()
+        defer { fixture.tearDown() }
+        let state = ReportScheduleWrites()
+        openCreate(state)
+        RecoveryURLProtocol.route("/report-schedules", .init(failure: .notConnectedToInternet))
+        state.create(fixture.repository, "f1")
+        try await settle(state)
+        XCTAssertEqual(state.createError, KEYED_WRITE_UNKNOWN)
+        XCTAssertTrue(state.createOutcomeUnknown)
+        XCTAssertTrue(state.createFieldsReadOnly)
+        XCTAssertEqual(state.refresh, 1)
+        XCTAssertEqual(RecoveryURLProtocol.count("/report-schedules"), 1)
+    }
+
+    func testRetryNotesAndPasswordDialogKeepOneIdentity() throws {
+        XCTAssertEqual(SCHEDULE_CREATE_RETRY_NOTE, "Press Schedule again to finish — it won't create a second schedule, and you'll see its password.")
+        XCTAssertEqual(SCHEDULE_PASSWORD_RETRY_NOTE, "Press New password again — the password you see next is the one that works.")
+        let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("DossierMD/Screens/ReportsScreen.swift")
+        let source = try String(contentsOf: file, encoding: .utf8)
+        XCTAssertFalse(source.contains(".id(password.password)"))
+        XCTAssertTrue(source.contains(".onChange(of: password) { _, _ in copied = false }"))
+        XCTAssertTrue(source.contains("WriteErrorText(message: scheduleRecoveredRecipient(result.recipient))"))
+        XCTAssertTrue(source.contains("reportSchedulePaused(s.active, s.password_set) ? \" · paused\""))
+        XCTAssertTrue(source.contains("if let status = s.last_status, !status.isEmpty { MutedText(status) }"), "server status is shown verbatim")
+        XCTAssertFalse(source.contains("Set a password to resume sending this schedule."), "the client does not invent or suppress server status")
+        XCTAssertTrue(source.contains(".disabled(writes.createFieldsReadOnly)"))
+    }
+
+    func testOnlyExplicitPasswordAbsencePausesAnActiveSchedule() {
+        XCTAssertFalse(reportSchedulePaused(true, nil), "an older server omitted the flag; its password state is unknown")
+        XCTAssertFalse(reportSchedulePaused(true, true))
+        XCTAssertTrue(reportSchedulePaused(true, false))
+        for flag: Bool? in [nil, true, false] { XCTAssertTrue(reportSchedulePaused(false, flag)) }
+    }
+
+    @MainActor
+    func testDefiniteFirstRefusalAllowsCorrectionsAndUnknownDropDiscardsSnapshot() async throws {
+        RepoStubURLProtocol.reset()
+        defer { RepoStubURLProtocol.reset() }
+        let repo = testRepo(), state = ReportScheduleWrites()
+        for refusal in [404, 409] {
+            openCreate(state)
+            state.cadence = "weekly"
+            RepoStubURLProtocol.respond { _ in .init(status: 422, contentType: "application/json", body: "{}") }
+            state.create(repo, "f1")
+            try await settle(state)
+            XCTAssertFalse(state.createFieldsReadOnly)
+            state.email = "corrected@example.test"
+            state.cadence = "fortnightly"
+            RepoStubURLProtocol.respond { _ in .init(status: 503, contentType: "application/json", body: "{}") }
+            state.create(repo, "f1")
+            try await settle(state)
+            XCTAssertTrue(state.createFieldsReadOnly)
+            let key = state.submit.key
+            RepoStubURLProtocol.respond { _ in .init(status: refusal, contentType: "application/json", body: "{}") }
+            state.create(repo, "f1")
+            try await settle(state)
+            XCTAssertFalse(state.createFieldsReadOnly)
+            XCTAssertNotEqual(state.submit.key, key)
+            state.dismissCreate()
+            state.open(ReportTemplateOut(id: "t1", member_id: "m1", name: "Report", created_at: "2026-10-01"))
+            XCTAssertEqual(state.email, "", "a dropped snapshot must not be restored when reopened")
+            XCTAssertEqual(state.cadence, "monthly")
+            XCTAssertNotEqual(state.submit.key, key)
+            state.dismissCreate()
+        }
+    }
+
+    @MainActor
+    func testFirstCreateHasNoRecoveryWarningAndNullCreateHasNoDialog() async throws {
+        RepoStubURLProtocol.reset()
+        defer { RepoStubURLProtocol.reset() }
+        let repo = testRepo(), state = ReportScheduleWrites()
+        openCreate(state, email: "different@example.test")
+        let answer = scheduleJSON
+        RepoStubURLProtocol.respond { _ in .init(status: 201, contentType: "application/json", body: answer) }
+        state.create(repo, "f1")
+        try await settle(state)
+        XCTAssertEqual(state.password?.recoveredRecipient, false)
+        state.done()
+        openCreate(state)
+        let paused = answer.replacingOccurrences(of: #""password":"returned-password""#, with: #""password":null"#)
+        RepoStubURLProtocol.respond { _ in .init(status: 201, contentType: "application/json", body: paused) }
+        state.create(repo, "f1")
+        try await settle(state)
+        XCTAssertNil(state.password)
+        XCTAssertNil(state.template)
+        XCTAssertEqual(state.refresh, 2)
+    }
+
+    @MainActor
+    func testReplacementBlocksConcurrentWritesAndRetainsPasswordUntilDone() async throws {
+        RepoStubURLProtocol.reset()
+        defer { RepoStubURLProtocol.reset() }
+        let repo = testRepo(), state = ReportScheduleWrites()
+        let schedule = try JSONDecoder().decode(ReportScheduleOut.self, from: Data(scheduleJSON.utf8))
+        RepoStubURLProtocol.respond { _ in .init(status: 200, contentType: "application/json", body: #"{"password":"new-password"}"#, delay: 0.1) }
+        state.replace(repo, "f1", schedule)
+        XCTAssertTrue(state.passwordBusy)
+        state.replace(repo, "f1", schedule)
+        try await settle(state)
+        XCTAssertEqual(RepoStubURLProtocol.requests(pathSuffix: "/s1/password").count, 1)
+        XCTAssertEqual(state.password?.password, "new-password")
+        XCTAssertEqual(state.password?.recipient, schedule.recipient_email)
+        state.replace(repo, "f1", schedule)
+        XCTAssertEqual(RepoStubURLProtocol.requests(pathSuffix: "/s1/password").count, 1)
+        state.done()
+        XCTAssertFalse(state.passwordBusy)
+    }
+
+    @MainActor
+    func testSessionClearDiscardsLatePassword() async throws {
+        RepoStubURLProtocol.reset()
+        defer { RepoStubURLProtocol.reset() }
+        let repo = testRepo(), state = ReportScheduleWrites()
+        let schedule = try JSONDecoder().decode(ReportScheduleOut.self, from: Data(scheduleJSON.utf8))
+        RepoStubURLProtocol.respond { _ in .init(status: 200, contentType: "application/json", body: #"{"password":"late-password"}"#, delay: 0.1) }
+        state.replace(repo, "f1", schedule)
+        let pending = try XCTUnwrap(state.writeTask)
+        state.clear()
+        await pending.value
+        XCTAssertNil(state.password)
+        XCTAssertFalse(state.passwordBusy)
+        XCTAssertEqual(state.refresh, 0)
+    }
+
+}

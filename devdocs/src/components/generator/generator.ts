@@ -1,0 +1,172 @@
+// Pure logic of the configuration generator: answers in, file text out. The templates live in
+// templates.json, which tests/test_devdocs_generator.py reads too and pins against the code and
+// the install guide. Keep the rendering rule here identical to the one described in its
+// "_format" key (and implemented again, in a few lines, by that test).
+import data from "./templates.json";
+
+export type Answers = Record<string, string>;
+type When = Record<string, string | string[]>;
+
+export interface Option {
+  value: string;
+  label: string;
+  hint: string;
+}
+export interface Question {
+  id: string;
+  legend: string;
+  default: string;
+  options: Option[];
+}
+export interface Field {
+  id: string;
+  label: string;
+  default: string;
+  kind: "host" | "service" | "email" | "port" | "text" | "url";
+  derive?: "emailFrom" | "smtpHost" | "termsUrl" | "privacyUrl";
+  optional?: boolean;
+  when?: When;
+  hint?: string;
+}
+export interface Placeholder {
+  match: string;
+  covers?: string[];
+  label: string;
+  how: string;
+  command?: string;
+}
+interface Part {
+  when?: When;
+  lines: string[];
+}
+export interface FileTemplate {
+  id: string;
+  name: string;
+  path: string;
+  language: "ini" | "yaml" | "caddy" | "text";
+  when?: When;
+  parts: Part[];
+}
+export interface RenderedFile {
+  id: string;
+  name: string;
+  path: string;
+  language: FileTemplate["language"];
+  text: string;
+}
+
+export const QUESTIONS = data.questions as Question[];
+export const FIELDS = data.fields as Field[];
+export const PLACEHOLDERS = data.placeholders as Placeholder[];
+const FILES = data.files as FileTemplate[];
+const CONSTANTS = data.constants as Record<string, string>;
+
+/** The Compose services a proxy's service name must not reuse. */
+const COMPOSE_SERVICES = new Set([
+  "api", "worker", "kms", "db", "redis", "ollama", "ai", "web", "admin", "clamav",
+  "clamav-update", "ollama-pull",
+]);
+
+export function defaultAnswers(): Answers {
+  return Object.fromEntries(QUESTIONS.map((q) => [q.id, q.default]));
+}
+
+export function matches(when: When | undefined, answers: Answers): boolean {
+  if (!when) return true;
+  return Object.entries(when).every(([key, value]) =>
+    Array.isArray(value) ? value.includes(answers[key]) : answers[key] === value,
+  );
+}
+
+/** The registrable part of the web app's host: app.example.com gives example.com. */
+function baseDomain(host: string): string {
+  const labels = host.split(".");
+  return labels.length >= 3 ? labels.slice(1).join(".") : host;
+}
+
+/** The value a field takes while its input is empty. */
+export function fieldDefault(field: Field, appHost: string): string {
+  const base = baseDomain(appHost);
+  switch (field.derive) {
+    case "emailFrom":
+      return `dossiermd@${base}`;
+    case "smtpHost":
+      return `smtp.${base}`;
+    case "termsUrl":
+      return `https://${base}/terms`;
+    case "privacyUrl":
+      return `https://${base}/privacy`;
+    default:
+      return field.default;
+  }
+}
+
+/** Removes line breaks and other control characters, which would add lines to a file. */
+export function clean(value: string): string {
+  // eslint-disable-next-line no-control-regex
+  return value.replace(/[\u0000-\u001f\u007f]/g, "").trim();
+}
+
+/** Every template variable, from the typed inputs (empty means the default). */
+export function variables(inputs: Record<string, string>): Record<string, string> {
+  const appHost = clean(inputs.appHost ?? "") || fieldDefault(FIELDS[0], "");
+  const vars: Record<string, string> = { ...CONSTANTS };
+  for (const field of FIELDS) {
+    const typed = clean(inputs[field.id] ?? "");
+    vars[field.id] = typed || fieldDefault(field, appHost);
+  }
+  return vars;
+}
+
+export function render(answers: Answers, vars: Record<string, string>): RenderedFile[] {
+  return FILES.filter((file) => matches(file.when, answers)).map((file) => {
+    const lines = file.parts.filter((p) => matches(p.when, answers)).flatMap((p) => p.lines);
+    const text = `${lines.join("\n")}\n`.replace(/\{\{(\w+)\}\}/g, (_, name: string) => vars[name] ?? "");
+    return { id: file.id, name: file.name, path: file.path, language: file.language, text };
+  });
+}
+
+const HOST = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+const SERVICE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+const EMAIL = /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/;
+const URL = /^https?:\/\/[^\s"'<>#]+$/;
+
+/** A plain-language problem with one typed value, or null. Empty inputs use the default. */
+export function fieldError(field: Field, raw: string, vars: Record<string, string>): string | null {
+  const value = clean(raw);
+  if (!value) return null;
+  switch (field.kind) {
+    case "host":
+      if (!HOST.test(value)) {
+        return "Use a lowercase DNS name such as app.example.com, without https:// or a path.";
+      }
+      if (field.id === "adminHost" && value === vars.appHost) {
+        return "The console needs its own name, different from the web app's.";
+      }
+      return null;
+    case "service":
+      if (!SERVICE.test(value)) return "Use lowercase letters, digits and hyphens.";
+      if (COMPOSE_SERVICES.has(value)) return `"${value}" is already a DossierMD service. Choose another name.`;
+      return null;
+    case "email":
+      return EMAIL.test(value) ? null : "Use an address such as dossiermd@example.com.";
+    case "port": {
+      const port = Number(value);
+      return /^\d{1,5}$/.test(value) && port >= 1 && port <= 65535 ? null : "Use a port number from 1 to 65535.";
+    }
+    case "url":
+      return URL.test(value) ? null : "Use a full address that starts with https://.";
+    case "text":
+      return /[#"'\\]/.test(value) ? "Leave out #, quotes and backslashes: .env would read them differently." : null;
+  }
+}
+
+/** The placeholders still present in the files, in the order of PLACEHOLDERS. */
+export function openPlaceholders(files: RenderedFile[]): Placeholder[] {
+  const all = files.map((f) => f.text).join("\n");
+  return PLACEHOLDERS.filter((p) => (p.covers ?? [p.match]).some((m) => all.includes(m)));
+}
+
+export function countPlaceholders(text: string): number {
+  return text.match(/<[a-z0-9 ]+>/g)?.length ?? 0;
+}

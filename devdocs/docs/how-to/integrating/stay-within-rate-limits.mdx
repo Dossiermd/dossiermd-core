@@ -1,0 +1,158 @@
+---
+title: "Work within rate limits"
+sidebar_label: "Rate limits"
+sidebar_position: 3
+description: "Read the rate-limit headers on public API responses, wait correctly after a 429, and cut the number of requests a script makes."
+---
+
+# Work within rate limits
+
+Each personal access token has its own request budget on `/api/v1`. This guide shows how to read
+what is left, what to do when it runs out, and how to make fewer requests. For the error shape in
+general, see [Handle errors and status codes](handle-errors.mdx).
+
+## Know the limits
+
+A token has two fixed windows. The installation's settings set their size:
+
+| Window | Setting | Default |
+| --- | --- | --- |
+| One clock minute | `DM_API_RATE_PER_MINUTE` | 60 requests |
+| One UTC day | `DM_API_RATE_PER_DAY` | 5,000 requests |
+
+- The windows are per token. Two tokens have two budgets.
+- Every request with an accepted token counts, including refused ones such as a `403` for a
+  missing scope or a `404` for an unknown id. A request whose token is rejected (`401`) does not
+  count.
+- The limits depend on Redis. While Redis is unavailable, the server does not enforce them and
+  sends no rate-limit headers.
+
+If you run the server, [Configuration settings](../../reference/configuration.md#public-api)
+describes both settings.
+
+## Read the headers
+
+Every response to a request with an accepted token carries three headers about the minute
+window, except a `429`:
+
+| Header | Meaning |
+| --- | --- |
+| `X-RateLimit-Limit` | Requests allowed in one minute |
+| `X-RateLimit-Remaining` | Requests left in the current minute |
+| `X-RateLimit-Reset` | Seconds until the current minute ends |
+
+`X-RateLimit-Reset` is a number of seconds, not a timestamp.
+
+1. Look at the headers of any call:
+
+   ```bash
+   curl -s -D - -o /dev/null -H "Authorization: Bearer $DOSSIERMD_TOKEN" \
+     "$DOSSIERMD_URL/api/v1/whoami"
+   ```
+
+   You see, among others:
+
+   ```text
+   x-ratelimit-limit: 60
+   x-ratelimit-remaining: 59
+   x-ratelimit-reset: 37
+   ```
+
+## Wait after a 429
+
+When a window is spent, the server answers `429` with a `Retry-After` header in seconds and this
+body:
+
+```json
+{
+  "detail": {"code": "rate_limited", "message": "Please wait 37 seconds and try again.", "retry_after_seconds": 37},
+  "error": {"code": "rate_limited", "message": "Please wait 37 seconds and try again."}
+}
+```
+
+A `429` response does not carry the `X-RateLimit-*` headers. Use `Retry-After`. After the daily
+cap, `Retry-After` counts to the end of the UTC day.
+
+This example pauses when the minute budget is nearly spent, and waits for `Retry-After` after a
+`429`.
+
+<Tabs groupId="language">
+<TabItem value="curl" label="curl">
+
+```bash
+# Show Retry-After when a request is refused with 429.
+curl -s -i -H "Authorization: Bearer $DOSSIERMD_TOKEN" "$DOSSIERMD_URL/api/v1/whoami" \
+  | grep -i -E '^(HTTP|retry-after|x-ratelimit)'
+```
+
+</TabItem>
+<TabItem value="python" label="Python">
+
+```python
+import os
+import time
+
+import requests
+
+BASE = os.environ["DOSSIERMD_URL"] + "/api/v1"
+HEADERS = {"Authorization": "Bearer " + os.environ["DOSSIERMD_TOKEN"]}
+
+
+def get(path, **params):
+    while True:
+        response = requests.get(BASE + path, headers=HEADERS, params=params, timeout=30)
+        if response.status_code == 429:
+            time.sleep(int(response.headers["Retry-After"]))
+            continue
+        response.raise_for_status()
+        # Slow down before the budget runs out, rather than after.
+        if response.headers.get("X-RateLimit-Remaining") == "0":
+            time.sleep(int(response.headers["X-RateLimit-Reset"]))
+        return response.json()
+```
+
+</TabItem>
+<TabItem value="javascript" label="JavaScript">
+
+```js
+const base = `${process.env.DOSSIERMD_URL}/api/v1`;
+const headers = { Authorization: `Bearer ${process.env.DOSSIERMD_TOKEN}` };
+const sleep = (seconds) => new Promise((done) => setTimeout(done, seconds * 1000));
+
+async function get(path, params = {}) {
+  for (;;) {
+    const response = await fetch(`${base}${path}?${new URLSearchParams(params)}`, { headers });
+    if (response.status === 429) {
+      await sleep(Number(response.headers.get("Retry-After")));
+      continue;
+    }
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    // Slow down before the budget runs out, rather than after.
+    if (response.headers.get("X-RateLimit-Remaining") === "0") {
+      await sleep(Number(response.headers.get("X-RateLimit-Reset")));
+    }
+    return response.json();
+  }
+}
+```
+
+</TabItem>
+</Tabs>
+
+## Make fewer requests
+
+- **Poll `GET /measurements/latest`, not `GET /measurements`.** It returns the newest reading of
+  every series in one request. A dashboard that asks for each series in turn spends one request
+  per series.
+- **Send readings in batches.** `POST /measurements/batch` takes up to 2,000 readings in one
+  request.
+- **Poll slowly.** Health data changes over minutes and hours. The Home Assistant integration
+  polls every 10 minutes by default, at about five requests a refresh.
+- **Ask for what you need.** Filter list reads by `member_id`, `metric_type` or dates, so one
+  request returns the rows you want.
+- **Call `whoami` once.** Cache the scopes it returns instead of checking them before every call.
+
+## Related
+
+- [Handle errors and status codes](handle-errors.mdx)
+- [Read long lists](read-long-lists.mdx)

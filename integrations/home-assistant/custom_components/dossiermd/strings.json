@@ -1,0 +1,150 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect to DossierMD",
+        "description": "Create a personal access token in DossierMD under Settings → Advanced → Developer, re-entering your current password and a code if two-factor is on, then paste it here. The token decides what Home Assistant can see: pick \"Read-only\" to just display data, or \"Read & write\" to also log readings and doses from Home Assistant.",
+        "data": {
+          "base_url": "Server URL",
+          "api_key": "Personal access token"
+        },
+        "data_description": {
+          "base_url": "Where you sign in to DossierMD, for example https://dossiermd.example.com.",
+          "api_key": "Starts with dmk_ and is only shown once, when you create it."
+        }
+      },
+      "reauth_confirm": {
+        "title": "Reconnect to DossierMD",
+        "description": "The token for {base_url} is no longer accepted — it may have been revoked or have expired. Create a new one under Settings → Advanced → Developer, re-entering your current password and a code if two-factor is on, and paste it here.",
+        "data": {
+          "api_key": "Personal access token"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Could not reach that server.",
+      "invalid_auth": "That token was rejected. Check it was copied in full and has not been revoked.",
+      "invalid_url": "That does not look like a valid http(s) address.",
+      "wrong_family": "That token belongs to a different family than the one already set up here. Add it as a separate entry instead.",
+      "missing_profile_scope": "That token is missing the \"profile\" scope, so Home Assistant cannot see who is in the family. Create a key with Read-only (or Read & write) access instead of a custom scope selection that leaves it out."
+    },
+    "abort": {
+      "already_configured": "That family is already set up.",
+      "reauth_failed": "Could not reconnect — that DossierMD entry no longer exists.",
+      "reauth_successful": "DossierMD reconnected."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "DossierMD options",
+        "data": {
+          "scan_interval": "Update interval (minutes)",
+          "calendar_days": "Calendar lookahead (days)",
+          "active_days": "Show readings logged within (days)"
+        },
+        "data_description": {
+          "scan_interval": "How often to poll. API keys are rate limited, so keep this at a few minutes unless you need faster updates.",
+          "calendar_days": "How far ahead to load appointments and reminders for the sensors. The calendar itself always loads whatever range you are viewing.",
+          "active_days": "A measurement series with nothing logged in this window stops being shown as a sensor."
+        }
+      }
+    }
+  },
+  "services": {
+    "log_measurement": {
+      "name": "Log a measurement",
+      "description": "Record a reading in DossierMD — for example forwarding a smart scale, blood pressure cuff or thermometer that Home Assistant already reads.",
+      "fields": {
+        "member": {
+          "name": "Person",
+          "description": "Who the reading is for, by name or id. Not needed when you pick a device above."
+        },
+        "metric": {
+          "name": "Metric",
+          "description": "Which vital this is. Use \"other\" together with a custom metric name for anything not listed."
+        },
+        "value": {
+          "name": "Value",
+          "description": "The reading itself."
+        },
+        "value2": {
+          "name": "Second value",
+          "description": "Only for blood pressure: the diastolic number."
+        },
+        "unit": {
+          "name": "Unit",
+          "description": "The unit the value is in, such as kg, mmol/L or °C."
+        },
+        "custom_metric": {
+          "name": "Custom metric name",
+          "description": "Required when the metric is \"other\". Reusing the same name keeps the readings in one series."
+        },
+        "measured_at": {
+          "name": "Measured at",
+          "description": "When the reading was taken. Defaults to now."
+        },
+        "notes": {
+          "name": "Notes",
+          "description": "Optional note stored with the reading."
+        }
+      }
+    },
+    "log_dose": {
+      "name": "Log a dose",
+      "description": "Record that a medication or supplement was taken — for example from an NFC tag on the pill box or a button next to it.",
+      "fields": {
+        "member": {
+          "name": "Person",
+          "description": "Who took it, by name or id. Not needed when you pick a device above."
+        },
+        "supplement": {
+          "name": "Medication or supplement",
+          "description": "Its name in DossierMD (or its id). It must be active in that person's regimen."
+        },
+        "dose": {
+          "name": "Actual dose",
+          "description": "Only if what was taken differed from the regimen, such as \"half a tablet\"."
+        }
+      }
+    },
+    "create_event": {
+      "name": "Create a calendar event",
+      "description": "Add an appointment, test or reminder to a person's DossierMD calendar.",
+      "fields": {
+        "member": {
+          "name": "Person",
+          "description": "Who the event is for, by name or id. Not needed when you pick a device above."
+        },
+        "title": {
+          "name": "Title",
+          "description": "What the event is."
+        },
+        "date": {
+          "name": "Date",
+          "description": "The day it is scheduled for."
+        },
+        "time": {
+          "name": "Time",
+          "description": "Leave empty for an all-day entry."
+        },
+        "event_type": {
+          "name": "Type",
+          "description": "What kind of event this is."
+        },
+        "location": {
+          "name": "Location",
+          "description": "Where it takes place."
+        },
+        "notes": {
+          "name": "Notes",
+          "description": "Anything else to record."
+        },
+        "reminder_days_before": {
+          "name": "Remind days before",
+          "description": "How many days ahead DossierMD should start reminding."
+        }
+      }
+    }
+  }
+}

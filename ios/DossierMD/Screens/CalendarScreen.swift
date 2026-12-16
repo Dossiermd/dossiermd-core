@@ -1,0 +1,575 @@
+import SwiftUI
+
+// Port of the Calendar/agenda slice of android ui/Screens.kt: CalendarScreen + the shared
+// EventAgenda + EventGroup. RemindersScreen (the same agenda filtered to recurring "log
+// something" reminders, + REMINDER_EVENT_TYPES) lives in RemindersScreen.swift; the
+// canonical EventDetailDialog + eventStatusLabel/recurrenceSummary in EventDetailDialog.swift.
+// The Kotlin file-level `private` helpers span those split Swift files, so EventAgenda is
+// `internal` here (EventGroup stays private — only the agenda uses it).
+
+// --- Calendar (read-only) -------------------------------------------------
+
+// TWIN: web/src/lib/eventActions.ts ↔ Android ui/CalendarScreen.kt.
+func rescheduledEventCreate(_ event: EventOut, _ date: String) -> EventCreate {
+    // Leave recurrence on the original: copying it would start a second series.
+    return EventCreate(
+        member_id: event.member_id,
+        event_type: event.event_type,
+        scheduled_for: date,
+        scheduled_time: event.scheduled_time,
+        title: event.title,
+        notes: event.notes,
+        location: event.location,
+        reminder_days_before: event.reminder_days_before,
+        metric_type: event.metric_type,
+        custom_metric: event.custom_metric,
+        questionnaire_key: event.questionnaire_key,
+        record_id: event.record_id
+    )
+}
+
+// TWIN: web/src/lib/eventActions.ts ↔ Android ui/CalendarScreen.kt.
+func canRescheduleEvent(_ event: EventOut) -> Bool {
+    event.event_type != "supplement" && event.supplement_id == nil
+        && event.document_id == nil && event.treatment_cycle_id == nil
+        && !event.exclude_from_processing
+}
+
+func effectiveCalendarAddMemberId(memberFilter: String, selfMemberId: String?) -> String? {
+    memberFilter.isEmpty ? selfMemberId : memberFilter
+}
+
+/// Consume an exact-event deep link only once, and only after that event is available. Keeping
+/// the pending id outside the loaded-events state prevents a refresh from reopening a dismissed
+/// detail sheet.
+func consumeInitialCalendarEventId(
+    _ pendingId: inout String?,
+    availableEventIds: [String]
+) -> String? {
+    guard let id = pendingId, availableEventIds.contains(id) else { return nil }
+    pendingId = nil
+    return id
+}
+
+/// The Idempotency-Key a resolve from an event's detail sheet carries (`event_resolve`; twin
+/// of Android CalendarScreen's per-event `resolveKey`). One per sheet, whichever status is tapped:
+/// a retry after a lost answer then replays the first resolve instead of resolving again.
+struct ResolveKey: Equatable {
+    let eventId: String
+    let key: String
+}
+
+/// [held] when it was minted for this event, else a fresh key.
+func resolveKeyFor(_ eventId: String, held: ResolveKey?) -> ResolveKey {
+    if let held, held.eventId == eventId { return held }
+    return ResolveKey(eventId: eventId, key: UUID().uuidString)
+}
+
+/// The key a status tap resolves with, or nil while ANY resolve from this agenda is still on the
+/// wire ([inFlight]) — twin of Android CalendarScreen's screen-wide `mutating` gate. A check on this
+/// sheet's own key let a close-and-reopen of the same stale row mint a fresh key while the first
+/// resolve was unanswered; on a living reminder the first had already rolled to the next day, so
+/// the second logged a dose for that day too.
+func beginResolve(_ eventId: String, held: ResolveKey?, inFlight: String?) -> ResolveKey? {
+    guard inFlight == nil else { return nil }
+    return resolveKeyFor(eventId, held: held)
+}
+
+struct CalendarScreen: View {
+    let repo: DossierMDRepository
+    let session: Session
+    let onOpenReminders: () -> Void
+    let onChanged: () -> Void
+    let preselectMemberId: String?
+    let initialEventId: String?
+    let onInitialEventResolved: (EventOut) -> Void
+    let unlocked: Bool
+
+    // "" = everyone; otherwise show only one person's events (agenda + Today + month grid).
+    @State private var memberFilter: String
+    private let gridToday = LocalDate.now()
+
+    init(
+        repo: DossierMDRepository,
+        session: Session,
+        preselectMemberId: String? = nil,
+        initialEventId: String? = nil,
+        onInitialEventResolved: @escaping (EventOut) -> Void = { _ in },
+        onOpenReminders: @escaping () -> Void,
+        onChanged: @escaping () -> Void = {},
+        unlocked: Bool = true
+    ) {
+        self.unlocked = unlocked
+        self.repo = repo
+        self.session = session
+        self.preselectMemberId = preselectMemberId
+        self.initialEventId = initialEventId
+        self.onInitialEventResolved = onInitialEventResolved
+        self.onOpenReminders = onOpenReminders
+        self.onChanged = onChanged
+        _memberFilter = State(initialValue: preselectMemberId ?? "")
+    }
+
+    var body: some View {
+        EventAgenda(
+            repo: repo,
+            session: session,
+            title: "Calendar",
+            addLabel: "Add event",
+            addDefaultType: "appointment",
+            addDefaultMemberId: effectiveCalendarAddMemberId(
+                memberFilter: memberFilter,
+                selfMemberId: session.selfMemberId
+            ),
+            initialEventId: initialEventId,
+            onInitialEventResolved: onInitialEventResolved,
+            filter: { memberFilter.isEmpty || $0.member_id == memberFilter },
+            headerAction: {
+                Button(action: onOpenReminders) {
+                    Text("Measurement reminders").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+            },
+            // Today's agenda first, then the month grid — both over the same loaded events and
+            // sharing the agenda's event detail dialog (tap an event → openDetail).
+            topContent: { allEvents, members, hidePast, openDetail in
+                let nameById = Dictionary(
+                    members.map { ($0.id, $0.display_name) },
+                    uniquingKeysWith: { _, b in b }
+                )
+                // A per-person filter (the agenda uses `filter`; Today + the grid filter here too).
+                if members.count > 1 {
+                    SectionCard("Show") {
+                        ChipRow(
+                            options: [("", "Everyone")] + members.map { ($0.id, $0.display_name) },
+                            selected: memberFilter,
+                            onSelect: { memberFilter = $0 }
+                        )
+                    }
+                }
+                let events = memberFilter.isEmpty
+                    ? allEvents
+                    : allEvents.filter { $0.member_id == memberFilter }
+                let todays = events
+                    .filter { !occurrencesInRange($0, gridToday, gridToday).isEmpty }
+                    .sorted(by: eventTimeOrder)
+                SectionCard("Today") {
+                    if todays.isEmpty {
+                        MutedText("Nothing scheduled today.")
+                    } else {
+                        ForEach(todays, id: \.id) { e in
+                            let sub = [e.scheduled_time.flatMap { $0.isEmpty ? nil : fmtTime($0) }, nameById[e.member_id]]
+                                .compactMap { $0 }
+                                .joined(separator: " · ")
+                            RegimenEventRow(
+                                event: e,
+                                subtitle: sub.isEmpty ? "All day" : sub,
+                                onClick: { openDetail(e) }
+                            )
+                        }
+                    }
+                }
+                SectionCard {
+                    MonthGrid(
+                        events: events,
+                        members: members,
+                        hidePast: hidePast,
+                        today: gridToday,
+                        onEventClick: openDetail
+                    )
+                }
+            },
+            onChanged: onChanged, unlocked: unlocked
+        )
+        .onChange(of: preselectMemberId) { _, memberId in
+            memberFilter = memberId ?? ""
+        }
+    }
+}
+
+/// Shared events agenda: lists overdue/upcoming/past events (optionally filtered),
+/// with add/edit/resolve/delete via the canonical event dialogs. Powers both the
+/// Calendar and Reminders pages so their rows and logic never diverge.
+/// (Kotlin `private fun EventAgenda` in Screens.kt — internal here because the two
+/// screens it powers live in separate Swift files.)
+struct EventAgenda<HeaderAction: View, TopContent: View>: View {
+    let repo: DossierMDRepository
+    let session: Session
+    let title: String
+    let addLabel: String
+    let addDefaultType: String
+    let addDefaultMemberId: String?
+    let initialEventId: String?
+    let onInitialEventResolved: (EventOut) -> Void
+    let filter: (EventOut) -> Bool
+    let intro: String?
+    let emptyText: String
+    let overdueLabel: String
+    let headerAction: (() -> HeaderAction)?
+    // Optional content above the agenda, given the loaded events/members/hide-past flag
+    // and a callback to open the shared detail dialog — so the month grid reuses the
+    // agenda's own event-mutation wiring rather than duplicating it.
+    let topContent: (([EventOut], [MemberDto], Bool, @escaping (EventOut) -> Void) -> TopContent)?
+    // Called after any event mutation so the caller can refresh app-global views — the
+    // notifications bell (event changes add / cascade-delete / advance reminders) doesn't
+    // live on this screen, so a local refresh alone leaves it stale until foreground/SSE.
+    let onChanged: () -> Void
+
+    @ObservedObject private var offlineState = OfflineState.shared
+    @State private var refresh = 0
+    @State private var detail: EventOut?
+    // The open detail sheet's resolve: its Idempotency-Key, minted at the
+    // sheet's first resolve and dropped when the sheet closes; the key on the wire; and its failure.
+    // A resolve used to close the sheet behind `try?`, so after a lost answer the only retry was a
+    // fresh keyless one — which, on a living reminder the first attempt had already rolled forward,
+    // logged a second dose dated the NEXT day. The sheet now stays open and a retry replays.
+    @State private var resolveKey: ResolveKey?
+    @State private var resolvingKey: String?
+    @State private var resolveError: String?
+    // A reschedule is a different create from the resolve, so it carries its own key: one per event,
+    // kept by a failure for the retry and dropped once the clone lands. It shares the resolve's
+    // wire gate (`resolvingKey`) and line (`resolveError`): one write from the sheet at a time, and
+    // its failure said under the sheet the same way.
+    @State private var actionWrites: [String: CreateSubmit] = [:]
+    @State private var detailDrafts: [String: EventDetailDraft] = [:]
+    @State private var capturedEvents: [String: EventOut] = [:]
+    /// Under the detail sheet (EventDetailDialog has no busy or error slot): the resolve on the wire,
+    /// else its failure. "Saving…" is also why a tap does nothing until that resolve settles.
+    private var resolveLine: (text: String, color: Color)? {
+        if canEdit(session) && offlineState.offline { return (text: "Connect to update, delete or reschedule this event.", color: Color.brandMutedFg) }
+        if resolvingKey != nil { return (text: "Saving…", color: Color.brandMutedFg) }
+        if let resolveError { return (text: resolveError, color: Color.brandDestructive) }
+        return nil
+    }
+    @State private var pendingInitialEventId: String?
+    @State private var editEvent: EventOut?
+    @State private var addOpen = false
+    @State private var addOpenRevision = 0
+    @State private var events: LoadState<[EventOut]> = .loading
+    @State private var members: LoadState<[MemberDto]> = .loading
+    @State private var usage: LoadState<UsageOut> = .loading
+    private let today: String // ISO; sorts as string
+    private let unlocked: Bool
+
+    init(
+        repo: DossierMDRepository,
+        session: Session,
+        title: String,
+        addLabel: String,
+        addDefaultType: String,
+        addDefaultMemberId: String?,
+        initialEventId: String? = nil,
+        onInitialEventResolved: @escaping (EventOut) -> Void = { _ in },
+        filter: @escaping (EventOut) -> Bool,
+        intro: String? = nil,
+        emptyText: String = "Nothing scheduled.",
+        overdueLabel: String = "Overdue",
+        @ViewBuilder headerAction: @escaping () -> HeaderAction,
+        @ViewBuilder topContent: @escaping ([EventOut], [MemberDto], Bool, @escaping (EventOut) -> Void) -> TopContent,
+        onChanged: @escaping () -> Void = {},
+        unlocked: Bool = true, todayDate: String = isoDate()
+    ) {
+        self.repo = repo
+        self.session = session
+        self.title = title
+        self.addLabel = addLabel
+        self.addDefaultType = addDefaultType
+        self.addDefaultMemberId = addDefaultMemberId
+        self.initialEventId = initialEventId
+        self.onInitialEventResolved = onInitialEventResolved
+        _pendingInitialEventId = State(initialValue: initialEventId)
+        self.filter = filter
+        self.intro = intro
+        self.emptyText = emptyText
+        self.overdueLabel = overdueLabel
+        self.headerAction = headerAction
+        self.topContent = topContent
+        self.onChanged = onChanged
+        self.today = todayDate
+        self.unlocked = unlocked
+    }
+
+    // Reload this screen's events AND notify the caller (bell).
+    private func bump() {
+        refresh += 1
+        onChanged()
+    }
+
+    private func openDetail(_ event: EventOut) {
+        if detailDrafts[event.id] == nil { detailDrafts[event.id] = EventDetailDraft() }
+        detail = actionWrites[event.id]?.snapshot != nil ? capturedEvents[event.id] ?? event : event
+    }
+
+    private func openInitialEvent() {
+        guard detail == nil, let loadedEvents = events.value else { return }
+        var pendingId = pendingInitialEventId
+        guard let eventId = consumeInitialCalendarEventId(
+            &pendingId,
+            availableEventIds: loadedEvents.map(\.id)
+        ),
+              let event = loadedEvents.first(where: { $0.id == eventId })
+        else { return }
+        pendingInitialEventId = pendingId
+        onInitialEventResolved(event)
+        openDetail(event)
+    }
+
+    private func dispatchAction(_ proposal: WriteSnapshot) {
+        let target = proposal.owner.subjectId
+        var write = actionWrites[target] ?? CreateSubmit()
+        let started = write.begin(snapshot: proposal)
+        actionWrites[target] = write
+        if let detail, detail.id == target { capturedEvents[target] = detail }
+        guard let frozen = started else { return }
+        Task { @MainActor in
+            let result = await runFormWrite(snapshot: frozen) { snapshot in
+                if snapshot.owner.endpoint.hasSuffix("/resolve") {
+                    _ = try await repo.api.resolveEvent(snapshot.owner.familyId, snapshot.owner.subjectId,
+                        idempotencyKey: snapshot.key, bodyJson: snapshot.bodyJson)
+                } else {
+                    _ = try await repo.api.createEvent(snapshot.owner.familyId, idempotencyKey: snapshot.key, bodyJson: snapshot.bodyJson)
+                }
+                return .SYNCED
+            }
+            guard actionWrites[target]?.snapshot == frozen, session.activeFamilyId == frozen.owner.familyId,
+                  formWriteCurrent(frozen, repo: repo) else { return }
+            actionWrites[target]?.end(outcome: result.outcome, error: result.error)
+            if result.outcome != nil && result.error == nil {
+                actionWrites[target] = nil
+                detailDrafts[target] = nil
+                capturedEvents[target] = nil
+                if detail?.id == target { detail = nil }
+                bump()
+            }
+        }
+    }
+
+    var body: some View {
+        RegimenDisplayOwner(repo: repo, session: session, unlocked: unlocked) { _ in agenda }
+    }
+    @ViewBuilder private var agenda: some View {
+        let fid = session.activeFamilyId
+        let editable = canEdit(session) // read-only viewers get no write affordances
+        // Default on (matches the server default) — keeps the agenda forward-looking by
+        // dropping past occurrences of recurring "do this" reminders.
+        let hidePast = usage.value?.hide_past_reminders ?? true
+
+        ScreenColumn(title) {
+            if let intro { MutedText(intro) }
+            if editable {
+                Button {
+                    addOpen = true
+                } label: {
+                    Text(addLabel).frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+            }
+            if let headerAction { headerAction() }
+            // Month grid (when supplied) sits above the agenda, sharing the same loaded
+            // events/members and the agenda's detail dialog (tap an event → `detail`).
+            if let topContent, let ev = events.value, let mem = members.value {
+                topContent(ev, mem, hidePast, { openDetail($0) })
+            }
+            ListState(state: events, empty: emptyText) { all in
+                let list = all.filter(filter)
+                if list.isEmpty {
+                    MutedText(emptyText)
+                } else {
+                    let overdue = list
+                        .filter { $0.status == "scheduled" && $0.scheduled_for < today }
+                        // Hide past reminder occurrences (measurement/supplement/sleep) when the
+                        // unit's setting is on — mirrors the web CalendarWidget filter.
+                        .filter { !(hidePast && REMINDER_EVENT_TYPES.contains($0.event_type)) }
+                        .sorted(by: eventChronologicalOrder)
+                    let upcoming = list
+                        .filter { $0.status == "scheduled" && $0.scheduled_for >= today }
+                        .sorted(by: eventChronologicalOrder)
+                    let past = list
+                        .filter { $0.status != "scheduled" }
+                        .sorted { eventChronologicalOrder($1, $0) }
+                    RegimenDisplayFeedback(hasLinkedRegimen: (overdue + upcoming + past).contains { $0.supplement_id != nil })
+                    EventGroup(title: overdueLabel, events: overdue) { openDetail($0) }
+                    EventGroup(title: "Upcoming", events: upcoming) { openDetail($0) }
+                    EventGroup(title: "Past", events: past) { openDetail($0) }
+                }
+            }
+        }
+        .loadTask(id: "\(fid)|\(refresh)", into: $events) { try await repo.api.events(fid) }
+        .loadTask(id: fid, into: $members) { try await repo.api.members(fid) }
+        .loadTask(id: fid, into: $usage) { try await repo.api.usage(fid) }
+        .onChange(of: events.value?.map(\.id) ?? [], initial: true) { _, _ in openInitialEvent() }
+        .onChange(of: initialEventId) { _, eventId in
+            pendingInitialEventId = eventId
+            if detail?.id != eventId { detail = nil }
+            openInitialEvent()
+        }
+        .sheet(item: $detail, onDismiss: {
+            resolveKey = nil
+            resolveError = nil
+        }) { e in
+            EventDetailDialog(
+                e: e,
+                today: today,
+                readOnly: !editable,
+                draft: detailDrafts[e.id] ?? EventDetailDraft(),
+                write: actionWrites[e.id],
+                error: resolveLine?.text,
+                busy: resolvingKey != nil,
+                onRetry: { if let snapshot = actionWrites[e.id]?.snapshot { dispatchAction(snapshot) } },
+                onStartNewAfterReview: { actionWrites[e.id]?.startNewAfterReview() },
+                onResolve: { status in
+                    guard !offlineState.offline else { return }
+                    do {
+                        let write = actionWrites[e.id] ?? CreateSubmit()
+                        let owner = formWriteOwner(repo, fid, e.id, "events/\(e.id)/resolve", userId: session.me.id)
+                        dispatchAction(try formWriteSnapshot(EventResolve(status: status), owner: owner, submit: write))
+                    } catch { resolveError = formWriteFailureMessage(error, "Could not prepare this update.") }
+                },
+                onEdit: {
+                    // The sheet (and its resolve key) stays until a resolve on the wire settles.
+                    guard resolvingKey == nil else { return }
+                    // Swap sheets: dismiss the detail first, then present the editor
+                    // (SwiftUI can't present while another sheet is dismissing).
+                    detail = nil
+                    Task { @MainActor in
+                        try? await Task.sleep(nanoseconds: 350_000_000)
+                        editEvent = e
+                    }
+                },
+                onDelete: {
+                    guard !offlineState.offline else { return }
+                    guard resolvingKey == nil else { return }
+                    let key = UUID().uuidString
+                    resolvingKey = key
+                    resolveError = nil
+                    Task { @MainActor in
+                        let failure = await runFormWrite(key: key, failure: "Could not delete this event. Try again.") { _ in
+                            try await repo.api.deleteEvent(fid, e.id)
+                        }
+                        if let failure {
+                            if detail?.id == e.id { resolveError = failure }
+                        } else {
+                            if detail?.id == e.id { detail = nil }
+                            bump()
+                        }
+                        if resolvingKey == key { resolvingKey = nil }
+                    }
+                },
+                onReschedule: { date in
+                    guard !offlineState.offline else { return }
+                    guard resolvingKey == nil else { return }
+                    do {
+                        let write = actionWrites[e.id] ?? CreateSubmit()
+                        let owner = formWriteOwner(repo, fid, e.id, "events", userId: session.me.id)
+                        dispatchAction(try formWriteSnapshot(rescheduledEventCreate(e, date), owner: owner, submit: write))
+                    } catch { resolveError = formWriteFailureMessage(error, "Could not prepare this event.") }
+                },
+                onDismiss: { if resolvingKey == nil { detail = nil } }
+            )
+        }
+        .onChange(of: fid) { _, _ in
+            detail = nil; actionWrites.removeAll(); detailDrafts.removeAll(); capturedEvents.removeAll()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: TokenStore.sessionBoundaryChanged, object: repo.tokens).receive(on: DispatchQueue.main)) { _ in
+            detail = nil; actionWrites.removeAll(); detailDrafts.removeAll(); capturedEvents.removeAll()
+        }
+        .background {
+            AddEventDialog(
+                members: members.value ?? [],
+                defaultMemberId: addDefaultMemberId,
+                onDismiss: { addOpen = false },
+                // Keyed: the sheet stays open as typed on a failure, and the retry replays its key.
+                onSave: { create, createKey in
+                    _ = try await repo.api.createEvent(fid, idempotencyKey: createKey, bodyJson: try formWriteBody(create))
+                    try formWriteCheckCurrent(repo)
+                    addOpen = false
+                    bump()
+                },
+                defaultType: addDefaultType,
+                writeOwner: formWriteOwner(repo, fid, addDefaultMemberId ?? "new-event", "events", userId: session.me.id),
+                isPresented: $addOpen,
+                onAcknowledged: { addOpenRevision += 1 }, tokens: repo.tokens)
+            .id("\(session.me.id)|\(fid)|addOpen|\(addOpenRevision)")
+        }
+        .sheet(item: $editEvent) { e in
+            AddEventDialog(
+                members: members.value ?? [],
+                defaultMemberId: e.member_id,
+                onDismiss: { editEvent = nil },
+                // A PATCH: no create key. A failure keeps the sheet open with the reason.
+                onSave: { upd, _ in
+                    _ = try await repo.api.updateEvent(fid, e.id, upd)
+                    editEvent = nil
+                    bump()
+                },
+                existing: e, tokens: repo.tokens)
+        }
+    }
+}
+
+extension EventAgenda where HeaderAction == EmptyView, TopContent == EmptyView {
+    /// Agenda-only variant (no header action, no month grid) — the RemindersScreen shape.
+    init(
+        repo: DossierMDRepository,
+        session: Session,
+        title: String,
+        addLabel: String,
+        addDefaultType: String,
+        filter: @escaping (EventOut) -> Bool,
+        intro: String? = nil,
+        emptyText: String = "Nothing scheduled.",
+        overdueLabel: String = "Overdue",
+        onChanged: @escaping () -> Void = {},
+        unlocked: Bool = true, todayDate: String = isoDate()
+    ) {
+        self.repo = repo
+        self.session = session
+        self.title = title
+        self.addLabel = addLabel
+        self.addDefaultType = addDefaultType
+        self.addDefaultMemberId = session.selfMemberId
+        self.initialEventId = nil
+        self.onInitialEventResolved = { _ in }
+        self._pendingInitialEventId = State(initialValue: nil)
+        self.filter = filter
+        self.intro = intro
+        self.emptyText = emptyText
+        self.overdueLabel = overdueLabel
+        self.headerAction = nil
+        self.topContent = nil
+        self.onChanged = onChanged
+        self.today = todayDate
+        self.unlocked = unlocked
+    }
+}
+
+private struct EventGroup: View {
+    let title: String
+    let events: [EventOut]
+    let onOpen: (EventOut) -> Void
+
+    var body: some View {
+        if !events.isEmpty {
+            SectionCard(title) {
+                ForEach(events, id: \.id) { e in
+                    RegimenEventRow(
+                        event: e,
+                        subtitle: [
+                            eventStatusLabel(e.status),
+                            e.event_type.replaceFirstCharUppercase(),
+                            fmtDate(e.scheduled_for) + (e.scheduled_time.flatMap { $0.isEmpty ? nil : " \(fmtTime($0))" } ?? ""),
+                        ].joined(separator: " · "),
+                        onClick: { onOpen(e) }
+                    )
+                }
+            }
+        }
+    }
+}
+
+private extension String {
+    /// Kotlin `replaceFirstChar { it.uppercase() }`.
+    func replaceFirstCharUppercase() -> String {
+        isEmpty ? self : prefix(1).uppercased() + dropFirst()
+    }
+}

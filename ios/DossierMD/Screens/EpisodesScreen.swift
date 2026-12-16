@@ -1,0 +1,686 @@
+import SwiftUI
+
+// Port of android ui/EpisodesScreen.kt — keep in lockstep (see ios/PORTING.md).
+
+// Common kinds offered by the log dialog — suggestions, not a closed set (a custom
+// kind saves as free text). Two families: recurring flares/attacks of a condition you
+// carry, then one-off bouts of ordinary illness (a dose of flu, a stomach bug) — those
+// are episodes too. TWIN: web `web/src/lib/episodes.ts` EPISODE_KINDS.
+let EPISODE_KINDS: [(String, String)] = [
+    ("migraine", "Migraine"),
+    ("headache", "Headache"),
+    ("asthma_attack", "Asthma attack"),
+    ("ibd_flare", "IBD flare"),
+    ("gut_flare", "Gut / IBS flare"),
+    ("pain_flare", "Pain flare"),
+    ("hot_flush", "Hot flush"),
+    ("night_sweat", "Night sweat"),
+    ("seizure", "Seizure"),
+    ("hypo", "Hypo (low blood sugar)"),
+    ("panic_attack", "Panic attack"),
+    ("allergy_reaction", "Allergic reaction"),
+    ("vertigo", "Vertigo / dizziness"),
+    ("pots_flare", "POTS flare"),
+    ("flu", "Flu"),
+    ("cold", "Cold"),
+    ("covid", "COVID-19"),
+    ("fever", "Fever"),
+    ("sore_throat", "Sore throat"),
+    ("chest_infection", "Chest infection"),
+    ("stomach_bug", "Stomach bug"),
+    ("food_poisoning", "Food poisoning"),
+    ("uti", "UTI"),
+    ("sprain", "Sprain / strain"),
+    ("dose_change", "Medication dose change"),
+]
+
+/// Plain-language severity band for a 0–10 score. TWIN: web `severityWord`.
+func episodeSeverityWord(_ v: Int) -> String {
+    if v == 0 { return "None" }
+    if v <= 3 { return "Mild" }
+    if v <= 6 { return "Moderate" }
+    return "Severe"
+}
+
+/// Kinds where an "aura" flag is meaningful (migraine hub badge). TWIN: web `AURA_KINDS`.
+let EPISODE_AURA_KINDS: Set<String> = ["migraine", "headache"]
+
+/// Quick-pick durations (hours) for the log dialog. TWIN: web `DURATION_PRESETS`.
+let EPISODE_DURATION_PRESETS: [(String, Double)] = [
+    ("< 1h", 0.5),
+    ("1–4h", 2.0),
+    ("4–12h", 8.0),
+    ("~1 day", 24.0),
+]
+
+/// TWIN: web `episodeKindLabel`.
+func episodeKindLabel(_ kind: String) -> String {
+    EPISODE_KINDS.first { $0.0 == kind }?.1
+        ?? kind.replacingOccurrences(of: "_", with: " ").replaceFirstCharUppercase()
+}
+
+/// The calendar day an episode started (YYYY-MM-DD), for the day-grouped surfaces that merge
+/// episodes with dated records — the medical-history timeline. Deliberately NOT
+/// `started_at.prefix(10)`: an episode that starts at 23:30 would be filed under the following
+/// UTC day and sort ahead of things that happened after it. The day is resolved in the ACCOUNT
+/// timezone (`displayZone()`, device-local when unset), so a timeline groups identically on
+/// every device. TWIN: web `episodeDay`, Android `episodeDay`.
+func episodeDay(_ e: EpisodeOut) -> String {
+    isoDate(
+        Date(timeIntervalSince1970: Double(measuredMillis(e.started_at)) / 1000.0),
+        in: displayZone()
+    )
+}
+
+/// TWIN: web `episodeDuration` — "3 h 30 m", or "ongoing" with no end.
+func episodeDuration(_ e: EpisodeOut) -> String {
+    guard let ended = e.ended_at else { return "ongoing" }
+    let ms = measuredMillis(ended) - measuredMillis(e.started_at)
+    if ms <= 0 { return "—" }
+    let mins = Int((Double(ms) / 60_000.0).rounded())
+    if mins < 60 { return "\(mins) m" }
+    let h = mins / 60
+    let m = mins % 60
+    return m > 0 ? "\(h) h \(m) m" : "\(h) h"
+}
+
+struct TriggerCorrelation {
+    let label: String
+    let r: Double
+    let n: Int
+    let episodeDays: Int
+}
+
+/// "What precedes my episodes?" — prior-day factor values correlated against next-day
+/// episode occurrence (point-biserial via `pearson`), gated on n ≥ 8 observed days and
+/// ≥ 3 episode days. TWIN: web `web/src/lib/episodes.ts` `episodeTriggerCorrelations`.
+func episodeTriggerCorrelations(
+    _ episodes: [EpisodeOut],
+    _ factors: [(String, [String: Double])]
+) -> [TriggerCorrelation] {
+    let episodeDays = Set(episodes.map { String($0.started_at.prefix(10)) })
+    func nextDay(_ day: String) -> String {
+        LocalDate.parse(day)?.plusDays(1).description ?? day
+    }
+    var out: [TriggerCorrelation] = []
+    for (label, byDay) in factors {
+        var outcome: [String: Double] = [:]
+        for day in byDay.keys {
+            outcome[day] = episodeDays.contains(nextDay(day)) ? 1.0 : 0.0
+        }
+        let (xs, ys) = alignByDay(byDay, outcome)
+        let hits = ys.filter { $0 == 1.0 }.count
+        if xs.count < 8 || hits < 3 || hits == xs.count { continue }
+        guard let r = pearson(xs, ys) else { continue }
+        out.append(TriggerCorrelation(label: label, r: r, n: xs.count, episodeDays: hits))
+    }
+    return out.sorted { abs($0.r) > abs($1.r) }
+}
+
+/// Episode / flare diary (mirrors the web EpisodesPage): bounded symptom events —
+/// started, lasted, how bad, resolved. The kind is encrypted (never Tier-0), so all
+/// per-kind filtering happens client-side over the decrypted list.
+struct EpisodesScreen: View {
+    let repo: DossierMDRepository
+    let session: Session
+    var preselectMemberId: String? = nil
+
+    @ObservedObject private var activePerson = ActivePerson.shared
+    @State private var refresh = 0
+    @State private var addOpen = false
+    @StateObject private var captures = PendingCaptures()
+    @State private var savedCapture: CaptureReceipt?
+    @State private var reviewEpisode: OfflineQueue.PendingWrite?
+    @State private var projection = PendingProjection<EpisodeOut>()
+    @State private var kindFilter = ""
+    @State private var confirmDelete: EpisodeOut? = nil
+    // ONE retained keyed attempt for the add dialog PER PERSON, in the session's CreateSubmitStore:
+    // an unresolved attempt reopens on exactly what was sent and Retry resends it. A person switch
+    // only hides it: returning to that person shows the same attempt and
+    // key; a session boundary or an account/unit switch erases them all. TWIN: Android
+    // EpisodesScreen addMemory (rememberCreateFormMemory) / web useFormWrite parked owners.
+    @ObservedObject private var submitStore = CreateSubmitStore.shared
+    private func episodeOwner(_ fid: String, _ memberId: String) -> WriteOwner {
+        formWriteOwner(repo, fid, memberId, "episodes", userId: session.me.id)
+    }
+    @State private var membersState: LoadState<[MemberDto]> = .loading
+    @State private var episodes: LoadState<[EpisodeOut]> = .loading
+    /// Where the paged episode history stopped; "Load more" advances it.
+    @State private var episodesMore = HistoryContinuationState()
+    @State private var episodeReadScope: String?
+    @State private var sleep: LoadState<[SleepEntryOut]> = .loading
+    @State private var factorReadings: LoadState<[MeasurementOut]> = .loading
+
+    var body: some View {
+        let fid = session.activeFamilyId
+        let memberList = membersState.value ?? []
+        let memberId = preselectMemberId ?? activePerson.memberId ?? session.selfMemberId
+            ?? memberList.first?.id
+
+        Group {
+            if let memberId {
+                content(fid: fid, memberId: memberId)
+            } else {
+                ScreenColumn("Episodes") {
+                    ListState(state: membersState, empty: "Add a person first.") { _ in
+                        CenteredLoader()
+                    }
+                }
+            }
+        }
+        .loadTask(id: "members|\(fid)", into: $membersState) { try await repo.api.members(fid) }
+    }
+
+    /// The ONE sender for Save and Retry (a closure, so both resend this exact frozen episode
+    /// through the keyed wrapper). Through the capturing wrapper an episode logged offline is queued
+    /// instead of lost; a captured one is not on the server yet, so only a synced save re-reads the
+    /// diary. A reviewed refusal is replaced by this new intent, never re-keyed.
+    /// TWIN: Android EpisodesScreen.kt AddEpisodeDialog onSave.
+    private var sendEpisode: (WriteSnapshot) -> Void { { proposal in
+        // The attempt belongs to the person it was written for (its store entry); a send hidden by a
+        // person switch became UNKNOWN, and only its Retry's answer settles it.
+        guard formWriteCurrent(proposal, repo: repo) else { return }
+        var submit = submitStore[proposal.owner]
+        let begun = submit.begin(snapshot: proposal)
+        submitStore[proposal.owner] = submit
+        guard let frozen = begun else { return }
+        let attempt = submit.attempt
+        let refused = reviewEpisode
+        Task { @MainActor in
+            let result = await runFormWrite(snapshot: frozen) { snapshot in
+                try await replaceReviewed(repo, refused) {
+                    try await repo.logEpisode(snapshot.owner.familyId, try snapshot.decoded(EpisodeCreate.self), idempotencyKey: snapshot.key)
+                }
+            }
+            guard formWriteCurrent(frozen, repo: repo), submitStore.settle(frozen, attempt: attempt, result) else { return }
+            if let outcome = result.outcome {
+                addOpen = false; reviewEpisode = nil
+                savedCapture = CaptureReceipt(key: frozen.key, outcome: outcome)
+                if outcome == .SYNCED { refresh += 1 }
+            }
+        }
+    } }
+
+    @ViewBuilder private func content(fid: String, memberId: String) -> some View {
+        let editable = canEdit(session)
+        let scope = "\(session.me.id)|\(fid)|\(memberId)"
+        let addOwner = episodeOwner(fid, memberId)
+        let addSubmit = submitStore[addOwner]
+        let read = scopedRead(episodes, readScope: episodeReadScope, owner: scope)
+        let captureRead = captures.current(repo)
+        let awaiting = captureRead.writes.contains { write in
+            guard write.familyId == fid, write.kind == "episode", write.willReplay,
+                  let body = try? JSONDecoder().decode(EpisodeCreate.self, from: Data(write.bodyJson.utf8)) else { return false }
+            return body.member_id == memberId
+        }
+        let saved = projection.baseline(read.value, !captureRead.ready || (!OfflineState.shared.shortCircuit && awaiting), failed: read.error != nil, scope: scope)
+        let pending = projection.update(captureRead.writes, Set((saved ?? []).map(\.id)), scope: scope)
+        let all = projectCapturedRows(saved ?? [], pending, fid, memberId, "episode", EpisodeOut.self)
+        let displayed: LoadState<[EpisodeOut]> = saved != nil || !all.isEmpty ? .loaded(all) : read
+
+        ScreenColumn("Episodes") {
+            if let text = savedCapture?.text(captureRead.writes) { MutedText(text) }
+            ForEach(captureRead.writes.filter { $0.familyId == fid && $0.kind == "episode" && $0.failureStatus != nil }, id: \.idempotencyKey) { write in
+                if let body = try? JSONDecoder().decode(EpisodeCreate.self, from: Data(write.bodyJson.utf8)), body.member_id == memberId {
+                    RefusedCaptureReceipt(repo: repo, write: write, title: "Episode refused: \(episodeKindLabel(body.kind))", noun: "episode",
+                        reviewLabel: "Review episode", onReview: { if addSubmit.snapshot == nil { reviewEpisode = write }; addOpen = true })
+                    if let notes = body.notes { MutedText(notes) }
+                }
+            }
+            if editable {
+                Button {
+                    if addSubmit.snapshot == nil { reviewEpisode = nil }
+                    addOpen = true
+                } label: {
+                    Text("Log episode").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+            }
+            ListState(
+                state: displayed,
+                empty: "No episodes logged. Track bounded events — a migraine attack, an " +
+                    "asthma flare, a hypo, a week of flu: when it started, how long, how bad."
+            ) { list in
+                let kinds = list.reduce(into: [String]()) { acc, e in
+                    if !acc.contains(e.kind) { acc.append(e.kind) }
+                }
+                if kinds.count > 1 {
+                    ChipRow(
+                        options: [("", "All")] + kinds.map { ($0, episodeKindLabel($0)) },
+                        selected: kindFilter
+                    ) { kindFilter = $0 }
+                }
+                let shown = kindFilter.isEmpty ? list : list.filter { $0.kind == kindFilter }
+                let ongoing = shown.filter { $0.ended_at == nil }
+                let past = shown.filter { $0.ended_at != nil }
+
+                if !ongoing.isEmpty {
+                    ongoingCard(ongoing, fid: fid, editable: editable)
+                }
+
+                severitySection(shown)
+                frequencyCard(shown)
+                patternsCard(shown)
+
+                if !past.isEmpty {
+                    historyCard(past, editable: editable)
+                }
+                HistoryContinuation(rows: $episodes, state: $episodesMore, idOf: { $0.id }) { cursor in
+                    try await repo.api.episodeHistory(fid, memberId: memberId, cursor: cursor)
+                }
+            }
+        }
+        .observeCaptures(repo, captures, "\(session.me.id)|\(fid)|\(memberId)")
+        .onChange(of: captures.confirmations) { _ in refresh += 1 }
+        .loadTask(id: "episodes|\(scope)|\(refresh)", into: $episodes) {
+            await MainActor.run { if !Task.isCancelled { episodeReadScope = scope } }
+            let window = try await repo.api.episodeHistory(fid, memberId: memberId)
+            await MainActor.run { if !Task.isCancelled { episodesMore = HistoryContinuationState(window) } }
+            return window.items
+        }
+        .loadTask(id: "sleep|\(memberId)", into: $sleep) {
+            try await repo.api.sleepEntries(fid, memberId: memberId)
+        }
+        .loadTask(id: ("factors|\(memberId)") + "|\(displayZone().identifier)", into: $factorReadings) {
+            try await repo.api.measurements(fid, memberId: memberId, maxPoints: 1000)
+        }
+        .sheet(isPresented: $addOpen) {
+            AddEpisodeDialog(
+                // An unresolved attempt reopens on exactly what was sent.
+                initial: (try? addSubmit.snapshot?.decoded(EpisodeCreate.self)) ?? reviewEpisode.flatMap { try? JSONDecoder().decode(EpisodeCreate.self, from: Data($0.bodyJson.utf8)) },
+                write: addSubmit,
+                onRetry: { if let snapshot = addSubmit.snapshot { sendEpisode(snapshot) } },
+                onStartNewAfterReview: { submitStore[addOwner].startNewAfterReview() },
+                onDismiss: { if !addSubmit.saving { addOpen = false; if addSubmit.snapshot == nil { submitStore.clear(addOwner) } } },
+                onSave: { create in
+                    // The keyed runner drops a tap while the last one is in flight and retries only
+                    // the frozen original, so a slow link cannot log the same attack twice.
+                    guard !addSubmit.editsLocked else { return }
+                    var body = create
+                    body.member_id = memberId
+                    do { sendEpisode(try formWriteSnapshot(body, owner: addOwner, submit: addSubmit)) }
+                    catch { submitStore[addOwner].end(formWriteFailureMessage(error, "Could not save episode.")) }
+                }
+            )
+        }
+        // A person switch hides the shown person's attempt (CreateSubmitStore, under its owner); an
+        // account or unit switch, like a session boundary, erases every attempt.
+        .retainsCreateSubmit(owner: addOwner) { _ in reviewEpisode = nil; addOpen = false }
+        .onReceive(NotificationCenter.default.publisher(for: TokenStore.sessionBoundaryChanged, object: repo.tokens).receive(on: DispatchQueue.main)) { _ in
+            reviewEpisode = nil; addOpen = false
+        }
+        .confirmDialog(
+            "Delete this \(episodeKindLabel(confirmDelete?.kind ?? "episode").lowercased())?",
+            isPresented: Binding(get: { confirmDelete != nil }, set: { if !$0 { confirmDelete = nil } }),
+            message: "This removes the episode from the diary. This can't be undone.",
+            confirmLabel: "Delete"
+        ) {
+            if let e = confirmDelete {
+                Task {
+                    _ = try? await repo.api.deleteEpisode(fid, e.id)
+                    confirmDelete = nil
+                    refresh += 1
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private func ongoingCard(_ ongoing: [EpisodeOut], fid: String, editable: Bool) -> some View {
+        SectionCard("Ongoing") {
+            ForEach(ongoing) { e in
+                HStack(spacing: 8) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(episodeKindLabel(e.kind)).font(.body).fontWeight(.medium)
+                        MutedText(
+                            ([
+                                "started \(fmtInstant(measuredMillis(e.started_at)))",
+                                e.severity.map { "severity \($0)/10" },
+                            ] as [String?]).compactMap { $0 }.joined(separator: " · ")
+                        )
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    if editable {
+                        Button("End now") {
+                            Task {
+                                _ = try? await repo.api.updateEpisode(
+                                    fid, e.id, EpisodeUpdate(ended_at: nowIso())
+                                )
+                                refresh += 1
+                            }
+                        }
+                    }
+                }
+                .padding(.vertical, 6)
+                Divider().overlay(Color.brandBorder)
+            }
+        }
+    }
+
+    // Severity over time — the shared chart (kind filter applies).
+    @ViewBuilder private func severitySection(_ shown: [EpisodeOut]) -> some View {
+        let points = shown
+            .filter { $0.severity != nil }
+            .sorted { $0.started_at < $1.started_at }
+            .map { e in
+                MeasurementOut(
+                    id: e.id,
+                    member_id: e.member_id,
+                    metric_type: "other",
+                    unit: "",
+                    measured_at: e.started_at,
+                    value: Double(e.severity!),
+                    custom_metric: "Severity"
+                )
+            }
+        if points.count > 1 {
+            SectionCard("Severity over time") {
+                MeasurementChart(points: points, yLabel: "Severity (0–10)", trendCaption: true)
+            }
+        }
+    }
+
+    // Frequency — episodes per month, last 6 months (TWIN: web episodesPerMonth).
+    @ViewBuilder private func frequencyCard(_ shown: [EpisodeOut]) -> some View {
+        SectionCard("Frequency (last 6 months)") {
+            let now = YearMonth.from(LocalDate.now())
+            let monthly: [(String, Int)] = (0...5).reversed().map { back in
+                let ym = now.minusMonths(back)
+                let key = String(format: "%04d-%02d", ym.year, ym.month) // YYYY-MM
+                return (key, shown.filter { localMonth($0.started_at) == key }.count)
+            }
+            let maxCount = max(1, monthly.map { $0.1 }.max() ?? 1)
+            HStack(alignment: .bottom, spacing: 8) {
+                ForEach(monthly, id: \.0) { m in
+                    VStack(spacing: 2) {
+                        Text("\(m.1)").font(.caption).fontWeight(.medium)
+                        UnevenRoundedRectangle(topLeadingRadius: 4, topTrailingRadius: 4)
+                            .fill(Color.brandPrimary.opacity(0.7))
+                            .frame(height: CGFloat(m.1) / CGFloat(maxCount) * 64 + 2)
+                            .frame(maxWidth: .infinity)
+                            .accessibilityHidden(true)
+                        MutedText(String(m.0.suffix(2)))
+                    }
+                    .frame(maxWidth: .infinity)
+                }
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(
+                "Episodes per month: " + monthly.map { "\($0.0): \($0.1)" }.joined(separator: ", ")
+            )
+        }
+    }
+
+    // "What tends to come before these?" — local, zero egress, honestly framed.
+    private func buildFactors() -> [(String, [String: Double])] {
+        var factors: [(String, [String: Double])] = []
+        var sleepByDay: [String: Double] = [:]
+        for s in sleep.value ?? [] where s.duration_min != nil {
+            sleepByDay[s.night_of] = s.duration_min! / 60
+        }
+        if !sleepByDay.isEmpty {
+            factors.append(("Short/long sleep the night before", sleepByDay))
+        }
+        for (label,days) in measurementDailyFactors(factorReadings.value ?? []) {
+            factors.append(("\(label) the day before",days))
+        }
+        return factors
+    }
+
+    @ViewBuilder private func patternsCard(_ shown: [EpisodeOut]) -> some View {
+        let correlations = Array(episodeTriggerCorrelations(shown, buildFactors()).prefix(3))
+        if !correlations.isEmpty {
+            SectionCard("Patterns (experimental)") {
+                ForEach(correlations, id: \.label) { c in
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(c.label).font(.body).fontWeight(.medium)
+                        MutedText(
+                            "\(correlationLabel(c.r)) \(c.r > 0 ? "positive" : "negative") " +
+                            "association (r = \(String(format: "%.2f", c.r))) · \(c.n) days observed · " +
+                            "\(c.episodeDays) episode days"
+                        )
+                    }
+                    .padding(.vertical, 6)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    Divider().overlay(Color.brandBorder)
+                }
+                MutedText(
+                    "Computed on this device over your own data — nothing leaves your record. " +
+                    "Correlation is not cause; treat these as questions to explore with a " +
+                    "clinician, not answers."
+                )
+            }
+        }
+    }
+
+    @ViewBuilder private func historyCard(_ past: [EpisodeOut], editable: Bool) -> some View {
+        SectionCard("History") {
+            ForEach(past) { e in
+                HStack(spacing: 8) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(
+                            episodeKindLabel(e.kind) + (e.severity.map { " · \($0)/10" } ?? "")
+                        )
+                        .font(.body)
+                        .fontWeight(.medium)
+                        MutedText(
+                            ([
+                                fmtInstant(measuredMillis(e.started_at)),
+                                episodeDuration(e),
+                                e.fields?["aura"] == "yes" ? "aura" : nil,
+                                e.notes,
+                            ] as [String?]).compactMap { $0 }.joined(separator: " · ")
+                        )
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    if editable {
+                        Button("✕") { confirmDelete = e }
+                            .accessibilityLabel("Delete this episode")
+                    }
+                }
+                .padding(.vertical, 6)
+                Divider().overlay(Color.brandBorder)
+            }
+        }
+    }
+}
+
+private func nowIso() -> String {
+    let f = ISO8601DateFormatter()
+    f.formatOptions = [.withInternetDateTime]
+    f.timeZone = .current
+    return f.string(from: Date())
+}
+
+/// Current local time as "HH:MM" (Kotlin `LocalTime.now().toString().take(5)`).
+private func currentHHMM() -> String {
+    let c = Calendar.current.dateComponents([.hour, .minute], from: Date())
+    return String(format: "%02d:%02d", c.hour ?? 12, c.minute ?? 0)
+}
+
+/// Add whole minutes to a "YYYY-MM-DDTHH:MM:SS" local datetime — Kotlin
+/// `LocalDateTime.parse(started).plusMinutes(n).toString()` parity (seconds stay zero, so
+/// the output drops them exactly like java.time's toString).
+private func plusMinutesIso(_ startedIso: String, _ minutes: Int) -> String {
+    let parts = startedIso.split(separator: "T", maxSplits: 1)
+    guard parts.count == 2, let d = LocalDate.parse(String(parts[0])) else { return startedIso }
+    let tp = parts[1].split(separator: ":")
+    let h = tp.count > 0 ? Int(tp[0]) ?? 0 : 0
+    let m = tp.count > 1 ? Int(tp[1]) ?? 0 : 0
+    let total = h * 60 + m + minutes
+    let date2 = d.plusDays(total / 1440)
+    let rem = total % 1440
+    return "\(date2.description)T" + String(format: "%02d:%02d", rem / 60, rem % 60)
+}
+
+private struct AddEpisodeDialog: View {
+    var initial: EpisodeCreate? = nil
+    let write: CreateSubmit
+    let onRetry: () -> Void
+    let onStartNewAfterReview: () -> Void
+    let onDismiss: () -> Void
+    let onSave: (EpisodeCreate) -> Void
+    @State private var leaving = false
+    private var saving: Bool { write.saving }
+    private func close() {
+        guard !write.saving else { return }
+        if write.snapshot != nil { leaving = true } else { onDismiss() }
+    }
+
+    @State private var kind = "migraine"
+    @State private var customKind = ""
+    @State private var date = today()
+    @State private var time = currentHHMM()
+    @State private var ongoing = false
+    @State private var durationH = ""
+    @State private var severity = ""
+    @State private var aura = false
+    @State private var notes = ""
+
+    private var finalKind: String {
+        kind == "custom"
+            ? customKind.trimmed.lowercased()
+                .replacingOccurrences(of: "\\s+", with: "_", options: .regularExpression)
+            : kind
+    }
+
+    private var valid: Bool {
+        !finalKind.isEmpty && !date.isEmpty && (ongoing || parseNumber(durationH) != nil)
+    }
+
+    private func save() {
+        var started = "\(date)T\(time.isEmpty ? "12:00" : time):00"
+        let hours = parseNumber(durationH)
+        var ended: String? = (!ongoing && hours != nil && hours! > 0)
+            ? plusMinutesIso(started, Int(hours! * 60)) : nil
+        if let initial {
+            let instant = Date(timeIntervalSince1970: Double(measuredMillis(initial.started_at)) / 1000)
+            let clock = DateFormatter(); clock.timeZone = displayZone(); clock.dateFormat = "HH:mm"
+            let originalHours = initial.ended_at.map { Double(measuredMillis($0) - measuredMillis(initial.started_at)) / 3_600_000 }
+            if date == isoDate(instant, in: displayZone()), time == clock.string(from: instant),
+               ongoing == (initial.ended_at == nil), ongoing || hours == originalHours {
+                started = initial.started_at; ended = initial.ended_at
+            }
+        }
+        onSave(
+            EpisodeCreate(
+                member_id: "",
+                started_at: started,
+                ended_at: ended,
+                kind: finalKind,
+                severity: Int(severity.trimmed),
+                notes: notes.blankToNil,
+                fields: (EPISODE_AURA_KINDS.contains(finalKind) && aura) ? ["aura": "yes"] : nil
+            )
+        )
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                ContentColumn {
+                    VStack(alignment: .leading, spacing: 8) {
+                        MutedText("A bounded event — an attack or flare: when it started, how long, how bad.")
+                        MutedText("What kind")
+                        ChipRow(
+                            options: EPISODE_KINDS + [("custom", "Other…")],
+                            selected: kind
+                        ) { kind = $0 }
+                        if kind == "custom" {
+                            Field("Kind (e.g. cluster headache)", text: $customKind)
+                        }
+                        DateField("Date", value: date) { date = $0 }
+                        TimeField("Start time", value: time) { time = $0 }
+
+                        MutedText("How bad? (0–10, optional)")
+                        ChipRow(
+                            options: (0...10).map { (String($0), String($0)) },
+                            selected: severity
+                        ) { severity = (severity == $0) ? "" : $0 }
+                        if let s = Int(severity.trimmed) {
+                            MutedText(episodeSeverityWord(s))
+                        }
+
+                        MutedText("Status")
+                        ChipRow(
+                            options: [("ongoing", "Ongoing"), ("resolved", "Resolved")],
+                            selected: ongoing ? "ongoing" : "resolved"
+                        ) { ongoing = ($0 == "ongoing") }
+                        if !ongoing {
+                            MutedText("How long did it last?")
+                            ChipRow(
+                                options: EPISODE_DURATION_PRESETS.map { (String($0.1), $0.0) },
+                                selected: durationH
+                            ) { durationH = $0 }
+                            DecimalField("How long (hours)", text: $durationH, error: !durationH.isBlank && parseNumber(durationH) == nil ? "Enter a number." : nil) { _, _ in }
+                        }
+                        if EPISODE_AURA_KINDS.contains(finalKind) {
+                            ToggleRow(label: "Aura beforehand?", checked: aura) { aura = $0 }
+                        }
+                        Field("Notes (optional)", text: $notes)
+                    }
+                    .padding(16)
+                    .disabled(write.editsLocked)
+                }
+            }
+            .background(Color.brandBackground)
+            .navigationTitle("Log an episode")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel", action: close).disabled(saving)
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(saving ? "Saving…" : "Save", action: save)
+                        .fontWeight(.semibold)
+                        .disabled(write.editsLocked || !valid)
+                }
+            }
+        }
+        .safeAreaInset(edge: .bottom) {
+            FormActionMessage(error: write.error, onRetry: write.canRetry ? onRetry : nil,
+                retryEnabled: !write.saving, failureRevision: write.failureRevision,
+                onStartNewAfterReview: write.phase == .PARKED ? onStartNewAfterReview : nil)
+        }
+        .confirmationDialog("This save hasn't been confirmed. Leave this form?", isPresented: $leaving, titleVisibility: .visible) {
+            Button("Leave form", role: .destructive, action: onDismiss)
+            Button("Keep editing", role: .cancel) {}
+        } message: { Text("Check your saved history before starting a new entry.") }
+        .onAppear {
+            guard let initial else { return }
+            kind = EPISODE_KINDS.contains { $0.0 == initial.kind } ? initial.kind : "custom"
+            customKind = initial.kind
+            let started = Date(timeIntervalSince1970: Double(measuredMillis(initial.started_at)) / 1000)
+            date = isoDate(started, in: displayZone())
+            let clock = DateFormatter(); clock.timeZone = displayZone(); clock.dateFormat = "HH:mm"
+            time = clock.string(from: started)
+            ongoing = initial.ended_at == nil
+            if let ended = initial.ended_at { durationH = formatDecimalInput(Double(measuredMillis(ended) - measuredMillis(initial.started_at)) / 3_600_000) }
+            severity = initial.severity.map(String.init) ?? ""
+            notes = initial.notes ?? ""
+            aura = initial.fields?["aura"] == "yes"
+        }
+        .interactiveDismissDisabled(saving || write.snapshot != nil)
+        .presentationDetents([.medium, .large])
+    }
+}
+
+/// Local month key ("YYYY-MM") of an ISO instant in the DEVICE zone — web twin parity
+/// (episodes near a month boundary must land in the same bar on both clients).
+private func localMonth(_ iso: String) -> String {
+    let d = Date(timeIntervalSince1970: Double(measuredMillis(iso)) / 1000.0)
+    return String(isoDate(d).prefix(7))
+}
+
+private extension String {
+    var trimmed: String { trimmingCharacters(in: .whitespacesAndNewlines) }
+    /// Kotlin `.trim().ifBlank { null }`.
+    var blankToNil: String? {
+        let t = trimmed
+        return t.isEmpty ? nil : t
+    }
+
+    /// Kotlin `replaceFirstChar { it.uppercase() }`.
+    func replaceFirstCharUppercase() -> String {
+        isEmpty ? self : prefix(1).uppercased() + dropFirst()
+    }
+}

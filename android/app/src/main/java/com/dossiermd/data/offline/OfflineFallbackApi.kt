@@ -1,0 +1,715 @@
+package com.dossiermd.data.offline
+
+import com.dossiermd.data.ConditionPackCatalog
+import com.dossiermd.data.HubDataOut
+import com.dossiermd.data.HubDataRequest
+import com.dossiermd.data.HubOut
+import com.dossiermd.data.HubSummaryOut
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import com.dossiermd.data.ApiService
+import com.dossiermd.data.CycleLogOut
+import com.dossiermd.data.DailyCheckinOut
+import com.dossiermd.data.DoseLogOut
+import com.dossiermd.data.EpisodeOut
+import com.dossiermd.data.EventOut
+import com.dossiermd.data.JournalEntryOut
+import com.dossiermd.data.Me
+import com.dossiermd.data.MeasurementOut
+import com.dossiermd.data.MemberDto
+import com.dossiermd.data.NewbornLogOut
+import com.dossiermd.data.NotificationOut
+import com.dossiermd.data.PregnancyLogOut
+import com.dossiermd.data.PregnancyOut
+import com.dossiermd.data.RecordOut
+import com.dossiermd.data.SleepEntryOut
+import com.dossiermd.data.StandTestOut
+import com.dossiermd.data.SupplementIntakeOut
+import com.dossiermd.data.SupplementOut
+import com.dossiermd.ui.ReadObservation
+import com.dossiermd.ui.ReadFailure
+import com.dossiermd.ui.ReadFailureKind
+import com.dossiermd.ui.readFailure
+import kotlinx.coroutines.currentCoroutineContext
+import com.dossiermd.ui.OfflineState
+import com.google.gson.Gson
+import com.google.gson.reflect.TypeToken
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import retrofit2.HttpException
+import java.io.IOException
+import java.util.UUID
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.ResponseBody.Companion.toResponseBody
+
+// A UTF-8 byte ceiling keeps whole-response snapshots bounded (canonical P6 constant name).
+internal const val HUB_DATA_VAULT_MAX_CHARS = 262_144
+
+/**
+ * The read fallback: wraps the Retrofit [ApiService] so the vaulted
+ * dataset GETs stay **network-first** while connected, switch to immediate vault reads once known
+ * offline, and when the attempt could not reach DossierMD serve the last-synced vault copy and
+ * raise the global offline banner ([OfflineState]). A network answer is reported as
+ * [OfflineState.markReachable] — automatic evidence, which may not end an offline episode younger
+ * than its dwell (pinned by `OfflineFlapLadderTest`). Every other endpoint passes
+ * straight through (`by delegate`), so ALL the app's call sites gain offline reads with zero
+ * changes — one concept, one place.
+ *
+ * **Which failures fall back is [OfflinePolicy.isUnreachable]'s answer, not the exception type.**
+ * "Could not reach DossierMD" is any [IOException] (no network, timeout, DNS, TLS), any 5xx (a
+ * proxy's 502/503/504 while the server restarts), and a 401/403 that is NOT our API's own JSON
+ * (a captive portal's, a WAF's or a reverse-proxy auth gate's HTML). Everything else DossierMD
+ * said itself — 400/404/409/422, and a JSON 401/403 — is NEVER a fallback trigger: auth and
+ * validation problems must surface, not be masked by stale data. `retrofit2.HttpException` is a
+ * RuntimeException, so a gate of `catch (e: IOException)` alone used to let every proxy 5xx skip
+ * the snapshot.
+ *
+ * **The network attempt is an INNER bound** ([OfflinePolicy.VAULT_ATTEMPT_DEADLINE_MS]), strictly
+ * shorter than the OUTER bound every screen puts round the call (`boundedRead` / `scopedRead` /
+ * `MoreSummaries`, all [OfflinePolicy.READ_DEADLINE_MS]). The screen's timer is installed first,
+ * so at a tie it always wins: it cancels this attempt, the snapshot is never read and
+ * [OfflineState.markOffline] never runs. The gap between the two is what the snapshot's
+ * decryption has to fit in. Pinned in `OfflineFallbackDeadlineTest`.
+ *
+ * The vault stores each dataset as the *whole-family* fetch; the caller's query params
+ * (member/metric/kind/date window) are re-applied here client-side. `limit`/`offset`/
+ * `max_points` are ignored offline — the snapshot is already server-bounded (90-day default
+ * windows, 1000-point downsample). Date-window filters compare ISO strings lexicographically
+ * (exact-format nuances are an acceptable offline approximation).
+ */
+class OfflineFallbackApi(
+    private val delegate: ApiService,
+    private val vault: OfflineVault,
+    // Where the hub-data write-through runs — off the caller's path, so sealing a blob never
+    // slows an online read. Tests pass an Unconfined scope to make the write synchronous.
+    private val writeScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+    private val publication: () -> VaultRefreshGuard? = { null },
+) : ApiService by delegate {
+
+    private val gson = Gson()
+
+    private suspend fun <T : Any> cached(
+        familyId: String?,
+        dataset: String,
+        type: TypeToken<T>,
+        filter: (T) -> T,
+    ): Triple<T, Long, String>? {
+        val scope = vault.activeScope() ?: return null
+        if (familyId != null && familyId != scope.second) return null
+        return withContext(Dispatchers.IO) {
+            // AndroidKeyStore may process bulk GCM in slow secure-element chunks. Neither
+            // disk/crypto nor JSON decoding may run on the caller's UI dispatcher.
+            if (vault.activeScope() != scope) return@withContext null
+            val stored = vault.read(scope.first, familyId ?: scope.second, dataset)
+                ?: return@withContext null
+            val parsed = runCatching { gson.fromJson<T>(if (dataset == VaultDatasets.SUPPLEMENT_INTAKES) intakeRowsJson(stored.first) else stored.first, type.type) }.getOrNull()
+                ?: return@withContext null
+            if (vault.activeScope() != scope) return@withContext null
+            Triple(filter(parsed), stored.second, stored.first)
+        }
+    }
+
+    /** Network first while connected; once known offline, read the vault without touching Retrofit. */
+    private suspend fun <T : Any> fallback(
+        familyId: String?,
+        dataset: String,
+        type: TypeToken<T>,
+        filter: (T) -> T = { it },
+        onCached: ((Long, String) -> Unit)? = null,
+        allowCached: Boolean = true,
+        call: suspend () -> T,
+    ): T {
+        // `shortCircuit` is `offline` MINUS a retry the user asked for: on a retry, take the
+        // network-first path below rather than answering from the snapshot, or "Try again" never
+        // reaches the network and can only repeat the answer it was tapped on.
+        if (allowCached && OfflineState.shortCircuit) {
+            val saved = cached(familyId, dataset, type, filter)
+                ?: throw IOException("No saved $dataset data is available offline")
+            OfflineState.markOffline(saved.second)
+            onCached?.invoke(saved.second, saved.third)
+            currentCoroutineContext()[ReadObservation]?.record(
+                ReadFailure(ReadFailureKind.CONNECTION), saved.second,
+            )
+            return saved.first
+        }
+
+        val failure: Exception = try {
+            // A read that never answers is a transport failure with extra steps. The socket
+            // timeouts don't bound it (they're per-read inactivity timers, and DNS isn't covered
+            // at all), so a network that associates but never routes — hospital Wi-Fi, one bar —
+            // can hold a screen open indefinitely. Bound it here, once, for every vaulted read.
+            val fresh = withTimeoutOrNull(OfflinePolicy.VAULT_ATTEMPT_DEADLINE_MS) { call() }
+            if (fresh != null) {
+                // AUTOMATIC evidence, so the damped exit, never the authoritative `markOnline`: that
+                // one forgets the flap history, so the dwell could never grow on a flapping link, and
+                // it let a read issued BEFORE a stall end the episode that stall had just started.
+                // The fresh answer is served either way; only the global flag waits for the dwell.
+                OfflineState.markReachable()
+                return fresh
+            }
+            // An InterruptedIOException, as boundedRead raises for its own deadline: with no
+            // snapshot this IS what the screen is handed, and a plain IOException is not a
+            // transport failure to `OfflinePolicy.isTransportFailure` — so the user was shown
+            // "read timed out after 12000 ms" instead of "you're offline".
+            java.io.InterruptedIOException("read timed out after ${OfflinePolicy.VAULT_ATTEMPT_DEADLINE_MS} ms")
+        } catch (e: IOException) {
+            e
+        } catch (e: HttpException) {
+            // A proxy's 5xx, or an appliance's HTML 401/403, is "we could not reach DossierMD" —
+            // the snapshot answers exactly as for a dropped connection. Anything DossierMD said
+            // itself (a 4xx, a JSON 401/403) still surfaces unchanged.
+            if (!OfflinePolicy.isUnreachable(e)) throw e
+            e
+        }
+        if (!allowCached) throw failure
+        val saved = cached(familyId, dataset, type, filter) ?: throw failure
+        OfflineState.markOffline(saved.second)
+        onCached?.invoke(saved.second, saved.third)
+        currentCoroutineContext()[ReadObservation]?.record(readFailure(failure), saved.second)
+        return saved.first
+    }
+
+    // Lexicographic ISO window check (dates and datetimes share the sortable prefix).
+    private fun inWindow(value: String?, start: String?, end: String?): Boolean {
+        if (value == null) return start == null
+        if (start != null && value < start) return false
+        if (end != null && value.substring(0, minOf(value.length, end.length)) > end) return false
+        return true
+    }
+
+    override suspend fun me(): Me =
+        fallback(null, VaultDatasets.ME, object : TypeToken<Me>() {}) { delegate.me() }
+
+    override suspend fun featureFlags(familyId: String?): Map<String, Boolean> =
+        delegate.featureFlags(familyId) // Availability for work is always a live read.
+
+    override suspend fun members(familyId: String): List<MemberDto> =
+        fallback(familyId, VaultDatasets.MEMBERS, object : TypeToken<List<MemberDto>>() {}) {
+            delegate.members(familyId)
+        }
+
+    /** One person, served from the vaulted roster offline — the same dataset, so the person
+     *  page, the log-reading flow and the history routes all resolve a member the one way. */
+    override suspend fun member(familyId: String, memberId: String): MemberDto =
+        fallback(
+            familyId, VaultDatasets.MEMBERS, object : TypeToken<List<MemberDto>>() {},
+            filter = { list -> list.filter { it.id == memberId } },
+        ) { listOf(delegate.member(familyId, memberId)) }
+            .firstOrNull() ?: throw IOException("No saved copy of this person is available offline")
+
+    // The single-record read projects the SAME scoped records snapshot; a missing row
+    // is "no saved copy", never another record. Associations stay unvaulted (no fallback).
+    override suspend fun record(familyId: String, recordId: String): RecordOut =
+        fallback(
+            familyId, VaultDatasets.RECORDS, object : TypeToken<List<RecordOut>>() {},
+            filter = { rows -> rows.filter { it.id == recordId } },
+        ) { listOf(delegate.record(familyId, recordId)) }
+            .firstOrNull() ?: throw IOException("No saved copy of this record is available offline")
+
+    override suspend fun records(
+        familyId: String,
+        memberId: String?,
+        limit: Int?,
+        offset: Int?,
+    ): List<RecordOut> = fallback(
+        familyId, VaultDatasets.RECORDS, object : TypeToken<List<RecordOut>>() {},
+        filter = { list -> list.filter { memberId == null || it.member_id == memberId } },
+    ) { delegate.records(familyId, memberId, limit, offset) }
+
+    override suspend fun supplements(
+        familyId: String,
+        memberId: String?,
+        includeInactive: Boolean,
+        kind: String?,
+    ): List<SupplementOut> = fallback(
+        familyId, VaultDatasets.SUPPLEMENTS, object : TypeToken<List<SupplementOut>>() {},
+        filter = { list ->
+            list.filter {
+                (memberId == null || it.member_id == memberId) &&
+                    (kind == null || it.kind == kind) &&
+                    (includeInactive || it.active)
+            }
+        },
+    ) { delegate.supplements(familyId, memberId, includeInactive, kind) }
+
+    override suspend fun supplementIntakes(
+        familyId: String,
+        supplementId: String?,
+        memberId: String?,
+        start: String?,
+        end: String?,
+        limit: Int?,
+        dayTimezone: String?,
+    ): List<SupplementIntakeOut> =
+        supplementIntakesCovered(familyId, supplementId, memberId, start, end, limit, dayTimezone).rows
+
+    /**
+     * The intake read with the coverage metadata of THIS answer. With [dayTimezone] a
+     * timestamped row belongs to its day in that zone and a date-only row to its `taken_on`; a
+     * saved snapshot keeps every matching known row (a lower bound, including rows whose day is
+     * unreadable, so the nutrient reducer can mark itself incomplete) but certifies the zoned read
+     * only when it was saved on exactly that basis and zone — the taken_on sweep never is.
+     */
+    suspend fun supplementIntakesCovered(
+        familyId: String, supplementId: String? = null, memberId: String? = null,
+        start: String? = null, end: String? = null, limit: Int? = null, dayTimezone: String? = null,
+    ): IntakeHistoryRead {
+        val today = java.time.LocalDate.now()
+        val fetchStart = start ?: today.minusDays(366).toString()
+        val fetchEnd = end ?: today.toString()
+        var coverage: IntakeCoverage? = liveIntakeCoverage(fetchStart, fetchEnd, limit, dayTimezone)
+        val rows = fallback(
+        familyId, VaultDatasets.SUPPLEMENT_INTAKES, object : TypeToken<List<SupplementIntakeOut>>() {},
+        onCached = { stamp, json ->
+            val saved = savedIntakeCoverage(json, stamp)
+            coverage = if (dayTimezone == null || saved.certifies(dayTimezone)) saved else null
+        },
+        filter = { list ->
+            list.filter {
+                (supplementId == null || it.supplement_id == supplementId) &&
+                    (memberId == null || it.member_id == memberId) &&
+                    if (dayTimezone == null) {
+                        inWindow(it.taken_on, start, end)
+                    } else {
+                        val day = intakeEvidenceDay(it.taken_on, it.taken_at, dayTimezone)
+                        day == null || inWindow(day, start, end)
+                    }
+            }
+        },
+    ) { delegate.supplementIntakes(familyId, supplementId, memberId, fetchStart, fetchEnd, limit, dayTimezone) }
+        return IntakeHistoryRead(rows, coverage)
+    }
+
+    override suspend fun measurements(
+        familyId: String,
+        memberId: String?,
+        metricType: String?,
+        start: String?,
+        end: String?,
+        limit: Int?,
+        offset: Int?,
+        maxPoints: Int?,
+        customMetric: String?,
+        tz: String,
+    ): List<MeasurementOut> {
+        val window = com.dossiermd.ui.measurementRequestBounds(start, end, tz)
+        return fallback(
+        familyId, VaultDatasets.MEASUREMENTS, object : TypeToken<List<MeasurementOut>>() {},
+        filter = { list ->
+            list.filter {
+                (memberId == null || it.member_id == memberId) &&
+                    (metricType == null || it.metric_type == metricType) &&
+                    (customMetric == null || it.custom_metric == customMetric) &&
+                    inMeasurementWindow(it.measured_at, window.start, window.end)
+            }
+        },
+    ) { delegate.measurements(familyId, memberId, metricType, window.start, window.end, limit, offset, maxPoints, customMetric, window.tz) }
+    }
+
+    override suspend fun events(
+        familyId: String,
+        memberId: String?,
+        start: String?,
+        end: String?,
+        limit: Int?,
+    ): List<EventOut> = fallback(
+        familyId, VaultDatasets.EVENTS, object : TypeToken<List<EventOut>>() {},
+        filter = { list ->
+            list.filter {
+                (memberId == null || it.member_id == memberId) &&
+                    inWindow(it.scheduled_for, start, end)
+            }
+        },
+    ) { delegate.events(familyId, memberId, start, end, limit) }
+
+    override suspend fun doses(
+        familyId: String,
+        memberId: String?,
+        kind: String?,
+        start: String?,
+        end: String?,
+        limit: Int?,
+    ): List<DoseLogOut> = fallback(
+        familyId, VaultDatasets.DOSES, object : TypeToken<List<DoseLogOut>>() {},
+        filter = { list ->
+            list.filter {
+                (memberId == null || it.member_id == memberId) &&
+                    (kind == null || it.kind == kind) &&
+                    inWindow(it.taken_at, start, end)
+            }
+        },
+    ) { delegate.doses(familyId, memberId, kind, start, end, limit) }
+
+    override suspend fun sleepEntries(
+        familyId: String,
+        memberId: String?,
+        start: String?,
+        end: String?,
+        limit: Int?,
+    ): List<SleepEntryOut> = fallback(
+        familyId, VaultDatasets.SLEEP_ENTRIES, object : TypeToken<List<SleepEntryOut>>() {},
+        filter = { list ->
+            list.filter {
+                (memberId == null || it.member_id == memberId) &&
+                    inWindow(it.night_of, start, end)
+            }
+        },
+    ) { delegate.sleepEntries(familyId, memberId, start, end, limit) }
+
+    // --- DIY hubs. VaultSync refreshes lists and visible layouts;
+    // visited lists/layouts and the last hub-data response also write through on LIVE success.
+    // Re-resolving every hub in VaultSync would run the resolver N times per refresh. A draft
+    // preview (`tiles`, no `hub_id`) is never vaulted and never served offline — editing is
+    // online-only.
+
+    override suspend fun conditionPackCatalog(familyId: String): ConditionPackCatalog {
+        val owner = vault.activeScope()?.takeIf { it.second == familyId }
+        val queue = owner?.let { vault.queue(it.first) }
+        val epoch = publication()
+        return fallback(familyId, VaultDatasets.CONDITION_PACK_CATALOG, object : TypeToken<ConditionPackCatalog>() {}) {
+            delegate.conditionPackCatalog(familyId).also {
+                if (owner != null && queue != null) rememberSnapshot(owner, queue, epoch, VaultDatasets.CONDITION_PACK_CATALOG, it)
+            }
+        }
+    }
+
+    override suspend fun memberHubs(familyId: String, memberId: String): List<HubSummaryOut> {
+        val owner = vault.activeScope()?.takeIf { it.second == familyId }
+        val queue = owner?.let { vault.queue(it.first) }
+        val epoch = publication()
+        return fallback(familyId, VaultDatasets.hubList(memberId), object : TypeToken<List<HubSummaryOut>>() {}) {
+            delegate.memberHubs(familyId, memberId).also {
+                if (owner != null && queue != null) rememberSnapshot(owner, queue, epoch, VaultDatasets.hubList(memberId), it)
+            }
+        }
+    }
+
+    override suspend fun hub(familyId: String, hubId: String): HubOut {
+        val owner = vault.activeScope()?.takeIf { it.second == familyId }
+        val queue = owner?.let { vault.queue(it.first) }
+        val epoch = publication()
+        return fallback(familyId, VaultDatasets.hubLayout(hubId), object : TypeToken<HubOut>() {}) {
+            delegate.hub(familyId, hubId).also {
+                if (owner != null && queue != null) rememberSnapshot(owner, queue, epoch, VaultDatasets.hubLayout(hubId), it)
+            }
+        }
+    }
+
+    // TWIN: iOS OfflineFallbackApi.hubData ↔ web useHubs.useHubData. A denial quarantines
+    // every window/source for this reader/family/person, including across process restarts.
+    // Fresh responses recover live access even if storage fails; offline access requires
+    // both the fresh snapshot and its authorization marker to be persisted successfully.
+    private fun hubAccess(owner: Pair<String, String>, memberId: String): HubAccessState? {
+        vault.hubAccessStates.value[listOf(owner.first, owner.second, memberId)]?.let { return it }
+        val key = VaultDatasets.hubAccess(memberId)
+        val stored = vault.read(owner.first, owner.second, key)
+        if (stored == null) {
+            check(!vault.hasActiveSnapshot(key)) { "Hub access state is unavailable" }
+            return null
+        }
+        return checkNotNull(gson.fromJson(stored.first, HubAccessState::class.java)).also {
+            vault.setHubAccessState(owner.first, owner.second, memberId, it)
+        }
+    }
+
+    private fun hubDenial(status: Int) = HttpException(retrofit2.Response.error<Any>(
+        status, "{\"detail\":\"You don't have access to this.\"}".toResponseBody("application/json".toMediaType()),
+    ))
+
+    /** A personal target change makes every saved summary of the family stale (its policy). */
+    private suspend fun retireSummaries(familyId: String) = withContext(Dispatchers.IO) {
+        val owner = vault.activeScope()?.takeIf { it.second == familyId } ?: return@withContext
+        val retire = { synchronized(vault) { if (vault.activeScope() == owner) MeasurementSummaryVault.invalidate(vault, owner.first, familyId) } }
+        runCatching { publication()?.publish(retire) ?: retire() }
+    }
+
+    override suspend fun setMetricRange(familyId: String, body: com.dossiermd.data.MetricRangeUpsert): com.dossiermd.data.MetricRangeOut =
+        delegate.setMetricRange(familyId, body).also { retireSummaries(familyId) }
+
+    override suspend fun deleteMetricRange(familyId: String, rangeId: String) {
+        delegate.deleteMetricRange(familyId, rangeId)
+        retireSummaries(familyId)
+    }
+
+    /**
+     * One EXACT summary scope, network-first. A successful answer is written
+     * through as that scope's envelope (an answer without the series proves it absent: an empty
+     * envelope). When DossierMD cannot be reached — or is already known unreachable — the saved
+     * envelope for exactly this scope answers, with the global offline banner stamped at its
+     * sync time; none is "Summary unavailable offline for this window". A typed refusal
+     * (409/422, JSON 401/403) always surfaces: a cached summary never hides it.
+     * TWIN: iOS OfflineFallbackApi.measurementSummaries(for:).
+     */
+    suspend fun measurementSummariesFor(familyId: String, scope: com.dossiermd.ui.SummaryScope): List<com.dossiermd.data.SeriesSummaryOut> {
+        val call: suspend () -> List<com.dossiermd.data.SeriesSummaryOut> = {
+            delegate.measurementsSummary(
+                familyId, scope.memberId, scope.metric, scope.customMetric,
+                start = scope.window.start, end = scope.window.end, tz = scope.window.tz,
+                histBins = scope.histBins, agpSlots = scope.agpSlots,
+            )
+        }
+        val stamp = vault.scopeStamp()
+        val owner = stamp.scope?.takeIf { it.second == familyId } ?: return call()
+        // Captured BEFORE the request: an invalidation while it is on the wire moves the epoch,
+        // and the pre-change answer is then returned but never saved.
+        val epoch = vault.summaryEpoch(owner.first, familyId)
+        suspend fun saved(failure: Exception): List<com.dossiermd.data.SeriesSummaryOut> {
+            val hit = withContext(Dispatchers.IO) {
+                if (vault.scopeStamp() != stamp) null else MeasurementSummaryVault.read(vault, owner.first, familyId, scope)
+            } ?: throw IOException(com.dossiermd.ui.SUMMARY_UNAVAILABLE_OFFLINE, failure)
+            OfflineState.markOffline(hit.second)
+            currentCoroutineContext()[ReadObservation]?.record(readFailure(failure), hit.second)
+            return hit.first.summaries.orEmpty()
+        }
+        if (OfflineState.shortCircuit) return saved(IOException("Known offline"))
+        val publication = publication()
+        val failure: Exception = try {
+            val fresh = withTimeoutOrNull(OfflinePolicy.VAULT_ATTEMPT_DEADLINE_MS) { call() }
+            if (fresh != null) {
+                OfflineState.markReachable()
+                val rows = listOfNotNull(com.dossiermd.ui.selectScopeSummary(fresh, scope))
+                val envelope = summarySnapshotFor(familyId, scope, rows)
+                // Only a complete current answer for this exact scope (or a proven-empty one) is saved.
+                if (summarySnapshotMatches(envelope, familyId, scope)) withContext(Dispatchers.IO) {
+                    val write = {
+                        synchronized(vault) {
+                            if (vault.scopeStamp() == stamp) MeasurementSummaryVault.save(vault, owner.first, familyId, listOf(scope to envelope), epoch)
+                        }
+                        Unit
+                    }
+                    runCatching { if (publication == null) write() else publication.publish(write) }
+                }
+                return fresh
+            }
+            java.io.InterruptedIOException("read timed out after ${OfflinePolicy.VAULT_ATTEMPT_DEADLINE_MS} ms")
+        } catch (e: IOException) {
+            e
+        } catch (e: HttpException) {
+            if (!OfflinePolicy.isUnreachable(e)) throw e
+            e
+        }
+        return saved(failure)
+    }
+
+    override suspend fun hubData(familyId: String, memberId: String, body: HubDataRequest): HubDataOut =
+        hubDataRead(familyId, memberId, body).first
+
+    // Carry the read's epoch to mounted consumers without adding local metadata to the API DTO.
+    suspend fun hubDataRead(familyId: String, memberId: String, body: HubDataRequest): Pair<HubDataOut, String?> {
+        val stamp = vault.scopeStamp()
+        val owner = stamp.scope?.takeIf { it.second == familyId }
+            ?: return delegate.hubData(familyId, memberId, body) to null
+        val hubId = body.hub_id
+        val preset = body.window?.preset
+        val dataset = if (body.egress != true && hubId != null && preset != null)
+            VaultDatasets.hubData(hubId, preset) else null
+        val accessKey = VaultDatasets.hubAccess(memberId)
+        val start = withContext(Dispatchers.IO) { synchronized(vault) {
+            vault.requireScope(stamp)
+            hubAccess(owner, memberId)
+        } }
+        val publication = publication()
+        var fresh = false
+        try {
+            val call: suspend () -> HubDataOut = {
+                delegate.hubData(familyId, memberId, body).also { fresh = true }
+            }
+            val result = if (dataset == null) call() else fallback(
+                familyId, dataset, object : TypeToken<HubDataOut>() {},
+                allowCached = start == null || (start.denied == null && dataset in start.authorized),
+                call = call,
+            )
+            // Publish snapshot and its authorization together, off the UI thread. No delayed
+            // write can reintroduce data from an epoch preceding a denial.
+            withContext(Dispatchers.IO) {
+                val publish = {
+                    synchronized(vault) {
+                        vault.requireScope(stamp)
+                        val current = hubAccess(owner, memberId)
+                        if (current?.epoch != start?.epoch) throw kotlinx.coroutines.CancellationException("Hub authorization changed")
+                        if (!fresh) current?.denied?.let { throw hubDenial(it) }
+                        if (fresh) {
+                            val json = gson.toJson(result)
+                            val stored = dataset != null && json.toByteArray(Charsets.UTF_8).size <= HUB_DATA_VAULT_MAX_CHARS &&
+                                runCatching { vault.write(owner.first, familyId, dataset, json) }.isSuccess
+                            if (current != null) {
+                                // A cache failure cannot revoke this live response. Keep unsaved
+                                // windows quarantined until both writes succeed (Swift twin).
+                                val recovered = current.copy(denied = null)
+                                val authorized = recovered.copy(authorized = if (stored) recovered.authorized + dataset!! else recovered.authorized)
+                                val persisted = runCatching { vault.write(owner.first, familyId, accessKey, gson.toJson(authorized)) }.isSuccess
+                                vault.setHubAccessState(owner.first, familyId, memberId, if (persisted) authorized else recovered)
+                            }
+                        }
+                    }
+                    Unit
+                }
+                // Keep the established scope-switch behavior: stale reads cannot write.
+                if (vault.scopeStamp() == stamp) {
+                    if (publication == null) publish() else publication.publish(publish)
+                    // Validate even when the publication guard retired without running publish.
+                    synchronized(vault) {
+                        vault.requireScope(stamp)
+                        if (hubAccess(owner, memberId)?.epoch != start?.epoch)
+                            throw kotlinx.coroutines.CancellationException("Hub authorization changed")
+                    }
+                }
+            }
+            return result to start?.epoch
+        } catch (error: Exception) {
+            if (error is kotlinx.coroutines.CancellationException) throw error
+            withContext(Dispatchers.IO) { synchronized(vault) {
+                vault.requireScope(stamp)
+                val current = hubAccess(owner, memberId)
+                if (current?.epoch != start?.epoch) throw kotlinx.coroutines.CancellationException("Hub authorization changed")
+                if (error is HttpException && OfflinePolicy.isApiRejection(error)) {
+                    val denied = HubAccessState(UUID.randomUUID().toString(), error.code(), emptySet())
+                    vault.setHubAccessState(owner.first, familyId, memberId, denied)
+                    // A full disk must not turn a denial into cache permission or mask the 403.
+                    runCatching { vault.write(owner.first, familyId, accessKey, gson.toJson(denied)) }
+                } else current?.denied?.let { throw hubDenial(it) }
+            } }
+            throw error
+        }
+    }
+
+    private fun rememberSnapshot(
+        owner: Pair<String, String>, queue: OfflineQueue, epoch: VaultRefreshGuard?,
+        dataset: String, fresh: Any,
+    ) {
+        val (userId, familyId) = owner
+        writeScope.launch {
+            runCatching {
+                val json = gson.toJson(fresh)
+                if (json.toByteArray(Charsets.UTF_8).size > HUB_DATA_VAULT_MAX_CHARS) return@runCatching
+                val write = {
+                    vault.publishForQueue(queue, userId, familyId) {
+                        vault.write(userId, familyId, dataset, json)
+                    }
+                    Unit
+                }
+                if (epoch == null) write() else epoch.publish(write)
+            }
+        }
+    }
+
+    override suspend fun notifications(familyId: String): List<NotificationOut> =
+        fallback(familyId, VaultDatasets.NOTIFICATIONS, object : TypeToken<List<NotificationOut>>() {}) {
+            delegate.notifications(familyId)
+        }
+
+    // --- daily-tracker lists (bounded windows; see VaultSync) --------------------------------
+
+    override suspend fun journalEntries(
+        familyId: String,
+        memberId: String,
+        start: String?,
+        end: String?,
+    ): List<JournalEntryOut> = fallback(
+        familyId, VaultDatasets.JOURNAL_ENTRIES, object : TypeToken<List<JournalEntryOut>>() {},
+        filter = { list -> list.filter { it.member_id == memberId && inWindow(it.entry_date, start, end) } },
+    ) { delegate.journalEntries(familyId, memberId, start, end) }
+        .map { com.dossiermd.security.VaultCustody.decryptJournalEntry(it) }
+
+    override suspend fun cycleLogs(
+        familyId: String,
+        memberId: String?,
+        since: String?,
+        limit: Int?,
+        intimacyOnly: Boolean?,
+    ): List<CycleLogOut> = fallback(
+        familyId, VaultDatasets.CYCLE_LOGS, object : TypeToken<List<CycleLogOut>>() {},
+        filter = { list ->
+            list.filter { (memberId == null || it.member_id == memberId) && inWindow(it.logged_on, since, null) }
+        },
+    ) { delegate.cycleLogs(familyId, memberId, since, limit, intimacyOnly) }
+
+    // History pages: online, the live page and its `X-Next-Cursor` pass through untouched;
+    // served from the vault, the snapshot is ONE terminal page (no cursor). A continuation (a
+    // cursor) is never answered from the snapshot — its rows were already served as page one.
+    private suspend fun <T> pagedFallback(
+        familyId: String,
+        dataset: String,
+        type: TypeToken<List<T>>,
+        cursor: String?,
+        filter: (List<T>) -> List<T>,
+        call: suspend () -> retrofit2.Response<List<T>>,
+    ): retrofit2.Response<List<T>> {
+        var live: retrofit2.Response<List<T>>? = null
+        val rows = fallback(familyId, dataset, type, filter = filter, allowCached = cursor == null) {
+            val answer = call()
+            if (!answer.isSuccessful) throw HttpException(answer)
+            live = answer
+            answer.body().orEmpty()
+        }
+        return live ?: retrofit2.Response.success(rows)
+    }
+
+    override suspend fun newbornLogs(
+        familyId: String,
+        memberId: String?,
+        start: String?,
+        end: String?,
+        limit: Int,
+        cursor: String?,
+    ): retrofit2.Response<List<NewbornLogOut>> = pagedFallback(
+        familyId, VaultDatasets.NEWBORN_LOGS, object : TypeToken<List<NewbornLogOut>>() {}, cursor,
+        filter = { list -> list.filter { (memberId == null || it.member_id == memberId) && inWindow(it.started_at, start, end) } },
+    ) { delegate.newbornLogs(familyId, memberId, start, end, limit, cursor) }
+
+    override suspend fun episodes(
+        familyId: String,
+        memberId: String?,
+        start: String?,
+        end: String?,
+        limit: Int,
+        cursor: String?,
+    ): retrofit2.Response<List<EpisodeOut>> = pagedFallback(
+        familyId, VaultDatasets.EPISODES, object : TypeToken<List<EpisodeOut>>() {}, cursor,
+        filter = { list ->
+            list.filter { (memberId == null || it.member_id == memberId) && inWindow(it.started_at, start, end) }
+        },
+    ) { delegate.episodes(familyId, memberId, start, end, limit, cursor) }
+
+    override suspend fun pregnancies(
+        familyId: String,
+        memberId: String?,
+        limit: Int,
+        cursor: String?,
+    ): retrofit2.Response<List<PregnancyOut>> = pagedFallback(
+        familyId, VaultDatasets.PREGNANCIES, object : TypeToken<List<PregnancyOut>>() {}, cursor,
+        filter = { list -> list.filter { memberId == null || it.member_id == memberId } },
+    ) { delegate.pregnancies(familyId, memberId, limit, cursor) }
+
+    override suspend fun pregnancyLogs(
+        familyId: String,
+        pregnancyId: String,
+        start: String?,
+        end: String?,
+        limit: Int,
+        cursor: String?,
+    ): retrofit2.Response<List<PregnancyLogOut>> = pagedFallback(
+        familyId, VaultDatasets.PREGNANCY_LOGS, object : TypeToken<List<PregnancyLogOut>>() {}, cursor,
+        filter = { list -> list.filter { it.pregnancy_id == pregnancyId && inWindow(it.started_at, start, end) } },
+    ) { delegate.pregnancyLogs(familyId, pregnancyId, start, end, limit, cursor) }
+
+    override suspend fun dailyCheckins(familyId: String, memberId: String): List<DailyCheckinOut> = fallback(
+        familyId, VaultDatasets.DAILY_CHECKINS, object : TypeToken<List<DailyCheckinOut>>() {},
+        filter = { list -> list.filter { it.member_id == memberId } },
+    ) { delegate.dailyCheckins(familyId, memberId) }
+
+    override suspend fun standTests(f: String, m: String): List<StandTestOut> = fallback(
+        f, VaultDatasets.STAND_TESTS, object : TypeToken<List<StandTestOut>>() {},
+        filter = { list -> list.filter { it.member_id == m } },
+    ) { delegate.standTests(f, m) }
+}
+
+/** Measurement-only predicate; civil-date domains retain inWindow. TWIN: iOS OfflineFallbackApi. */
+internal fun inMeasurementWindow(value: String, start: String?, end: String?): Boolean {
+    fun instant(s: String) = runCatching { java.time.OffsetDateTime.parse(s).toInstant() }.getOrNull()
+    val at = instant(value) ?: return false
+    return (start == null || instant(start)?.let { at >= it } == true) &&
+        (end == null || instant(end)?.let { at < it } == true)
+}

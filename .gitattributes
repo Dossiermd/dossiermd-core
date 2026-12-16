@@ -1,0 +1,4 @@
+# The offline archive viewer's build output is committed (pip/CLI/pytest must not need
+# Node). Mark it generated so it collapses in GitHub diffs and stays out of the language
+# stats — but keep it diffable: reviewers need to see what a rebuild changed.
+app/export/viewer_assets/** linguist-generated=true

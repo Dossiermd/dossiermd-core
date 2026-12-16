@@ -1,0 +1,336 @@
+{
+  "version": 1,
+  "about": "Break-glass: whether saving a grant ends the emergency link already released under it, and the grant dialog's confirm copy. Server rule app/services/breakglass.py link_exceeds (applied only when the sections or the private opt-in change); clients web/src/lib/breakGlass.ts editEndsReleasedLink <-> Android ui/BreakGlassLiveLink.kt <-> iOS UI/BreakGlassLiveLink.swift. 'live' is BreakGlassGrantOut.live_release, 'current' the grant as stored, 'next' what the dialog would save. An empty sections list means every section except cycle for current/next, and a scope this server no longer knows for live.",
+  "copy": {
+    "title": "End the emergency link?",
+    "body_template": "This ends the emergency link already released to {family}.",
+    "family_fallback": "this family",
+    "confirm": "Save and end the link",
+    "cancel": "Cancel",
+    "body_examples": [
+      {
+        "family": "The Nolans",
+        "expected": "This ends the emergency link already released to The Nolans."
+      },
+      {
+        "family": null,
+        "expected": "This ends the emergency link already released to this family."
+      },
+      {
+        "family": "  ",
+        "expected": "This ends the emergency link already released to this family."
+      }
+    ]
+  },
+  "cases": [
+    {
+      "name": "no live link: nothing to end",
+      "live": null,
+      "current": {
+        "sections": [],
+        "include_private": false
+      },
+      "next": {
+        "sections": [
+          "profile"
+        ],
+        "include_private": false
+      },
+      "ends": false
+    },
+    {
+      "name": "private items turned off end a link that carried them",
+      "live": {
+        "sections": [
+          "records"
+        ],
+        "include_private": true
+      },
+      "current": {
+        "sections": [
+          "records"
+        ],
+        "include_private": true
+      },
+      "next": {
+        "sections": [
+          "records"
+        ],
+        "include_private": false
+      },
+      "ends": true
+    },
+    {
+      "name": "widening keeps the link",
+      "live": {
+        "sections": [
+          "records"
+        ],
+        "include_private": true
+      },
+      "current": {
+        "sections": [
+          "records"
+        ],
+        "include_private": true
+      },
+      "next": {
+        "sections": [
+          "profile",
+          "records",
+          "labs"
+        ],
+        "include_private": true
+      },
+      "ends": false
+    },
+    {
+      "name": "a section taken out ends the link",
+      "live": {
+        "sections": [
+          "profile",
+          "records"
+        ],
+        "include_private": false
+      },
+      "current": {
+        "sections": [
+          "profile",
+          "records"
+        ],
+        "include_private": false
+      },
+      "next": {
+        "sections": [
+          "profile"
+        ],
+        "include_private": false
+      },
+      "ends": true
+    },
+    {
+      "name": "unchanged terms (a veto-window or lifetime change) keep the link",
+      "live": {
+        "sections": [
+          "records"
+        ],
+        "include_private": true
+      },
+      "current": {
+        "sections": [
+          "records"
+        ],
+        "include_private": true
+      },
+      "next": {
+        "sections": [
+          "records"
+        ],
+        "include_private": true
+      },
+      "ends": false
+    },
+    {
+      "name": "the same sections in another order are no change",
+      "live": {
+        "sections": [
+          "profile",
+          "records"
+        ],
+        "include_private": true
+      },
+      "current": {
+        "sections": [
+          "records",
+          "profile"
+        ],
+        "include_private": true
+      },
+      "next": {
+        "sections": [
+          "profile",
+          "records"
+        ],
+        "include_private": true
+      },
+      "ends": false
+    },
+    {
+      "name": "all sections to the same sections named one by one keeps the link",
+      "live": {
+        "sections": [
+          "profile",
+          "records",
+          "measurements",
+          "labs",
+          "hereditary",
+          "supplements",
+          "treatments",
+          "lifestyle",
+          "nutrition",
+          "exercise",
+          "sleep",
+          "assessments",
+          "documents",
+          "triggers"
+        ],
+        "include_private": false
+      },
+      "current": {
+        "sections": [],
+        "include_private": false
+      },
+      "next": {
+        "sections": [
+          "profile",
+          "records",
+          "measurements",
+          "labs",
+          "hereditary",
+          "supplements",
+          "treatments",
+          "lifestyle",
+          "nutrition",
+          "exercise",
+          "sleep",
+          "assessments",
+          "documents",
+          "triggers"
+        ],
+        "include_private": false
+      },
+      "ends": false
+    },
+    {
+      "name": "all sections never covers cycle",
+      "live": {
+        "sections": [
+          "records",
+          "cycle"
+        ],
+        "include_private": false
+      },
+      "current": {
+        "sections": [
+          "records",
+          "cycle"
+        ],
+        "include_private": false
+      },
+      "next": {
+        "sections": [],
+        "include_private": false
+      },
+      "ends": true
+    },
+    {
+      "name": "all sections covers every other section",
+      "live": {
+        "sections": [
+          "records",
+          "labs"
+        ],
+        "include_private": false
+      },
+      "current": {
+        "sections": [
+          "records",
+          "labs"
+        ],
+        "include_private": false
+      },
+      "next": {
+        "sections": [],
+        "include_private": false
+      },
+      "ends": false
+    },
+    {
+      "name": "private off where the link carried none keeps it",
+      "live": {
+        "sections": [
+          "records"
+        ],
+        "include_private": false
+      },
+      "current": {
+        "sections": [
+          "records"
+        ],
+        "include_private": true
+      },
+      "next": {
+        "sections": [
+          "records"
+        ],
+        "include_private": false
+      },
+      "ends": false
+    },
+    {
+      "name": "private on does not save a section taken out",
+      "live": {
+        "sections": [
+          "profile",
+          "records"
+        ],
+        "include_private": false
+      },
+      "current": {
+        "sections": [
+          "profile",
+          "records"
+        ],
+        "include_private": false
+      },
+      "next": {
+        "sections": [
+          "records"
+        ],
+        "include_private": true
+      },
+      "ends": true
+    },
+    {
+      "name": "a scope this server no longer knows ends on any change of terms",
+      "live": {
+        "sections": [],
+        "include_private": false
+      },
+      "current": {
+        "sections": [
+          "records"
+        ],
+        "include_private": false
+      },
+      "next": {
+        "sections": [
+          "records",
+          "labs"
+        ],
+        "include_private": false
+      },
+      "ends": true
+    },
+    {
+      "name": "a scope this server no longer knows survives unchanged terms",
+      "live": {
+        "sections": [],
+        "include_private": false
+      },
+      "current": {
+        "sections": [
+          "records"
+        ],
+        "include_private": false
+      },
+      "next": {
+        "sections": [
+          "records"
+        ],
+        "include_private": false
+      },
+      "ends": false
+    }
+  ]
+}

@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "construction": "kc = HMAC-SHA256(HKDF-SHA256(key, salt=none, info=label, L=32), family_id 16 bytes || epoch u16 big-endian); label dm-kc-v1|std or dm-kc-v1|priv",
+  "vectors": [
+    {
+      "family_id": "6f1c2a3e-8b4d-4c5e-9f60-7a8b9c0d1e2f",
+      "epoch": 1,
+      "dk_standard": "a3cded246831cf972e889ded4c6594da00ff14ae6f564c9a35d7df9f477aee2e",
+      "dk_private": "3086e0bef8ccaa906ac13cc7a444c7d7b6a20ad8e0ae75b5b3bef52486f3f910",
+      "kc_std": "6560ed54123674c97092d10578d086b6539c3cae1c10f72132b71147f2e43b29",
+      "kc_priv": "ac668febe58787e9c6868954e42c540e6caaf2472ffa92a826ad108ecb7c282e"
+    },
+    {
+      "family_id": "6f1c2a3e-8b4d-4c5e-9f60-7a8b9c0d1e2f",
+      "epoch": 2,
+      "dk_standard": "bbaa6298a0a3c4a90830048d8483727db1f2662d28fe2cdef90641de973fd69c",
+      "dk_private": "6ed67350811b6c8d3f8e85ea45cc0ce3972c7d8c0a036bd8f0720451bd27912a",
+      "kc_std": "b02966b7be74201ad941370dd14a9b1e83ead837494657261fb2405220ddadc7",
+      "kc_priv": "fc296fa90afa8e6c3b3b63c251638b4a7f0b9aa7391835730a598ebb150022bb"
+    },
+    {
+      "family_id": "00000000-0000-4000-8000-000000000001",
+      "epoch": 65535,
+      "dk_standard": "f86405dc55512898efea8221cbb94492f57d734e88d0efe7626030a677203830",
+      "dk_private": "2e9ff20663d3337441f131931b8c5a2c62bc4062cef5776164150eb3644060fb",
+      "kc_std": "e50bf7be5a03dd130c365a7d4bdb7149bea423eb600e45b62605159547e0b971",
+      "kc_priv": "5753ac503a58192d08856b1be1d9e329a0b190de865cf9de97c8be49fa688e59"
+    }
+  ]
+}

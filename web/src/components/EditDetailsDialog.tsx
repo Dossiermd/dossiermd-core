@@ -1,0 +1,281 @@
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { Pencil } from "lucide-react";
+import { type ReactNode, useEffect, useState } from "react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
+import { BirthDateField } from "@/components/BirthDateField";
+import { FormError } from "@/components/ui/form-error";
+import { Input, Select } from "@/components/ui/input";
+import { Field } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
+import { ApiError, api } from "@/lib/api";
+import { lifeDatesProblem } from "@/lib/lifeDates";
+import type { BiologicalSex, Member } from "@/lib/types";
+import { today } from "@/lib/utils";
+
+/**
+ * Edit a person's basic profile details (name, sex at birth, birth year, deceased) via
+ * PATCH /members/{id}. The one shared editor — used from the person page header so a profile
+ * is never stuck on "No details yet" with no way to fill it in.
+ */
+export function EditDetailsDialog({
+  familyId,
+  member,
+  trigger,
+  open: controlledOpen,
+  onOpenChange,
+}: {
+  familyId: string;
+  member: Member;
+  trigger?: ReactNode;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+}) {
+  const qc = useQueryClient();
+  const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
+  const open = controlledOpen ?? uncontrolledOpen;
+  const setOpen = (next: boolean) => {
+    if (controlledOpen !== undefined) onOpenChange?.(next);
+    else setUncontrolledOpen(next);
+  };
+  const [name, setName] = useState(member.display_name);
+  const [sex, setSex] = useState<BiologicalSex | "">(member.sex ?? "");
+  const [birthYear, setBirthYear] = useState(member.birth_year ? String(member.birth_year) : "");
+  const [birthDate, setBirthDate] = useState(member.birth_date ?? "");
+  const [deceased, setDeceased] = useState(!!member.is_deceased);
+  const [deceasedOn, setDeceasedOn] = useState(member.deceased_on ?? "");
+  const [deceasedApprox, setDeceasedApprox] = useState(!!member.deceased_on_approximate);
+  const [bloodType, setBloodType] = useState(member.blood_type ?? "");
+  // Cause of death — captured inline when a living person is newly marked deceased, and
+  // stored server-side as a (by default hereditary) condition record. Only sent on that
+  // transition (member.is_deceased === false at open).
+  const [cause, setCause] = useState("");
+  const [causeHereditary, setCauseHereditary] = useState(true);
+  const marksNewlyDeceased = !member.is_deceased && deceased;
+  // "Unknown" birth is for people WITHOUT a login: any row with a login is someone's
+  // own row, and they know when they were born. A managed person with no birth on record opens
+  // on Unknown, so saving never has to invent one. (BirthDateField remounts on every open.)
+  const allowUnknownBirth = !member.user_id;
+  // Say what's impossible before Save — the server refuses the same dates (a 422); this is the
+  // assist, not the guard.
+  const problem = lifeDatesProblem({
+    birthDate,
+    birthYear,
+    deceased,
+    deceasedOn,
+    deceasedApproximate: deceasedApprox,
+    today: today(),
+  });
+  // An approximate date of passing is only its year, so it may fall earlier in the birth year.
+  const birthFloor = birthDate || (birthYear ? `${birthYear}-01-01` : undefined);
+  const deceasedMin = deceasedApprox && birthFloor ? `${birthFloor.slice(0, 4)}-01-01` : birthFloor;
+
+  function reset() {
+    setName(member.display_name);
+    setSex(member.sex ?? "");
+    setBirthYear(member.birth_year ? String(member.birth_year) : "");
+    setBirthDate(member.birth_date ?? "");
+    setDeceased(!!member.is_deceased);
+    setDeceasedOn(member.deceased_on ?? "");
+    setDeceasedApprox(!!member.deceased_on_approximate);
+    setBloodType(member.blood_type ?? "");
+    setCause("");
+    setCauseHereditary(true);
+  }
+
+  const mutation = useMutation({
+    mutationFn: () =>
+      api.updateMember(familyId, member.id, {
+        display_name: name.trim(),
+        sex: sex || null,
+        // Edit can now set/refine a full DOB too (year-only clears it) — the shared
+        // BirthDateField keeps birth_date and birth_year from drifting.
+        birth_date: birthDate || null,
+        birth_year: birthYear ? Number(birthYear) : null,
+        is_deceased: deceased,
+        deceased_on: deceased && deceasedOn ? deceasedOn : null,
+        deceased_on_approximate: deceased && !!deceasedOn && deceasedApprox,
+        blood_type: bloodType || null,
+        // Record the cause of death (as a condition) only on the transition to deceased.
+        ...(marksNewlyDeceased && cause.trim()
+          ? { cause_of_death: cause.trim(), cause_of_death_hereditary: causeHereditary }
+          : {}),
+      }),
+    onSuccess: (updated: Member) => {
+      qc.setQueryData<Member[]>(["members", familyId], (old) =>
+        old?.map((m) => (m.id === updated.id ? updated : m)),
+      );
+      qc.setQueryData(["member", familyId, member.id], updated);
+      qc.invalidateQueries({ queryKey: ["members", familyId] });
+      qc.invalidateQueries({ queryKey: ["tree", familyId] });
+      // Name/sex/birth/deceased/blood-type also show on the cross-family merged tree.
+      qc.invalidateQueries({ queryKey: ["connected-tree", familyId] });
+      // A cause-of-death condition record may have been created — refresh records views.
+      if (marksNewlyDeceased && cause.trim())
+        qc.invalidateQueries({ queryKey: ["records", familyId] });
+      toast.success("Details updated");
+      setOpen(false);
+    },
+    onError: (err) =>
+      toast.error(err instanceof ApiError ? err.message : "Could not save these details."),
+  });
+
+  useEffect(() => {
+    if (controlledOpen) reset();
+  }, [controlledOpen]);
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(o) => {
+        setOpen(o);
+        if (o) reset();
+      }}
+    >
+      {controlledOpen === undefined && (
+        <DialogTrigger asChild>
+          {trigger ?? (
+            <Button variant="outline" size="sm">
+              <Pencil /> Edit details
+            </Button>
+          )}
+        </DialogTrigger>
+      )}
+      <DialogContent>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            mutation.mutate();
+          }}
+        >
+          <DialogHeader>
+            <DialogTitle>Edit details</DialogTitle>
+            <DialogDescription>Basic profile information for {member.display_name}.</DialogDescription>
+          </DialogHeader>
+          <div className="mt-4 space-y-4">
+            <Field label="Name" htmlFor="ed-name">
+              <Input id="ed-name" required value={name} onChange={(e) => setName(e.target.value)} />
+            </Field>
+            <Field label="Sex at birth" htmlFor="ed-sex" hint="Used for hereditary risk where relevant.">
+              <Select id="ed-sex" value={sex} onChange={(e) => setSex(e.target.value as BiologicalSex)}>
+                <option value="">Prefer not to say</option>
+                <option value="female">Female</option>
+                <option value="male">Male</option>
+                <option value="intersex">Intersex</option>
+                <option value="unknown">Unknown</option>
+              </Select>
+            </Field>
+            <BirthDateField
+              birthDate={birthDate}
+              birthYear={birthYear}
+              allowUnknown={allowUnknownBirth}
+              unknown={allowUnknownBirth && !member.birth_date && !member.birth_year}
+              onChange={(v) => {
+                setBirthDate(v.birthDate);
+                setBirthYear(v.birthYear);
+              }}
+            />
+            <Field label="Blood type" htmlFor="ed-blood" hint="Shown on the emergency (ICE) card.">
+              <Select id="ed-blood" value={bloodType} onChange={(e) => setBloodType(e.target.value)}>
+                <option value="">Unknown</option>
+                {["O+", "O−", "A+", "A−", "B+", "B−", "AB+", "AB−"].map((b) => (
+                  <option key={b} value={b}>
+                    {b}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+            <div className="flex items-center justify-between">
+              <label htmlFor="ed-deceased" className="text-sm font-medium">
+                Deceased
+              </label>
+              <Switch id="ed-deceased" checked={deceased} onCheckedChange={setDeceased} />
+            </div>
+            {deceased && (
+              <>
+                <Field label="Date of passing" htmlFor="ed-deceased-on" hint="Optional — shows a 1941–2025 lifespan on their profile. Their standing reminders are silenced.">
+                  <Input
+                    id="ed-deceased-on"
+                    type="date"
+                    min={deceasedMin}
+                    max={today()}
+                    value={deceasedOn}
+                    onChange={(e) => setDeceasedOn(e.target.value)}
+                  />
+                </Field>
+                {deceasedOn && (
+                  <div className="-mt-1 flex items-center gap-2">
+                    <Switch
+                      id="ed-deceased-approx"
+                      checked={deceasedApprox}
+                      onCheckedChange={setDeceasedApprox}
+                    />
+                    <label htmlFor="ed-deceased-approx" className="text-sm text-muted-foreground">
+                      Approximate date — I don't know the exact day
+                    </label>
+                  </div>
+                )}
+                {marksNewlyDeceased && (
+                  <div className="space-y-3 rounded-md border bg-muted/40 p-3">
+                    <Field
+                      label="Cause of death"
+                      htmlFor="ed-cause"
+                      hint="Optional — saved as a condition on their record. One of the most valuable pieces of family history you can keep."
+                    >
+                      <Input
+                        id="ed-cause"
+                        value={cause}
+                        onChange={(e) => setCause(e.target.value)}
+                        placeholder="e.g. Heart attack, breast cancer, stroke"
+                        maxLength={200}
+                      />
+                    </Field>
+                    {cause.trim() && (
+                      <div className="flex items-start justify-between gap-3">
+                        <label htmlFor="ed-cause-hereditary" className="text-sm font-medium">
+                          Runs in the family
+                          <span className="mt-0.5 block text-xs font-normal text-muted-foreground">
+                            Count it toward relatives' hereditary risk.
+                          </span>
+                        </label>
+                        <Switch
+                          id="ed-cause-hereditary"
+                          checked={causeHereditary}
+                          onCheckedChange={setCauseHereditary}
+                          className="mt-0.5"
+                        />
+                      </div>
+                    )}
+                  </div>
+                )}
+              </>
+            )}
+            {/* BirthDateField already announces a future birth year inline (it does whenever
+                no exact date backs the year) — don't say it twice. */}
+            <FormError
+              message={
+                problem && !(problem.field === "birth_year" && !birthDate) ? problem.message : null
+              }
+            />
+          </div>
+          <div className="mt-6 flex justify-end gap-2">
+            <Button type="button" variant="ghost" onClick={() => setOpen(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={mutation.isPending || !!problem}>
+              Save
+            </Button>
+          </div>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}

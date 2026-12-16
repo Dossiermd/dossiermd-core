@@ -1,0 +1,3070 @@
+package com.dossiermd.data
+
+import android.annotation.SuppressLint
+import com.dossiermd.DevLog
+import com.dossiermd.data.offline.OfflineFallbackApi
+import com.dossiermd.data.offline.KnownOfflineApi
+import com.dossiermd.data.offline.OfflinePolicy
+import com.dossiermd.data.offline.OfflineQueue
+import com.dossiermd.data.offline.OfflineReplay
+import com.dossiermd.data.offline.OfflineVault
+import com.dossiermd.data.offline.VaultDatasets
+import com.dossiermd.data.offline.VaultKey
+import com.dossiermd.data.offline.VaultSync
+import com.dossiermd.health.HealthConnectManager
+import com.dossiermd.health.ScreenTimeManager
+import com.google.gson.Gson
+import java.io.IOException
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import com.dossiermd.data.offline.VaultRefreshGuard
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
+import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.ResponseBody.Companion.toResponseBody
+
+/** Twin: iOS FlagResolution and web FeatureFlagState.status. */
+enum class FlagResolution { PENDING, ERROR, RESOLVED }
+
+/** The signed-in user plus the unit/person we act on (their personal "self"), the caller's
+ *  role in that unit, and its resolved display feature-flag map, matching
+ *  web/src/lib/featureFlags.tsx and the iOS repository. Offline maps never grant live work. */
+data class Session(
+    val me: Me,
+    val activeFamilyId: String,
+    val selfMemberId: String?,
+    val featureFlags: Map<String, Boolean> = emptyMap(),
+    val role: String = "member",
+    // Unit seat usage for the solo declutter (ui/Capabilities.kt). Nullable + defaulted:
+    // a failed fetch means "not solo" — an error never hides a surface.
+    val usage: UsageOut? = null,
+    val featureFlagsLive: Boolean = true,
+    val flagResolution: FlagResolution = FlagResolution.PENDING,
+    // Twins: iOS Session / web FeatureFlagState. A failed recheck keeps display data,
+    // but never admits a new write. sessionEpoch is the accepted login generation.
+    val featureFlagsError: Boolean = false,
+    val sessionEpoch: Long = 0,
+) {
+    // A feature shows iff the operator flag resolves on AND the user hasn't
+    // personally hidden it (Settings → Menu features). Twin: web useFeatureFlags composition.
+    fun operatorFlag(key: String): Boolean = flagResolution == FlagResolution.RESOLVED && operatorFlagValue(featureFlags, key)
+    fun flag(key: String): Boolean = operatorFlag(key) && key !in me.hidden_features
+
+    val canCreateApiKey: Boolean get() = featureFlagsLive && flag("public_api")
+
+    // Role rank viewer < member < admin < owner — keep in sync with the web twin
+    // (web/src/lib/roles.ts). UI trigger sites gate via ui/Roles.kt, not these directly.
+    private val roleRank: Int
+        get() = when (role) {
+            "owner" -> 3
+            "admin" -> 2
+            "member" -> 1
+            else -> 0 // viewer (read-only)
+        }
+
+    /** member+ — may create/edit/delete health data. False = read-only viewer. */
+    val canEdit: Boolean get() = roleRank >= 1
+
+    /** Synced onboarding progress (step key → "done"|"skipped"; an absent key = not started).
+     *  Drives the welcome wizard's auto-open and the per-page setup prompts. */
+    val onboarding: Map<String, String> get() = me.onboarding
+
+    /** admin/owner — may manage the family (users, invites, integrations). */
+    val canManage: Boolean get() = roleRank >= 2
+}
+
+/** Only explicit true in the resolved server map enables a flag; absence denies.
+ * Session.operatorFlag enforces readiness. Twins: web/src/lib/featureFlags.tsx and
+ * ios/DossierMD/Data/DossierMDRepository.swift `operatorFlagValue`. */
+fun operatorFlagValue(featureFlags: Map<String, Boolean>, key: String): Boolean =
+    featureFlags[key] == true
+
+/** Frozen pre-v2 historical display defaults, ONLY for a decoded legacy vault snapshot.
+ * Never used by live policy, written as v2, or used to admit a sweep/API-key mint.
+ * Twin: ios/DossierMD/Data/DossierMDRepository.swift `legacyOfflineFeatureFlags`.
+ * Web has no legacy native vault; the archive viewer owns its separate display snapshot. */
+private fun legacyOfflineFeatureFlags(flags: Map<String, Boolean>): Map<String, Boolean> =
+    listOf(
+        "exercise", "exercise_classes", "nutrition", "supplements", "medications", "sleep",
+        "journal", "cycle", "intimacy_log", "pregnancy", "immunizations", "growth", "labs",
+        "episodes", "condition_hubs", "trigger_finder", "care_team", "caregiver", "newborn",
+        "data_quality", "assessments", "measurements", "documents", "imaging_viewer", "family_history",
+    ).associateWith { true } + flags // Explicit denials in the saved map still win.
+
+/** Outcome of a Health Connect sync. [incremental] = we'd synced before (so a zero
+ *  [count] means "no new data since last sync", not "Health Connect is empty"). */
+/**
+ * Outcome of a Health Connect sync.
+ *
+ * [count] is what the SERVER accepted; [submitted] counts the rows offered for filing —
+ * cloud-skipped readings are excluded, they were never meant to file; [skippedCloud] counts
+ * readings, nights and workouts a connected cloud account supplies instead. They differ because
+ * `/measurements/batch` validates per row and SKIPS — a future-dated stamp from a watch with
+ * clock skew, an unknown metric, an over-long `source_app`, a member id that no longer resolves —
+ * and still answers 200, logging the skip server-side only. The receipt used to report the
+ * device-side figure, so a partial import read as a complete one and the user had no reason to
+ * re-run it.
+ *
+ * [sleepFailed] / [workoutsFailed] count the sleep sessions and workouts that did not upload — sent
+ * one item at a time, so each fails on its own. A night already on the record (the server's 409)
+ * is not a failure.
+ */
+data class HealthSyncResult(
+    val count: Int,
+    val incremental: Boolean,
+    val submitted: Int = count,
+    val sleepFailed: Int = 0,
+    val workoutsFailed: Int = 0,
+    val skippedCloud: Int = 0,
+    /** Readings left on the phone because replacing them needs the family's keys and this device
+     *  holds none right now ([needsVaultKeysToReplace]). Not offered, so not in [submitted]; they
+     *  hold the cursor, and the next sync that has the keys sends them. */
+    val heldForKeys: Int = 0,
+)
+
+/**
+ * Whether the server can file [row] only with the family's keys. A custom series
+ * (`metric_type = "other"`) is stored under a keyed index of its name, so an `overwrite` of one
+ * cannot find the reading it replaces without them: sent keyless, marker or not, the server
+ * refuses the WHOLE batch with 428 `vault_locked` and never files a duplicate beside the old
+ * reading (app/services/measurement.py `find_overwrite_measurements`). Every other row (a
+ * first-class metric, or a custom reading that replaces nothing) goes up keyless.
+ */
+internal fun needsVaultKeysToReplace(row: MeasurementCreate): Boolean =
+    row.overwrite && row.metric_type == "other"
+
+/** One `screen_time` reading per day, the day stamped at LOCAL midnight: stable across syncs (so
+ *  `overwrite` dedups per day) and never in the future (the batch endpoint skips future-stamped
+ *  readings). `screen_time` is a first-class metric, not a custom series, so the server replaces
+ *  it without keys and the whole batch stays a keyless background write. */
+internal fun screenTimeDrafts(
+    days: List<Pair<java.time.LocalDate, Int>>,
+    memberId: String,
+    zone: ZoneId,
+): List<MeasurementCreate> = days.map { (day, minutes) ->
+    MeasurementCreate(
+        member_id = memberId,
+        metric_type = "screen_time",
+        value = minutes.toDouble(),
+        unit = "min",
+        measured_at = DateTimeFormatter.ISO_INSTANT.format(day.atStartOfDay(zone).toInstant()),
+        source = "device",
+        overwrite = true,
+    )
+}
+
+/** Outcome of a Health Connect cycle import: the days Health Connect held ([found]) and the days
+ *  that reached the record ([imported]). Apart, so a day that could not be saved is never
+ *  reported as a day that was not there. Twin: iOS `CycleImportResult` (Data/DossierMDRepository.swift). */
+data class CycleImportResult(val found: Int, val imported: Int)
+
+/** Outcome of an on-device CGM (LibreView) sync. [error] is user-facing; [cause] preserves a
+ * swallowed transport failure so the active UI owner can still enforce a 401/403 hard cut. */
+data class CgmSyncResult(val created: Int, val error: String?, val cause: Throwable? = null)
+
+/** On-device CGM connection status for the Integrations UI (no credentials — those stay sealed). */
+data class CgmStatus(
+    val memberId: String?,
+    val lastSync: String?,
+    val lastError: String?,
+    val readingCount: Int,
+)
+
+data class ScreenTimeSyncResult(val created: Int, val error: String?, val cause: Throwable? = null)
+
+data class ScreenTimeStatus(
+    val memberId: String?,
+    val lastSync: String?,
+    val lastError: String?,
+)
+
+/** Outcome of a quick-log write: reached the server, or — on a transport failure — captured
+ *  into the encrypted offline queue for idempotent replay. Callers
+ *  treat both as "saved"; the repository already toasts the offline case. */
+enum class QuickLogOutcome { SYNCED, SAVED_OFFLINE, CAPTURED }
+
+/** Outcome of an OPAQUE account registration: live session plus the one-time 24-word recovery phrase. */
+data class RegisterOutcome(val session: Session, val recoveryPhrase: String)
+
+/** Raised before sending any key bundle or recovery escrow to a custom / unpopulated server whose
+ *  fingerprint has not yet been confirmed by the user. */
+class ServerPinConfirmationRequiredException(
+    val check: com.dossiermd.security.VaultCustody.ServerPinCheckResult.ConfirmationRequired,
+) : IllegalStateException("Confirm server security keys before continuing.")
+
+/**
+ * The password (or Secret Key) did not open this account. Under the password-never-sent sign-in
+ * the server answers every start alike and the mistake shows on this device, as a failed check
+ * of that answer, so nothing more is sent. It is the same refusal as DossierMD's own 401 and
+ * reads as one ([com.dossiermd.ui.INVALID_SIGNIN]), never as the check's own wording.
+ * TWIN: iOS App/MainViewModel.swift `login` (`error is TnoCryptoError`).
+ */
+class InvalidSignInException : Exception(com.dossiermd.ui.INVALID_SIGNIN)
+
+/** The server's freshly signed key epoch failed its check because this device's clock is off
+ *  ([com.dossiermd.ui.epochOutsideDeviceClock]): still a refusal, but one the person can fix.
+ *  TWIN: web api.ts `verifyServerKeys` ↔ iOS `DossierMDRepository.DeviceClockWrongError`. */
+class DeviceClockWrongException :
+    com.dossiermd.security.VaultCustody.ServerKeyUnverifiedException(com.dossiermd.ui.DEVICE_CLOCK_WRONG)
+
+/** The server named a `tno_mode` this build does not know ([tnoModeOf]). Guessing a mode could
+ *  send a credential the wrong way, so the ceremony stops before anything is sent, with
+ *  [SERVER_NEEDS_NEWER_APP]. A [com.dossiermd.security.VaultCustody.ServerKeyUnverifiedException]
+ *  so every ceremony's existing refusal path shows its message.
+ *  TWIN: web api.ts ↔ iOS DossierMDRepository (ADR-0062). */
+class ServerNeedsNewerAppException :
+    com.dossiermd.security.VaultCustody.ServerKeyUnverifiedException(SERVER_NEEDS_NEWER_APP)
+
+/** "compat" and "enforce" pass; anything else raises [ClientUpgradeState] and refuses. */
+internal fun requireKnownTnoMode(value: Any?) {
+    if (tnoModeOf(value) != TnoMode.UPDATE_REQUIRED) return
+    ClientUpgradeState.raise()
+    throw ServerNeedsNewerAppException()
+}
+
+/** Check the server's sign-in answer [ke2B64u] on this device. A failed check is a wrong password
+ *  (or Secret Key), or an answer that is not this account's: [InvalidSignInException] either way. */
+internal fun finishOpaqueSignIn(
+    state: com.dossiermd.security.TnoCrypto.OpaqueClientLoginState,
+    ke2B64u: String,
+): com.dossiermd.security.TnoCrypto.OpaqueLoginFinishResult = try {
+    com.dossiermd.security.TnoCrypto.opaqueClientFinishLogin(
+        state,
+        com.dossiermd.security.TnoCrypto.b64uDecode(ke2B64u),
+    )
+} catch (_: IllegalArgumentException) {
+    throw InvalidSignInException()
+}
+
+/** Shown when a sign-in answered but this account's keys could not be unlocked on the device.
+ *  The session is not kept, so the sign-in form says it.
+ *  TWIN: iOS App/MainViewModel.swift `vaultUnlockFailedCopy` (identical string). */
+const val VAULT_UNLOCK_FAILED = "Couldn't unlock your encryption keys on this device. Sign in again."
+
+/** A sign-in whose vault unlock failed (security review: it used to be swallowed). Carries no
+ *  cause on purpose: nothing from the key material or the failed unwrap travels with it. */
+class VaultUnlockFailedException : IllegalStateException(VAULT_UNLOCK_FAILED)
+
+/** Single entry point the UI talks to (manual DI; held by [com.dossiermd.DossierMDApp]).
+ *  Networking + auth + the Health Connect → encrypted-record sync. */
+class DossierMDRepository(
+    initialApi: ApiService,
+    val tokens: TokenStore,
+    val health: HealthConnectManager,
+    // On-device CGM pull. Defaulted so existing construction sites need only add the credential
+    // store (which needs a Context). See [connectCgm]/[syncCgm].
+    val libre: LibreLinkUpClient = LibreLinkUpClient(),
+    private val cgmCreds: CgmCredentialStore? = null,
+    // Offline vault. Defaulted null so existing construction/test
+    // sites are untouched; when wired (DossierMDApp) [api] gains the vault read-fallback and
+    // the quick-logs gain offline capture. [appContext] is only for scheduling the replay
+    // worker + the "saved offline" toast.
+    private val vault: OfflineVault? = null,
+    private val appContext: android.content.Context? = null,
+    // Both entry points must use the dedicated transport, even when this repository leads the flight.
+    @Volatile private var refreshClients: Network.Clients? = null,
+    private val deleteVaultKey: () -> Unit = { VaultKey.delete() },
+) {
+    // Device cleanup state survives erasing the vault and clearing session tokens.
+    // TWIN: iOS DossierMDRepository.swift `pending_export_cleanup_generation`.
+    private val exportCleanupPrefs = appContext?.getSharedPreferences("export_cleanup", android.content.Context.MODE_PRIVATE)
+
+    /** Test observer at the file-cleanup/acknowledgement boundary; called without state locks.
+     *  TWIN: iOS DossierMDRepository.swift `beforeExportCleanupAcknowledged`. */
+    @Volatile internal var beforeExportCleanupAcknowledged: (() -> Unit)? = null
+
+    /** The live Retrofit client — wrapped in the offline read-fallback when the vault is wired
+     *  ([OfflineFallbackApi]; a transparent pass-through otherwise). Reassigned when the API
+     *  environment switches while logged out ([com.dossiermd.DossierMDApp.switchEnvironment]) —
+     *  always read `repo.api` at call time, never cache the reference across a switch. */
+    @Volatile
+    var api: ApiService = wrapOffline(initialApi)
+        private set
+
+    /** The UNWRAPPED Retrofit client. The vault refresher + replay worker use this so an
+     *  offline "fetch" can never be served from the vault and re-written as freshly synced. */
+    @Volatile
+    var rawApi: ApiService = initialApi
+        private set
+
+    /** Base URL of the active server environment (used for C3 server-key pinning). */
+    val activeBaseUrl: String?
+        get() = refreshClients?.baseUrl
+
+    /** Swap in a client built against the newly-selected environment (logged-out only). */
+    fun rebindApi(service: ApiService, clients: Network.Clients? = refreshClients) {
+        refreshClients = clients
+        clients?.let { tokens.configureRefresh(it.refreshService, it.baseUrl) }
+        rawApi = service
+        api = wrapOffline(service)
+    }
+
+    /** Asks the replay worker to send a held queue its owner just claimed ([reconcileHeldVault]).
+     *  A property so a test can observe it: WorkManager is not initialised under Robolectric. */
+    internal var scheduleSessionReplay: () -> Unit = {
+        appContext?.let { OfflineReplay.schedule(it, com.dossiermd.data.offline.ReplayTrigger.SESSION_READY) }
+    }
+
+    /** Set by the replay drain when DossierMD answered a queued write with a 428 asking for vault
+     *  keys this device did not hold: the drain stopped with every entry live. */
+    private val replayAwaitingVaultKeys = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    internal fun noteReplayAwaitsVaultKeys() { replayAwaitingVaultKeys.set(true) }
+
+    /** Called when vault keys become available (sign-in unlock, app unlock, the background wrap
+     *  restored): a drain that stopped for want of them is asked to run again now, rather than
+     *  waiting for WorkManager's backoff or the next capture. Once per stop.
+     *  TWIN: iOS `DossierMDRepository.onVaultUnlocked`. */
+    fun onVaultUnlocked() {
+        if (replayAwaitingVaultKeys.getAndSet(false)) runCatching { scheduleSessionReplay() }
+    }
+
+    private fun wrapOffline(service: ApiService): ApiService =
+        vault?.let {
+            OfflineFallbackApi(KnownOfflineApi.wrap(service), it,
+                publication = { synchronized(vaultSweepLock) { vaultPublication } })
+        } ?: service
+
+    private companion object {
+        // One lock for every repository: increments and compare-and-clear must be atomic.
+        // Never held while deleting files or taking a vault lock. TWIN: iOS `exportCleanupLock`.
+        val exportCleanupLock = Any()
+        // How far back each incremental Health Connect sync re-reads, to catch readings that
+        // source apps write with a back-dated timestamp after the cursor advanced.
+        const val BACKFILL_LOOKBACK_DAYS = 3L
+        // Label for the HealthDataSource row that on-device CGM readings are attributed to
+        // (kind="device"; there's no CGM-specific SourceKind — the label carries the meaning).
+        const val CGM_SOURCE_LABEL = "FreeStyle Libre (CGM)"
+        // Throttle for the fire-and-forget vault refresh: loadSession runs on login,
+        // app-foreground AND every background worker pass — don't re-GET the 11 datasets
+        // more often than this.
+        const val VAULT_REFRESH_MIN_INTERVAL_MS = 5 * 60_000L
+    }
+    /**
+     * The widget's saved policy status (status, band, target, summary delta)
+     * retires with the saved summaries it was computed from, on the same measurement, target,
+     * record, roster and replay changes; the facts stay until the next refresh asks again.
+     * TWIN: iOS DossierMDRepository.retireWidgetPolicyStatus.
+     */
+    internal suspend fun retireWidgetPolicyStatus(familyId: String): Boolean {
+        val changed = runCatching {
+            tokens.updateWidgetSnapshot { json ->
+                val snapshot = com.dossiermd.widget.WidgetSnapshot.parse(json)
+                if (snapshot.familyId != familyId) null
+                else snapshot.withoutPolicyStatus().takeIf { it != snapshot }?.toJson()
+            }
+        }.getOrDefault(false)
+        if (changed) appContext?.let { com.dossiermd.widget.updateAllWidgets(it) }
+        return changed
+    }
+
+    init {
+        val owner = java.lang.ref.WeakReference(this)
+        vault?.onSummariesRetired = { _, familyId ->
+            CoroutineScope(Dispatchers.IO).launch { owner.get()?.retireWidgetPolicyStatus(familyId) }
+        }
+        refreshClients?.let { tokens.configureRefresh(it.refreshService, it.baseUrl) }
+        tokens.onReservedSessionFinalized = {
+            owner.get()?.appContext?.let { context ->
+                com.dossiermd.notify.Reminders.cancelHealthSync(context)
+                com.dossiermd.notify.Reminders.cancelCgmSync(context)
+                com.dossiermd.notify.Reminders.cancelScreenTimeSync(context)
+                com.dossiermd.notify.CgmLiveService.stop(context)
+                com.dossiermd.widget.pushWearPayload(context, com.dossiermd.widget.emptyWearPayload())
+                // Render current storage after releasing the fence; never clear a later login.
+                CoroutineScope(Dispatchers.IO).launch { com.dossiermd.widget.updateAllWidgets(context) }
+            }
+        }
+        tokens.rejectionCleanupFactory = { reservation, refusal ->
+            val repo = owner.get()
+            val stamp = repo?.vault?.scopeStamp()
+            val publication = repo?.let { synchronized(it.vaultSweepLock) { it.vaultPublication } }
+            val cleanup: () -> Boolean = {
+                if (repo != null && reservation.active) kotlinx.coroutines.runBlocking {
+                    repo.endReservedVaultSession(reservation, stamp, publication) {
+                        if (refusal.keepsOfflineData) repo.vault?.hold()
+                        else {
+                            val v = repo.vault
+                            if (v?.heldUser() == null || v.heldUser() == v.activeScope()?.first) {
+                                v?.wipeAll(); repo.deleteVaultKey(); v?.dataKey?.drop()
+                            }
+                        }
+                    }
+                } else false
+            }
+            cleanup
+        }
+
+    }
+
+
+    // --- DIY condition hubs. Reads go straight through [api] (the offline
+    // fallback serves the vaulted list/layout/last data). Writes are online-only: a transport
+    // failure is reported, never queued.
+    suspend fun saveHub(familyId: String, hubId: String, update: HubUpdate): HubSaveResult =
+        saveHubLayout(KnownOfflineApi.wrap(rawApi), familyId, hubId, update)
+
+    // TWIN: Swift hubAccessState; observes revocation from sibling hub/preview reads.
+    fun hubAccessStates() = vault?.hubAccessStates
+    suspend fun readHubData(family: String, member: String, body: HubDataRequest): Pair<HubDataOut, String?> =
+        (api as? OfflineFallbackApi)?.hubDataRead(family, member, body)
+            ?: (api.hubData(family, member, body) to null)
+
+    suspend fun shareHub(
+        familyId: String,
+        memberId: String,
+        hubId: String,
+        windowDays: Int?,
+        expiresInDays: Int,
+        passwordProtect: Boolean,
+        recipientEmail: String?,
+        reviewToken: String?,
+        stepUpToken: String? = null,
+    ): HubShareResult = mintHubShare(api, familyId, memberId, hubId, windowDays, expiresInDays, passwordProtect, recipientEmail, reviewToken, stepUpToken)
+
+    /** Explicit saved-record repair; never queued. Twin: iOS repairCatalogRecord, web RecordDetailDialog. */
+    suspend fun repairCatalogRecord(familyId: String, recordId: String): RecordOut {
+        if (com.dossiermd.ui.OfflineState.offline) throw IOException("Catalogue correction needs a connection")
+        val service = rawApi
+        val generation = tokens.sessionOwnerGeneration()
+        val stamp = vault?.scopeStamp()
+        val publication = synchronized(vaultSweepLock) { vaultPublication }
+        fun requireCurrent() {
+            if (rawApi !== service || tokens.sessionOwnerGeneration() != generation || !publication.active ||
+                (stamp != null && (stamp.scope?.second != familyId || vault?.scopeStamp() != stamp))) {
+                throw kotlinx.coroutines.CancellationException("Record scope changed")
+            }
+        }
+        requireCurrent()
+        val updated = service.repairCatalogRecord(familyId, recordId)
+        currentCoroutineContext().ensureActive()
+        requireCurrent()
+        // A failed refresh leaves the sheet and previous snapshot available for a safe retry.
+        val records = service.records(familyId)
+        currentCoroutineContext().ensureActive()
+        requireCurrent()
+        withContext(Dispatchers.IO) {
+            val published = tokens.withSessionGeneration(generation) {
+                publication.publish {
+                    vault?.let { v -> synchronized(v) {
+                        requireCurrent()
+                        if (stamp != null) {
+                            v.requireScope(stamp)
+                            com.dossiermd.data.offline.RecordExplanationCache(v).removeSource(stamp, SourceRef(recordId, SourceKind.record))
+                            v.write(stamp.scope!!.first, familyId, VaultDatasets.RECORDS, gson.toJson(records))
+                        }
+                    } }
+                }
+            }
+            if (!published) throw kotlinx.coroutines.CancellationException("Record session changed")
+        }
+        requireCurrent()
+        return updated
+    }
+
+    suspend fun openRecordExplanation(family: String, source: SourceRef) = RecordExplanationAccess(rawApi, vault).open(family, source)
+    suspend fun readRecordExplanation(family: String, id: String) = RecordExplanationAccess(rawApi, vault).read(family, id)
+    suspend fun deleteRecordExplanation(family: String, id: String) = RecordExplanationAccess(rawApi, vault).delete(family, id)
+    suspend fun requestRecordExplanation(family: String, body: ExplanationCreate) = RecordExplanationAccess(rawApi, vault).create(family, body)
+    suspend fun saveRecordExplanationQuestions(family: String, id: String, indices: List<Int>) = RecordExplanationAccess(rawApi, vault).saveQuestions(family, id, indices)
+    suspend fun savedRecordExplanationQuestions(family: String, member: String, cursor: String? = null) = RecordExplanationAccess(rawApi, vault).savedQuestions(family, member, cursor)
+    suspend fun offlineRecordExplanationQuestions(family: String, member: String) = RecordExplanationAccess(rawApi, vault).savedQuestionsOffline(family, member)
+    suspend fun savedRecordComparison(family: String, source: SourceRef) = RecordExplanationAccess(rawApi, vault).savedComparison(family, source)
+    suspend fun savedRecordExplanation(family: String, source: SourceRef) = RecordExplanationAccess(rawApi, vault).savedPrimary(family, source)
+    fun explanationAuthorizationChanges() = vault?.explanationAuthorizationChanges
+    fun explanationScopeStamp() = vault?.scopeStamp()
+
+    suspend fun hasSession(): Boolean = tokens.hasSession()
+
+    /**
+     * Whether the signed-in account is a password-never-sent one: its session came from the OPAQUE sign-in or
+     * sign-up this app performs. Its password is never sent to the server, so every form that would
+     * send one refuses with [com.dossiermd.security.VaultCustody.ZERO_KNOWLEDGE_UNAVAILABLE] instead
+     * (that account's password change and re-auth are web-only for now).
+     * TWIN: iOS Data/DossierMDRepository.swift.
+     */
+    fun zeroKnowledgeAccount(): Boolean =
+        com.dossiermd.security.VaultCustody.isZeroKnowledgeAccount(appContext ?: tokens.appContext)
+
+    suspend fun requestSigninLink(email: String) = rawApi.requestSigninLink(SigninLinkRequest(email.trim()))
+    suspend fun exchangeSigninLink(body: SigninLinkExchangeRequest): AttemptGrantOut = rawApi.exchangeSigninLink(body)
+
+    /**
+     * Check the active server's epoch + recovery key against bundled or persisted TOFU pins.
+     * Fail closed: there is no "unknown" answer. An unknown server, an unreadable or invalid epoch
+     * throws [com.dossiermd.security.VaultCustody.ServerKeyUnverifiedException]; a transport
+     * failure propagates. Every caller treats a throw as a refusal.
+     */
+    suspend fun checkServerPin(originUrl: String? = activeBaseUrl): com.dossiermd.security.VaultCustody.ServerPinCheckResult {
+        val origin = originUrl ?: throw com.dossiermd.security.VaultCustody.ServerKeyUnverifiedException()
+        val epochOut = rawApi.vaultEpoch()
+        val check = checkServerKeys(origin, epochOut.epoch, epochOut.pub_recovery)
+        // After the key check, so only a server whose epoch reads and verifies (or awaits first-use
+        // confirmation) can raise "Update required"; still before any credential is sent.
+        requireKnownTnoMode(epochOut.tno_mode)
+        return check
+    }
+
+    /**
+     * ADR-0062: read the public `GET /client-policy` (no Authorization header) and say whether
+     * this build is below the operator's floor. True = below, false = supported, null = could not
+     * tell (offline, a non-200, bad JSON, an older server's 404, the 4 s deadline). Changes nothing.
+     */
+    suspend fun checkClientPolicy(): Boolean? = try {
+        kotlinx.coroutines.withTimeoutOrNull(OfflinePolicy.SESSION_DEADLINE_MS) {
+            com.dossiermd.data.clientBelowFloor(
+                CLIENT_KIND, com.dossiermd.BuildConfig.VERSION_NAME, rawApi.clientPolicy().minimum_versions,
+            )
+        }
+    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        null
+    }
+
+    private fun checkServerKeys(
+        origin: String,
+        epochMap: Map<String, Any?>?,
+        pubRecoveryB64u: String?,
+    ): com.dossiermd.security.VaultCustody.ServerPinCheckResult {
+        val epoch = com.dossiermd.security.VaultCustody.parseEpochMap(epochMap)
+            ?: throw com.dossiermd.security.VaultCustody.ServerKeyUnverifiedException()
+        val check = try {
+            com.dossiermd.security.VaultCustody.checkServerKeyPin(
+                originUrl = origin,
+                epoch = epoch,
+                pubRecoveryB64u = pubRecoveryB64u,
+                context = appContext,
+            )
+        } catch (_: Exception) {
+            // An expired, malformed or badly signed epoch: not a pass. When this device's clock is
+            // what puts the epoch outside its window, say so rather than blame the server's keys.
+            if (com.dossiermd.ui.epochOutsideDeviceClock(System.currentTimeMillis() / 1000L, epoch.issuedAt, epoch.expiresAt)) {
+                throw DeviceClockWrongException()
+            }
+            throw com.dossiermd.security.VaultCustody.ServerKeyUnverifiedException()
+        }
+        if (check is com.dossiermd.security.VaultCustody.ServerPinCheckResult.Verified) {
+            com.dossiermd.security.VaultCustody.cacheEpoch(epoch, context = appContext, originUrl = origin)
+        }
+        return check
+    }
+
+    /** The gate in front of every key bundle (login, second factor, sign-up): only a verified
+     *  server gets past it. Mismatch is final; a first-use server asks the person first. */
+    private fun requireServerKeysVerified(epochMap: Map<String, Any?>?, pubRecoveryB64u: String? = null) {
+        val origin = activeBaseUrl ?: throw com.dossiermd.security.VaultCustody.ServerKeyUnverifiedException()
+        when (val check = checkServerKeys(origin, epochMap, pubRecoveryB64u)) {
+            is com.dossiermd.security.VaultCustody.ServerPinCheckResult.Mismatch ->
+                throw com.dossiermd.security.VaultCustody.ServerKeyPinMismatchException()
+            is com.dossiermd.security.VaultCustody.ServerPinCheckResult.ConfirmationRequired ->
+                throw ServerPinConfirmationRequiredException(check)
+            is com.dossiermd.security.VaultCustody.ServerPinCheckResult.Verified -> Unit
+        }
+    }
+
+    /**
+     * After a sign-in saved its session: authenticate the server's keys, then unwrap this account's
+     * vault keys with [muk] (the caller zeroizes it). Fail closed (and the swallowed-unlock
+     * finding): on a refusal, a failure or a cancellation the session just saved is given up, so
+     * nothing is stored, cached or sealed for that server and the reason reaches the sign-in form
+     * (a kept session would open the app with a locked vault and no explanation).
+     * TWIN: iOS Data/DossierMDRepository.swift.
+     */
+    private suspend fun unlockVaultAfterSignIn(muk: ByteArray) {
+        try {
+            val lockEnabled = tokens.biometricEnabled() || tokens.pinLockEnabled()
+            val vk = rawApi.vaultKeys()
+            requireServerKeysVerified(vk.vault_epoch)
+            com.dossiermd.security.VaultCustody.unlockFromVaultKeys(
+                vk,
+                muk,
+                context = appContext,
+                appLockEnabled = lockEnabled,
+            )
+            onVaultUnlocked()
+        } catch (error: Exception) {
+            withContext(kotlinx.coroutines.NonCancellable) { runCatching { abandonSignIn() } }
+            throw when {
+                error is kotlinx.coroutines.CancellationException -> error
+                // Pin refusals carry their own copy; a first-use server asks the person.
+                error is com.dossiermd.security.VaultCustody.ServerKeyPinMismatchException ||
+                    error is com.dossiermd.security.VaultCustody.ServerKeyUnverifiedException ||
+                    error is ServerPinConfirmationRequiredException -> error
+                // Reads "can't reach DossierMD" on the form.
+                OfflinePolicy.isUnreachable(error) -> error
+                else -> VaultUnlockFailedException()
+            }
+        }
+    }
+
+    /** The live account policy the sign-up form shows and accepts (never a constant). */
+    suspend fun accountPolicy(): AccountPolicyOut = rawApi.accountPolicy()
+
+    /** Android ALWAYS uses OPAQUE login (`/auth/opaque/login/start` -> `/finish`); never sends plaintext passwords. */
+    suspend fun login(
+        email: String,
+        password: String,
+        @Suppress("UNUSED_PARAMETER") preauthNonce: String? = null,
+        @Suppress("UNUSED_PARAMETER") attemptGrant: String? = null,
+        secretKey: String? = null,
+    ): LoginOutcome {
+        val cleanEmail = email.trim()
+        val cleanSk = secretKey?.trim()?.takeIf { it.isNotEmpty() }
+        return opaqueLogin(cleanEmail, password, cleanSk)
+    }
+
+    private suspend fun opaqueLogin(email: String, password: String, secretKey: String?): LoginOutcome {
+        val state = com.dossiermd.security.TnoCrypto.opaqueClientStartLogin(
+            password = password,
+            userIdentity = email.lowercase(java.util.Locale.ROOT),
+            secretKey = secretKey,
+        )
+        val startOut = rawApi.opaqueLoginStart(
+            OpaqueLoginStartIn(email = email, ke1 = com.dossiermd.security.TnoCrypto.b64uEncode(state.ke1)),
+        )
+        val finished = finishOpaqueSignIn(state, startOut.ke2)
+        val muk = finished.muk
+        com.dossiermd.security.TnoCrypto.zeroize(finished.sessionKey)
+        try {
+            val r = rawApi.opaqueLoginFinish(
+                OpaqueLoginFinishIn(
+                    ceremony_id = startOut.ceremony_id,
+                    ke3 = com.dossiermd.security.TnoCrypto.b64uEncode(finished.ke3),
+                ),
+            )
+            if (r.totp_required && r.challenge != null) {
+                com.dossiermd.security.VaultCustody.stashPendingTwofaMuk(muk, r.challenge)
+                return LoginOutcome.Totp(r.challenge)
+            }
+            if (r.passkey_required && r.challenge != null) {
+                com.dossiermd.security.VaultCustody.stashPendingTwofaMuk(muk, r.challenge)
+                return LoginOutcome.Passkey(r.challenge)
+            }
+            tokens.save(r.tokenPair())
+            com.dossiermd.security.VaultCustody.markZeroKnowledgeAccount(appContext)
+            unlockVaultAfterSignIn(muk)
+            return LoginOutcome.Ok(loadSession())
+        } finally {
+            com.dossiermd.security.TnoCrypto.zeroize(muk)
+        }
+    }
+
+    /**
+     * End-to-end OPAQUE sign-up mirroring web `api.opaqueRegister`:
+     * - Verifies server-key pin (or raises [ServerPinConfirmationRequiredException] / [VaultCustody.ServerKeyPinMismatchException])
+     * - Runs OPAQUE OPRF blind -> `/auth/opaque/register/start` -> vault-key generation & C2 v4 escrow seal -> `/auth/opaque/register/finish`
+     * - Never transmits the plaintext password on any request.
+     * - Returns the live session and the one-time 24-word recovery phrase.
+     */
+    suspend fun opaqueRegister(
+        email: String,
+        password: String,
+        displayName: String,
+        familyName: String,
+        country: String,
+        acceptance: AccountAcceptanceRequest,
+        secretKey: String? = null,
+        strictTno: Boolean = false,
+        originUrl: String? = activeBaseUrl,
+    ): RegisterOutcome {
+        val cleanEmail = email.trim()
+        val cleanSk = secretKey?.trim()?.takeIf { it.isNotEmpty() }
+        val epochOut = rawApi.vaultEpoch()
+        // Fail closed: no origin, no readable epoch or any error in the check refuses the sign-up
+        // before a key is generated for this server.
+        val pinOrigin = originUrl ?: throw com.dossiermd.security.VaultCustody.ServerKeyUnverifiedException()
+        when (val pinCheck = checkServerKeys(pinOrigin, epochOut.epoch, epochOut.pub_recovery)) {
+            is com.dossiermd.security.VaultCustody.ServerPinCheckResult.Mismatch ->
+                throw com.dossiermd.security.VaultCustody.ServerKeyPinMismatchException()
+            is com.dossiermd.security.VaultCustody.ServerPinCheckResult.ConfirmationRequired ->
+                throw ServerPinConfirmationRequiredException(pinCheck)
+            is com.dossiermd.security.VaultCustody.ServerPinCheckResult.Verified -> Unit
+        }
+        requireKnownTnoMode(epochOut.tno_mode)
+        val epoch = com.dossiermd.security.VaultCustody.parseEpochMap(epochOut.epoch)
+        val (blindScalar, blindedElement) = com.dossiermd.security.TnoCrypto.oprfBlind(
+            password = password,
+            secretKey = cleanSk,
+        )
+        val startOut = rawApi.opaqueRegisterStart(
+            OpaqueRegisterStartIn(
+                email = cleanEmail,
+                blinded_element = com.dossiermd.security.TnoCrypto.b64uEncode(blindedElement),
+                display_name = displayName.trim(),
+                family_name = familyName.trim(),
+                country = country.trim().uppercase(java.util.Locale.ROOT),
+                acceptance = acceptance,
+            ),
+        )
+        val (finishIn, bundle, recoveryPhrase) = com.dossiermd.security.VaultCustody.buildOpaqueRegistrationFinish(
+            password = password,
+            secretKey = cleanSk,
+            email = cleanEmail,
+            blindScalar = blindScalar,
+            startOut = startOut,
+            strictTno = strictTno,
+            originUrl = pinOrigin,
+            context = appContext,
+        )
+        try {
+            val pair = rawApi.opaqueRegisterFinish(finishIn)
+            tokens.save(pair)
+            com.dossiermd.security.VaultCustody.markZeroKnowledgeAccount(appContext)
+            val lockEnabled = tokens.biometricEnabled() || tokens.pinLockEnabled()
+            try {
+                com.dossiermd.security.VaultCustody.storeBundles(
+                    incoming = listOf(bundle),
+                    epoch = epoch,
+                    context = appContext,
+                    appLockEnabled = lockEnabled,
+                )
+            } catch (unverified: SecurityException) {
+                // The gate above verified this server, so this is a backstop: no keys, no session.
+                withContext(kotlinx.coroutines.NonCancellable) { runCatching { abandonSignIn() } }
+                throw unverified
+            }
+            return RegisterOutcome(session = loadSession(), recoveryPhrase = recoveryPhrase)
+        } finally {
+            com.dossiermd.security.TnoCrypto.zeroize(bundle.dkStandard)
+            com.dossiermd.security.TnoCrypto.zeroize(bundle.dkPrivate)
+            com.dossiermd.security.TnoCrypto.zeroize(bundle.privVaultSeed)
+            com.dossiermd.security.TnoCrypto.zeroize(bundle.privVaultPrivateSeed)
+        }
+    }
+
+    /**
+     * Call `POST /auth/strict-tno` and atomically swap tokens if the server rotated `token_version`
+     * and returned a fresh `TokenPair` (mirroring [changePassword]).
+     */
+    suspend fun setStrictTno(body: StrictTnoIn): StrictTnoOut = credentialChangeLock.withLock {
+        withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) {
+            val before = tokens.refreshOwner()
+            before?.let(tokens::beginCredentialChange)
+            var published = false
+            try {
+                val res = kotlinx.coroutines.withTimeoutOrNull(OfflinePolicy.FORM_WRITE_DEADLINE_MS) {
+                    api.setStrictTno(body)
+                } ?: throw java.io.InterruptedIOException("strict-tno update timed out")
+                val pair = res.tokens
+                if (pair != null && !pair.access_token.isNullOrBlank() && !pair.refresh_token.isNullOrBlank()) {
+                    published = before != null && tokens.publishCredentialPair(before, pair)
+                }
+                res
+            } finally {
+                before?.let { tokens.endCredentialChange(it, published) }
+            }
+        }
+    }
+
+    /**
+     * Change the password and carry THIS device's session on.
+     *
+     * The change bumps `token_version`, which kills every token the account holds — this device's
+     * own included — and the server answers with a fresh pair minted under the new version.
+     * Discarding it left the app on dead tokens: its next request 401'd, the refresh was refused
+     * as DossierMD's own JSON 401, and the app signed out and wiped the offline vault and the
+     * unsent queue.
+     *
+     * Published the way a refresh publishes, through [TokenStore.publishCredentialPair]: the same
+     * login goes on, it is not a new sign-in. It publishes over whichever owner is current, so a
+     * refresh that rotated the tokens while this call was in flight, or just before the save, does
+     * not drop the pair; it refuses once the generation read BEFORE the call has changed, so a
+     * sign-out, a lock or another sign-in that landed meanwhile is never overwritten. With the app
+     * lock on, the publish re-seals the lock too ([TokenStore.saveRefreshed]).
+     *
+     * The credential-change fence ([TokenStore.beginCredentialChange]) is open for the whole call:
+     * once the server commits, every other request's refresh is refused as revoked until this pair
+     * publishes, and such a refusal is applied only if it does not.
+     *
+     * Not cancellable: once the server has committed, the pair in its answer is the only live
+     * credential this device will get, so a dialog closed mid-flight must not abandon it. Bounded
+     * by [OfflinePolicy.FORM_WRITE_DEADLINE_MS] instead. What a failure means is the
+     * dialog's to say (`changePasswordFailureMessage`): a timeout, a 5xx or an answer that is not a
+     * pair (a proxy's HTML 200 throws from Gson here) leaves the outcome unknown, and an older
+     * server's 204 changed the password without sending a pair ([PasswordChangedWithoutTokens]).
+     *
+     * One change at a time ([credentialChangeLock], shared with factor changes): the fence holds one slot per login, and the
+     * dialog can be cancelled and reopened while a change is still on the wire. A second change
+     * reset the first's fence and, failing, applied a refusal the first's pair was about to make
+     * stale, wiping the session and its unsent work. The second now waits for the first to end
+     * (bounded by its deadline), and the wait itself stays cancellable: nothing was sent yet.
+     * TWIN: iOS Data/DossierMDRepository.swift changePassword must serialise the same way.
+     */
+    suspend fun changePassword(body: ChangePasswordRequest): Unit = credentialChangeLock.withLock {
+        withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) {
+            val before = tokens.refreshOwner()
+            before?.let(tokens::beginCredentialChange)
+            var published = false
+            try {
+                val r = kotlinx.coroutines.withTimeoutOrNull(OfflinePolicy.FORM_WRITE_DEADLINE_MS) { api.changePassword(body) }
+                    ?: throw java.io.InterruptedIOException("change-password timed out")
+                when {
+                    r.code() == 204 -> throw PasswordChangedWithoutTokens()
+                    !r.isSuccessful -> throw retrofit2.HttpException(r)
+                }
+                val pair = r.body()
+                if (pair == null || pair.access_token.isNullOrBlank() || pair.refresh_token.isNullOrBlank()) {
+                    throw IOException("change-password answer carried no tokens")
+                }
+                published = before != null && tokens.publishCredentialPair(before, pair)
+            } finally {
+                before?.let { tokens.endCredentialChange(it, published) }
+            }
+        }
+    }
+
+    // ONE serial slot for every change that replaces this login's session: password and factor
+    // changes share it, so two can never hold the credential-change fence at once.
+    // TWIN: iOS Data/DossierMDRepository.swift credential-change chain.
+    private val credentialChangeLock = kotlinx.coroutines.sync.Mutex()
+
+    /** Two-factor setup: a reauthenticated form call (current password), not a session boundary.
+     *  It writes only a pending secret on the server. */
+    suspend fun twofaSetup(body: TwoFASetupRequest): TwoFASetupResponse = api.twofaSetup(body)
+
+    /**
+     * Initial enable, or the explicit "Get new recovery codes" reissue. In enforce the
+     * server retires every session and answers the caller's replacement as `.session`; it publishes
+     * here through the credential-change fence, the way [changePassword]'s pair does, BEFORE the
+     * codes and generation return to the one screen that asked. Never retried: a lost answer is
+     * outcome-unknown and recovery is a new explicit reissue. TWIN: web api.twofaEnable ↔ iOS
+     * DossierMDRepository.twofaEnable.
+     */
+    suspend fun twofaEnable(body: TwoFAEnableRequest): TwoFAEnableResponse =
+        replaceSession("2fa-enable") { api.twofaEnable(body).let { it to it.session } }
+
+    /** Turn two-factor off. Enforce answers 200 with the replacement session (published through the
+     *  fence); a prepare server answers 204, accepted only while this login has no opaque session. */
+    suspend fun twofaDisable(body: TwoFACodeRequest): Unit = replaceSession("2fa-disable") {
+        val r = api.twofaDisable(body)
+        if (!r.isSuccessful) throw retrofit2.HttpException(r)
+        Unit to r.body()?.session
+    }
+
+    /**
+     * Run one session-replacing change under [credentialChangeLock] with the fence open, then publish
+     * its replacement pair. Not cancellable once sent (the pair is the only live credential), bounded
+     * by [OfflinePolicy.FORM_WRITE_DEADLINE_MS]. An answer without a pair is accepted only for a
+     * legacy login with no opaque session (a prepare server cut nothing); an opaque login never
+     * accepts a metadata-free downgrade: that answer is outcome-unknown.
+     */
+    private suspend fun <T> replaceSession(label: String, send: suspend () -> Pair<T, TokenPair?>): T =
+        credentialChangeLock.withLock {
+            withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) {
+                val before = tokens.refreshOwner()
+                before?.let(tokens::beginCredentialChange)
+                var published = false
+                try {
+                    val (result, pair) = kotlinx.coroutines.withTimeoutOrNull(OfflinePolicy.FORM_WRITE_DEADLINE_MS) { send() }
+                        ?: throw java.io.InterruptedIOException("$label timed out")
+                    if (pair == null) {
+                        if (before?.sessionId != null) throw IOException("$label answer carried no session")
+                        return@withContext result
+                    }
+                    @Suppress("SENSELESS_COMPARISON") // Gson can leave non-null fields null
+                    if (pair.access_token.isNullOrBlank() || pair.refresh_token.isNullOrBlank()) {
+                        throw IOException("$label answer carried no tokens")
+                    }
+                    published = before != null && tokens.publishCredentialPair(before, pair)
+                    if (!published) throw IOException("$label replacement was not published")
+                    result
+                } finally {
+                    before?.let { tokens.endCredentialChange(it, published) }
+                }
+            }
+        }
+
+    /** The second step's half of [unlockVaultAfterSignIn]: the same pin gate and the same refusal,
+     *  with the key the password step left behind. A key that is gone is a failed unlock too. */
+    private suspend fun unlockStashedTwofaVault(challenge: String) {
+        com.dossiermd.security.VaultCustody.markZeroKnowledgeAccount(appContext)
+        val pendingMuk = com.dossiermd.security.VaultCustody.consumePendingTwofaMuk(challenge)
+        if (pendingMuk == null) {
+            withContext(kotlinx.coroutines.NonCancellable) { runCatching { abandonSignIn() } }
+            throw VaultUnlockFailedException()
+        }
+        try {
+            unlockVaultAfterSignIn(pendingMuk)
+        } finally {
+            com.dossiermd.security.TnoCrypto.zeroize(pendingMuk)
+        }
+    }
+
+    /** The password step's unlock key lives five minutes. Checked BEFORE the code or the passkey
+     *  is spent, so a step that could not unlock the vault sends nothing and starts again. The
+     *  server's keys are checked here too, before the step sends anything (fail closed).
+     *  TWIN: iOS App/MainViewModel.swift `serverKeysVerified`. */
+    private suspend fun requireSecondStepCanUnlock(challenge: String) {
+        if (!com.dossiermd.security.VaultCustody.hasPendingTwofaMuk(challenge)) throw VaultUnlockFailedException()
+        when (val check = checkServerPin()) {
+            is com.dossiermd.security.VaultCustody.ServerPinCheckResult.Mismatch ->
+                throw com.dossiermd.security.VaultCustody.ServerKeyPinMismatchException()
+            is com.dossiermd.security.VaultCustody.ServerPinCheckResult.ConfirmationRequired ->
+                throw ServerPinConfirmationRequiredException(check)
+            is com.dossiermd.security.VaultCustody.ServerPinCheckResult.Verified -> Unit
+        }
+    }
+
+    /** Second login step: exchange the challenge + an OTP/recovery code for a session. */
+    suspend fun verifyTwofa(challenge: String, code: String): Session {
+        requireSecondStepCanUnlock(challenge)
+        tokens.save(api.twofaVerify(TwoFAVerifyRequest(challenge, code.trim())))
+        unlockStashedTwofaVault(challenge)
+        return loadSession()
+    }
+
+    /** The options for the passkey check a correct password asked for. */
+    suspend fun passkeyFactorBegin(challenge: String): PasskeyFactorOptionsOut {
+        requireSecondStepCanUnlock(challenge)
+        return api.passkeyFactorBegin(PasskeyFactorBeginRequest(challenge))
+    }
+
+    /** Second login step for a passkey-only account: joins the path behind [verifyTwofa]. */
+    suspend fun passkeyFactorComplete(challenge: String, handle: String, assertionJson: String): Session {
+        if (!com.dossiermd.security.VaultCustody.hasPendingTwofaMuk(challenge)) throw VaultUnlockFailedException()
+        val credential = com.google.gson.JsonParser.parseString(assertionJson).asJsonObject
+        tokens.save(api.passkeyFactorComplete(PasskeyFactorCompleteRequest(challenge, handle, credential)))
+        unlockStashedTwofaVault(challenge)
+        return loadSession()
+    }
+
+    /** Resolve the active unit (the personal one by default) and the caller's self.
+     *
+     *  [callDeadlineMs] bounds EACH of the three session reads on its own (the recovery loop):
+     *  one budget round all three could never be met on a link where every round trip takes 5–10 s,
+     *  though each read answered. A read that runs out throws an `InterruptedIOException` — a
+     *  transport failure by type, as `boundedRead` raises — never a `TimeoutCancellationException`,
+     *  which a caller's `catch (CancellationException) { throw }` would take for its own
+     *  cancellation. Null (every other caller) leaves the reads to the caller's own bound. */
+    private val flagGeneration = java.util.concurrent.atomic.AtomicLong()
+    fun invalidateFeatureFlags() { flagGeneration.incrementAndGet() }
+
+    suspend fun loadSession(refreshVault: Boolean = true, applyPreferences: Boolean = true, callDeadlineMs: Long? = null, preferredFamilyId: String? = null): Session {
+        val appLockOn = tokens.biometricEnabled() || tokens.pinLockEnabled()
+        if (!appLockOn && appContext != null &&
+            com.dossiermd.security.VaultCustody.restoreHardwareBackgroundWrap(appContext)
+        ) {
+            onVaultUnlocked()
+        }
+        val flagsRequest = flagGeneration.incrementAndGet()
+        val preferenceGeneration = tokens.displayGeneration()
+        val preferenceRevision = if (applyPreferences) tokens.reserveFormatRevision(preferenceGeneration) else null
+        suspend fun <T : Any> bounded(read: String, call: suspend () -> T): T =
+            if (callDeadlineMs == null) call()
+            else kotlinx.coroutines.withTimeoutOrNull(callDeadlineMs) { call() }
+                ?: throw java.io.InterruptedIOException("$read timed out after $callDeadlineMs ms")
+        fun requireCurrent() {
+            if (tokens.displayGeneration() != preferenceGeneration || flagsRequest != flagGeneration.get())
+                throw kotlinx.coroutines.CancellationException("Session changed")
+        }
+        val me = bounded("me") { rawApi.me() }
+        requireCurrent()
+        // Straight after /me, whatever [refreshVault] says: data held since this user's session
+        // expired is theirs again, and anyone else's is wiped before this session can see it.
+        // A claim stands even if a read below fails: this device still holds the round's tokens and
+        // opens from the claimed snapshot (MainViewModel.openWithoutLiveSession). Only a round the
+        // user abandons gives it back ([abandonSignIn], through [claimedHold]).
+        val held = reconcileHeldVault(me.id)
+        // Only the decoded live /me above can revoke a vault, never an unreachable read or
+        // loadSessionOffline. Check the claimed scope before any later read or refresh can change it.
+        // TWIN: ios/DossierMD/Data/DossierMDRepository.swift `loadSession`.
+        currentCoroutineContext().ensureActive()
+        withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) {
+            val stamp = vault?.scopeStamp()
+            val scope = stamp?.scope
+            // An older user's answer must not wipe another account's active vault, even if it
+            // switches AFTER this check: the generation is compared again under the vault lock.
+            if (stamp != null && scope != null && scope.first == me.id &&
+                !OfflinePolicy.vaultFamilyStillMember(scope.second, me.units.map { it.id })) {
+                wipeOfflineVaultIfScope(stamp)
+            }
+            if (held == HeldVault.DISCARDED) markExportCleanupPending()
+            retryExportCleanup()
+        }
+        val unit = me.units.firstOrNull { it.id == preferredFamilyId }
+            ?: me.units.firstOrNull { it.is_personal } ?: me.units.first()
+        val self = bounded("members") { rawApi.members(unit.id) }.firstOrNull { it.is_self }
+        requireCurrent()
+        val flags = bounded("featureFlags") { rawApi.featureFlags(unit.id) }
+        requireCurrent()
+        // Seat capabilities for the solo declutter (ui/Capabilities.kt) remain optional:
+        // null on failure means "not solo", so nothing is ever hidden by an error.
+        // Bounded because it is the one call on the session path with NO vault fallback, so
+        // offline it would otherwise sit on a dead socket after everything else has resolved.
+        val usage = kotlinx.coroutines.withTimeoutOrNull(OfflinePolicy.READ_DEADLINE_MS) {
+            runCatching { rawApi.usage(unit.id) }.getOrNull()
+        }
+        currentCoroutineContext().ensureActive()
+        if (flagsRequest != flagGeneration.get()) throw kotlinx.coroutines.CancellationException("Family changed")
+        if (applyPreferences) {
+            val accepted = withContext(Dispatchers.Main.immediate) {
+                tokens.withDisplayGeneration(preferenceGeneration, preferenceRevision) { applySessionPrefs(me) }
+            }
+            if (!accepted) throw kotlinx.coroutines.CancellationException("Profile changed")
+            persistDisplayPrefs(me, preferenceGeneration, preferenceRevision!!)
+        }
+        // A cancelled or replaced owner must not schedule a replay or a sweep below.
+        currentCoroutineContext().ensureActive()
+        if (tokens.displayGeneration() != preferenceGeneration || flagsRequest != flagGeneration.get()) throw kotlinx.coroutines.CancellationException("Session changed")
+        val session = Session(me, unit.id, self?.id, flags, unit.role ?: "member", usage, flagResolution = FlagResolution.RESOLVED, sessionEpoch = preferenceGeneration)
+        // The claimed queue has entries waiting, and this session is what the replay was missing.
+        if (held == HeldVault.RESUMED) runCatching { scheduleSessionReplay() }
+        // Keep the offline snapshot fresh (background, throttled).
+        if (refreshVault) refreshVaultSoon(session)
+        return session
+    }
+
+    /** Account-wide display preferences that ride /me — applied identically whether the session
+     *  came from the server or from the vault. */
+    internal fun applySessionPrefs(me: Me) {
+        // Apply the account's preferred timezone app-wide (date/time formatting).
+        com.dossiermd.ui.DateFormatPrefs.apply(com.dossiermd.ui.accountFormatPreferences(me))
+        // Apply the account's preferred temperature unit (°C/°F) app-wide.
+        com.dossiermd.ui.TempUnitPrefs.set(me.temperature_unit)
+        // Apply the account's synced measurement unit system (metric/imperial) app-wide.
+        com.dossiermd.ui.UnitSystemPrefs.set(me.unit_system)
+    }
+
+    /** Persist confirmed Me under both token generation and the existing vault publication fence.
+     * Callers capture generation BEFORE a request/launch, never after its response. */
+    internal suspend fun persistDisplayPrefs(me: Me, generation: Long = tokens.displayGeneration(), revision: Long = tokens.reserveFormatRevision(generation)) {
+        var publication: VaultRefreshGuard? = null
+        var epoch: VaultRefreshGuard? = null
+        tokens.withDisplayGeneration(generation, revision) {
+            // TWIN: iOS persistDisplayPrefs. Retire only ME; dataset publications keep their owner.
+            val retired = synchronized(vaultSweepLock) {
+                epoch = vaultPublication
+                val previous = mePublication
+                mePublication = VaultRefreshGuard()
+                publication = mePublication
+                previous
+            }
+            retired.cancel()
+        }
+        val currentPublication = publication ?: return
+        val currentEpoch = epoch ?: return
+        val stamp = vault?.scopeStamp()
+        try {
+            if (!tokens.cacheAccountDisplay(AccountDisplaySnapshot(me.id, me.country, me.date_style, me.time_style, me.timezone), generation, revision)) return
+            withContext(Dispatchers.IO) {
+                tokens.withDisplayGeneration(generation, revision) {
+                    currentEpoch.publish {
+                        currentPublication.publish {
+                            val v = vault
+                            val scope = stamp?.scope
+                            if (v != null && stamp != null && scope != null && scope.first == me.id) synchronized(v) {
+                                v.requireScope(stamp)
+                                v.write(me.id, scope.second, VaultDatasets.ME, gson.toJson(me))
+                            }
+                        }
+                    }
+                }
+            }
+        } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+        catch (_: Exception) { /* Best effort; the confirmed live session still owns its context. */ }
+    }
+
+    /** Owner-validated immutable context for headless display; never trust the old zone scalar. */
+    private suspend fun storedDisplayPreferences(): com.dossiermd.ui.AccountFormatPreferences {
+        val stamp = withContext(Dispatchers.IO) { vault?.scopeStamp() }
+        val scope = stamp?.scope
+        val snapshot = scope?.first?.let { tokens.accountDisplaySnapshot(it) }
+        val me = withContext(Dispatchers.IO) {
+            val v = vault ?: return@withContext null
+            if (scope == null) return@withContext null
+            val record = v.read(scope.first, scope.second, VaultDatasets.ME) ?: return@withContext null
+            runCatching { gson.fromJson(record.first, Me::class.java) }.getOrNull()?.takeIf { it.id == scope.first }
+        }
+        if (vault?.scopeStamp() != stamp) return com.dossiermd.ui.AccountFormatPreferences()
+        return me?.let { com.dossiermd.ui.accountFormatPreferences(it) }
+            ?: snapshot?.let { com.dossiermd.ui.AccountFormatPreferences(it.country, it.dateStyle, it.timeStyle, it.timezone) }
+            ?: com.dossiermd.ui.AccountFormatPreferences()
+    }
+    internal suspend fun storedDisplayContext(): com.dossiermd.ui.FormatContext =
+        com.dossiermd.ui.resolveFormatContext(storedDisplayPreferences(), com.dossiermd.ui.deviceDisplayRuntime())
+    // Headless callers retain this immutable context, never mutate the UI singleton.
+    internal suspend fun applyStoredDisplayPrefs(): com.dossiermd.ui.FormatContext = storedDisplayContext()
+
+    /** Whether [loadSessionOffline] has a snapshot to open (the active scope and its `me` file),
+     *  checked without decrypting anything. */
+    suspend fun hasOfflineSession(): Boolean =
+        withContext(Dispatchers.IO) { vault?.hasActiveSnapshot(VaultDatasets.ME) == true }
+
+    /**
+     * Whether "View offline copy" has something to show behind Update required: this device
+     * holds a session (signed in, app-locked included) AND [hasOfflineSession], the same
+     * no-decrypt check the cold start uses before opening from the vault. Signed out, or nothing
+     * saved, is false. It unlocks nothing: an armed app lock still comes first.
+     */
+    suspend fun canViewOfflineCopy(): Boolean = withContext(Dispatchers.IO) {
+        runCatching {
+            when (tokens.credentialState()) {
+                is CredentialLoadState.Present, is CredentialLoadState.RefreshOnly, is CredentialLoadState.Locked ->
+                    vault?.hasActiveSnapshot(VaultDatasets.ME) == true
+                else -> false
+            }
+        }.getOrDefault(false)
+    }
+
+    /**
+     * Build a session from the encrypted vault ALONE — no network, no waiting (returns null when
+     * nothing has ever been synced on this install).
+     *
+     * This is what lets the app open at a pharmacy counter or in a basement clinic. [loadSession]
+     * is network-FIRST and each of its calls falls back to the vault only after that call has
+     * failed, so on a network that accepts connections and never answers it costs several socket
+     * timeouts in a row — which is the "unlock hangs" bug. Callers race [loadSession] against
+     * [OfflinePolicy.SESSION_DEADLINE_MS] and come here when it expires.
+     *
+     * Deliberately NOT a `usage` fetch: seat capabilities only declutter the UI, and a null usage
+     * already means "not solo", so nothing is hidden by its absence (ui/Capabilities.kt).
+     */
+    suspend fun loadSessionOffline(): Session? = withContext(Dispatchers.IO) {
+        val appLockOn = tokens.biometricEnabled() || tokens.pinLockEnabled()
+        if (!appLockOn && appContext != null) {
+            com.dossiermd.security.VaultCustody.restoreHardwareBackgroundWrap(appContext)
+        }
+        val flagsRequest = flagGeneration.incrementAndGet()
+        val preferenceGeneration = tokens.displayGeneration()
+        val preferenceRevision = tokens.reserveFormatRevision(preferenceGeneration)
+        val v = vault ?: return@withContext null
+        val stamp = v.scopeStamp()
+        val (uid, fid) = v.activeScope() ?: return@withContext null
+        val stored = v.read(uid, fid, VaultDatasets.ME) ?: return@withContext null
+        val me = runCatching { gson.fromJson(stored.first, Me::class.java) }.getOrNull()
+            ?: return@withContext null
+        val unit = me.units.firstOrNull { it.id == fid } ?: return@withContext null
+        val members: List<MemberDto> = readVault(v, uid, fid, VaultDatasets.MEMBERS) ?: emptyList()
+        // A present but corrupt v2 snapshot cannot recover availability from legacy defaults.
+        val flags = if (v.hasActiveSnapshot(VaultDatasets.FEATURE_FLAGS)) {
+            readOfflineFlags(v, uid, fid, VaultDatasets.FEATURE_FLAGS)
+        } else {
+            readOfflineFlags(v, uid, fid, "feature_flags")?.let(::legacyOfflineFeatureFlags)
+        }
+        if (me.id != uid || v.scopeStamp() != stamp || flagsRequest != flagGeneration.get()) return@withContext null
+        val accepted = withContext(Dispatchers.Main.immediate) {
+            tokens.withDisplayGeneration(preferenceGeneration, preferenceRevision) { applySessionPrefs(me) }
+        }
+        if (!accepted || tokens.displayGeneration() != preferenceGeneration || flagsRequest != flagGeneration.get()) return@withContext null
+        // The banner the user asked for: "not connected, may not be the latest data".
+        com.dossiermd.ui.OfflineState.markOffline(stored.second)
+        Session(
+            me,
+            unit.id,
+            members.firstOrNull { it.is_self }?.id,
+            flags ?: emptyMap(),
+            unit.role ?: "member",
+            null,
+            featureFlagsLive = false,
+            flagResolution = if (flags != null) FlagResolution.RESOLVED else FlagResolution.ERROR,
+            sessionEpoch = preferenceGeneration,
+        )
+    }
+
+    /** Gson otherwise coerces string booleans; match Swift's strict saved-map decoder. */
+    private fun readOfflineFlags(v: OfflineVault, uid: String, fid: String, dataset: String): Map<String, Boolean>? {
+        val json = v.read(uid, fid, dataset)?.first ?: return null
+        return runCatching {
+            val value = com.google.gson.JsonParser.parseString(json)
+            require(value.isJsonObject)
+            value.asJsonObject.entrySet().associate { (key, flag) ->
+                require(flag.isJsonPrimitive && flag.asJsonPrimitive.isBoolean)
+                key to flag.asBoolean
+            }
+        }.getOrNull()
+    }
+
+    private inline fun <reified T> readVault(
+        v: OfflineVault,
+        userId: String,
+        familyId: String,
+        dataset: String,
+    ): T? {
+        val json = v.read(userId, familyId, dataset)?.first ?: return null
+        return runCatching {
+            gson.fromJson<T>(json, object : com.google.gson.reflect.TypeToken<T>() {}.type)
+        }.getOrNull()
+    }
+
+    /** What a session restore should do next — the ONE distinction that decides whether a user
+     *  keeps their account and their offline snapshot (see [OfflinePolicy.isApiRejection]). */
+    enum class RefreshOutcome {
+        /** A fresh access token is in hand; the authed endpoints work. */
+        OK,
+
+        /** We couldn't reach DossierMD. The session is untouched — open offline and retry later. */
+        OFFLINE,
+
+        /** DossierMD itself rejected the refresh token (a JSON 401/403) — sign out for real. */
+        REJECTED,
+
+        /** DossierMD refused the refresh as `refresh_expired` ([RefreshRefusal.EXPIRED]): sign out,
+         *  but hold the offline data for the same user's next sign-in ([endExpiredSession]). */
+        EXPIRED,
+        SIGN_IN_REQUIRED,
+    }
+
+    /** After a biometric unlock we hold only the refresh token (in memory); mint a fresh
+     *  access token so the authed endpoints work. */
+    suspend fun refreshAccess(deadlineMs: Long = OfflinePolicy.SESSION_DEADLINE_MS): RefreshOutcome = withContext(Dispatchers.IO) {
+        // On IO: refreshOwner takes TokenStore's session monitor, and an unlock calls this from Main.
+        val owner = when (val state = tokens.credentialState()) {
+            is CredentialLoadState.Present -> state.owner
+            is CredentialLoadState.RefreshOnly -> state.owner
+            else -> return@withContext RefreshOutcome.OFFLINE
+        }
+        if (tokens.requiresRefreshSignIn()) return@withContext RefreshOutcome.SIGN_IN_REQUIRED
+        try {
+            val result = OfflinePolicy.withDeadline(deadlineMs, tokens.deadlineScheduler) {
+                kotlinx.coroutines.runInterruptible { tokens.refreshSession(owner, reusePublishedAccess = true) }
+            } ?: return@withContext RefreshOutcome.OFFLINE
+            currentCoroutineContext().ensureActive()
+            when (result) {
+                is TokenStore.RefreshResult.Refreshed -> if (tokens.accessForOwnerChecked(owner) != null) RefreshOutcome.OK else RefreshOutcome.OFFLINE
+                is TokenStore.RefreshResult.Refused -> if (tokens.isRejectionFor(owner)) {
+                    if (result.refusal == RefreshRefusal.EXPIRED) RefreshOutcome.EXPIRED else RefreshOutcome.REJECTED
+                } else RefreshOutcome.OFFLINE
+                TokenStore.RefreshResult.SignInRequired -> if (tokens.refreshOwner()?.generation == owner.generation && tokens.requiresRefreshSignIn())
+                    RefreshOutcome.SIGN_IN_REQUIRED else RefreshOutcome.OFFLINE
+                else -> RefreshOutcome.OFFLINE
+            }
+        } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+        catch (_: Exception) { RefreshOutcome.OFFLINE }
+    }
+
+    suspend fun credentialLoadState(): CredentialLoadState = tokens.credentialState()
+
+    // TWIN: iOS prepareQueuedSend. Resolve pending auth before even the first health POST.
+    internal suspend fun prepareQueuedSend(): Boolean {
+        val state = credentialLoadState()
+        if (state !is CredentialLoadState.Present && state !is CredentialLoadState.RefreshOnly) return false
+        if (tokens.requiresRefreshSignIn()) return false
+        return if (state is CredentialLoadState.RefreshOnly || tokens.hasPendingRefresh()) refreshAccess() == RefreshOutcome.OK else true
+    }
+
+    internal suspend fun queuedAuthRetryable(): Boolean = when (credentialLoadState()) {
+        CredentialLoadState.Absent, is CredentialLoadState.Locked -> false
+        else -> !tokens.requiresRefreshSignIn()
+    }
+
+    suspend fun beginReauthentication(): Boolean = withContext(Dispatchers.IO) {
+        val owner = tokens.refreshOwner() ?: return@withContext false
+        val reservation = tokens.reserveReauthentication(owner) ?: return@withContext false
+        try {
+            val stamp = vault?.scopeStamp()
+            val publication = synchronized(vaultSweepLock) { vaultPublication }
+            var retained = vault == null
+            var retainedStamp = stamp
+            if (vault != null && stamp != null) {
+                vault.withReservedScope(stamp, { reservation.active }) {
+                    retained = vault.retainForReauthentication(stamp)
+                    if (retained) retainedStamp = vault.scopeStamp()
+                }
+            }
+            if (!retained || !reservation.active) return@withContext false
+            // The marker is durable. Retire only this owner's publications, then remove auth.
+            if (!endReservedVaultSession(reservation, retainedStamp, publication) {}) return@withContext false
+            tokens.finishEnding(reservation)
+        } finally { tokens.releaseEnding(reservation) }
+    }
+
+    internal var onReservedPublicationDetached: () -> Unit = {}
+
+    private suspend fun endReservedVaultSession(reservation: TokenStore.EndingReservation,
+        stamp: OfflineVault.ScopeStamp?, publication: VaultRefreshGuard?, dispose: () -> Unit): Boolean =
+        withContext(Dispatchers.IO) {
+            // Detach under the token fence, then wait for old disk publications off-lock.
+            // A later login receives fresh guards before the old cancel can finish.
+            var oldMe: VaultRefreshGuard? = null
+            var oldSweep: kotlinx.coroutines.Job? = null
+            var detached = false
+            val owned = tokens.withEndingReservation(reservation) {
+                synchronized(vaultSweepLock) {
+                    if (vaultPublication === publication) {
+                        oldMe = mePublication; oldSweep = vaultSweep
+                        vaultSweep = null
+                        vaultPublication = VaultRefreshGuard(); mePublication = VaultRefreshGuard()
+                        lastVaultRefreshMs = 0L; claimedHold = null
+                        detached = true
+                    }
+                }
+            }
+            if (!owned || !detached) return@withContext false
+            onReservedPublicationDetached()
+            oldSweep?.cancel()
+            publication?.cancel(); oldMe?.cancel()
+            if (vault != null && stamp != null) vault.withReservedScope(stamp, { reservation.active }, dispose)
+            else if (reservation.active) { dispose(); true } else false
+        }
+
+
+    /** Sign out: best-effort server-side revoke of THIS device's session (needs the token,
+     *  so it runs BEFORE the local clear; failure — offline, already-revoked — is ignored,
+     *  and a short timeout keeps sign-out snappy on a dead network), then drop the local
+     *  session. Web twin: AuthProvider.logout. */
+    suspend fun logout() {
+        tokens.notifySessionEnding()
+        runCatching { kotlinx.coroutines.withTimeoutOrNull(5_000) { api.logout() } }
+        // NonCancellable: the revoke above swallows a cancellation (the Activity finishing during a
+        // stalled revoke), and the clear must not then throw on entry and leave the session on disk.
+        withContext(kotlinx.coroutines.NonCancellable) { clearLocalSession() }
+    }
+
+    /** Clear every device-local trace of a session after the server has already rejected it —
+     *  except offline data held for a signed-out user ([discardSessionData]): a cold start after an
+     *  expiry and a cancelled sign-in both come through here, and neither is that user's to wipe. */
+    suspend fun clearLocalSession() {
+        tokens.clear()
+        discardSessionData()
+    }
+
+    /** The unlock and the recovery loop found the session `refresh_expired`: hold the offline data
+     *  FIRST and clear the tokens second, so a crash between the two leaves the data
+     *  claimable rather than tokenless and active. Not cancellable: a half-ended session is worse. */
+    suspend fun endExpiredSession() {
+        tokens.notifySessionEnding() // Clear UI secrets before holding any repository data.
+        withContext(Dispatchers.IO + kotlinx.coroutines.NonCancellable) {
+            retainOfflineVault()
+            tokens.clear()
+        }
+    }
+
+    /** The sign-in screen's Cancel abandoned a round after its POST saved a session: clear what it
+     *  saved. Data the round had already claimed back from a hold ([reconcileHeldVault] runs as soon
+     *  as /me answers, with three reads still ahead) is held again, not wiped with the round's
+     *  tokens — that round opened no session, so the data is still its user's to claim at their
+     *  next sign-in. Everything else goes as [clearLocalSession] does.
+     *  TWIN: iOS DossierMDRepository.swift `abandonSignIn()`. */
+    suspend fun abandonSignIn() {
+        val claimed = synchronized(vaultSweepLock) { claimedHold }
+        val active = withContext(Dispatchers.IO) { vault?.activeScope()?.first }
+        if (claimed != null && active == claimed) endExpiredSession() else clearLocalSession()
+    }
+
+    // --- Offline vault ------------------------------------------------
+
+    /** Explicit sampled offline readings and their stored timestamp; never a live/exact read.
+     * Callers must keep this provenance and must not infer complete history or statistics. */
+    internal suspend fun cachedMeasurements(accountId: String, familyId: String): Pair<List<MeasurementOut>, Long>? =
+        withContext(Dispatchers.IO) {
+            val store = vault ?: return@withContext null
+            val identity = accountId to familyId
+            if (store.activeScope() != identity) return@withContext null
+            try {
+                val cached = store.read(accountId, familyId, VaultDatasets.MEASUREMENTS)
+                    ?: return@withContext null
+                val rows = Gson().fromJson<List<MeasurementOut?>>(cached.first,
+                    object : com.google.gson.reflect.TypeToken<List<MeasurementOut?>>() {}.type)
+                    ?: return@withContext null
+                if (cached.second <= 0 || rows.any { it == null || it.id.isNullOrBlank() ||
+                        it.member_id.isNullOrBlank() || it.metric_type.isNullOrBlank() ||
+                        it.measured_at.isNullOrBlank() || it.source.isNullOrBlank() }) return@withContext null
+                if (store.activeScope() != identity) return@withContext null
+                rows.filterNotNull() to cached.second
+            } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled
+            } catch (_: Exception) { null }
+        }
+
+    private val vaultScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    // The whole-vault sweep's lifecycle, all guarded by
+    // [vaultSweepLock]: when a sweep last COMPLETED, the sweep [refreshVaultSoon] has in flight, and
+    // the publication guard every refresh started for the current sign-in writes through.
+    // [wipeOfflineVault] retires the guard and resets the other two.
+    private val vaultSweepLock = Any()
+    private var lastVaultRefreshMs = 0L
+    private var vaultSweep: kotlinx.coroutines.Job? = null
+    private var vaultPublication = VaultRefreshGuard()
+    private var mePublication = VaultRefreshGuard()
+    // The user whose held data [reconcileHeldVault] claimed, until the vault next ends a session
+    // ([endVaultSession]): what [abandonSignIn] holds again. The same lock guards it.
+    // TWIN: iOS DossierMDRepository.swift `claimedHold`.
+    private var claimedHold: String? = null
+
+    /** Background, throttled snapshot refresh — fire-and-forget; failures leave old files.
+     *  Deliberately NOT gated by the Data & background settings: the offline vault's refresh
+     *  triggers are binding, and the mostly-on-cellular user is exactly the one who needs the
+     *  offline vault fresh.
+     *
+     *  One sweep at a time: the throttle is stamped when a sweep COMPLETES, so while one is running
+     *  a second request (sign-in's loadSession and the ON_START hook land together) is dropped here
+     *  rather than starting a second whole-vault fetch. */
+    fun refreshVaultSoon(session: Session) {
+        if (!session.featureFlagsLive || session.flagResolution != FlagResolution.RESOLVED) return
+        val v = vault ?: return
+        val uid = session.me.id
+        val fid = session.activeFamilyId
+        synchronized(vaultSweepLock) {
+            val publication = vaultPublication
+            // Arm the offline scope on EVERY call, ahead of the throttle: it is one small local
+            // write with no network cost, and it is what makes [offlineQueue] exist. Behind the
+            // throttle, a sign-out and sign-in inside five minutes left no scope and so no queue —
+            // quickLog then refused every offline save, and dropped a cancelled one without a word.
+            // Off the caller's thread (loadSession and the ON_START hook run on Main; this is disk
+            // I/O under the vault's monitor, which a read holds across a Keystore decrypt), and
+            // through the guard, so a sign-out that gets there first wins.
+            vaultScope.launch {
+                runCatching { publication.publish { if (v.activeScope() != (uid to fid)) v.setActiveScope(uid, fid) } }
+            }
+            if (vaultSweep?.isActive == true) return
+            if (System.currentTimeMillis() - lastVaultRefreshMs < VAULT_REFRESH_MIN_INTERVAL_MS) return
+            vaultSweep = vaultScope.launch { runCatching { refreshVaultNow(session, publication) } }
+        }
+    }
+
+    /**
+     * Re-snapshot the ONE vault dataset a successful mutation just changed — background,
+     * fire-and-forget, and deliberately NOT subject to the 5-minute whole-vault throttle
+     * (the offline vault design lists "after any successful mutation of a vaulted dataset" as its
+     * own trigger). A reading typed a minute before losing signal has to be in the snapshot the
+     * user then opens, and one dataset is one request, not eleven.
+     */
+    fun refreshVaultDataset(dataset: String) {
+        val v = vault ?: return
+        val scope = v.activeScope() ?: return
+        // The sign-in this top-up belongs to. A wipe retires it and waits out a write already sealing,
+        // so the one dataset cannot come back — nor a fresh Keystore key be minted for it — after a
+        // sign-out that landed while it was on the wire.
+        val publication = synchronized(vaultSweepLock) { vaultPublication }
+        vaultScope.launch {
+            runCatching { VaultSync.refreshDataset(rawApi, v, scope.first, scope.second, dataset, publication) }
+        }
+    }
+
+    /** Unthrottled refresh (the recovery loop, and the replay worker after a successful drain).
+     *
+     *  Every write goes through the current sign-in's guard as well as the caller's own. A wipe
+     *  retires that guard, and retiring it waits out a write already sealing — the seal comes
+     *  BEFORE the file is created, so a scope check made first could not see a wipe landing during
+     *  it, and the file came back for a signed-out account. The recovery loop's guard cannot do
+     *  this on its own: the authenticator's rejection cleanup wipes before `stopRecovery` cancels it.
+     *
+     *  Stamps the throttle only on COMPLETION, only when something was refreshed, and only for a
+     *  sign-in the vault still belongs to. Stamped up front, a sweep cancelled two datasets in (the
+     *  recovery loop's, stopped by background, lock or a flip back offline) still counted as
+     *  "refreshed just now" and suppressed the throttled sweep that would have finished; a sweep in
+     *  which every dataset failed did the same; and a sweep outlived by a wipe would carry its stamp
+     *  over to the next account to sign in. */
+    suspend fun refreshVaultNow(session: Session, publication: VaultRefreshGuard? = null, queueOwner: OfflineQueue? = null) {
+        // A direct refresh must not promote historical display flags into live policy. Twin: iOS.
+        if (!session.featureFlagsLive || session.flagResolution != FlagResolution.RESOLVED) return
+        val v = vault ?: return
+        val (epoch, meGuard) = synchronized(vaultSweepLock) { vaultPublication to mePublication }
+        val written = VaultSync.refresh(rawApi, v, session, publication, queueOwner, epoch, meGuard)
+        synchronized(vaultSweepLock) {
+            // A detached old guard can still be finishing; only the current epoch owns the throttle.
+            if (vaultPublication === epoch && epoch.active && publication?.active != false && written > 0) {
+                lastVaultRefreshMs = System.currentTimeMillis()
+            }
+        }
+    }
+
+    /** The active user's durable offline write queue, or null when the vault isn't wired
+     *  (tests) or no session has ever been recorded on this install. */
+    fun offlineQueue(): OfflineQueue? {
+        val v = vault ?: return null
+        val userId = v.activeScope()?.first ?: return null
+        return v.queue(userId)
+    }
+
+    /** Coverage travels with the answer, rather than being guessed from the global banner. */
+    // TWIN: iOS DossierMDRepository.supplementIntakesCovered. Old positional supplementId/start/end
+    // callers stay valid; the nutrient card adds memberId + dayTimezone. Both branches
+    // build coverage with the same `liveIntakeCoverage` for the request they actually made.
+    suspend fun supplementIntakesCovered(
+        familyId: String,
+        supplementId: String? = null,
+        start: String? = null,
+        end: String? = null,
+        memberId: String? = null,
+        dayTimezone: String? = null,
+    ): com.dossiermd.data.offline.IntakeHistoryRead {
+        val client = api
+        return if (client is OfflineFallbackApi) {
+            client.supplementIntakesCovered(familyId, supplementId = supplementId, memberId = memberId,
+                start = start, end = end, dayTimezone = dayTimezone)
+        } else {
+            val today = java.time.LocalDate.now()
+            val fetchStart = start ?: today.minusDays(366).toString()
+            val fetchEnd = end ?: today.toString()
+            com.dossiermd.data.offline.IntakeHistoryRead(
+                client.supplementIntakes(familyId, supplementId = supplementId, memberId = memberId,
+                    start = fetchStart, end = fetchEnd, dayTimezone = dayTimezone),
+                com.dossiermd.data.offline.liveIntakeCoverage(fetchStart, fetchEnd, null, dayTimezone),
+            )
+        }
+    }
+
+    fun offlineScope(): Pair<String, String>? = vault?.activeScope()
+
+    /** New creates only: durable immutable capture + stable key before the first POST.
+     * The generic response deliberately accepts the backend's id-only replay receipt.
+     * The POST is bounded at [OfflinePolicy.WRITE_DEADLINE_MS] inside `captureWorkout`, not at the
+     * UI — the finish dialog and the GPS route save both come through here. */
+    suspend fun logWorkout(familyId: String, bodyJson: String, idempotencyKey: String): QuickLogOutcome = withContext(Dispatchers.IO) {
+        // On IO: both callers run on Main, and the owner checks take TokenStore's session monitor.
+        val owner = offlineScope()
+        val authOwner = tokens.refreshOwner()?.generation ?: throw kotlinx.coroutines.CancellationException("Workout needs an unlocked session")
+        val identity = kotlinx.coroutines.currentCoroutineContext()[com.dossiermd.data.offline.CaptureIdentity]
+        if (identity?.ownerGeneration != null && identity.ownerGeneration != authOwner) throw kotlinx.coroutines.CancellationException("Workout owner changed")
+        val publication = synchronized(vaultSweepLock) { vaultPublication }
+        val queue = offlineQueue()
+        require(owner == null || owner.second == familyId) { "Workout family changed" }
+        if ((identity?.userId != null && owner != null && identity.userId != owner.first) ||
+            (identity?.familyId != null && identity.familyId != familyId) ||
+            (identity?.endpoint != null && identity.endpoint != "workout-sessions") || idempotencyKey.isBlank() ||
+            (identity?.idempotencyKey != null && identity.idempotencyKey != idempotencyKey))
+            throw kotlinx.coroutines.CancellationException("Workout scope changed")
+        val entry = OfflineQueue.PendingWrite(idempotencyKey, "workout", familyId, "workout-sessions", identity?.frozenBodyJson ?: bodyJson, identity?.capturedAtEpochMs ?: queue?.retryClock?.wallMs() ?: System.currentTimeMillis())
+        fun current() = offlineScope() == owner && offlineQueue() === queue && tokens.refreshOwner()?.generation == authOwner && publication.active
+        val outcome = com.dossiermd.data.offline.captureWorkout(queue, entry, !com.dossiermd.ui.OfflineState.offline, ::current,
+            capture = {
+                if (queue != null) {
+                    val user = owner?.first ?: throw kotlinx.coroutines.CancellationException("Workout owner changed")
+                    // A device-storage failure is nothing sent: typed, so the keyed form says it could
+                    // not save here and stays editable, never "we couldn't confirm" (TWIN: quickLog).
+                    try { enqueueCaptured(queue, entry, user, authOwner, publication) }
+                    catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+                    catch (failure: Exception) { throw com.dossiermd.data.offline.captureStorageFailure(failure) }
+                }
+            }) { captured ->
+            rawApi.replayQuickLog(captured.familyId, captured.pathSuffix, captured.idempotencyKey,
+                captured.bodyJson.toRequestBody("application/json".toMediaType())).let { response ->
+                // Read before the body is closed: the verdict needs the headers. A hotel portal's HTML
+                // 403 in front of DossierMD is "could not reach", not DossierMD refusing the workout —
+                // by status class alone it deleted the capture and said the server had refused it. So
+                // is the 200 sign-in page OkHttp reaches by following a portal's redirect, which by
+                // status class alone deleted the capture and reported the workout as saved.
+                try {
+                    if (com.dossiermd.data.offline.replayUnreachable(response)) throw IOException("Workout server unavailable")
+                    // Keep the workout lease/deadline, but never retire an unverified 2xx.
+                    // TWIN: iOS logWorkout; empty/malformed success is still replayable.
+                    if (response.isSuccessful) {
+                        val id = runCatching { gson.fromJson(response.body()?.string(), CreateReceipt::class.java)?.verifiedId() }.getOrNull()
+                        if (id == null) throw IOException("Workout response was not confirmed")
+                    }
+                    response.code()
+                } finally { response.body()?.close(); response.errorBody()?.close() }
+            }
+        }
+        if (!current()) throw kotlinx.coroutines.CancellationException("Workout owner changed")
+        if (outcome == QuickLogOutcome.SAVED_OFFLINE) appContext?.let { OfflineReplay.schedule(it); notifySavedOffline(it, ::current) }
+        outcome
+    }
+
+    /** Forget the vault's decrypted plaintext without destroying the snapshot. The app lock
+     *  keeps the vault (it re-opens on unlock) but must not keep the records it has already
+     *  decrypted — that is the same memory-only-until-lock rule [TokenStore.clearMemory]
+     *  applies to the tokens. Logout/duress go through [wipeOfflineVault] instead, which
+     *  destroys the files as well. */
+    fun forgetOfflineVaultPlaintext() {
+        vault?.forgetOpened()
+    }
+
+    /** The lock's first half, ahead of [forgetOfflineVaultPlaintext]: from now on no read caches
+     *  plaintext. No monitor, so the lock can do it on Main before it hands the forget off. */
+    fun sealOfflineVaultPlaintext() {
+        vault?.sealOpened()
+    }
+
+    /** The unlock's half of [sealOfflineVaultPlaintext]: reads may cache plaintext again. */
+    fun unsealOfflineVaultPlaintext() {
+        vault?.unsealOpened()
+    }
+
+    /** TWIN: iOS DossierMDRepository.swift `withExportCleanupState`. */
+    private fun <T> withExportCleanupState(body: () -> T): T = synchronized(exportCleanupLock, body)
+
+    /** Caller holds [exportCleanupLock]. Keep the counter after acknowledging a request, so an
+     *  older retry can never match a reused generation. Also replaces the old Boolean marker.
+     *  TWIN: iOS DossierMDRepository.swift `advanceExportCleanupGeneration`. */
+    @SuppressLint("UseKtx") // KTX hides commit()'s success result, needed before erasing the scope.
+    private fun advanceExportCleanupGeneration(prefs: android.content.SharedPreferences): Long {
+        val generation = maxOf(prefs.getLong("export_cleanup_generation", 0),
+            prefs.getLong("pending_export_cleanup_generation", 0)) + 1
+        if (!prefs.edit().putLong("export_cleanup_generation", generation)
+                .putLong("pending_export_cleanup_generation", generation)
+                .remove("pending_export_cleanup").commit()) {
+            throw java.io.IOException("Export cleanup marker unavailable")
+        }
+        return generation
+    }
+
+    /** Persist before deleting exports: the vault scope cannot trigger a retry after its wipe.
+     *  TWIN: iOS DossierMDRepository.swift `markExportCleanupPending`. */
+    private fun markExportCleanupPending() {
+        withExportCleanupState { exportCleanupPrefs?.let { advanceExportCleanupGeneration(it) } }
+    }
+
+    /** Capture one request; upgrade a previously persisted Boolean without losing its retry.
+     *  TWIN: iOS DossierMDRepository.swift `pendingExportCleanupGeneration`. */
+    private fun pendingExportCleanupGeneration(): Long? = withExportCleanupState {
+        val prefs = exportCleanupPrefs ?: return@withExportCleanupState null
+        prefs.getLong("pending_export_cleanup_generation", 0).takeIf { it > 0 }
+            ?: if (prefs.getBoolean("pending_export_cleanup", false)) advanceExportCleanupGeneration(prefs) else null
+    }
+
+    /** A successful older retry cannot acknowledge a newer wipe. Compare AND clear under the
+     *  shared state lock. TWIN: iOS DossierMDRepository.swift `acknowledgeExportCleanup`. */
+    @SuppressLint("UseKtx") // Retain the retry request if its synchronous removal did not persist.
+    private fun acknowledgeExportCleanup(generation: Long) {
+        withExportCleanupState {
+            val prefs = exportCleanupPrefs ?: return@withExportCleanupState
+            if (prefs.getLong("pending_export_cleanup_generation", 0) != generation) return@withExportCleanupState
+            if (!prefs.edit().remove("pending_export_cleanup_generation").commit()) {
+                throw java.io.IOException("Export cleanup marker unavailable")
+            }
+        }
+    }
+
+    /** Called after EVERY decoded live /me, even with no vault. Exports have no family metadata,
+     *  so a pending wipe removes them all. A missing directory is already clean; any list/delete
+     *  failure keeps its generation. TWIN: iOS DossierMDRepository.swift `retryExportCleanup`. */
+    private fun retryExportCleanup() {
+        val context = appContext ?: return
+        try {
+            val generation = pendingExportCleanupGeneration() ?: return
+            val exports = java.io.File(context.cacheDir, "exports")
+            if (exports.exists()) {
+                val files = exports.listFiles() ?: throw java.io.IOException("Export cleanup unavailable")
+                if (!files.all { it.deleteRecursively() }) throw java.io.IOException("Export cleanup incomplete")
+            }
+            beforeExportCleanupAcknowledged?.invoke()
+            acknowledgeExportCleanup(generation)
+        } catch (_: Exception) {
+            // Fixed message only: an exception or file path can contain health data.
+            DevLog.w("DossierMDRepository") { "Export cleanup pending; will retry" }
+        }
+    }
+
+    /** Destroy the vault: snapshot + queue files AND the Keystore key. Called on logout
+     *  (which account close funnels through), the environment switch, and the duress-PIN
+     *  decoy — duress must open a vault-less state. */
+    suspend fun wipeOfflineVault() {
+        val generation = tokens.displayGeneration()
+        tokens.clearAccountDisplay(generation)
+        endVaultSession {
+            runCatching { vault?.wipeAll() }
+            runCatching { deleteVaultKey() }
+            // wipeAll dropped the VDK, but a write landing between it and the key delete re-mints
+            // one under the old Keystore key; drop that too, so none outlives the wipe.
+            runCatching { vault?.dataKey?.drop() }
+            // And its file: wrapped under the Keystore key just deleted, nothing can open it, and
+            // a `vault.key` that does not open is never replaced by a read or a write.
+            runCatching { vault?.dataKey?.deleteFile() }
+        }
+    }
+
+    /** Membership disposal belongs to the exact generation checked after /me. Retire publication
+     *  before taking the vault monitor (the normal lock order), then compare again inside it.
+     *  A changed scope keeps its snapshot, queue AND key; no export cleanup is scheduled for it.
+     *  TWIN: iOS DossierMDRepository.swift `wipeOfflineVaultIfScope`. */
+    internal suspend fun wipeOfflineVaultIfScope(stamp: OfflineVault.ScopeStamp): Boolean {
+        val v = vault ?: return false
+        if (v.scopeStamp() != stamp) return false
+        var wiped = false
+        endVaultSession {
+            wiped = v.wipeIfScope(stamp, beforeWipe = { markExportCleanupPending() }, afterWipe = {
+                runCatching { deleteVaultKey() }
+                runCatching { v.dataKey.drop() }
+                runCatching { v.dataKey.deleteFile() }
+            })
+        }
+        return wiped
+    }
+
+    /** Sign-out on `refresh_expired`: as [wipeOfflineVault], but the snapshot and the unsent
+     *  queue are HELD for the same user's next sign-in ([OfflineVault.hold]) and the Keystore key
+     *  that seals them is kept. */
+    suspend fun retainOfflineVault() {
+        endVaultSession { runCatching { vault?.hold() } }
+    }
+
+    /** A session ended for any reason but `refresh_expired`: wipe, unless a signed-out user's data
+     *  is held — only a different user's sign-in, duress or an environment switch destroys that.
+     *
+     *  A hold naming the ACTIVE user is no hold: that is a claim [OfflineVault.release] re-pointed
+     *  but whose marker it never deleted (the process died between the two, or the delete failed),
+     *  and it must not keep that signed-in user's data past a sign-out or a revocation. */
+    suspend fun discardSessionData() {
+        val held = withContext(Dispatchers.IO) { vault?.let { v -> v.heldUser()?.takeIf { it != v.activeScope()?.first } } }
+        if (held == null) wipeOfflineVault()
+    }
+
+    /** True when offline data is held for a signed-out user's next sign-in ([OfflineVault.heldUser]):
+     *  what the sign-in form's "entries are kept" copy may promise. A hold whose marker could not be
+     *  written wiped instead ([OfflineVault.hold]), and then this is false.
+     *  TWIN: iOS DossierMDRepository.swift `holdsOfflineDataForSignIn()`. */
+    suspend fun holdsOfflineDataForSignIn(): Boolean =
+        withContext(Dispatchers.IO) { vault?.heldUser() != null }
+
+    /** What [reconcileHeldVault] did with data held for a signed-out user. */
+    enum class HeldVault { NONE, RESUMED, DISCARDED }
+
+    /** [userId] just signed in: claim the data held for them, or wipe data held for someone else
+     *  (silently). */
+    suspend fun reconcileHeldVault(userId: String): HeldVault {
+        val v = vault ?: return HeldVault.NONE
+        val heldUser = withContext(Dispatchers.IO) { v.heldUser() } ?: return HeldVault.NONE
+        if (heldUser != userId) {
+            wipeOfflineVault()
+            return HeldVault.DISCARDED
+        }
+        // The claim is recorded in the same IO block as the release: a cancel that lands while the
+        // release is on IO still finds it (the resume back to the caller throws, but the claim stands).
+        val released = withContext(Dispatchers.IO) {
+            v.release(userId).also { ok ->
+                if (ok) synchronized(vaultSweepLock) { claimedHold = userId }
+            }
+        }
+        return if (released) HeldVault.RESUMED else HeldVault.NONE
+    }
+
+    /** The shared tail of [wipeOfflineVault] and [retainOfflineVault]; [dispose] does the one thing
+     *  that differs, to the files. */
+    private suspend fun endVaultSession(dispose: () -> Unit) {
+        withContext(Dispatchers.IO) {
+            // Retire every refresh started before this wipe FIRST. cancel() waits out a publication
+            // already writing — every vault write goes through this guard, the recovery loop's and
+            // the replay worker's included — and turns every later one into a no-op, so a sweep
+            // response landing after the files are gone cannot re-create a dataset — nor mint the
+            // fresh Keystore key it would need to seal one — for an account that has signed out, or
+            // behind the duress decoy, which must hold no snapshot at all.
+            val retired = synchronized(vaultSweepLock) {
+                vaultSweep?.cancel()
+                vaultSweep = null
+                vaultPublication
+            }
+            retired.cancel()
+            dispose()
+            // The next sign-in starts clean: a live guard, and no throttle inherited from a sweep
+            // that filled a vault which no longer exists.
+            synchronized(vaultSweepLock) {
+                vaultPublication = VaultRefreshGuard()
+                mePublication = VaultRefreshGuard()
+                lastVaultRefreshMs = 0L
+                // Every wipe and every hold ends a claim: there is nothing left for it to give back.
+                claimedHold = null
+            }
+        }
+        com.dossiermd.ui.OfflineState.markOnline()
+    }
+
+    /** TWIN: iOS enqueueCaptured. Owner checks and disk publication share the vault boundary. */
+    private fun enqueueCaptured(queue: OfflineQueue, entry: OfflineQueue.PendingWrite, user: String,
+        generation: Long?, publication: VaultRefreshGuard, replaceRefused: Boolean = false) {
+        var captured = false
+        publication.publish {
+            vault?.publishForQueue(queue, user, entry.familyId) {
+                if (tokens.refreshOwner()?.generation != generation) throw kotlinx.coroutines.CancellationException("Capture owner changed")
+                queue.enqueueNow(entry, replaceRefused)
+                captured = true
+            }
+        }
+        if (!captured) throw kotlinx.coroutines.CancellationException("Capture owner changed")
+    }
+
+    /** Durably capture first, publish the local result, then send on the repository scope.
+     * TWIN: iOS DossierMDRepository.swift quickLog. The key survives Undo, retries and replay.
+     * Device-local kind labels retain their shipped spelling (sleep/checkin/intimacy).
+     * Explicit refusals remain encrypted Needs-review receipts and are reported where possible.
+     */
+    private suspend fun quickLog(
+        familyId: String,
+        kind: String,
+        pathSuffix: String,
+        body: Any,
+        method: String = "POST",
+        confirmOffline: Boolean = false,
+        headless: Boolean = false,
+        frozenBodyJson: String? = null,
+        explicitKey: String? = null,
+        observeSend: Boolean = false,
+        attempt: suspend (captured: OfflineQueue.PendingWrite) -> Any,
+    ): QuickLogOutcome {
+        kotlinx.coroutines.currentCoroutineContext().ensureActive()
+        val identity = kotlinx.coroutines.currentCoroutineContext()[com.dossiermd.data.offline.CaptureIdentity]
+        val generation = tokens.refreshOwner()?.generation
+        if (identity?.ownerGeneration != null && identity.ownerGeneration != generation)
+            throw kotlinx.coroutines.CancellationException("Capture owner changed")
+        // A caller's explicit key is the canonical runner's own key, never a second identity.
+        // TWIN: iOS quickLog idempotencyKey.
+        if (explicitKey != null && identity != null && identity.idempotencyKey != explicitKey)
+            throw kotlinx.coroutines.CancellationException("Capture scope changed")
+        val idempotencyKey = identity?.idempotencyKey ?: explicitKey ?: java.util.UUID.randomUUID().toString()
+        val owner = offlineScope()
+        val queue = offlineQueue()
+        val publication = synchronized(vaultSweepLock) { vaultPublication }
+        // TWIN: iOS quickLog. The canonical runner's bytes belong to this exact route/owner.
+        if ((identity?.userId != null && owner != null && identity.userId != owner.first) ||
+            (identity?.familyId != null && identity.familyId != familyId) ||
+            (identity?.endpoint != null && identity.endpoint != pathSuffix) || idempotencyKey.isBlank() ||
+            (identity?.frozenBodyJson != null && frozenBodyJson != null && identity.frozenBodyJson != frozenBodyJson))
+            throw kotlinx.coroutines.CancellationException("Capture scope changed")
+        val entry = OfflineQueue.PendingWrite(idempotencyKey, kind, familyId, pathSuffix,
+            identity?.frozenBodyJson ?: frozenBodyJson ?: gson.toJson(body), identity?.capturedAtEpochMs ?: queue?.retryClock?.wallMs() ?: System.currentTimeMillis(), method = method,
+            notificationId = identity?.notificationId, sourceDocumentId = identity?.sourceDocumentId)
+        fun current() = tokens.refreshOwner()?.generation == generation && offlineScope() == owner && offlineQueue() === queue && publication.active
+        if (!current() || (owner != null && owner.second != familyId)) throw kotlinx.coroutines.CancellationException("Capture owner changed")
+        if (queue == null) {
+            kotlinx.coroutines.withTimeout(OfflinePolicy.WRITE_DEADLINE_MS) { attempt(entry) }
+            if (!current()) throw kotlinx.coroutines.CancellationException("Capture owner changed")
+            return QuickLogOutcome.SYNCED
+        }
+        val user = owner?.first ?: throw kotlinx.coroutines.CancellationException("Capture owner changed")
+        val offline = com.dossiermd.ui.OfflineState.shortCircuit
+        val sendOutcome = kotlinx.coroutines.CompletableDeferred<Throwable?>()
+        var refusal: Throwable? = null
+        withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) {
+            // A keyed form's correction after a live refusal replaces the refused capture.
+            try { enqueueCaptured(queue, entry, user, generation, publication, replaceRefused = explicitKey != null) }
+            catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+            catch (failure: Exception) {
+                throw com.dossiermd.data.offline.captureStorageFailure(failure)
+            }
+            val sending = vaultScope.launch {
+                queue.sendMutex.lock()
+                try {
+                    if (offline || !current()) return@launch
+                    val pending = queue.snapshot().firstOrNull { it.idempotencyKey == idempotencyKey } ?: return@launch
+                    pending.failureStatus?.let { status ->
+                        refusal = retrofit2.HttpException(retrofit2.Response.error<Any>(status,
+                            (pending.failureBody ?: "").toResponseBody("application/json".toMediaType())))
+                        return@launch
+                    }
+                    if (!pending.willReplay) return@launch
+                    // The lease serialises senders; dependent older captures also own FIFO order.
+                    if (queue.snapshot().takeWhile { it.idempotencyKey != idempotencyKey }.any {
+                        it.willReplay && it.familyId == familyId && !com.dossiermd.data.offline.replayIndependent(it, entry)
+                    }) return@launch
+                    if (!prepareQueuedSend() || !current()) return@launch
+                    val captured = try { queue.prepareForSend(idempotencyKey, queue.retryClock.wallMs()) }
+                        catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+                        catch (_: Exception) { return@launch } ?: return@launch
+                    if (!current()) return@launch
+                    val answer = try {
+                        kotlinx.coroutines.withTimeoutOrNull(OfflinePolicy.WRITE_DEADLINE_MS) { attempt(captured) }
+                            ?: throw java.io.InterruptedIOException("Write timed out")
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled
+                    } catch (error: Exception) {
+                        if (!current()) return@launch
+                        if (OfflinePolicy.isUnreachable(error)) {
+                            if (!headless) com.dossiermd.ui.OfflineState.markOffline(null)
+                        } else {
+                            // A malformed create ACK is unknown, never a fabricated 422.
+                            // TWIN: iOS sendCaptured.
+                            val http = generateSequence(error as Throwable?) { it.cause }.take(8)
+                                .filterIsInstance<retrofit2.HttpException>().firstOrNull() ?: return@launch
+                            val status = http.code()
+                            // Peek: the live editor still needs the same response body.
+                            val refusalBody = http.response()?.errorBody()?.source()?.peek()?.readUtf8()
+                            refusal = error
+                            // The queue parks the refusal in memory even if sealing fails. Retry
+                            // publication once; a persistent storage error must not escape this sender.
+                            // TWIN: iOS sendCaptured / setFailure.
+                            try {
+                                queue.setFailure(idempotencyKey, status, refusalBody)
+                            } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled
+                            } catch (_: Exception) {
+                                try { queue.setFailure(idempotencyKey, status, refusalBody) }
+                                catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+                                catch (_: Exception) { return@launch }
+                            }
+                            if (kind != "measurement" || confirmOffline) appContext?.let {
+                                headlessToast(it, "Entry couldn't sync ($status). It is saved on this device and needs review.", ::current)
+                            }
+                        }
+                        return@launch
+                    }
+                    if (!current()) return@launch
+                    val id = runCatching { gson.toJsonTree(answer).asJsonObject["id"]
+                        ?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString?.takeIf { it.isNotBlank() } }.getOrNull()
+                        ?: return@launch
+                    // A failed local ACK leaves the original capture replayable for receipt recovery.
+                    try {
+                        queue.acknowledge(idempotencyKey, id)
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled
+                    } catch (_: Exception) { return@launch }
+                    if (!current()) return@launch
+                    sendOutcome.complete(null)
+                    VaultSync.datasetForQuickLog(kind)?.let { refreshVaultDataset(it) }
+                } finally { queue.sendMutex.unlock() }
+            }
+            sending.invokeOnCompletion { sendOutcome.complete(refusal ?: it) }
+            appContext?.let { ctx ->
+                if (confirmOffline) headlessToast(ctx, if (offline) "Saved offline — will sync when you're back online" else "Saved on this device — syncing", ::current)
+                if (current()) runCatching { OfflineReplay.schedule(ctx) }
+            }
+        }
+        if (!current()) throw kotlinx.coroutines.CancellationException("Capture owner changed")
+        // TWIN: iOS quickLog. Capture survives cancellation; only a live sleep editor waits
+        // for the bounded verdict. Later refusals remain encrypted Needs-review receipts.
+        if (observeSend && !offline) {
+            // Include the replay-lease wait; expiry stops observing, never the detached send.
+            kotlinx.coroutines.withTimeoutOrNull(OfflinePolicy.WRITE_DEADLINE_MS) {
+                sendOutcome.await()
+            }?.let {
+                // A refusal reaches only the owner that is still current.
+                if (!current()) throw kotlinx.coroutines.CancellationException("Capture owner changed")
+                throw it
+            }
+        }
+        return if (offline) QuickLogOutcome.SAVED_OFFLINE else QuickLogOutcome.CAPTURED
+    }
+
+    // The headless confirmation for callers that have no screen of their own (application
+    // context + main looper — safe from any thread).
+    private fun notifySavedOffline(ctx: android.content.Context, isCurrent: () -> Boolean = { true }) =
+        headlessToast(ctx, "Saved offline — will sync when you're back online", isCurrent)
+
+    private fun nowIso(): String = DateTimeFormatter.ISO_INSTANT.format(Instant.now())
+
+    /** Log a reading; offline-capturable. Stamps the capture time when the caller left
+     *  `measured_at` empty, so an offline reading replays with its capture time.
+     *
+     *  [confirmOffline] stays true for headless/unadopted callers. The canonical reading editor
+     *  passes false because the shell's keyed capture feedback owns its acknowledgement/refusal.
+     *  [frozenBodyJson] is the immutable encoded attempt, reused byte-for-byte on retry. */
+    suspend fun logMeasurement(
+        familyId: String,
+        body: MeasurementCreate,
+        confirmOffline: Boolean = true,
+        headless: Boolean = false,
+        frozenBodyJson: String? = null,
+        idempotencyKey: String? = null,
+    ): QuickLogOutcome {
+        val stamped = if (body.measured_at == null) body.copy(measured_at = nowIso()) else body
+        return quickLog(
+            familyId, "measurement", "measurements", stamped,
+            confirmOffline = confirmOffline, headless = headless, frozenBodyJson = frozenBodyJson,
+            explicitKey = idempotencyKey,
+        ) { captured ->
+            api.createMeasurement(familyId, captured.idempotencyKey,
+                captured.bodyJson.toRequestBody("application/json; charset=utf-8".toMediaType())).also { it.verifiedId() }
+        }
+    }
+
+    /** Log an ad-hoc dose; offline-capturable (capture-time `taken_at` when empty). */
+    suspend fun logDose(familyId: String, body: DoseLogCreate, idempotencyKey: String? = null): QuickLogOutcome {
+        val stamped = if (body.taken_at == null) body.copy(taken_at = nowIso()) else body
+        return quickLog(familyId, "dose", "doses", stamped, explicitKey = idempotencyKey) { captured -> api.createDose(familyId, captured.idempotencyKey, captured.bodyJson.toRequestBody("application/json; charset=utf-8".toMediaType())).also { it.verifiedId() } }
+    }
+
+    /** Log a night of sleep; offline-capturable (`night_of` is required at capture, so the
+     *  entry already carries its own date). The night editor closes on a capture without a
+     *  receipt of its own, so this one still confirms with the system toast (tracked as an issue). */
+    suspend fun logSleep(familyId: String, body: SleepEntryCreate, idempotencyKey: String? = null): QuickLogOutcome =
+        quickLog(familyId, "sleep", "sleep-entries", body, confirmOffline = true, explicitKey = idempotencyKey, observeSend = true) { captured ->
+            api.createSleep(familyId, captured.idempotencyKey, captured.bodyJson.toRequestBody("application/json; charset=utf-8".toMediaType())).also { it.verifiedId() }
+        }
+
+    /** Log a supplement/medication intake; offline-capturable (capture-time `taken_at` when
+     *  the caller supplied neither a day nor a time). The regimen screen and the reminder both
+     *  show their own receipt, so only the HEADLESS callers — the Meds widget's tap-to-tick and
+     *  the reminder notification's "Taken" action — pass [confirmOffline], and [headless] with it. */
+    suspend fun logSupplementIntake(
+        familyId: String,
+        supplementId: String,
+        body: SupplementIntakeCreate,
+        confirmOffline: Boolean = false,
+        headless: Boolean = false,
+        idempotencyKey: String? = null,
+    ): QuickLogOutcome {
+        val stamped =
+            if (body.taken_on == null && body.taken_at == null) body.copy(taken_at = nowIso()) else body
+        return quickLog(
+            familyId, "supplement_intake", "supplements/$supplementId/log", stamped,
+            confirmOffline = confirmOffline, headless = headless, explicitKey = idempotencyKey,
+        ) { captured ->
+            api.logSupplement(familyId, supplementId, captured.idempotencyKey, captured.bodyJson.toRequestBody("application/json; charset=utf-8".toMediaType())).also { it.verifiedId() }
+        }
+    }
+
+    // --- The remaining quick-log flows (frozen contract). Each Create
+    // body below REQUIRES its own capture date/time (`logged_on` / `entry_date` / `taken_at` /
+    // `started_at`), so nothing is stamped here: the entry replays as the day the user chose.
+    // Quick-log screens call these — never `repo.api.<x>` — so an offline tap is captured, not lost.
+
+    /** Log an intimacy day; offline-capturable (per-day upsert on the server). */
+    suspend fun logIntimacy(familyId: String, body: IntimacyLogCreate, idempotencyKey: String? = null): QuickLogOutcome =
+        quickLog(familyId, "intimacy", "intimacy-log", body, explicitKey = idempotencyKey) { captured -> api.logIntimacy(familyId, captured.idempotencyKey, captured.bodyJson.toRequestBody("application/json; charset=utf-8".toMediaType())).also { it.verifiedId() } }
+
+    /** Log a food entry; offline-capturable. */
+    suspend fun logFood(familyId: String, body: FoodEntryCreate, idempotencyKey: String? = null): QuickLogOutcome =
+        quickLog(familyId, "food_entry", "food-entries", body, explicitKey = idempotencyKey) { captured -> api.logFood(familyId, captured.idempotencyKey, captured.bodyJson.toRequestBody("application/json; charset=utf-8".toMediaType())).also { it.verifiedId() } }
+
+    /** Log a saved meal preset as today's entry; offline-capturable. */
+    suspend fun logMealPreset(familyId: String, presetId: String, body: MealPresetLog, idempotencyKey: String? = null): QuickLogOutcome =
+        quickLog(familyId, "meal_preset_log", "meal-presets/$presetId/log", body, explicitKey = idempotencyKey) { captured ->
+            api.logMealPreset(familyId, presetId, captured.idempotencyKey, captured.bodyJson.toRequestBody("application/json; charset=utf-8".toMediaType())).also { it.verifiedId() }
+        }
+
+    /** Condition-hub daily check-in; offline-capturable. */
+    suspend fun logCheckin(familyId: String, body: DailyCheckinCreate, idempotencyKey: String? = null): QuickLogOutcome =
+        quickLog(familyId, "checkin", "daily-checkins", body, explicitKey = idempotencyKey) { captured -> api.createCheckin(familyId, captured.idempotencyKey, captured.bodyJson.toRequestBody("application/json; charset=utf-8".toMediaType())).also { it.verifiedId() } }
+
+    /** POTS active-stand test; offline-capturable. */
+    suspend fun logStandTest(familyId: String, body: StandTestCreate, idempotencyKey: String? = null): QuickLogOutcome =
+        quickLog(familyId, "stand_test", "stand-tests", body, explicitKey = idempotencyKey) { captured -> api.createStandTest(familyId, captured.idempotencyKey, captured.bodyJson.toRequestBody("application/json; charset=utf-8".toMediaType())).also { it.verifiedId() } }
+
+    /** Log an episode (incl. the one-tap "I had one now"); offline-capturable. */
+    suspend fun logEpisode(familyId: String, body: EpisodeCreate, idempotencyKey: String? = null): QuickLogOutcome =
+        quickLog(familyId, "episode", "episodes", body, explicitKey = idempotencyKey) { captured -> api.createEpisode(familyId, captured.idempotencyKey, captured.bodyJson.toRequestBody("application/json; charset=utf-8".toMediaType())).also { it.verifiedId() } }
+
+    /** Save a day's journal entry; offline-capturable. The server call is a PUT (whole-day
+     *  replace), so the queued entry replays as a PUT too. */
+    suspend fun saveJournalEntry(
+        familyId: String,
+        body: JournalEntryUpsert,
+        idempotencyKey: String? = null,
+        sealAuthorUserId: String? = null,
+        // The day's existing entry, when there is one: it is part of the sealed note's
+        // authenticated data, exactly as on the journal screen and in web `api.putJournalEntry`.
+        entryId: String? = null,
+    ): QuickLogOutcome {
+        val wireBody = if (!sealAuthorUserId.isNullOrBlank() && body.text.isNotEmpty() && body.encrypted_text.isNullOrBlank()) {
+            val sealed = com.dossiermd.security.VaultCustody.encryptJournalText(
+                sealAuthorUserId,
+                body.entry_date,
+                body.text,
+                familyId = familyId,
+                entryId = entryId,
+            ) ?: throw IOException(com.dossiermd.security.VaultCustody.JOURNAL_KEY_LOCKED)
+            body.copy(text = "", encrypted_text = sealed)
+        } else {
+            body
+        }
+        return quickLog(familyId, "journal_entry", "journal-entries", wireBody, method = "PUT", explicitKey = idempotencyKey) { captured ->
+            api.upsertJournalEntry(familyId, captured.idempotencyKey, captured.bodyJson.toRequestBody("application/json; charset=utf-8".toMediaType())).also { it.verifiedId() }
+        }
+    }
+
+    /** Log a cycle day; offline-capturable. The only cycle-day create (the health import is headless). */
+    suspend fun logCycleDay(familyId: String, body: CycleLogCreate, idempotencyKey: String? = null): QuickLogOutcome =
+        quickLog(familyId, "cycle_log", "cycle-logs", body, explicitKey = idempotencyKey) { captured -> api.logCycle(familyId, captured.idempotencyKey, captured.bodyJson.toRequestBody("application/json; charset=utf-8".toMediaType())).also { it.verifiedId() } }
+
+    /** Log a newborn feed / pump / nappy; offline-capturable. */
+    suspend fun logNewborn(familyId: String, body: NewbornLogCreate, idempotencyKey: String? = null): QuickLogOutcome =
+        quickLog(familyId, "newborn_log", "newborn-logs", body, explicitKey = idempotencyKey) { captured -> api.createNewbornLog(familyId, captured.idempotencyKey, captured.bodyJson.toRequestBody("application/json; charset=utf-8".toMediaType())).also { it.verifiedId() } }
+
+    /** Log a pregnancy event (kicks, contraction, symptom); offline-capturable. The only pregnancy-log create. */
+    suspend fun logPregnancyEvent(familyId: String, body: PregnancyLogCreate, idempotencyKey: String? = null): QuickLogOutcome =
+        quickLog(familyId, "pregnancy_log", "pregnancy-logs", body, explicitKey = idempotencyKey) { captured -> api.createPregnancyLog(familyId, captured.idempotencyKey, captured.bodyJson.toRequestBody("application/json; charset=utf-8".toMediaType())).also { it.verifiedId() } }
+
+    /** Record an onboarding step as "done" or "skipped". PATCH /me MERGES the map server-side,
+     *  so this never clears other steps. The caller (MainViewModel.markOnboarding) reloads the
+     *  session afterwards; other devices pick it up via the `profile` realtime event. */
+    suspend fun markOnboarding(key: String, value: String) {
+        api.updateProfile(ProfileUpdate(onboarding = mapOf(key to value)))
+    }
+
+    /** Store the wizard's ticked goals. PATCH /me REPLACES the whole list; [] clears it. */
+    suspend fun saveOnboardingGoals(goals: List<String>) {
+        api.updateProfile(ProfileUpdate(goals = goals))
+    }
+
+    /** Dry run: parse + stage a health-export file and return what committing it WOULD do.
+     *  Nothing is written until [commitMeasurementImport]. [filename] is the file's REAL name
+     *  (it becomes the import-history row's label), not a placeholder. [format] null lets the
+     *  server sniff. */
+    suspend fun previewMeasurementImport(
+        familyId: String,
+        memberId: String,
+        file: ByteArray,
+        filename: String,
+        format: String? = null,
+    ): ImportPreviewOut {
+        val text = "text/plain".toMediaType()
+        val part = MultipartBody.Part.createFormData(
+            "file", filename, file.toRequestBody("application/octet-stream".toMediaType()),
+        )
+        return api.previewMeasurementImport(
+            familyId,
+            memberId.toRequestBody(text),
+            format?.toRequestBody(text),
+            part,
+        )
+    }
+
+    /** Write the readings staged by [previewMeasurementImport]. The run's member is immutable —
+     *  changing the person re-runs the preview instead. */
+    suspend fun commitMeasurementImport(familyId: String, runId: String): ImportRunOut =
+        api.commitMeasurementImport(familyId, runId)
+
+    /** Import history, newest first. Never includes `pending` staging rows. */
+    suspend fun listImportRuns(
+        familyId: String,
+        memberId: String? = null,
+        limit: Int? = null,
+    ): ImportRunListOut = api.listImportRuns(familyId, memberId, limit)
+
+    /** Upload a document (photo/scan/file) for a member. Returns the created docs
+     *  (a .zip expands to several). [password] decrypts a protected file once. */
+    suspend fun uploadDocument(
+        familyId: String,
+        memberId: String,
+        documentType: String,
+        filename: String,
+        mime: String?,
+        bytes: okio.ByteString,
+        password: String?,
+        documentDate: String? = null,
+        idempotencyKey: String? = null,
+        displayName: String? = null,
+    ): List<DocumentOut> {
+        val text = "text/plain".toMediaType()
+        val part = MultipartBody.Part.createFormData(
+            "file", filename, bytes.toRequestBody((mime ?: "application/octet-stream").toMediaType()),
+        )
+        return api.uploadDocument(
+            familyId,
+            memberId.toRequestBody(text),
+            documentType.toRequestBody(text),
+            documentDate?.takeIf { it.isNotBlank() }?.toRequestBody(text),
+            password?.toRequestBody(text),
+            part,
+            idempotencyKey,
+            displayName?.trim()?.takeIf { it.isNotEmpty() }?.toRequestBody(text),
+        )
+    }
+
+    /** Upload several files (or a .zip) as one collection ("study") — e.g. a folder
+     *  of DICOM slices. Each entry is (filename, mime, bytes). */
+    suspend fun uploadCollection(
+        familyId: String,
+        memberId: String,
+        name: String,
+        documentType: String,
+        collectionDate: String?,
+        files: List<Triple<String, String?, okio.ByteString>>,
+        idempotencyKey: String? = null,
+    ): CollectionDetailOut {
+        val text = "text/plain".toMediaType()
+        val parts = files.map { (filename, mime, bytes) ->
+            MultipartBody.Part.createFormData(
+                "files", filename, bytes.toRequestBody((mime ?: "application/octet-stream").toMediaType()),
+            )
+        }
+        return api.uploadCollection(
+            familyId,
+            memberId.toRequestBody(text),
+            name.toRequestBody(text),
+            documentType.toRequestBody(text),
+            collectionDate?.toRequestBody(text),
+            parts,
+            idempotencyKey,
+        )
+    }
+
+    /** Set/replace a person's profile photo from picked image bytes. Returns the
+     *  updated member (has_photo flips true) so the avatar can refresh. */
+    suspend fun uploadMemberPhoto(
+        familyId: String,
+        memberId: String,
+        filename: String,
+        mime: String?,
+        bytes: ByteArray,
+    ): MemberDto {
+        val part = MultipartBody.Part.createFormData(
+            "file", filename, bytes.toRequestBody((mime ?: "image/jpeg").toMediaType()),
+        )
+        return api.uploadMemberPhoto(familyId, memberId, part)
+    }
+
+    /** Upload the plate photo an estimate is run over. The caller transcodes to a ≤1024px
+     *  JPEG first, which is what keeps HEIC working and the upload well under the
+     *  large-transfer threshold. */
+    suspend fun uploadMealPhoto(
+        familyId: String,
+        memberId: String,
+        loggedOn: String,
+        meal: String,
+        bytes: okio.ByteString,
+        idempotencyKey: String? = null,
+    ): MealPhotoOut {
+        val text = "text/plain".toMediaType()
+        val part = MultipartBody.Part.createFormData(
+            "file", "meal.jpg", bytes.toRequestBody("image/jpeg".toMediaType()),
+        )
+        return api.uploadMealPhoto(
+            familyId,
+            memberId.toRequestBody(text),
+            loggedOn.toRequestBody(text),
+            meal.toRequestBody(text),
+            part,
+            idempotencyKey,
+        )
+    }
+
+    /**
+     * The complete summaries for ONE exact scope (person, series, unit, window, zone,
+     * options), with the versioned vault snapshot behind this wrapper; online it is the
+     * live read, and callers validate the answer with `summaryForScope`.
+     * TWIN: iOS `DossierMDRepository.measurementSummaries(familyId:scope:)`.
+     */
+    suspend fun measurementSummaries(familyId: String, scope: com.dossiermd.ui.SummaryScope, viaRaw: Boolean = false): List<SeriesSummaryOut> =
+        // The vault's exact-scope envelope answers when DossierMD can't be reached.
+        // [viaRaw] is for headless callers (the widget refresh): the raw client asks the server and never
+        // the vault, and never latches the process offline (see widget/WidgetRefresh.kt).
+        (if (viaRaw) null else api as? com.dossiermd.data.offline.OfflineFallbackApi)?.measurementSummariesFor(familyId, scope)
+            ?: (if (viaRaw) rawApi else api).measurementsSummary(
+                familyId, scope.memberId, scope.metric, scope.customMetric,
+                start = scope.window.start, end = scope.window.end, tz = scope.window.tz,
+                histBins = scope.histBins, agpSlots = scope.agpSlots,
+            )
+
+    /** Every series of one person over [window] (label-only); callers select and validate per scope. */
+    suspend fun memberMeasurementSummaries(familyId: String, memberId: String, window: com.dossiermd.ui.MeasurementWindow): List<SeriesSummaryOut> =
+        api.measurementsSummary(familyId, memberId, start = window.start, end = window.end, tz = window.tz, histBins = 12, agpSlots = 0)
+
+    /** The validated state for one scope: selection by person/series/unit, then `summaryForScope`. */
+    suspend fun measurementSummaryState(familyId: String, scope: com.dossiermd.ui.SummaryScope, viaRaw: Boolean = false): com.dossiermd.ui.SummaryState {
+        val rows = try {
+            measurementSummaries(familyId, scope, viaRaw)
+        } catch (e: java.io.IOException) {
+            // Unreachable with no saved summary for this exact window: say so, readings stay dated.
+            if (e.message == com.dossiermd.ui.SUMMARY_UNAVAILABLE_OFFLINE) {
+                return com.dossiermd.ui.SummaryState.Unavailable(com.dossiermd.ui.SUMMARY_UNAVAILABLE_OFFLINE)
+            }
+            throw e
+        }
+        return com.dossiermd.ui.summaryForScope(com.dossiermd.ui.selectScopeSummary(rows, scope), scope)
+    }
+
+    suspend fun measurements(familyId: String, memberId: String?, tz: String = com.dossiermd.ui.measurementRequestBounds().tz): List<MeasurementOut> =
+        // Cap each metric series server-side (min/max decimation) so dense histories scale. With
+        // no start/end/limit the server bounds this to the last 90 days — callers that need a
+        // longer window (charts, growth) pass their own start via api.measurements directly.
+        api.measurements(familyId, memberId, maxPoints = 1000, tz = tz)
+
+    /** Bucketed aggregates for a metric series + the coverage envelope that says whether they
+     *  may be drawn at all (`coverage.complete`). The `grain` comes from the CALL SITE's visible
+     *  span (ui/Rollup.kt `grainForSpan`); with no start/end the server serves the last 5 years. */
+    suspend fun measurementsDaily(
+        familyId: String,
+        memberId: String?,
+        metricType: String?,
+        customMetric: String? = null,
+        grain: String = "day",
+        start: String? = null,
+        end: String? = null,
+        limit: Int? = null,
+    ): MeasurementDailyResponse =
+        api.measurementsDaily(familyId, memberId, metricType, customMetric, grain, start, end, limit)
+
+    /** Reissue this unit's recovery phrase (owner/admin, re-authed with the current login
+     *  password). Returns the fresh 24-word phrase ONCE; the previous phrase is invalidated. */
+    suspend fun reissueRecoveryPhrase(familyId: String, password: String): String {
+        if (zeroKnowledgeAccount()) throw IllegalStateException(com.dossiermd.security.VaultCustody.ZERO_KNOWLEDGE_UNAVAILABLE)
+        return api.reissueRecoveryPhrase(familyId, RecoveryReissueRequest(password)).recovery_phrase
+    }
+
+    /** Move a login member out to their own personal family (seeded with their slice; their
+     *  person stays here as managed). Owner/admin of the family, or the member themselves.
+     *  Returns the NEW family's one-time recovery phrase (shown ONCE) + connection details.
+     *  [body] carries the caller's re-auth; never queued offline. */
+    suspend fun moveOutMember(familyId: String, memberId: String, body: MoveOutRequest): MoveOutResult =
+        api.moveOutMember(familyId, memberId, body)
+
+    // --- cycle (menstrual tracking) -- thin wrappers over the API (cycle math is
+    // derived client-side in ui/CycleScreen.kt; see web/src/lib/cycle.ts twin).
+    suspend fun cycleLogs(familyId: String, memberId: String): List<CycleLogOut> =
+        api.cycleLogs(familyId, memberId)
+
+    suspend fun deleteCycle(familyId: String, entryId: String) =
+        api.deleteCycle(familyId, entryId)
+
+    // --- pregnancy -- thin wrappers (week/trimester/countdown math is client-side in
+    // ui/PregnancyScreen.kt; see web/src/lib/pregnancy.ts twin).
+    suspend fun pregnancies(familyId: String, memberId: String): CollectedHistory<PregnancyOut> =
+        api.pregnancyHistory(familyId, memberId)
+
+    suspend fun createPregnancy(familyId: String, body: PregnancyCreate, idempotencyKey: String? = null): PregnancyOut =
+        api.createPregnancy(familyId, body, idempotencyKey)
+
+    suspend fun updatePregnancy(familyId: String, id: String, body: PregnancyUpdate): PregnancyOut =
+        api.updatePregnancy(familyId, id, body)
+
+    suspend fun deletePregnancy(familyId: String, id: String) =
+        api.deletePregnancy(familyId, id)
+
+    suspend fun pregnancyLogs(familyId: String, pregnancyId: String, cursor: String? = null): CollectedHistory<PregnancyLogOut> =
+        api.pregnancyLogHistory(familyId, pregnancyId, cursor = cursor)
+
+    suspend fun deletePregnancyLog(familyId: String, id: String) =
+        api.deletePregnancyLog(familyId, id)
+
+    // --- immunizations -- thin wrappers (schedule/due-overdue math is client-side in
+    // ui/ImmunizationsScreen.kt; see web/src/lib/immunizations.ts twin).
+    suspend fun immunizations(familyId: String, memberId: String): List<ImmunizationOut> =
+        api.immunizations(familyId, memberId)
+
+    suspend fun createImmunization(
+        familyId: String,
+        body: ImmunizationCreate,
+        idempotencyKey: String? = null,
+    ): ImmunizationOut = api.createImmunization(familyId, body, idempotencyKey)
+
+    suspend fun deleteImmunization(familyId: String, id: String) =
+        api.deleteImmunization(familyId, id)
+
+    // --- health-history intake -- thin wrappers (the wizard renders the catalog generically
+    // in ui/IntakeWizard.kt; twin of the web IntakeWizard). Apply-mapping stays server-side.
+    suspend fun intakeCatalog(familyId: String): IntakeCatalogOut =
+        api.intakeCatalog(familyId)
+
+    /** Owner/member fills a history in-app: applies immediately (status="applied"). */
+    suspend fun submitIntake(
+        familyId: String,
+        memberId: String,
+        answers: IntakeAnswers,
+        idempotencyKey: String? = null,
+    ): IntakeSubmissionOut = api.submitIntake(familyId, memberId, IntakeSubmissionCreate(answers), idempotencyKey)
+
+    // The review list: metadata pages filtered by the server; `cursor` resumes "Load more".
+    suspend fun intakeSubmissionHistory(
+        familyId: String, memberId: String? = null, status: String? = null, cursor: String? = null,
+    ): CollectedHistory<IntakeSubmissionSummaryOut> = api.intakeSubmissionHistory(familyId, memberId, status, cursor)
+
+    suspend fun intakeSubmission(familyId: String, submissionId: String): IntakeSubmissionOut =
+        api.intakeSubmission(familyId, submissionId)
+
+    suspend fun applyIntakeSubmission(familyId: String, submissionId: String): IntakeSubmissionOut =
+        api.applyIntakeSubmission(familyId, submissionId)
+
+    suspend fun rejectIntakeSubmission(familyId: String, submissionId: String): IntakeSubmissionOut =
+        api.rejectIntakeSubmission(familyId, submissionId)
+
+    /** Mint a capability link (returns token/url/password ONCE); optionally emails it. */
+    suspend fun createIntakeLink(familyId: String, memberId: String, body: IntakeLinkCreate, stepUpToken: String? = null): IntakeLinkOut =
+        api.createIntakeLink(familyId, memberId, body, stepUpToken)
+
+    suspend fun intakeLinks(familyId: String, memberId: String): List<IntakeLinkOut> =
+        api.intakeLinks(familyId, memberId)
+
+    suspend fun deleteIntakeLink(familyId: String, linkId: String) =
+        api.deleteIntakeLink(familyId, linkId)
+
+    /** Import reproductive-health records from Health Connect into the cycle log. Reads one
+     *  merged day per local date, then upserts each via [ApiService.logCycle]. Only days that HAVE HC data
+     *  are written; for those, HC values are MERGED onto the day's existing entry (the backend
+     *  upsert replaces the whole payload, so we preserve manually-logged flow/symptoms/mood/
+     *  notes the user already entered). Returns the days found and the days imported.
+     *
+     *  A failed read of the existing days ABORTS the import and reaches the caller.
+     *  It used to read as "nothing logged yet", and every imported day was then replaced by
+     *  Health Connect's values alone — the user's own symptoms and notes gone, and a day kept
+     *  private made shareable again.
+     *
+     *  A day that could not be SAVED is not a day with no data. When none were saved the first
+     *  failure reaches the caller; a partial import reports found against imported. */
+    suspend fun importCycleFromHealthConnect(
+        familyId: String,
+        memberId: String,
+        since: Instant,
+        until: Instant,
+    ): CycleImportResult {
+        val days = health.readCycleDays(since, until)
+        if (days.isEmpty()) return CycleImportResult(found = 0, imported = 0)
+        val existing = api.cycleLogs(familyId, memberId).associateBy { it.logged_on }
+        var imported = 0
+        var failure: Exception? = null
+        for (d in days) {
+            val iso = d.date.toString()
+            val prev = existing[iso]
+            // One key per imported day, minted before its write: a transport-level re-send of THIS
+            // request replays its receipt. Another import is a new request (the day is an upsert).
+            val idempotencyKey = java.util.UUID.randomUUID().toString()
+            try {
+                api.logCycle(
+                    familyId,
+                    idempotencyKey = idempotencyKey,
+                    body = CycleLogCreate(
+                        member_id = memberId,
+                        logged_on = iso,
+                        // HC value wins where present; otherwise keep what the user logged.
+                        flow = d.flow ?: prev?.flow,
+                        symptoms = prev?.symptoms ?: emptyList(),
+                        mood = prev?.mood,
+                        notes = prev?.notes,
+                        bbt = d.bbt ?: prev?.bbt,
+                        lh_test = d.lhTest ?: prev?.lh_test,
+                        cervical_mucus = d.cervicalMucus ?: prev?.cervical_mucus,
+                        sexual_activity = d.sexualActivity ?: prev?.sexual_activity,
+                        // The upsert rewrites the flag too, so carry "Keep private" across or an
+                        // imported day silently loses its opt-out (iOS already does).
+                        exclude_from_processing = prev?.exclude_from_processing ?: false,
+                    ),
+                )
+                imported++
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (e: Exception) {
+                if (failure == null) failure = e
+            }
+        }
+        if (imported == 0 && failure != null) throw failure
+        return CycleImportResult(found = days.size, imported = imported)
+    }
+
+    /** Read Health Connect since the last sync and push to the encrypted record via
+     *  the batch endpoint (stamped with our registered source). [HealthSyncResult.incremental]
+     *  is true when we'd synced before, so a zero count means "no NEW data" rather
+     *  than "Health Connect is empty". */
+    /** Clear all previously-synced Health Connect readings + reset the cursor, then sync
+     *  afresh — so inflated/duplicated history (from before the de-dup fix) is replaced with
+     *  correct de-duplicated daily totals. */
+    suspend fun resyncHealthFromScratch(session: Session): HealthSyncResult {
+        val memberId = session.selfMemberId ?: error("no personal record to sync into")
+        // Scope the wipe to the registered Health Connect source so FILE imports (which also carry
+        // source='health_app' but a different/absent source_id) are NOT destroyed by "Re-import".
+        // A source we could not resolve therefore aborts: a null id is an UNSCOPED wipe.
+        val hcSourceId = ensureSource(session.activeFamilyId, memberId)
+        // The wipe is the precondition of the re-post, so its failure aborts before the cursor is
+        // cleared. The first sync below sends unique non-CGM rows with overwrite=false and the
+        // server dedups only overwrite rows, so re-posting over readings that were never deleted
+        // duplicates them. Over `rawApi`, like that sync's batch: through `api` the known-offline short-circuit
+        // failed the delete while the batch still went out.
+        rawApi.deleteMeasurementsBySource(session.activeFamilyId, memberId, "health_app", hcSourceId)
+        tokens.clearLastSync()
+        return syncHealth(session)
+    }
+
+    suspend fun syncHealth(session: Session): HealthSyncResult {
+        val memberId = session.selfMemberId ?: error("no personal record to sync into")
+        val familyId = session.activeFamilyId
+        val sourceId = ensureSource(familyId, memberId)
+        val until = Instant.now()
+        // First sync (or after a reset): look back a full year so existing history is
+        // pulled, not just data created since install. Then incremental from the cursor.
+        val lastSyncIso = tokens.lastSync()
+        val cursor = lastSyncIso?.let { runCatching { Instant.parse(it) }.getOrNull() }
+        val incremental = cursor != null
+        // True when a previous FIRST sync began sending and never reached the cursor advance —
+        // i.e. an unknown prefix of the window is already on the server. See the `overwrite` note.
+        val firstSyncResumed = !incremental && tokens.healthFirstSyncStarted()
+        // Overlap the incremental window by a few days. Health Connect source apps (watches,
+        // Fitbit, Oura, OMRON, Google Fit…) commonly write readings LATER but stamped with an
+        // EARLIER time — a pure time-cursor at `since` never sees those back-dated inserts, so
+        // they're lost forever ("no new readings" while data keeps arriving). Re-reading a short
+        // window each sync — with `overwrite` so re-reads replace rather than duplicate — catches
+        // them. The full first pull inserts directly, except CGM may already exist from another path.
+        val since = if (cursor != null) {
+            minOf(cursor, until.minus(BACKFILL_LOOKBACK_DAYS, ChronoUnit.DAYS))
+        } else {
+            until.minus(365, ChronoUnit.DAYS)
+        }
+        val grantedPermissions = health.getGrantedPermissions()
+        val read = health.readSamples(since, until, grantedPermissions)
+        // Collapse only exact duplicates. Identical values from different writers stay apart
+        // so the server can drop the cloud-covered one and keep the other.
+        val samples = read.samples.distinct()
+        // Every row here has source=health_app. Include the persisted source_app identity so
+        // a different writer at the same timestamp never triggers a correction overwrite.
+        val duplicateKeys = samples.groupingBy {
+            Triple(it.metricType, it.customMetric, it.measuredAt) to it.originApp?.take(120)
+        }
+            .eachCount().filterValues { it > 1 }.keys
+        val measurements = samples.map {
+            MeasurementCreate(
+                member_id = memberId,
+                metric_type = it.metricType,
+                custom_metric = it.customMetric,
+                value = it.value,
+                value2 = it.value2,
+                unit = it.unit,
+                measured_at = DateTimeFormatter.ISO_INSTANT.format(it.measuredAt),
+                source = "health_app",
+                // The originating app under Health Connect (Fitbit / Samsung Health / …), for
+                // per-reading provenance. Null for aggregated daily totals (no single origin).
+                source_app = it.originApp?.take(120),
+                // `incremental` alone was wrong for a RESUMED first sync. The first pull is
+                // the largest (a full year, 50+ chunks of 2,000) and the most likely to be cut
+                // short; the single cursor advance happens after the whole loop, so a 502 at
+                // chunk 12 left no watermark and the automatic retry re-POSTed chunks 1-11 with
+                // overwrite=false — and nothing else dedups (no unique constraint on
+                // member/metric/measured_at). Cumulative metrics then read double.
+                //
+                // Unique non-CGM readings keep the fast insert path on a clean first run.
+                // Same-writer corrections overwrite only AFTER server validation, including
+                // across chunks. Incremental/resumed/CGM retries still request overwrite:
+                // the server replaces only the same phone writer (health_app and device count as
+                // one source family, keyed by source_app), preserving other apps' and manual
+                // readings at the same timestamp.
+                overwrite = incremental || firstSyncResumed || (it.metricType == "blood_glucose" && it.isCgm) ||
+                    (Triple(it.metricType, it.customMetric, it.measuredAt) to it.originApp?.take(120)) in duplicateKeys,
+            )
+        }
+        if (!incremental && measurements.isNotEmpty()) tokens.setHealthFirstSyncStarted(true)
+        var accepted = 0
+        var skippedCloud = 0
+        var readingsSkippedCloud = 0
+        var heldForKeys = 0
+        // `rawApi`, like every background uploader here: `repo.api`'s known-offline
+        // short-circuit fails the call without trying while the process is marked offline,
+        // which a worker's process can stay for as long as it lives (no screen, no recovery).
+        suspend fun upload(chunk: List<MeasurementCreate>, backgroundWrite: String?) {
+            try {
+                val receipt = rawApi.batchDevice(
+                    familyId,
+                    MeasurementBatch(source_id = sourceId, measurements = chunk),
+                    backgroundWrite = backgroundWrite,
+                )
+                accepted += receipt.measurements.size
+                readingsSkippedCloud += receipt.skipped_cloud
+            } catch (e: retrofit2.HttpException) {
+                // Defence in depth: the server no longer 404s a batch over a deleted source
+                // (app/api/measurement.py batch_log_measurements treats an unknown-but-not-
+                // foreign source as "no source"), but if this id is ever reported gone, forget
+                // it so the NEXT sync recreates one instead of reusing a dead id forever.
+                if (e.code() == 404) tokens.clearHealthSourceId()
+                throw e
+            }
+        }
+        // The server refuses a whole keyless batch that holds one custom-series replacement
+        // ([needsVaultKeysToReplace]), so those rows travel apart from the rest.
+        val (keyedRows, keylessRows) = measurements.partition(::needsVaultKeysToReplace)
+        // Write-only: the marker keeps `X-Vault-Grant` off this upload whatever started
+        // the sync, a worker or the Sync button, and tells the server to take it keyless.
+        keylessRows.chunked(2000).forEach { upload(it, Network.BACKGROUND_WRITE_VALUE) }
+        // An ordinary write: it carries the family's keys when this device holds them (an
+        // unlocked app, or a worker on a phone with no app lock). A 428 means it does not, right
+        // now: the rows stay on the phone and hold the cursor, so the next sync that has the
+        // keys sends them. Any other failure fails the sync, as above.
+        keyedRows.chunked(2000).forEach { chunk ->
+            try {
+                upload(chunk, null)
+            } catch (e: retrofit2.HttpException) {
+                if (e.code() != 428) throw e
+                heldForKeys += chunk.size
+            }
+        }
+        // Sleep sessions and workouts go up one POST per item, and each can fail on its own. Every
+        // failure used to vanish into runCatching, and the cursor then advanced on the measurements
+        // alone — BACKFILL_LOOKBACK_DAYS behind it, a night that failed a week ago was never re-read.
+        // So both loops count what did not upload, and any item a later sync could still send holds
+        // the cursor (UNSENT, below).
+        var sleepFailed = 0
+        var workoutsFailed = 0
+        var unsent = 0
+        // Import sleep sessions with their stage segments (powers the hypnogram). Dedup by
+        // night_of so re-syncs don't create duplicate health_app entries.
+        val zone = java.time.ZoneId.systemDefault()
+        val sessions = health.readSleepSessions(since, until, grantedPermissions)
+        if (sessions.isNotEmpty()) {
+            // A failed duplicate check sends no night: read as "none on the server yet" it
+            // re-POSTed every night in the window (a whole year on a first sync) as a burst of
+            // 409s. They are counted instead and hold the cursor, as the workout loop below does
+            // and the iOS twin (DossierMDRepository.swift syncHealth) does.
+            val existingNights = try {
+                api.sleepEntries(familyId, memberId)
+                    .filter { it.source == "health_app" }
+                    .map { it.night_of }
+                    .toMutableSet()
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                null
+            }
+            if (existingNights == null) {
+                val nights = sessions.map { it.end.atZone(zone).toLocalDate() }.distinct().size
+                sleepFailed += nights
+                unsent += nights
+            } else sessions.forEach { s ->
+                val night = s.end.atZone(zone).toLocalDate().toString()
+                if (night in existingNights) return@forEach
+                // One key per night, minted before its write: a transport-level re-send of THIS
+                // request replays its receipt. A later sync skips the night by the night_of read above.
+                val idempotencyKey = java.util.UUID.randomUUID().toString()
+                val stages = s.stages.map {
+                    SleepStage(it.stage, DateTimeFormatter.ISO_INSTANT.format(it.start), DateTimeFormatter.ISO_INSTANT.format(it.end))
+                }.ifEmpty { null }
+                val asleep = com.dossiermd.ui.deviceStageMinutes(SleepEntryOut(
+                    id = "", member_id = memberId, night_of = night,
+                    sleep_start = DateTimeFormatter.ISO_INSTANT.format(s.start),
+                    sleep_end = DateTimeFormatter.ISO_INSTANT.format(s.end), stages = stages,
+                ))
+                val upload = uploadHealthItem {
+                    api.createSleep(
+                        familyId,
+                        idempotencyKey = idempotencyKey,
+                        body = SleepEntryCreate(
+                            member_id = memberId,
+                            night_of = night,
+                            sleep_start = DateTimeFormatter.ISO_INSTANT.format(s.start),
+                            sleep_end = DateTimeFormatter.ISO_INSTANT.format(s.end),
+                            duration_min = asleep,
+                            duration_basis = if (asleep != null) "device" else "unknown",
+                            stages = stages,
+                            source = "health_app",
+                            source_app = s.originApp?.take(120),
+                        ),
+                    )
+                }
+                when (upload) {
+                    HealthItemUpload.STORED -> existingNights += night
+                    HealthItemUpload.SKIPPED_CLOUD -> skippedCloud++
+                    HealthItemUpload.REFUSED -> sleepFailed++
+                    HealthItemUpload.UNSENT -> { sleepFailed++; unsent++ }
+                }
+            }
+        }
+        // Import wearable WORKOUTS as real workout-sessions (type/duration/route) — not just
+        // the flat exercise-minutes metric. Dedup mirrors the sleep import: re-syncs skip a
+        // health_app session already recorded for the same day/type/length. Route points ride
+        // the normal create path (server computes the Tier-0 summary + encrypts the track).
+        val hcWorkouts = health.readExerciseSessions(since, until, grantedPermissions)
+        if (hcWorkouts.isNotEmpty()) {
+            val startDay = since.atZone(zone).toLocalDate().toString()
+            fun key(day: String, activity: String, minutes: Long) = "$day|$activity|$minutes"
+            // The ONLY duplicate check a workout has: its create carries no Idempotency-Key and the
+            // server no uniqueness rule. So a lookup that failed is not "none on the server yet" —
+            // read that way, it re-POSTed every run in the window (a held cursor re-reads a whole
+            // year) as a second copy. Send none this time, and keep the window open instead.
+            val listed = try {
+                // Every page of the window, or none: a prefix would re-POST the unread rest.
+                api.workoutSessionHistory(familyId, memberId, start = startDay, end = null).takeIf { it.complete }?.items
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                null
+            }
+            val existing = listed
+                ?.map {
+                    val mins = it.duration_min?.toLong()
+                        ?: runCatching {
+                            java.time.Duration.between(
+                                Instant.parse(it.started_at), Instant.parse(it.ended_at),
+                            ).toMinutes()
+                        }.getOrDefault(0L)
+                    key(it.performed_on, it.activity_type, mins)
+                }
+                ?.toMutableSet()
+            hcWorkouts.forEach { w ->
+                val minutes = java.time.Duration.between(w.start, w.end).toMinutes()
+                if (minutes <= 0) return@forEach
+                if (existing == null) {
+                    workoutsFailed++
+                    unsent++
+                    return@forEach
+                }
+                val day = w.start.atZone(zone).toLocalDate().toString()
+                val k = key(day, w.activityType, minutes)
+                if (k in existing) return@forEach
+                // Keyed per synced workout, as each night above: a re-send of this request (an auth
+                // refresh) replays its receipt; a later sync skips it by the read above.
+                val idempotencyKey = java.util.UUID.randomUUID().toString()
+                val upload = uploadHealthItem {
+                    api.logWorkout(
+                        familyId,
+                        idempotencyKey = idempotencyKey,
+                        body = WorkoutSessionCreate(
+                            member_id = memberId,
+                            performed_on = day,
+                            activity_type = w.activityType,
+                            started_at = DateTimeFormatter.ISO_INSTANT.format(w.start),
+                            ended_at = DateTimeFormatter.ISO_INSTANT.format(w.end),
+                            source = "health_app",
+                            source_app = w.originApp?.take(120),
+                            title = w.title ?: w.originLabel?.let { "$it workout" },
+                            duration_min = minutes.toDouble(),
+                            route = w.route
+                                .map { RoutePoint(lat = it.lat, lng = it.lng, ele = it.ele, t = it.t.epochSecond.toDouble()) }
+                                .ifEmpty { null },
+                        ),
+                    )
+                }
+                when (upload) {
+                    HealthItemUpload.STORED -> existing += k
+                    HealthItemUpload.SKIPPED_CLOUD -> skippedCloud++
+                    HealthItemUpload.REFUSED -> workoutsFailed++
+                    HealthItemUpload.UNSENT -> { workoutsFailed++; unsent++ }
+                }
+            }
+        }
+        // Only advance the cursor once we've actually imported something. An empty sync
+        // must NOT pin the window to "now", or backfilled history (older timestamps) is
+        // never seen on later syncs.
+        // A successful batch commits every valid row; omitted rows are permanent validation
+        // skips or validated duplicate merges (app/api/measurement.py), not transient failures.
+        // Failed uploads throw; incomplete Health Connect reads, unsent sleep/workouts and
+        // readings held for the family's keys keep the window open, so the cursor never moves
+        // past data still eligible for retry.
+        if (measurements.isNotEmpty() && read.complete && unsent == 0 && heldForKeys == 0) {
+            tokens.setLastSync(DateTimeFormatter.ISO_INSTANT.format(until))
+            // The cursor now covers this window, so a later run is incremental by definition and
+            // the resume flag has done its job.
+            tokens.setHealthFirstSyncStarted(false)
+        }
+        return HealthSyncResult(
+            count = accepted,
+            incremental = incremental,
+            submitted = measurements.size - readingsSkippedCloud - heldForKeys,
+            sleepFailed = sleepFailed,
+            workoutsFailed = workoutsFailed,
+            skippedCloud = skippedCloud + readingsSkippedCloud,
+            heldForKeys = heldForKeys,
+        )
+    }
+
+    /** How one Health Connect sleep session's or workout's POST ended. */
+    private enum class HealthItemUpload {
+        /** On the server: created, or a 409 — the night was already on the record (the documented
+         *  case is a connector re-syncing a night the user typed in, app/api/sleep.py). A
+         *  cloud-precedence 409 is SKIPPED_CLOUD instead. */
+        STORED,
+
+        /** A connected cloud account supplies this item for this period (409 cloud_precedence).
+         *  Terminal for this attempt: neither failed nor unsent. */
+        SKIPPED_CLOUD,
+
+        /** DossierMD refused THIS item — a 4xx about its content (a night over 24 h, a GPS fix
+         *  with an impossible elevation). The same body gets the same answer on every retry, so it
+         *  is reported but cannot hold the cursor: that would re-read an ever-growing window on
+         *  every sync, for good. */
+        REFUSED,
+
+        /** It never got there — a transport failure, a 5xx, an appliance's or an expired session's
+         *  401/403, a timeout or a rate limit. A later sync could still send it. */
+        UNSENT,
+    }
+
+    private suspend fun uploadHealthItem(send: suspend () -> Unit): HealthItemUpload = try {
+        send()
+        HealthItemUpload.STORED
+    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+        throw cancelled
+    } catch (e: retrofit2.HttpException) {
+        when (e.code()) {
+            409 -> {
+                val cloud = runCatching {
+                    com.google.gson.JsonParser.parseString(e.response()?.errorBody()?.string())
+                        .asJsonObject.getAsJsonObject("detail")?.get("code")?.asString == "cloud_precedence"
+                }.getOrDefault(false)
+                if (cloud) HealthItemUpload.SKIPPED_CLOUD else HealthItemUpload.STORED
+            }
+            401, 403, 408, 429 -> HealthItemUpload.UNSENT
+            in 400..499 -> HealthItemUpload.REFUSED
+            else -> HealthItemUpload.UNSENT
+        }
+    } catch (_: Exception) {
+        HealthItemUpload.UNSENT
+    }
+
+    /** Reuse this device's registered Health Connect source, or create one once. Over `rawApi`
+     *  for the reason the batch upload is: the sync runs headless.
+     *
+     *  A failed lookup aborts: read as "no source yet" it registered a SECOND one. Adopting a source
+     *  the server already holds with no cursor (after a logout wiped it) marks the first sync as
+     *  resumed, so it posts overwrite=true — the server dedups only overwrite rows, and a year of
+     *  readings already under that source was otherwise stored twice. A fresh source keeps the fast
+     *  insert path. Twin: iOS DossierMDRepository.swift `ensureSource` (same adopt → resume-flag rule). */
+    private suspend fun ensureSource(familyId: String, memberId: String): String {
+        tokens.healthSourceId()?.let { return it }
+        val existing = rawApi.healthSources(familyId, memberId)
+            .firstOrNull { it.kind == "google_health" }
+        if (existing != null && tokens.lastSync() == null) tokens.setHealthFirstSyncStarted(true)
+        val id = existing?.id ?: rawApi.registerHealthSource(
+            familyId,
+            HealthSourceCreate(
+                member_id = memberId,
+                kind = "google_health",
+                label = "Android · Health Connect",
+            ),
+        ).id
+        tokens.setHealthSourceId(id)
+        return id
+    }
+
+    // --- On-device CGM (LibreView) sync -------------------------------------------------------
+    // The pull runs here on the device (its own IP); the LibreView password stays sealed in the
+    // Keystore ([CgmCredentialStore]) and never reaches this server. Readings flow through the same
+    // /measurements/batch seam as Health Connect. This is the PRIMARY LibreView path; the
+    // server-pull connector (/integrations/libreview) remains as the web/no-companion fallback.
+
+    private data class IngestOutcome(val created: Int, val maxMillis: Long?)
+
+    private suspend fun ingestGlucose(
+        familyId: String,
+        memberId: String,
+        readings: List<GlucoseReading>,
+        watermark: Long?,
+        // Which app the readings came from, for provenance. Null for the LibreView pull (they came
+        // from us); set for pushed broadcasts. Already length-capped by `broadcastSourceApp`.
+        sourceApp: String? = null,
+    ): IngestOutcome {
+        val drafts = buildGlucoseDrafts(readings, memberId, watermark)
+            .let { if (sourceApp == null) it else it.map { d -> d.copy(source_app = sourceApp) } }
+        if (drafts.isEmpty()) return IngestOutcome(0, null)
+        val sourceId = ensureCgmSource(familyId, memberId)
+        drafts.chunked(2000).forEach { chunk ->
+            try {
+                // `rawApi`: the broadcast receiver and the CGM worker run with no screen, in a process
+                // that may have been left marked offline, where `repo.api` fails every call without
+                // trying — and a 1-minute feed then rolls unsent readings out of its buffer. They
+                // retry on their own schedule, so they always make the attempt; `connectCgm`, the
+                // one foreground caller, pays it too.
+                rawApi.batch(
+                    familyId,
+                    MeasurementBatch(source = "device", source_id = sourceId, measurements = chunk),
+                    backgroundWrite = Network.BACKGROUND_WRITE_VALUE, // write-only: no keys ride it
+                )
+            } catch (e: retrofit2.HttpException) {
+                // Defence in depth — see the syncHealth batch call for the full rationale.
+                if (e.code() == 404) tokens.clearCgmSourceId()
+                throw e
+            }
+        }
+        val maxMillis = drafts.maxOf { Instant.parse(it.measured_at).toEpochMilli() }
+        return IngestOutcome(drafts.size, maxMillis)
+    }
+
+    /** Connect this device to LibreView: validate the credentials with a live pull, and ONLY on
+     *  success seal + persist them (so bad credentials are never stored and no background worker
+     *  hammers LibreLinkUp with them). Runs an initial sync in the same step. */
+    suspend fun connectCgm(
+        session: Session,
+        memberId: String,
+        email: String,
+        password: String,
+        region: String?,
+    ): CgmSyncResult {
+        val store = cgmCreds ?: return CgmSyncResult(0, "CGM storage unavailable")
+        val familyId = session.activeFamilyId
+        // 1. Validate the credentials with a live login+pull. A LibreView-side failure (bad login,
+        //    no follower) throws HERE, before anything is persisted — so bad creds are never stored.
+        val pull = try {
+            libre.fetchGlucose(email, password, region)
+        } catch (e: LibreLinkUpException) {
+            return CgmSyncResult(0, e.message ?: "Could not connect to LibreView", e)
+        }
+        // 2. Credentials are good — persist the connection (sealed creds + member + resolved region
+        //    + the one followed patient it imports, so another patient can never land here later).
+        val sealed = withContext(Dispatchers.IO) { store.seal(CgmCredentials(email, password)) }
+        tokens.saveCgmConnection(sealed, pull.region ?: region, memberId, pull.patientId)
+        // 3. Initial ingest. A failure HERE is our own backend/network (not the credentials), so it's
+        //    SOFT: the connection stays (error==null so the caller schedules the worker + shows
+        //    "Connected"), the error is recorded, and the 15-min worker retries — mirroring how the
+        //    server-pull connector saves the row and reflects the sync outcome in its status. This
+        //    avoids the inconsistent "connected but no worker, told it failed" state.
+        return try {
+            val outcome = ingestGlucose(familyId, memberId, pull.readings, watermark = null)
+            outcome.maxMillis?.let { tokens.setCgmWatermark(it) }
+            tokens.addCgmReadingCount(outcome.created)
+            tokens.setCgmLastSync(DateTimeFormatter.ISO_INSTANT.format(Instant.now()))
+            tokens.setCgmLastError(null)
+            CgmSyncResult(outcome.created, null)
+        } catch (e: Exception) {
+            tokens.setCgmLastError("Connected, but the first sync didn't complete — it'll retry.")
+            CgmSyncResult(0, null, e) // connection established; not a credential failure
+        }
+    }
+
+    /** Pull new glucose since the watermark and push it. Swallows its own errors onto the stored
+     *  status (called from the background worker + a manual "Sync now"), never throws. */
+    suspend fun syncCgm(session: Session): CgmSyncResult {
+        val store = cgmCreds ?: return CgmSyncResult(0, "CGM storage unavailable")
+        val familyId = session.activeFamilyId
+        val memberId = tokens.cgmMemberId() ?: return CgmSyncResult(0, "Not connected")
+        val sealed = tokens.cgmSealedCreds() ?: return CgmSyncResult(0, "Not connected")
+        val creds = withContext(Dispatchers.IO) { store.open(sealed) } ?: run {
+            val m = "Stored LibreView credentials are unreadable — reconnect."
+            tokens.setCgmLastError(m)
+            return CgmSyncResult(0, m)
+        }
+        val pinned = tokens.cgmPatientId()
+        val pull = try {
+            libre.fetchGlucose(creds.email, creds.password, tokens.cgmRegion(), pinned)
+        } catch (e: LibreLinkUpException) {
+            val m = e.message ?: "Sync failed"
+            tokens.setCgmLastError(m)
+            return CgmSyncResult(0, m, e)
+        } catch (e: Exception) {
+            tokens.setCgmLastError("Sync failed")
+            return CgmSyncResult(0, "Sync failed", e)
+        }
+        tokens.setCgmRegion(pull.region)
+        // A connection made before patients were pinned pins on its first unambiguous sync.
+        // Only if this is still the same, unpinned connection: a reconnect during the pull owns the pin.
+        if (pinned == null && tokens.cgmPatientId() == null && tokens.cgmSealedCreds() == sealed) {
+            tokens.setCgmPatientId(pull.patientId)
+        }
+        return try {
+            val outcome = ingestGlucose(familyId, memberId, pull.readings, tokens.cgmWatermark())
+            outcome.maxMillis?.let { tokens.setCgmWatermark(it) }
+            tokens.addCgmReadingCount(outcome.created)
+            tokens.setCgmLastSync(DateTimeFormatter.ISO_INSTANT.format(Instant.now()))
+            tokens.setCgmLastError(null)
+            CgmSyncResult(outcome.created, null)
+        } catch (e: Exception) {
+            tokens.setCgmLastError("Could not save readings")
+            CgmSyncResult(0, "Could not save readings", e)
+        }
+    }
+
+    /**
+     * Ingest readings that were PUSHED to us by another app on the phone (the `glucodata.Minute`
+     * broadcast — see [com.dossiermd.notify.GlucoseBroadcastReceiver]).
+     *
+     * Deliberately goes through the same [ingestGlucose] as the LibreView pull, so minute-dedup,
+     * the watermark filter, mg/dL→mmol/L and `overwrite=true` all apply unchanged — one glucose
+     * stream, one dedup cursor. `source_app` is stamped by copying the finished drafts rather than
+     * by adding a parameter to `buildGlucoseDrafts`, which is a documented 1:1 port of
+     * `app/services/libreview.py` and should stay one.
+     *
+     * Swallows its own errors like [syncCgm]: the caller is a BroadcastReceiver with nowhere to
+     * report to, and a failed flush must leave the buffer intact rather than throw.
+     */
+    suspend fun ingestBroadcastGlucose(
+        familyId: String,
+        memberId: String,
+        readings: List<GlucoseReading>,
+        sourceApp: String?,
+    ): CgmSyncResult {
+        if (readings.isEmpty()) return CgmSyncResult(0, null)
+        return try {
+            val outcome = ingestGlucose(familyId, memberId, readings, tokens.cgmWatermark(), sourceApp)
+            outcome.maxMillis?.let { tokens.setCgmWatermark(it) }
+            tokens.addCgmReadingCount(outcome.created)
+            // Only when something was sent: a slice already delivered by an earlier cut-off flush
+            // filters to nothing without a request, and must not report a sync that didn't happen.
+            if (outcome.created > 0) tokens.setCgmLastSync(DateTimeFormatter.ISO_INSTANT.format(Instant.now()))
+            CgmSyncResult(outcome.created, null)
+        } catch (e: Exception) {
+            CgmSyncResult(0, "Could not save readings", e)
+        }
+    }
+
+    suspend fun disconnectCgm() = tokens.clearCgm()
+
+    suspend fun cgmStatus(): CgmStatus? {
+        if (!tokens.cgmConnected()) return null
+        return CgmStatus(
+            memberId = tokens.cgmMemberId(),
+            lastSync = tokens.cgmLastSync(),
+            lastError = tokens.cgmLastError(),
+            readingCount = tokens.cgmReadingCount(),
+        )
+    }
+
+    /** Reuse this device's registered CGM source, or create one once (kind="device"). Over
+     *  `rawApi`, for [ingestGlucose]'s reason. */
+    private suspend fun ensureCgmSource(familyId: String, memberId: String): String {
+        tokens.cgmSourceId()?.let { return it }
+        val existing = runCatching { rawApi.healthSources(familyId, memberId) }
+            .getOrDefault(emptyList())
+            .firstOrNull { it.kind == "device" && it.label == CGM_SOURCE_LABEL }
+        val id = existing?.id ?: rawApi.registerHealthSource(
+            familyId,
+            HealthSourceCreate(member_id = memberId, kind = "device", label = CGM_SOURCE_LABEL),
+        ).id
+        tokens.setCgmSourceId(id)
+        return id
+    }
+
+    // --- On-device screen-time sync (Android UsageStats) --------------------------------------
+    // Screen time isn't a Health Connect type, so it has its own on-device reader
+    // ([ScreenTimeManager]). Only the daily minute total leaves the phone, as a `screen_time`
+    // measurement (source=device, one per day, overwrite so re-syncing a day replaces it). iOS
+    // can't do this (Apple restricts Screen Time), so it's Android-only + manual elsewhere.
+
+    /** Whether "Usage access" is granted to this app on this device. */
+    fun screenTimeAccessGranted(): Boolean =
+        appContext?.let { ScreenTimeManager.hasUsageAccess(it) } ?: false
+
+    suspend fun screenTimeStatus(): ScreenTimeStatus? {
+        if (!tokens.screenTimeEnabled()) return null
+        return ScreenTimeStatus(
+            memberId = tokens.screenTimeMemberId(),
+            lastSync = tokens.screenTimeLastSync(),
+            lastError = tokens.screenTimeLastError(),
+        )
+    }
+
+    /** Turn on screen-time sync for [memberId] and run an initial sync. Requires usage access. */
+    suspend fun enableScreenTime(session: Session, memberId: String): ScreenTimeSyncResult {
+        val ctx = appContext ?: return ScreenTimeSyncResult(0, "Screen time unavailable on this device")
+        if (!ScreenTimeManager.hasUsageAccess(ctx)) {
+            return ScreenTimeSyncResult(0, "Usage access isn't granted yet")
+        }
+        tokens.setScreenTimeEnabled(true)
+        tokens.setScreenTimeMemberId(memberId)
+        return syncScreenTime(session)
+    }
+
+    suspend fun disableScreenTime() {
+        tokens.setScreenTimeEnabled(false)
+        tokens.setScreenTimeLastError(null)
+    }
+
+    /** Read daily screen time and push it as `screen_time` measurements. Swallows its own errors
+     *  onto the stored status (called from the worker + a manual "Sync now"), never throws. */
+    suspend fun syncScreenTime(session: Session): ScreenTimeSyncResult {
+        val ctx = appContext ?: return ScreenTimeSyncResult(0, "Screen time unavailable on this device")
+        if (!ScreenTimeManager.hasUsageAccess(ctx)) {
+            val m = "Usage access isn't granted — turn it on in Settings."
+            tokens.setScreenTimeLastError(m)
+            return ScreenTimeSyncResult(0, m)
+        }
+        val familyId = session.activeFamilyId
+        val memberId = tokens.screenTimeMemberId() ?: session.selfMemberId
+            ?: return ScreenTimeSyncResult(0, "No person selected")
+        val zone = ZoneId.systemDefault()
+        val days = withContext(Dispatchers.IO) { ScreenTimeManager.dailyScreenMinutes(ctx, 7) }
+        val drafts = screenTimeDrafts(days, memberId, zone)
+        if (drafts.isEmpty()) {
+            tokens.setScreenTimeLastSync(DateTimeFormatter.ISO_INSTANT.format(Instant.now()))
+            tokens.setScreenTimeLastError(null)
+            return ScreenTimeSyncResult(0, null)
+        }
+        return try {
+            // `rawApi`, for the reason `syncHealth`'s upload is: the worker runs headless.
+            rawApi.batch(
+                familyId,
+                MeasurementBatch(source = "device", measurements = drafts),
+                backgroundWrite = Network.BACKGROUND_WRITE_VALUE, // write-only: no keys ride it
+            )
+            tokens.setScreenTimeLastSync(DateTimeFormatter.ISO_INSTANT.format(Instant.now()))
+            tokens.setScreenTimeLastError(null)
+            ScreenTimeSyncResult(drafts.size, null)
+        } catch (e: Exception) {
+            tokens.setScreenTimeLastError("Sync failed")
+            ScreenTimeSyncResult(0, "Sync failed", e)
+        }
+    }
+
+    /** Stream an assistant answer: emits each SSE frame (token/done/error) from the API's
+     *  `/assistant/chat/stream`. Reading happens on IO; collect on Main to update the UI. */
+    fun assistantStream(familyId: String, body: AssistantChatRequest): Flow<AssistantStreamEvent> =
+        flow {
+            val response = api.assistantChatStream(familyId, body)
+            response.use { rb ->
+                val source = rb.source()
+                while (!source.exhausted()) {
+                    val line = source.readUtf8Line() ?: break
+                    if (!line.startsWith("data:")) continue
+                    val json = line.removePrefix("data:").trim()
+                    if (json.isEmpty()) continue
+                    val event = runCatching { gson.fromJson(json, AssistantStreamEvent::class.java) }
+                        .getOrNull()
+                    if (event != null) emit(event)
+                }
+            }
+        }.flowOn(Dispatchers.IO)
+
+    private val gson = Gson()
+}

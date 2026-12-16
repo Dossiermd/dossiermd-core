@@ -1,0 +1,23 @@
+import groovy.json.JsonSlurper
+
+// Every variant is checked before the generated resource can be packaged, including releases.
+tasks.matching { it.name.startsWith('prepareLibraryDefinitions') }.configureEach {
+    def directory = outputDirectory
+    doLast {
+        def resource = new File(directory.get().asFile, 'raw/aboutlibraries.json')
+        def notices = new JsonSlurper().parse(resource)
+        notices.libraries.each { library ->
+            if (!library.licenses) {
+                throw new GradleException("Missing licence declaration for ${library.uniqueId}")
+            }
+            library.licenses.each { id ->
+                def licence = notices.licenses[id]
+                // These proprietary terms are linked by upstream, rather than open-source grants.
+                def proprietary = id in ['ASDKL', '9962f44671a86e167c028415c7e21548']
+                if (!licence || (!proprietary && !licence.content?.trim())) {
+                    throw new GradleException("Missing open-source licence text for ${library.uniqueId}: ${id}")
+                }
+            }
+        }
+    }
+}

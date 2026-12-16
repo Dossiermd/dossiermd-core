@@ -1,0 +1,100 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>en</string>
+	<key>CFBundleDisplayName</key>
+	<string>DossierMD</string>
+	<key>CFBundleExecutable</key>
+	<string>$(EXECUTABLE_NAME)</string>
+	<key>CFBundleIdentifier</key>
+	<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>$(PRODUCT_NAME)</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>$(MARKETING_VERSION)</string>
+	<key>CFBundleVersion</key>
+	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<key>UILaunchScreen</key>
+	<dict>
+		<key>UIColorName</key>
+		<string>LaunchBackground</string>
+	</dict>
+	<!-- iPhone: portrait-primary like the Android app; iPad: ALL orientations
+	     (App Store guideline — iPad apps should support every orientation). -->
+	<key>UISupportedInterfaceOrientations</key>
+	<array>
+		<string>UIInterfaceOrientationPortrait</string>
+	</array>
+	<key>UISupportedInterfaceOrientations~ipad</key>
+	<array>
+		<string>UIInterfaceOrientationPortrait</string>
+		<string>UIInterfaceOrientationPortraitUpsideDown</string>
+		<string>UIInterfaceOrientationLandscapeLeft</string>
+		<string>UIInterfaceOrientationLandscapeRight</string>
+	</array>
+	<key>UIRequiresFullScreen</key>
+	<false/>
+	<!-- dossiermd:// custom scheme — OAuth wearable connect redirect (parity with the
+	     Android intent-filter; see App/DossierMDApp.swift onOpenURL). -->
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.dossiermd.oauth</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>dossiermd</string>
+			</array>
+		</dict>
+	</array>
+	<!-- Export compliance: the app encrypts on the device with standard, published
+	     algorithms (offline vault, OPAQUE sign-in, device-sealed shares; see
+	     APP_STORE_COMPLIANCE.md), so it declares non-exempt encryption. -->
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<true/>
+	<!-- Usage strings (App Store review rejects a missing one the moment the API is
+	     touched). Each maps to a feature ported from Android — keep them accurate. -->
+	<key>NSCameraUsageDescription</key>
+	<string>DossierMD uses the camera to scan food barcodes and to photograph documents or profile photos you choose to add.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>DossierMD lets you attach photos from your library as profile pictures or medical documents. Photos are only uploaded when you pick them.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>DossierMD uses the microphone for the voice logging assistant ("I took my vitamin D"). Speech is transcribed on this device and never leaves it as audio.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>DossierMD transcribes your voice logs on-device to fill in a log entry you confirm before saving.</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>DossierMD can lock the app and unlock with Face ID so only you can open your health records.</string>
+	<key>NSHealthShareUsageDescription</key>
+	<string>DossierMD can read measurements you choose (steps, heart rate, weight, sleep and similar) from Apple Health to keep your records in one place. Data goes only to the server you configured.</string>
+	<key>NSHealthUpdateUsageDescription</key>
+	<string>DossierMD can write measurements you logged back to Apple Health if you enable it.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>DossierMD records a GPS route during an outdoor workout you start. Routes are encrypted; location is never collected in the background outside an active recording.</string>
+	<key>UIApplicationSceneManifest</key>
+	<dict>
+		<key>UIApplicationSupportsMultipleScenes</key>
+		<true/>
+	</dict>
+	<key>UIApplicationSupportsIndirectInputEvents</key>
+	<true/>
+	<!-- Realtime SSE runs foreground-only (parity with Android lifecycle gating). The two
+	     BGAppRefreshTask identifiers below (health + CGM sync, notify/Reminders.swift) are
+	     DECLARED here so the launch-time BGTaskScheduler.register succeeds and the tasks can be
+	     enabled without another plist change. NOTE: no UIBackgroundModes (fetch/processing) is
+	     declared yet — a deliberate App-Store-posture choice — so BGTaskScheduler.submit is a
+	     no-op today (try?-guarded); the live sync paths remain foreground pollNow / autoSyncHealth
+	     / manual "Sync now". Add UIBackgroundModes = [fetch, processing] to actually run them in
+	     the background. -->
+	<key>BGTaskSchedulerPermittedIdentifiers</key>
+	<array>
+		<string>com.dossiermd.app.healthsync</string>
+		<string>com.dossiermd.app.cgmsync</string>
+	</array>
+</dict>
+</plist>

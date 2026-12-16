@@ -1,0 +1,11 @@
+{
+  "label": "Architecture",
+  "position": 1,
+  "description": "The parts of the system, how they connect, and where each one lives in the code.",
+  "link": {
+    "type": "generated-index",
+    "slug": "/explanation/architecture",
+    "title": "Architecture",
+    "description": "The parts of the system, how they connect, and where each one lives in the code."
+  }
+}

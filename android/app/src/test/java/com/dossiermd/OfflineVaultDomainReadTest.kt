@@ -1,0 +1,222 @@
+package com.dossiermd
+
+import com.dossiermd.data.episodeHistory
+import com.dossiermd.data.ApiService
+import com.dossiermd.data.MemberDto
+import com.dossiermd.data.offline.OfflineFallbackApi
+import com.dossiermd.data.offline.OfflineVault
+import com.dossiermd.data.offline.VaultDatasets
+import com.dossiermd.ui.OfflineState
+import java.io.IOException
+import java.lang.reflect.Proxy
+import java.util.concurrent.atomic.AtomicInteger
+import javax.crypto.spec.SecretKeySpec
+import kotlin.coroutines.Continuation
+import kotlin.coroutines.intrinsics.COROUTINE_SUSPENDED
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+/**
+ * The daily-tracker datasets ride the read fallback like the original eleven: served from the
+ * vault when known offline (no request), filtered by the caller's member / window / pregnancy the
+ * way the server would, and a missing dataset is a truthful transport failure — never an empty list
+ * a screen could mistake for "nothing logged".
+ */
+class OfflineVaultDomainReadTest {
+    @get:Rule val tmp = TemporaryFolder()
+    private val key = SecretKeySpec(ByteArray(32) { it.toByte() }, "AES")
+    private val calls = AtomicInteger()
+    // `tmp.root` exists only once the rule has run, and a field initializer runs at CONSTRUCTION,
+    // which is strictly before that — reading it there threw "the temporary folder has not yet
+    // been created" for every case in this class. Built on first use, inside a test, instead.
+    private val vault by lazy { OfflineVault(tmp.root) { key } }
+
+    /** Every call fails as a transport failure delivered through the continuation (as Retrofit does). */
+    private fun deadApi(): ApiService = Proxy.newProxyInstance(ApiService::class.java.classLoader, arrayOf(ApiService::class.java)) { _, _, args ->
+        calls.incrementAndGet()
+        @Suppress("UNCHECKED_CAST")
+        val continuation = args!!.last() as Continuation<Any?>
+        continuation.resumeWith(Result.failure(IOException("Synthetic disconnected fixture")))
+        COROUTINE_SUSPENDED
+    } as ApiService
+
+    /** Every call answers [value] — the live server for the online-path checks. */
+    private fun liveApi(value: Any?): ApiService = Proxy.newProxyInstance(ApiService::class.java.classLoader, arrayOf(ApiService::class.java)) { _, _, args ->
+        calls.incrementAndGet()
+        @Suppress("UNCHECKED_CAST")
+        val continuation = args!!.last() as Continuation<Any?>
+        continuation.resumeWith(Result.success(value))
+        COROUTINE_SUSPENDED
+    } as ApiService
+
+    private fun seed(dataset: String, json: String) = vault.write("u", "f", dataset, json)
+
+    private fun seedTrackers() {
+        vault.setActiveScope("u", "f")
+        seed(VaultDatasets.MEMBERS, """[{"id":"m1","display_name":"Saved person","is_self":true},{"id":"m2","display_name":"Other person"}]""")
+        seed(VaultDatasets.JOURNAL_ENTRIES, """[
+            {"id":"j1","member_id":"m1","entry_date":"2026-09-06","text":"in window","tags":[],"record_ids":[]},
+            {"id":"j0","member_id":"m1","entry_date":"2026-08-01","text":"before window","tags":[],"record_ids":[]},
+            {"id":"j2","member_id":"m2","entry_date":"2026-09-06","text":"someone else","tags":[],"record_ids":[]}]""")
+        seed(VaultDatasets.CYCLE_LOGS, """[
+            {"id":"c1","member_id":"m1","logged_on":"2026-09-05","flow":"light","symptoms":[]},
+            {"id":"c0","member_id":"m1","logged_on":"2026-01-05","flow":"heavy","symptoms":[]},
+            {"id":"c2","member_id":"m2","logged_on":"2026-09-05","symptoms":[]}]""")
+        seed(VaultDatasets.NEWBORN_LOGS, """[
+            {"id":"n1","member_id":"m1","kind":"bottle","started_at":"2026-09-06T05:10:00Z","volume_ml":90.0},
+            {"id":"n2","member_id":"m2","kind":"diaper","started_at":"2026-09-06T06:00:00Z","diaper":"wet"}]""")
+        seed(VaultDatasets.EPISODES, """[
+            {"id":"e1","member_id":"m1","started_at":"2026-09-06T06:30:00Z","kind":"migraine"},
+            {"id":"e0","member_id":"m1","started_at":"2026-06-01T06:30:00Z","kind":"migraine"},
+            {"id":"e2","member_id":"m2","started_at":"2026-09-06T06:30:00Z","kind":"headache"}]""")
+        seed(VaultDatasets.PREGNANCIES, """[
+            {"id":"preg-1","member_id":"m1","started_on":"2026-03-01","active":true},
+            {"id":"preg-2","member_id":"m2","started_on":"2025-01-01","active":false}]""")
+        seed(VaultDatasets.PREGNANCY_LOGS, """[
+            {"id":"pl1","member_id":"m1","pregnancy_id":"preg-1","kind":"kick_session","started_at":"2026-09-06T20:00:00Z","count":10},
+            {"id":"pl2","member_id":"m2","pregnancy_id":"preg-2","kind":"contraction","started_at":"2025-09-06T20:00:00Z"}]""")
+        seed(VaultDatasets.DAILY_CHECKINS, """[
+            {"id":"d1","member_id":"m1","logged_on":"2026-09-06","stress":3,"toggles":{}},
+            {"id":"d2","member_id":"m2","logged_on":"2026-09-06","stress":1,"toggles":{}}]""")
+        seed(VaultDatasets.STAND_TESTS, """[
+            {"id":"s1","member_id":"m1","taken_at":"2026-09-06T08:15:00Z","supine_hr":64,"readings":[],"symptoms":[]},
+            {"id":"s2","member_id":"m2","taken_at":"2026-09-06T08:15:00Z","supine_hr":70,"readings":[],"symptoms":[]}]""")
+    }
+
+    @After fun online() = OfflineState.markOnline()
+
+    @Test fun knownOfflineDomainListsAreServedAndFilteredFromTheVaultWithoutARequest() = runBlocking {
+        seedTrackers()
+        OfflineState.markOffline(123L)
+        val api = OfflineFallbackApi(deadApi(), vault)
+
+        assertEquals(listOf("j1"), api.journalEntries("f", "m1", start = "2026-08-15", end = "2026-09-07").map { it.id })
+        assertEquals(listOf("j1", "j0"), api.journalEntries("f", "m1").map { it.id })
+        assertEquals(listOf("c1"), api.cycleLogs("f", "m1", since = "2026-06-01").map { it.id })
+        assertEquals(listOf("c1", "c0", "c2"), api.cycleLogs("f").map { it.id })
+        // History pages: offline the snapshot is ONE terminal page — no cursor.
+        val newborn = api.newbornLogs("f", "m1")
+        assertEquals(listOf("n1"), newborn.body()!!.map { it.id })
+        assertEquals(null, newborn.headers()[com.dossiermd.data.NEXT_CURSOR_HEADER])
+        assertEquals(listOf("e1"), api.episodes("f", "m1", start = "2026-07-01T00:00:00Z").body()!!.map { it.id })
+        assertEquals(listOf("e1", "e0"), api.episodes("f", "m1").body()!!.map { it.id })
+        assertEquals(listOf("preg-1"), api.pregnancies("f", "m1").body()!!.map { it.id })
+        assertEquals(listOf("pl1"), api.pregnancyLogs("f", "preg-1").body()!!.map { it.id })
+        // …and the collector reads that page as the complete saved history.
+        val collected = api.episodeHistory("f", "m1")
+        assertTrue(collected.complete)
+        assertEquals(listOf("e1", "e0"), collected.items.map { it.id })
+        assertEquals(listOf("d1"), api.dailyCheckins("f", "m1").map { it.id })
+        assertEquals(listOf("s1"), api.standTests("f", "m1").map { it.id })
+        assertEquals("Known-offline reads must not touch the network", 0, calls.get())
+        // Serving a saved list re-dates the banner to when THAT dataset was snapshotted — the
+        // point of "data as of" — not to whatever the caller last handed markOffline.
+        assertEquals(vault.read("u", "f", VaultDatasets.STAND_TESTS)!!.second, OfflineState.snapshotAt)
+    }
+
+    @Test fun aTransportFailureFallsBackToTheVaultAndRaisesTheOfflineState() = runBlocking {
+        seedTrackers()
+        OfflineState.markOnline()
+        val rows = OfflineFallbackApi(deadApi(), vault).journalEntries("f", "m1", start = "2026-09-01", end = "2026-09-07")
+        assertEquals(listOf("j1"), rows.map { it.id })
+        assertEquals("network-first: the live read was attempted once", 1, calls.get())
+        assertTrue(OfflineState.offline)
+    }
+
+    /**
+     * A retry the user asked for must reach the network here too.
+     *
+     * The known-offline branch above answers a vaulted read straight from the snapshot without
+     * touching the network, so a "Try again" on one of these lists could only ever hand back the
+     * same saved rows and the same "saved at" date. [OfflineState.retry] suspends
+     * that branch for one round — and, crucially, does NOT clear [OfflineState.offline], so the
+     * outcome below is still an ordinary `markOffline` / `markReachable`.
+     */
+    @Test fun aRetryTakesTheNetworkFirstPathAndItsFailurePutsTheSnapshotBack() = runBlocking {
+        seedTrackers()
+        OfflineState.markOffline(123L)
+        val api = OfflineFallbackApi(deadApi(), vault)
+        OfflineState.retry()
+
+        assertEquals(listOf("j1", "j0"), api.journalEntries("f", "m1").map { it.id })
+        assertEquals("the retry must actually be attempted", 1, calls.get())
+        assertTrue("a failed retry is still offline", OfflineState.offline)
+        assertFalse("answered: the short-circuit goes straight back on", OfflineState.retryArmed)
+
+        // And the next read is served from the snapshot again, with no second attempt.
+        assertEquals(listOf("j1", "j0"), api.journalEntries("f", "m1").map { it.id })
+        assertEquals(1, calls.get())
+    }
+
+    @Test fun aRetryThatSucceedsIsAnOrdinaryRecovery() = runBlocking {
+        seedTrackers()
+        OfflineState.markOffline(123L)
+        val version = OfflineState.recoveryVersion
+        val api = OfflineFallbackApi(liveApi(MemberDto("m1", "Live person")), vault)
+        OfflineState.retry()
+
+        assertEquals("Live person", api.member("f", "m1").display_name)
+        assertFalse(OfflineState.offline)
+        assertFalse(OfflineState.retryArmed)
+        assertEquals(
+            "the success after a retry must still sweep every mounted read",
+            version + 1,
+            OfflineState.recoveryVersion,
+        )
+    }
+
+    @Test fun aDatasetNeverSyncedIsATransportFailureNotAnEmptyList() = runBlocking {
+        vault.setActiveScope("u", "f")
+        seed(VaultDatasets.MEMBERS, """[{"id":"m1","display_name":"Saved person"}]""")
+        OfflineState.markOffline(123L)
+        val api = OfflineFallbackApi(deadApi(), vault)
+        val failure = runCatching { api.episodes("f", "m1") }.exceptionOrNull()
+        assertTrue("expected IOException, got $failure", failure is IOException)
+        assertTrue(runCatching { api.dailyCheckins("f", "m1") }.exceptionOrNull() is IOException)
+        assertEquals(0, calls.get())
+    }
+
+    @Test fun onePersonIsServedFromTheVaultedRosterAndAnUnknownIdFails() = runBlocking {
+        seedTrackers()
+        OfflineState.markOffline(123L)
+        val api = OfflineFallbackApi(deadApi(), vault)
+        assertEquals("Saved person", api.member("f", "m1").display_name)
+        assertTrue(runCatching { api.member("f", "nobody") }.exceptionOrNull() is IOException)
+        assertEquals(0, calls.get())
+    }
+
+    @Test fun onePersonOnlineComesFromTheServerNotTheSnapshot() = runBlocking {
+        seedTrackers()
+        OfflineState.markOnline()
+        val live = MemberDto("m1", "Live person")
+        val api = OfflineFallbackApi(liveApi(live), vault)
+        assertEquals("Live person", api.member("f", "m1").display_name)
+        assertEquals(1, calls.get())
+        assertFalse(OfflineState.offline)
+    }
+
+    // TWIN: iOS OfflineResponsivenessTests.testSingleRecordRemainsReadableWhileAssociationsAreUnavailable.
+    @Test fun singleRecordUsesTheExistingScopedSnapshotWhileLinksRemainUnavailable() = runBlocking {
+        vault.setActiveScope("u", "f")
+        seed(VaultDatasets.RECORDS, """[{"id":"record-a","member_id":"m1","record_type":"condition","title":"Saved asthma","body":"Saved record body"}]""")
+        OfflineState.markOffline(123L)
+        val api = OfflineFallbackApi(deadApi(), vault)
+        val row = api.record("f", "record-a")
+        assertEquals("Saved asthma", row.title)
+        assertEquals("Saved record body", row.body)
+        assertEquals(0, calls.get())
+        assertTrue(runCatching { api.recordDocumentLinks("f", "record-a") }.isFailure)
+        assertEquals("Saved asthma", api.record("f", "record-a").title)
+        assertTrue(runCatching { api.record("f", "missing") }.isFailure)
+        vault.setActiveScope("u", "other-family")
+        assertTrue(runCatching { api.record("f", "record-a") }.isFailure)
+        vault.setActiveScope("other-user", "f")
+        assertTrue(runCatching { api.record("f", "record-a") }.isFailure)
+    }
+}

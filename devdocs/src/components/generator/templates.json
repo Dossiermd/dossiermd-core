@@ -1,0 +1,564 @@
+{
+  "_format": "Read by ConfigGenerator.tsx and by tests/test_devdocs_generator.py. A file is a list of parts. A part is used when every key in its `when` equals the answer (a list means any of those values). The used parts' lines are joined with newlines, a final newline is added, and each {{name}} is replaced by that variable's value. Values in angle brackets are placeholders the reader fills in.",
+  "questions": [
+    {
+      "id": "proxy",
+      "legend": "Reverse proxy",
+      "default": "caddy",
+      "options": [
+        {
+          "value": "caddy",
+          "label": "Caddy, set up for me",
+          "hint": "Adds an edge service that gets certificates from Let's Encrypt, serves both apps and passes API calls on."
+        },
+        {
+          "value": "own",
+          "label": "My own proxy, as a Compose service",
+          "hint": "You add your own proxy to the override; the page lists the rules it must follow instead of a Caddyfile."
+        }
+      ]
+    },
+    {
+      "id": "email",
+      "legend": "Email",
+      "default": "smtp",
+      "options": [
+        {
+          "value": "smtp",
+          "label": "Send email through my SMTP account",
+          "hint": "People get their sign-up code, invitations and password resets by email."
+        },
+        {
+          "value": "none",
+          "label": "No email for now",
+          "hint": "Sign-up needs no code, and invitation and reset links appear only in the API log."
+        }
+      ]
+    },
+    {
+      "id": "ai",
+      "legend": "AI features",
+      "default": "on",
+      "options": [
+        {
+          "value": "on",
+          "label": "Run them on this server",
+          "hint": "The ai and ollama containers start; they have no internet access, and you download a chat model afterwards."
+        },
+        {
+          "value": "off",
+          "label": "Leave them off",
+          "hint": "Saves memory on a small server; the assistant then quotes passages instead of writing answers."
+        }
+      ]
+    },
+    {
+      "id": "storage",
+      "legend": "Uploaded files",
+      "default": "db",
+      "options": [
+        {
+          "value": "db",
+          "label": "In the database",
+          "hint": "The default: encrypted files live in PostgreSQL, so a database dump includes them."
+        },
+        {
+          "value": "s3",
+          "label": "In an S3-compatible bucket",
+          "hint": "Encrypted files go to a bucket and stay out of the database, so back the bucket up as well."
+        }
+      ]
+    },
+    {
+      "id": "scan",
+      "legend": "Malware scanning",
+      "default": "off",
+      "options": [
+        {
+          "value": "off",
+          "label": "Off",
+          "hint": "Files are stored and served unscanned."
+        },
+        {
+          "value": "on",
+          "label": "Scan every stored file",
+          "hint": "Starts the local ClamAV container, which needs about a gigabyte of memory; no file leaves the server."
+        }
+      ]
+    }
+  ],
+  "fields": [
+    {
+      "id": "appHost",
+      "label": "Web app address",
+      "default": "app.example.com",
+      "kind": "host",
+      "hint": "The DNS name your family opens. Passkeys are bound to it, so choose it before anyone adds one."
+    },
+    {
+      "id": "adminHost",
+      "label": "Operator console address",
+      "default": "admin.example.com",
+      "kind": "host",
+      "hint": "A second DNS name for the console, used only by the people who run the installation."
+    },
+    {
+      "id": "proxyService",
+      "label": "Your proxy's service name",
+      "default": "edge",
+      "kind": "service",
+      "when": { "proxy": "own" },
+      "hint": "The API trusts the client address only from this Compose service."
+    },
+    {
+      "id": "emailFrom",
+      "label": "Sender address",
+      "default": "dossiermd@example.com",
+      "derive": "emailFrom",
+      "kind": "email",
+      "when": { "email": "smtp" }
+    },
+    {
+      "id": "smtpHost",
+      "label": "SMTP server",
+      "default": "smtp.example.com",
+      "derive": "smtpHost",
+      "kind": "host",
+      "when": { "email": "smtp" }
+    },
+    {
+      "id": "smtpPort",
+      "label": "SMTP port",
+      "default": "587",
+      "kind": "port",
+      "when": { "email": "smtp" }
+    },
+    {
+      "id": "s3Bucket",
+      "label": "Bucket name",
+      "default": "<bucket>",
+      "kind": "text",
+      "when": { "storage": "s3" }
+    },
+    {
+      "id": "s3Endpoint",
+      "label": "Endpoint URL",
+      "default": "",
+      "kind": "url",
+      "optional": true,
+      "when": { "storage": "s3" },
+      "hint": "Leave it empty for AWS. For another provider, use the address it gives you."
+    },
+    {
+      "id": "s3Region",
+      "label": "Region",
+      "default": "",
+      "kind": "text",
+      "optional": true,
+      "when": { "storage": "s3" }
+    },
+    {
+      "id": "controller",
+      "label": "Who is responsible for the data",
+      "default": "The Marshall family",
+      "kind": "text",
+      "hint": "You are the data controller of your own installation. New accounts see this name."
+    },
+    {
+      "id": "termsUrl",
+      "label": "Your terms",
+      "default": "https://example.com/terms",
+      "derive": "termsUrl",
+      "kind": "url"
+    },
+    {
+      "id": "privacyUrl",
+      "label": "Your privacy policy",
+      "default": "https://example.com/privacy",
+      "derive": "privacyUrl",
+      "kind": "url"
+    }
+  ],
+  "placeholders": [
+    {
+      "match": "<secret 1>",
+      "covers": ["<secret 1>", "<secret 2>", "<secret 3>", "<secret 4>", "<secret 5>", "<secret 6>"],
+      "label": "<secret 1> to <secret 6>",
+      "how": "Run this six times and use a different result for each.",
+      "command": "python3 -c \"import secrets;print(secrets.token_urlsafe(48))\""
+    },
+    {
+      "match": "<master key>",
+      "label": "<master key>",
+      "how": "Keep a copy away from the server: without it, the database cannot be read.",
+      "command": "python3 -c \"import os,base64;print(base64.b64encode(os.urandom(32)).decode())\""
+    },
+    {
+      "match": "<uuid>",
+      "label": "<uuid>",
+      "how": "Set it once and never change it.",
+      "command": "python3 -c \"import uuid;print(uuid.uuid4())\""
+    },
+    {
+      "match": "<smtp user>",
+      "covers": ["<smtp user>", "<smtp password>"],
+      "label": "<smtp user> and <smtp password>",
+      "how": "The login of your SMTP account, from your mail provider."
+    },
+    {
+      "match": "<bucket>",
+      "label": "<bucket>",
+      "how": "The bucket's name, from your storage provider. You can also type it in above."
+    },
+    {
+      "match": "<access key>",
+      "covers": ["<access key>", "<secret key>"],
+      "label": "<access key> and <secret key>",
+      "how": "A key pair that can read and write the bucket, from your storage provider."
+    }
+  ],
+  "files": [
+    {
+      "id": "env",
+      "name": ".env",
+      "path": "/srv/dossiermd/.env",
+      "language": "ini",
+      "parts": [
+        {
+          "lines": [
+            "# DossierMD production settings, from the configuration generator.",
+            "# Replace every value in angle brackets before you start DossierMD.",
+            "DM_ENVIRONMENT=production",
+            "DM_AUTO_CREATE_SCHEMA=false",
+            "",
+            "# Secrets",
+            "DM_MASTER_KEY=<master key>",
+            "DM_JWT_SECRET=<secret 1>",
+            "DM_KMS_SERVICE_TOKEN=<secret 2>",
+            "DM_KMS_WORKER_TOKEN=<secret 3>",
+            "DM_KMS_PROBE_TOKEN=<secret 4>",
+            "DM_POSTGRES_PASSWORD=<secret 5>",
+            "DM_AI_SERVICE_TOKEN=<secret 6>",
+            "",
+            "# Sessions and sign-in tokens",
+            "DM_SESSION_MODE=enforce",
+            "DM_BROWSER_COOKIE_MODE=secure",
+            "DM_AUTH_DEPLOYMENT_EPOCH=<uuid>",
+            "DM_AUTH_REGION=home",
+            "DM_AUTH_USER_ISSUER=https://{{appHost}}",
+            "DM_AUTH_ADMIN_ISSUER=https://{{adminHost}}",
+            "DM_AUTH_USER_AUDIENCE=dossiermd:home:user",
+            "DM_AUTH_ADMIN_AUDIENCE=dossiermd:home:admin",
+            "",
+            "# Public addresses",
+            "DM_WEB_BASE_URL=https://{{appHost}}",
+            "DM_BROWSER_USER_ORIGINS=[\"https://{{appHost}}\"]",
+            "DM_BROWSER_ADMIN_ORIGINS=[\"https://{{adminHost}}\"]",
+            "DM_ADMIN_CONSOLE_ORIGIN=https://{{adminHost}}",
+            "DM_CORS_ORIGINS=[\"https://{{appHost}}\",\"https://{{adminHost}}\"]",
+            "DM_WEBAUTHN_RP_ID={{appHost}}",
+            "DM_WEBAUTHN_ORIGINS=https://{{appHost}}",
+            "",
+            "# The reverse proxy",
+            "DM_CLIENT_IP_MODE=caddy"
+          ]
+        },
+        { "when": { "proxy": "caddy" }, "lines": ["DM_TRUSTED_PROXY_PEERS=service:edge"] },
+        { "when": { "proxy": "own" }, "lines": ["DM_TRUSTED_PROXY_PEERS=service:{{proxyService}}"] },
+        {
+          "when": { "email": "smtp" },
+          "lines": [
+            "",
+            "# Email",
+            "DM_EMAIL_BACKEND=smtp",
+            "DM_EMAIL_FROM={{emailFrom}}",
+            "DM_SMTP_HOST={{smtpHost}}",
+            "DM_SMTP_PORT={{smtpPort}}",
+            "DM_SMTP_USERNAME=<smtp user>",
+            "DM_SMTP_PASSWORD=<smtp password>",
+            "DM_SMTP_USE_TLS=true"
+          ]
+        },
+        {
+          "when": { "email": "none" },
+          "lines": [
+            "",
+            "# Email: none. Invitation and password-reset links appear only in the API log.",
+            "# Without proof of an address, only people you invite can sign up.",
+            "DM_EMAIL_BACKEND=console",
+            "DM_EMAIL_VERIFICATION=false",
+            "DM_SIGNUP_MODE=invite"
+          ]
+        },
+        {
+          "lines": [
+            "",
+            "# The terms new accounts accept",
+            "DM_ACCOUNT_POLICY_CONTROLLER={{controller}}",
+            "DM_ACCOUNT_TERMS_URL={{termsUrl}}",
+            "DM_ACCOUNT_PRIVACY_URL={{privacyUrl}}"
+          ]
+        },
+        {
+          "when": { "storage": "s3" },
+          "lines": [
+            "",
+            "# Uploaded files: encrypted, in an S3-compatible bucket",
+            "DM_BLOB_BACKEND=s3",
+            "DM_BLOB_S3_BUCKET={{s3Bucket}}",
+            "DM_BLOB_S3_ENDPOINT_URL={{s3Endpoint}}",
+            "DM_BLOB_S3_REGION={{s3Region}}",
+            "DM_BLOB_S3_ACCESS_KEY=<access key>",
+            "DM_BLOB_S3_SECRET_KEY=<secret key>"
+          ]
+        },
+        {
+          "when": { "scan": "on" },
+          "lines": [
+            "",
+            "# Malware scanning with the local ClamAV container",
+            "DM_CLAMAV_HOST=clamav",
+            "COMPOSE_PROFILES=scan"
+          ]
+        },
+        {
+          "lines": [
+            "",
+            "# Kept from .env.example",
+            "DM_MEASUREMENT_COMPACTION=on",
+            "DM_TNO_MODE=enforce"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "override",
+      "name": "docker-compose.override.yml",
+      "path": "/srv/dossiermd/docker-compose.override.yml",
+      "language": "yaml",
+      "parts": [
+        {
+          "lines": [
+            "services:",
+            "  api:",
+            "    ports: !reset []",
+            "    restart: unless-stopped",
+            "  worker:",
+            "    restart: unless-stopped",
+            "  kms:",
+            "    restart: unless-stopped",
+            "  recovery-hsm:",
+            "    restart: unless-stopped",
+            "  db:",
+            "    restart: unless-stopped",
+            "  redis:",
+            "    restart: unless-stopped"
+          ]
+        },
+        {
+          "when": { "ai": "on" },
+          "lines": [
+            "  ollama:",
+            "    restart: unless-stopped",
+            "  ai:",
+            "    restart: unless-stopped"
+          ]
+        },
+        {
+          "when": { "ai": "off" },
+          "lines": [
+            "  ollama:",
+            "    profiles: [\"ai\"]",
+            "  ai:",
+            "    profiles: [\"ai\"]"
+          ]
+        },
+        {
+          "when": { "scan": "on" },
+          "lines": [
+            "  clamav:",
+            "    restart: unless-stopped",
+            "  clamav-update:",
+            "    restart: unless-stopped"
+          ]
+        },
+        {
+          "lines": [
+            "  web:",
+            "    profiles: [\"dev\"]",
+            "  admin:",
+            "    profiles: [\"dev\"]"
+          ]
+        },
+        {
+          "when": { "proxy": "caddy" },
+          "lines": [
+            "  edge:",
+            "    image: caddy:2@sha256:4851e54a46b206517c574821bb5cc67f170d2156041e9fbc4c9193b45e84a75b",
+            "    restart: unless-stopped",
+            "    # No capability but binding ports 80 and 443; it writes only /data, /config and /tmp.",
+            "    read_only: true",
+            "    cap_drop: [ALL]",
+            "    cap_add: [NET_BIND_SERVICE]",
+            "    security_opt: [\"no-new-privileges:true\"]",
+            "    tmpfs:",
+            "      - /tmp:size=16m,noexec,nosuid,nodev",
+            "    # recovery_cancel_internal: the one way to the recovery service's public links.",
+            "    networks: [default, recovery_cancel_internal]",
+            "    ports:",
+            "      - \"80:80\"",
+            "      - \"443:443\"",
+            "    volumes:",
+            "      - ./Caddyfile:/etc/caddy/Caddyfile:ro",
+            "      - ./web/dist:/srv/web:ro",
+            "      - ./web/dist-policy:/etc/caddy/policy/patient:ro",
+            "      - ./admin/dist:/srv/admin:ro",
+            "      - ./admin/dist-policy:/etc/caddy/policy/admin:ro",
+            "      - caddy_data:/data",
+            "      - caddy_config:/config",
+            "    depends_on:",
+            "      - api",
+            "",
+            "volumes:",
+            "  caddy_data:",
+            "  caddy_config:"
+          ]
+        },
+        {
+          "when": { "proxy": "own" },
+          "lines": [
+            "  # Add your reverse proxy here, as the service \"{{proxyService}}\". It publishes",
+            "  # ports 80 and 443 and passes API calls to api:8000. proxy-rules.txt lists",
+            "  # everything it must do."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "caddyfile",
+      "name": "Caddyfile",
+      "path": "/srv/dossiermd/Caddyfile",
+      "language": "caddy",
+      "when": { "proxy": "caddy" },
+      "parts": [
+        {
+          "lines": [
+            "import /etc/caddy/policy/patient/browser-policy.caddy",
+            "import /etc/caddy/policy/admin/browser-policy.caddy",
+            "# A CDN or another proxy in front of this one: add its addresses as described in \"A proxy in",
+            "# front of the edge\" in the HTTPS guide, or every visitor shares that proxy's address.",
+            "",
+            "{{appHost}} {",
+            "\t@refused path /api/admin /api/admin/* /api/v1/docs /api/v1/docs/* /api/v1/redoc /api/v1/redoc/* /api/v1/openapi.json /api/v1/openapi.json/* /api/docs /api/docs/* /api/redoc /api/redoc/* /api/openapi.json /api/openapi.json/* /api/api/v1 /api/api/v1/*",
+            "\thandle @refused {",
+            "\t\trespond 404",
+            "\t}",
+            "\t@oauth_discovery path /.well-known/oauth-authorization-server* /.well-known/oauth-protected-resource*",
+            "\thandle @oauth_discovery {",
+            "\t\treverse_proxy api:8000",
+            "\t}",
+            "\thandle_path /recovery-hsm/public/* {",
+            "\t\trewrite * /public{path}",
+            "\t\treverse_proxy recovery-hsm:8003",
+            "\t}",
+            "\thandle_path /api/* {",
+            "\t\t@publicv1 path /v1 /v1/*",
+            "\t\trewrite @publicv1 /api{path}",
+            "\t\treverse_proxy api:8000",
+            "\t}",
+            "\thandle {",
+            "\t\timport patient_html_headers",
+            "\t\troot * /srv/web",
+            "\t\ttry_files {path} /index.html",
+            "\t\tfile_server",
+            "\t}",
+            "\theader Strict-Transport-Security \"max-age=31536000\"",
+            "}",
+            "",
+            "{{adminHost}} {",
+            "\t@refused path /api/v1 /api/v1/* /api/docs /api/docs/* /api/redoc /api/redoc/* /api/openapi.json /api/openapi.json/* /api/api/v1 /api/api/v1/*",
+            "\thandle @refused {",
+            "\t\trespond 404",
+            "\t}",
+            "\thandle_path /api/* {",
+            "\t\treverse_proxy api:8000",
+            "\t}",
+            "\thandle {",
+            "\t\timport admin_html_headers",
+            "\t\troot * /srv/admin",
+            "\t\ttry_files {path} /index.html",
+            "\t\tfile_server",
+            "\t}",
+            "\theader Strict-Transport-Security \"max-age=31536000\"",
+            "}"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "rules",
+      "name": "proxy-rules.txt",
+      "path": "Your proxy's own configuration",
+      "language": "text",
+      "when": { "proxy": "own" },
+      "parts": [
+        {
+          "lines": [
+            "What your reverse proxy must do for DossierMD.",
+            "\"Serve DossierMD over HTTPS\" in the docs explains each rule.",
+            "",
+            "https://{{appHost}}, in this order (the first match wins):",
+            "  /api/admin, /api/api/v1 and the API's documentation:",
+            "  /api/docs, /api/redoc, /api/openapi.json and the same under /api/v1",
+            "      refuse with 404 (each path and everything below it)",
+            "  /.well-known/oauth-authorization-server*",
+            "  /.well-known/oauth-protected-resource*",
+            "  /api/v1 and /api/v1/*",
+            "      to http://api:8000, path unchanged",
+            "  /recovery-hsm/public/*",
+            "      to http://recovery-hsm:8003, with /recovery-hsm removed",
+            "      (no other path of the recovery service)",
+            "  /api/*",
+            "      to http://api:8000, with /api removed",
+            "  everything else",
+            "      the files in web/dist; a path with no file gets /index.html",
+            "  on HTML pages",
+            "      the headers in web/dist-policy/browser-policy.json",
+            "",
+            "https://{{adminHost}}, in this order:",
+            "  /api/v1, /api/api/v1 and /api/docs, /api/redoc, /api/openapi.json",
+            "      refuse with 404 (each path and everything below it)",
+            "  /api/*",
+            "      to http://api:8000, with /api removed",
+            "  everything else",
+            "      the files in admin/dist; a path with no file gets /index.html",
+            "  on HTML pages",
+            "      the headers in admin/dist-policy/browser-policy.json",
+            "",
+            "On every response from both names",
+            "  - Strict-Transport-Security: max-age=31536000",
+            "",
+            "On every request to the API",
+            "  - Replace X-Forwarded-For with the client's address.",
+            "    Do not append to it.",
+            "  - Pass Origin, Cookie and Authorization through unchanged.",
+            "  - Allow request bodies of at least {{bodyLimitMiB}} MiB.",
+            "  - Do not buffer text/event-stream responses,",
+            "    and allow idle reads of more than 20 seconds.",
+            "  - Do not write query strings to the access log.",
+            "",
+            "Where it runs",
+            "  - As the Compose service \"{{proxyService}}\" in",
+            "    docker-compose.override.yml, so that it reaches api:8000",
+            "    and DM_TRUSTED_PROXY_PEERS matches it, on the networks",
+            "    default and recovery_cancel_internal.",
+            "  - With a certificate for both names, on ports 80 and 443."
+          ]
+        }
+      ]
+    }
+  ],
+  "constants": {
+    "bodyLimitMiB": "101"
+  }
+}

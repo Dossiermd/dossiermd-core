@@ -1,0 +1,152 @@
+/* A screenshot on a band, numbered callouts over it, and the numbered list under it.
+
+   The callouts sit on the screenshot, and the screenshots are of the app in light mode, so the
+   marker colours are fixed (the brand teal on a white ring) rather than following the colour
+   mode. The list badges use the same colours so a number looks the same in both places. */
+
+.figure {
+  --ann-teal: #117067;
+  --ann-on: #fdfbf7;
+  --ann-halo: rgba(17, 112, 103, 0.28);
+  margin: 1.25rem 0 1.75rem;
+}
+
+.frame {
+  padding: clamp(0.75rem, 2.5vw, 1.5rem);
+  background: var(--dm-band);
+  border: 1px solid var(--dm-border);
+  border-radius: 16px;
+}
+.stage {
+  position: relative;
+  margin: 0 auto;
+  /* Markers are sized to the drawn image (cqi), so a small image is not covered by them. */
+  container-type: inline-size;
+}
+.image {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 8px;
+  box-shadow: 0 0 0 1px var(--dm-border), 0 10px 28px -18px var(--dm-diagram-shade);
+}
+
+/* ---------- On the image ---------- */
+
+.box {
+  position: absolute;
+  border: 2px solid var(--ann-teal);
+  border-radius: 10px;
+  background: rgba(17, 112, 103, 0.07);
+  box-shadow: 0 0 0 3px rgba(253, 251, 247, 0.85);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 140ms ease;
+}
+.boxActive {
+  opacity: 1;
+}
+
+.marker {
+  position: absolute;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: clamp(1.1rem, 5cqi, 1.75rem);
+  height: clamp(1.1rem, 5cqi, 1.75rem);
+  font-size: clamp(10px, 2.5cqi, 13px);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  color: var(--ann-on);
+  background: var(--ann-teal);
+  border-radius: 999px;
+  box-shadow: 0 0 0 2.5px var(--ann-on), 0 2px 8px rgba(34, 31, 26, 0.3);
+  transform: translate(-50%, -50%);
+  cursor: pointer;
+  user-select: none;
+  transition: transform 140ms ease, box-shadow 140ms ease;
+}
+.markerActive {
+  z-index: 2;
+  transform: translate(-50%, -50%) scale(1.18);
+  box-shadow: 0 0 0 2.5px var(--ann-on), 0 0 0 8px var(--ann-halo), 0 2px 8px rgba(34, 31, 26, 0.3);
+}
+
+/* ---------- The list ---------- */
+
+/* `.figure .list` and `.figure .item` outrank the page's `.markdown ol` and `li` spacing. */
+.figure .list {
+  display: grid;
+  gap: 0.15rem;
+  margin: 0.75rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+.figure .item {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.7rem;
+  margin: 0;
+  padding: 0.4rem 0.65rem;
+  font-size: 15px;
+  line-height: 1.55;
+  color: var(--dm-body);
+  border-radius: 10px;
+  transition: background-color 140ms ease;
+}
+.figure .item:hover,
+.figure .itemActive {
+  background: var(--dm-tint);
+}
+.figure .item:focus-visible {
+  outline: 2px solid var(--ifm-color-primary);
+  outline-offset: 1px;
+}
+.badge {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 1.45rem;
+  height: 1.45rem;
+  margin-top: 0.05rem;
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  color: var(--ann-on);
+  background: var(--ann-teal);
+  border-radius: 999px;
+  transition: box-shadow 140ms ease;
+}
+.itemActive .badge {
+  box-shadow: 0 0 0 4px var(--ann-halo);
+}
+.text {
+  min-width: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .box,
+  .marker,
+  .badge,
+  .figure .item {
+    transition: none;
+  }
+  .markerActive {
+    transform: translate(-50%, -50%);
+  }
+}
+
+@media (max-width: 640px) {
+  .marker {
+    box-shadow: 0 0 0 2px var(--ann-on), 0 1px 5px rgba(34, 31, 26, 0.3);
+  }
+  .markerActive {
+    transform: translate(-50%, -50%) scale(1.08);
+    box-shadow: 0 0 0 2px var(--ann-on), 0 0 0 5px var(--ann-halo), 0 1px 5px rgba(34, 31, 26, 0.3);
+  }
+  .figure .item {
+    font-size: 14.5px;
+  }
+}

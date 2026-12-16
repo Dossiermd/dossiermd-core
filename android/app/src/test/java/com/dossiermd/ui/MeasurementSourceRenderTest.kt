@@ -1,0 +1,84 @@
+package com.dossiermd.ui
+
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import com.dossiermd.data.MeasurementOut
+import com.google.gson.Gson
+import org.junit.*
+import org.junit.Assert.*
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.time.Instant
+import java.time.LocalDate
+
+/** Real GET/render paths: Gson omits constructors, so an absent source is runtime-null. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [36], application = android.app.Application::class)
+class MeasurementSourceRenderTest {
+    @get:org.junit.Rule val sessionHarnessCleanup = SessionHarnessCleanupRule()
+    @get:Rule val compose = createComposeRule()
+    private lateinit var api: FakeApi
+    private val base = "families/$FAMILY_ID"
+    private val original = """{"id":"bp-unknown","member_id":"mem-1","metric_type":"blood_pressure","unit":"mmHg","measured_at":"2026-09-08T08:00:00Z","value":128,"value2":82,"source_label":"Meter","source_app":"Companion","canonical_value":128,"canonical_value2":82,"canonical_unit":"mmHg","canonical_status":"ready","canonical_version":1}"""
+
+    @Before fun setup() {
+        ActivePerson.memberId = "mem-1"; OfflineState.markOnline()
+        val person = """{"id":"mem-1","display_name":"Robert Ellison","is_self":true,"user_id":"user-1"}"""
+        api = FakeApi().on("$base/members", "[$person]")
+            .on("$base/members/mem-1", person)
+            // Deliberately bypass canonicalReadingsJson: source MUST remain absent on the wire.
+            .on("$base/measurements", "[$original]")
+            .on("$base/metric-ranges", "[]")
+            .on("$base/measurements/daily", """{"coverage":{"complete":true,"rebuilding":false,"truncated":false},"days":[]}""")
+        assertNull(Gson().fromJson(original, MeasurementOut::class.java).source)
+    }
+
+    @After fun cleanup() { api.stop(); ActivePerson.clear(); OfflineState.markOnline() }
+
+    @Test fun recent_row_without_source_has_no_label_or_delete_swipe() {
+        val vm = testViewModel(api.repository())
+        compose.renderScreen {
+            MeasurementsScreen(vm, testSession(onboarding = mapOf("measurements" to "done")),
+                preselectMetric = "blood_pressure", currentDay = LocalDate.parse("2026-09-08"),
+                currentTimeMillis = Instant.parse("2026-09-08T12:00:00Z").toEpochMilli(),
+                onLogReading = { _, _, _ -> })
+        }
+        assertUnknownRow()
+    }
+
+    @Test fun profile_row_without_source_has_no_label() {
+        val vm = testViewModel(api.repository())
+        compose.renderScreen { PersonScreen(vm, testSession(), "mem-1", {}) }
+        assertUnknownRow(profile = true)
+    }
+
+    @Test fun data_table_without_source_has_no_label_or_delete_swipe() {
+        val vm = testViewModel(api.repository())
+        compose.renderScreen { MeasurementDataScreen(vm, testSession()) }
+        assertUnknownRow()
+        // The explicit corrective action remains available; only the gesture needs provenance.
+        compose.onNodeWithText("Edit", substring = false).assertExists()
+        compose.onNodeWithText("Delete", substring = false).assertExists()
+    }
+
+    private fun assertUnknownRow(profile: Boolean = false) {
+        compose.awaitText("128/82 mmHg")
+        val date = fmtInstant(measuredMillis("2026-09-08T08:00:00Z"))
+        val subtitle = date + if (profile) " · tap to delete" else ""
+        // Clickable recent/profile rows merge their text; the data table has separate
+        // title/subtitle siblings. Keep the date constraint to exclude the profile snapshot.
+        val dated = hasText(subtitle, substring = false)
+        compose.onNode(hasText("128/82 mmHg", substring = false) and (dated or hasAnySibling(dated)))
+            .performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Manual", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("Meter", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("Companion", substring = true).assertDoesNotExist()
+        compose.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.CustomActions) and
+            hasAnyDescendant(hasText("128/82 mmHg", substring = true))).assertCountEquals(0)
+        assertTrue(api.requests.all { it.startsWith("GET ") })
+    }
+}

@@ -1,0 +1,377 @@
+{
+  "version": 1,
+  "_doc": "Twin vectors: web lib/reportRecipients.ts ↔ Android ui/ReportRecipients.kt ↔ iOS UI/ReportRecipients.swift. 'whitespace' is the ONE set every platform trims by and refuses inside an address (JavaScript's \\\\s / String.prototype.trim set), listed as code points so no platform substitutes its own Unicode table. Control = U+0000–U+001F and U+007F anywhere in the raw value, checked before trimming. 'server' vectors: a DossierMD JSON response (json=true) with this status and raw detail; only a 422 list detail holding an item whose loc is exactly [\"body\",\"recipient_email\"] maps to the fixed error. msg/input/ctx are never shown.",
+  "error": "Enter an email address, such as doctor@example.com.",
+  "whitespace": [
+    9,
+    10,
+    11,
+    12,
+    13,
+    32,
+    160,
+    5760,
+    8192,
+    8193,
+    8194,
+    8195,
+    8196,
+    8197,
+    8198,
+    8199,
+    8200,
+    8201,
+    8202,
+    8232,
+    8233,
+    8239,
+    8287,
+    12288,
+    65279
+  ],
+  "local": [
+    {
+      "value": "not-an-email",
+      "required": true,
+      "error": "Enter an email address, such as doctor@example.com."
+    },
+    {
+      "value": "doctor@",
+      "required": true,
+      "error": "Enter an email address, such as doctor@example.com."
+    },
+    {
+      "value": "@example.test",
+      "required": true,
+      "error": "Enter an email address, such as doctor@example.com."
+    },
+    {
+      "value": "a@@example.test",
+      "required": true,
+      "error": "Enter an email address, such as doctor@example.com."
+    },
+    {
+      "value": "a b@example.test",
+      "required": true,
+      "error": "Enter an email address, such as doctor@example.com."
+    },
+    {
+      "value": "doctor@example",
+      "required": true,
+      "error": "Enter an email address, such as doctor@example.com."
+    },
+    {
+      "value": "doctor@example.test\n",
+      "required": true,
+      "error": "Enter an email address, such as doctor@example.com."
+    },
+    {
+      "value": "doctor@exa\u0000mple.test",
+      "required": true,
+      "error": "Enter an email address, such as doctor@example.com."
+    },
+    {
+      "value": "\tdoctor@example.test",
+      "required": true,
+      "error": "Enter an email address, such as doctor@example.com."
+    },
+    {
+      "value": "Dr <doctor@example.test",
+      "required": true,
+      "error": "Enter an email address, such as doctor@example.com."
+    },
+    {
+      "value": "Dr <doctor@example.test> extra",
+      "required": true,
+      "error": "Enter an email address, such as doctor@example.com."
+    },
+    {
+      "value": "<>",
+      "required": true,
+      "error": "Enter an email address, such as doctor@example.com."
+    },
+    {
+      "value": "a b@example.test",
+      "required": true,
+      "error": "Enter an email address, such as doctor@example.com."
+    },
+    {
+      "value": "doctor@example .test",
+      "required": true,
+      "error": "Enter an email address, such as doctor@example.com."
+    },
+    {
+      "value": "doctor@example.test　x@y.z",
+      "required": true,
+      "error": "Enter an email address, such as doctor@example.com."
+    },
+    {
+      "value": "Dr <a b@example.test>",
+      "required": true,
+      "error": "Enter an email address, such as doctor@example.com."
+    },
+    {
+      "value": "doctor@.",
+      "required": true,
+      "error": "Enter an email address, such as doctor@example.com."
+    },
+    {
+      "value": "doctor@example.",
+      "required": true,
+      "error": "Enter an email address, such as doctor@example.com."
+    },
+    {
+      "value": "<doctor@example.test>>",
+      "required": true,
+      "error": "Enter an email address, such as doctor@example.com."
+    },
+    {
+      "value": "doctor@example.test",
+      "required": true,
+      "error": null
+    },
+    {
+      "value": " Doctor@Example.test ",
+      "required": true,
+      "error": null
+    },
+    {
+      "value": "Dr Example <doctor@example.test>",
+      "required": true,
+      "error": null
+    },
+    {
+      "value": "doctor@bücher.example",
+      "required": true,
+      "error": null
+    },
+    {
+      "value": "gp+reports@mail.example.org",
+      "required": true,
+      "error": null
+    },
+    {
+      "value": " doctor@example.test ",
+      "required": true,
+      "error": null
+    },
+    {
+      "value": "﻿doctor@example.test",
+      "required": true,
+      "error": null
+    },
+    {
+      "value": "Dr 長谷川 <amina@例え.テスト>",
+      "required": true,
+      "error": null
+    },
+    {
+      "value": "<doctor@example.test>",
+      "required": true,
+      "error": null
+    },
+    {
+      "value": "a@b.c",
+      "required": true,
+      "error": null
+    },
+    {
+      "value": "",
+      "required": false,
+      "error": null
+    },
+    {
+      "value": "",
+      "required": true,
+      "error": "Enter an email address, such as doctor@example.com."
+    },
+    {
+      "value": "   ",
+      "required": false,
+      "error": null
+    },
+    {
+      "value": "   ",
+      "required": true,
+      "error": "Enter an email address, such as doctor@example.com."
+    },
+    {
+      "value": "　",
+      "required": false,
+      "error": null
+    },
+    {
+      "value": "\n",
+      "required": false,
+      "error": "Enter an email address, such as doctor@example.com."
+    },
+    {
+      "value": "not-an-email",
+      "required": false,
+      "error": "Enter an email address, such as doctor@example.com."
+    },
+    {
+      "value": "doctor@example.test",
+      "required": false,
+      "error": null
+    }
+  ],
+  "server": [
+    {
+      "name": "recipient_field",
+      "status": 422,
+      "json": true,
+      "detail": [
+        {
+          "loc": [
+            "body",
+            "recipient_email"
+          ],
+          "msg": "RAW_SENTINEL",
+          "input": "SECRET_SENTINEL",
+          "type": "value_error"
+        }
+      ],
+      "error": "Enter an email address, such as doctor@example.com."
+    },
+    {
+      "name": "recipient_among_others",
+      "status": 422,
+      "json": true,
+      "detail": [
+        {
+          "loc": [
+            "body",
+            "cadence"
+          ],
+          "msg": "x"
+        },
+        {
+          "loc": [
+            "body",
+            "recipient_email"
+          ],
+          "msg": "y",
+          "ctx": {
+            "reason": "<b>CTX_SENTINEL</b>"
+          }
+        }
+      ],
+      "error": "Enter an email address, such as doctor@example.com."
+    },
+    {
+      "name": "unrelated_field",
+      "status": 422,
+      "json": true,
+      "detail": [
+        {
+          "loc": [
+            "body",
+            "cadence"
+          ],
+          "msg": "bad"
+        }
+      ],
+      "error": null
+    },
+    {
+      "name": "nested_location",
+      "status": 422,
+      "json": true,
+      "detail": [
+        {
+          "loc": [
+            "body",
+            "recipient_email",
+            "x"
+          ],
+          "msg": "bad"
+        }
+      ],
+      "error": null
+    },
+    {
+      "name": "query_location",
+      "status": 422,
+      "json": true,
+      "detail": [
+        {
+          "loc": [
+            "query",
+            "recipient_email"
+          ],
+          "msg": "bad"
+        }
+      ],
+      "error": null
+    },
+    {
+      "name": "proxy_422",
+      "status": 422,
+      "json": false,
+      "detail": null,
+      "error": null
+    },
+    {
+      "name": "string_detail",
+      "status": 422,
+      "json": true,
+      "detail": "recipient_email",
+      "error": null
+    },
+    {
+      "name": "object_detail",
+      "status": 422,
+      "json": true,
+      "detail": {
+        "loc": [
+          "body",
+          "recipient_email"
+        ]
+      },
+      "error": null
+    },
+    {
+      "name": "status_400",
+      "status": 400,
+      "json": true,
+      "detail": [
+        {
+          "loc": [
+            "body",
+            "recipient_email"
+          ],
+          "msg": "bad"
+        }
+      ],
+      "error": null
+    },
+    {
+      "name": "status_409",
+      "status": 409,
+      "json": true,
+      "detail": [
+        {
+          "loc": [
+            "body",
+            "recipient_email"
+          ],
+          "msg": "bad"
+        }
+      ],
+      "error": null
+    },
+    {
+      "name": "loc_not_list",
+      "status": 422,
+      "json": true,
+      "detail": [
+        {
+          "loc": "body.recipient_email",
+          "msg": "bad"
+        }
+      ],
+      "error": null
+    }
+  ]
+}

@@ -1,0 +1,499 @@
+import SwiftUI
+import UIKit
+import UniformTypeIdentifiers
+
+// Port of android ui/Screens.kt — DataExportScreen + DataPortabilityCard + the shared
+// downloadZip helper (used by BackgroundExports.swift too). The Android SAF import picker
+// becomes `.fileImporter`; the Android share-Intent download becomes a temp-file write +
+// the system share sheet (the iOS analogue of Intent.createChooser).
+
+/// "Your data" — the portable-archive export/import, moved out of Settings into the Data
+/// section. Mirrors the web DataExportPage. [onFamilyErased] is called after a successful
+/// whole-family erase — the caller navigates Home over the fresh session.
+struct DataExportScreen: View {
+    @ObservedObject var vm: MainViewModel
+    let session: Session
+    var onFamilyErased: () -> Void = {}
+    var onOpenSupport: (() -> Void)? = nil
+    var onOpenImport: () -> Void = {}
+    var onOpenIntegrations: () -> Void = {}
+
+    @State private var advancedOpen = false
+    @State private var deleteFamilyOpen = false
+    @StateObject private var recentAuth = RecentAuthState()
+
+    var body: some View {
+        // Claiming (either from the import flow or a background job's "Is this you?") re-points
+        // the caller's login at an existing person and retires their empty starter profile —
+        // refresh the same way PersonScreen's move-out does (member lists + the session's own
+        // "self" member).
+        let onClaimed: () -> Void = {
+            MembersRefresh.shared.bump()
+            vm.reloadSession()
+        }
+        ScreenColumn("Your data") {
+            if canEdit(session) { Button("Import data", action: onOpenImport) }
+            Button("Integrations", action: onOpenIntegrations)
+            // Download stays available to viewers; importing writes into the unit (and is off
+            // by default at launch — DM_ARCHIVE_IMPORT_ENABLED, surfaced on usage).
+            DataPortabilityCard(
+                repo: vm.repo,
+                familyId: session.activeFamilyId,
+                editable: canEdit(session),
+                archiveImportEnabled: session.usage?.archive_import_enabled == true,
+                onImported: {},
+                onClaimed: onClaimed, recentAuth: recentAuth
+            )
+            SectionCard("Recovery") {
+                MutedText(DataPortabilityCopy.restoreRecovery)
+                MutedText(DataPortabilityCopy.supportWarning)
+                if session.flag("support"), let onOpenSupport {
+                    Button("Contact support", action: onOpenSupport).buttonStyle(.bordered)
+                }
+            }
+            DisclosureGroup(DataPortabilityCopy.advancedTitle, isExpanded: $advancedOpen) {
+                MutedText(DataPortabilityCopy.advancedIntro)
+                MutedText(DataPortabilityCopy.json)
+                MutedText(DataPortabilityCopy.fhir)
+                MutedText(DataPortabilityCopy.fhirLimit)
+            }
+            // Very large families: prepare the archive/backup on the worker, download when ready.
+            SectionCard("Large families") {
+                BackgroundExports(
+                    repo: vm.repo, familyId: session.activeFamilyId, editable: canEdit(session),
+                    onClaimed: onClaimed, recentAuth: recentAuth
+                )
+            }
+            // Whole-family erasure — owner-only, immediate and irreversible.
+            if session.role == "owner" {
+                SectionCard("Delete") {
+                    MutedText("Remove this family's record from every device and from this server.")
+                    Button(role: .destructive) {
+                        deleteFamilyOpen = true
+                    } label: {
+                        Text("Delete this family").frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
+                }
+            }
+        }
+        .recentAuthHost(recentAuth, repo: vm.repo, familyId: session.activeFamilyId)
+        .sheet(isPresented: $deleteFamilyOpen) {
+            DeleteFamilyDialog(
+                vm: vm,
+                familyId: session.activeFamilyId,
+                onDismiss: { deleteFamilyOpen = false },
+                onErased: {
+                    deleteFamilyOpen = false
+                    onFamilyErased()
+                }
+            )
+        }
+    }
+}
+
+/// A transfer on this card held back by the "Use mobile data?" prompt — the Android
+/// `PendingTransfer` twin, as an enum so confirming re-runs the ORIGINAL action unchanged
+/// (rather than carrying a closure through view state).
+private enum PendingTransfer {
+    case archiveDownload
+    case backupDownload
+    case archiveImport(Data)
+
+    /// nil = unknown, the honest case for an archive/backup built on the server (its size
+    /// isn't known until it has been downloaded) — and `shouldConfirmLargeTransfer` asks.
+    var sizeBytes: Int64? {
+        switch self {
+        case .archiveDownload, .backupDownload: return nil
+        case .archiveImport(let bytes): return Int64(bytes.count)
+        }
+    }
+
+    var verb: String {
+        switch self {
+        case .archiveDownload, .backupDownload: return "download"
+        case .archiveImport: return "upload"
+        }
+    }
+
+    var confirmLabel: String {
+        switch self {
+        case .archiveDownload, .backupDownload: return "Download now"
+        case .archiveImport: return "Upload now"
+        }
+    }
+}
+
+/// Download a complete, browsable, re-importable portable archive (.zip), or import
+/// one back into this unit. Mirrors the web DataExportPage.
+private struct DataPortabilityCard: View {
+    let repo: DossierMDRepository
+    let familyId: String
+    let editable: Bool
+    let archiveImportEnabled: Bool
+    let onImported: () -> Void
+    let onClaimed: () -> Void
+    @ObservedObject var recentAuth: RecentAuthState
+    @AccessibilityFocusState private var returnFocus: String?
+    @FocusState private var keyboardReturnFocus: String?
+
+    @State private var busy = false
+    @State private var message: String?
+    // Gate the export: the archive is the DECRYPTED health data of EVERYONE in this family
+    // (including relatives) leaving the encryption boundary.
+    @State private var exportAck = false
+    // Optional archive passphrase (Argon2id + AES-256-GCM outer wrapper). Blank = plain ZIP.
+    @State private var exportPassphrase = ""
+    @State private var importPassphrase = ""
+    @State private var importPickerOpen = false
+    // The picked archive's bytes, kept so "Import anyway" can retry the SAME file with
+    // force=true once the duplicate-import prompt is confirmed.
+    @State private var pendingBytes: Data?
+    @State private var duplicateImportOpen = false
+    // An imported person looks like the caller's own self — offers "Is this you?".
+    @State private var claimMemberId: String?
+    // "Sync only on Wi-Fi" (Data & background settings). An archive/backup is built on the
+    // server, so its size isn't knowable before the download — it always asks when it applies;
+    // an import knows exactly how many bytes it is about to send.
+    @State private var pendingTransfer: PendingTransfer?
+
+    var body: some View {
+        let passTooShort = !exportPassphrase.isEmpty && exportPassphrase.count < 8
+
+        SectionCard("Portable archive") {
+            MutedText(
+                "A browsable copy you own — structured data, raw files, photos, and a " +
+                "built-in offline viewer: open it in any browser to see the included record, " +
+                "charts and history with no internet. For backup, GDPR " +
+                "portability, and longevity. " +
+                "Archive contents depend on your current access. Health-history questionnaires and private journals are included only when you can access them."
+            )
+            ToggleRow(
+                label: "I understand this exports everyone's decrypted health data, including relatives, " +
+                    "leaving the app's encryption — and I'll store it securely.",
+                checked: exportAck
+            ) { exportAck = $0 }
+            Field("Protect with a passphrase (optional)", text: $exportPassphrase)
+            Text(
+                passTooShort
+                    ? "At least 8 characters."
+                    : DataPortabilityCopy.passphrase
+            )
+            .font(.caption2)
+            .foregroundStyle(passTooShort ? Color.brandDestructive : Color.brandMutedFg)
+            Button {
+                confirmOrRun(.archiveDownload)
+            } label: {
+                Text(DataPortabilityCopy.archiveAction).frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.bordered)
+            .disabled(busy || !exportAck || passTooShort)
+            .accessibilityFocused($returnFocus, equals: "archive")
+            .focused($keyboardReturnFocus, equals: "archive")
+            // Import writes into the unit — download stays available to viewers. Off by default
+            // at launch (DM_ARCHIVE_IMPORT_ENABLED); shown only when the instance enables it.
+            if editable && archiveImportEnabled {
+                Field("Archive passphrase (only if protected)", text: $importPassphrase)
+                Button {
+                    importPickerOpen = true
+                } label: {
+                    Text("Import archive (.zip or .enc)").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+                .disabled(busy)
+            }
+            if let message {
+                MutedText(message)
+            }
+        }
+        .fileImporter(isPresented: $importPickerOpen, allowedContentTypes: [.data]) { result in
+            guard case .success(let url) = result else { return }
+            // Set busy/progress synchronously, before the (synchronous) file read below, so the
+            // UI shows feedback immediately instead of appearing frozen while a large archive
+            // reads off disk — matches the Android twin and the other iOS .fileImporter sites
+            // (ExerciseScreen.swift, MainViewModel.swift).
+            busy = true
+            message = "Importing…"
+            Task {
+                do {
+                    let (_, _, bytes) = try MainViewModel.readPickedFile(url)
+                    pendingBytes = bytes
+                    if shouldConfirmLargeTransfer(
+                        sizeBytes: Int64(bytes.count),
+                        wifiOnly: repo.tokens.bgWifiOnly(),
+                        isMetered: NetworkStatus.shared.isExpensive
+                    ) {
+                        // Reading the file off the device cost nothing — the upload is what
+                        // spends data, so stop looking busy while the prompt is up.
+                        busy = false
+                        message = nil
+                        pendingTransfer = .archiveImport(bytes)
+                    } else {
+                        await runImport(bytes, force: false)
+                    }
+                } catch {
+                    busy = false
+                    message = friendlyError(error)
+                }
+            }
+        }
+        .alert("Already imported", isPresented: $duplicateImportOpen) {
+            Button("Import anyway", role: .destructive) {
+                if let bytes = pendingBytes {
+                    Task { await runImport(bytes, force: true) }
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(
+                "This archive has been imported into this family before. Importing it again " +
+                    "will create a second copy of everything it contains."
+            )
+        }
+        // "Use mobile data?" — one prompt for all three transfers on this card. The pending
+        // value IS the presentation state: cancelling (or any dismissal) clears it, so nothing
+        // is queued or deferred; confirming runs the original action unchanged.
+        .alert(
+            "Use mobile data?",
+            isPresented: Binding(
+                get: { pendingTransfer != nil },
+                set: { if !$0 { pendingTransfer = nil } }
+            ),
+            presenting: pendingTransfer
+        ) { transfer in
+            Button(transfer.confirmLabel) {
+                pendingTransfer = nil
+                run(transfer)
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { transfer in
+            Text(mobileDataConfirmMessage(sizeBytes: transfer.sizeBytes, verb: transfer.verb))
+        }
+        .sheet(isPresented: Binding(get: { claimMemberId != nil }, set: { if !$0 { claimMemberId = nil } })) {
+            if let id = claimMemberId {
+                ClaimSelfDialog(
+                    repo: repo,
+                    familyId: familyId,
+                    memberId: id,
+                    onDismiss: { claimMemberId = nil },
+                    onClaimed: onClaimed
+                )
+            }
+        }
+
+        MutedText(DataPortabilityCopy.offline)
+        SectionCard("Encrypted backup") {
+            MutedText(
+                DataPortabilityCopy.recovery
+            )
+            Button {
+                confirmOrRun(.backupDownload)
+            } label: {
+                Text(DataPortabilityCopy.backupAction).frame(maxWidth: .infinity)
+            }
+            .accessibilityFocused($returnFocus, equals: "backup")
+            .focused($keyboardReturnFocus, equals: "backup")
+            .buttonStyle(.bordered)
+            .disabled(busy)
+        }
+    }
+
+    /// Ask before spending mobile data on a big transfer, then run it unchanged.
+    /// Twin of the Android `confirmOrRun` in Screens.kt's DataPortabilityCard.
+    @MainActor
+    private func confirmOrRun(_ transfer: PendingTransfer) {
+        if shouldConfirmLargeTransfer(
+            sizeBytes: transfer.sizeBytes,
+            wifiOnly: repo.tokens.bgWifiOnly(),
+            isMetered: NetworkStatus.shared.isExpensive
+        ) {
+            pendingTransfer = transfer
+        } else {
+            run(transfer)
+        }
+    }
+
+    @MainActor
+    private func run(_ transfer: PendingTransfer) {
+        switch transfer {
+        case .archiveDownload: startArchiveDownload()
+        case .backupDownload: startBackupDownload()
+        case .archiveImport(let bytes): Task { await runImport(bytes, force: false) }
+        }
+    }
+
+    @MainActor
+    private func startArchiveDownload() {
+        busy = true
+        message = "Building archive…"
+        // Read once: the failure copy must describe the archive that was asked for, even if the
+        // field is edited while it builds.
+        let passphrase = exportPassphrase.isEmpty ? nil : exportPassphrase
+        let exportFileId = UUID().uuidString
+        Task {
+            do {
+                try await recentAuth.run(.archive(familyId,passphrase,[]),repo:repo,returnFocus:{returnFocus="archive";keyboardReturnFocus="archive"}) { token,captured,valid in
+                    guard case .archive(let family,let passphrase,let members)=captured else{throw RecentAuthCancelled()}
+                    try await downloadZip(fileId: exportFileId, format: passphrase == nil ? .zip : .enc,tokens:repo.tokens,ownerValid:valid) {
+                        try await repo.api.downloadArchive(family,passphrase:passphrase,stepUpToken:token,memberIds:members)
+                    }
+                }
+                message = "Archive ready — choose where to save or share it."
+            } catch {
+                message = syncBuildFailureMessage(error, "archive", canPrepare: editable, passphraseSet: passphrase != nil)
+            }
+            busy = false
+        }
+    }
+
+    @MainActor
+    private func startBackupDownload() {
+        busy = true
+        message = "Building backup…"
+        let backupFileId = UUID().uuidString
+        Task {
+            do {
+                try await recentAuth.run(.backup(familyId),repo:repo,returnFocus:{returnFocus="backup";keyboardReturnFocus="backup"}) { token,captured,valid in
+                    try await downloadZip(fileId: backupFileId, format: .zip,tokens:repo.tokens,ownerValid:valid) {
+                        try await repo.api.downloadBackup(captured.familyId,stepUpToken:token)
+                    }
+                }
+                message = "Encrypted backup ready — choose where to save it."
+            } catch {
+                message = syncBuildFailureMessage(error, "backup", canPrepare: editable, passphraseSet: false)
+            }
+            busy = false
+        }
+    }
+
+    @MainActor
+    private func runImport(_ bytes: Data, force: Bool) async {
+        busy = true
+        message = "Importing…"
+        do {
+            let part = MultipartPart(
+                name: "file",
+                filename: "archive.zip",
+                contentType: "application/zip",
+                data: bytes
+            )
+            let c = try await repo.api.importArchive(
+                familyId, part,
+                passphrase: importPassphrase.isEmpty ? nil : importPassphrase,
+                force: force
+            )
+            pendingBytes = nil
+            onImported()
+            message = "Imported \(c.counts["members"] ?? 0) people, \(c.counts["records"] ?? 0) records, " +
+                "\(c.counts["measurements"] ?? 0) measurements, \(c.counts["documents"] ?? 0) documents."
+            if let suggested = c.suggested_self_member_id { claimMemberId = suggested }
+        } catch let e as ApiError where e.status == 409 && (e.detail?.hasPrefix("archive_already_imported") ?? false) {
+            // The exact archive was already imported before — offer to re-import anyway rather
+            // than just failing (the raw prefix is machine-checked, per Global Constraints).
+            duplicateImportOpen = true
+        } catch {
+            let m = friendlyError(error)
+            if m.contains("passphrase_required") {
+                message = "This archive is passphrase-protected — enter its passphrase and import again."
+            } else if m.contains("passphrase_incorrect") {
+                message = "That passphrase didn't match the archive."
+            } else {
+                message = m.isEmpty ? "Import failed." : m
+            }
+        }
+        busy = false
+    }
+}
+
+/// What a failed archive/backup download says. These downloads are built
+/// whole on the server before the first byte, so a large family's can outlast the connection or a
+/// gateway; "Could not build the archive." left no way forward, when this page's "Large families"
+/// section builds it in the background for download when ready. Said only when no answer came from
+/// DossierMD and the caller has that section's Prepare buttons ([canPrepare]: editors only). The
+/// rate-limit message passes through: the background route draws on the same hourly budget.
+/// [artifact] is "archive" or "backup", the word on its Prepare button.
+///
+/// [passphraseSet]: the background build takes no passphrase (`ExportRequest` is `{kind}` only), so
+/// "Prepare archive" makes a plain ZIP of everyone's decrypted records. Someone who asked for an
+/// encrypted archive is told that instead of being sent there — pointed at it unwarned, they would
+/// keep an unprotected copy believing it was protected. (A backup is always encrypted.)
+func syncBuildFailureMessage(_ error: Error, _ artifact: String, canPrepare: Bool, passphraseSet: Bool) -> String {
+    if error is RecentAuthCancelled {return RECENT_AUTH_ACTION_CANCELLED}
+    let m = friendlyError(error)
+    if m == RECENT_AUTH_UNAVAILABLE {return m}
+    if m.hasPrefix("You can export") { return m }
+    if let api = error as? ApiError, api.status == 409 && api.detail == "export_authority_changed" {
+        return friendlyWriteError(error, "Could not build the \(artifact).")
+    }
+    guard canPrepare, OfflinePolicy.isUnreachable(error) else { return "Could not build the \(artifact)." }
+    if passphraseSet {
+        return "Could not build the \(artifact). Try again on a faster connection — \u{201C}Prepare \(artifact)\u{201D} " +
+            "under Large families can't add a passphrase."
+    }
+    return "Could not build the \(artifact). For a large family, use \u{201C}Prepare \(artifact)\u{201D} under " +
+        "Large families below — it's built in the background and you download it when it's ready."
+}
+
+/// The body of the "Use mobile data?" prompt — the ONE definition of the copy the Android
+/// `MobileDataConfirmDialog` (ui/Common.kt) states, kept here beside `downloadZip` (this file
+/// already hosts the shared export helpers) so the wording can't drift between the gated
+/// transfer sites: document upload, study upload, archive + backup download, archive import,
+/// export-job download. [sizeBytes] nil = unknown; [verb] is "upload" or "download".
+func mobileDataConfirmMessage(sizeBytes: Int64?, verb: String) -> String {
+    guard let sizeBytes else {
+        return "This \(verb) may be large and you've set sync to Wi-Fi only."
+    }
+    return "This \(verb) is \(formatBytes(sizeBytes)) and you've set sync to Wi-Fi only."
+}
+
+/// Fetch a ZIP (portable archive, encrypted backup, or a ready export job), write it to a
+/// temp file, and hand it to the system share/save sheet — the iOS twin of the Android
+/// `downloadZip` (FileProvider + ACTION_SEND). Maps the 429 export rate-limit to a plain
+/// sentence the callers surface verbatim.
+@MainActor
+func downloadZip(fileId: String, format: GeneratedFileFormat, tokens:TokenStore, ownerValid:()->Bool, fetch: () async throws -> Data) async throws {
+    let generation = LocalPHI.generation
+    let sessionGeneration = tokens.refreshOwner()?.generation ?? -1
+    guard ownerValid() else{throw RecentAuthCancelled()}
+    let data: Data
+    do {
+        data = try await fetch()
+    } catch let e as ApiError where e.status == 429 {
+        // Export/backup is rate-limited (6/hour) — surface that plainly rather than a raw error.
+        throw RepositoryError("You can export up to 6 times per hour — try again shortly.")
+    }
+    let dir = LocalPHI.exports
+    let out = dir.appendingPathComponent(try safeFileName(fileId: fileId, safety: generatedFileSafety(format)))
+    guard ownerValid() else{throw RecentAuthCancelled()}
+    do {
+        try LocalPHI.write(data,to:out,generation:generation)
+        guard ownerValid() else{throw RecentAuthCancelled()}
+        try tokens.withSessionGeneration(sessionGeneration) {
+            try LocalPHI.withGeneration(generation){presentShareSheet(url:out)}
+        }
+    }catch{try? FileManager.default.removeItem(at:out);throw error}
+}
+
+/// Present the system share sheet for a file URL (the Intent.createChooser substitution).
+/// Anchored as a centred popover on iPad (UIActivityViewController requires a source there).
+@MainActor
+private func presentShareSheet(url: URL) {
+    guard
+        let scene = UIApplication.shared.connectedScenes
+            .compactMap({ $0 as? UIWindowScene })
+            .first(where: { $0.activationState == .foregroundActive }),
+        let root = scene.keyWindow?.rootViewController
+    else { try? FileManager.default.removeItem(at: url); return }
+    let controller = UIActivityViewController(activityItems: [url], applicationActivities: nil)
+    controller.completionWithItemsHandler = { _, _, _, _ in
+        try? FileManager.default.removeItem(at: url)
+    }
+    if let popover = controller.popoverPresentationController {
+        popover.sourceView = root.view
+        popover.sourceRect = CGRect(x: root.view.bounds.midX, y: root.view.bounds.midY, width: 0, height: 0)
+        popover.permittedArrowDirections = []
+    }
+    var top = root
+    while let presented = top.presentedViewController { top = presented }
+    top.present(controller, animated: true)
+}

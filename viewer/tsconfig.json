@@ -1,0 +1,45 @@
+{
+  "compilerOptions": {
+    "target": "ES2019",
+    "useDefineForClassFields": true,
+    "lib": ["ES2021", "DOM", "DOM.Iterable"],
+    "module": "ESNext",
+    "skipLibCheck": true,
+    "moduleResolution": "bundler",
+    "esModuleInterop": true,
+    "allowImportingTsExtensions": true,
+    "resolveJsonModule": true,
+    "isolatedModules": true,
+    "moduleDetection": "force",
+    "noEmit": true,
+    "jsx": "react-jsx",
+    "strict": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noFallthroughCasesInSwitch": true,
+    "baseUrl": ".",
+    "paths": {
+      "~/*": ["./src/*"],
+      // The offline stub must win over web's API-backed component for the TYPE-CHECKER too,
+      // exactly as the resolve.alias in vite.config.ts makes it win in the bundle — a more
+      // specific path pattern beats the "@/*" catch-all below.
+      "@/components/MemberAvatar": ["./src/compat/MemberAvatar.tsx"],
+      "@/*": ["../web/src/*"],
+      "@dossiermd/shared/*": ["../shared/dist/*"],
+      // web/ and shared/ are consumed as SOURCE and carry their own copies of these packages,
+      // so without this a file from web/src types its React (and its lucide icons) against
+      // web/node_modules while ours types against viewer/node_modules — two declarations of
+      // every type, and a web `NavItem["icon"]` stops accepting one of our icons. Same
+      // single-instance rule as vite.config.ts's `dedupe` and vitest.config.ts's aliases.
+      // (React's own package ships no types, so these point at the @types packages — tsc
+      // only ever needs the declarations, and this is the one place they can be pinned.)
+      "react": ["./node_modules/@types/react"],
+      "react/jsx-runtime": ["./node_modules/@types/react/jsx-runtime"],
+      "react-dom": ["./node_modules/@types/react-dom"],
+      "react-dom/client": ["./node_modules/@types/react-dom/client"],
+      "react-router-dom": ["./node_modules/react-router-dom"],
+      "lucide-react": ["./node_modules/lucide-react"]
+    }
+  },
+  "include": ["src"]
+}

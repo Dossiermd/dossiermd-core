@@ -1,0 +1,2248 @@
+{
+  "schema_version": 1,
+  "description": "Synthetic cross-client renderable-result, lifecycle, discovery, selection, and copy fixtures for Help me understand this record.",
+  "terminal_reasons": [
+    "excluded_from_processing",
+    "no_readable_text",
+    "selection_required",
+    "source_changed",
+    "provider_unavailable",
+    "invalid_model_output",
+    "model_context_limit",
+    "cancelled"
+  ],
+  "cases": [
+    {
+      "id": "record-condition-ready",
+      "source_preview": {
+        "source": {
+          "source": {
+            "kind": "record",
+            "id": "10000000-0000-4000-8000-000000000001"
+          },
+          "family_id": "20000000-0000-4000-8000-000000000001",
+          "member_id": "30000000-0000-4000-8000-000000000001",
+          "record_type": "condition",
+          "title": "Possible condition X",
+          "occurred_on": "2026-08-15",
+          "canonical": {
+            "title": "Possible condition X"
+          },
+          "revision": "rev-condition",
+          "blocks": [
+            {
+              "id": "record:10000000-0000-4000-8000-000000000001/title/0",
+              "source": {
+                "kind": "record",
+                "id": "10000000-0000-4000-8000-000000000001"
+              },
+              "label": "title",
+              "text": "title: Possible condition X",
+              "field_path": "/title"
+            }
+          ],
+          "coverage": {
+            "scope": "structured_record",
+            "completeness": "complete",
+            "method": null,
+            "pages_total": null,
+            "pages_read": null,
+            "text_truncated": false,
+            "warnings": []
+          }
+        },
+        "reason": null,
+        "latest_result_id": "40000000-0000-4000-8000-000000000001",
+        "latest_historical_result_id": null
+      },
+      "explanation": {
+        "id": "40000000-0000-4000-8000-000000000001",
+        "state": "ready",
+        "reason": null,
+        "result": {
+          "schema_version": 1,
+          "mode": "explanation",
+          "sources": [
+            {
+              "source": {
+                "kind": "record",
+                "id": "10000000-0000-4000-8000-000000000001"
+              },
+              "family_id": "20000000-0000-4000-8000-000000000001",
+              "member_id": "30000000-0000-4000-8000-000000000001",
+              "record_type": "condition",
+              "title": "Possible condition X",
+              "occurred_on": "2026-08-15",
+              "canonical": {
+                "title": "Possible condition X"
+              },
+              "revision": "rev-condition",
+              "blocks": [
+                {
+                  "id": "record:10000000-0000-4000-8000-000000000001/title/0",
+                  "source": {
+                    "kind": "record",
+                    "id": "10000000-0000-4000-8000-000000000001"
+                  },
+                  "label": "title",
+                  "text": "title: Possible condition X",
+                  "field_path": "/title"
+                }
+              ],
+              "coverage": {
+                "scope": "structured_record",
+                "completeness": "complete",
+                "method": null,
+                "pages_total": null,
+                "pages_read": null,
+                "text_truncated": false,
+                "warnings": []
+              }
+            }
+          ],
+          "statements": [
+            {
+              "section": "summary",
+              "text": "The record describes condition X as possible, not confirmed.",
+              "evidence_ids": [
+                "record:10000000-0000-4000-8000-000000000001/title/0"
+              ]
+            }
+          ],
+          "terms": [],
+          "references": [],
+          "generated_at": "2026-09-21T12:00:00Z",
+          "historical": false,
+          "provenance": {
+            "model": "synthetic-model",
+            "model_revision": "fixture",
+            "prompt_version": "v1",
+            "profile_version": "v1",
+            "tokenizer_revision": "fixture",
+            "evidence_builder_version": "v1",
+            "reference_versions": {}
+          }
+        }
+      }
+    },
+    {
+      "id": "record-medication-basic",
+      "source_preview": {
+        "source": {
+          "source": {
+            "kind": "record",
+            "id": "10000000-0000-4000-8000-000000000002"
+          },
+          "family_id": "20000000-0000-4000-8000-000000000001",
+          "member_id": "30000000-0000-4000-8000-000000000001",
+          "record_type": "medication",
+          "title": "Amoxicillin",
+          "occurred_on": "2026-08-16",
+          "canonical": {
+            "title": "Amoxicillin",
+            "details": {
+              "dose": "500",
+              "dose_unit": "mg"
+            }
+          },
+          "revision": "rev-medical-record-medication",
+          "blocks": [
+            {
+              "id": "record:10000000-0000-4000-8000-000000000002/details/0",
+              "source": {
+                "kind": "record",
+                "id": "10000000-0000-4000-8000-000000000002"
+              },
+              "label": "details",
+              "text": "details: {\"dose\": \"500\", \"dose_unit\": \"mg\"}",
+              "field_path": "/details"
+            }
+          ],
+          "coverage": {
+            "scope": "structured_record",
+            "completeness": "complete",
+            "method": null,
+            "pages_total": null,
+            "pages_read": null,
+            "text_truncated": false,
+            "warnings": []
+          }
+        },
+        "reason": null,
+        "latest_result_id": "40000000-0000-4000-8000-000000000002",
+        "latest_historical_result_id": null
+      },
+      "explanation": {
+        "id": "40000000-0000-4000-8000-000000000002",
+        "state": "basic",
+        "reason": null,
+        "result": {
+          "schema_version": 1,
+          "mode": "basic",
+          "sources": [
+            {
+              "source": {
+                "kind": "record",
+                "id": "10000000-0000-4000-8000-000000000002"
+              },
+              "family_id": "20000000-0000-4000-8000-000000000001",
+              "member_id": "30000000-0000-4000-8000-000000000001",
+              "record_type": "medication",
+              "title": "Amoxicillin",
+              "occurred_on": "2026-08-16",
+              "canonical": {
+                "title": "Amoxicillin",
+                "details": {
+                  "dose": "500",
+                  "dose_unit": "mg"
+                }
+              },
+              "revision": "rev-medical-record-medication",
+              "blocks": [
+                {
+                  "id": "record:10000000-0000-4000-8000-000000000002/details/0",
+                  "source": {
+                    "kind": "record",
+                    "id": "10000000-0000-4000-8000-000000000002"
+                  },
+                  "label": "details",
+                  "text": "details: {\"dose\": \"500\", \"dose_unit\": \"mg\"}",
+                  "field_path": "/details"
+                }
+              ],
+              "coverage": {
+                "scope": "structured_record",
+                "completeness": "complete",
+                "method": null,
+                "pages_total": null,
+                "pages_read": null,
+                "text_truncated": false,
+                "warnings": []
+              }
+            }
+          ],
+          "statements": [],
+          "terms": [],
+          "references": [],
+          "generated_at": "2026-09-21T12:01:00Z",
+          "historical": false,
+          "provenance": null
+        }
+      }
+    },
+    {
+      "id": "record-allergy",
+      "record_type_case": "allergy",
+      "source_preview": {
+        "source": {
+          "source": {
+            "kind": "record",
+            "id": "10000000-0000-4000-8000-000000000003"
+          },
+          "family_id": "20000000-0000-4000-8000-000000000001",
+          "member_id": "30000000-0000-4000-8000-000000000001",
+          "record_type": "allergy",
+          "title": "Penicillin",
+          "occurred_on": null,
+          "canonical": {
+            "details": {
+              "reaction": "Rash"
+            }
+          },
+          "revision": "rev-allergy",
+          "blocks": [
+            {
+              "id": "record:10000000-0000-4000-8000-000000000003/details/0",
+              "source": {
+                "kind": "record",
+                "id": "10000000-0000-4000-8000-000000000003"
+              },
+              "label": "details",
+              "text": "details: {\"reaction\": \"Rash\"}",
+              "field_path": "/details"
+            }
+          ],
+          "coverage": {
+            "scope": "structured_record",
+            "completeness": "complete",
+            "method": null,
+            "pages_total": null,
+            "pages_read": null,
+            "text_truncated": false,
+            "warnings": []
+          }
+        },
+        "reason": null,
+        "latest_result_id": null,
+        "latest_historical_result_id": null
+      },
+      "explanation": {
+        "id": "46000000-0000-4000-8000-000000000003",
+        "state": "basic",
+        "reason": null,
+        "result": {
+          "schema_version": 1,
+          "mode": "basic",
+          "sources": [
+            {
+              "source": {
+                "kind": "record",
+                "id": "10000000-0000-4000-8000-000000000003"
+              },
+              "family_id": "20000000-0000-4000-8000-000000000001",
+              "member_id": "30000000-0000-4000-8000-000000000001",
+              "record_type": "allergy",
+              "title": "Penicillin",
+              "occurred_on": null,
+              "canonical": {
+                "details": {
+                  "reaction": "Rash"
+                }
+              },
+              "revision": "rev-allergy",
+              "blocks": [
+                {
+                  "id": "record:10000000-0000-4000-8000-000000000003/details/0",
+                  "source": {
+                    "kind": "record",
+                    "id": "10000000-0000-4000-8000-000000000003"
+                  },
+                  "label": "details",
+                  "text": "details: {\"reaction\": \"Rash\"}",
+                  "field_path": "/details"
+                }
+              ],
+              "coverage": {
+                "scope": "structured_record",
+                "completeness": "complete",
+                "method": null,
+                "pages_total": null,
+                "pages_read": null,
+                "text_truncated": false,
+                "warnings": []
+              }
+            }
+          ],
+          "statements": [],
+          "terms": [],
+          "references": [],
+          "generated_at": "2026-09-21T12:03:00Z",
+          "historical": false,
+          "provenance": null
+        }
+      }
+    },
+    {
+      "id": "record-intolerance",
+      "record_type_case": "intolerance",
+      "source_preview": {
+        "source": {
+          "source": {
+            "kind": "record",
+            "id": "10000000-0000-4000-8000-000000000004"
+          },
+          "family_id": "20000000-0000-4000-8000-000000000001",
+          "member_id": "30000000-0000-4000-8000-000000000001",
+          "record_type": "intolerance",
+          "title": "Lactose",
+          "occurred_on": null,
+          "canonical": {
+            "details": {
+              "reaction": "Bloating"
+            }
+          },
+          "revision": "rev-intolerance",
+          "blocks": [
+            {
+              "id": "record:10000000-0000-4000-8000-000000000004/details/0",
+              "source": {
+                "kind": "record",
+                "id": "10000000-0000-4000-8000-000000000004"
+              },
+              "label": "details",
+              "text": "details: {\"reaction\": \"Bloating\"}",
+              "field_path": "/details"
+            }
+          ],
+          "coverage": {
+            "scope": "structured_record",
+            "completeness": "complete",
+            "method": null,
+            "pages_total": null,
+            "pages_read": null,
+            "text_truncated": false,
+            "warnings": []
+          }
+        },
+        "reason": null,
+        "latest_result_id": null,
+        "latest_historical_result_id": null
+      },
+      "explanation": {
+        "id": "46000000-0000-4000-8000-000000000004",
+        "state": "basic",
+        "reason": null,
+        "result": {
+          "schema_version": 1,
+          "mode": "basic",
+          "sources": [
+            {
+              "source": {
+                "kind": "record",
+                "id": "10000000-0000-4000-8000-000000000004"
+              },
+              "family_id": "20000000-0000-4000-8000-000000000001",
+              "member_id": "30000000-0000-4000-8000-000000000001",
+              "record_type": "intolerance",
+              "title": "Lactose",
+              "occurred_on": null,
+              "canonical": {
+                "details": {
+                  "reaction": "Bloating"
+                }
+              },
+              "revision": "rev-intolerance",
+              "blocks": [
+                {
+                  "id": "record:10000000-0000-4000-8000-000000000004/details/0",
+                  "source": {
+                    "kind": "record",
+                    "id": "10000000-0000-4000-8000-000000000004"
+                  },
+                  "label": "details",
+                  "text": "details: {\"reaction\": \"Bloating\"}",
+                  "field_path": "/details"
+                }
+              ],
+              "coverage": {
+                "scope": "structured_record",
+                "completeness": "complete",
+                "method": null,
+                "pages_total": null,
+                "pages_read": null,
+                "text_truncated": false,
+                "warnings": []
+              }
+            }
+          ],
+          "statements": [],
+          "terms": [],
+          "references": [],
+          "generated_at": "2026-09-21T12:04:00Z",
+          "historical": false,
+          "provenance": null
+        }
+      }
+    },
+    {
+      "id": "record-procedure",
+      "record_type_case": "procedure",
+      "source_preview": {
+        "source": {
+          "source": {
+            "kind": "record",
+            "id": "10000000-0000-4000-8000-000000000005"
+          },
+          "family_id": "20000000-0000-4000-8000-000000000001",
+          "member_id": "30000000-0000-4000-8000-000000000001",
+          "record_type": "procedure",
+          "title": "Endoscopy",
+          "occurred_on": "2026-04-10",
+          "canonical": {
+            "body": "No abnormality seen"
+          },
+          "revision": "rev-procedure",
+          "blocks": [
+            {
+              "id": "record:10000000-0000-4000-8000-000000000005/body/0",
+              "source": {
+                "kind": "record",
+                "id": "10000000-0000-4000-8000-000000000005"
+              },
+              "label": "body",
+              "text": "body: No abnormality seen",
+              "field_path": "/body"
+            }
+          ],
+          "coverage": {
+            "scope": "structured_record",
+            "completeness": "complete",
+            "method": null,
+            "pages_total": null,
+            "pages_read": null,
+            "text_truncated": false,
+            "warnings": []
+          }
+        },
+        "reason": null,
+        "latest_result_id": null,
+        "latest_historical_result_id": null
+      },
+      "explanation": {
+        "id": "46000000-0000-4000-8000-000000000005",
+        "state": "basic",
+        "reason": null,
+        "result": {
+          "schema_version": 1,
+          "mode": "basic",
+          "sources": [
+            {
+              "source": {
+                "kind": "record",
+                "id": "10000000-0000-4000-8000-000000000005"
+              },
+              "family_id": "20000000-0000-4000-8000-000000000001",
+              "member_id": "30000000-0000-4000-8000-000000000001",
+              "record_type": "procedure",
+              "title": "Endoscopy",
+              "occurred_on": "2026-04-10",
+              "canonical": {
+                "body": "No abnormality seen"
+              },
+              "revision": "rev-procedure",
+              "blocks": [
+                {
+                  "id": "record:10000000-0000-4000-8000-000000000005/body/0",
+                  "source": {
+                    "kind": "record",
+                    "id": "10000000-0000-4000-8000-000000000005"
+                  },
+                  "label": "body",
+                  "text": "body: No abnormality seen",
+                  "field_path": "/body"
+                }
+              ],
+              "coverage": {
+                "scope": "structured_record",
+                "completeness": "complete",
+                "method": null,
+                "pages_total": null,
+                "pages_read": null,
+                "text_truncated": false,
+                "warnings": []
+              }
+            }
+          ],
+          "statements": [],
+          "terms": [],
+          "references": [],
+          "generated_at": "2026-09-21T12:05:00Z",
+          "historical": false,
+          "provenance": null
+        }
+      }
+    },
+    {
+      "id": "record-visit",
+      "record_type_case": "visit",
+      "source_preview": {
+        "source": {
+          "source": {
+            "kind": "record",
+            "id": "10000000-0000-4000-8000-000000000006"
+          },
+          "family_id": "20000000-0000-4000-8000-000000000001",
+          "member_id": "30000000-0000-4000-8000-000000000001",
+          "record_type": "visit",
+          "title": "Respiratory clinic",
+          "occurred_on": "2026-05-01",
+          "canonical": {
+            "body": "Follow-up"
+          },
+          "revision": "rev-visit",
+          "blocks": [
+            {
+              "id": "record:10000000-0000-4000-8000-000000000006/body/0",
+              "source": {
+                "kind": "record",
+                "id": "10000000-0000-4000-8000-000000000006"
+              },
+              "label": "body",
+              "text": "body: Follow-up",
+              "field_path": "/body"
+            }
+          ],
+          "coverage": {
+            "scope": "structured_record",
+            "completeness": "complete",
+            "method": null,
+            "pages_total": null,
+            "pages_read": null,
+            "text_truncated": false,
+            "warnings": []
+          }
+        },
+        "reason": null,
+        "latest_result_id": null,
+        "latest_historical_result_id": null
+      },
+      "explanation": {
+        "id": "46000000-0000-4000-8000-000000000006",
+        "state": "basic",
+        "reason": null,
+        "result": {
+          "schema_version": 1,
+          "mode": "basic",
+          "sources": [
+            {
+              "source": {
+                "kind": "record",
+                "id": "10000000-0000-4000-8000-000000000006"
+              },
+              "family_id": "20000000-0000-4000-8000-000000000001",
+              "member_id": "30000000-0000-4000-8000-000000000001",
+              "record_type": "visit",
+              "title": "Respiratory clinic",
+              "occurred_on": "2026-05-01",
+              "canonical": {
+                "body": "Follow-up"
+              },
+              "revision": "rev-visit",
+              "blocks": [
+                {
+                  "id": "record:10000000-0000-4000-8000-000000000006/body/0",
+                  "source": {
+                    "kind": "record",
+                    "id": "10000000-0000-4000-8000-000000000006"
+                  },
+                  "label": "body",
+                  "text": "body: Follow-up",
+                  "field_path": "/body"
+                }
+              ],
+              "coverage": {
+                "scope": "structured_record",
+                "completeness": "complete",
+                "method": null,
+                "pages_total": null,
+                "pages_read": null,
+                "text_truncated": false,
+                "warnings": []
+              }
+            }
+          ],
+          "statements": [],
+          "terms": [],
+          "references": [],
+          "generated_at": "2026-09-21T12:06:00Z",
+          "historical": false,
+          "provenance": null
+        }
+      }
+    },
+    {
+      "id": "record-incident",
+      "record_type_case": "incident",
+      "source_preview": {
+        "source": {
+          "source": {
+            "kind": "record",
+            "id": "10000000-0000-4000-8000-000000000007"
+          },
+          "family_id": "20000000-0000-4000-8000-000000000001",
+          "member_id": "30000000-0000-4000-8000-000000000001",
+          "record_type": "incident",
+          "title": "Ankle injury",
+          "occurred_on": "2026-05-10",
+          "canonical": {
+            "details": {
+              "injury": "Sprain"
+            }
+          },
+          "revision": "rev-incident",
+          "blocks": [
+            {
+              "id": "record:10000000-0000-4000-8000-000000000007/details/0",
+              "source": {
+                "kind": "record",
+                "id": "10000000-0000-4000-8000-000000000007"
+              },
+              "label": "details",
+              "text": "details: {\"injury\": \"Sprain\"}",
+              "field_path": "/details"
+            }
+          ],
+          "coverage": {
+            "scope": "structured_record",
+            "completeness": "complete",
+            "method": null,
+            "pages_total": null,
+            "pages_read": null,
+            "text_truncated": false,
+            "warnings": []
+          }
+        },
+        "reason": null,
+        "latest_result_id": null,
+        "latest_historical_result_id": null
+      },
+      "explanation": {
+        "id": "46000000-0000-4000-8000-000000000007",
+        "state": "basic",
+        "reason": null,
+        "result": {
+          "schema_version": 1,
+          "mode": "basic",
+          "sources": [
+            {
+              "source": {
+                "kind": "record",
+                "id": "10000000-0000-4000-8000-000000000007"
+              },
+              "family_id": "20000000-0000-4000-8000-000000000001",
+              "member_id": "30000000-0000-4000-8000-000000000001",
+              "record_type": "incident",
+              "title": "Ankle injury",
+              "occurred_on": "2026-05-10",
+              "canonical": {
+                "details": {
+                  "injury": "Sprain"
+                }
+              },
+              "revision": "rev-incident",
+              "blocks": [
+                {
+                  "id": "record:10000000-0000-4000-8000-000000000007/details/0",
+                  "source": {
+                    "kind": "record",
+                    "id": "10000000-0000-4000-8000-000000000007"
+                  },
+                  "label": "details",
+                  "text": "details: {\"injury\": \"Sprain\"}",
+                  "field_path": "/details"
+                }
+              ],
+              "coverage": {
+                "scope": "structured_record",
+                "completeness": "complete",
+                "method": null,
+                "pages_total": null,
+                "pages_read": null,
+                "text_truncated": false,
+                "warnings": []
+              }
+            }
+          ],
+          "statements": [],
+          "terms": [],
+          "references": [],
+          "generated_at": "2026-09-21T12:07:00Z",
+          "historical": false,
+          "provenance": null
+        }
+      }
+    },
+    {
+      "id": "record-lab-result",
+      "record_type_case": "lab_result",
+      "source_preview": {
+        "source": {
+          "source": {
+            "kind": "record",
+            "id": "10000000-0000-4000-8000-000000000008"
+          },
+          "family_id": "20000000-0000-4000-8000-000000000001",
+          "member_id": "30000000-0000-4000-8000-000000000001",
+          "record_type": "lab_result",
+          "title": "Legacy glucose result",
+          "occurred_on": "2026-05-12",
+          "canonical": {
+            "body": "5.4 mmol/L"
+          },
+          "revision": "rev-lab-result",
+          "blocks": [
+            {
+              "id": "record:10000000-0000-4000-8000-000000000008/body/0",
+              "source": {
+                "kind": "record",
+                "id": "10000000-0000-4000-8000-000000000008"
+              },
+              "label": "body",
+              "text": "body: 5.4 mmol/L",
+              "field_path": "/body"
+            }
+          ],
+          "coverage": {
+            "scope": "structured_record",
+            "completeness": "complete",
+            "method": null,
+            "pages_total": null,
+            "pages_read": null,
+            "text_truncated": false,
+            "warnings": []
+          }
+        },
+        "reason": null,
+        "latest_result_id": null,
+        "latest_historical_result_id": null
+      },
+      "explanation": {
+        "id": "46000000-0000-4000-8000-000000000008",
+        "state": "basic",
+        "reason": null,
+        "result": {
+          "schema_version": 1,
+          "mode": "basic",
+          "sources": [
+            {
+              "source": {
+                "kind": "record",
+                "id": "10000000-0000-4000-8000-000000000008"
+              },
+              "family_id": "20000000-0000-4000-8000-000000000001",
+              "member_id": "30000000-0000-4000-8000-000000000001",
+              "record_type": "lab_result",
+              "title": "Legacy glucose result",
+              "occurred_on": "2026-05-12",
+              "canonical": {
+                "body": "5.4 mmol/L"
+              },
+              "revision": "rev-lab-result",
+              "blocks": [
+                {
+                  "id": "record:10000000-0000-4000-8000-000000000008/body/0",
+                  "source": {
+                    "kind": "record",
+                    "id": "10000000-0000-4000-8000-000000000008"
+                  },
+                  "label": "body",
+                  "text": "body: 5.4 mmol/L",
+                  "field_path": "/body"
+                }
+              ],
+              "coverage": {
+                "scope": "structured_record",
+                "completeness": "complete",
+                "method": null,
+                "pages_total": null,
+                "pages_read": null,
+                "text_truncated": false,
+                "warnings": []
+              }
+            }
+          ],
+          "statements": [],
+          "terms": [],
+          "references": [],
+          "generated_at": "2026-09-21T12:08:00Z",
+          "historical": false,
+          "provenance": null
+        }
+      }
+    },
+    {
+      "id": "record-immunization",
+      "record_type_case": "immunization",
+      "source_preview": {
+        "source": {
+          "source": {
+            "kind": "record",
+            "id": "10000000-0000-4000-8000-000000000009"
+          },
+          "family_id": "20000000-0000-4000-8000-000000000001",
+          "member_id": "30000000-0000-4000-8000-000000000001",
+          "record_type": "immunization",
+          "title": "Influenza vaccine",
+          "occurred_on": "2026-09-01",
+          "canonical": {
+            "title": "Influenza vaccine"
+          },
+          "revision": "rev-immunization",
+          "blocks": [
+            {
+              "id": "record:10000000-0000-4000-8000-000000000009/title/0",
+              "source": {
+                "kind": "record",
+                "id": "10000000-0000-4000-8000-000000000009"
+              },
+              "label": "title",
+              "text": "title: Influenza vaccine",
+              "field_path": "/title"
+            }
+          ],
+          "coverage": {
+            "scope": "structured_record",
+            "completeness": "complete",
+            "method": null,
+            "pages_total": null,
+            "pages_read": null,
+            "text_truncated": false,
+            "warnings": []
+          }
+        },
+        "reason": null,
+        "latest_result_id": null,
+        "latest_historical_result_id": null
+      },
+      "explanation": {
+        "id": "46000000-0000-4000-8000-000000000009",
+        "state": "basic",
+        "reason": null,
+        "result": {
+          "schema_version": 1,
+          "mode": "basic",
+          "sources": [
+            {
+              "source": {
+                "kind": "record",
+                "id": "10000000-0000-4000-8000-000000000009"
+              },
+              "family_id": "20000000-0000-4000-8000-000000000001",
+              "member_id": "30000000-0000-4000-8000-000000000001",
+              "record_type": "immunization",
+              "title": "Influenza vaccine",
+              "occurred_on": "2026-09-01",
+              "canonical": {
+                "title": "Influenza vaccine"
+              },
+              "revision": "rev-immunization",
+              "blocks": [
+                {
+                  "id": "record:10000000-0000-4000-8000-000000000009/title/0",
+                  "source": {
+                    "kind": "record",
+                    "id": "10000000-0000-4000-8000-000000000009"
+                  },
+                  "label": "title",
+                  "text": "title: Influenza vaccine",
+                  "field_path": "/title"
+                }
+              ],
+              "coverage": {
+                "scope": "structured_record",
+                "completeness": "complete",
+                "method": null,
+                "pages_total": null,
+                "pages_read": null,
+                "text_truncated": false,
+                "warnings": []
+              }
+            }
+          ],
+          "statements": [],
+          "terms": [],
+          "references": [],
+          "generated_at": "2026-09-21T12:09:00Z",
+          "historical": false,
+          "provenance": null
+        }
+      }
+    },
+    {
+      "id": "record-family-history",
+      "record_type_case": "family_history",
+      "source_preview": {
+        "source": {
+          "source": {
+            "kind": "record",
+            "id": "10000000-0000-4000-8000-000000000010"
+          },
+          "family_id": "20000000-0000-4000-8000-000000000001",
+          "member_id": "30000000-0000-4000-8000-000000000001",
+          "record_type": "family_history",
+          "title": "Family history of stroke",
+          "occurred_on": null,
+          "canonical": {
+            "title": "Family history of stroke"
+          },
+          "revision": "rev-family-history",
+          "blocks": [
+            {
+              "id": "record:10000000-0000-4000-8000-000000000010/title/0",
+              "source": {
+                "kind": "record",
+                "id": "10000000-0000-4000-8000-000000000010"
+              },
+              "label": "title",
+              "text": "title: Family history of stroke",
+              "field_path": "/title"
+            }
+          ],
+          "coverage": {
+            "scope": "structured_record",
+            "completeness": "complete",
+            "method": null,
+            "pages_total": null,
+            "pages_read": null,
+            "text_truncated": false,
+            "warnings": []
+          }
+        },
+        "reason": null,
+        "latest_result_id": null,
+        "latest_historical_result_id": null
+      },
+      "explanation": {
+        "id": "46000000-0000-4000-8000-000000000010",
+        "state": "basic",
+        "reason": null,
+        "result": {
+          "schema_version": 1,
+          "mode": "basic",
+          "sources": [
+            {
+              "source": {
+                "kind": "record",
+                "id": "10000000-0000-4000-8000-000000000010"
+              },
+              "family_id": "20000000-0000-4000-8000-000000000001",
+              "member_id": "30000000-0000-4000-8000-000000000001",
+              "record_type": "family_history",
+              "title": "Family history of stroke",
+              "occurred_on": null,
+              "canonical": {
+                "title": "Family history of stroke"
+              },
+              "revision": "rev-family-history",
+              "blocks": [
+                {
+                  "id": "record:10000000-0000-4000-8000-000000000010/title/0",
+                  "source": {
+                    "kind": "record",
+                    "id": "10000000-0000-4000-8000-000000000010"
+                  },
+                  "label": "title",
+                  "text": "title: Family history of stroke",
+                  "field_path": "/title"
+                }
+              ],
+              "coverage": {
+                "scope": "structured_record",
+                "completeness": "complete",
+                "method": null,
+                "pages_total": null,
+                "pages_read": null,
+                "text_truncated": false,
+                "warnings": []
+              }
+            }
+          ],
+          "statements": [],
+          "terms": [],
+          "references": [],
+          "generated_at": "2026-09-21T12:10:00Z",
+          "historical": false,
+          "provenance": null
+        }
+      }
+    },
+    {
+      "id": "record-note-other-member",
+      "record_type_case": "note",
+      "source_preview": {
+        "source": {
+          "source": {
+            "kind": "record",
+            "id": "10000000-0000-4000-8000-000000000011"
+          },
+          "family_id": "20000000-0000-4000-8000-000000000001",
+          "member_id": "30000000-0000-4000-8000-000000000002",
+          "record_type": "note",
+          "title": "Robin's note",
+          "occurred_on": "2026-08-01",
+          "canonical": {
+            "body": "Belongs to another family member"
+          },
+          "revision": "rev-note",
+          "blocks": [
+            {
+              "id": "record:10000000-0000-4000-8000-000000000011/body/0",
+              "source": {
+                "kind": "record",
+                "id": "10000000-0000-4000-8000-000000000011"
+              },
+              "label": "body",
+              "text": "body: Belongs to another family member",
+              "field_path": "/body"
+            }
+          ],
+          "coverage": {
+            "scope": "structured_record",
+            "completeness": "complete",
+            "method": null,
+            "pages_total": null,
+            "pages_read": null,
+            "text_truncated": false,
+            "warnings": []
+          }
+        },
+        "reason": null,
+        "latest_result_id": null,
+        "latest_historical_result_id": null
+      },
+      "explanation": {
+        "id": "46000000-0000-4000-8000-000000000011",
+        "state": "basic",
+        "reason": null,
+        "result": {
+          "schema_version": 1,
+          "mode": "basic",
+          "sources": [
+            {
+              "source": {
+                "kind": "record",
+                "id": "10000000-0000-4000-8000-000000000011"
+              },
+              "family_id": "20000000-0000-4000-8000-000000000001",
+              "member_id": "30000000-0000-4000-8000-000000000002",
+              "record_type": "note",
+              "title": "Robin's note",
+              "occurred_on": "2026-08-01",
+              "canonical": {
+                "body": "Belongs to another family member"
+              },
+              "revision": "rev-note",
+              "blocks": [
+                {
+                  "id": "record:10000000-0000-4000-8000-000000000011/body/0",
+                  "source": {
+                    "kind": "record",
+                    "id": "10000000-0000-4000-8000-000000000011"
+                  },
+                  "label": "body",
+                  "text": "body: Belongs to another family member",
+                  "field_path": "/body"
+                }
+              ],
+              "coverage": {
+                "scope": "structured_record",
+                "completeness": "complete",
+                "method": null,
+                "pages_total": null,
+                "pages_read": null,
+                "text_truncated": false,
+                "warnings": []
+              }
+            }
+          ],
+          "statements": [],
+          "terms": [],
+          "references": [],
+          "generated_at": "2026-09-21T12:11:00Z",
+          "historical": false,
+          "provenance": null
+        }
+      }
+    },
+    {
+      "id": "document-partial-ocr",
+      "source_preview": {
+        "source": {
+          "source": {
+            "kind": "document",
+            "id": "11000000-0000-4000-8000-000000000001"
+          },
+          "family_id": "20000000-0000-4000-8000-000000000001",
+          "member_id": "30000000-0000-4000-8000-000000000001",
+          "record_type": null,
+          "title": "Long clinic letter.pdf",
+          "occurred_on": "2026-07-01",
+          "canonical": {
+            "filename": "Long clinic letter.pdf",
+            "text": "Passage 1 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Passage 2 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Passage 3 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Passage 4 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Passage 5 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Passage 6 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Passage 7 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Passage 8 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Passage 9 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Passage 10 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Passage 11 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Passage 12 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Passage 13 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Passage 14 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Passage 15 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Passage 16 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Passage 17 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Passage 18 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Passage 19 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Passage 20 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Passage 21 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Passage 22 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Passage 23 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Passage 24 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Passage 25 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Passage 26 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Passage 27 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Passage 28 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Passage 29 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Passage 30 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Passage 31 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Passage 32 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Passage 33 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Passage 34 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Passage 35 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Passage 36 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Passage 37 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Passage 38 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Passage 39 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Passage 40 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. "
+          },
+          "revision": "rev-document",
+          "blocks": [
+            {
+              "id": "document:11000000-0000-4000-8000-000000000001/text/0",
+              "source": {
+                "kind": "document",
+                "id": "11000000-0000-4000-8000-000000000001"
+              },
+              "label": "Passage 1",
+              "text": "Passage 1 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. ",
+              "field_path": "/text/0"
+            },
+            {
+              "id": "document:11000000-0000-4000-8000-000000000001/text/824",
+              "source": {
+                "kind": "document",
+                "id": "11000000-0000-4000-8000-000000000001"
+              },
+              "label": "Passage 2",
+              "text": "Passage 2 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. ",
+              "field_path": "/text/824"
+            },
+            {
+              "id": "document:11000000-0000-4000-8000-000000000001/text/1648",
+              "source": {
+                "kind": "document",
+                "id": "11000000-0000-4000-8000-000000000001"
+              },
+              "label": "Passage 3",
+              "text": "Passage 3 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. ",
+              "field_path": "/text/1648"
+            },
+            {
+              "id": "document:11000000-0000-4000-8000-000000000001/text/2472",
+              "source": {
+                "kind": "document",
+                "id": "11000000-0000-4000-8000-000000000001"
+              },
+              "label": "Passage 4",
+              "text": "Passage 4 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. ",
+              "field_path": "/text/2472"
+            },
+            {
+              "id": "document:11000000-0000-4000-8000-000000000001/text/3296",
+              "source": {
+                "kind": "document",
+                "id": "11000000-0000-4000-8000-000000000001"
+              },
+              "label": "Passage 5",
+              "text": "Passage 5 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. ",
+              "field_path": "/text/3296"
+            },
+            {
+              "id": "document:11000000-0000-4000-8000-000000000001/text/4120",
+              "source": {
+                "kind": "document",
+                "id": "11000000-0000-4000-8000-000000000001"
+              },
+              "label": "Passage 6",
+              "text": "Passage 6 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. ",
+              "field_path": "/text/4120"
+            },
+            {
+              "id": "document:11000000-0000-4000-8000-000000000001/text/4944",
+              "source": {
+                "kind": "document",
+                "id": "11000000-0000-4000-8000-000000000001"
+              },
+              "label": "Passage 7",
+              "text": "Passage 7 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. ",
+              "field_path": "/text/4944"
+            },
+            {
+              "id": "document:11000000-0000-4000-8000-000000000001/text/5768",
+              "source": {
+                "kind": "document",
+                "id": "11000000-0000-4000-8000-000000000001"
+              },
+              "label": "Passage 8",
+              "text": "Passage 8 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. ",
+              "field_path": "/text/5768"
+            },
+            {
+              "id": "document:11000000-0000-4000-8000-000000000001/text/6592",
+              "source": {
+                "kind": "document",
+                "id": "11000000-0000-4000-8000-000000000001"
+              },
+              "label": "Passage 9",
+              "text": "Passage 9 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. ",
+              "field_path": "/text/6592"
+            },
+            {
+              "id": "document:11000000-0000-4000-8000-000000000001/text/7416",
+              "source": {
+                "kind": "document",
+                "id": "11000000-0000-4000-8000-000000000001"
+              },
+              "label": "Passage 10",
+              "text": "Passage 10 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. ",
+              "field_path": "/text/7416"
+            },
+            {
+              "id": "document:11000000-0000-4000-8000-000000000001/text/8241",
+              "source": {
+                "kind": "document",
+                "id": "11000000-0000-4000-8000-000000000001"
+              },
+              "label": "Passage 11",
+              "text": "Passage 11 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. ",
+              "field_path": "/text/8241"
+            },
+            {
+              "id": "document:11000000-0000-4000-8000-000000000001/text/9066",
+              "source": {
+                "kind": "document",
+                "id": "11000000-0000-4000-8000-000000000001"
+              },
+              "label": "Passage 12",
+              "text": "Passage 12 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. ",
+              "field_path": "/text/9066"
+            },
+            {
+              "id": "document:11000000-0000-4000-8000-000000000001/text/9891",
+              "source": {
+                "kind": "document",
+                "id": "11000000-0000-4000-8000-000000000001"
+              },
+              "label": "Passage 13",
+              "text": "Passage 13 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. ",
+              "field_path": "/text/9891"
+            },
+            {
+              "id": "document:11000000-0000-4000-8000-000000000001/text/10716",
+              "source": {
+                "kind": "document",
+                "id": "11000000-0000-4000-8000-000000000001"
+              },
+              "label": "Passage 14",
+              "text": "Passage 14 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. ",
+              "field_path": "/text/10716"
+            },
+            {
+              "id": "document:11000000-0000-4000-8000-000000000001/text/11541",
+              "source": {
+                "kind": "document",
+                "id": "11000000-0000-4000-8000-000000000001"
+              },
+              "label": "Passage 15",
+              "text": "Passage 15 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. ",
+              "field_path": "/text/11541"
+            },
+            {
+              "id": "document:11000000-0000-4000-8000-000000000001/text/12366",
+              "source": {
+                "kind": "document",
+                "id": "11000000-0000-4000-8000-000000000001"
+              },
+              "label": "Passage 16",
+              "text": "Passage 16 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. ",
+              "field_path": "/text/12366"
+            },
+            {
+              "id": "document:11000000-0000-4000-8000-000000000001/text/13191",
+              "source": {
+                "kind": "document",
+                "id": "11000000-0000-4000-8000-000000000001"
+              },
+              "label": "Passage 17",
+              "text": "Passage 17 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. ",
+              "field_path": "/text/13191"
+            },
+            {
+              "id": "document:11000000-0000-4000-8000-000000000001/text/14016",
+              "source": {
+                "kind": "document",
+                "id": "11000000-0000-4000-8000-000000000001"
+              },
+              "label": "Passage 18",
+              "text": "Passage 18 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. ",
+              "field_path": "/text/14016"
+            },
+            {
+              "id": "document:11000000-0000-4000-8000-000000000001/text/14841",
+              "source": {
+                "kind": "document",
+                "id": "11000000-0000-4000-8000-000000000001"
+              },
+              "label": "Passage 19",
+              "text": "Passage 19 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. ",
+              "field_path": "/text/14841"
+            },
+            {
+              "id": "document:11000000-0000-4000-8000-000000000001/text/15666",
+              "source": {
+                "kind": "document",
+                "id": "11000000-0000-4000-8000-000000000001"
+              },
+              "label": "Passage 20",
+              "text": "Passage 20 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. ",
+              "field_path": "/text/15666"
+            },
+            {
+              "id": "document:11000000-0000-4000-8000-000000000001/text/16491",
+              "source": {
+                "kind": "document",
+                "id": "11000000-0000-4000-8000-000000000001"
+              },
+              "label": "Passage 21",
+              "text": "Passage 21 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. ",
+              "field_path": "/text/16491"
+            },
+            {
+              "id": "document:11000000-0000-4000-8000-000000000001/text/17316",
+              "source": {
+                "kind": "document",
+                "id": "11000000-0000-4000-8000-000000000001"
+              },
+              "label": "Passage 22",
+              "text": "Passage 22 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. ",
+              "field_path": "/text/17316"
+            },
+            {
+              "id": "document:11000000-0000-4000-8000-000000000001/text/18141",
+              "source": {
+                "kind": "document",
+                "id": "11000000-0000-4000-8000-000000000001"
+              },
+              "label": "Passage 23",
+              "text": "Passage 23 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. ",
+              "field_path": "/text/18141"
+            },
+            {
+              "id": "document:11000000-0000-4000-8000-000000000001/text/18966",
+              "source": {
+                "kind": "document",
+                "id": "11000000-0000-4000-8000-000000000001"
+              },
+              "label": "Passage 24",
+              "text": "Passage 24 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. ",
+              "field_path": "/text/18966"
+            },
+            {
+              "id": "document:11000000-0000-4000-8000-000000000001/text/19791",
+              "source": {
+                "kind": "document",
+                "id": "11000000-0000-4000-8000-000000000001"
+              },
+              "label": "Passage 25",
+              "text": "Passage 25 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. ",
+              "field_path": "/text/19791"
+            },
+            {
+              "id": "document:11000000-0000-4000-8000-000000000001/text/20616",
+              "source": {
+                "kind": "document",
+                "id": "11000000-0000-4000-8000-000000000001"
+              },
+              "label": "Passage 26",
+              "text": "Passage 26 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. ",
+              "field_path": "/text/20616"
+            },
+            {
+              "id": "document:11000000-0000-4000-8000-000000000001/text/21441",
+              "source": {
+                "kind": "document",
+                "id": "11000000-0000-4000-8000-000000000001"
+              },
+              "label": "Passage 27",
+              "text": "Passage 27 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. ",
+              "field_path": "/text/21441"
+            },
+            {
+              "id": "document:11000000-0000-4000-8000-000000000001/text/22266",
+              "source": {
+                "kind": "document",
+                "id": "11000000-0000-4000-8000-000000000001"
+              },
+              "label": "Passage 28",
+              "text": "Passage 28 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. ",
+              "field_path": "/text/22266"
+            },
+            {
+              "id": "document:11000000-0000-4000-8000-000000000001/text/23091",
+              "source": {
+                "kind": "document",
+                "id": "11000000-0000-4000-8000-000000000001"
+              },
+              "label": "Passage 29",
+              "text": "Passage 29 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. ",
+              "field_path": "/text/23091"
+            },
+            {
+              "id": "document:11000000-0000-4000-8000-000000000001/text/23916",
+              "source": {
+                "kind": "document",
+                "id": "11000000-0000-4000-8000-000000000001"
+              },
+              "label": "Passage 30",
+              "text": "Passage 30 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. ",
+              "field_path": "/text/23916"
+            },
+            {
+              "id": "document:11000000-0000-4000-8000-000000000001/text/24741",
+              "source": {
+                "kind": "document",
+                "id": "11000000-0000-4000-8000-000000000001"
+              },
+              "label": "Passage 31",
+              "text": "Passage 31 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. ",
+              "field_path": "/text/24741"
+            },
+            {
+              "id": "document:11000000-0000-4000-8000-000000000001/text/25566",
+              "source": {
+                "kind": "document",
+                "id": "11000000-0000-4000-8000-000000000001"
+              },
+              "label": "Passage 32",
+              "text": "Passage 32 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. ",
+              "field_path": "/text/25566"
+            },
+            {
+              "id": "document:11000000-0000-4000-8000-000000000001/text/26391",
+              "source": {
+                "kind": "document",
+                "id": "11000000-0000-4000-8000-000000000001"
+              },
+              "label": "Passage 33",
+              "text": "Passage 33 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. ",
+              "field_path": "/text/26391"
+            },
+            {
+              "id": "document:11000000-0000-4000-8000-000000000001/text/27216",
+              "source": {
+                "kind": "document",
+                "id": "11000000-0000-4000-8000-000000000001"
+              },
+              "label": "Passage 34",
+              "text": "Passage 34 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. ",
+              "field_path": "/text/27216"
+            },
+            {
+              "id": "document:11000000-0000-4000-8000-000000000001/text/28041",
+              "source": {
+                "kind": "document",
+                "id": "11000000-0000-4000-8000-000000000001"
+              },
+              "label": "Passage 35",
+              "text": "Passage 35 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. ",
+              "field_path": "/text/28041"
+            },
+            {
+              "id": "document:11000000-0000-4000-8000-000000000001/text/28866",
+              "source": {
+                "kind": "document",
+                "id": "11000000-0000-4000-8000-000000000001"
+              },
+              "label": "Passage 36",
+              "text": "Passage 36 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. ",
+              "field_path": "/text/28866"
+            },
+            {
+              "id": "document:11000000-0000-4000-8000-000000000001/text/29691",
+              "source": {
+                "kind": "document",
+                "id": "11000000-0000-4000-8000-000000000001"
+              },
+              "label": "Passage 37",
+              "text": "Passage 37 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. ",
+              "field_path": "/text/29691"
+            },
+            {
+              "id": "document:11000000-0000-4000-8000-000000000001/text/30516",
+              "source": {
+                "kind": "document",
+                "id": "11000000-0000-4000-8000-000000000001"
+              },
+              "label": "Passage 38",
+              "text": "Passage 38 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. ",
+              "field_path": "/text/30516"
+            },
+            {
+              "id": "document:11000000-0000-4000-8000-000000000001/text/31341",
+              "source": {
+                "kind": "document",
+                "id": "11000000-0000-4000-8000-000000000001"
+              },
+              "label": "Passage 39",
+              "text": "Passage 39 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. ",
+              "field_path": "/text/31341"
+            },
+            {
+              "id": "document:11000000-0000-4000-8000-000000000001/text/32166",
+              "source": {
+                "kind": "document",
+                "id": "11000000-0000-4000-8000-000000000001"
+              },
+              "label": "Passage 40",
+              "text": "Passage 40 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. ",
+              "field_path": "/text/32166"
+            }
+          ],
+          "coverage": {
+            "scope": "selected_passages",
+            "completeness": "partial",
+            "method": "ocr",
+            "pages_total": 8,
+            "pages_read": 3,
+            "text_truncated": true,
+            "warnings": [
+              "Pages 4–8 did not contain readable text."
+            ]
+          }
+        },
+        "reason": null,
+        "latest_result_id": null,
+        "latest_historical_result_id": null
+      },
+      "explanation": {
+        "id": "41000000-0000-4000-8000-000000000001",
+        "state": "basic",
+        "reason": null,
+        "result": {
+          "schema_version": 1,
+          "mode": "basic",
+          "sources": [
+            {
+              "source": {
+                "kind": "document",
+                "id": "11000000-0000-4000-8000-000000000001"
+              },
+              "family_id": "20000000-0000-4000-8000-000000000001",
+              "member_id": "30000000-0000-4000-8000-000000000001",
+              "record_type": null,
+              "title": "Long clinic letter.pdf",
+              "occurred_on": "2026-07-01",
+              "canonical": {
+                "filename": "Long clinic letter.pdf",
+                "text": "Passage 1 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Passage 2 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Passage 3 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Passage 4 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Passage 5 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Passage 6 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Passage 7 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Passage 8 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Passage 9 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Passage 10 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Passage 11 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Passage 12 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Passage 13 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Passage 14 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Passage 15 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Passage 16 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Passage 17 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Passage 18 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Passage 19 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Passage 20 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Passage 21 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Passage 22 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Passage 23 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Passage 24 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Passage 25 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Passage 26 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Passage 27 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Passage 28 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Passage 29 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Passage 30 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Passage 31 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Passage 32 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Passage 33 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Passage 34 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Passage 35 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Passage 36 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Passage 37 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Passage 38 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Passage 39 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Passage 40 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. "
+              },
+              "revision": "rev-document",
+              "blocks": [
+                {
+                  "id": "document:11000000-0000-4000-8000-000000000001/text/0",
+                  "source": {
+                    "kind": "document",
+                    "id": "11000000-0000-4000-8000-000000000001"
+                  },
+                  "label": "Passage 1",
+                  "text": "Passage 1 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. ",
+                  "field_path": "/text/0"
+                },
+                {
+                  "id": "document:11000000-0000-4000-8000-000000000001/text/1648",
+                  "source": {
+                    "kind": "document",
+                    "id": "11000000-0000-4000-8000-000000000001"
+                  },
+                  "label": "Passage 3",
+                  "text": "Passage 3 selected-source text. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. Synthetic extracted clinical prose. ",
+                  "field_path": "/text/1648"
+                }
+              ],
+              "coverage": {
+                "scope": "selected_passages",
+                "completeness": "partial",
+                "method": "ocr",
+                "pages_total": 8,
+                "pages_read": 3,
+                "text_truncated": true,
+                "warnings": [
+                  "Pages 4–8 did not contain readable text."
+                ]
+              }
+            }
+          ],
+          "statements": [],
+          "terms": [],
+          "references": [],
+          "generated_at": "2026-09-21T12:11:00Z",
+          "historical": false,
+          "provenance": null
+        }
+      }
+    },
+    {
+      "id": "lab-panel-ready",
+      "source_preview": {
+        "source": {
+          "source": {
+            "kind": "lab_panel",
+            "id": "12000000-0000-4000-8000-000000000001"
+          },
+          "family_id": "20000000-0000-4000-8000-000000000001",
+          "member_id": "30000000-0000-4000-8000-000000000001",
+          "record_type": null,
+          "title": "Lipid panel",
+          "occurred_on": "2026-08-20",
+          "canonical": {
+            "results": [
+              {
+                "id": "22000000-0000-4000-8000-000000000001",
+                "analyte": "ldl",
+                "value": 3.4,
+                "value_text": null,
+                "unit": "mmol/L",
+                "ref_low": 0.0,
+                "ref_high": 3.0,
+                "ref_text": null,
+                "flag": "high",
+                "notes": "Repeat fasting"
+              }
+            ]
+          },
+          "revision": "rev-lab",
+          "blocks": [
+            {
+              "id": "lab_panel:12000000-0000-4000-8000-000000000001/results/0/0",
+              "source": {
+                "kind": "lab_panel",
+                "id": "12000000-0000-4000-8000-000000000001"
+              },
+              "label": "results",
+              "text": "results: {\"analyte\": \"ldl\", \"flag\": \"high\", \"id\": \"22000000-0000-4000-8000-000000000001\", \"notes\": \"Repeat fasting\", \"ref_high\": 3.0, \"ref_low\": 0.0, \"ref_text\": null, \"unit\": \"mmol/L\", \"value\": 3.4, \"value_text\": null}",
+              "field_path": "/results/0"
+            }
+          ],
+          "coverage": {
+            "scope": "structured_record",
+            "completeness": "complete",
+            "method": null,
+            "pages_total": null,
+            "pages_read": null,
+            "text_truncated": false,
+            "warnings": []
+          }
+        },
+        "reason": null,
+        "latest_result_id": null,
+        "latest_historical_result_id": null
+      },
+      "explanation": {
+        "id": "46000000-0000-4000-8000-000000000013",
+        "state": "basic",
+        "reason": null,
+        "result": {
+          "schema_version": 1,
+          "mode": "basic",
+          "sources": [
+            {
+              "source": {
+                "kind": "lab_panel",
+                "id": "12000000-0000-4000-8000-000000000001"
+              },
+              "family_id": "20000000-0000-4000-8000-000000000001",
+              "member_id": "30000000-0000-4000-8000-000000000001",
+              "record_type": null,
+              "title": "Lipid panel",
+              "occurred_on": "2026-08-20",
+              "canonical": {
+                "results": [
+                  {
+                    "id": "22000000-0000-4000-8000-000000000001",
+                    "analyte": "ldl",
+                    "value": 3.4,
+                    "value_text": null,
+                    "unit": "mmol/L",
+                    "ref_low": 0.0,
+                    "ref_high": 3.0,
+                    "ref_text": null,
+                    "flag": "high",
+                    "notes": "Repeat fasting"
+                  }
+                ]
+              },
+              "revision": "rev-lab",
+              "blocks": [
+                {
+                  "id": "lab_panel:12000000-0000-4000-8000-000000000001/results/0/0",
+                  "source": {
+                    "kind": "lab_panel",
+                    "id": "12000000-0000-4000-8000-000000000001"
+                  },
+                  "label": "results",
+                  "text": "results: {\"analyte\": \"ldl\", \"flag\": \"high\", \"id\": \"22000000-0000-4000-8000-000000000001\", \"notes\": \"Repeat fasting\", \"ref_high\": 3.0, \"ref_low\": 0.0, \"ref_text\": null, \"unit\": \"mmol/L\", \"value\": 3.4, \"value_text\": null}",
+                  "field_path": "/results/0"
+                }
+              ],
+              "coverage": {
+                "scope": "structured_record",
+                "completeness": "complete",
+                "method": null,
+                "pages_total": null,
+                "pages_read": null,
+                "text_truncated": false,
+                "warnings": []
+              }
+            }
+          ],
+          "statements": [],
+          "terms": [],
+          "references": [],
+          "generated_at": "2026-09-21T12:13:00Z",
+          "historical": false,
+          "provenance": null
+        }
+      }
+    },
+    {
+      "id": "regimen-medication",
+      "source_preview": {
+        "source": {
+          "source": {
+            "kind": "supplement",
+            "id": "13000000-0000-4000-8000-000000000001"
+          },
+          "family_id": "20000000-0000-4000-8000-000000000001",
+          "member_id": "30000000-0000-4000-8000-000000000001",
+          "record_type": null,
+          "title": "Metformin",
+          "occurred_on": "2026-01-01",
+          "canonical": {
+            "kind": "medication",
+            "dose": 500,
+            "dose_unit": "mg"
+          },
+          "revision": "rev-regimen-med",
+          "blocks": [
+            {
+              "id": "supplement:13000000-0000-4000-8000-000000000001/dose/0",
+              "source": {
+                "kind": "supplement",
+                "id": "13000000-0000-4000-8000-000000000001"
+              },
+              "label": "dose",
+              "text": "dose: 500",
+              "field_path": "/dose"
+            }
+          ],
+          "coverage": {
+            "scope": "structured_record",
+            "completeness": "complete",
+            "method": null,
+            "pages_total": null,
+            "pages_read": null,
+            "text_truncated": false,
+            "warnings": []
+          }
+        },
+        "reason": null,
+        "latest_result_id": null,
+        "latest_historical_result_id": null
+      },
+      "explanation": {
+        "id": "46000000-0000-4000-8000-000000000014",
+        "state": "basic",
+        "reason": null,
+        "result": {
+          "schema_version": 1,
+          "mode": "basic",
+          "sources": [
+            {
+              "source": {
+                "kind": "supplement",
+                "id": "13000000-0000-4000-8000-000000000001"
+              },
+              "family_id": "20000000-0000-4000-8000-000000000001",
+              "member_id": "30000000-0000-4000-8000-000000000001",
+              "record_type": null,
+              "title": "Metformin",
+              "occurred_on": "2026-01-01",
+              "canonical": {
+                "kind": "medication",
+                "dose": 500,
+                "dose_unit": "mg"
+              },
+              "revision": "rev-regimen-med",
+              "blocks": [
+                {
+                  "id": "supplement:13000000-0000-4000-8000-000000000001/dose/0",
+                  "source": {
+                    "kind": "supplement",
+                    "id": "13000000-0000-4000-8000-000000000001"
+                  },
+                  "label": "dose",
+                  "text": "dose: 500",
+                  "field_path": "/dose"
+                }
+              ],
+              "coverage": {
+                "scope": "structured_record",
+                "completeness": "complete",
+                "method": null,
+                "pages_total": null,
+                "pages_read": null,
+                "text_truncated": false,
+                "warnings": []
+              }
+            }
+          ],
+          "statements": [],
+          "terms": [],
+          "references": [],
+          "generated_at": "2026-09-21T12:14:00Z",
+          "historical": false,
+          "provenance": null
+        }
+      }
+    },
+    {
+      "id": "regimen-supplement",
+      "source_preview": {
+        "source": {
+          "source": {
+            "kind": "supplement",
+            "id": "13000000-0000-4000-8000-000000000002"
+          },
+          "family_id": "20000000-0000-4000-8000-000000000001",
+          "member_id": "30000000-0000-4000-8000-000000000001",
+          "record_type": null,
+          "title": "Vitamin D",
+          "occurred_on": "2026-01-02",
+          "canonical": {
+            "kind": "supplement",
+            "dose": 1000,
+            "dose_unit": "IU"
+          },
+          "revision": "rev-regimen-supp",
+          "blocks": [
+            {
+              "id": "supplement:13000000-0000-4000-8000-000000000002/dose/0",
+              "source": {
+                "kind": "supplement",
+                "id": "13000000-0000-4000-8000-000000000002"
+              },
+              "label": "dose",
+              "text": "dose: 1000",
+              "field_path": "/dose"
+            }
+          ],
+          "coverage": {
+            "scope": "structured_record",
+            "completeness": "complete",
+            "method": null,
+            "pages_total": null,
+            "pages_read": null,
+            "text_truncated": false,
+            "warnings": []
+          }
+        },
+        "reason": null,
+        "latest_result_id": null,
+        "latest_historical_result_id": null
+      },
+      "explanation": {
+        "id": "46000000-0000-4000-8000-000000000015",
+        "state": "basic",
+        "reason": null,
+        "result": {
+          "schema_version": 1,
+          "mode": "basic",
+          "sources": [
+            {
+              "source": {
+                "kind": "supplement",
+                "id": "13000000-0000-4000-8000-000000000002"
+              },
+              "family_id": "20000000-0000-4000-8000-000000000001",
+              "member_id": "30000000-0000-4000-8000-000000000001",
+              "record_type": null,
+              "title": "Vitamin D",
+              "occurred_on": "2026-01-02",
+              "canonical": {
+                "kind": "supplement",
+                "dose": 1000,
+                "dose_unit": "IU"
+              },
+              "revision": "rev-regimen-supp",
+              "blocks": [
+                {
+                  "id": "supplement:13000000-0000-4000-8000-000000000002/dose/0",
+                  "source": {
+                    "kind": "supplement",
+                    "id": "13000000-0000-4000-8000-000000000002"
+                  },
+                  "label": "dose",
+                  "text": "dose: 1000",
+                  "field_path": "/dose"
+                }
+              ],
+              "coverage": {
+                "scope": "structured_record",
+                "completeness": "complete",
+                "method": null,
+                "pages_total": null,
+                "pages_read": null,
+                "text_truncated": false,
+                "warnings": []
+              }
+            }
+          ],
+          "statements": [],
+          "terms": [],
+          "references": [],
+          "generated_at": "2026-09-21T12:15:00Z",
+          "historical": false,
+          "provenance": null
+        }
+      }
+    },
+    {
+      "id": "nullable-source-historical",
+      "source_preview": {
+        "source": null,
+        "reason": "no_readable_text",
+        "latest_result_id": null,
+        "latest_historical_result_id": "44000000-0000-4000-8000-000000000001"
+      },
+      "explanation": {
+        "id": "44000000-0000-4000-8000-000000000001",
+        "state": "historical",
+        "reason": null,
+        "result": {
+          "schema_version": 1,
+          "mode": "basic",
+          "sources": [
+            {
+              "source": {
+                "kind": "document",
+                "id": "11000000-0000-4000-8000-000000000002"
+              },
+              "family_id": "20000000-0000-4000-8000-000000000001",
+              "member_id": "30000000-0000-4000-8000-000000000001",
+              "record_type": null,
+              "title": "Imported clinic letter",
+              "occurred_on": null,
+              "canonical": {
+                "text": "This text is available only in the saved historical copy."
+              },
+              "revision": "historical-revision",
+              "blocks": [
+                {
+                  "id": "document:11000000-0000-4000-8000-000000000002/text/0",
+                  "source": {
+                    "kind": "document",
+                    "id": "11000000-0000-4000-8000-000000000002"
+                  },
+                  "label": "Passage 1",
+                  "text": "This text is available only in the saved historical copy.",
+                  "field_path": "/text/0"
+                }
+              ],
+              "coverage": {
+                "scope": "selected_passages",
+                "completeness": "unknown",
+                "method": "portable_import",
+                "pages_total": null,
+                "pages_read": null,
+                "text_truncated": false,
+                "warnings": [
+                  "Current source evidence is unavailable."
+                ]
+              }
+            }
+          ],
+          "statements": [],
+          "terms": [],
+          "references": [],
+          "generated_at": "2025-09-21T12:00:00Z",
+          "historical": true,
+          "provenance": null
+        }
+      }
+    },
+    {
+      "id": "source-conflict",
+      "source_preview": {
+        "source": null,
+        "reason": "selection_required",
+        "latest_result_id": null,
+        "latest_historical_result_id": null
+      },
+      "explanation": {
+        "id": "45000000-0000-4000-8000-000000000001",
+        "state": "ready",
+        "reason": null,
+        "result": {
+          "schema_version": 1,
+          "mode": "explanation",
+          "sources": [
+            {
+              "source": {
+                "kind": "record",
+                "id": "10000000-0000-4000-8000-000000000012"
+              },
+              "family_id": "20000000-0000-4000-8000-000000000001",
+              "member_id": "30000000-0000-4000-8000-000000000001",
+              "record_type": "note",
+              "title": "Primary note",
+              "occurred_on": null,
+              "canonical": {
+                "status": "possible"
+              },
+              "revision": "conflict-a",
+              "blocks": [
+                {
+                  "id": "record:10000000-0000-4000-8000-000000000012/status/0",
+                  "source": {
+                    "kind": "record",
+                    "id": "10000000-0000-4000-8000-000000000012"
+                  },
+                  "label": "status",
+                  "text": "status: possible",
+                  "field_path": "/status"
+                }
+              ],
+              "coverage": {
+                "scope": "structured_record",
+                "completeness": "complete",
+                "method": null,
+                "pages_total": null,
+                "pages_read": null,
+                "text_truncated": false,
+                "warnings": []
+              }
+            },
+            {
+              "source": {
+                "kind": "document",
+                "id": "11000000-0000-4000-8000-000000000003"
+              },
+              "family_id": "20000000-0000-4000-8000-000000000001",
+              "member_id": "30000000-0000-4000-8000-000000000001",
+              "record_type": null,
+              "title": "Related letter",
+              "occurred_on": null,
+              "canonical": {
+                "status": "not seen",
+                "text": "No evidence of condition X was seen."
+              },
+              "revision": "conflict-b",
+              "blocks": [
+                {
+                  "id": "document:11000000-0000-4000-8000-000000000003/text/0",
+                  "source": {
+                    "kind": "document",
+                    "id": "11000000-0000-4000-8000-000000000003"
+                  },
+                  "label": "Passage 1",
+                  "text": "No evidence of condition X was seen.",
+                  "field_path": "/text/0"
+                }
+              ],
+              "coverage": {
+                "scope": "extracted_text",
+                "completeness": "complete",
+                "method": "text",
+                "pages_total": 1,
+                "pages_read": 1,
+                "text_truncated": false,
+                "warnings": []
+              }
+            }
+          ],
+          "statements": [
+            {
+              "section": "summary",
+              "text": "The primary record calls condition X possible.",
+              "evidence_ids": [
+                "record:10000000-0000-4000-8000-000000000012/status/0"
+              ]
+            },
+            {
+              "section": "connections",
+              "text": "The primary record and related letter record different observations.",
+              "evidence_ids": [
+                "record:10000000-0000-4000-8000-000000000012/status/0",
+                "document:11000000-0000-4000-8000-000000000003/text/0"
+              ]
+            }
+          ],
+          "terms": [],
+          "references": [],
+          "generated_at": "2026-09-21T13:00:00Z",
+          "historical": false,
+          "provenance": null
+        }
+      }
+    }
+  ],
+  "state_cases": [
+    {
+      "id": "queued",
+      "explanation": {
+        "id": "47000000-0000-4000-8000-000000000001",
+        "state": "queued",
+        "reason": null,
+        "result": null
+      }
+    },
+    {
+      "id": "working",
+      "explanation": {
+        "id": "47000000-0000-4000-8000-000000000002",
+        "state": "working",
+        "reason": null,
+        "result": null
+      }
+    },
+    {
+      "id": "stale-source-changed",
+      "explanation": {
+        "id": "47000000-0000-4000-8000-000000000003",
+        "state": "stale",
+        "reason": "source_changed",
+        "result": null
+      }
+    },
+    {
+      "id": "failed-excluded-from-processing",
+      "explanation": {
+        "id": "47000000-0000-4000-8000-000000000010",
+        "state": "failed",
+        "reason": "excluded_from_processing",
+        "result": null
+      }
+    },
+    {
+      "id": "failed-no-readable-text",
+      "explanation": {
+        "id": "47000000-0000-4000-8000-000000000011",
+        "state": "failed",
+        "reason": "no_readable_text",
+        "result": null
+      }
+    },
+    {
+      "id": "failed-selection-required",
+      "explanation": {
+        "id": "47000000-0000-4000-8000-000000000012",
+        "state": "failed",
+        "reason": "selection_required",
+        "result": null
+      }
+    },
+    {
+      "id": "failed-source-changed",
+      "explanation": {
+        "id": "47000000-0000-4000-8000-000000000013",
+        "state": "failed",
+        "reason": "source_changed",
+        "result": null
+      }
+    },
+    {
+      "id": "failed-provider-unavailable",
+      "explanation": {
+        "id": "47000000-0000-4000-8000-000000000014",
+        "state": "failed",
+        "reason": "provider_unavailable",
+        "result": null
+      }
+    },
+    {
+      "id": "failed-invalid-model-output",
+      "explanation": {
+        "id": "47000000-0000-4000-8000-000000000015",
+        "state": "failed",
+        "reason": "invalid_model_output",
+        "result": null
+      }
+    },
+    {
+      "id": "failed-model-context-limit",
+      "explanation": {
+        "id": "47000000-0000-4000-8000-000000000016",
+        "state": "failed",
+        "reason": "model_context_limit",
+        "result": null
+      }
+    },
+    {
+      "id": "failed-cancelled",
+      "explanation": {
+        "id": "47000000-0000-4000-8000-000000000017",
+        "state": "failed",
+        "reason": "cancelled",
+        "result": null
+      }
+    }
+  ],
+  "discovery_cases": [
+    {
+      "id": "no-readable-text-without-saved-result",
+      "source_preview": {
+        "source": null,
+        "reason": "no_readable_text",
+        "latest_result_id": null,
+        "latest_historical_result_id": null
+      },
+      "explanation": null
+    }
+  ]
+}

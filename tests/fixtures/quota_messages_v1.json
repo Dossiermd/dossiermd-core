@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "refusals": [
+    {"status": 409, "code": "member_limit_reached", "message": "This family has reached its person limit. Remove a person you no longer track, or ask your operator to raise the limit."},
+    {"status": 409, "code": "user_limit_reached", "message": "This family has reached its login limit. Ask your operator to raise the limit."},
+    {"status": 413, "code": "storage_limit_reached", "message": "This family has reached its storage limit. Free up space or ask your operator to raise the limit."},
+    {"status": 409, "code": "family_already_exists", "message": "This account already belongs to a family. To join or manage a different household, use a separate login."},
+    {"status": 429, "code": "person_creation_limit", "message": "You have reached today's limit of 20 new people."}
+  ],
+  "not_quota": [
+    {"status": 403, "code": "member_limit_reached"},
+    {"status": 413, "code": "member_limit_reached"},
+    {"status": 409, "code": "storage_limit_reached"},
+    {"status": 403, "code": "user_limit_reached"},
+    {"status": 400, "code": "family_already_exists"},
+    {"status": 409, "code": "person_creation_limit"},
+    {"status": 503, "code": "storage_verification_pending"},
+    {"status": 409, "code": "private_source"},
+    {"status": 403, "code": "read_only"},
+    {"status": 403, "code": null},
+    {"status": 409, "code": null},
+    {"status": 429, "code": null},
+    {"status": 429, "code": "rate_limited"},
+    {"status": 409, "code": "MEMBER_LIMIT_REACHED"},
+    {"status": 409, "code": " member_limit_reached"}
+  ],
+  "waits": [
+    {"retry_after_seconds": 45, "text": "You have reached today's limit of 20 new people. Try again in 45 seconds."},
+    {"retry_after_seconds": 3600, "text": "You have reached today's limit of 20 new people. Try again in 60 minutes."},
+    {"retry_after_seconds": 86400, "text": "You have reached today's limit of 20 new people. Try again in 1440 minutes."}
+  ]
+}

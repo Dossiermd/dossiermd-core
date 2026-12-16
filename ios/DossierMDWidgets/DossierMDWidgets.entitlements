@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- The ONLY channel between the app and the widget extension. The app writes one snapshot
+	     blob here after an authenticated refresh; the extension reads it and nothing else. The
+	     extension deliberately has no HealthKit and no Keychain sharing: it cannot reach the
+	     session token, so it cannot make an API call even by mistake. -->
+	<key>com.apple.security.application-groups</key>
+	<array>
+		<string>group.com.dossiermd.app</string>
+	</array>
+</dict>
+</plist>

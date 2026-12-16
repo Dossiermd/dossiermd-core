@@ -1,0 +1,9 @@
+node_modules
+build
+.docusaurus
+.cache-loader
+
+# Generated from ../openapi.json by `npm run gen:api` (scripts/build-api-spec.mjs, then
+# docusaurus gen-api-docs).
+/static/api/
+/docs/reference/api/

@@ -1,0 +1,104 @@
+#!/usr/bin/env bash
+#
+# Pre-commit hook: run ruff lint + format checks before every commit, using
+# Docker so no local Python/ruff install is needed (this repo runs via Docker).
+#
+# Activate once per clone:
+#     git config core.hooksPath .githooks
+#
+# Mirrors CI: `ruff check .` + `ruff format --check .` (ruff pinned to match
+# pyproject's `ruff>=0.16,<0.17`). The first commit builds a tiny ruff image
+# (~10s, one-time); subsequent commits reuse it and run offline.
+#
+# RUFF_VERSION is read from requirements-dev.txt and stays inside pyproject's range;
+# tests/test_ruff_pin_drift.py checks both so the hook and CI format identically.
+set -euo pipefail
+
+REPO_ROOT="$(git rev-parse --show-toplevel)"
+RUFF_VERSION="$(sed -n 's/^ruff==\([^ ]*\).*/\1/p' "$REPO_ROOT/requirements-dev.txt")"
+IMAGE="dossiermd-ruff:${RUFF_VERSION}"
+
+# Kotlin sanity (pure stdlib, fast): every staged .kt file's package must match its
+# directory and contain no binary/NUL bytes — both defects compile/grep cleanly but
+# break the Android build. Mirrors the CI "Kotlin source sanity" step.
+KT_STAGED="$(git diff --cached --name-only --diff-filter=ACMR | grep '\.kt$' || true)"
+if [ -n "$KT_STAGED" ]; then
+  if command -v python3 >/dev/null 2>&1; then
+    ( cd "$REPO_ROOT" && python3 scripts/check_kotlin_sources.py $KT_STAGED ) || exit 1
+  else
+    echo "pre-commit: python3 not found; skipping Kotlin check (CI still verifies)." >&2
+  fi
+fi
+
+# Stylelint staged CSS (web + admin + viewer design-token files) with each project's local
+# stylelint — fast, mirrors the CI `lint:css` step. Skips gracefully if a project's node_modules
+# isn't installed (CI still verifies), matching the Kotlin/ruff graceful-degradation above.
+CSS_STAGED_ALL="$(git diff --cached --name-only --diff-filter=ACMR | grep '\.css$' || true)"
+if [ -n "$CSS_STAGED_ALL" ]; then
+  for proj in web admin viewer; do
+    files="$(printf '%s\n' "$CSS_STAGED_ALL" | grep "^$proj/" | sed "s#^$proj/##" || true)"
+    [ -z "$files" ] && continue
+    bin="$REPO_ROOT/$proj/node_modules/.bin/stylelint"
+    if [ -x "$bin" ]; then
+      # shellcheck disable=SC2086  # word-split $files into one arg per path (no spaces in repo paths)
+      ( cd "$REPO_ROOT/$proj" && "$bin" $files ) || {
+        echo "pre-commit: stylelint failed in $proj/ (see above). Fix the CSS, then re-commit." >&2
+        exit 1
+      }
+    else
+      echo "pre-commit: $proj/node_modules not installed; skipping stylelint ($proj). CI still verifies." >&2
+    fi
+  done
+fi
+
+# ADVISORY only (never blocks): the offline archive viewer's build output is COMMITTED at
+# app/export/viewer_assets/, and it bundles web/src + shared/src BY SOURCE — so editing any of
+# its inputs without refreshing the dist is what makes CI's rebuild-and-diff gate fail. We only
+# nudge: rebuilding here would need node_modules + ~40s, and plenty of edits (a test, a comment)
+# genuinely don't move the output.
+STAGED_ALL="$(git diff --cached --name-only --diff-filter=ACMR || true)"
+if printf '%s\n' "$STAGED_ALL" | grep -qE '^(viewer/src/|viewer/package|shared/src/|web/src/lib/)' \
+   && ! printf '%s\n' "$STAGED_ALL" | grep -q '^app/export/viewer_assets/'; then
+  echo "pre-commit: you changed offline-viewer inputs (viewer/src, viewer/package*, shared/src" >&2
+  echo "            or web/src/lib) without refreshing the committed dist. CI's dist-diff gate" >&2
+  echo "            will fail if the output changed — run 'npm run build:viewer' and, if" >&2
+  echo "            app/export/viewer_assets/ moves, commit it too. (Advisory only.)" >&2
+fi
+
+# Nothing more to lint if no Python files are staged — skip (ruff is Python-only).
+if ! git diff --cached --name-only --diff-filter=ACMR | grep -q '\.py$'; then
+  exit 0
+fi
+
+if ! command -v docker >/dev/null 2>&1; then
+  echo "pre-commit: docker not found; cannot run ruff. Install docker or run" >&2
+  echo "            'ruff check . && ruff format .' manually, then commit." >&2
+  exit 1
+fi
+
+# Build the pinned ruff image once.
+if ! docker image inspect "$IMAGE" >/dev/null 2>&1; then
+  echo "pre-commit: building $IMAGE (one-time)…" >&2
+  docker build -q -t "$IMAGE" -f - "$REPO_ROOT" >/dev/null <<'DOCKERFILE'
+FROM python:3.14-slim@sha256:9aaa474097d094040649f2162a627c0049b408f52138d980916788d80f04802f
+COPY requirements-dev.txt /tmp/requirements-dev.txt
+RUN awk '/^ruff==/{printing=1} printing && /^[^ ]/ && !/^ruff==/{exit} printing{print}' /tmp/requirements-dev.txt > /tmp/ruff.txt \
+    && pip install --no-cache-dir --require-hashes --no-deps -r /tmp/ruff.txt
+DOCKERFILE
+fi
+
+# Run as the invoking user so no root-owned files appear; cache in /tmp.
+docker run --rm \
+  --user "$(id -u):$(id -g)" \
+  -e HOME=/tmp \
+  -v "$REPO_ROOT":/w -w /w \
+  "$IMAGE" sh -c '
+    set -e
+    ruff check --cache-dir /tmp/ruff-cache .
+    ruff format --cache-dir /tmp/ruff-cache --check .
+  ' || {
+    echo "pre-commit: ruff failed. Fix issues (try 'ruff check --fix . && ruff format .')" >&2
+    echo "            or, via Docker:" >&2
+    echo "            docker run --rm -v \"\$PWD\":/w -w /w $IMAGE sh -c 'ruff check --fix . && ruff format .'" >&2
+    exit 1
+  }

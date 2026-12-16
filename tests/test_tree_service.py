@@ -1,0 +1,140 @@
+"""Unit tests for degree-of-relatedness (pure graph logic, no DB)."""
+
+from __future__ import annotations
+
+import json
+import uuid
+from pathlib import Path
+
+import pytest
+
+from app.models.relationship import MemberRelationship, RelationType
+from app.services.family_tree import RelEdge
+from app.services.tree import closure_parent_edges, compute_tree
+
+
+def _rel(frm: uuid.UUID, to: uuid.UUID, t: RelationType, half: bool = False) -> MemberRelationship:
+    return MemberRelationship(from_member_id=frm, to_member_id=to, relation_type=t, half=half)
+
+
+def test_closure_shares_parents_with_full_sibling():
+    """The reported bug: a sibling with no parent edges should inherit them."""
+    evan, nora, casey, owen, riley, felix = (uuid.uuid4() for _ in range(6))
+    rels = [
+        _rel(evan, casey, RelationType.parent),
+        _rel(nora, casey, RelationType.parent),
+        _rel(owen, casey, RelationType.sibling),  # Owen: sibling, no parent edges
+        _rel(riley, casey, RelationType.partner),
+        _rel(felix, riley, RelationType.parent),  # in-law: must NOT reach Casey/Owen
+    ]
+    added = set(closure_parent_edges(rels))
+    assert (evan, owen) in added
+    assert (nora, owen) in added
+    # Felix is Riley's parent only — never Casey's or Owen's.
+    assert (felix, casey) not in added
+    assert (felix, owen) not in added
+    # Idempotent: re-running with the additions yields nothing new.
+    rels += [_rel(p, c, RelationType.parent) for (p, c) in added]
+    assert closure_parent_edges(rels) == []
+
+
+def test_closure_excludes_half_siblings():
+    mom, a, b = (uuid.uuid4() for _ in range(3))
+    rels = [
+        _rel(mom, a, RelationType.parent),
+        _rel(a, b, RelationType.sibling, half=True),  # half sibling
+    ]
+    assert closure_parent_edges(rels) == []
+
+
+def test_clinical_degrees():
+    me, dad, mom, gpa, bro, aunt, cousin = (uuid.uuid4() for _ in range(7))
+    P = RelationType.parent
+    rels = [
+        _rel(dad, me, P),
+        _rel(mom, me, P),
+        _rel(gpa, dad, P),  # grandfather of me
+        _rel(dad, bro, P),
+        _rel(mom, bro, P),  # bro shares both parents -> implicit sibling of me
+        _rel(gpa, aunt, P),  # aunt shares gpa with dad -> dad's sibling
+        _rel(aunt, cousin, P),  # cousin is aunt's child
+    ]
+    g = compute_tree(rels, me)
+    assert g.degrees[me] == 0
+    assert g.degrees[dad] == 1
+    assert g.degrees[mom] == 1
+    assert g.degrees[bro] == 1  # full sibling via shared parents
+    assert g.degrees[gpa] == 2  # grandparent
+    assert g.degrees[aunt] == 2  # parent's sibling
+    assert g.degrees[cousin] == 3  # first cousin
+
+
+def test_explicit_sibling_is_first_degree():
+    a, b = uuid.uuid4(), uuid.uuid4()
+    g = compute_tree([_rel(a, b, RelationType.sibling)], a)
+    assert g.degrees[b] == 1
+
+
+def test_partner_is_not_genetically_related():
+    me, spouse = uuid.uuid4(), uuid.uuid4()
+    g = compute_tree([_rel(me, spouse, RelationType.partner)], me)
+    assert g.degrees[me] == 0
+    assert spouse not in g.degrees  # no genetic path
+
+
+def test_max_degree_bounds_traversal():
+    chain = [uuid.uuid4() for _ in range(5)]  # great-great-...-grandparents chain
+    rels = [_rel(chain[i], chain[i + 1], RelationType.parent) for i in range(4)]
+    g = compute_tree(rels, chain[-1], max_degree=2)
+    assert g.degrees[chain[-1]] == 0
+    assert g.degrees[chain[-2]] == 1
+    assert g.degrees[chain[-3]] == 2
+    assert chain[0] not in g.degrees  # beyond max_degree
+
+
+def test_symmetric_edges_are_deduped_in_display():
+    a, b = uuid.uuid4(), uuid.uuid4()
+    rels = [_rel(a, b, RelationType.sibling), _rel(b, a, RelationType.sibling)]
+    g = compute_tree(rels, a)
+    sibling_edges = [e for e in g.edges if e[2] == RelationType.sibling]
+    assert len(sibling_edges) == 1
+
+
+# --- Blended families: shared with the offline viewer's port -----------------
+
+_BLENDED = json.loads(
+    (Path(__file__).parent / "fixtures" / "blended_family_degrees_v1.json").read_text()
+)["cases"]
+
+
+@pytest.mark.parametrize("case", _BLENDED, ids=[c["name"] for c in _BLENDED])
+def test_blended_family_degrees(case):
+    """A half sibling (explicit ``half`` edge, or implicit through one shared parent) is
+    degree 1, but the walk never climbs from them into their OTHER parent. The viewer's
+    ``viewer/src/data/tree.test.ts`` reads the same vectors."""
+    ids = {name: uuid.uuid4() for name in case["people"]}
+    rels = [
+        RelEdge(
+            ids[e["from"]],
+            ids[e["to"]],
+            RelationType(e["type"]),
+            e.get("half", False),
+            e.get("biological", True),
+        )
+        for e in case["edges"]
+    ]
+    g = compute_tree(rels, ids[case["root"]])
+    got = {name: g.degrees.get(mid) for name, mid in ids.items()}
+    assert got == case["degrees"]
+
+
+def test_unflushed_half_none_counts_as_full_sibling():
+    """An unflushed ``MemberRelationship`` has ``half=None`` until its column default
+    applies; that is a full sibling, so a parent recorded only on the sibling is reached."""
+    a, b, f = (uuid.uuid4() for _ in range(3))
+    rels = [
+        MemberRelationship(from_member_id=a, to_member_id=b, relation_type=RelationType.sibling),
+        _rel(f, b, RelationType.parent),
+    ]
+    assert rels[0].half is None
+    assert compute_tree(rels, a).degrees[f] == 2

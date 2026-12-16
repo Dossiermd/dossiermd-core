@@ -1,0 +1,347 @@
+---
+title: "Make your first API call"
+sidebar_label: "First API call"
+sidebar_position: 4
+description: "Create a personal access token, read your profile and family through the public API, add a weight reading, read it back and revoke the token."
+---
+
+# Make your first API call
+
+In this tutorial you create a personal access token, use it to read who you are and who is in
+your family, add one weight reading, read it back, and then revoke the token. Each request is
+shown with curl, Python and JavaScript. It takes about fifteen minutes.
+
+You need:
+
+- The stack from [Run DossierMD on your computer](run-locally.md), running, with the account you
+  created there. Use the same browser you registered in.
+- A terminal with `curl`.
+- For the Python examples, Python 3 and the `requests` package (`pip install requests`). For the
+  JavaScript examples, Node.js 18 or later, which has `fetch` built in.
+
+Everything here talks to your own computer. The local API answers on `http://localhost:7400`,
+and the public API lives under `/api/v1` on it.
+
+## Create a token
+
+A personal access token lets a script act for you on one family, with only the permissions you
+give it. In this tutorial the token can read your profile and read and add measurements, and
+nothing else.
+
+1. Open `http://localhost:7401` and sign in.
+2. Open **Settings**, then the **Advanced** section.
+3. On the **Developer** card, select **Open developer settings**.
+4. Select **Create API key**.
+5. In **Name**, type `First API call`.
+6. Under **Access**, choose **Custom…**.
+7. Tick `profile:read`, `measurements:read` and `measurements:write`.
+8. Open **Advanced options** and set **Expires** to **After 30 days**.
+9. Type your password in **Current password**. If your account has two-factor sign-in, also
+   type a code in **Two-factor or recovery code**.
+10. Select **Create key**.
+
+    The dialog shows **Your new API key**, a long value that starts with `dmk_`.
+
+:::warning[The key is shown once]
+Copy the key now. DossierMD stores only a hash of it and cannot show it again. In a zero-standing-key family the key also unlocks the family's standard data key for each request it makes, so the server can read and write on its behalf without an app being open. Anyone who has the
+key can use it until it expires or you revoke it, so treat it like a password.
+:::
+
+11. Select the copy button, then **Done — I've saved it**.
+
+    The key is in the list under **Your API keys**.
+
+If the dialog asks you to wait before you can create a key, this browser signed in to the account
+for the first time less than an hour ago. New devices wait before they can create credentials
+([ADR-0052](/adr/0052-account-takeover-defences)). Use the browser you registered in, or wait.
+
+## Put the key in your terminal
+
+Keep the key out of your scripts. Every example reads it from an environment variable.
+
+1. Set the server address and the key. Paste your own key in place of the placeholder:
+
+   ```bash
+   export DOSSIERMD_URL=http://localhost:7400
+   export DOSSIERMD_TOKEN='dmk_paste-your-key-here'
+   ```
+
+The examples below expect these two variables in the same terminal.
+
+## Check what the token can do
+
+`GET /api/v1/whoami` answers with the account, the family and the scopes the token holds. It is
+the safest first call, because it reads no health data.
+
+<Tabs groupId="language">
+<TabItem value="curl" label="curl">
+
+```bash
+curl -s -H "Authorization: Bearer $DOSSIERMD_TOKEN" "$DOSSIERMD_URL/api/v1/whoami"
+```
+
+</TabItem>
+<TabItem value="python" label="Python">
+
+Save this as `whoami.py` and run `python3 whoami.py`:
+
+```python
+import os
+
+import requests
+
+BASE = os.environ["DOSSIERMD_URL"] + "/api/v1"
+HEADERS = {"Authorization": "Bearer " + os.environ["DOSSIERMD_TOKEN"]}
+
+response = requests.get(f"{BASE}/whoami", headers=HEADERS, timeout=30)
+response.raise_for_status()
+print(response.json())
+```
+
+</TabItem>
+<TabItem value="javascript" label="JavaScript">
+
+Save this as `whoami.mjs` and run `node whoami.mjs`:
+
+```js
+const base = `${process.env.DOSSIERMD_URL}/api/v1`;
+const headers = { Authorization: `Bearer ${process.env.DOSSIERMD_TOKEN}` };
+
+const response = await fetch(`${base}/whoami`, { headers });
+if (!response.ok) throw new Error(`HTTP ${response.status}: ${await response.text()}`);
+console.log(await response.json());
+```
+
+</TabItem>
+</Tabs>
+
+You see your account and the three scopes you ticked (the ids differ on your computer):
+
+```json
+{
+  "user_id": "5b1d0c3e-2f4a-4b8e-9c71-0a6e2d9f4b12",
+  "email": "you@example.com",
+  "family_id": "3f6c2a1e-8b0d-4c57-9a1e-2f7d1c0b9e44",
+  "scopes": ["measurements:read", "measurements:write", "profile:read"],
+  "token_id": "9e2b7c41-6d3a-4f05-8b19-c4a07e5d2f86",
+  "server_time": "2026-11-20T09:14:51.402117Z"
+}
+```
+
+If you see `{"error":{"code":"unauthorized", ...}}` instead, the key in `DOSSIERMD_TOKEN` is
+incomplete. Copy it again, or create a new one.
+
+In Python and JavaScript, add each of the later snippets to the end of the same file and run the
+file again.
+
+## Find your person
+
+Readings belong to a person in the family. `GET /api/v1/members` lists the people, by id and
+name only.
+
+<Tabs groupId="language">
+<TabItem value="curl" label="curl">
+
+```bash
+curl -s -H "Authorization: Bearer $DOSSIERMD_TOKEN" "$DOSSIERMD_URL/api/v1/members"
+```
+
+</TabItem>
+<TabItem value="python" label="Python">
+
+```python
+response = requests.get(f"{BASE}/members", headers=HEADERS, timeout=30)
+response.raise_for_status()
+for person in response.json():
+    print(person["id"], person["display_name"])
+```
+
+</TabItem>
+<TabItem value="javascript" label="JavaScript">
+
+```js
+const people = await (await fetch(`${base}/members`, { headers })).json();
+for (const person of people) console.log(person.id, person.display_name);
+```
+
+</TabItem>
+</Tabs>
+
+You see one entry for each person, with your own name among them:
+
+```json
+[
+  {
+    "id": "c0a8f3d2-1b6e-4e9a-a5d7-7f2c9b0e3a61",
+    "display_name": "Alex",
+    "relationship_label": null
+  }
+]
+```
+
+1. Copy the `id` next to your name and keep it in a variable:
+
+   ```bash
+   export DOSSIERMD_MEMBER='paste-the-id-here'
+   ```
+
+## Add a reading
+
+`POST /api/v1/measurements` adds one reading. This one is a weight of 72.5 kg, taken now.
+
+The `Idempotency-Key` header names this write. If a network failure leaves you unsure whether
+it worked, sending the same request with the same key again does not add a second reading.
+[Make writes safe to retry](../how-to/integrating/retry-writes-safely.mdx) explains it.
+
+<Tabs groupId="language">
+<TabItem value="curl" label="curl">
+
+```bash
+curl -s -X POST \
+  -H "Authorization: Bearer $DOSSIERMD_TOKEN" \
+  -H "Content-Type: application/json" \
+  -H "Idempotency-Key: first-api-call-0001" \
+  -d "{\"member_id\": \"$DOSSIERMD_MEMBER\", \"metric_type\": \"weight\", \"unit\": \"kg\", \"value\": 72.5}" \
+  "$DOSSIERMD_URL/api/v1/measurements"
+```
+
+</TabItem>
+<TabItem value="python" label="Python">
+
+```python
+reading = {
+    "member_id": os.environ["DOSSIERMD_MEMBER"],
+    "metric_type": "weight",
+    "unit": "kg",
+    "value": 72.5,
+}
+response = requests.post(
+    f"{BASE}/measurements",
+    headers={**HEADERS, "Idempotency-Key": "first-api-call-0001"},
+    json=reading,
+    timeout=30,
+)
+response.raise_for_status()
+print(response.status_code, response.json())
+```
+
+</TabItem>
+<TabItem value="javascript" label="JavaScript">
+
+```js
+const reading = {
+  member_id: process.env.DOSSIERMD_MEMBER,
+  metric_type: "weight",
+  unit: "kg",
+  value: 72.5,
+};
+const created = await fetch(`${base}/measurements`, {
+  method: "POST",
+  headers: { ...headers, "Content-Type": "application/json", "Idempotency-Key": "first-api-call-0001" },
+  body: JSON.stringify(reading),
+});
+console.log(created.status, await created.json());
+```
+
+</TabItem>
+</Tabs>
+
+The server answers `201 Created` with the saved reading. Shortened, it looks like this:
+
+```json
+{
+  "id": "e4d1b6a0-3c2f-4a8e-9b57-1d0c6f2e8a93",
+  "member_id": "c0a8f3d2-1b6e-4e9a-a5d7-7f2c9b0e3a61",
+  "metric_type": "weight",
+  "unit": "kg",
+  "value": 72.5,
+  "measured_at": "2026-11-20T09:16:03.551208Z",
+  "source": "manual"
+}
+```
+
+Send the same request a second time. Because the key is the same, the server adds nothing and
+answers with only the id of the first reading:
+
+```json
+{ "id": "e4d1b6a0-3c2f-4a8e-9b57-1d0c6f2e8a93", "idempotent_replay": true }
+```
+
+## Read it back
+
+`GET /api/v1/measurements` returns readings in time order, oldest first. With no dates and no
+`limit`, it returns the last 90 days.
+
+<Tabs groupId="language">
+<TabItem value="curl" label="curl">
+
+```bash
+curl -s -H "Authorization: Bearer $DOSSIERMD_TOKEN" \
+  "$DOSSIERMD_URL/api/v1/measurements?member_id=$DOSSIERMD_MEMBER&metric_type=weight"
+```
+
+</TabItem>
+<TabItem value="python" label="Python">
+
+```python
+response = requests.get(
+    f"{BASE}/measurements",
+    headers=HEADERS,
+    params={"member_id": os.environ["DOSSIERMD_MEMBER"], "metric_type": "weight"},
+    timeout=30,
+)
+response.raise_for_status()
+for row in response.json():
+    print(row["measured_at"], row["value"], row["unit"])
+```
+
+</TabItem>
+<TabItem value="javascript" label="JavaScript">
+
+```js
+const query = new URLSearchParams({ member_id: process.env.DOSSIERMD_MEMBER, metric_type: "weight" });
+const rows = await (await fetch(`${base}/measurements?${query}`, { headers })).json();
+for (const row of rows) console.log(row.measured_at, row.value, row.unit);
+```
+
+</TabItem>
+</Tabs>
+
+The last entry is your 72.5 kg reading, and there is only one of it.
+
+1. Open `http://localhost:7401`, go to **Measurements** and choose **Weight**.
+
+   The reading is in the chart and in the list of recent readings, like one you typed in the app.
+
+## Revoke the token
+
+A token you no longer need is a risk with no benefit. Revoke it.
+
+1. Go back to **Settings**, **Advanced**, **Open developer settings**.
+2. On the `First API call` row, select **Revoke**, then **Revoke key**.
+3. Run the `whoami` request again.
+
+   You see:
+
+   ```json
+   {"error":{"code":"unauthorized","message":"invalid, expired, or revoked API token"}}
+   ```
+
+The token no longer works. The reading you added stays in the record.
+
+## What you did
+
+You created a token limited to three scopes, read your account and family, added a reading in a
+way that is safe to repeat, read it back and revoked the token. Every request went through the
+same code that the DossierMD apps use, so the reading is encrypted and audited like any other.
+
+Next:
+
+- [Find your API address](../how-to/integrating/find-your-api-address.md) on a server rather than
+  your computer.
+- [Handle errors and status codes](../how-to/integrating/handle-errors.mdx) in a script you will
+  keep.
+- [The HTTP API reference](/reference/api/dossiermd-api) lists every operation and the scope it
+  needs.
+- [The public API and MCP servers](../explanation/architecture/public-api-and-mcp.md) explains how
+  tokens and scopes work.

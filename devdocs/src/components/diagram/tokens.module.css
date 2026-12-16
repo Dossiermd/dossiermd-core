@@ -1,0 +1,83 @@
+/* The diagram language's colours. Every primitive puts this class on its own root, so a
+   chip used inline in prose has the tokens too. Fixed meanings, never decoration:
+
+     --dg-t0-*   Tier 0, operational (steel)
+     --dg-t1-*   Tier 1, medical (teal, the brand colour)
+     --dg-t2-*   Tier 2, private (plum)
+     --dg-key-*  keys (ochre)
+     --dg-never  something that must never happen (clay)
+
+   Each colour has an ink (text and strokes, at least 4.5:1 on paper), a tint (fills) and
+   a hatch (the diagonal lines drawn on ciphertext). Neutral surfaces come from the site's own
+   --dm-* tokens, so light and dark mode follow the page. */
+.tokens {
+  --dg-plate: var(--dm-paper);
+  --dg-panel: var(--dm-cream);
+  --dg-fill: var(--dm-paper);
+  --dg-stroke: var(--dm-diagram-stroke, #d6cec0);
+  --dg-stroke-strong: #b3ab9c;
+  --dg-line: var(--dm-diagram-line, #b3ab9c);
+  --dg-ink: var(--dm-ink);
+  --dg-body: var(--dm-body);
+  --dg-muted: var(--dm-muted);
+  --dg-hover: var(--dm-hover);
+  --dg-boundary: #a39a8a;
+  --dg-accent: var(--ifm-color-primary);
+  --dg-accent-tint: var(--dm-tint);
+
+  --dg-t0-ink: #4b6884;
+  --dg-t0-solid: #547290;
+  --dg-t0-tint: #e9eef3;
+  --dg-t0-hatch: #c9d5e1;
+
+  --dg-t1-ink: #0f6860;
+  --dg-t1-solid: #117067;
+  --dg-t1-tint: #e2eeeb;
+  --dg-t1-hatch: #bcd8d2;
+
+  --dg-t2-ink: #74566f;
+  --dg-t2-solid: #7e5f7b;
+  --dg-t2-tint: #f1e9ef;
+  --dg-t2-hatch: #dcc9d8;
+
+  --dg-key-ink: #85612a;
+  --dg-key-solid: #9a7232;
+  --dg-key-tint: #f6ecd7;
+  --dg-key-hatch: #e4cf9f;
+
+  --dg-never: #a05437;
+  --dg-never-tint: #f4e6dd;
+
+  --dg-font: var(--ifm-font-family-base);
+  --dg-serif: var(--ifm-heading-font-family);
+  --dg-mono: var(--ifm-font-family-monospace);
+}
+
+:global([data-theme="dark"]) .tokens {
+  --dg-stroke-strong: #5b5448;
+  --dg-boundary: #7d7466;
+  --dg-panel: #1a1714;
+
+  --dg-t0-ink: #9db8d3;
+  --dg-t0-solid: #6f8fae;
+  --dg-t0-tint: #1d2731;
+  --dg-t0-hatch: #2f4050;
+
+  --dg-t1-ink: #6fd0c4;
+  --dg-t1-solid: #2f9e92;
+  --dg-t1-tint: #15302c;
+  --dg-t1-hatch: #1f4a44;
+
+  --dg-t2-ink: #d4b2cf;
+  --dg-t2-solid: #a27f9e;
+  --dg-t2-tint: #2c2029;
+  --dg-t2-hatch: #48344a;
+
+  --dg-key-ink: #e2bd75;
+  --dg-key-solid: #c39a4f;
+  --dg-key-tint: #2e2618;
+  --dg-key-hatch: #4d3f22;
+
+  --dg-never: #e29a7d;
+  --dg-never-tint: #33231b;
+}

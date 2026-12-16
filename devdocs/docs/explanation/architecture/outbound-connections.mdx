@@ -1,0 +1,564 @@
+---
+title: "Outbound connections from the server"
+sidebar_label: "Outbound connections"
+sidebar_position: 1.5
+hide_table_of_contents: true
+description: "Every connection a self-hosted DossierMD server can open to the outside on its own: when it happens, what it sends, to whom, whether it is on by default, and the setting that stops it."
+---
+
+import { Diagram, Details, Detail, Facts, Datum, Key, Legend } from "@site/src/components/diagram";
+import { EgressMap, EgressGroup, EgressRow } from "@site/src/components/sysmap";
+
+# Outbound connections from the server
+
+This page lists every connection a self-hosted DossierMD server can open to the outside on its own initiative, found by reading the code: what starts it, what it sends and to whom, whether it is on by default, and the exact setting that stops it. It is for self-hosters deciding what their firewall must allow, and for reviewers checking where data can go. Requests that come in, such as a clinician opening a share link or a mail provider posting a forwarded email, are not listed; the [system map](overview.md#the-system-on-one-map) shows those.
+
+On a default install, two connections happen without anyone acting, and neither sends anything from the installation: the worker downloads the ICD-10-CM code set once, on its first start, and then checks the publishers' release listings every day. `DM_ICD10_CODES_URL` and `DM_CATALOG_RELEASE_CHECK_ENABLED` turn these two off. Every other connection is off until an operator configures it, and most of them carry no health data at all. Every request still tells its destination the server's IP address and the time.
+
+The map puts the server on the left, inside a dashed boundary, and each destination outside it on the right. Select a destination to read what goes there, or choose **Show all** to read every one. The [table under the map](#every-connection) lists the same facts as text.
+
+<Diagram
+  title="What leaves the server"
+  caption="Each row is one kind of outbound connection, from the container that opens it to its destination. The chips show what is sent, and the label with each destination says whether it happens on a default install."
+  defaultPart="icd10"
+>
+
+<EgressMap defaultPart="icd10">
+
+<EgressGroup label="Reference data">
+<EgressRow part="icd10" from="worker" when="first start, once" status="on" off="empty `DM_ICD10_CODES_URL`" label="ICD-10-CM code file" sub="CMS" shape="file">
+<Datum>nothing from your installation</Datum>
+</EgressRow>
+<EgressRow part="releases" from="worker" when="daily" status="on" off="`DM_CATALOG_RELEASE_CHECK_ENABLED=false`" label="Catalogue release listings" sub="CDC, CMS, USDA, Open Food Facts">
+<Datum>nothing from your installation</Datum>
+</EgressRow>
+<EgressRow part="imports" from="worker" when="an operator imports" status="action" note="Runs only when an operator starts an import" label="Catalogue downloads" sub="USDA, Open Food Facts, NIH, or a URL given" shape="file">
+<Datum>nothing from your installation</Datum>
+</EgressRow>
+<EgressRow part="off-delta" from="worker" when="daily" status="off" off="`DM_OFF_SYNC_ENABLED=false`" label="Open Food Facts change files" sub="static.openfoodfacts.org" shape="file">
+<Datum>nothing from your installation</Datum>
+</EgressRow>
+<EgressRow part="weather" from="worker" when="daily" status="off" off="`DM_WEATHER_SYNC_ENABLED=false`" label="Weather provider" sub="Open-Meteo, or DM_WEATHER_API_URL">
+<Datum tier={0} state="plain">coarse location cells</Datum>
+</EgressRow>
+</EgressGroup>
+
+<EgressGroup label="Mail">
+<EgressRow part="smtp" from="api, worker" when="codes, invitations, notices" status="off" off="`DM_EMAIL_BACKEND=console`" label="Your SMTP relay" sub="DM_SMTP_HOST, port 587 by default">
+<Datum>recipient and message</Datum>
+</EgressRow>
+<EgressRow part="recovery-mail" from="recovery-hsm" when="a recovery wait starts, then daily" status="off" off="empty `DM_RECOVERY_HSM_TOKEN`" label="Your SMTP relay" sub="recovery warnings, on their own connection">
+<Datum>recipient and warning</Datum>
+</EgressRow>
+<EgressRow part="imap" from="worker" when="every minute" status="off" off="empty `DM_INBOUND_IMAP_HOST`" label="Your IMAP mailbox" sub="Email in, IMAPS on port 993" shape="store">
+<Datum>mailbox login</Datum>
+</EgressRow>
+</EgressGroup>
+
+<EgressGroup label="Health connectors">
+<EgressRow part="oauth" from="api, worker" when="connect, then every 15 min" status="off" off="the provider's `CLIENT_ID` and `CLIENT_SECRET` unset" label="Wearable clouds" sub="Withings, Oura, Dexcom, Polar">
+<Datum>OAuth tokens and requests</Datum>
+</EgressRow>
+<EgressRow part="libreview" from="api, worker" when="connect, then every 15 min" status="off" off="`DM_LIBREVIEW_ENABLED=false`" label="LibreView" sub="server-side glucose pull">
+<Datum>LibreView email and password</Datum>
+</EgressRow>
+</EgressGroup>
+
+<EgressGroup label="AI">
+<EgressRow part="ai" from="ai sidecar" when="a question, recording or photo" status="off" off="`DM_AI_EXTERNAL_ENABLED=false`" label="Outside AI provider" sub="chosen in the operator console">
+<Datum tier={1} state="plain">question and excerpts</Datum>
+<Datum tier={1} state="plain">audio or photo</Datum>
+</EgressRow>
+<EgressRow part="ocr" from="ai sidecar" when="a scanned document is read" status="off" off="empty `DM_AI_OCR_MODEL`, `DM_AI_OCR_BASE_URL`" label="Vision OCR endpoint" sub="DM_AI_OCR_BASE_URL">
+<Datum tier={1} state="plain">page images</Datum>
+</EgressRow>
+<EgressRow part="cimd" from="api" when="an assistant starts to connect" status="off" off="`mcp_connector` flag off" label="An AI assistant's client document" sub="the https address it names" shape="actor">
+<Datum>nothing from your installation</Datum>
+</EgressRow>
+</EgressGroup>
+
+<EgressGroup label="Storage, keys and backups">
+<EgressRow part="s3" from="api, worker" when="each file stored or read" status="off" off="`DM_BLOB_BACKEND=db`" label="File bucket" sub="S3-compatible" shape="store">
+<Datum tier={1} state="cipher">files</Datum>
+<Datum tier={1} state="cipher">prepared exports</Datum>
+</EgressRow>
+<EgressRow part="vault" from="api, worker" when="each key wrap and unwrap" status="off" off="`DM_KMS_BACKEND` not `vault`" label="HashiCorp Vault" sub="DM_VAULT_ADDR" shape="key">
+<Key>family DEK</Key>
+<Key wrapped>wrapped DEK</Key>
+</EgressRow>
+<EgressRow part="backups" from="worker" when="nightly" status="off" off="empty `DM_REGIONAL_BACKUP_BUCKET`" label="Installation backup bucket" sub="and a heartbeat URL" shape="store">
+<Datum state="cipher">whole-installation backup</Datum>
+</EgressRow>
+<EgressRow part="audit" from="worker" when="every minute" status="off" off="empty `DM_AUDIT_SINK_S3_BUCKET`" label="Audit copy bucket" sub="S3 with Object Lock" shape="store">
+<Datum tier={0} state="plain">audit rows</Datum>
+</EgressRow>
+<EgressRow part="parser" from="api, worker" when="a document is read" status="off" off="empty `DM_PARSER_RUNNER_URL`" label="Parser runner" sub="your private host">
+<Datum tier={1} state="plain">document bytes</Datum>
+</EgressRow>
+</EgressGroup>
+
+<EgressGroup label="Security">
+<EgressRow part="hibp" from="api" when="a new password is set" status="off" off="`DM_PASSWORD_HIBP_ENABLED=false`" label="Pwned Passwords" sub="api.pwnedpasswords.com">
+<Datum>5 characters of a hash</Datum>
+</EgressRow>
+<EgressRow part="alerts" from="worker" when="a detection rule fires" status="off" off="empty `DM_SECURITY_ALERT_WEBHOOK_URL`" label="Security alert webhook" sub="Slack-compatible">
+<Datum tier={0} state="plain">rule, count, label</Datum>
+</EgressRow>
+<EgressRow part="feeds" from="worker" when="four times a day" status="off" off="`DM_SECOPS_ENABLED=false`" label="Threat lists" sub="abuse.ch, Spamhaus, Tor Project" shape="file">
+<Datum>nothing from your installation</Datum>
+</EgressRow>
+<EgressRow part="secops" from="worker" when="alerts, each detection run" status="off" off="empty `DM_SECOPS_WEBHOOK_URL`, `DM_SECOPS_HEARTBEAT_URL`" label="Security operations webhook" sub="and a heartbeat URL">
+<Datum tier={0} state="plain">alert summary</Datum>
+</EgressRow>
+</EgressGroup>
+
+<EgressGroup label="Set-up, development and the proxy">
+<EgressRow part="signatures" from="clamav-update" when="while it runs" status="off" note="Only while the `scan` profile runs" label="ClamAV signature mirrors" shape="file">
+<Datum>nothing from your installation</Datum>
+</EgressRow>
+<EgressRow part="models" from="ollama-pull" when="when you run it" status="setup" note="Only when you run it" label="Ollama model library" shape="file">
+<Datum>nothing from your installation</Datum>
+</EgressRow>
+<EgressRow part="build" from="docker build" when="building images" status="setup" note="Only when you build or pull" label="Image and package registries" sub="and Hugging Face, for the ai image" shape="file">
+<Datum>nothing from your installation</Datum>
+</EgressRow>
+<EgressRow part="acme" from="edge" when="certificate issue and renewal" status="guide" note="Caddy's own TLS settings" label="Certificate authority" sub="Let's Encrypt, in the install guide">
+<Datum>your host names</Datum>
+</EgressRow>
+<EgressRow part="npm" from="web, admin" when="each start" status="dev" note="Not started by the guide's override" label="npm registry" shape="file">
+<Datum>nothing from your installation</Datum>
+</EgressRow>
+</EgressGroup>
+
+</EgressMap>
+
+<Details>
+<Detail part="icd10" title="ICD-10-CM code file">
+
+When the worker starts on a server that has never imported ICD-10-CM, it queues one import from `DM_ICD10_CODES_URL`, which defaults to the current release zip on the CMS website, so the condition picker can search the full code set. It is tried once: a failed download is recorded on the operator console's Data sources page and is not retried. The daily release check also queues it if it has never run, in case the first start raced the database migrations. A newer release is never imported by itself.
+
+<Facts>
+
+- **Sends:** an HTTPS request for the file. Nothing from your installation.
+- **Default:** on.
+- **Off switch:** set `DM_ICD10_CODES_URL` to empty before the worker first starts.
+- **Code:** [`enqueue_icd10_first_import`](gh:app/worker/main.py#L1269-L1283), [`app/services/code_import.py`](gh:app/services/code_import.py)
+
+</Facts>
+
+</Detail>
+<Detail part="releases" title="Catalogue release listings">
+
+Once a day the worker checks whether a newer release exists of each catalogue this server has imported. For ICD-10-CM it reads the CDC's release directory and asks the CMS site whether the matching zip exists; for USDA FoodData Central it reads the download page; for Open Food Facts it reads the export's `Last-Modified` date. A catalogue that was never imported is skipped. It never imports anything: when a newer release appears, it records it on the Data sources page and emails the operators once. Because ICD-10-CM imports itself by default, a default install makes the ICD-10-CM check every day.
+
+<Facts>
+
+- **Sends:** requests for public listing pages. Nothing from your installation.
+- **Default:** on, for every imported catalogue.
+- **Off switch:** set `DM_CATALOG_RELEASE_CHECK_ENABLED=false`. The worker then makes no release request and sends no release email. A server that never imports a catalogue has nothing to check either.
+- **Code:** [`check_catalog_releases`](gh:app/services/catalog_releases.py#L259-L306), [`catalog_release_check`](gh:app/worker/main.py#L1420-L1427)
+
+</Facts>
+
+</Detail>
+<Detail part="imports" title="Catalogue downloads">
+
+When an operator starts an import on the console's Data sources page, the worker downloads that catalogue: USDA FoodData Central, the Open Food Facts export, the NIH Dietary Supplement Label Database, or a code system such as ICD-10-CM or SNOMED CT from a URL the operator gives. The URL must resolve to a public address and redirects are refused. The command-line imports, such as `python -m app.cli import-off --file`, read a local file instead.
+
+<Facts>
+
+- **Sends:** requests for the files. Nothing from your installation.
+- **Default:** runs only when an operator starts it.
+- **Code:** [`app/services/food_import.py`](gh:app/services/food_import.py), [`app/services/supplement_import.py`](gh:app/services/supplement_import.py), [`app/services/code_import.py`](gh:app/services/code_import.py)
+
+</Facts>
+
+</Detail>
+<Detail part="off-delta" title="Open Food Facts change files">
+
+With `DM_OFF_SYNC_ENABLED` on, the worker reads the Open Food Facts change index at `DM_OFF_DELTA_INDEX_URL` once a day and downloads the change files newer than the last one it applied, so the local food catalogue stays current without a lookup per search. The first run only records where to start.
+
+<Facts>
+
+- **Sends:** requests for public files. Nothing from your installation.
+- **Default:** off.
+- **Off switch:** `DM_OFF_SYNC_ENABLED=false`.
+- **Code:** [`off_delta_sync`](gh:app/worker/main.py#L1348-L1412)
+
+</Facts>
+
+</Detail>
+<Detail part="weather" title="Weather provider">
+
+With `DM_WEATHER_SYNC_ENABLED` on, the worker fetches a week of hourly pressure, humidity and temperature once a day for each coarse location cell that someone chose for the pattern finder. A cell is rounded to about half a degree, roughly 55 km, and only distinct cells are requested, never an address or any health data. Open-Meteo needs no account; `DM_WEATHER_API_URL` names another provider.
+
+<Facts>
+
+- **Sends:** the rounded latitude and longitude of each cell.
+- **Default:** off.
+- **Off switch:** `DM_WEATHER_SYNC_ENABLED=false`.
+- **Code:** [`weather_sync`](gh:app/worker/main.py#L1430-L1473)
+
+</Facts>
+
+</Detail>
+<Detail part="smtp" title="Your SMTP relay">
+
+With `DM_EMAIL_BACKEND=smtp`, the API and the worker send mail through the relay in `DM_SMTP_HOST`: sign-up codes, invitations, password resets, security notices, scheduled report links, opt-in digests and operator notices such as a new catalogue release. A scheduled report sends a link, never the report, and a digest sends counts and a link. The default backend, `console`, writes each email to the log instead.
+
+<Facts>
+
+- **Sends:** each recipient's address and the message, over STARTTLS when `DM_SMTP_USE_TLS` is on.
+- **Default:** off. The install guide turns it on, and production refuses to start with email verification on and no SMTP.
+- **Off switch:** `DM_EMAIL_BACKEND=console`.
+- **Code:** [`SMTPEmailSender`](gh:app/services/email.py#L158)
+
+</Facts>
+
+</Detail>
+<Detail part="recovery-mail" title="Your SMTP relay, from the recovery service">
+
+The recovery service sends its own warning emails: one when a 72-hour recovery or an emergency release starts, before the wait is recorded, and for a recovery one more on each of the next two days. It opens its own SMTP connection to the relay in `DM_SMTP_HOST`, on its own Docker network, so that a process which controls the API or the worker cannot suppress a warning. It reads the same mail settings as the API from the same `.env`.
+
+<Facts>
+
+- **Sends:** the account's email address and the warning, which names when the wait ends and how to cancel it. Over STARTTLS when `DM_SMTP_USE_TLS` is on.
+- **Default:** off. Nothing starts a wait until the API has `DM_RECOVERY_HSM_TOKEN` and real outgoing email.
+- **Off switch:** an empty `DM_RECOVERY_HSM_TOKEN`.
+- **Code:** [`recovery_hsm/main.py`](gh:recovery_hsm/main.py)
+
+</Facts>
+
+</Detail>
+<Detail part="imap" title="Your IMAP mailbox">
+
+With Email in configured and `DM_INBOUND_IMAP_HOST`, its user and its password all set, the worker signs in to that mailbox every minute over IMAPS, fetches the forwarded messages, and then deletes them or moves them to another folder. Forwarded mail flows in; nothing goes out but the login.
+
+<Facts>
+
+- **Sends:** the mailbox user name and password.
+- **Default:** off.
+- **Off switch:** leave `DM_INBOUND_IMAP_HOST` empty.
+- **Code:** [`app/services/inbound_mail/adapters/imap.py`](gh:app/services/inbound_mail/adapters/imap.py), [`inbound_imap_poll`](gh:app/worker/main.py#L2174-L2182)
+
+</Facts>
+
+</Detail>
+<Detail part="oauth" title="Wearable clouds">
+
+Once an operator sets a provider's OAuth client ID and secret, people can connect their Withings, Oura, Dexcom or Polar account. The API exchanges the sign-in code for tokens, and the worker then pulls the person's readings in every 15 minutes, or every two hours for Polar. Connecting a Polar account also registers the person with Polar under DossierMD's internal identifier for that person, a random UUID. Fitbit's legacy API was turned off on 30 October 2026, so the Fitbit connector accepts no new connections and existing ones no longer sync. The Strava connector is switched off unless the operator lists it in `DM_ENABLE_SWITCHED_OFF_CONNECTORS` and sets their own Strava app's client ID and secret.
+
+<Facts>
+
+- **Sends:** the client credentials, the person's tokens and data requests, and for Polar the person's internal identifier. No health data goes out.
+- **Default:** off.
+- **Off switch:** leave the provider's `DM_<PROVIDER>_CLIENT_ID` and `DM_<PROVIDER>_CLIENT_SECRET` unset. Unsetting them also stops existing connections from syncing.
+- **Code:** [`exchange_code`](gh:app/services/oauth_health.py#L373), [`register_polar_user`](gh:app/services/oauth_health.py#L542-L576), [`integrations_sync`](gh:app/worker/main.py#L1026-L1056)
+
+</Facts>
+
+</Detail>
+<Detail part="libreview" title="LibreView">
+
+With `DM_LIBREVIEW_ENABLED` on, a person can connect a LibreView account on the server. The server stores the account's email address and password encrypted, and signs in to LibreView's unofficial LibreLinkUp API every 15 minutes to pull glucose readings in. The Android and iOS apps do the same pull on the phone instead, so the password never reaches the server ([ADR-0027](/adr/0027-cgm-credentials-stay-on-the-phone)).
+
+<Facts>
+
+- **Sends:** the LibreView email address and password, then data requests.
+- **Default:** off.
+- **Off switch:** `DM_LIBREVIEW_ENABLED=false`, which also stops existing server-side connections from syncing.
+- **Code:** [`app/services/libreview.py`](gh:app/services/libreview.py)
+
+</Facts>
+
+</Detail>
+<Detail part="ai" title="Outside AI provider">
+
+The assistant's answers, the language-model second reading of a parsed document, voice and meal-photo estimates go from the AI sidecar to the chat or vision provider set in the operator console. A provider outside the deployment receives any context only when `DM_AI_EXTERNAL_ENABLED` is on; for the assistant and for meal photos, the API also writes an audit row for each disclosure. The same switch keeps search text from an AI service outside the deployment named in `DM_AI_SERVICE_URL`. In the shipped Compose file the sidecar sits on `ai_internal`, which Docker gives no route out, so using an outside provider also needs a deliberate change to its networks. [AI features and where data goes](../security/ai-and-data-egress.md) explains each feature.
+
+<Facts>
+
+- **Sends:** the question, the conversation and the record excerpts found for it; a recording; or a sanitised meal photo, only with the uploader's consent. Items marked "Keep private" are never sent.
+- **Default:** off.
+- **Off switch:** `DM_AI_EXTERNAL_ENABLED=false`.
+- **Code:** [`app/services/ai_egress.py`](gh:app/services/ai_egress.py), [`ai/main.py`](gh:ai/main.py)
+
+</Facts>
+
+</Detail>
+<Detail part="ocr" title="Vision OCR endpoint">
+
+For a scanned document, the API can send page images, re-encoded by the parser runner, through the AI sidecar to the OpenAI-compatible vision endpoint in `DM_AI_OCR_BASE_URL`, using the model in `DM_AI_OCR_MODEL`. With both empty, the default, this tier is unavailable and the text from local OCR stands. The sidecar uses the endpoint as configured; the operator who sets it chooses where the pages go. Under the shipped Compose file the sidecar has no route out.
+
+<Facts>
+
+- **Sends:** page images of the document being read.
+- **Default:** off.
+- **Off switch:** leave `DM_AI_OCR_MODEL` and `DM_AI_OCR_BASE_URL` empty.
+- **Code:** [`vision_read`](gh:app/services/documents.py#L880), [`ai/main.py`](gh:ai/main.py)
+
+</Facts>
+
+</Detail>
+<Detail part="cimd" title="An AI assistant's client document">
+
+When the assistant connector is on, an AI assistant that starts the OAuth sign-in can identify itself by an `https` address that serves a client metadata document, one of the two ways that assistants such as claude.ai and ChatGPT identify themselves. The API fetches that document at the start of the sign-in, before the patient consents. It resolves the host once, requires every address to be public, connects only to the address it checked, refuses redirects, and stops after 64 KiB or 5 seconds.
+
+<Facts>
+
+- **Sends:** a request for the document at the address the assistant named. Nothing from your installation.
+- **Default:** off.
+- **Off switch:** keep the `mcp_connector` flag off for every family, the default. The OAuth endpoints then answer 404.
+- **Code:** [`fetch_metadata_document`](gh:app/services/mcp_connector/clients.py#L262)
+
+</Facts>
+
+</Detail>
+<Detail part="s3" title="File bucket">
+
+With `DM_BLOB_BACKEND=s3`, the API and the worker keep document files, profile photos and GPS routes in an S3-compatible bucket instead of PostgreSQL, as ciphertext. Prepared export archives, which a person builds to download, go to the same bucket for up to 24 hours, also as ciphertext under the family's key.
+
+<Facts>
+
+- **Sends:** file ciphertext, including prepared export archives.
+- **Default:** off; files stay in PostgreSQL.
+- **Off switch:** `DM_BLOB_BACKEND=db` (or `fs`, for a local filesystem).
+- **Code:** [`S3BlobStore`](gh:app/services/blobstore.py#L205), [`app/services/export_jobs.py`](gh:app/services/export_jobs.py)
+
+</Facts>
+
+</Detail>
+<Detail part="vault" title="HashiCorp Vault">
+
+With `DM_KMS_BACKEND=vault`, the master key lives in Vault's transit engine at `DM_VAULT_ADDR`. The API and the worker send a key there to be wrapped, and a wrapped key to be unwrapped, with its binding as context: a legacy family's data key, or one of the server's own secrets such as an authenticator-app secret. The Compose file sets the `service` backend, which uses the key service container and no outside host. Production and staging refuse `vault` when `DM_TNO_MODE=enforce`, because the sign-in keys and worker key epochs live only in the key service.
+
+<Facts>
+
+- **Sends:** family data keys to wrap, and wrapped keys to unwrap.
+- **Default:** off.
+- **Off switch:** any `DM_KMS_BACKEND` other than `vault`.
+- **Code:** [`VaultKMS`](gh:app/security/kms.py#L147)
+
+</Facts>
+
+</Detail>
+<Detail part="backups" title="Installation backup bucket">
+
+Each night the worker dumps the whole database and copies every stored file into an S3-compatible bucket, encrypted so that only an offline custody private key can read it, then removes expired sets. After a set is written and expiry finishes cleanly, it calls `DM_REGIONAL_BACKUP_HEARTBEAT_URL` if one is set. Nothing runs until the bucket, both credentials and the custody public key are set.
+
+<Facts>
+
+- **Sends:** encrypted backup sets, and a heartbeat request.
+- **Default:** off.
+- **Off switch:** leave `DM_REGIONAL_BACKUP_BUCKET` empty.
+- **Code:** [`regional_backup`](gh:app/worker/main.py#L1934-L1934), [`app/backup/regional.py`](gh:app/backup/regional.py)
+
+</Facts>
+
+</Detail>
+<Detail part="audit" title="Audit copy bucket">
+
+With `DM_AUDIT_SINK_S3_BUCKET` set, the worker copies new audit rows every minute to a bucket that must have Object Lock on, so that a copy survives tampering with the database. The copy is not encrypted. An audit row holds ids, the action, a fixed reason, the time, a client label and, for verified requests, the client's IP address; it holds no health content.
+
+<Facts>
+
+- **Sends:** audit rows, in plaintext.
+- **Default:** off.
+- **Off switch:** leave `DM_AUDIT_SINK_S3_BUCKET` empty.
+- **Code:** [`flush_audit_sink`](gh:app/services/audit_sink.py#L224)
+
+</Facts>
+
+</Detail>
+<Detail part="parser" title="Parser runner">
+
+The API and the worker send each document they need read to the parser runner at `DM_PARSER_RUNNER_URL`, with a bearer token. The runner is a separate host you run, so the bytes leave the server but not your network: the address must resolve to a private range, and the connection goes only to the addresses checked. With the setting empty, document parsing is unavailable.
+
+<Facts>
+
+- **Sends:** the decrypted bytes of the document being read. Private documents are not parsed.
+- **Default:** off.
+- **Off switch:** leave `DM_PARSER_RUNNER_URL` empty.
+- **Code:** [`ParserClient`](gh:app/services/parser_client.py#L62)
+
+</Facts>
+
+</Detail>
+<Detail part="hibp" title="Pwned Passwords">
+
+With `DM_PASSWORD_HIBP_ENABLED` on, the API checks each new password against the Have I Been Pwned range API when someone sets one. It sends only the first five hexadecimal characters of the password's SHA-1 hash and compares the answer locally. The built-in list of common and breached passwords is always checked, with no network call. Neither check applies to an account that signs in with OPAQUE, because that password never reaches the server; see [Authentication and sessions](../security/authentication-and-sessions.md).
+
+<Facts>
+
+- **Sends:** five characters of a hash, never the password.
+- **Default:** off.
+- **Off switch:** `DM_PASSWORD_HIBP_ENABLED=false`.
+- **Code:** [`app/services/password_hibp.py`](gh:app/services/password_hibp.py)
+
+</Facts>
+
+</Detail>
+<Detail part="alerts" title="Security alert webhook">
+
+The worker runs the account-takeover rules over the audit log every minute. When a rule fires and `DM_SECURITY_ALERT_WEBHOOK_URL` is set, it posts one line to that webhook; `DM_SECURITY_ALERT_EMAIL` sends the same line by mail. The webhook's host must be public and redirects are refused.
+
+<Facts>
+
+- **Sends:** the rule's name, a count and a short label.
+- **Default:** off.
+- **Off switch:** leave `DM_SECURITY_ALERT_WEBHOOK_URL` and `DM_SECURITY_ALERT_EMAIL` empty.
+- **Code:** [`_notify_operator`](gh:app/services/security_detection.py#L248)
+
+</Facts>
+
+</Detail>
+<Detail part="feeds" title="Threat lists">
+
+With security operations on, the worker downloads the threat lists named in `DM_SECOPS_FEEDS` four times a day: the abuse.ch Feodo list, the Spamhaus DROP list and the Tor Project's exit list. They tag requests from those addresses. The list is empty by default. Each list comes under its publisher's terms, which you accept when you name it: the Feodo list is CC0 ([abuse.ch terms](https://abuse.ch/terms-of-use/)), Tor Metrics publishes the exit lists under CC0, and the [Spamhaus DROP terms](https://www.spamhaus.org/drop/terms/) grant no licence to the data and forbid using the Spamhaus name in commercial material.
+
+<Facts>
+
+- **Sends:** requests for public lists. Nothing from your installation.
+- **Default:** off.
+- **Off switch:** `DM_SECOPS_ENABLED=false`, or `DM_SECOPS_FEEDS` empty.
+- **Code:** [`refresh_feeds`](gh:app/services/secops/feeds.py#L175)
+
+</Facts>
+
+</Detail>
+<Detail part="secops" title="Security operations webhook">
+
+With security operations on, the worker posts a signed summary of new alerts to `DM_SECOPS_WEBHOOK_URL` and pings `DM_SECOPS_HEARTBEAT_URL` after each detection run, so that an outside monitor notices when the runs stop. Alerts are also emailed to the operators.
+
+<Facts>
+
+- **Sends:** the number of alerts, their severities and titles, and a link to the console; a heartbeat request.
+- **Default:** off.
+- **Off switch:** `DM_SECOPS_ENABLED=false`, or leave both URLs empty.
+- **Code:** [`app/services/secops/notify.py`](gh:app/services/secops/notify.py)
+
+</Facts>
+
+</Detail>
+<Detail part="signatures" title="ClamAV signature mirrors">
+
+The `clamav-update` container downloads new virus signatures from the ClamAV mirrors twelve times a day while the `scan` profile runs. It is the scanner image's own updater, `freshclam`, not DossierMD code, and it never sees a file. The scanner itself, `clamav`, has no route out: files are scanned inside the server and never sent.
+
+<Facts>
+
+- **Sends:** requests for signature files.
+- **Default:** off; the container starts only with the `scan` profile.
+- **Off switch:** no DossierMD setting. It stops when the scanner is not running.
+
+</Facts>
+
+</Detail>
+<Detail part="models" title="Ollama model library">
+
+`docker compose --profile setup run --rm ollama-pull` downloads the chat model, and the vision model if `DM_AI_VISION_MODEL` is set, into the `ollama_models` volume. It runs only when an operator runs it, and it never sees health data.
+
+<Facts>
+
+- **Sends:** requests for the model files.
+- **Default:** runs only when you run it.
+
+</Facts>
+
+</Detail>
+<Detail part="build" title="Image and package registries">
+
+`docker compose build` and image pulls fetch base images, and Python and Node packages, from their registries. The `ai` image also downloads its embedding and speech models while it is built, and then runs with Hugging Face's offline mode on.
+
+<Facts>
+
+- **Sends:** requests for images, packages and models.
+- **Default:** only when you build or pull.
+- **Code:** [`ai/Dockerfile`](gh:ai/Dockerfile), [`Dockerfile`](gh:Dockerfile)
+
+</Facts>
+
+</Detail>
+<Detail part="acme" title="Certificate authority">
+
+In the install guide, the Caddy proxy `edge` obtains and renews TLS certificates from Let's Encrypt for the host names in the Caddyfile. This is Caddy's behaviour, set by its own configuration, not DossierMD code.
+
+<Facts>
+
+- **Sends:** certificate requests that name your host names.
+- **Default:** on with the guide's Caddyfile.
+- **Off switch:** Caddy's own TLS settings, for example certificates you provide.
+
+</Facts>
+
+</Detail>
+<Detail part="npm" title="npm registry">
+
+In the development Compose file, the `web` and `admin` containers run `npm install` each time they start, which fetches packages from the npm registry. The install guide's override puts them in a `dev` profile, so a server does not start them.
+
+<Facts>
+
+- **Sends:** requests for packages.
+- **Default:** development only.
+
+</Facts>
+
+</Detail>
+</Details>
+
+<Legend only={["tier0", "tier1", "cipher", "plain", "key", "wrapped", "boundary", "arrow"]} />
+
+</Diagram>
+
+## Every connection
+
+| Destination | From | When | What is sent | Default | Off switch |
+| --- | --- | --- | --- | --- | --- |
+| ICD-10-CM code file (CMS) | worker | first start on a server that never imported it, once | nothing from the installation | **on** | `DM_ICD10_CODES_URL` empty |
+| Catalogue release listings (CDC, CMS, USDA, Open Food Facts) | worker | daily, for each imported catalogue | nothing from the installation | **on** once a catalogue is imported | `DM_CATALOG_RELEASE_CHECK_ENABLED=false` |
+| Catalogue downloads (USDA, Open Food Facts, NIH DSLD, a URL given) | worker | an operator starts an import | nothing from the installation | runs only on request | not applicable |
+| Open Food Facts change files | worker | daily | nothing from the installation | off | `DM_OFF_SYNC_ENABLED=false` |
+| Open-Meteo, or `DM_WEATHER_API_URL` | worker | daily | coarse location cells of people who opted in | off | `DM_WEATHER_SYNC_ENABLED=false` |
+| Your SMTP relay | api, worker | codes, invitations, resets, notices, report links, digests | recipient and message | off (`console`) | `DM_EMAIL_BACKEND=console` |
+| Your SMTP relay | recovery-hsm | a 72-hour recovery or an emergency release starts, then daily during a recovery | the account's address and the warning | off | `DM_RECOVERY_HSM_TOKEN` empty |
+| Your IMAP mailbox | worker | every minute | mailbox login; mail flows in | off | `DM_INBOUND_IMAP_HOST` empty |
+| Withings, Oura, Dexcom, Polar | api, worker | a person connects, then every 15 minutes (Polar every 2 hours) | client credentials, tokens, data requests; for Polar the person's internal identifier | off | the provider's `DM_<PROVIDER>_CLIENT_ID` and `DM_<PROVIDER>_CLIENT_SECRET` unset |
+| LibreView | api, worker | a person connects, then every 15 minutes | the LibreView email and password | off | `DM_LIBREVIEW_ENABLED=false` |
+| An outside AI provider | ai sidecar | a question, a document's second reading, a recording, a meal photo | question, conversation and excerpts; audio; a sanitised photo. Never Tier 2 | off, and no route out under Compose | `DM_AI_EXTERNAL_ENABLED=false` |
+| A vision OCR endpoint | ai sidecar | a scanned document is read | page images | off | `DM_AI_OCR_MODEL` and `DM_AI_OCR_BASE_URL` empty |
+| An AI assistant's client document | api | an assistant starts the OAuth sign-in | nothing from the installation | off | `mcp_connector` flag off for every family |
+| An S3-compatible file bucket | api, worker | each file stored or read | file ciphertext, including prepared export archives | off | `DM_BLOB_BACKEND=db` |
+| HashiCorp Vault | api, worker | each key wrap and unwrap | keys to wrap, wrapped keys to unwrap | off | `DM_KMS_BACKEND` other than `vault` |
+| Installation backup bucket and heartbeat | worker | nightly | encrypted backup sets; a ping | off | `DM_REGIONAL_BACKUP_BUCKET` empty |
+| Audit copy bucket | worker | every minute | audit rows, unencrypted | off | `DM_AUDIT_SINK_S3_BUCKET` empty |
+| Parser runner, on your private network | api, worker | a document is read | the decrypted document | off | `DM_PARSER_RUNNER_URL` empty |
+| Pwned Passwords range API | api | a new password is set | the first 5 hex characters of its SHA-1 hash | off | `DM_PASSWORD_HIBP_ENABLED=false` |
+| Security alert webhook, or mailbox | worker | a detection rule fires | rule name, count, a short label | off | `DM_SECURITY_ALERT_WEBHOOK_URL` and `DM_SECURITY_ALERT_EMAIL` empty |
+| abuse.ch, Spamhaus and Tor Project lists | worker | four times a day | nothing from the installation | off | `DM_SECOPS_ENABLED=false` |
+| Security operations webhook and heartbeat | worker | new alerts; each detection run | alert counts, severities, titles, a console link; a ping | off | `DM_SECOPS_ENABLED=false` |
+| ClamAV signature mirrors | clamav-update | while the scanner runs | nothing from the installation | off (`scan` profile) | no DossierMD setting |
+| Ollama model library | ollama-pull | when you run it | nothing from the installation | set-up only | not applicable |
+| Image and package registries, Hugging Face | `docker compose build` | when you build or pull | nothing from the installation | set-up only | not applicable |
+| Let's Encrypt | edge (Caddy) | certificate issue and renewal | your host names | on with the guide's proxy | Caddy's TLS settings |
+| npm registry | web, admin, site | each start | nothing from the installation | development only | not started by the guide's override |
+
+Downloads and webhooks to a URL that an operator or a caller supplies (catalogue imports and release checks, the weather provider, alert webhooks and heartbeats, an assistant's client document) must resolve to a public address, and redirects are refused ([`net_guard`](gh:app/services/net_guard.py)), so none of them can be pointed at an address inside your network. The parser runner is the opposite by design: it must be on a private address.
+
+## Inside the server
+
+Five of the seven Docker networks have no route out, among them `data_internal` (PostgreSQL and Redis), `kms_internal` (the key service) and `ai_internal` (the AI sidecar and the local language model). Docker enforces this, so the containers that hold the master key or process decrypted text cannot open a connection to the internet, whatever the application does. Only the API, the worker, the scanner and the model download job are on the default network, which can reach the internet. The recovery service has its own outbound network, used only for the SMTP connection that sends its warning emails to an account's address. To allow only the connections you use, filter that network's traffic at the host. [Services, ports and networks](../../reference/services-and-ports.md#networks) lists each network's members.
+
+## Not on this map
+
+- **The apps.** The web app and the Android app load map tiles for workout routes from OpenStreetMap, and the phone apps can pull LibreLinkUp themselves. [Data protection facts](../../reference/data-protection-facts.md#from-the-apps) lists what the apps contact.
+- **Sharing.** Share links, physician reports and the assistant connector hand data to people and assistants a family chooses. They are requests that come in. See [Sharing, invitations and capability links](../security/sharing-and-links.md).
+- **The hosted service.** Billing and extra OCR capacity exist only in the project's hosted extension ([ADR-0063](/adr/0063-public-core-in-two-repositories)), with their own settings. Both are off by default and contact nothing while unset.
+
+There is no push-notification service, no update check and no analytics or error-reporting client in the server.
+
+## Related pages
+
+- [Architecture overview and the system map](overview.md)
+- [AI features and where data goes](../security/ai-and-data-egress.md)
+- [Data tiers and the processing opt-out](../security/data-tiers.md)
+- [Data protection facts](../../reference/data-protection-facts.md)
+- [Configuration settings](../../reference/configuration.md)

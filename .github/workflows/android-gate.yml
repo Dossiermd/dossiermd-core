@@ -1,0 +1,56 @@
+name: Android gate
+
+# The pre-merge Android check. Companion to viewer-gate.yml and backend-gate.yml, and it exists
+# for the same reason both of those do: a run after merge cannot block a bad merge, and a
+# workflow_dispatch run never joins a pull request's status rollup, so it cannot be made a
+# required check either.
+#
+# Until this existed, an Android-only pull request could merge without a single Kotlin test, lint
+# run or screenshot verification against it — which is how the app accumulated a shipped-dead
+# "Export JSON", a widget write gate that could never be true, and a 5b redesign whose committed
+# goldens no longer matched the screens.
+#
+# The work itself lives in android.yml, which a post-merge run can call too, so the two can
+# never drift into attesting different things.
+#
+# Cost: ~7 min of Gradle. `scope_to_changes` is the answer — a pull request touching no Android
+# file short-circuits in seconds. See android.yml for why that skip is a step-level condition and
+# never a job-level one.
+#
+# TO MAKE THIS A GATE RATHER THAN A SIGNAL it must be added to the branch protection rule for
+# the default branch as a required status check, under exactly this name:
+#
+#     Pre-merge / Android (lint + unit tests + coverage + assemble)
+#
+# A called workflow's check run is named "<calling job> / <called job>", which is why the job
+# below is named, and why a post-merge caller is named differently.
+
+#
+# DRAFT PULL REQUESTS DO NOT RUN THIS GATE (Actions-minute cost, pre-launch): open a PR as a
+# draft while it is being worked on, and mark it ready (`gh pr ready`) for the final checks —
+# `ready_for_review` starts the run, and every push after that runs it as before. The draft
+# skip is a JOB-level condition on purpose: a skipped job bills nothing, and the check it leaves
+# missing cannot block anything because a draft cannot be merged. See viewer-gate.yml.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_dispatch: {}
+
+concurrency:
+  group: android-gate-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    # Distinct from a post-merge caller ("Post-merge") on purpose. This makes
+    # the required check unambiguously:
+    #     Pre-merge / Android (lint + unit tests + coverage + assemble)
+    name: Pre-merge
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    uses: ./.github/workflows/android.yml
+    with:
+      scope_to_changes: true

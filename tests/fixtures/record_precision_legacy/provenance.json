@@ -1,0 +1,106 @@
+{
+  "destination_kms_key": "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc=",
+  "expected_records": [
+    {
+      "body": null,
+      "code": null,
+      "code_display": null,
+      "code_system": null,
+      "details": null,
+      "ended_on": null,
+      "exclude_from_processing": false,
+      "id": "fc5bff8f-70eb-44c0-801f-1bbea585de9f",
+      "member_id": "9acb6457-6647-4cce-8074-5c9f77cd4d45",
+      "occurred_on": "2015-01-01",
+      "occurred_on_approximate": false,
+      "record_type": "condition",
+      "title": "Legacy January day"
+    },
+    {
+      "body": null,
+      "code": null,
+      "code_display": null,
+      "code_system": null,
+      "details": null,
+      "ended_on": null,
+      "exclude_from_processing": false,
+      "id": "f09be70b-b758-4b24-85ec-c644174d5d5c",
+      "member_id": "9acb6457-6647-4cce-8074-5c9f77cd4d45",
+      "occurred_on": "2020-04-03",
+      "occurred_on_approximate": true,
+      "record_type": "condition",
+      "title": "Legacy approximate day"
+    },
+    {
+      "body": "Synthetic note body",
+      "code": null,
+      "code_display": null,
+      "code_system": null,
+      "details": null,
+      "ended_on": null,
+      "exclude_from_processing": false,
+      "id": "a55a0f17-de6c-4059-b881-d1d092cb4553",
+      "member_id": "9acb6457-6647-4cce-8074-5c9f77cd4d45",
+      "occurred_on": null,
+      "occurred_on_approximate": false,
+      "record_type": "note",
+      "title": "Legacy unknown date"
+    },
+    {
+      "body": null,
+      "code": "E11",
+      "code_display": "Type 2 diabetes mellitus",
+      "code_system": "icd10",
+      "details": {
+        "severity": "mild"
+      },
+      "ended_on": "2021-05-06",
+      "exclude_from_processing": false,
+      "id": "1ef2ebe3-05b3-4430-b60f-6e268e4de947",
+      "member_id": "9acb6457-6647-4cce-8074-5c9f77cd4d45",
+      "occurred_on": "2020-04-03",
+      "occurred_on_approximate": false,
+      "record_type": "condition",
+      "title": "Legacy coded condition"
+    },
+    {
+      "body": null,
+      "code": null,
+      "code_display": null,
+      "code_system": null,
+      "details": null,
+      "ended_on": null,
+      "exclude_from_processing": true,
+      "id": "d8d2f53d-1245-43cc-a02b-8ab10a1ed3cc",
+      "member_id": "9acb6457-6647-4cce-8074-5c9f77cd4d45",
+      "occurred_on": "2026-03-29",
+      "occurred_on_approximate": false,
+      "record_type": "condition",
+      "title": "Legacy private original"
+    }
+  ],
+  "family_id": "5b472f9a-0569-4d69-8433-cfeae380d166",
+  "package": "record-date-precision",
+  "phase": "before-record-date-precision",
+  "record_precision_columns_present": false,
+  "recovery_phrase": "vintage unit pear situate win purpose math gaze hungry stem hint worth subway valve wage game rate jewel lonely cry wrist game paper material",
+  "sha256": {
+    "backup-v1.json": "26efebb8021076c2c6f1f85fdfef3e1d5d135ed1d928813bf75d7de91f919f69",
+    "backup-v2.zip": "9291c768ad053261f183cd21142839968ea14d2be6aa46ecbc0a47d350a3abf3",
+    "export.json": "dcbc48d8b32fe9e07163618a410b8a5de316fa916eb372f792239f720e816958",
+    "portable.zip": "9e3ad90758dd39e824af74b6c92bdfb2e76584d1733b5f2d4531227d5a17d624"
+  },
+  "source_kms_key": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
+  "source_module_sha256": {
+    "app/api/records.py": "a924298467a0c392daa52130cf7bdeb8070d50569f5b50a51082b2844983e848",
+    "app/backup/archive.py": "8c6a5e32957322be9bf3e807024dad4a2b7fd15f109351cbbabf1628e8105588",
+    "app/backup/validation.py": "d6f71376b9d355a68a17327c35cf903965e5149393f5b87e9583ed6e3b7f9c17",
+    "app/export/exporter.py": "cd5569b5a8fd3d6249328c0c8669e5f300b2d5eb404fa6cb3fe63198553222ae",
+    "app/export/fhir.py": "6bfe0cbd79aacd6f88fa99ef9559634d745a076971a6c19cf5db0cd99ecbdffc",
+    "app/export/importer.py": "39af16d52c8b697499dd86bd6bed1ccbb81545b57d068624ec0fe62fdd663729",
+    "app/export/portable.py": "5ac23c340526dd42fe9569ac318260eb635626b12e63fff5e6c25d8f2c3d96d6",
+    "app/models/record.py": "c84fc61db4b9f22a4e1c6cae8c52e82836f69b3ffdcc4d1867eb81aac03622d0",
+    "app/services/records.py": "9a2c466a6fff0ee2dfe87335398845d7d0ae97fedcc69c153aacf80bcd5d1bec"
+  },
+  "source_revision": "pre-publication"
+}

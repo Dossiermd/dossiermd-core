@@ -1,0 +1,53 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, expect, it, vi } from "vitest";
+import { demoMe, demoUnit } from "../../.storybook/withApp";
+import { api, ApiError } from "@/lib/api";
+import { AuthContext } from "@/providers/AuthProvider";
+import { UnitContext } from "@/providers/UnitProvider";
+import { FavoriteHubButton } from "./FavoriteHubButton";
+
+vi.mock("@/lib/api", async (original) => original<typeof import("@/lib/api")>());
+afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+const record = "0a0b0101-0000-4000-8000-000000000101";
+const virtual = `r:${record}:0`;
+const saved = "8d0f5c2a-1111-4000-8000-000000000001";
+function mount(hubId: string, ids: string[]) {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+  render(<QueryClientProvider client={qc}>
+    <AuthContext.Provider value={{ user: { ...demoMe, favorite_hubs: ids }, loading: false, sessionUnverified: false,
+      login: async () => null, completeTwofa: async () => {}, loginWithPasskey: async () => {}, logout: () => {}, refreshUser: async () => {} }}>
+      <UnitContext.Provider value={{ units: [demoUnit], activeUnit: demoUnit, setActiveUnitId: () => {} }}>
+        <FavoriteHubButton hubId={hubId} />
+      </UnitContext.Provider>
+    </AuthContext.Provider>
+  </QueryClientProvider>);
+}
+
+it.each([saved, virtual])("unfavourites every alias from %s, preserving unrelated pins", async (hubId) => {
+  vi.spyOn(api, "getHub").mockImplementation(async (_family, id) => ({ id: id === "other" ? id : saved } as Awaited<ReturnType<typeof api.getHub>>));
+  const write = vi.spyOn(api, "updateProfile").mockResolvedValue(demoMe);
+  mount(hubId, [record, virtual, saved, "other"]);
+  const button = await screen.findByRole("button", { name: "Remove from shortcuts" });
+  await waitFor(() => expect(button.hasAttribute("disabled")).toBe(false));
+  fireEvent.click(button);
+  await waitFor(() => expect(write).toHaveBeenCalledWith({ favorite_hubs: ["other"] }));
+});
+
+it("waits for aliases to resolve before replacing the favorites list", async () => {
+  vi.spyOn(api, "getHub").mockImplementation(() => new Promise(() => {}));
+  const write = vi.spyOn(api, "updateProfile").mockResolvedValue(demoMe);
+  mount(saved, [record, virtual]);
+  const button = screen.getByRole("button");
+  expect(button.hasAttribute("disabled")).toBe(true);
+  fireEvent.click(button);
+  expect(write).not.toHaveBeenCalled();
+});
+
+it("does not replace favorites after a refused alias read", async () => {
+  vi.spyOn(api, "getHub").mockRejectedValue(new ApiError(403, "Refused"));
+  const write = vi.spyOn(api, "updateProfile").mockResolvedValue(demoMe);
+  mount(saved, [virtual]);
+  fireEvent.click(await screen.findByRole("button", { name: "Try again to load shortcuts" }));
+  expect(write).not.toHaveBeenCalled();
+});

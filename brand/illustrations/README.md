@@ -1,0 +1,9 @@
+# Editorial illustration
+
+`health-history-editorial.png` is decorative concept artwork created with the built-in OpenAI ImageGen tool on 2026-10-02. It contains no patient data. The exact identity is the editable vector in `source/mark.svg`; this paper sculpture illustrates the dossier-cover idea.
+
+## Generation prompt
+
+Kept verbatim as provenance. It was written while the dossier D was still brand option 6, before the D became the DossierMD identity.
+
+Use case: illustration-story. Asset type: decorative editorial artwork for DossierMD brand option 6, The dossier D. Landscape 3:2 composition. Create a sophisticated hand-cut paper still life that combines a dossier cover and a substantial serif capital D into one sculptural object. The capital D is warm off-white #FDFBF7 paper, with a broad curved bowl, clearly open counter and an elegant small lower-left serif. Its upper-left corner is clipped diagonally and folds forward like the corner of a paper dossier cover; make that integral triangular folded corner mint #A6D9CB. A deep teal #117067 paper backing peeks around the edges. The D should read as both a letter and a folded record cover, rather than a letter next to a separate folder. Stand the sculpture upright at a gentle three-quarter angle beside one slim blank cream record booklet and a tiny muted clay #BB6A4C index tab at its base. Refined tactile paper grain, soft warm natural contact shadows, restrained editorial style, clean geometry and generous breathing room. Place the composition in the right two thirds with ample warm cream #F3EFE7 negative space on the left for later typography. The only letterform is the sculptural capital D. No other text, lettering, logos, writing, labels, numbers, UI screenshots, photographs, medical diagrams, people, crosses, hearts, shields, pills, watermarks or borders. No patient information. This is conceptual brand artwork, not an app screenshot or exact canonical logo rendering.

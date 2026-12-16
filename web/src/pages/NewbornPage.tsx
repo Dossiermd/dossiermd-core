@@ -1,0 +1,332 @@
+import { useAuth } from "@/providers/AuthProvider";
+import { FormWriteError } from "@/components/FormWriteError";
+import { useFormWrite } from "@/lib/useFormWrite";
+import { DecimalInput } from "@/components/DecimalInput";
+import { useFormatPreferences } from "@/lib/formatPreferences";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Baby, CircleStop, DropletsIcon, Milk, Trash2 } from "lucide-react";
+import { useState, useId } from "react";
+import { toast } from "sonner";
+import { PageHeader } from "@/components/PageHeader";
+import { WriteGate } from "@/components/WriteGate";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
+import { BlurredPreview, LoadingScreen, PageSkeleton } from "@/components/ui/feedback";
+import { Select } from "@/components/ui/input";
+import { Field } from "@/components/ui/label";
+import { DividedList, SectionCard } from "@/components/ui/section";
+import { api, sessionEpoch } from "@/lib/api";
+import { historyWindow } from "@/lib/historyPage";
+import { HistoryContinuation } from "@/components/HistoryContinuation";
+import { useMemberRoute } from "@/lib/memberRoute";
+import {
+  DIAPER_LABEL,
+  feedGapLabel,
+  minutesSinceLastFeed,
+  newbornDayKey,
+  newbornDaySummary,
+  newbornEntryLine,
+  type NewbornLogItem,
+} from "@/lib/newborn";
+import { parseNumber, formatDate, formatDateTime } from "@/lib/utils";
+import { useUnit } from "@/providers/UnitProvider";
+
+/**
+ * Newborn care log — feeds, pumping, nappies. The highest-frequency logging a
+ * family does, so the page is built around one-tap quick actions. Details
+ * (side, volume, nappy type) are Tier-1; day totals + the gap-since-last-feed
+ * are computed client-side over the decrypted list (TWIN: lib/newborn.ts ↔
+ * Android ui/NewbornScreen.kt).
+ */
+export function NewbornPage() {
+  useFormatPreferences();
+  const { activeUnit } = useUnit();
+  const familyId = activeUnit?.id ?? "";
+  const qc = useQueryClient();
+
+  const members = useQuery({
+    queryKey: ["members", familyId],
+    queryFn: () => api.listMembers(familyId),
+    enabled: !!familyId,
+  });
+  const selfId = members.data?.find((m) => m.is_self)?.id ?? members.data?.[0]?.id ?? "";
+  const { activeMember } = useMemberRoute({ basePath: "/newborn", selfId });
+
+  const logsKey = ["newborn", familyId, activeMember];
+  const readLogs = (page: Parameters<typeof api.listNewbornLogs>[2]) => api.listNewbornLogs(familyId, { member_id: activeMember }, page);
+  const logs = useQuery({
+    queryKey: logsKey,
+    queryFn: ({ signal }) => historyWindow(readLogs, signal),
+    enabled: !!familyId && !!activeMember,
+  });
+
+  const invalidate = () => qc.invalidateQueries({ queryKey: ["newborn", familyId] });
+  const quickErrorId = useId();
+  const quick = useFormWrite<Parameters<typeof api.createNewbornLog>[1], Awaited<ReturnType<typeof api.createNewbornLog>>>({
+    owner: { epoch: sessionEpoch(), userId: useAuth().user?.id ?? "", familyId: familyId ?? "", subjectId: activeMember, endpoint: "newborn-logs" },
+    send: async ({ owner, body, key }) => ({ outcome: "confirmed", result: await api.createNewbornLog(owner.familyId, body, { idempotencyKey: key }) }),
+    onAcknowledged: invalidate,
+  });
+
+  function submitQuick(body: Record<string, unknown>) {
+    const capturedBody = (() => { 
+      return { member_id: activeMember, ...body };
+    })();
+    quick.correct(capturedBody);
+    void quick.submit(capturedBody);
+  }
+  const finish = useMutation({
+    mutationFn: (id: string) =>
+      api.updateNewbornLog(familyId, id, { ended_at: new Date().toISOString() }),
+    onSuccess: invalidate,
+    onError: () => toast.error("Could not stop the timer."),
+  });
+  const del = useMutation({
+    mutationFn: (id: string) => api.deleteNewbornLog(familyId, id),
+    onSuccess: invalidate,
+    onError: () => toast.error("Could not remove the entry."),
+  });
+
+  if (!activeUnit) return <LoadingScreen />;
+
+  const person = members.data?.find((m) => m.id === activeMember);
+  const all = logs.data?.items ?? [];
+  const running = all.filter((e) => !e.ended_at && (e.kind === "nursing" || e.kind === "pump"));
+  const now = new Date();
+  const todayKey = newbornDayKey(now.toISOString());
+  const today = all.filter((e) => newbornDayKey(e.started_at) === todayKey);
+  const summary = newbornDaySummary(today);
+  const gap = minutesSinceLastFeed(all, now);
+
+  // Last 7 day groups, newest first (the list endpoint is already newest-first).
+  const byDay = new Map<string, NewbornLogItem[]>();
+  for (const e of all) {
+    const key = newbornDayKey(e.started_at);
+    byDay.set(key, [...(byDay.get(key) ?? []), e]);
+  }
+  const days = [...byDay.entries()].slice(0, 7);
+
+  return (
+    <div className="">
+      <PageHeader
+        title="Newborn log"
+        description={
+          person ? `Feeds, pumping and nappies for ${person.display_name}.` : "Feeds, pumping and nappies."
+        }
+      />
+
+      {logs.isLoading ? (
+        <PageSkeleton kind="list" rows={5} />
+      ) : (
+        <div className="space-y-4">
+          <WriteGate>
+            <SectionCard label="Quick log">
+              <fieldset disabled={quick.editsLocked} aria-describedby={quickErrorId} className="flex flex-wrap gap-2 py-2">
+                <Button
+                  variant="outline"
+                  onClick={() =>
+                    submitQuick({
+                      kind: "nursing",
+                      started_at: new Date().toISOString(),
+                      side: "left",
+                    })
+                  }
+                >
+                  <Baby /> Nurse · left
+                </Button>
+                <Button
+                  variant="outline"
+                  onClick={() =>
+                    submitQuick({
+                      kind: "nursing",
+                      started_at: new Date().toISOString(),
+                      side: "right",
+                    })
+                  }
+                >
+                  <Baby /> Nurse · right
+                </Button>
+                <BottleDialog
+                  onLog={(volume, kind) =>
+                    // A logged volume means the feed/session already happened — closed interval.
+                    submitQuick({
+                      kind,
+                      started_at: new Date().toISOString(),
+                      ended_at: new Date().toISOString(),
+                      volume_ml: volume,
+                    })
+                  }
+                />
+                {(["wet", "dirty", "both"] as const).map((d) => (
+                  <Button
+                    key={d}
+                    variant="outline"
+                    onClick={() =>
+                      submitQuick({
+                        kind: "diaper",
+                        started_at: new Date().toISOString(),
+                        ended_at: new Date().toISOString(),
+                        diaper: d,
+                      })
+                    }
+                  >
+                    <DropletsIcon /> Nappy · {DIAPER_LABEL[d].toLowerCase()}
+                  </Button>
+                ))}
+              </fieldset>
+<FormWriteError id={quickErrorId} write={quick} onRetry={quick.retry} onStartNewAfterReview={quick.startNewAfterReview} />
+
+              {running.map((e) => (
+                <div
+                  key={e.id}
+                  className="mt-1 flex items-center justify-between rounded-lg bg-accent px-3 py-2"
+                >
+                  <span className="text-sm font-medium text-ink-1">
+                    {newbornEntryLine(e)} — started {formatDateTime(e.started_at)}
+                  </span>
+                  <Button size="sm" onClick={() => finish.mutate(e.id)} disabled={finish.isPending}>
+                    <CircleStop /> Finish
+                  </Button>
+                </div>
+              ))}
+            </SectionCard>
+          </WriteGate>
+
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+            <StatTile label="Since last feed" value={gap === null ? "—" : feedGapLabel(gap)} />
+            <StatTile label="Feeds today" value={`${summary.feeds}`} />
+            <StatTile
+              label="Bottle today"
+              value={summary.bottleMl ? `${summary.bottleMl} ml` : "—"}
+            />
+            <StatTile
+              label="Nursing today"
+              value={summary.nursingMinutes ? `${summary.nursingMinutes} m` : "—"}
+            />
+            <StatTile label="Nappies today" value={`${summary.diapers}`} />
+          </div>
+
+          {all.length === 0 ? (
+            <BlurredPreview
+              icon={<Milk />}
+              title="Nothing logged yet"
+              description="Use the quick-log buttons — a nursing tap starts a timer you finish when done; bottles and nappies log in one tap."
+              sample="list"
+            />
+          ) : (
+            days.map(([day, entries]) => {
+              const daySummary = newbornDaySummary(entries);
+              return (
+                <SectionCard
+                  key={day}
+                  label={day === todayKey ? "Today" : formatDate(day)}
+                  action={
+                    <span className="text-xs text-muted-foreground">{`${daySummary.feeds} feeds · ${daySummary.diapers} nappies`}</span>
+                  }
+                >
+                  <DividedList>
+                    {entries.map((e) => (
+                      <div key={e.id} className="flex items-center gap-3 py-2">
+                        <div className="min-w-0 flex-1">
+                          <p className="text-sm text-ink-1">{newbornEntryLine(e)}</p>
+                          <p className="text-xs text-muted-foreground">
+                            {formatDateTime(e.started_at)}
+                            {e.notes ? ` — ${e.notes}` : ""}
+                          </p>
+                        </div>
+                        <WriteGate>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            aria-label="Remove entry"
+                            onClick={() => del.mutate(e.id)}
+                          >
+                            <Trash2 />
+                          </Button>
+                        </WriteGate>
+                      </div>
+                    ))}
+                  </DividedList>
+                </SectionCard>
+              );
+            })
+          )}
+          <HistoryContinuation queryKey={logsKey} history={logs.data} read={readLogs} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+function StatTile({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="rounded-xl border border-border bg-card px-3 py-2.5">
+      <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+        {label}
+      </p>
+      <p className="mt-0.5 text-lg font-semibold text-ink-1">{value}</p>
+    </div>
+  );
+}
+
+function BottleDialog({
+  onLog,
+}: {
+  onLog: (volumeMl: number, kind: "bottle" | "pump") => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [volume, setVolume] = useState("");
+  const [kind, setKind] = useState<"bottle" | "pump">("bottle");
+  const volumeValue = parseNumber(volume);
+  const valid = volumeValue != null && volumeValue > 0;
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger asChild>
+        <Button variant="outline">
+          <Milk /> Bottle / pump
+        </Button>
+      </DialogTrigger>
+      <DialogContent>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!valid) return;
+            onLog(volumeValue!, kind);
+            setOpen(false);
+            setVolume("");
+          }}
+        >
+          <DialogHeader>
+            <DialogTitle>Log a bottle or pumping session</DialogTitle>
+            <DialogDescription>Volume in millilitres.</DialogDescription>
+          </DialogHeader>
+          <div className="mt-4 space-y-4">
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="What" htmlFor="nb-kind">
+                <Select
+                  id="nb-kind"
+                  value={kind}
+                  onChange={(e) => setKind(e.target.value as "bottle" | "pump")}
+                >
+                  <option value="bottle">Bottle feed</option>
+                  <option value="pump">Pumping</option>
+                </Select>
+              </Field>
+              <DecimalInput label="Volume (ml)" id="nb-volume" value={volume} onChange={(raw) => setVolume(raw)} error={volume.trim() && !valid ? "Enter a positive volume." : undefined} required />
+            </div>
+            <Button type="submit" className="w-full" disabled={!valid}>
+              Log
+            </Button>
+          </div>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}

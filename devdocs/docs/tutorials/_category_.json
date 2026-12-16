@@ -1,0 +1,11 @@
+{
+  "label": "Tutorials",
+  "position": 2,
+  "description": "Lessons you follow from start to finish. Each one leaves you with something that works.",
+  "link": {
+    "type": "generated-index",
+    "slug": "/tutorials",
+    "title": "Tutorials",
+    "description": "Lessons you follow from start to finish. Each one leaves you with something that works."
+  }
+}

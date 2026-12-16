@@ -1,0 +1,229 @@
+[project]
+name = "dossiermd"
+version = "0.2.0"
+description = "Self-hostable, encryption-first medical & family history tracker (API-first)."
+license = "LicenseRef-PolyForm-Shield-1.0.0"
+license-files = ["LICENSE", "NOTICE"]
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.30",
+    "sqlalchemy[asyncio]>=2.0.30",
+    "asyncpg>=0.29",
+    "alembic>=1.13",
+    "pydantic[email]>=2.7",
+    "pydantic-settings>=2.3",
+    "argon2-cffi>=23.1",
+    "mnemonic>=0.21",
+    # Remove document passwords on upload (PDF / Office / encrypted zip).
+    "pikepdf>=8.0",
+    "msoffcrypto-tool>=5.1",
+    "pyzipper>=0.3.6",
+    "pyjwt>=2.8",
+    "cryptography>=42.0",
+    # WebAuthn / passkeys (FIDO2) registration + authentication ceremonies.
+    "webauthn>=2.2",
+    # Hardened XML parsing for uploaded health exports (defends against XML attacks).
+    "defusedxml>=0.7",
+    "arq>=0.26",
+    "pgvector>=0.3",
+    "python-multipart>=0.0.9",
+    # Outbound HTTP for server-pulled integrations (LibreView CGM).
+    "httpx>=0.27",
+    "httpcore==1.0.9",
+    # Deterministic IANA timezone set for locale validation (app/localization.py) —
+    # host OS databases vary (Debian splits legacy aliases into tzdata-legacy).
+    "tzdata>=2024.1",
+    # Text extraction from uploaded PDFs for the document parser. Email (.eml) uses the
+    # stdlib `email` module. OCR fallback (image-only PDFs / image uploads) is RapidOCR
+    # (PP-OCR det+rec on ONNX Runtime) with pytesseract behind it; pdf2image rasterises
+    # scanned PDFs (needs the tesseract-ocr + poppler-utils binaries — see Dockerfile).
+    # RapidOCR bundles its ~32MB ONNX weights IN THE WHEEL, so the scrubbed-env sandbox
+    # child never touches the network. RapidOCR >=3.10 declares headless OpenCV itself.
+    # The locks and --no-deps install guard against reintroducing GUI OpenCV (X11/GL);
+    # see scripts/lock_python.py and tests/test_python_locks.py.
+    "pdfminer.six>=20231228",
+    "rapidocr>=3.10,<4",
+    "opencv-python-headless>=4.10",
+    "onnxruntime>=1.20",
+    "pytesseract>=0.3.10",
+    "pdf2image>=1.17",
+    "pillow>=10.0",
+    # Pre-rasterise DICOM slices to PNG when building a portable archive, so its offline
+    # viewer can show a scan a file:// page could never decode (app/export/dicom_preview.py).
+    # >=3.0 for the `pydicom.pixels` API; numpy is pydicom's (optional) pixel-data backend
+    # and is what actually decodes a frame. Both are imported ONLY in the sandbox child.
+    "pydicom>=3.0",
+    "numpy>=1.26",
+    # Streaming parse of USDA FoodData Central's (multi-GB) JSON bulk downloads so
+    # imports don't load the whole file into memory. Open Food Facts uses JSONL.
+    "ijson>=3.2",
+    # Local FIT (Garmin binary activity) decoding for the route importer — no network.
+    "garmin-fit-sdk>=21.0",
+    # Compress-then-encrypt for measurement chunk compaction (delta-encoded device
+    # series pack ~1-2 bytes/sample before the AES-GCM envelope). Python 3.12 floor,
+    # so the 3.14 stdlib compression.zstd can't be assumed.
+    "zstandard>=0.22",
+    # Email in: our own DKIM verification of forwarded mail (dkimpy, with
+    # dnspython for the selector-key lookup) and .ics appointment invites. Pure Python; DNS is
+    # queried only when a forwarded message claims to come from a trusted sender.
+    "dkimpy>=1.1.8",
+    "dnspython>=2.6",
+    "icalendar>=7.3,<8",
+]
+
+[project.scripts]
+dossiermd = "app.cli:main"
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.2",
+    "pytest-asyncio>=0.23",
+    # Line/branch coverage for the backend suite (`pytest --cov=app`); see [tool.coverage].
+    "pytest-cov>=5.0",
+    # Runs the suite across CPU cores (`pytest -n auto`); CI's backend job uses it.
+    "pytest-xdist>=3.6",
+    # Patch (diff) coverage on PRs — holds *new/changed* lines to a bar without walling
+    # off the pre-existing gaps in worker/import/RAG paths the SQLite harness can't reach.
+    "diff-cover>=9.0",
+    # In-memory SQLite driver for the test suite (conftest runs the ASGI app over it).
+    "aiosqlite>=0.20",
+    # Local dummy SMTP server for the e2e email tests (change-email notifications, etc.).
+    "aiosmtpd>=1.4",
+    # Reads the Home Assistant plugin's services.yaml in its drift test
+    # (tests/test_home_assistant_integration.py). Present transitively via
+    # uvicorn[standard], but declared so the test does not depend on that staying true.
+    "pyyaml>=6.0",
+    # Stands in for the `jq` binary in tests/test_workflow_scope_checks.py: the workflow shell
+    # steps call it, GitHub runners ship it, and the local test image deliberately does not.
+    "jq>=1.8",
+    # Minor-pinned so CI lints against the version the repo is verified clean under.
+    # Pinned to the 0.16 line to match .githooks/pre-commit's dockerised ruff — 0.16
+    # formats python blocks inside markdown docs and 0.15 ignores them entirely, so the
+    # two lines disagree about docs no branch touched. Keep this range and the hook's
+    # RUFF_VERSION on the same minor or CI fails on files the hook called clean;
+    # tests/test_ruff_pin_drift.py asserts they agree.
+    "ruff>=0.16,<0.17",
+    # <2.0: mypy 2.x currently crashes with the pydantic plugin on this codebase.
+    "mypy>=1.10,<3.0",
+    # Reads the cmap out of the Android app's bundled TTFs and the web app's woff2 subsets,
+    # so tests/test_font_self_hosting.py can prove the phone draws every glyph the browser
+    # does. Declared rather than skipped-if-absent: the latin-only cut those tests exist to
+    # catch shipped once already, and a gate that quietly skips would have missed it again.
+    "fonttools>=4.50",
+    # woff2 decompression for the above — fontTools needs it to open the web subsets.
+    "brotli>=1.1",
+    # CI audits the exact locked runtime and sidecar dependency sets.
+    "pip-audit>=2.9",
+]
+# S3-compatible blob storage (AWS S3 / MinIO / any S3-compatible service) for DM_BLOB_BACKEND=s3.
+# Optional — only needed when offloading encrypted blobs to object storage.
+s3 = [
+    "boto3>=1.34",
+]
+
+[tool.uv]
+# Image locks cover Linux amd64 and arm64; CI uses the image's Python 3.14.
+environments = ["sys_platform == 'linux' and python_version == '3.14'"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "S"]
+# B008: FastAPI deliberately uses function calls (Depends/Query) in defaults.
+# UP042: `(str, Enum)` is intentional and kept for explicit DB/serialization behaviour.
+ignore = ["B008", "UP042"]
+
+[tool.ruff.lint.per-file-ignores]
+# Tests use asserts, hardcoded sample passwords, and long inline request lines.
+"tests/*" = ["S101", "S105", "S106", "S107", "E501"]
+"kms/test_*.py" = ["S101", "S105", "S106", "S107", "E501"]
+# portable.py: the embedded HTML viewer template is gone (it lives in app/export/viewer.py
+# + app/export/viewer_assets/ now), but a handful of one-per-line table entries and comments
+# still run long; reflowing them would only hurt readability.
+"app/export/portable.py" = ["E501"]
+# lab_catalog.py is a data table — one analyte/panel per line reads best.
+"app/services/lab_catalog.py" = ["E501"]
+# Migrations are generated/data-heavy (long SQL + seed rows). The S608 hits are internal
+# seed/DDL strings with no user input, and long lines are SQL/data, not code.
+"migrations/*" = ["E501", "S608"]
+# schemas/__init__ groups imports after a few shared type aliases — intentional ordering.
+"app/schemas/__init__.py" = ["E402"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests", "kms", "integrations/mcp/tests"]
+# Coverage is NOT in addopts on purpose: the fast, DB-less runs (e.g. `pytest
+# tests/test_crypto.py`) shouldn't require pytest-cov. CI and the documented
+# `pytest --cov=app` command opt in explicitly.
+addopts = "-q"
+markers = [
+    "parser_runtime: actual dedicated userns/cgroup-v2 container isolation and corpus",
+    "network: resolves Python locks against public package indexes; run in the lock-check lane",
+    "timing: asserts a wall-clock or resource bound; CI runs it alone, after the parallel run",
+    # Opt-in lane for behaviour the SQLite harness structurally can't model — pgvector
+    # retrieval + Tier-2 purge, pg_trgm search, native-enum values. Skipped unless a real
+    # Postgres is reachable (DM_TEST_DATABASE_URL / DM_DATABASE_URL); run in CI's smoke job
+    # after `alembic upgrade head`.
+    "pg_race: synchronized real PostgreSQL security interleavings",
+    "foundation_redis: real Redis admission scripts in the strict security lane",
+    "security_foundation: route-policy gate and executed budget regression evidence in the strict lane",
+    "pg: requires a real Postgres (pgvector/pg_trgm/native enums); skipped on SQLite",
+]
+
+[tool.coverage.run]
+source = ["app"]
+branch = true
+# Record paths relative to the checkout: the backend gate measures on one runner
+# (/home/runner/_work/…) and combines on another (/home/runner/work/…), and absolute
+# paths make `coverage xml` there fail with "No source for code".
+relative_files = true
+# Nothing is omitted: the worker entrypoint, RAG indexer and bulk importers only run
+# under a real Postgres/Redis worker (or against multi-GB dumps) the SQLite harness
+# can't drive, so they sit low — but keeping them visible makes them honest targets
+# rather than hiding them from the number.
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = true
+# Global floor — a backstop against collapse, set just below the current request-path
+# number. New/changed code is held to a higher bar by diff-cover in CI (patch coverage),
+# so raise this only as the standing worker/import gaps actually close.
+fail_under = 55
+exclude_also = [
+    "if TYPE_CHECKING:",
+    "raise NotImplementedError",
+    "@(typing\\.)?overload",
+    "class .*\\(Protocol\\):",
+    "\\.\\.\\.",  # protocol/abstract method stubs
+]
+
+[tool.mypy]
+python_version = "3.12"
+plugins = ["pydantic.mypy"]
+strict = true
+
+[[tool.mypy.overrides]]
+# `pydicom.pixels` re-exports its pixel helpers without restating them in __all__, which
+# strict mode reads as "not exported" — importing the submodules they live in instead would
+# pin us to pydicom's internal layout. The renderer is also optional at type-check time
+# (it only ever runs in the sandbox child), hence ignore_missing_imports.
+module = ["pydicom.*"]
+ignore_missing_imports = true
+implicit_reexport = true
+
+[[tool.mypy.overrides]]
+module = ["dkim", "dkim.*"]
+ignore_missing_imports = true
+
+[build-system]
+requires = ["hatchling==1.32.4"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["app", "parser_runner", "restore_runner"]
+# The offline-viewer assets are committed build artifacts (HTML/JS/CSS/JSON, not .py) — keep
+# them in the wheel explicitly so a future ignore rule can't drop them from pip installs.
+artifacts = ["app/export/viewer_assets/**", "app/security/data/common_passwords.*", "app/data/country_formats.v1.json"]

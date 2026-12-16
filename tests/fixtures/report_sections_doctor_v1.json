@@ -1,0 +1,63 @@
+{
+  "version": 1,
+  "policy": "doctor-v1",
+  "sections": [
+    {"key": "profile", "label": "Profile & demographics"},
+    {"key": "records", "label": "Conditions & records"},
+    {"key": "measurements", "label": "Measurements"},
+    {"key": "labs", "label": "Lab / test results"},
+    {"key": "hereditary", "label": "Hereditary risk"},
+    {"key": "supplements", "label": "Supplements"},
+    {"key": "treatments", "label": "Treatment cycles"},
+    {"key": "lifestyle", "label": "Lifestyle / social history"},
+    {"key": "nutrition", "label": "Food diary"},
+    {"key": "exercise", "label": "Exercise"},
+    {"key": "sleep", "label": "Sleep"},
+    {"key": "assessments", "label": "Assessment scores"},
+    {"key": "documents", "label": "Documents"},
+    {"key": "cycle", "label": "Menstrual cycle"},
+    {"key": "triggers", "label": "Trigger patterns"}
+  ],
+  "safe": ["profile", "records", "measurements", "labs", "supplements", "treatments", "lifestyle", "exercise", "sleep", "documents"],
+  "optional": ["hereditary"],
+  "sensitive": ["nutrition", "assessments", "cycle", "triggers"],
+  "features": {
+    "measurements": ["measurements"],
+    "labs": ["labs"],
+    "hereditary": ["family_history"],
+    "supplements": ["supplements", "medications"],
+    "treatments": ["treatments"],
+    "nutrition": ["nutrition"],
+    "exercise": ["exercise"],
+    "sleep": ["sleep"],
+    "assessments": ["assessments"],
+    "documents": ["documents"],
+    "cycle": ["cycle"],
+    "triggers": ["trigger_finder"]
+  },
+  "available": [
+    {"name": "default install (treatments off)", "on": ["measurements", "labs", "family_history", "supplements", "medications", "nutrition", "exercise", "sleep", "assessments", "documents", "cycle", "trigger_finder"], "expected": ["profile", "records", "measurements", "labs", "hereditary", "supplements", "lifestyle", "nutrition", "exercise", "sleep", "assessments", "documents", "cycle", "triggers"]},
+    {"name": "medications alone keeps supplements", "on": ["medications"], "expected": ["profile", "records", "supplements", "lifestyle"]},
+    {"name": "nothing on keeps the unflagged three", "on": [], "expected": ["profile", "records", "lifestyle"]}
+  ],
+  "initial": [
+    {"name": "fresh all available", "available": ["profile", "records", "measurements", "labs", "hereditary", "supplements", "treatments", "lifestyle", "nutrition", "exercise", "sleep", "assessments", "documents", "cycle", "triggers"], "preset": null, "expected": ["profile", "records", "measurements", "labs", "supplements", "treatments", "lifestyle", "exercise", "sleep", "documents"]},
+    {"name": "fresh narrows to available", "available": ["triggers", "documents", "records", "cycle"], "preset": null, "expected": ["records", "documents"]},
+    {"name": "empty preset stays empty", "available": ["profile"], "preset": [], "expected": []},
+    {"name": "preset never opts into an off-default section", "available": ["records", "cycle"], "preset": ["cycle", "records"], "expected": ["records"]},
+    {"name": "preset keeps registry order and drops unavailable and unknown", "available": ["profile", "records", "documents"], "preset": ["documents", "journal", "labs", "records", "records"], "expected": ["records", "documents"]},
+    {"name": "hereditary preset starts unticked", "available": ["hereditary", "labs"], "preset": ["hereditary", "labs"], "expected": ["labs"]}
+  ],
+  "normalise": [
+    {"input": null, "expected": ["profile", "records", "measurements", "labs", "supplements", "treatments", "lifestyle", "exercise", "sleep", "documents"]},
+    {"input": ["documents", "records", "records"], "expected": ["records", "documents"]},
+    {"input": ["cycle", "nutrition"], "expected": ["nutrition", "cycle"]},
+    {"input": [], "error": "report_sections_empty"},
+    {"input": ["journals"], "error": "report_section_unknown"},
+    {"input": ["records", "journals"], "error": "report_section_unknown"},
+    {"input": [" records"], "error": "report_section_unknown"},
+    {"input": [], "hub_ref": "r:fixture:0", "expected": []},
+    {"input": null, "hub_ref": "r:fixture:0", "expected": []},
+    {"input": ["records"], "hub_ref": "r:fixture:0", "error": "report_sections_hub_only"}
+  ]
+}

@@ -1,0 +1,466 @@
+"""Integration tests for the trigger/pattern-finder + daily check-in over the live ASGI app.
+
+Exercises the DB wrapper (compute_triggers reading Episodes + check-ins through the cipher),
+the analysis endpoint, the catalog, and check-in CRUD. Data is inserted directly through the
+services (fast, one boundary open) and the analysis is driven over HTTP.
+"""
+
+from __future__ import annotations
+
+import datetime
+import uuid
+
+import pytest
+from sqlalchemy import select
+
+from app import db
+from app.models.family import FamilyMember
+from app.security.principal import Principal
+from app.services.checkin import log_checkin
+from app.services.episode import create_episode
+from tests.account_acceptance import valid_acceptance
+
+PW = "correct horse battery staple"
+_P = Principal.worker("test")
+
+
+def _auth(t: str) -> dict[str, str]:
+    return {"Authorization": f"Bearer {t}"}
+
+
+async def _register(client, email: str) -> str:
+    r = await client.post(
+        "/auth/register",
+        json={
+            "acceptance": valid_acceptance(),
+            "email": email,
+            "password": PW,
+            "display_name": "x",
+            "family_name": "Unit",
+            "country": "GB",
+        },
+    )
+    assert r.status_code == 201, r.text
+    return r.json()["access_token"]
+
+
+async def _ctx(client, email: str):
+    token = await _register(client, email)
+    me = (await client.get("/me", headers=_auth(token))).json()
+    fid = uuid.UUID(me["units"][0]["id"])
+    async with db.SessionLocal() as s:
+        member_id = (
+            (await s.execute(select(FamilyMember.id).where(FamilyMember.family_id == fid)))
+            .scalars()
+            .first()
+        )
+    return token, fid, member_id
+
+
+async def _seed(fid, member_id, attacks: list[datetime.date], window_days: int):
+    """Insert `attacks` migraine episodes + a daily check-in for every day in the window, with
+    alcohol=True on the day before each attack (a planted trigger) and False otherwise."""
+    today = datetime.datetime.now(tz=datetime.UTC).date()
+    start = today - datetime.timedelta(days=window_days - 1)
+    alcohol_days = {a - datetime.timedelta(days=1) for a in attacks}
+    async with db.SessionLocal() as s:
+        for a in attacks:
+            at = datetime.datetime.combine(a, datetime.time(10, 0), tzinfo=datetime.UTC)
+            await create_episode(
+                s,
+                family_id=fid,
+                member_id=member_id,
+                started_at=at,
+                ended_at=None,
+                kind="migraine",
+                severity=7,
+                principal=_P,
+            )
+        day = start
+        while day <= today:
+            await log_checkin(
+                s,
+                family_id=fid,
+                member_id=member_id,
+                logged_on=day,
+                stress=2,
+                toggles={"alcohol": day in alcohol_days},
+                notes=None,
+                principal=_P,
+            )
+            day += datetime.timedelta(days=1)
+        await s.commit()
+
+
+@pytest.mark.asyncio
+async def test_condition_pack_catalog_lists_migraine(client):
+    token, fid, _ = await _ctx(client, "cat@example.com")
+    r = await client.get(f"/families/{fid}/condition-pack-catalog", headers=_auth(token))
+    assert r.status_code == 200, r.text
+    keys = {p["key"] for p in r.json()["packs"]}
+    assert "migraine" in keys
+    migraine = next(p for p in r.json()["packs"] if p["key"] == "migraine")
+    assert "migraine" in migraine["symptom_kinds"]
+    assert any(f["source"] == "checkin_toggle" for f in migraine["features"])
+
+
+@pytest.mark.asyncio
+async def test_catalog_and_analysis_cover_sibling_packs(client):
+    """The "one engine, many packs" claim: perimenopause + chronic_pain are catalog-only
+    additions that the same engine analyses (no engine changes)."""
+    token, fid, member_id = await _ctx(client, "packs@example.com")
+    packs = (
+        await client.get(f"/families/{fid}/condition-pack-catalog", headers=_auth(token))
+    ).json()["packs"]
+    keys = {p["key"] for p in packs}
+    assert {"migraine", "perimenopause", "chronic_pain", "ibs"} <= keys
+    peri = next(p for p in packs if p["key"] == "perimenopause")
+    assert "hot_flush" in peri["symptom_kinds"]
+    ibs = next(p for p in packs if p["key"] == "ibs")
+    assert ibs["lag_days"] == [0, 1, 2, 3]  # gut-transit long lags
+    # The engine runs for a sibling pack (locked with no attacks — the same gate applies).
+    for pack in ("perimenopause", "chronic_pain", "ibs"):
+        r = await client.get(
+            f"/families/{fid}/members/{member_id}/trigger-analysis?pack={pack}",
+            headers=_auth(token),
+        )
+        assert r.status_code == 200, r.text
+        assert r.json()["status"] == "locked"
+        assert r.json()["attacks_logged"] == 0
+
+
+@pytest.mark.asyncio
+async def test_daily_checkin_crud_round_trip(client):
+    token, fid, member_id = await _ctx(client, "checkin@example.com")
+    today = datetime.datetime.now(tz=datetime.UTC).date()
+    r = await client.post(
+        f"/families/{fid}/daily-checkins",
+        json={
+            "member_id": str(member_id),
+            "logged_on": today.isoformat(),
+            "stress": 4,
+            "toggles": {"alcohol": True, "skipped_meals": False},
+        },
+        headers=_auth(token),
+    )
+    assert r.status_code == 201, r.text
+    assert r.json()["stress"] == 4
+    assert r.json()["toggles"] == {"alcohol": True}  # falsey toggles dropped
+    listed = (await client.get(f"/families/{fid}/daily-checkins", headers=_auth(token))).json()
+    assert len(listed) == 1 and listed[0]["stress"] == 4
+
+
+@pytest.mark.asyncio
+async def test_analysis_locked_before_min_attacks(client):
+    token, fid, member_id = await _ctx(client, "locked@example.com")
+    today = datetime.datetime.now(tz=datetime.UTC).date()
+    attacks = [today - datetime.timedelta(days=10 + 12 * i) for i in range(4)]  # only 4
+    await _seed(fid, member_id, attacks, window_days=180)
+    r = await client.get(
+        f"/families/{fid}/members/{member_id}/trigger-analysis?pack=migraine&days=180",
+        headers=_auth(token),
+    )
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["status"] == "locked"
+    assert body["attacks_logged"] == 4
+    assert body["attacks_needed"] == 10
+    assert body["findings"] == []
+
+
+@pytest.mark.asyncio
+async def test_analysis_surfaces_planted_trigger(client):
+    token, fid, member_id = await _ctx(client, "planted@example.com")
+    today = datetime.datetime.now(tz=datetime.UTC).date()
+    attacks = [today - datetime.timedelta(days=8 + 12 * i) for i in range(13)]
+    await _seed(fid, member_id, attacks, window_days=180)
+    r = await client.get(
+        f"/families/{fid}/members/{member_id}/trigger-analysis?pack=migraine&days=180",
+        headers=_auth(token),
+    )
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["status"] == "ready"
+    assert body["attacks_logged"] == 13
+    alcohol = next(f for f in body["findings"] if f["feature"] == "alcohol")
+    assert alcohol["tier"] == "strong"
+    assert alcohol["odds_ratio"] > 2.0
+    # Pack + audit sanity.
+    assert body["pack"] == "migraine"
+
+
+@pytest.mark.asyncio
+async def test_med_change_interrupted_time_series(client):
+    """The med-change pack uses the interrupted-time-series mode: a dose-change event, and
+    outcome ratings compared before vs after. A planted improvement surfaces as before/after."""
+    import json
+
+    from app.models.measurement import Measurement, MetricType
+    from app.security.boundary import open_family_cipher
+
+    token, fid, member_id = await _ctx(client, "medchange@example.com")
+    today = datetime.datetime.now(tz=datetime.UTC).date()
+    change_day = today - datetime.timedelta(days=40)
+
+    async with db.SessionLocal() as s:
+        # The dose change (an Episode of kind "dose_change").
+        await create_episode(
+            s,
+            family_id=fid,
+            member_id=member_id,
+            started_at=datetime.datetime.combine(change_day, datetime.time(9), tzinfo=datetime.UTC),
+            ended_at=None,
+            kind="dose_change",
+            notes="Sertraline 50→100 mg",
+            principal=_P,
+        )
+        # Daily "focus" self-ratings (custom measurements) — ~3 before, ~5 after the change.
+        async with open_family_cipher(s, fid, _P, reason="seed") as cipher:
+            for offset in range(-25, 26):
+                if offset == 0:
+                    continue
+                d = change_day + datetime.timedelta(days=offset)
+                val = 3.0 if offset < 0 else 5.0
+                m = Measurement(
+                    family_id=fid,
+                    member_id=member_id,
+                    metric_type=MetricType.other,
+                    custom_metric="focus",
+                    unit="",
+                    measured_at=datetime.datetime.combine(
+                        d, datetime.time(20), tzinfo=datetime.UTC
+                    ),
+                    value_ciphertext=b"",
+                )
+                s.add(m)
+                await s.flush()
+                m.value_ciphertext = cipher.encrypt_str(
+                    json.dumps({"value": val, "value2": None}),
+                    context=m.aad_context("value_ciphertext"),
+                )
+        await s.commit()
+
+    body = (
+        await client.get(
+            f"/families/{fid}/members/{member_id}/trigger-analysis?pack=med_change&days=180",
+            headers=_auth(token),
+        )
+    ).json()
+    assert body["status"] == "ready"
+    assert body["mode"] == "interrupted_time_series"
+    assert body["change_label"] == "Sertraline 50→100 mg"
+    focus = next(f for f in body["findings"] if f["feature"] == "focus")
+    assert focus["before"] == 3.0 and focus["after"] == 5.0 and focus["delta"] == 2.0
+    assert focus["tier"] in ("strong", "possible")
+
+
+@pytest.mark.asyncio
+async def test_analysis_unknown_pack_404(client):
+    token, fid, member_id = await _ctx(client, "unknownpack@example.com")
+    r = await client.get(
+        f"/families/{fid}/members/{member_id}/trigger-analysis?pack=nope",
+        headers=_auth(token),
+    )
+    assert r.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_checkin_reminder_surfaces_then_suppressed(client, tick_reminders):
+    """A recurring 'log your daily check-in' reminder surfaces (carrying its linked
+    condition for the deep-link) until a check-in is logged that day, then is suppressed —
+    the decoupled self-log model, like the sleep/cycle/assessment reminders."""
+    token, fid, member_id = await _ctx(client, "checkinrem@example.com")
+    h = _auth(token)
+    today = datetime.date.today()
+
+    # A condition the reminder is linked to (its pack drives the check-in dialog fields).
+    rec = (
+        await client.post(
+            f"/families/{fid}/records",
+            json={"member_id": str(member_id), "record_type": "condition", "title": "Migraine"},
+            headers=h,
+        )
+    ).json()
+
+    ev = (
+        await client.post(
+            f"/families/{fid}/events",
+            json={
+                "member_id": str(member_id),
+                "event_type": "checkin",
+                "title": "Daily check-in",
+                "scheduled_for": today.isoformat(),
+                "record_id": rec["id"],
+                "recurrence_interval": 1,
+                "recurrence_unit": "day",
+            },
+            headers=h,
+        )
+    ).json()
+
+    await tick_reminders()
+    before = (await client.get(f"/families/{fid}/notifications", headers=h)).json()
+    n = next((x for x in before if x.get("event_id") == ev["id"]), None)
+    assert n is not None, "check-in reminder should surface before logging"
+    assert n["event_type"] == "checkin"
+    assert n["record_id"] == rec["id"]  # carries the condition for the deep-link
+
+    # Logging a check-in for today satisfies it → suppressed.
+    async with db.SessionLocal() as s:
+        await log_checkin(
+            s,
+            family_id=fid,
+            member_id=member_id,
+            logged_on=today,
+            stress=3,
+            toggles={"alcohol": True},
+            notes=None,
+            principal=_P,
+        )
+        await s.commit()
+
+    after = (await client.get(f"/families/{fid}/notifications", headers=h)).json()
+    assert not any(x.get("event_id") == ev["id"] for x in after)
+
+
+@pytest.mark.asyncio
+async def test_measurement_features_include_final_microsecond_only(client, monkeypatch):
+    from app.security.boundary import open_family_cipher
+    from app.services import triggers
+    from app.services.condition_pack_catalog import SRC_MEASUREMENT, ConditionPack, Feature
+    from tests.measurement_window_cases import seed_window_case
+
+    vector = dict(
+        date="2026-10-16", tz="UTC", start="2026-10-16T00:00:00Z", end="2026-10-17T00:00:00Z"
+    )
+    c = await seed_window_case(client, vector, "rows", outside_value=40)
+    pack = ConditionPack(
+        "test",
+        "test",
+        (),
+        (),
+        (
+            Feature(
+                "glucose", "Glucose", SRC_MEASUREMENT, "continuous", "high", metric="blood_glucose"
+            ),
+        ),
+    )
+
+    def capture(pack, attacks, series, window):
+        return series
+
+    monkeypatch.setattr(triggers, "analyze_pack", capture)
+    fid, member = uuid.UUID(c["family"]), uuid.UUID(c["member"])
+    async with db.SessionLocal() as session:
+        async with open_family_cipher(session, fid, _P, reason="trigger edges") as cipher:
+            result = await triggers.compute_triggers(
+                session,
+                fid,
+                member,
+                cipher,
+                pack,
+                start=datetime.date(2026, 10, 16),
+                end=datetime.date(2026, 10, 16),
+            )
+    assert result["glucose"] == {datetime.date(2026, 10, 16): pytest.approx(5.8)}
+
+
+@pytest.mark.asyncio
+async def test_sleep_trigger_reads_legacy_payload_conservatively(client, monkeypatch):
+    import json
+
+    from app.models.measurement import ObservationSource
+    from app.models.sleep import SleepEntry
+    from app.security.boundary import open_family_cipher
+    from app.services import triggers
+    from app.services.condition_pack_catalog import get_pack
+
+    _, fid, mid = await _ctx(client, "sleep-trigger-legacy@example.com")
+    today = datetime.datetime.now(tz=datetime.UTC).date()
+    captured = {}
+
+    def capture(pack, attacks, series, window):
+        captured.update(series)
+        return {}
+
+    monkeypatch.setattr(triggers, "analyze_pack", capture)
+    async with db.SessionLocal() as s:
+        async with open_family_cipher(s, fid, _P, reason="test") as cipher:
+            for i, basis in enumerate((None, "reported", "device")):
+                row = SleepEntry(
+                    id=uuid.uuid4(),
+                    family_id=fid,
+                    member_id=mid,
+                    night_of=today - datetime.timedelta(days=i),
+                    source=ObservationSource.device,
+                )
+                payload = {"duration_min": 420, "quality": 4}
+                if basis:
+                    payload["duration_basis"] = basis
+                row.payload_ciphertext = cipher.encrypt_str(
+                    json.dumps(payload), context=row.aad_context("payload_ciphertext")
+                )
+                s.add(row)
+            await s.flush()
+            await triggers.compute_triggers(
+                s,
+                fid,
+                mid,
+                cipher,
+                get_pack("migraine"),
+                start=today - datetime.timedelta(days=7),
+                end=today,
+            )
+    short = captured["sleep_duration"]
+    assert today not in short
+    assert short[today - datetime.timedelta(days=1)] == 420
+    assert short[today - datetime.timedelta(days=2)] == 420
+
+
+@pytest.mark.asyncio
+async def test_checkin_scale_is_never_filtered_by_sleep_provenance(client, monkeypatch):
+    """The sleep eligibility gate also ran over check-in payloads,
+    which carry no asleep basis, so a check-in scale keyed ``duration_min`` read as empty."""
+    import json
+    from dataclasses import replace
+
+    from app.models.checkin import DailyCheckin
+    from app.security.boundary import open_family_cipher
+    from app.services import triggers
+    from app.services.condition_pack_catalog import SRC_CHECKIN_SCALE, Feature, get_pack
+
+    _, fid, mid = await _ctx(client, "checkin-scale-provenance@example.com")
+    today = datetime.datetime.now(tz=datetime.UTC).date()
+    captured = {}
+
+    def capture(pack, attacks, series, window):
+        captured.update(series)
+        return {}
+
+    monkeypatch.setattr(triggers, "analyze_pack", capture)
+    pack = replace(
+        get_pack("migraine"),
+        features=(
+            Feature(
+                "checkin_minutes",
+                "Minutes",
+                SRC_CHECKIN_SCALE,
+                "continuous",
+                "high",
+                "duration_min",
+            ),
+        ),
+    )
+    async with db.SessionLocal() as s:
+        async with open_family_cipher(s, fid, _P, reason="test") as cipher:
+            row = DailyCheckin(id=uuid.uuid4(), family_id=fid, member_id=mid, logged_on=today)
+            row.payload_ciphertext = cipher.encrypt_str(
+                json.dumps({"stress": 2, "duration_min": 30}),
+                context=row.aad_context("payload_ciphertext"),
+            )
+            s.add(row)
+            await s.flush()
+            await triggers.compute_triggers(
+                s, fid, mid, cipher, pack, start=today - datetime.timedelta(days=7), end=today
+            )
+    assert captured["checkin_minutes"] == {today: 30.0}

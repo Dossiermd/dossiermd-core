@@ -1,0 +1,11 @@
+{
+  "label": "Integrating",
+  "position": 3,
+  "description": "Use the public HTTP API from your own scripts, and connect Home Assistant or an AI assistant.",
+  "link": {
+    "type": "generated-index",
+    "slug": "/how-to/integrating",
+    "title": "Integrating",
+    "description": "Use the public HTTP API from your own scripts, and connect Home Assistant or an AI assistant."
+  }
+}

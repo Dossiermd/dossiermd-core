@@ -1,0 +1,11 @@
+{
+  "label": "Security",
+  "position": 3,
+  "description": "Report a vulnerability, and check that a release is the one the project built.",
+  "link": {
+    "type": "generated-index",
+    "slug": "/how-to/security",
+    "title": "Security",
+    "description": "Report a vulnerability, and check that a release is the one the project built."
+  }
+}

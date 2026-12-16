@@ -1,0 +1,119 @@
+import SwiftUI
+
+/// Shared sheet chrome for the form dialogs (the `AlertDialog` → `.sheet` substitution): inline
+/// title, Cancel, and a validity-gated Save over a scrollable field column. One copy for the
+/// write dialogs (Screens/WriteDialogs.swift) and the nutrition dialogs (Screens/NutritionDialogs.swift),
+/// which each kept a private copy; the union of their parameters, unchanged in
+/// behaviour for either caller.
+///
+/// - `valid: nil` hides Save (some nutrition modes carry their own confirm); `false` shows it disabled.
+/// - A save in flight (`busy`) blocks Save and dismissal; an unresolved result asks before leaving.
+/// - The title is the presentation's own heading (`presentationHeading()`): a nested child that
+///   closes without its launcher returns here. The chrome never finishes a focus flow itself — the
+///   presenting `.sheet`'s `onDismiss` does, after the sheet has actually gone.
+struct DialogSheet<Content: View>: View {
+    let title: String
+    let saveLabel: String
+    let valid: Bool?
+    // A save in flight blocks Save and dismissal; an unresolved result confirms deliberate leave.
+    let busy: Bool
+    // Why the last save failed. The fields stay as typed, for a retry under the same key.
+    let error: String?
+    let blockedReason: String?
+    let editsLocked: Bool
+    let unresolved: Bool
+    let onRetry: (() -> Void)?
+    let failureRevision: Int
+    let onStartNewAfterReview: (() -> Void)?
+    // False disables Cancel without the busy label (an estimate or catalogue write the
+    // caller still holds). Swipe dismissal stays the caller's `interactiveDismissDisabled`.
+    let dismissEnabled: Bool
+    let onDismiss: () -> Void
+    let onSave: () -> Void
+    @ViewBuilder let content: () -> Content
+    @State private var leaving = false
+
+    init(
+        title: String,
+        saveLabel: String = "Save",
+        valid: Bool?,
+        busy: Bool = false,
+        error: String? = nil,
+        blockedReason: String? = nil,
+        editsLocked: Bool = false,
+        unresolved: Bool = false,
+        onRetry: (() -> Void)? = nil,
+        failureRevision: Int = 0,
+        onStartNewAfterReview: (() -> Void)? = nil,
+        onDismiss: @escaping () -> Void,
+        onSave: @escaping () -> Void,
+        dismissEnabled: Bool = true,
+        @ViewBuilder content: @escaping () -> Content
+    ) {
+        self.title = title
+        self.saveLabel = saveLabel
+        self.valid = valid
+        self.busy = busy
+        self.error = error
+        self.blockedReason = blockedReason
+        self.editsLocked = editsLocked
+        self.unresolved = unresolved
+        self.onRetry = onRetry
+        self.failureRevision = failureRevision
+        self.onStartNewAfterReview = onStartNewAfterReview
+        self.dismissEnabled = dismissEnabled
+        self.onDismiss = onDismiss
+        self.onSave = onSave
+        self.content = content
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                ContentColumn {
+                    VStack(alignment: .leading, spacing: 8) {
+                        content().disabled(editsLocked)
+                    }
+                    .padding(16)
+                }
+            }
+            .background(Color.brandBackground)
+            .safeAreaInset(edge: .top) {
+                if error != nil || blockedReason != nil {
+                    FormActionMessage(error: error, blockedReason: blockedReason, onRetry: onRetry, retryEnabled: !busy && blockedReason == nil, failureRevision: failureRevision, onStartNewAfterReview: onStartNewAfterReview)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(16)
+                        .background(Color.brandCard)
+                }
+            }
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                // The inline title, drawn as the principal item so it can take VoiceOver focus.
+                ToolbarItem(placement: .principal) {
+                    Text(title)
+                        .font(.headline)
+                        .lineLimit(1)
+                        .presentationHeading()
+                        .accessibilityIdentifier("presentation-heading")
+                }
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { if unresolved { leaving = true } else { onDismiss() } }.disabled(busy || !dismissEnabled)
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    if let valid {
+                        Button(busy ? "Saving…" : saveLabel, action: onSave)
+                            .fontWeight(.semibold)
+                            .disabled(!valid || busy || editsLocked || blockedReason != nil)
+                    }
+                }
+            }
+        }
+        .confirmationDialog("This save hasn't been confirmed. Leave this form?", isPresented: $leaving, titleVisibility: .visible) {
+            Button("Leave form", role: .destructive, action: onDismiss)
+            Button("Keep editing", role: .cancel) {}
+        } message: { Text("Check your saved history before starting a new entry.") }
+        .interactiveDismissDisabled(busy || unresolved)
+        .presentationDetents([.medium, .large])
+    }
+}

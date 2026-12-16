@@ -1,0 +1,321 @@
+{
+  "canonical": "DC1-0123-4567-89AB-CDEF-GHJK",
+  "hash": "79c239ab48319b636f46a251986e004c9f9fed7ae9791e38da006968b723cab3",
+  "qr": "dossiermd:connect:v1:DC1-0123-4567-89AB-CDEF-GHJK",
+  "copy": {
+    "create": "Create code",
+    "share": "Share this code with a relative. It lets them request a connection. You still choose whether to accept.",
+    "revisit": "Create a new code to share. Earlier codes will stop working.",
+    "replace": "Replace code",
+    "replaceEffect": "Replacing this code stops the earlier code working immediately. Existing connections and requests stay in place.",
+    "stop": "Stop sharing this code",
+    "stopEffect": "This code will stop working immediately. Existing connections and requests stay in place.",
+    "expires": "Expires {date/time}",
+    "invalid": "That connection code is invalid or has expired. Ask your relative for a new one.",
+    "upgrade": "Update DossierMD, then ask your relative for a new connection code. Family IDs can no longer be used to request a connection.",
+    "scanAlternative": "You can also type or paste the connection code.",
+    "unknownMint": "The code may have been created, but could not be shown. Create a new code to share; the earlier code will stop working."
+  },
+  "vectors": [
+    {
+      "name": "canonical",
+      "input": "DC1-0123-4567-89AB-CDEF-GHJK",
+      "expected": "DC1-0123-4567-89AB-CDEF-GHJK"
+    },
+    {
+      "name": "aliases",
+      "input": " dc1 oI23 4567 89ab cdef ghjk ",
+      "expected": "DC1-0123-4567-89AB-CDEF-GHJK"
+    },
+    {
+      "name": "prefix-alias",
+      "input": "dcL-oL23-4567-89ab-cdef-ghjk",
+      "expected": "DC1-0123-4567-89AB-CDEF-GHJK"
+    },
+    {
+      "name": "compact",
+      "input": "DC10123456789ABCDEFGHJK",
+      "expected": "DC1-0123-4567-89AB-CDEF-GHJK"
+    },
+    {
+      "name": "qr",
+      "input": "dossiermd:connect:v1:DC1-0123-4567-89AB-CDEF-GHJK",
+      "expected": "DC1-0123-4567-89AB-CDEF-GHJK"
+    },
+    {
+      "name": "empty",
+      "input": "",
+      "expected": null
+    },
+    {
+      "name": "short",
+      "input": "DC1-0000000000000000000",
+      "expected": null
+    },
+    {
+      "name": "long",
+      "input": "DC1-000000000000000000000",
+      "expected": null
+    },
+    {
+      "name": "excluded-u",
+      "input": "DC1-UUUUUUUUUUUUUUUUUUUU",
+      "expected": null
+    },
+    {
+      "name": "fullwidth",
+      "input": "DC1-０123-4567-89AB-CDEF-GHJK",
+      "expected": null
+    },
+    {
+      "name": "nbsp",
+      "input": " DC1-0123-4567-89AB-CDEF-GHJK",
+      "expected": null
+    },
+    {
+      "name": "bom",
+      "input": "﻿DC1-0123-4567-89AB-CDEF-GHJK",
+      "expected": null
+    },
+    {
+      "name": "oversize",
+      "input": "                                                                                                                                                                                                                                     DC1-0123-4567-89AB-CDEF-GHJK",
+      "expected": null
+    },
+    {
+      "name": "double",
+      "input": "DC1-0123-4567-89AB-CDEF-GHJKDC1-0123-4567-89AB-CDEF-GHJK",
+      "expected": null
+    },
+    {
+      "name": "newline",
+      "input": "\nDC1-0123-4567-89AB-CDEF-GHJK",
+      "expected": null
+    },
+    {
+      "name": "tab",
+      "input": "DC1-0123-4567-89AB-CDEF-GHJK\t",
+      "expected": null
+    },
+    {
+      "name": "v2",
+      "input": "dossiermd:connect:v2:DC1-0123-4567-89AB-CDEF-GHJK",
+      "expected": null
+    },
+    {
+      "name": "percent",
+      "input": "DC1%2D0123%2D4567%2D89AB%2DCDEF%2DGHJK",
+      "expected": null
+    },
+    {
+      "name": "fragment",
+      "input": "https://example.test/#DC1-0123-4567-89AB-CDEF-GHJK",
+      "expected": null
+    },
+    {
+      "name": "uuid",
+      "input": "11111111-2222-3333-4444-555555555555",
+      "expected": null
+    },
+    {
+      "name": "legacy",
+      "input": "dossiermd:connect:11111111-2222-3333-4444-555555555555",
+      "expected": null
+    },
+    {
+      "name": "https",
+      "input": "https://example.test/DC1-0123-4567-89AB-CDEF-GHJK",
+      "expected": null
+    },
+    {
+      "name": "suffix",
+      "input": "DC1-0123-4567-89AB-CDEF-GHJK?x=1",
+      "expected": null
+    },
+    {
+      "name": "upper-uri",
+      "input": "DOSSIERMD:connect:v1:DC1-0123-4567-89AB-CDEF-GHJK",
+      "expected": null
+    },
+    {
+      "name": "del",
+      "input": "DC1-0123-4567-89AB-CDEF-GHJK",
+      "expected": null
+    },
+    {
+      "name": "alphabet-0",
+      "input": "DC1-00000000000000000000",
+      "expected": "DC1-0000-0000-0000-0000-0000"
+    },
+    {
+      "name": "alphabet-1",
+      "input": "DC1-11111111111111111111",
+      "expected": "DC1-1111-1111-1111-1111-1111"
+    },
+    {
+      "name": "alphabet-2",
+      "input": "DC1-22222222222222222222",
+      "expected": "DC1-2222-2222-2222-2222-2222"
+    },
+    {
+      "name": "alphabet-3",
+      "input": "DC1-33333333333333333333",
+      "expected": "DC1-3333-3333-3333-3333-3333"
+    },
+    {
+      "name": "alphabet-4",
+      "input": "DC1-44444444444444444444",
+      "expected": "DC1-4444-4444-4444-4444-4444"
+    },
+    {
+      "name": "alphabet-5",
+      "input": "DC1-55555555555555555555",
+      "expected": "DC1-5555-5555-5555-5555-5555"
+    },
+    {
+      "name": "alphabet-6",
+      "input": "DC1-66666666666666666666",
+      "expected": "DC1-6666-6666-6666-6666-6666"
+    },
+    {
+      "name": "alphabet-7",
+      "input": "DC1-77777777777777777777",
+      "expected": "DC1-7777-7777-7777-7777-7777"
+    },
+    {
+      "name": "alphabet-8",
+      "input": "DC1-88888888888888888888",
+      "expected": "DC1-8888-8888-8888-8888-8888"
+    },
+    {
+      "name": "alphabet-9",
+      "input": "DC1-99999999999999999999",
+      "expected": "DC1-9999-9999-9999-9999-9999"
+    },
+    {
+      "name": "alphabet-A",
+      "input": "DC1-AAAAAAAAAAAAAAAAAAAA",
+      "expected": "DC1-AAAA-AAAA-AAAA-AAAA-AAAA"
+    },
+    {
+      "name": "alphabet-B",
+      "input": "DC1-BBBBBBBBBBBBBBBBBBBB",
+      "expected": "DC1-BBBB-BBBB-BBBB-BBBB-BBBB"
+    },
+    {
+      "name": "alphabet-C",
+      "input": "DC1-CCCCCCCCCCCCCCCCCCCC",
+      "expected": "DC1-CCCC-CCCC-CCCC-CCCC-CCCC"
+    },
+    {
+      "name": "alphabet-D",
+      "input": "DC1-DDDDDDDDDDDDDDDDDDDD",
+      "expected": "DC1-DDDD-DDDD-DDDD-DDDD-DDDD"
+    },
+    {
+      "name": "alphabet-E",
+      "input": "DC1-EEEEEEEEEEEEEEEEEEEE",
+      "expected": "DC1-EEEE-EEEE-EEEE-EEEE-EEEE"
+    },
+    {
+      "name": "alphabet-F",
+      "input": "DC1-FFFFFFFFFFFFFFFFFFFF",
+      "expected": "DC1-FFFF-FFFF-FFFF-FFFF-FFFF"
+    },
+    {
+      "name": "alphabet-G",
+      "input": "DC1-GGGGGGGGGGGGGGGGGGGG",
+      "expected": "DC1-GGGG-GGGG-GGGG-GGGG-GGGG"
+    },
+    {
+      "name": "alphabet-H",
+      "input": "DC1-HHHHHHHHHHHHHHHHHHHH",
+      "expected": "DC1-HHHH-HHHH-HHHH-HHHH-HHHH"
+    },
+    {
+      "name": "alphabet-J",
+      "input": "DC1-JJJJJJJJJJJJJJJJJJJJ",
+      "expected": "DC1-JJJJ-JJJJ-JJJJ-JJJJ-JJJJ"
+    },
+    {
+      "name": "alphabet-K",
+      "input": "DC1-KKKKKKKKKKKKKKKKKKKK",
+      "expected": "DC1-KKKK-KKKK-KKKK-KKKK-KKKK"
+    },
+    {
+      "name": "alphabet-M",
+      "input": "DC1-MMMMMMMMMMMMMMMMMMMM",
+      "expected": "DC1-MMMM-MMMM-MMMM-MMMM-MMMM"
+    },
+    {
+      "name": "alphabet-N",
+      "input": "DC1-NNNNNNNNNNNNNNNNNNNN",
+      "expected": "DC1-NNNN-NNNN-NNNN-NNNN-NNNN"
+    },
+    {
+      "name": "alphabet-P",
+      "input": "DC1-PPPPPPPPPPPPPPPPPPPP",
+      "expected": "DC1-PPPP-PPPP-PPPP-PPPP-PPPP"
+    },
+    {
+      "name": "alphabet-Q",
+      "input": "DC1-QQQQQQQQQQQQQQQQQQQQ",
+      "expected": "DC1-QQQQ-QQQQ-QQQQ-QQQQ-QQQQ"
+    },
+    {
+      "name": "alphabet-R",
+      "input": "DC1-RRRRRRRRRRRRRRRRRRRR",
+      "expected": "DC1-RRRR-RRRR-RRRR-RRRR-RRRR"
+    },
+    {
+      "name": "alphabet-S",
+      "input": "DC1-SSSSSSSSSSSSSSSSSSSS",
+      "expected": "DC1-SSSS-SSSS-SSSS-SSSS-SSSS"
+    },
+    {
+      "name": "alphabet-T",
+      "input": "DC1-TTTTTTTTTTTTTTTTTTTT",
+      "expected": "DC1-TTTT-TTTT-TTTT-TTTT-TTTT"
+    },
+    {
+      "name": "alphabet-V",
+      "input": "DC1-VVVVVVVVVVVVVVVVVVVV",
+      "expected": "DC1-VVVV-VVVV-VVVV-VVVV-VVVV"
+    },
+    {
+      "name": "alphabet-W",
+      "input": "DC1-WWWWWWWWWWWWWWWWWWWW",
+      "expected": "DC1-WWWW-WWWW-WWWW-WWWW-WWWW"
+    },
+    {
+      "name": "alphabet-X",
+      "input": "DC1-XXXXXXXXXXXXXXXXXXXX",
+      "expected": "DC1-XXXX-XXXX-XXXX-XXXX-XXXX"
+    },
+    {
+      "name": "alphabet-Y",
+      "input": "DC1-YYYYYYYYYYYYYYYYYYYY",
+      "expected": "DC1-YYYY-YYYY-YYYY-YYYY-YYYY"
+    },
+    {
+      "name": "alphabet-Z",
+      "input": "DC1-ZZZZZZZZZZZZZZZZZZZZ",
+      "expected": "DC1-ZZZZ-ZZZZ-ZZZZ-ZZZZ-ZZZZ"
+    },
+    {
+      "name": "max-boundary",
+      "input": "                                                                                                                                                                                                                                    DC1-0123-4567-89AB-CDEF-GHJK",
+      "expected": "DC1-0123-4567-89AB-CDEF-GHJK"
+    },
+    {
+      "name": "newline-suffix",
+      "input": "DC1-0123-4567-89AB-CDEF-GHJK\n",
+      "expected": null
+    },
+    {
+      "name": "tab-prefix",
+      "input": "\tDC1-0123-4567-89AB-CDEF-GHJK",
+      "expected": null
+    }
+  ]
+}

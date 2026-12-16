@@ -1,0 +1,4960 @@
+{
+  "version": "nih-fnb-adult-ul-2026-10-16-v1",
+  "references": [
+    {
+      "key": "vitamin_c_mg",
+      "amount": 2000,
+      "unit": "mg",
+      "min_age": 19,
+      "max_age": null,
+      "population": "general_adult",
+      "source": "NIH/FNB",
+      "source_url": "https://ods.od.nih.gov/factsheets/VitaminC-HealthProfessional/",
+      "scope": "all_sources",
+      "form": null,
+      "availability": "established",
+      "version": "nih-fnb-adult-ul-2026-10-16-v1"
+    },
+    {
+      "key": "vitamin_d_iu",
+      "amount": 4000,
+      "unit": "IU",
+      "min_age": 19,
+      "max_age": null,
+      "population": "general_adult",
+      "source": "NIH/FNB",
+      "source_url": "https://ods.od.nih.gov/factsheets/VitaminD-HealthProfessional/",
+      "scope": "all_sources",
+      "form": null,
+      "availability": "established",
+      "version": "nih-fnb-adult-ul-2026-10-16-v1"
+    },
+    {
+      "key": "iron_mg",
+      "amount": 45,
+      "unit": "mg",
+      "min_age": 19,
+      "max_age": null,
+      "population": "general_adult",
+      "source": "NIH/FNB",
+      "source_url": "https://ods.od.nih.gov/factsheets/Iron-HealthProfessional/",
+      "scope": "all_sources",
+      "form": null,
+      "availability": "established",
+      "version": "nih-fnb-adult-ul-2026-10-16-v1"
+    },
+    {
+      "key": "calcium_mg",
+      "amount": 2500,
+      "unit": "mg",
+      "min_age": 19,
+      "max_age": 50,
+      "population": "general_adult",
+      "source": "NIH/FNB",
+      "source_url": "https://ods.od.nih.gov/factsheets/Calcium-HealthProfessional/",
+      "scope": "all_sources",
+      "form": null,
+      "availability": "established",
+      "version": "nih-fnb-adult-ul-2026-10-16-v1"
+    },
+    {
+      "key": "calcium_mg",
+      "amount": 2000,
+      "unit": "mg",
+      "min_age": 51,
+      "max_age": null,
+      "population": "general_adult",
+      "source": "NIH/FNB",
+      "source_url": "https://ods.od.nih.gov/factsheets/Calcium-HealthProfessional/",
+      "scope": "all_sources",
+      "form": null,
+      "availability": "established",
+      "version": "nih-fnb-adult-ul-2026-10-16-v1"
+    },
+    {
+      "key": "zinc_mg",
+      "amount": 40,
+      "unit": "mg",
+      "min_age": 19,
+      "max_age": null,
+      "population": "general_adult",
+      "source": "NIH/FNB",
+      "source_url": "https://ods.od.nih.gov/factsheets/Zinc-HealthProfessional/",
+      "scope": "all_sources",
+      "form": null,
+      "availability": "established",
+      "version": "nih-fnb-adult-ul-2026-10-16-v1"
+    },
+    {
+      "key": "magnesium_mg",
+      "amount": 350,
+      "unit": "mg",
+      "min_age": 19,
+      "max_age": null,
+      "population": "general_adult",
+      "source": "NIH/FNB",
+      "source_url": "https://ods.od.nih.gov/factsheets/Magnesium-HealthProfessional/",
+      "scope": "supplements",
+      "form": null,
+      "availability": "established",
+      "version": "nih-fnb-adult-ul-2026-10-16-v1"
+    },
+    {
+      "key": "vitamin_a_ug",
+      "amount": null,
+      "unit": "µg",
+      "min_age": 19,
+      "max_age": null,
+      "population": "general_adult",
+      "source": "NIH/FNB",
+      "source_url": "https://ods.od.nih.gov/factsheets/VitaminA-HealthProfessional/",
+      "scope": "preformed",
+      "form": "preformed vitamin A",
+      "availability": "form_required",
+      "version": "nih-fnb-adult-ul-2026-10-16-v1"
+    },
+    {
+      "key": "folate_ug",
+      "amount": null,
+      "unit": "µg",
+      "min_age": 19,
+      "max_age": null,
+      "population": "general_adult",
+      "source": "NIH/FNB",
+      "source_url": "https://ods.od.nih.gov/factsheets/Folate-HealthProfessional/",
+      "scope": "synthetic",
+      "form": "synthetic folic acid",
+      "availability": "form_required",
+      "version": "nih-fnb-adult-ul-2026-10-16-v1"
+    },
+    {
+      "key": "vitamin_b12_ug",
+      "amount": null,
+      "unit": "µg",
+      "min_age": 19,
+      "max_age": null,
+      "population": "general_adult",
+      "source": "NIH/FNB",
+      "source_url": "https://ods.od.nih.gov/factsheets/VitaminB12-HealthProfessional/",
+      "scope": "all_sources",
+      "form": null,
+      "availability": "not_established",
+      "version": "nih-fnb-adult-ul-2026-10-16-v1"
+    }
+  ],
+  "upper_cases": [
+    {
+      "id": "U01",
+      "key": "vitamin_d_iu",
+      "context": {
+        "as_of": "2026-10-16",
+        "birth_date": "1980-01-02",
+        "birth_year": null,
+        "population": "general_adult"
+      },
+      "age_band": "19_50",
+      "evidence": {
+        "food": {
+          "vitamin_d_iu": 0
+        },
+        "recorded_supplements": {
+          "vitamin_d_iu": 4000
+        },
+        "planned_supplements": {
+          "vitamin_d_iu": 0
+        },
+        "unquantified_doses": 0,
+        "complete": true,
+        "planned_complete": true
+      },
+      "basis": "recorded",
+      "expected": {
+        "status": "within",
+        "amount": 4000,
+        "reason": "within",
+        "reference_amount": 4000,
+        "reference_scope": "all_sources"
+      },
+      "goal": 800
+    },
+    {
+      "id": "U02",
+      "key": "vitamin_d_iu",
+      "context": {
+        "as_of": "2026-10-16",
+        "birth_date": "1980-01-02",
+        "birth_year": null,
+        "population": "general_adult"
+      },
+      "age_band": "19_50",
+      "evidence": {
+        "food": {
+          "vitamin_d_iu": 0
+        },
+        "recorded_supplements": {
+          "vitamin_d_iu": 4000.0001
+        },
+        "planned_supplements": {
+          "vitamin_d_iu": 0
+        },
+        "unquantified_doses": 0,
+        "complete": true,
+        "planned_complete": true
+      },
+      "basis": "recorded",
+      "expected": {
+        "status": "above",
+        "amount": 4000.0001,
+        "reason": "above",
+        "reference_amount": 4000,
+        "reference_scope": "all_sources"
+      }
+    },
+    {
+      "id": "U03",
+      "key": "vitamin_d_iu",
+      "context": {
+        "as_of": "2026-10-16",
+        "birth_date": "1980-01-02",
+        "birth_year": null,
+        "population": "general_adult"
+      },
+      "age_band": "19_50",
+      "evidence": {
+        "food": {
+          "vitamin_d_iu": 0
+        },
+        "recorded_supplements": {
+          "vitamin_d_iu": 5000
+        },
+        "planned_supplements": {
+          "vitamin_d_iu": 0
+        },
+        "unquantified_doses": 0,
+        "complete": true,
+        "planned_complete": true
+      },
+      "basis": "recorded",
+      "expected": {
+        "status": "above",
+        "amount": 5000,
+        "reason": "above",
+        "reference_amount": 4000,
+        "reference_scope": "all_sources"
+      },
+      "goal": 10000
+    },
+    {
+      "id": "U04",
+      "key": "vitamin_b12_ug",
+      "context": {
+        "as_of": "2026-10-16",
+        "birth_date": "1980-01-02",
+        "birth_year": null,
+        "population": "general_adult"
+      },
+      "age_band": "19_50",
+      "evidence": {
+        "food": {
+          "vitamin_b12_ug": 0
+        },
+        "recorded_supplements": {
+          "vitamin_b12_ug": 960
+        },
+        "planned_supplements": {
+          "vitamin_b12_ug": 0
+        },
+        "unquantified_doses": 0,
+        "complete": true,
+        "planned_complete": true
+      },
+      "basis": "recorded",
+      "expected": {
+        "status": "not_established",
+        "amount": 960,
+        "reason": "no_reference",
+        "reference_amount": null,
+        "reference_scope": "all_sources"
+      }
+    },
+    {
+      "id": "U05",
+      "key": "magnesium_mg",
+      "context": {
+        "as_of": "2026-10-16",
+        "birth_date": "1980-01-02",
+        "birth_year": null,
+        "population": "general_adult"
+      },
+      "age_band": "19_50",
+      "evidence": {
+        "food": {
+          "magnesium_mg": 1000
+        },
+        "recorded_supplements": {
+          "magnesium_mg": 350
+        },
+        "planned_supplements": {
+          "magnesium_mg": 0
+        },
+        "unquantified_doses": 0,
+        "complete": true,
+        "planned_complete": true
+      },
+      "basis": "recorded",
+      "expected": {
+        "status": "within",
+        "amount": 350,
+        "reason": "within",
+        "reference_amount": 350,
+        "reference_scope": "supplements"
+      }
+    },
+    {
+      "id": "U06",
+      "key": "magnesium_mg",
+      "context": {
+        "as_of": "2026-10-16",
+        "birth_date": "1980-01-02",
+        "birth_year": null,
+        "population": "general_adult"
+      },
+      "age_band": "19_50",
+      "evidence": {
+        "food": {
+          "magnesium_mg": 1000
+        },
+        "recorded_supplements": {
+          "magnesium_mg": 350.0001
+        },
+        "planned_supplements": {
+          "magnesium_mg": 0
+        },
+        "unquantified_doses": 0,
+        "complete": true,
+        "planned_complete": true
+      },
+      "basis": "recorded",
+      "expected": {
+        "status": "above",
+        "amount": 350.0001,
+        "reason": "above",
+        "reference_amount": 350,
+        "reference_scope": "supplements"
+      }
+    },
+    {
+      "id": "U07",
+      "key": "magnesium_mg",
+      "context": {
+        "as_of": "2026-10-16",
+        "birth_date": "1980-01-02",
+        "birth_year": null,
+        "population": "general_adult"
+      },
+      "age_band": "19_50",
+      "evidence": {
+        "food": {
+          "magnesium_mg": 1000
+        },
+        "recorded_supplements": {
+          "magnesium_mg": 0
+        },
+        "planned_supplements": {
+          "magnesium_mg": 0
+        },
+        "unquantified_doses": 0,
+        "complete": true,
+        "planned_complete": true
+      },
+      "basis": "food_only",
+      "expected": {
+        "status": "not_assessable",
+        "amount": null,
+        "reason": "source_scope_missing",
+        "reference_amount": 350,
+        "reference_scope": "supplements"
+      }
+    },
+    {
+      "id": "U08",
+      "key": "vitamin_a_ug",
+      "context": {
+        "as_of": "2026-10-16",
+        "birth_date": "1980-01-02",
+        "birth_year": null,
+        "population": "general_adult"
+      },
+      "age_band": "19_50",
+      "evidence": {
+        "food": {
+          "vitamin_a_ug": 0
+        },
+        "recorded_supplements": {
+          "vitamin_a_ug": 9000
+        },
+        "planned_supplements": {
+          "vitamin_a_ug": 0
+        },
+        "unquantified_doses": 0,
+        "complete": true,
+        "planned_complete": true
+      },
+      "basis": "recorded",
+      "expected": {
+        "status": "not_assessable",
+        "amount": 9000,
+        "reason": "form_unknown",
+        "reference_amount": null,
+        "reference_scope": "preformed"
+      }
+    },
+    {
+      "id": "U09",
+      "key": "folate_ug",
+      "context": {
+        "as_of": "2026-10-16",
+        "birth_date": "1980-01-02",
+        "birth_year": null,
+        "population": "general_adult"
+      },
+      "age_band": "19_50",
+      "evidence": {
+        "food": {
+          "folate_ug": 0
+        },
+        "recorded_supplements": {
+          "folate_ug": 9000
+        },
+        "planned_supplements": {
+          "folate_ug": 0
+        },
+        "unquantified_doses": 0,
+        "complete": true,
+        "planned_complete": true
+      },
+      "basis": "recorded",
+      "expected": {
+        "status": "not_assessable",
+        "amount": 9000,
+        "reason": "form_unknown",
+        "reference_amount": null,
+        "reference_scope": "synthetic"
+      }
+    },
+    {
+      "id": "U10",
+      "key": "vitamin_d_iu",
+      "context": {
+        "as_of": "2026-10-16",
+        "birth_date": null,
+        "birth_year": null,
+        "population": "general_adult"
+      },
+      "age_band": null,
+      "evidence": {
+        "food": {
+          "vitamin_d_iu": 0
+        },
+        "recorded_supplements": {
+          "vitamin_d_iu": 5000
+        },
+        "planned_supplements": {
+          "vitamin_d_iu": 0
+        },
+        "unquantified_doses": 0,
+        "complete": true,
+        "planned_complete": true
+      },
+      "basis": "recorded",
+      "expected": {
+        "status": "not_assessable",
+        "amount": 5000,
+        "reason": "person_unknown",
+        "reference_amount": null,
+        "reference_scope": null
+      }
+    },
+    {
+      "id": "U11",
+      "key": "vitamin_d_iu",
+      "context": {
+        "as_of": "2026-10-16",
+        "birth_date": "2015-01-02",
+        "birth_year": null,
+        "population": "general_adult"
+      },
+      "age_band": null,
+      "evidence": {
+        "food": {
+          "vitamin_d_iu": 0
+        },
+        "recorded_supplements": {
+          "vitamin_d_iu": 5000
+        },
+        "planned_supplements": {
+          "vitamin_d_iu": 0
+        },
+        "unquantified_doses": 0,
+        "complete": true,
+        "planned_complete": true
+      },
+      "basis": "recorded",
+      "expected": {
+        "status": "not_assessable",
+        "amount": 5000,
+        "reason": "person_unknown",
+        "reference_amount": null,
+        "reference_scope": null
+      }
+    },
+    {
+      "id": "U12",
+      "key": "vitamin_d_iu",
+      "context": {
+        "as_of": "2026-10-16",
+        "birth_date": null,
+        "birth_year": 2007,
+        "population": "general_adult"
+      },
+      "age_band": null,
+      "evidence": {
+        "food": {
+          "vitamin_d_iu": 0
+        },
+        "recorded_supplements": {
+          "vitamin_d_iu": 5000
+        },
+        "planned_supplements": {
+          "vitamin_d_iu": 0
+        },
+        "unquantified_doses": 0,
+        "complete": true,
+        "planned_complete": true
+      },
+      "basis": "recorded",
+      "expected": {
+        "status": "not_assessable",
+        "amount": 5000,
+        "reason": "person_unknown",
+        "reference_amount": null,
+        "reference_scope": null
+      }
+    },
+    {
+      "id": "U13",
+      "key": "calcium_mg",
+      "context": {
+        "as_of": "2026-10-16",
+        "birth_date": "1976-10-16",
+        "birth_year": null,
+        "population": "general_adult"
+      },
+      "age_band": "19_50",
+      "evidence": {
+        "food": {
+          "calcium_mg": 0
+        },
+        "recorded_supplements": {
+          "calcium_mg": 2200
+        },
+        "planned_supplements": {
+          "calcium_mg": 0
+        },
+        "unquantified_doses": 0,
+        "complete": true,
+        "planned_complete": true
+      },
+      "basis": "recorded",
+      "expected": {
+        "status": "within",
+        "amount": 2200,
+        "reason": "within",
+        "reference_amount": 2500,
+        "reference_scope": "all_sources"
+      }
+    },
+    {
+      "id": "U14",
+      "key": "calcium_mg",
+      "context": {
+        "as_of": "2026-10-16",
+        "birth_date": "1975-10-16",
+        "birth_year": null,
+        "population": "general_adult"
+      },
+      "age_band": "51_plus",
+      "evidence": {
+        "food": {
+          "calcium_mg": 0
+        },
+        "recorded_supplements": {
+          "calcium_mg": 2200
+        },
+        "planned_supplements": {
+          "calcium_mg": 0
+        },
+        "unquantified_doses": 0,
+        "complete": true,
+        "planned_complete": true
+      },
+      "basis": "recorded",
+      "expected": {
+        "status": "above",
+        "amount": 2200,
+        "reason": "above",
+        "reference_amount": 2000,
+        "reference_scope": "all_sources"
+      }
+    },
+    {
+      "id": "U15",
+      "key": "calcium_mg",
+      "context": {
+        "as_of": "2026-10-16",
+        "birth_date": null,
+        "birth_year": 1975,
+        "population": "general_adult"
+      },
+      "age_band": null,
+      "evidence": {
+        "food": {
+          "calcium_mg": 0
+        },
+        "recorded_supplements": {
+          "calcium_mg": 2200
+        },
+        "planned_supplements": {
+          "calcium_mg": 0
+        },
+        "unquantified_doses": 0,
+        "complete": true,
+        "planned_complete": true
+      },
+      "basis": "recorded",
+      "expected": {
+        "status": "not_assessable",
+        "amount": 2200,
+        "reason": "person_unknown",
+        "reference_amount": null,
+        "reference_scope": null
+      }
+    },
+    {
+      "id": "U16",
+      "key": "vitamin_d_iu",
+      "context": {
+        "as_of": "2026-10-16",
+        "birth_date": "1980-01-02",
+        "birth_year": null,
+        "population": "unsupported"
+      },
+      "age_band": "19_50",
+      "evidence": {
+        "food": {
+          "vitamin_d_iu": 0
+        },
+        "recorded_supplements": {
+          "vitamin_d_iu": 5000
+        },
+        "planned_supplements": {
+          "vitamin_d_iu": 0
+        },
+        "unquantified_doses": 0,
+        "complete": true,
+        "planned_complete": true
+      },
+      "basis": "recorded",
+      "expected": {
+        "status": "not_assessable",
+        "amount": 5000,
+        "reason": "person_unknown",
+        "reference_amount": 4000,
+        "reference_scope": "all_sources"
+      }
+    },
+    {
+      "id": "U17",
+      "key": "vitamin_d_iu",
+      "context": {
+        "as_of": "2026-10-16",
+        "birth_date": "1980-01-02",
+        "birth_year": null,
+        "population": "unknown"
+      },
+      "age_band": "19_50",
+      "evidence": {
+        "food": {
+          "vitamin_d_iu": 0
+        },
+        "recorded_supplements": {
+          "vitamin_d_iu": 5000
+        },
+        "planned_supplements": {
+          "vitamin_d_iu": 0
+        },
+        "unquantified_doses": 0,
+        "complete": true,
+        "planned_complete": true
+      },
+      "basis": "recorded",
+      "expected": {
+        "status": "not_assessable",
+        "amount": 5000,
+        "reason": "person_unknown",
+        "reference_amount": 4000,
+        "reference_scope": "all_sources"
+      }
+    },
+    {
+      "id": "U18",
+      "key": "vitamin_d_iu",
+      "context": {
+        "as_of": "2026-10-16",
+        "birth_date": "1980-01-02",
+        "birth_year": null,
+        "population": "general_adult"
+      },
+      "age_band": "19_50",
+      "evidence": {
+        "food": {
+          "vitamin_d_iu": 0
+        },
+        "recorded_supplements": {
+          "vitamin_d_iu": 1000
+        },
+        "planned_supplements": {
+          "vitamin_d_iu": 0
+        },
+        "unquantified_doses": 1,
+        "complete": true,
+        "planned_complete": true
+      },
+      "basis": "recorded",
+      "expected": {
+        "status": "not_assessable",
+        "amount": 1000,
+        "reason": "intake_incomplete",
+        "reference_amount": 4000,
+        "reference_scope": "all_sources"
+      }
+    },
+    {
+      "id": "U19",
+      "key": "vitamin_d_iu",
+      "context": {
+        "as_of": "2026-10-16",
+        "birth_date": "1980-01-02",
+        "birth_year": null,
+        "population": "general_adult"
+      },
+      "age_band": "19_50",
+      "evidence": {
+        "food": {
+          "vitamin_d_iu": 0
+        },
+        "recorded_supplements": {
+          "vitamin_d_iu": 5000
+        },
+        "planned_supplements": {
+          "vitamin_d_iu": 0
+        },
+        "unquantified_doses": 1,
+        "complete": true,
+        "planned_complete": true
+      },
+      "basis": "recorded",
+      "expected": {
+        "status": "above",
+        "amount": 5000,
+        "reason": "above",
+        "reference_amount": 4000,
+        "reference_scope": "all_sources"
+      }
+    },
+    {
+      "id": "U20-recorded",
+      "key": "vitamin_d_iu",
+      "context": {
+        "as_of": "2026-10-16",
+        "birth_date": "1980-01-02",
+        "birth_year": null,
+        "population": "general_adult"
+      },
+      "age_band": "19_50",
+      "evidence": {
+        "food": {
+          "vitamin_d_iu": 0
+        },
+        "recorded_supplements": {
+          "vitamin_d_iu": 0
+        },
+        "planned_supplements": {
+          "vitamin_d_iu": 5000
+        },
+        "unquantified_doses": 0,
+        "complete": true,
+        "planned_complete": true
+      },
+      "basis": "recorded",
+      "expected": {
+        "status": "not_assessable",
+        "amount": null,
+        "reason": "intake_incomplete",
+        "reference_amount": 4000,
+        "reference_scope": "all_sources"
+      }
+    },
+    {
+      "id": "U20-planned",
+      "key": "vitamin_d_iu",
+      "context": {
+        "as_of": "2026-10-16",
+        "birth_date": "1980-01-02",
+        "birth_year": null,
+        "population": "general_adult"
+      },
+      "age_band": "19_50",
+      "evidence": {
+        "food": {
+          "vitamin_d_iu": 0
+        },
+        "recorded_supplements": {
+          "vitamin_d_iu": 0
+        },
+        "planned_supplements": {
+          "vitamin_d_iu": 5000
+        },
+        "unquantified_doses": 0,
+        "complete": true,
+        "planned_complete": true
+      },
+      "basis": "planned",
+      "expected": {
+        "status": "above",
+        "amount": 5000,
+        "reason": "above",
+        "reference_amount": 4000,
+        "reference_scope": "all_sources"
+      }
+    },
+    {
+      "id": "U21-food-only",
+      "key": "vitamin_d_iu",
+      "context": {
+        "as_of": "2026-10-16",
+        "birth_date": "1980-01-02",
+        "birth_year": null,
+        "population": "general_adult"
+      },
+      "age_band": "19_50",
+      "evidence": {
+        "food": {
+          "vitamin_d_iu": 4000.0001
+        },
+        "recorded_supplements": {
+          "vitamin_d_iu": 90000
+        },
+        "planned_supplements": {
+          "vitamin_d_iu": 0
+        },
+        "unquantified_doses": 0,
+        "complete": true,
+        "planned_complete": true
+      },
+      "basis": "food_only",
+      "expected": {
+        "status": "above",
+        "amount": 4000.0001,
+        "reason": "above",
+        "reference_amount": 4000,
+        "reference_scope": "all_sources"
+      }
+    },
+    {
+      "id": "U22-planned-no-double-count",
+      "key": "vitamin_d_iu",
+      "context": {
+        "as_of": "2026-10-16",
+        "birth_date": "1980-01-02",
+        "birth_year": null,
+        "population": "general_adult"
+      },
+      "age_band": "19_50",
+      "evidence": {
+        "food": {
+          "vitamin_d_iu": 1000
+        },
+        "recorded_supplements": {
+          "vitamin_d_iu": 3000
+        },
+        "planned_supplements": {
+          "vitamin_d_iu": 2000
+        },
+        "unquantified_doses": 0,
+        "complete": true,
+        "planned_complete": true
+      },
+      "basis": "planned",
+      "expected": {
+        "status": "within",
+        "amount": 3000,
+        "reason": "within",
+        "reference_amount": 4000,
+        "reference_scope": "all_sources"
+      }
+    },
+    {
+      "id": "U23-planned-incomplete",
+      "key": "vitamin_d_iu",
+      "context": {
+        "as_of": "2026-10-16",
+        "birth_date": "1980-01-02",
+        "birth_year": null,
+        "population": "general_adult"
+      },
+      "age_band": "19_50",
+      "evidence": {
+        "food": {
+          "vitamin_d_iu": 0
+        },
+        "recorded_supplements": {
+          "vitamin_d_iu": 0
+        },
+        "planned_supplements": {
+          "vitamin_d_iu": 1000
+        },
+        "unquantified_doses": 0,
+        "complete": true,
+        "planned_complete": false
+      },
+      "basis": "planned",
+      "expected": {
+        "status": "not_assessable",
+        "amount": 1000,
+        "reason": "intake_incomplete",
+        "reference_amount": 4000,
+        "reference_scope": "all_sources"
+      }
+    },
+    {
+      "id": "U24-recorded-incomplete",
+      "key": "vitamin_d_iu",
+      "context": {
+        "as_of": "2026-10-16",
+        "birth_date": "1980-01-02",
+        "birth_year": null,
+        "population": "general_adult"
+      },
+      "age_band": "19_50",
+      "evidence": {
+        "food": {
+          "vitamin_d_iu": 1000
+        },
+        "recorded_supplements": {
+          "vitamin_d_iu": 0
+        },
+        "planned_supplements": {
+          "vitamin_d_iu": 0
+        },
+        "unquantified_doses": 0,
+        "complete": false,
+        "planned_complete": true
+      },
+      "basis": "recorded",
+      "expected": {
+        "status": "not_assessable",
+        "amount": 1000,
+        "reason": "intake_incomplete",
+        "reference_amount": 4000,
+        "reference_scope": "all_sources"
+      }
+    },
+    {
+      "id": "U25-incomplete-lower-bound",
+      "key": "vitamin_d_iu",
+      "context": {
+        "as_of": "2026-10-16",
+        "birth_date": "1980-01-02",
+        "birth_year": null,
+        "population": "general_adult"
+      },
+      "age_band": "19_50",
+      "evidence": {
+        "food": {
+          "vitamin_d_iu": 5000
+        },
+        "recorded_supplements": {
+          "vitamin_d_iu": 0
+        },
+        "planned_supplements": {
+          "vitamin_d_iu": 0
+        },
+        "unquantified_doses": 0,
+        "complete": false,
+        "planned_complete": true
+      },
+      "basis": "recorded",
+      "expected": {
+        "status": "above",
+        "amount": 5000,
+        "reason": "above",
+        "reference_amount": 4000,
+        "reference_scope": "all_sources"
+      }
+    },
+    {
+      "id": "U26-undeclared",
+      "key": "vitamin_d_iu",
+      "context": {
+        "as_of": "2026-10-16",
+        "birth_date": "1980-01-02",
+        "birth_year": null,
+        "population": "general_adult"
+      },
+      "age_band": "19_50",
+      "evidence": {
+        "food": {},
+        "recorded_supplements": {},
+        "planned_supplements": {
+          "vitamin_d_iu": 0
+        },
+        "unquantified_doses": 0,
+        "complete": true,
+        "planned_complete": true
+      },
+      "basis": "recorded",
+      "expected": {
+        "status": "not_assessable",
+        "amount": null,
+        "reason": "intake_incomplete",
+        "reference_amount": 4000,
+        "reference_scope": "all_sources"
+      }
+    },
+    {
+      "id": "U27-no-row",
+      "key": "potassium_mg",
+      "context": {
+        "as_of": "2026-10-16",
+        "birth_date": "1980-01-02",
+        "birth_year": null,
+        "population": "general_adult"
+      },
+      "age_band": "19_50",
+      "evidence": {
+        "food": {
+          "potassium_mg": 5000
+        },
+        "recorded_supplements": {
+          "potassium_mg": 0
+        },
+        "planned_supplements": {
+          "potassium_mg": 0
+        },
+        "unquantified_doses": 0,
+        "complete": true,
+        "planned_complete": true
+      },
+      "basis": "recorded",
+      "expected": {
+        "status": "not_established",
+        "amount": 5000,
+        "reason": "no_reference",
+        "reference_amount": null,
+        "reference_scope": null
+      }
+    },
+    {
+      "id": "U28-birthyear-adult",
+      "key": "vitamin_d_iu",
+      "context": {
+        "as_of": "2026-10-16",
+        "birth_date": null,
+        "birth_year": 2006,
+        "population": "general_adult"
+      },
+      "age_band": "19_50",
+      "evidence": {
+        "food": {
+          "vitamin_d_iu": 1000
+        },
+        "recorded_supplements": {
+          "vitamin_d_iu": 0
+        },
+        "planned_supplements": {
+          "vitamin_d_iu": 0
+        },
+        "unquantified_doses": 0,
+        "complete": true,
+        "planned_complete": true
+      },
+      "basis": "recorded",
+      "expected": {
+        "status": "within",
+        "amount": 1000,
+        "reason": "within",
+        "reference_amount": 4000,
+        "reference_scope": "all_sources"
+      }
+    },
+    {
+      "id": "U29-full-date-wins",
+      "key": "vitamin_d_iu",
+      "context": {
+        "as_of": "2026-10-16",
+        "birth_date": "1980-01-02",
+        "birth_year": 2007,
+        "population": "general_adult"
+      },
+      "age_band": "19_50",
+      "evidence": {
+        "food": {
+          "vitamin_d_iu": 1000
+        },
+        "recorded_supplements": {
+          "vitamin_d_iu": 0
+        },
+        "planned_supplements": {
+          "vitamin_d_iu": 0
+        },
+        "unquantified_doses": 0,
+        "complete": true,
+        "planned_complete": true
+      },
+      "basis": "recorded",
+      "expected": {
+        "status": "within",
+        "amount": 1000,
+        "reason": "within",
+        "reference_amount": 4000,
+        "reference_scope": "all_sources"
+      }
+    },
+    {
+      "id": "U30-exactly-19",
+      "key": "vitamin_d_iu",
+      "context": {
+        "as_of": "2026-10-16",
+        "birth_date": "2007-10-16",
+        "birth_year": null,
+        "population": "general_adult"
+      },
+      "age_band": "19_50",
+      "evidence": {
+        "food": {
+          "vitamin_d_iu": 1000
+        },
+        "recorded_supplements": {
+          "vitamin_d_iu": 0
+        },
+        "planned_supplements": {
+          "vitamin_d_iu": 0
+        },
+        "unquantified_doses": 0,
+        "complete": true,
+        "planned_complete": true
+      },
+      "basis": "recorded",
+      "expected": {
+        "status": "within",
+        "amount": 1000,
+        "reason": "within",
+        "reference_amount": 4000,
+        "reference_scope": "all_sources"
+      }
+    },
+    {
+      "id": "U31-under-19",
+      "key": "vitamin_d_iu",
+      "context": {
+        "as_of": "2026-10-16",
+        "birth_date": "2007-10-17",
+        "birth_year": null,
+        "population": "general_adult"
+      },
+      "age_band": null,
+      "evidence": {
+        "food": {
+          "vitamin_d_iu": 5000
+        },
+        "recorded_supplements": {
+          "vitamin_d_iu": 0
+        },
+        "planned_supplements": {
+          "vitamin_d_iu": 0
+        },
+        "unquantified_doses": 0,
+        "complete": true,
+        "planned_complete": true
+      },
+      "basis": "recorded",
+      "expected": {
+        "status": "not_assessable",
+        "amount": 5000,
+        "reason": "person_unknown",
+        "reference_amount": null,
+        "reference_scope": null
+      }
+    },
+    {
+      "id": "U32-future",
+      "key": "vitamin_d_iu",
+      "context": {
+        "as_of": "2026-10-16",
+        "birth_date": "2027-01-01",
+        "birth_year": null,
+        "population": "general_adult"
+      },
+      "age_band": null,
+      "evidence": {
+        "food": {
+          "vitamin_d_iu": 5000
+        },
+        "recorded_supplements": {
+          "vitamin_d_iu": 0
+        },
+        "planned_supplements": {
+          "vitamin_d_iu": 0
+        },
+        "unquantified_doses": 0,
+        "complete": true,
+        "planned_complete": true
+      },
+      "basis": "recorded",
+      "expected": {
+        "status": "not_assessable",
+        "amount": 5000,
+        "reason": "person_unknown",
+        "reference_amount": null,
+        "reference_scope": null
+      }
+    },
+    {
+      "id": "U33-invalid-date",
+      "key": "vitamin_d_iu",
+      "context": {
+        "as_of": "2026-10-16",
+        "birth_date": "1980-02-30",
+        "birth_year": null,
+        "population": "general_adult"
+      },
+      "age_band": null,
+      "evidence": {
+        "food": {
+          "vitamin_d_iu": 5000
+        },
+        "recorded_supplements": {
+          "vitamin_d_iu": 0
+        },
+        "planned_supplements": {
+          "vitamin_d_iu": 0
+        },
+        "unquantified_doses": 0,
+        "complete": true,
+        "planned_complete": true
+      },
+      "basis": "recorded",
+      "expected": {
+        "status": "not_assessable",
+        "amount": 5000,
+        "reason": "person_unknown",
+        "reference_amount": null,
+        "reference_scope": null
+      }
+    },
+    {
+      "id": "U34-birthyear-50",
+      "key": "vitamin_d_iu",
+      "context": {
+        "as_of": "2026-10-16",
+        "birth_date": null,
+        "birth_year": 1976,
+        "population": "general_adult"
+      },
+      "age_band": "19_50",
+      "evidence": {
+        "food": {
+          "vitamin_d_iu": 1000
+        },
+        "recorded_supplements": {
+          "vitamin_d_iu": 0
+        },
+        "planned_supplements": {
+          "vitamin_d_iu": 0
+        },
+        "unquantified_doses": 0,
+        "complete": true,
+        "planned_complete": true
+      },
+      "basis": "recorded",
+      "expected": {
+        "status": "within",
+        "amount": 1000,
+        "reason": "within",
+        "reference_amount": 4000,
+        "reference_scope": "all_sources"
+      }
+    },
+    {
+      "id": "U35-birthyear-51-plus",
+      "key": "vitamin_d_iu",
+      "context": {
+        "as_of": "2026-10-16",
+        "birth_date": null,
+        "birth_year": 1974,
+        "population": "general_adult"
+      },
+      "age_band": "51_plus",
+      "evidence": {
+        "food": {
+          "vitamin_d_iu": 1000
+        },
+        "recorded_supplements": {
+          "vitamin_d_iu": 0
+        },
+        "planned_supplements": {
+          "vitamin_d_iu": 0
+        },
+        "unquantified_doses": 0,
+        "complete": true,
+        "planned_complete": true
+      },
+      "basis": "recorded",
+      "expected": {
+        "status": "within",
+        "amount": 1000,
+        "reason": "within",
+        "reference_amount": 4000,
+        "reference_scope": "all_sources"
+      }
+    },
+    {
+      "id": "U36-missing-population",
+      "key": "vitamin_d_iu",
+      "context": {
+        "as_of": "2026-10-16",
+        "birth_date": "1980-01-02",
+        "birth_year": null
+      },
+      "age_band": "19_50",
+      "evidence": {
+        "food": {
+          "vitamin_d_iu": 5000
+        },
+        "recorded_supplements": {
+          "vitamin_d_iu": 0
+        },
+        "planned_supplements": {
+          "vitamin_d_iu": 0
+        },
+        "unquantified_doses": 0,
+        "complete": true,
+        "planned_complete": true
+      },
+      "basis": "recorded",
+      "expected": {
+        "status": "not_assessable",
+        "amount": 5000,
+        "reason": "person_unknown",
+        "reference_amount": 4000,
+        "reference_scope": "all_sources"
+      }
+    },
+    {
+      "id": "U37-magnesium-planned",
+      "key": "magnesium_mg",
+      "context": {
+        "as_of": "2026-10-16",
+        "birth_date": "1980-01-02",
+        "birth_year": null,
+        "population": "general_adult"
+      },
+      "age_band": "19_50",
+      "evidence": {
+        "food": {
+          "magnesium_mg": 1000
+        },
+        "recorded_supplements": {
+          "magnesium_mg": 100
+        },
+        "planned_supplements": {
+          "magnesium_mg": 350.0001
+        },
+        "unquantified_doses": 0,
+        "complete": true,
+        "planned_complete": true
+      },
+      "basis": "planned",
+      "expected": {
+        "status": "above",
+        "amount": 350.0001,
+        "reason": "above",
+        "reference_amount": 350,
+        "reference_scope": "supplements"
+      }
+    },
+    {
+      "id": "U38-planned-incomplete-above",
+      "key": "vitamin_d_iu",
+      "context": {
+        "as_of": "2026-10-16",
+        "birth_date": "1980-01-02",
+        "birth_year": null,
+        "population": "general_adult"
+      },
+      "age_band": "19_50",
+      "evidence": {
+        "food": {
+          "vitamin_d_iu": 0
+        },
+        "recorded_supplements": {
+          "vitamin_d_iu": 0
+        },
+        "planned_supplements": {
+          "vitamin_d_iu": 5000
+        },
+        "unquantified_doses": 0,
+        "complete": true,
+        "planned_complete": false
+      },
+      "basis": "planned",
+      "expected": {
+        "status": "above",
+        "amount": 5000,
+        "reason": "above",
+        "reference_amount": 4000,
+        "reference_scope": "all_sources"
+      }
+    },
+    {
+      "id": "U39-plan-independent-of-recorded",
+      "key": "vitamin_d_iu",
+      "context": {
+        "as_of": "2026-10-16",
+        "birth_date": "1980-01-02",
+        "birth_year": null,
+        "population": "general_adult"
+      },
+      "age_band": "19_50",
+      "evidence": {
+        "food": {
+          "vitamin_d_iu": 0
+        },
+        "recorded_supplements": {
+          "vitamin_d_iu": 0
+        },
+        "planned_supplements": {
+          "vitamin_d_iu": 1000
+        },
+        "unquantified_doses": 1,
+        "complete": false,
+        "planned_complete": true
+      },
+      "basis": "planned",
+      "expected": {
+        "status": "within",
+        "amount": 1000,
+        "reason": "within",
+        "reference_amount": 4000,
+        "reference_scope": "all_sources"
+      }
+    },
+    {
+      "id": "U40-sum-before-comparison",
+      "key": "vitamin_d_iu",
+      "context": {
+        "as_of": "2026-10-16",
+        "birth_date": "1980-01-02",
+        "birth_year": null,
+        "population": "general_adult"
+      },
+      "age_band": "19_50",
+      "evidence": {
+        "food": {
+          "vitamin_d_iu": 3999
+        },
+        "recorded_supplements": {
+          "vitamin_d_iu": 1.0001
+        },
+        "planned_supplements": {
+          "vitamin_d_iu": 0
+        },
+        "unquantified_doses": 0,
+        "complete": true,
+        "planned_complete": true
+      },
+      "basis": "recorded",
+      "expected": {
+        "status": "above",
+        "amount": 4000.0001,
+        "reason": "above",
+        "reference_amount": 4000,
+        "reference_scope": "all_sources"
+      }
+    }
+  ],
+  "dose_cases": [
+    {
+      "id": "D01",
+      "override": null,
+      "dose": null,
+      "dose_unit": null,
+      "expected": 1
+    },
+    {
+      "id": "D02",
+      "override": "500 mg",
+      "dose": 1000,
+      "dose_unit": "mg",
+      "expected": 0.5
+    },
+    {
+      "id": "D03",
+      "override": "0,5 g",
+      "dose": 1000,
+      "dose_unit": "mg",
+      "expected": 0.5
+    },
+    {
+      "id": "D04",
+      "override": "0.5 tablet",
+      "dose": 1,
+      "dose_unit": "tablet",
+      "expected": 0.5
+    },
+    {
+      "id": "D05",
+      "override": "4000 IU",
+      "dose": 1000,
+      "dose_unit": "IU",
+      "expected": 4
+    },
+    {
+      "id": "D06",
+      "override": "half a tablet",
+      "dose": 1,
+      "dose_unit": "tablet",
+      "expected": null
+    },
+    {
+      "id": "D07",
+      "override": "500 mg daily",
+      "dose": 1000,
+      "dose_unit": "mg",
+      "expected": null
+    },
+    {
+      "id": "D08",
+      "override": "1/2 tablet",
+      "dose": 1,
+      "dose_unit": "tablet",
+      "expected": null
+    },
+    {
+      "id": "D09",
+      "override": "",
+      "dose": 1000,
+      "dose_unit": "mg",
+      "expected": null
+    },
+    {
+      "id": "D10",
+      "override": "1e3 mg",
+      "dose": 1000,
+      "dose_unit": "mg",
+      "expected": null
+    },
+    {
+      "id": "D11",
+      "override": "5 ml",
+      "dose": 1000,
+      "dose_unit": "mg",
+      "expected": null
+    },
+    {
+      "id": "D12",
+      "override": "500 mg",
+      "dose": 0,
+      "dose_unit": "mg",
+      "expected": null
+    },
+    {
+      "id": "D13",
+      "override": "9999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999 mg",
+      "dose": 1000,
+      "dose_unit": "mg",
+      "expected": null
+    },
+    {
+      "id": "D14",
+      "override": "1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000 g",
+      "dose": 0.001,
+      "dose_unit": "ug",
+      "expected": null
+    },
+    {
+      "id": "D15",
+      "override": "1000 mcg",
+      "dose": 1,
+      "dose_unit": "mg",
+      "expected": 1
+    },
+    {
+      "id": "D16",
+      "override": "  500   MG ",
+      "dose": 1000,
+      "dose_unit": "mg",
+      "expected": 0.5
+    },
+    {
+      "id": "D17",
+      "override": "500 mg",
+      "dose": null,
+      "dose_unit": null,
+      "expected": null
+    },
+    {
+      "id": "D18",
+      "override": "500 mg",
+      "dose": 1000,
+      "dose_unit": "mg",
+      "expected": null
+    },
+    {
+      "id": "D19",
+      "override": "1000 IU",
+      "dose": 25,
+      "dose_unit": "µg",
+      "expected": null
+    },
+    {
+      "id": "D20",
+      "override": "0 mg",
+      "dose": 1000,
+      "dose_unit": "mg",
+      "expected": null
+    },
+    {
+      "id": "D21",
+      "override": "-500 mg",
+      "dose": 1000,
+      "dose_unit": "mg",
+      "expected": null
+    },
+    {
+      "id": "D22",
+      "override": "250 μg",
+      "dose": 0.5,
+      "dose_unit": "mg",
+      "expected": 0.5
+    },
+    {
+      "id": "D23",
+      "override": null,
+      "dose": 1000,
+      "dose_unit": "mg",
+      "expected": 1
+    },
+    {
+      "id": "D24",
+      "override": "2 tablets",
+      "dose": 1,
+      "dose_unit": "tablet",
+      "expected": null
+    },
+    {
+      "id": "D25",
+      "override": "500 mg",
+      "dose": 1000,
+      "dose_unit": " MG ",
+      "expected": 0.5
+    },
+    {
+      "id": "D26",
+      "override": "500mg",
+      "dose": 1000,
+      "dose_unit": "mg",
+      "expected": null
+    },
+    {
+      "id": "D27",
+      "override": "500 µg",
+      "dose": 1,
+      "dose_unit": "mg",
+      "expected": 0.5
+    },
+    {
+      "id": "D28",
+      "override": "1 mg",
+      "dose": 500,
+      "dose_unit": "µg",
+      "expected": 2
+    }
+  ],
+  "day_cases": [
+    {
+      "id": "E01",
+      "day": "2026-10-16",
+      "zone": "Europe/London",
+      "foods": [
+        {
+          "member_id": "m",
+          "logged_on": "2026-10-16",
+          "nutrients": {
+            "vitamin_d_iu": 1000
+          }
+        }
+      ],
+      "supplements": [
+        {
+          "id": "s_d",
+          "member_id": "m",
+          "name": "Vitamin D3",
+          "active": true,
+          "frequency": "daily",
+          "schedule": {
+            "pattern": "weekdays",
+            "every": 1,
+            "weekdays": [
+              4
+            ],
+            "month_day": null,
+            "cycle_on": null,
+            "cycle_off": null,
+            "anchor_date": "2026-10-16",
+            "slots": [
+              {
+                "time": "08:00",
+                "label": null
+              }
+            ],
+            "remind": false,
+            "tz": "Europe/London"
+          },
+          "started_on": "2026-10-16",
+          "ended_on": null,
+          "spans": [
+            {
+              "started_on": "2026-10-16",
+              "ended_on": null
+            }
+          ],
+          "dose": 1,
+          "dose_unit": "tablet",
+          "nutrients": {
+            "vitamin_d_iu": 4000
+          },
+          "reminder_times": []
+        }
+      ],
+      "intakes": [],
+      "complete": true,
+      "expected": {
+        "food": {
+          "vitamin_d_iu": 1000
+        },
+        "recorded_supplements": {},
+        "planned_supplements": {
+          "vitamin_d_iu": 4000
+        },
+        "unquantified_doses": 0,
+        "complete": true,
+        "planned_complete": true
+      }
+    },
+    {
+      "id": "E02",
+      "day": "2026-10-15",
+      "zone": "Europe/London",
+      "foods": [
+        {
+          "member_id": "m",
+          "logged_on": "2026-10-16",
+          "nutrients": {
+            "vitamin_d_iu": 1000
+          }
+        }
+      ],
+      "supplements": [
+        {
+          "id": "s_d",
+          "member_id": "m",
+          "name": "Vitamin D3",
+          "active": true,
+          "frequency": "daily",
+          "schedule": {
+            "pattern": "weekdays",
+            "every": 1,
+            "weekdays": [
+              4
+            ],
+            "month_day": null,
+            "cycle_on": null,
+            "cycle_off": null,
+            "anchor_date": "2026-10-16",
+            "slots": [
+              {
+                "time": "08:00",
+                "label": null
+              }
+            ],
+            "remind": false,
+            "tz": "Europe/London"
+          },
+          "started_on": "2026-10-16",
+          "ended_on": null,
+          "spans": [
+            {
+              "started_on": "2026-10-16",
+              "ended_on": null
+            }
+          ],
+          "dose": 1,
+          "dose_unit": "tablet",
+          "nutrients": {
+            "vitamin_d_iu": 4000
+          },
+          "reminder_times": []
+        }
+      ],
+      "intakes": [],
+      "complete": true,
+      "expected": {
+        "food": {},
+        "recorded_supplements": {},
+        "planned_supplements": {},
+        "unquantified_doses": 0,
+        "complete": true,
+        "planned_complete": true
+      }
+    },
+    {
+      "id": "E03",
+      "day": "2026-10-15",
+      "zone": "Europe/London",
+      "foods": [
+        {
+          "member_id": "m",
+          "logged_on": "2026-10-16",
+          "nutrients": {
+            "vitamin_d_iu": 1000
+          }
+        }
+      ],
+      "supplements": [
+        {
+          "id": "s_d",
+          "member_id": "m",
+          "name": "Vitamin D3",
+          "active": true,
+          "frequency": "daily",
+          "schedule": {
+            "pattern": "weekdays",
+            "every": 1,
+            "weekdays": [
+              4
+            ],
+            "month_day": null,
+            "cycle_on": null,
+            "cycle_off": null,
+            "anchor_date": "2026-10-16",
+            "slots": [
+              {
+                "time": "08:00",
+                "label": null
+              }
+            ],
+            "remind": false,
+            "tz": "Europe/London"
+          },
+          "started_on": "2026-10-16",
+          "ended_on": null,
+          "spans": [
+            {
+              "started_on": "2026-10-16",
+              "ended_on": null
+            }
+          ],
+          "dose": 1,
+          "dose_unit": "tablet",
+          "nutrients": {
+            "vitamin_d_iu": 4000
+          },
+          "reminder_times": []
+        }
+      ],
+      "intakes": [
+        {
+          "id": "i1",
+          "supplement_id": "s_d",
+          "member_id": "m",
+          "taken_on": "2026-10-15",
+          "taken_at": null,
+          "dose": null
+        }
+      ],
+      "complete": true,
+      "expected": {
+        "food": {},
+        "recorded_supplements": {
+          "vitamin_d_iu": 4000
+        },
+        "planned_supplements": {},
+        "unquantified_doses": 0,
+        "complete": true,
+        "planned_complete": true
+      }
+    },
+    {
+      "id": "E04",
+      "day": "2026-10-16",
+      "zone": "Europe/London",
+      "foods": [
+        {
+          "member_id": "m",
+          "logged_on": "2026-10-16",
+          "nutrients": {
+            "vitamin_d_iu": 1000
+          }
+        }
+      ],
+      "supplements": [
+        {
+          "id": "s_d",
+          "member_id": "m",
+          "name": "Vitamin D3",
+          "active": true,
+          "frequency": "as_needed",
+          "schedule": {
+            "pattern": "as_needed",
+            "every": 1,
+            "weekdays": [],
+            "month_day": null,
+            "cycle_on": null,
+            "cycle_off": null,
+            "anchor_date": "2026-10-01",
+            "slots": [],
+            "remind": false,
+            "tz": "Europe/London"
+          },
+          "started_on": "2026-10-01",
+          "ended_on": null,
+          "spans": [
+            {
+              "started_on": "2026-10-01",
+              "ended_on": null
+            }
+          ],
+          "dose": 1,
+          "dose_unit": "tablet",
+          "nutrients": {
+            "vitamin_d_iu": 1000
+          },
+          "reminder_times": []
+        }
+      ],
+      "intakes": [
+        {
+          "id": "i1",
+          "supplement_id": "s_d",
+          "member_id": "m",
+          "taken_on": "2026-10-16",
+          "taken_at": null,
+          "dose": null
+        }
+      ],
+      "complete": true,
+      "expected": {
+        "food": {
+          "vitamin_d_iu": 1000
+        },
+        "recorded_supplements": {
+          "vitamin_d_iu": 1000
+        },
+        "planned_supplements": {},
+        "unquantified_doses": 0,
+        "complete": true,
+        "planned_complete": true
+      }
+    },
+    {
+      "id": "E05",
+      "day": "2026-10-16",
+      "zone": "Europe/London",
+      "foods": [
+        {
+          "member_id": "m",
+          "logged_on": "2026-10-16",
+          "nutrients": {
+            "vitamin_d_iu": 1000
+          }
+        }
+      ],
+      "supplements": [
+        {
+          "id": "s_d",
+          "member_id": "m",
+          "name": "Vitamin D3",
+          "active": true,
+          "frequency": "daily",
+          "schedule": {
+            "pattern": "daily",
+            "every": 1,
+            "weekdays": [],
+            "month_day": null,
+            "cycle_on": null,
+            "cycle_off": null,
+            "anchor_date": "2026-10-01",
+            "slots": [
+              {
+                "time": "08:00",
+                "label": null
+              },
+              {
+                "time": "20:00",
+                "label": null
+              }
+            ],
+            "remind": false,
+            "tz": "Europe/London"
+          },
+          "started_on": "2026-10-01",
+          "ended_on": null,
+          "spans": [
+            {
+              "started_on": "2026-10-01",
+              "ended_on": null
+            }
+          ],
+          "dose": 1,
+          "dose_unit": "tablet",
+          "nutrients": {
+            "vitamin_d_iu": 500
+          },
+          "reminder_times": []
+        }
+      ],
+      "intakes": [],
+      "complete": true,
+      "expected": {
+        "food": {
+          "vitamin_d_iu": 1000
+        },
+        "recorded_supplements": {},
+        "planned_supplements": {
+          "vitamin_d_iu": 1000
+        },
+        "unquantified_doses": 0,
+        "complete": true,
+        "planned_complete": true
+      }
+    },
+    {
+      "id": "E06",
+      "day": "2026-10-10",
+      "zone": "Europe/London",
+      "foods": [
+        {
+          "member_id": "m",
+          "logged_on": "2026-10-16",
+          "nutrients": {
+            "vitamin_d_iu": 1000
+          }
+        }
+      ],
+      "supplements": [
+        {
+          "id": "s_d",
+          "member_id": "m",
+          "name": "Vitamin D3",
+          "active": true,
+          "frequency": "daily",
+          "schedule": {
+            "pattern": "daily",
+            "every": 1,
+            "weekdays": [],
+            "month_day": null,
+            "cycle_on": null,
+            "cycle_off": null,
+            "anchor_date": "2026-10-01",
+            "slots": [
+              {
+                "time": "08:00",
+                "label": null
+              }
+            ],
+            "remind": false,
+            "tz": "Europe/London"
+          },
+          "started_on": "2026-10-01",
+          "ended_on": null,
+          "spans": [
+            {
+              "started_on": "2026-10-01",
+              "ended_on": "2026-10-05"
+            },
+            {
+              "started_on": "2026-10-12",
+              "ended_on": null
+            }
+          ],
+          "dose": 1,
+          "dose_unit": "tablet",
+          "nutrients": {
+            "vitamin_d_iu": 1000
+          },
+          "reminder_times": []
+        }
+      ],
+      "intakes": [],
+      "complete": true,
+      "expected": {
+        "food": {},
+        "recorded_supplements": {},
+        "planned_supplements": {},
+        "unquantified_doses": 0,
+        "complete": true,
+        "planned_complete": true
+      }
+    },
+    {
+      "id": "E07",
+      "day": "2026-10-17",
+      "zone": "Europe/London",
+      "foods": [
+        {
+          "member_id": "m",
+          "logged_on": "2026-10-16",
+          "nutrients": {
+            "vitamin_d_iu": 1000
+          }
+        }
+      ],
+      "supplements": [
+        {
+          "id": "s_d",
+          "member_id": "m",
+          "name": "Vitamin D3",
+          "active": true,
+          "frequency": "daily",
+          "schedule": {
+            "pattern": "daily",
+            "every": 1,
+            "weekdays": [],
+            "month_day": null,
+            "cycle_on": null,
+            "cycle_off": null,
+            "anchor_date": "2026-10-01",
+            "slots": [
+              {
+                "time": "08:00",
+                "label": null
+              }
+            ],
+            "remind": false,
+            "tz": "Europe/London"
+          },
+          "started_on": "2026-10-10",
+          "ended_on": "2026-10-16",
+          "spans": [
+            {
+              "started_on": "2026-10-10",
+              "ended_on": null
+            }
+          ],
+          "dose": 1,
+          "dose_unit": "tablet",
+          "nutrients": {
+            "vitamin_d_iu": 1000
+          },
+          "reminder_times": []
+        }
+      ],
+      "intakes": [],
+      "complete": true,
+      "expected": {
+        "food": {},
+        "recorded_supplements": {},
+        "planned_supplements": {},
+        "unquantified_doses": 0,
+        "complete": true,
+        "planned_complete": true
+      }
+    },
+    {
+      "id": "E08",
+      "day": "2026-10-16",
+      "zone": "Europe/London",
+      "foods": [
+        {
+          "member_id": "m",
+          "logged_on": "2026-10-16",
+          "nutrients": {
+            "vitamin_d_iu": 1000
+          }
+        }
+      ],
+      "supplements": [
+        {
+          "id": "s_d",
+          "member_id": "m",
+          "name": "Vitamin D3",
+          "active": false,
+          "frequency": "daily",
+          "schedule": {
+            "pattern": "daily",
+            "every": 1,
+            "weekdays": [],
+            "month_day": null,
+            "cycle_on": null,
+            "cycle_off": null,
+            "anchor_date": "2026-10-01",
+            "slots": [
+              {
+                "time": "08:00",
+                "label": null
+              }
+            ],
+            "remind": false,
+            "tz": "Europe/London"
+          },
+          "started_on": "2026-10-01",
+          "ended_on": "2026-10-10",
+          "spans": [
+            {
+              "started_on": "2026-10-01",
+              "ended_on": "2026-10-10"
+            }
+          ],
+          "dose": 1,
+          "dose_unit": "tablet",
+          "nutrients": {
+            "vitamin_d_iu": 4000
+          },
+          "reminder_times": []
+        }
+      ],
+      "intakes": [
+        {
+          "id": "i1",
+          "supplement_id": "s_d",
+          "member_id": "m",
+          "taken_on": "2026-10-16",
+          "taken_at": null,
+          "dose": null
+        }
+      ],
+      "complete": true,
+      "expected": {
+        "food": {
+          "vitamin_d_iu": 1000
+        },
+        "recorded_supplements": {
+          "vitamin_d_iu": 4000
+        },
+        "planned_supplements": {},
+        "unquantified_doses": 0,
+        "complete": true,
+        "planned_complete": true
+      }
+    },
+    {
+      "id": "E09",
+      "day": "2026-10-16",
+      "zone": "Europe/London",
+      "foods": [
+        {
+          "member_id": "m",
+          "logged_on": "2026-10-16",
+          "nutrients": {
+            "vitamin_d_iu": 1000
+          }
+        }
+      ],
+      "supplements": [
+        {
+          "id": "s_d",
+          "member_id": "m",
+          "name": "Vitamin D3",
+          "active": false,
+          "frequency": "daily",
+          "schedule": {
+            "pattern": "daily",
+            "every": 1,
+            "weekdays": [],
+            "month_day": null,
+            "cycle_on": null,
+            "cycle_off": null,
+            "anchor_date": "2026-10-01",
+            "slots": [
+              {
+                "time": "08:00",
+                "label": null
+              }
+            ],
+            "remind": false,
+            "tz": "Europe/London"
+          },
+          "started_on": "2026-10-01",
+          "ended_on": null,
+          "spans": [],
+          "dose": 1,
+          "dose_unit": "tablet",
+          "nutrients": {
+            "vitamin_d_iu": 1000
+          },
+          "reminder_times": []
+        }
+      ],
+      "intakes": [],
+      "complete": true,
+      "expected": {
+        "food": {
+          "vitamin_d_iu": 1000
+        },
+        "recorded_supplements": {},
+        "planned_supplements": {},
+        "unquantified_doses": 0,
+        "complete": true,
+        "planned_complete": false
+      }
+    },
+    {
+      "id": "E10",
+      "day": "2026-10-16",
+      "zone": "Europe/London",
+      "foods": [
+        {
+          "member_id": "m",
+          "logged_on": "2026-10-16",
+          "nutrients": {
+            "vitamin_d_iu": 1000
+          }
+        }
+      ],
+      "supplements": [
+        {
+          "id": "s_d",
+          "member_id": "m",
+          "name": "Vitamin D3",
+          "active": true,
+          "frequency": "as_needed",
+          "schedule": {
+            "pattern": "as_needed",
+            "every": 1,
+            "weekdays": [],
+            "month_day": null,
+            "cycle_on": null,
+            "cycle_off": null,
+            "anchor_date": "2026-10-01",
+            "slots": [],
+            "remind": false,
+            "tz": "Europe/London"
+          },
+          "started_on": "2026-10-01",
+          "ended_on": null,
+          "spans": [
+            {
+              "started_on": "2026-10-01",
+              "ended_on": null
+            }
+          ],
+          "dose": 1,
+          "dose_unit": "tablet",
+          "nutrients": {
+            "vitamin_d_iu": 1000
+          },
+          "reminder_times": []
+        }
+      ],
+      "intakes": [
+        {
+          "id": "i1",
+          "supplement_id": "s_d",
+          "member_id": "m",
+          "taken_on": "2026-10-15",
+          "taken_at": "2026-10-15T23:30:00Z",
+          "dose": null
+        }
+      ],
+      "complete": true,
+      "expected": {
+        "food": {
+          "vitamin_d_iu": 1000
+        },
+        "recorded_supplements": {
+          "vitamin_d_iu": 1000
+        },
+        "planned_supplements": {},
+        "unquantified_doses": 0,
+        "complete": true,
+        "planned_complete": true
+      }
+    },
+    {
+      "id": "E11",
+      "day": "2026-10-25",
+      "zone": "Europe/London",
+      "foods": [
+        {
+          "member_id": "m",
+          "logged_on": "2026-10-16",
+          "nutrients": {
+            "vitamin_d_iu": 1000
+          }
+        }
+      ],
+      "supplements": [
+        {
+          "id": "s_d",
+          "member_id": "m",
+          "name": "Vitamin D3",
+          "active": true,
+          "frequency": "as_needed",
+          "schedule": {
+            "pattern": "as_needed",
+            "every": 1,
+            "weekdays": [],
+            "month_day": null,
+            "cycle_on": null,
+            "cycle_off": null,
+            "anchor_date": "2026-10-01",
+            "slots": [],
+            "remind": false,
+            "tz": "Europe/London"
+          },
+          "started_on": "2026-10-01",
+          "ended_on": null,
+          "spans": [
+            {
+              "started_on": "2026-10-01",
+              "ended_on": null
+            }
+          ],
+          "dose": 1,
+          "dose_unit": "tablet",
+          "nutrients": {
+            "vitamin_d_iu": 1000
+          },
+          "reminder_times": []
+        }
+      ],
+      "intakes": [
+        {
+          "id": "i1",
+          "supplement_id": "s_d",
+          "member_id": "m",
+          "taken_on": "2026-10-26",
+          "taken_at": "2026-10-25T23:30:00Z",
+          "dose": null
+        }
+      ],
+      "complete": true,
+      "expected": {
+        "food": {},
+        "recorded_supplements": {
+          "vitamin_d_iu": 1000
+        },
+        "planned_supplements": {},
+        "unquantified_doses": 0,
+        "complete": true,
+        "planned_complete": true
+      }
+    },
+    {
+      "id": "E12",
+      "day": "2026-10-26",
+      "zone": "Europe/London",
+      "foods": [
+        {
+          "member_id": "m",
+          "logged_on": "2026-10-16",
+          "nutrients": {
+            "vitamin_d_iu": 1000
+          }
+        }
+      ],
+      "supplements": [
+        {
+          "id": "s_d",
+          "member_id": "m",
+          "name": "Vitamin D3",
+          "active": true,
+          "frequency": "as_needed",
+          "schedule": {
+            "pattern": "as_needed",
+            "every": 1,
+            "weekdays": [],
+            "month_day": null,
+            "cycle_on": null,
+            "cycle_off": null,
+            "anchor_date": "2026-10-01",
+            "slots": [],
+            "remind": false,
+            "tz": "Europe/London"
+          },
+          "started_on": "2026-10-01",
+          "ended_on": null,
+          "spans": [
+            {
+              "started_on": "2026-10-01",
+              "ended_on": null
+            }
+          ],
+          "dose": 1,
+          "dose_unit": "tablet",
+          "nutrients": {
+            "vitamin_d_iu": 1000
+          },
+          "reminder_times": []
+        }
+      ],
+      "intakes": [
+        {
+          "id": "i1",
+          "supplement_id": "s_d",
+          "member_id": "m",
+          "taken_on": "2026-10-26",
+          "taken_at": "2026-10-25T23:30:00Z",
+          "dose": null
+        }
+      ],
+      "complete": true,
+      "expected": {
+        "food": {},
+        "recorded_supplements": {},
+        "planned_supplements": {},
+        "unquantified_doses": 0,
+        "complete": true,
+        "planned_complete": true
+      }
+    },
+    {
+      "id": "E13",
+      "day": "2026-10-16",
+      "zone": "Asia/Kathmandu",
+      "foods": [
+        {
+          "member_id": "m",
+          "logged_on": "2026-10-16",
+          "nutrients": {
+            "vitamin_d_iu": 1000
+          }
+        }
+      ],
+      "supplements": [
+        {
+          "id": "s_d",
+          "member_id": "m",
+          "name": "Vitamin D3",
+          "active": true,
+          "frequency": "as_needed",
+          "schedule": {
+            "pattern": "as_needed",
+            "every": 1,
+            "weekdays": [],
+            "month_day": null,
+            "cycle_on": null,
+            "cycle_off": null,
+            "anchor_date": "2026-10-01",
+            "slots": [],
+            "remind": false,
+            "tz": "Europe/London"
+          },
+          "started_on": "2026-10-01",
+          "ended_on": null,
+          "spans": [
+            {
+              "started_on": "2026-10-01",
+              "ended_on": null
+            }
+          ],
+          "dose": 1,
+          "dose_unit": "tablet",
+          "nutrients": {
+            "vitamin_d_iu": 1000
+          },
+          "reminder_times": []
+        }
+      ],
+      "intakes": [
+        {
+          "id": "i1",
+          "supplement_id": "s_d",
+          "member_id": "m",
+          "taken_on": "2026-10-15",
+          "taken_at": "2026-10-15T18:30:00Z",
+          "dose": null
+        }
+      ],
+      "complete": true,
+      "expected": {
+        "food": {
+          "vitamin_d_iu": 1000
+        },
+        "recorded_supplements": {
+          "vitamin_d_iu": 1000
+        },
+        "planned_supplements": {},
+        "unquantified_doses": 0,
+        "complete": true,
+        "planned_complete": true
+      }
+    },
+    {
+      "id": "E14",
+      "day": "2026-10-15",
+      "zone": "Asia/Kathmandu",
+      "foods": [
+        {
+          "member_id": "m",
+          "logged_on": "2026-10-16",
+          "nutrients": {
+            "vitamin_d_iu": 1000
+          }
+        }
+      ],
+      "supplements": [
+        {
+          "id": "s_d",
+          "member_id": "m",
+          "name": "Vitamin D3",
+          "active": true,
+          "frequency": "as_needed",
+          "schedule": {
+            "pattern": "as_needed",
+            "every": 1,
+            "weekdays": [],
+            "month_day": null,
+            "cycle_on": null,
+            "cycle_off": null,
+            "anchor_date": "2026-10-01",
+            "slots": [],
+            "remind": false,
+            "tz": "Europe/London"
+          },
+          "started_on": "2026-10-01",
+          "ended_on": null,
+          "spans": [
+            {
+              "started_on": "2026-10-01",
+              "ended_on": null
+            }
+          ],
+          "dose": 1,
+          "dose_unit": "tablet",
+          "nutrients": {
+            "vitamin_d_iu": 1000
+          },
+          "reminder_times": []
+        }
+      ],
+      "intakes": [
+        {
+          "id": "i1",
+          "supplement_id": "s_d",
+          "member_id": "m",
+          "taken_on": "2026-10-15",
+          "taken_at": null,
+          "dose": null
+        }
+      ],
+      "complete": true,
+      "expected": {
+        "food": {},
+        "recorded_supplements": {
+          "vitamin_d_iu": 1000
+        },
+        "planned_supplements": {},
+        "unquantified_doses": 0,
+        "complete": true,
+        "planned_complete": true
+      }
+    },
+    {
+      "id": "E15",
+      "day": "2026-10-16",
+      "zone": "Europe/London",
+      "foods": [
+        {
+          "member_id": "m",
+          "logged_on": "2026-10-16",
+          "nutrients": {
+            "vitamin_d_iu": 1000
+          }
+        }
+      ],
+      "supplements": [
+        {
+          "id": "s_d",
+          "member_id": "m",
+          "name": "Vitamin D3",
+          "active": true,
+          "frequency": "daily",
+          "schedule": {
+            "pattern": "weekdays",
+            "every": 1,
+            "weekdays": [
+              4
+            ],
+            "month_day": null,
+            "cycle_on": null,
+            "cycle_off": null,
+            "anchor_date": "2026-10-16",
+            "slots": [
+              {
+                "time": "08:00",
+                "label": null
+              }
+            ],
+            "remind": false,
+            "tz": "Europe/London"
+          },
+          "started_on": "2026-10-16",
+          "ended_on": null,
+          "spans": [
+            {
+              "started_on": "2026-10-16",
+              "ended_on": null
+            }
+          ],
+          "dose": 1,
+          "dose_unit": "tablet",
+          "nutrients": {
+            "vitamin_d_iu": 4000
+          },
+          "reminder_times": []
+        }
+      ],
+      "intakes": [
+        {
+          "id": "i1",
+          "supplement_id": "s_d",
+          "member_id": "m",
+          "taken_on": "2026-10-16",
+          "taken_at": null,
+          "dose": null
+        },
+        {
+          "id": "i2",
+          "supplement_id": "s_d",
+          "member_id": "m",
+          "taken_on": "2026-10-16",
+          "taken_at": null,
+          "dose": null
+        }
+      ],
+      "complete": true,
+      "expected": {
+        "food": {
+          "vitamin_d_iu": 1000
+        },
+        "recorded_supplements": {
+          "vitamin_d_iu": 8000
+        },
+        "planned_supplements": {
+          "vitamin_d_iu": 4000
+        },
+        "unquantified_doses": 0,
+        "complete": true,
+        "planned_complete": true
+      }
+    },
+    {
+      "id": "E16",
+      "day": "2026-10-16",
+      "zone": "Europe/London",
+      "foods": [
+        {
+          "member_id": "m",
+          "logged_on": "2026-10-16",
+          "nutrients": {
+            "vitamin_d_iu": 1000
+          }
+        }
+      ],
+      "supplements": [
+        {
+          "id": "s_d",
+          "member_id": "m",
+          "name": "Vitamin D3",
+          "active": true,
+          "frequency": "as_needed",
+          "schedule": {
+            "pattern": "as_needed",
+            "every": 1,
+            "weekdays": [],
+            "month_day": null,
+            "cycle_on": null,
+            "cycle_off": null,
+            "anchor_date": "2026-10-01",
+            "slots": [],
+            "remind": false,
+            "tz": "Europe/London"
+          },
+          "started_on": "2026-10-01",
+          "ended_on": null,
+          "spans": [
+            {
+              "started_on": "2026-10-01",
+              "ended_on": null
+            }
+          ],
+          "dose": 1,
+          "dose_unit": "tablet",
+          "nutrients": {
+            "vitamin_d_iu": 1000
+          },
+          "reminder_times": []
+        }
+      ],
+      "intakes": [
+        {
+          "id": "i1",
+          "supplement_id": "s_d",
+          "member_id": "m",
+          "taken_on": "2026-10-16",
+          "taken_at": null,
+          "dose": null,
+          "status": "skipped"
+        }
+      ],
+      "complete": true,
+      "expected": {
+        "food": {
+          "vitamin_d_iu": 1000
+        },
+        "recorded_supplements": {},
+        "planned_supplements": {},
+        "unquantified_doses": 0,
+        "complete": true,
+        "planned_complete": true
+      }
+    },
+    {
+      "id": "E17",
+      "day": "2026-10-16",
+      "zone": "Europe/London",
+      "foods": [
+        {
+          "member_id": "m",
+          "logged_on": "2026-10-16",
+          "nutrients": {
+            "vitamin_d_iu": 1000
+          }
+        }
+      ],
+      "supplements": [
+        {
+          "id": "s_d",
+          "member_id": "m",
+          "name": "Vitamin D3",
+          "active": true,
+          "frequency": "as_needed",
+          "schedule": {
+            "pattern": "as_needed",
+            "every": 1,
+            "weekdays": [],
+            "month_day": null,
+            "cycle_on": null,
+            "cycle_off": null,
+            "anchor_date": "2026-10-01",
+            "slots": [],
+            "remind": false,
+            "tz": "Europe/London"
+          },
+          "started_on": "2026-10-01",
+          "ended_on": null,
+          "spans": [
+            {
+              "started_on": "2026-10-01",
+              "ended_on": null
+            }
+          ],
+          "dose": 1,
+          "dose_unit": "tablet",
+          "nutrients": {
+            "vitamin_d_iu": 1000
+          },
+          "reminder_times": []
+        }
+      ],
+      "intakes": [
+        {
+          "id": "i1",
+          "supplement_id": "s_d",
+          "member_id": "m",
+          "taken_on": "2026-10-16",
+          "taken_at": null,
+          "dose": "half a tablet",
+          "status": "taken"
+        }
+      ],
+      "complete": true,
+      "expected": {
+        "food": {
+          "vitamin_d_iu": 1000
+        },
+        "recorded_supplements": {},
+        "planned_supplements": {},
+        "unquantified_doses": 1,
+        "complete": true,
+        "planned_complete": true
+      }
+    },
+    {
+      "id": "E18",
+      "day": "2026-10-16",
+      "zone": "Europe/London",
+      "foods": [
+        {
+          "member_id": "m",
+          "logged_on": "2026-10-16",
+          "nutrients": {
+            "vitamin_d_iu": 1000
+          }
+        }
+      ],
+      "supplements": [
+        {
+          "id": "s_d",
+          "member_id": "m",
+          "name": "Vitamin D3",
+          "active": true,
+          "frequency": "as_needed",
+          "schedule": {
+            "pattern": "as_needed",
+            "every": 1,
+            "weekdays": [],
+            "month_day": null,
+            "cycle_on": null,
+            "cycle_off": null,
+            "anchor_date": "2026-10-01",
+            "slots": [],
+            "remind": false,
+            "tz": "Europe/London"
+          },
+          "started_on": "2026-10-01",
+          "ended_on": null,
+          "spans": [
+            {
+              "started_on": "2026-10-01",
+              "ended_on": null
+            }
+          ],
+          "dose": 1,
+          "dose_unit": "tablet",
+          "nutrients": {
+            "vitamin_d_iu": 1000
+          },
+          "reminder_times": []
+        }
+      ],
+      "intakes": [
+        {
+          "id": "i1",
+          "supplement_id": "s_d",
+          "member_id": "m",
+          "taken_on": "2026-10-16",
+          "taken_at": null,
+          "dose": "half a tablet",
+          "status": "skipped"
+        }
+      ],
+      "complete": true,
+      "expected": {
+        "food": {
+          "vitamin_d_iu": 1000
+        },
+        "recorded_supplements": {},
+        "planned_supplements": {},
+        "unquantified_doses": 0,
+        "complete": true,
+        "planned_complete": true
+      }
+    },
+    {
+      "id": "E19",
+      "day": "2026-10-16",
+      "zone": "Europe/London",
+      "foods": [
+        {
+          "member_id": "m",
+          "logged_on": "2026-10-16",
+          "nutrients": {
+            "vitamin_d_iu": 1000
+          }
+        }
+      ],
+      "supplements": [
+        {
+          "id": "s_d",
+          "member_id": "m",
+          "name": "Vitamin D3",
+          "active": true,
+          "frequency": "as_needed",
+          "schedule": {
+            "pattern": "as_needed",
+            "every": 1,
+            "weekdays": [],
+            "month_day": null,
+            "cycle_on": null,
+            "cycle_off": null,
+            "anchor_date": "2026-10-01",
+            "slots": [],
+            "remind": false,
+            "tz": "Europe/London"
+          },
+          "started_on": "2026-10-01",
+          "ended_on": null,
+          "spans": [
+            {
+              "started_on": "2026-10-01",
+              "ended_on": null
+            }
+          ],
+          "dose": 1,
+          "dose_unit": "tablet",
+          "nutrients": {
+            "vitamin_d_iu": 1000
+          },
+          "reminder_times": []
+        }
+      ],
+      "intakes": [
+        {
+          "id": "i1",
+          "supplement_id": "s_d",
+          "member_id": "m2",
+          "taken_on": "2026-10-16",
+          "taken_at": null,
+          "dose": null
+        }
+      ],
+      "complete": true,
+      "expected": {
+        "food": {
+          "vitamin_d_iu": 1000
+        },
+        "recorded_supplements": {},
+        "planned_supplements": {},
+        "unquantified_doses": 1,
+        "complete": true,
+        "planned_complete": true
+      }
+    },
+    {
+      "id": "E20",
+      "day": "2026-10-16",
+      "zone": "Europe/London",
+      "foods": [
+        {
+          "member_id": "m",
+          "logged_on": "2026-10-16",
+          "nutrients": {
+            "vitamin_d_iu": 1000
+          }
+        }
+      ],
+      "supplements": [
+        {
+          "id": "s_d",
+          "member_id": "m",
+          "name": "Vitamin D3",
+          "active": true,
+          "frequency": "as_needed",
+          "schedule": {
+            "pattern": "as_needed",
+            "every": 1,
+            "weekdays": [],
+            "month_day": null,
+            "cycle_on": null,
+            "cycle_off": null,
+            "anchor_date": "2026-10-01",
+            "slots": [],
+            "remind": false,
+            "tz": "Europe/London"
+          },
+          "started_on": "2026-10-01",
+          "ended_on": null,
+          "spans": [
+            {
+              "started_on": "2026-10-01",
+              "ended_on": null
+            }
+          ],
+          "dose": 1,
+          "dose_unit": "tablet",
+          "nutrients": {
+            "vitamin_d_iu": 1000
+          },
+          "reminder_times": []
+        }
+      ],
+      "intakes": [
+        {
+          "id": "i1",
+          "supplement_id": "s_gone",
+          "member_id": "m",
+          "taken_on": "2026-10-16",
+          "taken_at": null,
+          "dose": null
+        }
+      ],
+      "complete": true,
+      "expected": {
+        "food": {
+          "vitamin_d_iu": 1000
+        },
+        "recorded_supplements": {},
+        "planned_supplements": {},
+        "unquantified_doses": 1,
+        "complete": true,
+        "planned_complete": true
+      }
+    },
+    {
+      "id": "E21",
+      "day": "2026-10-16",
+      "zone": "Europe/London",
+      "foods": [
+        {
+          "member_id": "m",
+          "logged_on": "2026-10-16",
+          "nutrients": {
+            "vitamin_d_iu": 1000
+          }
+        }
+      ],
+      "supplements": [
+        {
+          "id": "s_d",
+          "member_id": "m",
+          "name": "Vitamin D3",
+          "active": true,
+          "frequency": "daily",
+          "schedule": {
+            "pattern": "weekdays",
+            "every": 1,
+            "weekdays": [
+              4
+            ],
+            "month_day": null,
+            "cycle_on": null,
+            "cycle_off": null,
+            "anchor_date": "2026-10-16",
+            "slots": [
+              {
+                "time": "08:00",
+                "label": null
+              }
+            ],
+            "remind": false,
+            "tz": "Europe/London"
+          },
+          "started_on": "2026-10-16",
+          "ended_on": null,
+          "spans": [
+            {
+              "started_on": "2026-10-16",
+              "ended_on": null
+            }
+          ],
+          "dose": 1,
+          "dose_unit": "tablet",
+          "nutrients": {
+            "vitamin_d_iu": 4000
+          },
+          "reminder_times": []
+        }
+      ],
+      "intakes": [],
+      "complete": false,
+      "expected": {
+        "food": {
+          "vitamin_d_iu": 1000
+        },
+        "recorded_supplements": {},
+        "planned_supplements": {
+          "vitamin_d_iu": 4000
+        },
+        "unquantified_doses": 0,
+        "complete": false,
+        "planned_complete": false
+      }
+    },
+    {
+      "id": "E22",
+      "day": "2026-10-16",
+      "zone": "Europe/London",
+      "foods": [
+        {
+          "member_id": "m",
+          "logged_on": "2026-10-16",
+          "nutrients": {
+            "vitamin_d_iu": 1000
+          }
+        }
+      ],
+      "supplements": [
+        {
+          "id": "s_d",
+          "member_id": "m",
+          "name": "Vitamin D3",
+          "active": true,
+          "frequency": "as_needed",
+          "schedule": {
+            "pattern": "as_needed",
+            "every": 1,
+            "weekdays": [],
+            "month_day": null,
+            "cycle_on": null,
+            "cycle_off": null,
+            "anchor_date": "2026-10-01",
+            "slots": [],
+            "remind": false,
+            "tz": "Europe/London"
+          },
+          "started_on": "2026-10-01",
+          "ended_on": null,
+          "spans": [
+            {
+              "started_on": "2026-10-01",
+              "ended_on": null
+            }
+          ],
+          "dose": 1,
+          "dose_unit": "tablet",
+          "nutrients": {
+            "vitamin_d_iu": 1000
+          },
+          "reminder_times": []
+        }
+      ],
+      "intakes": [
+        {
+          "id": "i1",
+          "supplement_id": "s_d",
+          "member_id": "m",
+          "taken_on": "2026-10-16",
+          "taken_at": null,
+          "dose": null,
+          "status": "deferred"
+        }
+      ],
+      "complete": true,
+      "expected": {
+        "food": {
+          "vitamin_d_iu": 1000
+        },
+        "recorded_supplements": {},
+        "planned_supplements": {},
+        "unquantified_doses": 0,
+        "complete": false,
+        "planned_complete": true
+      }
+    },
+    {
+      "id": "E23",
+      "day": "2026-10-16",
+      "zone": "Europe/London",
+      "foods": [
+        {
+          "member_id": "m",
+          "logged_on": "2026-10-16",
+          "nutrients": {
+            "vitamin_d_iu": 1000
+          }
+        }
+      ],
+      "supplements": [
+        {
+          "id": "s_mg",
+          "member_id": "m",
+          "name": "Vitamin D3",
+          "active": true,
+          "frequency": "as_needed",
+          "schedule": {
+            "pattern": "as_needed",
+            "every": 1,
+            "weekdays": [],
+            "month_day": null,
+            "cycle_on": null,
+            "cycle_off": null,
+            "anchor_date": "2026-10-01",
+            "slots": [],
+            "remind": false,
+            "tz": "Europe/London"
+          },
+          "started_on": "2026-10-01",
+          "ended_on": null,
+          "spans": [
+            {
+              "started_on": "2026-10-01",
+              "ended_on": null
+            }
+          ],
+          "dose": 1000,
+          "dose_unit": "mg",
+          "nutrients": {
+            "vitamin_d_iu": 1000,
+            "calcium_mg": 500
+          },
+          "reminder_times": []
+        }
+      ],
+      "intakes": [
+        {
+          "id": "i1",
+          "supplement_id": "s_mg",
+          "member_id": "m",
+          "taken_on": "2026-10-16",
+          "taken_at": null,
+          "dose": "500 mg"
+        }
+      ],
+      "complete": true,
+      "expected": {
+        "food": {
+          "vitamin_d_iu": 1000
+        },
+        "recorded_supplements": {
+          "vitamin_d_iu": 500,
+          "calcium_mg": 250
+        },
+        "planned_supplements": {},
+        "unquantified_doses": 0,
+        "complete": true,
+        "planned_complete": true
+      }
+    },
+    {
+      "id": "E24",
+      "day": "2026-10-16",
+      "zone": "Europe/London",
+      "foods": [
+        {
+          "member_id": "m",
+          "logged_on": "2026-10-16",
+          "nutrients": {
+            "vitamin_d_iu": 1000
+          }
+        }
+      ],
+      "supplements": [
+        {
+          "id": "s_none",
+          "member_id": "m",
+          "name": "Vitamin D3",
+          "active": true,
+          "frequency": "as_needed",
+          "schedule": {
+            "pattern": "as_needed",
+            "every": 1,
+            "weekdays": [],
+            "month_day": null,
+            "cycle_on": null,
+            "cycle_off": null,
+            "anchor_date": "2026-10-01",
+            "slots": [],
+            "remind": false,
+            "tz": "Europe/London"
+          },
+          "started_on": "2026-10-01",
+          "ended_on": null,
+          "spans": [
+            {
+              "started_on": "2026-10-01",
+              "ended_on": null
+            }
+          ],
+          "dose": 1,
+          "dose_unit": "tablet",
+          "nutrients": {},
+          "reminder_times": []
+        }
+      ],
+      "intakes": [
+        {
+          "id": "i1",
+          "supplement_id": "s_none",
+          "member_id": "m",
+          "taken_on": "2026-10-16",
+          "taken_at": null,
+          "dose": null
+        },
+        {
+          "id": "i2",
+          "supplement_id": "s_none",
+          "member_id": "m",
+          "taken_on": "2026-10-16",
+          "taken_at": null,
+          "dose": null,
+          "status": null
+        }
+      ],
+      "complete": true,
+      "expected": {
+        "food": {
+          "vitamin_d_iu": 1000
+        },
+        "recorded_supplements": {},
+        "planned_supplements": {},
+        "unquantified_doses": 2,
+        "complete": true,
+        "planned_complete": true
+      }
+    },
+    {
+      "id": "E25",
+      "day": "2026-10-16",
+      "zone": "Europe/London",
+      "foods": [
+        {
+          "member_id": "m",
+          "logged_on": "2026-10-16",
+          "nutrients": {
+            "vitamin_d_iu": 1000
+          }
+        }
+      ],
+      "supplements": [
+        {
+          "id": "s_d",
+          "member_id": "m",
+          "name": "Vitamin D3",
+          "active": true,
+          "frequency": "as_needed",
+          "schedule": {
+            "pattern": "as_needed",
+            "every": 1,
+            "weekdays": [],
+            "month_day": null,
+            "cycle_on": null,
+            "cycle_off": null,
+            "anchor_date": "2026-10-01",
+            "slots": [],
+            "remind": false,
+            "tz": "Europe/London"
+          },
+          "started_on": "2026-10-01",
+          "ended_on": null,
+          "spans": [
+            {
+              "started_on": "2026-10-01",
+              "ended_on": null
+            }
+          ],
+          "dose": 1,
+          "dose_unit": "tablet",
+          "nutrients": {
+            "vitamin_d_iu": 1000
+          },
+          "reminder_times": []
+        }
+      ],
+      "intakes": [
+        {
+          "id": "i1",
+          "supplement_id": "s_d",
+          "member_id": "m",
+          "taken_on": "2026-10-16",
+          "taken_at": "not-a-time",
+          "dose": null
+        },
+        {
+          "id": "i2",
+          "supplement_id": "s_d",
+          "member_id": "m",
+          "taken_on": "2026-10-16",
+          "taken_at": "2026-10-16T09:00:00",
+          "dose": null
+        }
+      ],
+      "complete": true,
+      "expected": {
+        "food": {
+          "vitamin_d_iu": 1000
+        },
+        "recorded_supplements": {},
+        "planned_supplements": {},
+        "unquantified_doses": 0,
+        "complete": false,
+        "planned_complete": true
+      }
+    },
+    {
+      "id": "E26",
+      "day": "2026-10-16",
+      "zone": "Mars/Base",
+      "foods": [
+        {
+          "member_id": "m",
+          "logged_on": "2026-10-16",
+          "nutrients": {
+            "vitamin_d_iu": 1000
+          }
+        }
+      ],
+      "supplements": [
+        {
+          "id": "s_d",
+          "member_id": "m",
+          "name": "Vitamin D3",
+          "active": true,
+          "frequency": "as_needed",
+          "schedule": {
+            "pattern": "as_needed",
+            "every": 1,
+            "weekdays": [],
+            "month_day": null,
+            "cycle_on": null,
+            "cycle_off": null,
+            "anchor_date": "2026-10-01",
+            "slots": [],
+            "remind": false,
+            "tz": "Europe/London"
+          },
+          "started_on": "2026-10-01",
+          "ended_on": null,
+          "spans": [
+            {
+              "started_on": "2026-10-01",
+              "ended_on": null
+            }
+          ],
+          "dose": 1,
+          "dose_unit": "tablet",
+          "nutrients": {
+            "vitamin_d_iu": 1000
+          },
+          "reminder_times": []
+        }
+      ],
+      "intakes": [
+        {
+          "id": "i1",
+          "supplement_id": "s_d",
+          "member_id": "m",
+          "taken_on": "2026-10-16",
+          "taken_at": null,
+          "dose": null
+        },
+        {
+          "id": "i2",
+          "supplement_id": "s_d",
+          "member_id": "m",
+          "taken_on": "2026-10-16",
+          "taken_at": "2026-10-16T09:00:00Z",
+          "dose": null
+        }
+      ],
+      "complete": true,
+      "expected": {
+        "food": {
+          "vitamin_d_iu": 1000
+        },
+        "recorded_supplements": {
+          "vitamin_d_iu": 1000
+        },
+        "planned_supplements": {},
+        "unquantified_doses": 0,
+        "complete": false,
+        "planned_complete": false
+      }
+    },
+    {
+      "id": "E27",
+      "day": "2026-10-16",
+      "zone": "Europe/London",
+      "foods": [
+        {
+          "member_id": "m",
+          "logged_on": "2026-10-16",
+          "nutrients": {
+            "vitamin_d_iu": 1000
+          }
+        }
+      ],
+      "supplements": [
+        {
+          "id": "s_d",
+          "member_id": "m",
+          "name": "Vitamin D3",
+          "active": true,
+          "frequency": "as_needed",
+          "schedule": {
+            "pattern": "as_needed",
+            "every": 1,
+            "weekdays": [],
+            "month_day": null,
+            "cycle_on": null,
+            "cycle_off": null,
+            "anchor_date": "2026-10-01",
+            "slots": [],
+            "remind": false,
+            "tz": "Europe/London"
+          },
+          "started_on": "2026-10-01",
+          "ended_on": null,
+          "spans": [
+            {
+              "started_on": "2026-10-01",
+              "ended_on": null
+            }
+          ],
+          "dose": 1,
+          "dose_unit": "tablet",
+          "nutrients": {
+            "vitamin_d_iu": 1000
+          },
+          "reminder_times": []
+        }
+      ],
+      "intakes": [
+        {
+          "id": "i1",
+          "supplement_id": "s_d",
+          "member_id": "m",
+          "taken_on": "2026-01-01",
+          "taken_at": "2026-10-16T09:00:00Z",
+          "dose": null
+        }
+      ],
+      "complete": true,
+      "expected": {
+        "food": {
+          "vitamin_d_iu": 1000
+        },
+        "recorded_supplements": {
+          "vitamin_d_iu": 1000
+        },
+        "planned_supplements": {},
+        "unquantified_doses": 0,
+        "complete": true,
+        "planned_complete": true
+      }
+    },
+    {
+      "id": "E28",
+      "day": "2026-10-16",
+      "zone": "Europe/London",
+      "foods": [
+        {
+          "member_id": "m",
+          "logged_on": "2026-10-16",
+          "nutrients": {
+            "vitamin_d_iu": 0,
+            "calcium_mg": 300,
+            "iron_mg": 0.1
+          }
+        },
+        {
+          "member_id": "m",
+          "logged_on": "2026-10-16",
+          "nutrients": {
+            "calcium_mg": 200,
+            "iron_mg": 0.2,
+            "zinc_mg": -1
+          }
+        },
+        {
+          "member_id": "m",
+          "logged_on": "2026-10-15",
+          "nutrients": {
+            "calcium_mg": 9999
+          }
+        }
+      ],
+      "supplements": [],
+      "intakes": [],
+      "complete": true,
+      "expected": {
+        "food": {
+          "calcium_mg": 500,
+          "iron_mg": 0.30000000000000004
+        },
+        "recorded_supplements": {},
+        "planned_supplements": {},
+        "unquantified_doses": 0,
+        "complete": false,
+        "planned_complete": false
+      }
+    },
+    {
+      "id": "E29",
+      "day": "2026-10-18",
+      "zone": "Europe/London",
+      "foods": [],
+      "supplements": [
+        {
+          "id": "s_d",
+          "member_id": "m",
+          "name": "Vitamin D3",
+          "active": true,
+          "frequency": "daily",
+          "schedule": {
+            "pattern": "weekdays",
+            "every": 1,
+            "weekdays": [
+              0
+            ],
+            "month_day": null,
+            "cycle_on": null,
+            "cycle_off": null,
+            "anchor_date": "2026-10-01",
+            "slots": [
+              {
+                "time": "00:30",
+                "label": null
+              }
+            ],
+            "remind": false,
+            "tz": "Pacific/Auckland"
+          },
+          "started_on": "2026-10-01",
+          "ended_on": null,
+          "spans": [
+            {
+              "started_on": "2026-10-01",
+              "ended_on": null
+            }
+          ],
+          "dose": 1,
+          "dose_unit": "tablet",
+          "nutrients": {
+            "vitamin_d_iu": 1000
+          },
+          "reminder_times": []
+        }
+      ],
+      "intakes": [],
+      "complete": true,
+      "expected": {
+        "food": {},
+        "recorded_supplements": {},
+        "planned_supplements": {
+          "vitamin_d_iu": 1000
+        },
+        "unquantified_doses": 0,
+        "complete": true,
+        "planned_complete": true
+      }
+    },
+    {
+      "id": "E30",
+      "day": "2026-10-19",
+      "zone": "Europe/London",
+      "foods": [],
+      "supplements": [
+        {
+          "id": "s_d",
+          "member_id": "m",
+          "name": "Vitamin D3",
+          "active": true,
+          "frequency": "daily",
+          "schedule": {
+            "pattern": "weekdays",
+            "every": 1,
+            "weekdays": [
+              0
+            ],
+            "month_day": null,
+            "cycle_on": null,
+            "cycle_off": null,
+            "anchor_date": "2026-10-01",
+            "slots": [
+              {
+                "time": "00:30",
+                "label": null
+              }
+            ],
+            "remind": false,
+            "tz": "Pacific/Auckland"
+          },
+          "started_on": "2026-10-01",
+          "ended_on": null,
+          "spans": [
+            {
+              "started_on": "2026-10-01",
+              "ended_on": null
+            }
+          ],
+          "dose": 1,
+          "dose_unit": "tablet",
+          "nutrients": {
+            "vitamin_d_iu": 1000
+          },
+          "reminder_times": []
+        }
+      ],
+      "intakes": [],
+      "complete": true,
+      "expected": {
+        "food": {},
+        "recorded_supplements": {},
+        "planned_supplements": {},
+        "unquantified_doses": 0,
+        "complete": true,
+        "planned_complete": true
+      }
+    },
+    {
+      "id": "E31",
+      "day": "2026-10-16",
+      "zone": "Europe/London",
+      "foods": [
+        {
+          "member_id": "m",
+          "logged_on": "2026-10-16",
+          "nutrients": {
+            "vitamin_d_iu": 1000
+          }
+        }
+      ],
+      "supplements": [
+        {
+          "id": "s_d",
+          "member_id": "m",
+          "name": "Vitamin D3",
+          "active": true,
+          "frequency": "as_needed",
+          "schedule": {
+            "pattern": "as_needed",
+            "every": 1,
+            "weekdays": [],
+            "month_day": null,
+            "cycle_on": null,
+            "cycle_off": null,
+            "anchor_date": "2026-10-01",
+            "slots": [],
+            "remind": false,
+            "tz": "Europe/London"
+          },
+          "started_on": "2026-10-01",
+          "ended_on": null,
+          "spans": [
+            {
+              "started_on": "2026-10-01",
+              "ended_on": null
+            }
+          ],
+          "dose": 1,
+          "dose_unit": "tablet",
+          "nutrients": {
+            "vitamin_d_iu": 1000
+          },
+          "reminder_times": []
+        }
+      ],
+      "intakes": [
+        {
+          "id": "i1",
+          "supplement_id": "s_d",
+          "member_id": "m",
+          "taken_on": "2026-10-16",
+          "taken_at": null,
+          "dose": "2 tablet"
+        }
+      ],
+      "complete": true,
+      "expected": {
+        "food": {
+          "vitamin_d_iu": 1000
+        },
+        "recorded_supplements": {
+          "vitamin_d_iu": 2000
+        },
+        "planned_supplements": {},
+        "unquantified_doses": 0,
+        "complete": true,
+        "planned_complete": true
+      }
+    },
+    {
+      "id": "E32",
+      "day": "2026-10-16",
+      "zone": "Asia/Kathmandu",
+      "foods": [
+        {
+          "member_id": "m",
+          "logged_on": "2026-10-16",
+          "nutrients": {
+            "vitamin_d_iu": 1000
+          }
+        }
+      ],
+      "supplements": [
+        {
+          "id": "s_d",
+          "member_id": "m",
+          "name": "Vitamin D3",
+          "active": true,
+          "frequency": "as_needed",
+          "schedule": {
+            "pattern": "as_needed",
+            "every": 1,
+            "weekdays": [],
+            "month_day": null,
+            "cycle_on": null,
+            "cycle_off": null,
+            "anchor_date": "2026-10-01",
+            "slots": [],
+            "remind": false,
+            "tz": "Europe/London"
+          },
+          "started_on": "2026-10-01",
+          "ended_on": null,
+          "spans": [
+            {
+              "started_on": "2026-10-01",
+              "ended_on": null
+            }
+          ],
+          "dose": 1,
+          "dose_unit": "tablet",
+          "nutrients": {
+            "vitamin_d_iu": 1000
+          },
+          "reminder_times": []
+        }
+      ],
+      "intakes": [
+        {
+          "id": "i1",
+          "supplement_id": "s_d",
+          "member_id": "m",
+          "taken_on": "2026-10-15",
+          "taken_at": "2026-10-15T18:30:00.123456Z",
+          "dose": null
+        }
+      ],
+      "complete": true,
+      "expected": {
+        "food": {
+          "vitamin_d_iu": 1000
+        },
+        "recorded_supplements": {
+          "vitamin_d_iu": 1000
+        },
+        "planned_supplements": {},
+        "unquantified_doses": 0,
+        "complete": true,
+        "planned_complete": true
+      }
+    },
+    {
+      "id": "E33",
+      "day": "2026-10-15",
+      "zone": "Europe/London",
+      "foods": [
+        {
+          "member_id": "m",
+          "logged_on": "2026-10-16",
+          "nutrients": {
+            "vitamin_d_iu": 1000
+          }
+        }
+      ],
+      "supplements": [
+        {
+          "id": "s_d",
+          "member_id": "m",
+          "name": "Vitamin D3",
+          "active": true,
+          "frequency": "as_needed",
+          "schedule": {
+            "pattern": "as_needed",
+            "every": 1,
+            "weekdays": [],
+            "month_day": null,
+            "cycle_on": null,
+            "cycle_off": null,
+            "anchor_date": "2026-10-01",
+            "slots": [],
+            "remind": false,
+            "tz": "Europe/London"
+          },
+          "started_on": "2026-10-01",
+          "ended_on": null,
+          "spans": [
+            {
+              "started_on": "2026-10-01",
+              "ended_on": null
+            }
+          ],
+          "dose": 1,
+          "dose_unit": "tablet",
+          "nutrients": {
+            "vitamin_d_iu": 1000
+          },
+          "reminder_times": []
+        }
+      ],
+      "intakes": [
+        {
+          "id": "i1",
+          "supplement_id": "s_d",
+          "member_id": "m",
+          "taken_on": "2026-10-16",
+          "taken_at": "2026-10-16T00:15:00+05:45",
+          "dose": null
+        }
+      ],
+      "complete": true,
+      "expected": {
+        "food": {},
+        "recorded_supplements": {
+          "vitamin_d_iu": 1000
+        },
+        "planned_supplements": {},
+        "unquantified_doses": 0,
+        "complete": true,
+        "planned_complete": true
+      }
+    },
+    {
+      "id": "E34",
+      "day": "2026-10-16",
+      "zone": "Europe/London",
+      "foods": [
+        {
+          "member_id": "m",
+          "logged_on": "2026-10-16",
+          "nutrients": {
+            "vitamin_d_iu": 1000
+          }
+        }
+      ],
+      "supplements": [
+        {
+          "id": "s_d",
+          "member_id": "m",
+          "name": "Vitamin D3",
+          "active": true,
+          "frequency": "as_needed",
+          "schedule": {
+            "pattern": "as_needed",
+            "every": 1,
+            "weekdays": [],
+            "month_day": null,
+            "cycle_on": null,
+            "cycle_off": null,
+            "anchor_date": "2026-10-01",
+            "slots": [],
+            "remind": false,
+            "tz": "Europe/London"
+          },
+          "started_on": "2026-10-01",
+          "ended_on": null,
+          "spans": [
+            {
+              "started_on": "2026-10-01",
+              "ended_on": null
+            }
+          ],
+          "dose": 1,
+          "dose_unit": "tablet",
+          "nutrients": {
+            "vitamin_d_iu": 1000
+          },
+          "reminder_times": []
+        }
+      ],
+      "intakes": [
+        {
+          "id": "i1",
+          "supplement_id": "s_d",
+          "member_id": "m",
+          "taken_on": "2026-10-15",
+          "taken_at": "2026-10-15T20:30:00.5-04:00",
+          "dose": null
+        }
+      ],
+      "complete": true,
+      "expected": {
+        "food": {
+          "vitamin_d_iu": 1000
+        },
+        "recorded_supplements": {
+          "vitamin_d_iu": 1000
+        },
+        "planned_supplements": {},
+        "unquantified_doses": 0,
+        "complete": true,
+        "planned_complete": true
+      }
+    }
+  ],
+  "planned_cases": [
+    {
+      "id": "P01",
+      "row": {
+        "id": "s_d",
+        "member_id": "m",
+        "name": "Vitamin D3",
+        "active": true,
+        "frequency": "daily",
+        "schedule": {
+          "pattern": "weekdays",
+          "every": 1,
+          "weekdays": [
+            4
+          ],
+          "month_day": null,
+          "cycle_on": null,
+          "cycle_off": null,
+          "anchor_date": "2026-10-16",
+          "slots": [
+            {
+              "time": "08:00",
+              "label": null
+            }
+          ],
+          "remind": false,
+          "tz": "Europe/London"
+        },
+        "started_on": "2026-10-16",
+        "ended_on": null,
+        "spans": [
+          {
+            "started_on": "2026-10-16",
+            "ended_on": null
+          }
+        ],
+        "dose": 1,
+        "dose_unit": "tablet",
+        "nutrients": {
+          "vitamin_d_iu": 4000
+        },
+        "reminder_times": []
+      },
+      "day": "2026-10-16",
+      "zone": "Europe/London",
+      "expected": 1
+    },
+    {
+      "id": "P02",
+      "row": {
+        "id": "s_d",
+        "member_id": "m",
+        "name": "Vitamin D3",
+        "active": true,
+        "frequency": "daily",
+        "schedule": {
+          "pattern": "weekdays",
+          "every": 1,
+          "weekdays": [
+            4
+          ],
+          "month_day": null,
+          "cycle_on": null,
+          "cycle_off": null,
+          "anchor_date": "2026-10-16",
+          "slots": [
+            {
+              "time": "08:00",
+              "label": null
+            }
+          ],
+          "remind": false,
+          "tz": "Europe/London"
+        },
+        "started_on": "2026-10-16",
+        "ended_on": null,
+        "spans": [
+          {
+            "started_on": "2026-10-16",
+            "ended_on": null
+          }
+        ],
+        "dose": 1,
+        "dose_unit": "tablet",
+        "nutrients": {
+          "vitamin_d_iu": 4000
+        },
+        "reminder_times": []
+      },
+      "day": "2026-10-15",
+      "zone": "Europe/London",
+      "expected": 0
+    },
+    {
+      "id": "P03",
+      "row": {
+        "id": "s_d",
+        "member_id": "m",
+        "name": "Vitamin D3",
+        "active": true,
+        "frequency": "as_needed",
+        "schedule": {
+          "pattern": "as_needed",
+          "every": 1,
+          "weekdays": [],
+          "month_day": null,
+          "cycle_on": null,
+          "cycle_off": null,
+          "anchor_date": "2026-10-01",
+          "slots": [],
+          "remind": false,
+          "tz": "Europe/London"
+        },
+        "started_on": "2026-10-01",
+        "ended_on": null,
+        "spans": [
+          {
+            "started_on": "2026-10-01",
+            "ended_on": null
+          }
+        ],
+        "dose": 1,
+        "dose_unit": "tablet",
+        "nutrients": {
+          "vitamin_d_iu": 1000
+        },
+        "reminder_times": []
+      },
+      "day": "2026-10-16",
+      "zone": "Europe/London",
+      "expected": null
+    },
+    {
+      "id": "P04",
+      "row": {
+        "id": "s_d",
+        "member_id": "m",
+        "name": "Vitamin D3",
+        "active": true,
+        "frequency": "daily",
+        "schedule": {
+          "pattern": "daily",
+          "every": 1,
+          "weekdays": [],
+          "month_day": null,
+          "cycle_on": null,
+          "cycle_off": null,
+          "anchor_date": "2026-10-01",
+          "slots": [
+            {
+              "time": "08:00",
+              "label": null
+            },
+            {
+              "time": "20:00",
+              "label": null
+            }
+          ],
+          "remind": false,
+          "tz": "Europe/London"
+        },
+        "started_on": "2026-10-01",
+        "ended_on": null,
+        "spans": [
+          {
+            "started_on": "2026-10-01",
+            "ended_on": null
+          }
+        ],
+        "dose": 1,
+        "dose_unit": "tablet",
+        "nutrients": {
+          "vitamin_d_iu": 500
+        },
+        "reminder_times": []
+      },
+      "day": "2026-10-16",
+      "zone": "Europe/London",
+      "expected": 2
+    },
+    {
+      "id": "P05",
+      "row": {
+        "id": "s_d",
+        "member_id": "m",
+        "name": "Vitamin D3",
+        "active": true,
+        "frequency": "daily",
+        "schedule": {
+          "pattern": "daily",
+          "every": 1,
+          "weekdays": [],
+          "month_day": null,
+          "cycle_on": null,
+          "cycle_off": null,
+          "anchor_date": "2026-10-01",
+          "slots": [
+            {
+              "time": "08:00",
+              "label": null
+            }
+          ],
+          "remind": false,
+          "tz": "Europe/London"
+        },
+        "started_on": "2026-10-01",
+        "ended_on": null,
+        "spans": [
+          {
+            "started_on": "2026-10-01",
+            "ended_on": "2026-10-05"
+          },
+          {
+            "started_on": "2026-10-12",
+            "ended_on": null
+          }
+        ],
+        "dose": 1,
+        "dose_unit": "tablet",
+        "nutrients": {
+          "vitamin_d_iu": 1000
+        },
+        "reminder_times": []
+      },
+      "day": "2026-10-10",
+      "zone": "Europe/London",
+      "expected": 0
+    },
+    {
+      "id": "P06",
+      "row": {
+        "id": "s_d",
+        "member_id": "m",
+        "name": "Vitamin D3",
+        "active": true,
+        "frequency": "daily",
+        "schedule": {
+          "pattern": "daily",
+          "every": 1,
+          "weekdays": [],
+          "month_day": null,
+          "cycle_on": null,
+          "cycle_off": null,
+          "anchor_date": "2026-10-01",
+          "slots": [
+            {
+              "time": "08:00",
+              "label": null
+            }
+          ],
+          "remind": false,
+          "tz": "Europe/London"
+        },
+        "started_on": "2026-10-01",
+        "ended_on": null,
+        "spans": [
+          {
+            "started_on": "2026-10-01",
+            "ended_on": "2026-10-05"
+          },
+          {
+            "started_on": "2026-10-12",
+            "ended_on": null
+          }
+        ],
+        "dose": 1,
+        "dose_unit": "tablet",
+        "nutrients": {
+          "vitamin_d_iu": 1000
+        },
+        "reminder_times": []
+      },
+      "day": "2026-10-12",
+      "zone": "Europe/London",
+      "expected": 1
+    },
+    {
+      "id": "P07",
+      "row": {
+        "id": "s_d",
+        "member_id": "m",
+        "name": "Vitamin D3",
+        "active": true,
+        "frequency": "daily",
+        "schedule": {
+          "pattern": "daily",
+          "every": 1,
+          "weekdays": [],
+          "month_day": null,
+          "cycle_on": null,
+          "cycle_off": null,
+          "anchor_date": "2026-10-01",
+          "slots": [
+            {
+              "time": "08:00",
+              "label": null
+            }
+          ],
+          "remind": false,
+          "tz": "Europe/London"
+        },
+        "started_on": "2026-10-10",
+        "ended_on": "2026-10-16",
+        "spans": [
+          {
+            "started_on": "2026-10-10",
+            "ended_on": null
+          }
+        ],
+        "dose": 1,
+        "dose_unit": "tablet",
+        "nutrients": {
+          "vitamin_d_iu": 1000
+        },
+        "reminder_times": []
+      },
+      "day": "2026-10-16",
+      "zone": "Europe/London",
+      "expected": 1
+    },
+    {
+      "id": "P08",
+      "row": {
+        "id": "s_d",
+        "member_id": "m",
+        "name": "Vitamin D3",
+        "active": true,
+        "frequency": "daily",
+        "schedule": {
+          "pattern": "daily",
+          "every": 1,
+          "weekdays": [],
+          "month_day": null,
+          "cycle_on": null,
+          "cycle_off": null,
+          "anchor_date": "2026-10-01",
+          "slots": [
+            {
+              "time": "08:00",
+              "label": null
+            }
+          ],
+          "remind": false,
+          "tz": "Europe/London"
+        },
+        "started_on": "2026-10-10",
+        "ended_on": "2026-10-16",
+        "spans": [
+          {
+            "started_on": "2026-10-10",
+            "ended_on": null
+          }
+        ],
+        "dose": 1,
+        "dose_unit": "tablet",
+        "nutrients": {
+          "vitamin_d_iu": 1000
+        },
+        "reminder_times": []
+      },
+      "day": "2026-10-17",
+      "zone": "Europe/London",
+      "expected": 0
+    },
+    {
+      "id": "P09",
+      "row": {
+        "id": "s_d",
+        "member_id": "m",
+        "name": "Vitamin D3",
+        "active": false,
+        "frequency": "daily",
+        "schedule": {
+          "pattern": "daily",
+          "every": 1,
+          "weekdays": [],
+          "month_day": null,
+          "cycle_on": null,
+          "cycle_off": null,
+          "anchor_date": "2026-10-01",
+          "slots": [
+            {
+              "time": "08:00",
+              "label": null
+            }
+          ],
+          "remind": false,
+          "tz": "Europe/London"
+        },
+        "started_on": "2026-10-01",
+        "ended_on": "2026-10-10",
+        "spans": [
+          {
+            "started_on": "2026-10-01",
+            "ended_on": "2026-10-10"
+          }
+        ],
+        "dose": 1,
+        "dose_unit": "tablet",
+        "nutrients": {
+          "vitamin_d_iu": 4000
+        },
+        "reminder_times": []
+      },
+      "day": "2026-10-16",
+      "zone": "Europe/London",
+      "expected": 0
+    },
+    {
+      "id": "P10",
+      "row": {
+        "id": "s_d",
+        "member_id": "m",
+        "name": "Vitamin D3",
+        "active": false,
+        "frequency": "daily",
+        "schedule": {
+          "pattern": "daily",
+          "every": 1,
+          "weekdays": [],
+          "month_day": null,
+          "cycle_on": null,
+          "cycle_off": null,
+          "anchor_date": "2026-10-01",
+          "slots": [
+            {
+              "time": "08:00",
+              "label": null
+            }
+          ],
+          "remind": false,
+          "tz": "Europe/London"
+        },
+        "started_on": "2026-10-01",
+        "ended_on": "2026-10-10",
+        "spans": [
+          {
+            "started_on": "2026-10-01",
+            "ended_on": "2026-10-10"
+          }
+        ],
+        "dose": 1,
+        "dose_unit": "tablet",
+        "nutrients": {
+          "vitamin_d_iu": 4000
+        },
+        "reminder_times": []
+      },
+      "day": "2026-10-05",
+      "zone": "Europe/London",
+      "expected": 1
+    },
+    {
+      "id": "P11",
+      "row": {
+        "id": "s_d",
+        "member_id": "m",
+        "name": "Vitamin D3",
+        "active": false,
+        "frequency": "daily",
+        "schedule": {
+          "pattern": "daily",
+          "every": 1,
+          "weekdays": [],
+          "month_day": null,
+          "cycle_on": null,
+          "cycle_off": null,
+          "anchor_date": "2026-10-01",
+          "slots": [
+            {
+              "time": "08:00",
+              "label": null
+            }
+          ],
+          "remind": false,
+          "tz": "Europe/London"
+        },
+        "started_on": "2026-10-01",
+        "ended_on": null,
+        "spans": [],
+        "dose": 1,
+        "dose_unit": "tablet",
+        "nutrients": {
+          "vitamin_d_iu": 1000
+        },
+        "reminder_times": []
+      },
+      "day": "2026-10-16",
+      "zone": "Europe/London",
+      "expected": null
+    },
+    {
+      "id": "P12",
+      "row": {
+        "id": "s_d",
+        "member_id": "m",
+        "name": "Vitamin D3",
+        "active": true,
+        "frequency": "daily",
+        "schedule": {
+          "pattern": "daily",
+          "every": 1,
+          "weekdays": [],
+          "month_day": null,
+          "cycle_on": null,
+          "cycle_off": null,
+          "anchor_date": "2026-10-01",
+          "slots": [
+            {
+              "time": "08:00",
+              "label": null
+            }
+          ],
+          "remind": false,
+          "tz": "Europe/London"
+        },
+        "started_on": null,
+        "ended_on": null,
+        "spans": [],
+        "dose": 1,
+        "dose_unit": "tablet",
+        "nutrients": {
+          "vitamin_d_iu": 1000
+        },
+        "reminder_times": []
+      },
+      "day": "2026-10-16",
+      "zone": "Europe/London",
+      "expected": null
+    },
+    {
+      "id": "P13",
+      "row": {
+        "id": "s_d",
+        "member_id": "m",
+        "name": "Vitamin D3",
+        "active": true,
+        "frequency": "daily",
+        "schedule": null,
+        "started_on": "2026-10-01",
+        "ended_on": null,
+        "spans": [],
+        "dose": 1,
+        "dose_unit": "tablet",
+        "nutrients": {
+          "vitamin_d_iu": 1000
+        },
+        "reminder_times": []
+      },
+      "day": "2026-10-16",
+      "zone": "Europe/London",
+      "expected": 1
+    },
+    {
+      "id": "P14",
+      "row": {
+        "id": "s_d",
+        "member_id": "m",
+        "name": "Vitamin D3",
+        "active": false,
+        "frequency": "daily",
+        "schedule": {
+          "pattern": "daily",
+          "every": 1,
+          "weekdays": [],
+          "month_day": null,
+          "cycle_on": null,
+          "cycle_off": null,
+          "anchor_date": "2026-10-01",
+          "slots": [
+            {
+              "time": "08:00",
+              "label": null
+            }
+          ],
+          "remind": false,
+          "tz": "Europe/London"
+        },
+        "started_on": "2026-10-01",
+        "ended_on": null,
+        "spans": [
+          {
+            "started_on": "2026-10-01",
+            "ended_on": null
+          }
+        ],
+        "dose": 1,
+        "dose_unit": "tablet",
+        "nutrients": {
+          "vitamin_d_iu": 1000
+        },
+        "reminder_times": []
+      },
+      "day": "2026-10-16",
+      "zone": "Europe/London",
+      "expected": null
+    },
+    {
+      "id": "P15",
+      "row": {
+        "id": "s_d",
+        "member_id": "m",
+        "name": "Vitamin D3",
+        "active": true,
+        "frequency": "daily",
+        "schedule": {
+          "pattern": "weekdays",
+          "every": 1,
+          "weekdays": [
+            0
+          ],
+          "month_day": null,
+          "cycle_on": null,
+          "cycle_off": null,
+          "anchor_date": "2026-10-01",
+          "slots": [
+            {
+              "time": "00:30",
+              "label": null
+            }
+          ],
+          "remind": false,
+          "tz": "Pacific/Auckland"
+        },
+        "started_on": "2026-10-01",
+        "ended_on": null,
+        "spans": [
+          {
+            "started_on": "2026-10-01",
+            "ended_on": null
+          }
+        ],
+        "dose": 1,
+        "dose_unit": "tablet",
+        "nutrients": {
+          "vitamin_d_iu": 1000
+        },
+        "reminder_times": []
+      },
+      "day": "2026-10-18",
+      "zone": "Europe/London",
+      "expected": 1
+    },
+    {
+      "id": "P16",
+      "row": {
+        "id": "s_d",
+        "member_id": "m",
+        "name": "Vitamin D3",
+        "active": true,
+        "frequency": "daily",
+        "schedule": {
+          "pattern": "weekdays",
+          "every": 1,
+          "weekdays": [
+            0
+          ],
+          "month_day": null,
+          "cycle_on": null,
+          "cycle_off": null,
+          "anchor_date": "2026-10-01",
+          "slots": [
+            {
+              "time": "00:30",
+              "label": null
+            }
+          ],
+          "remind": false,
+          "tz": "Pacific/Auckland"
+        },
+        "started_on": "2026-10-01",
+        "ended_on": null,
+        "spans": [
+          {
+            "started_on": "2026-10-01",
+            "ended_on": null
+          }
+        ],
+        "dose": 1,
+        "dose_unit": "tablet",
+        "nutrients": {
+          "vitamin_d_iu": 1000
+        },
+        "reminder_times": []
+      },
+      "day": "2026-10-19",
+      "zone": "Europe/London",
+      "expected": 0
+    },
+    {
+      "id": "P17",
+      "row": {
+        "id": "s_d",
+        "member_id": "m",
+        "name": "Vitamin D3",
+        "active": true,
+        "frequency": "daily",
+        "schedule": {
+          "pattern": "daily",
+          "every": 1,
+          "weekdays": [],
+          "month_day": null,
+          "cycle_on": null,
+          "cycle_off": null,
+          "anchor_date": "2026-10-01",
+          "slots": [
+            {
+              "time": "01:30",
+              "label": null
+            }
+          ],
+          "remind": false,
+          "tz": "Europe/London"
+        },
+        "started_on": "2026-10-01",
+        "ended_on": null,
+        "spans": [
+          {
+            "started_on": "2026-10-01",
+            "ended_on": null
+          }
+        ],
+        "dose": 1,
+        "dose_unit": "tablet",
+        "nutrients": {
+          "vitamin_d_iu": 1000
+        },
+        "reminder_times": []
+      },
+      "day": "2026-10-25",
+      "zone": "Europe/London",
+      "expected": 1
+    },
+    {
+      "id": "P18",
+      "row": {
+        "id": "s_d",
+        "member_id": "m",
+        "name": "Vitamin D3",
+        "active": true,
+        "frequency": "daily",
+        "schedule": {
+          "pattern": "daily",
+          "every": 1,
+          "weekdays": [],
+          "month_day": null,
+          "cycle_on": null,
+          "cycle_off": null,
+          "anchor_date": "2026-10-01",
+          "slots": [
+            {
+              "time": "01:30",
+              "label": null
+            }
+          ],
+          "remind": false,
+          "tz": "Europe/London"
+        },
+        "started_on": "2026-03-01",
+        "ended_on": null,
+        "spans": [
+          {
+            "started_on": "2026-03-01",
+            "ended_on": null
+          }
+        ],
+        "dose": 1,
+        "dose_unit": "tablet",
+        "nutrients": {
+          "vitamin_d_iu": 1000
+        },
+        "reminder_times": []
+      },
+      "day": "2026-03-29",
+      "zone": "Europe/London",
+      "expected": 1
+    },
+    {
+      "id": "P19",
+      "row": {
+        "id": "s_d",
+        "member_id": "m",
+        "name": "Vitamin D3",
+        "active": true,
+        "frequency": "daily",
+        "schedule": {
+          "pattern": "weekdays",
+          "every": 1,
+          "weekdays": [
+            3
+          ],
+          "month_day": null,
+          "cycle_on": null,
+          "cycle_off": null,
+          "anchor_date": "2026-10-01",
+          "slots": [
+            {
+              "time": null,
+              "label": null
+            }
+          ],
+          "remind": false,
+          "tz": "Europe/London"
+        },
+        "started_on": "2026-10-01",
+        "ended_on": null,
+        "spans": [
+          {
+            "started_on": "2026-10-01",
+            "ended_on": null
+          }
+        ],
+        "dose": 1,
+        "dose_unit": "tablet",
+        "nutrients": {
+          "vitamin_d_iu": 1000
+        },
+        "reminder_times": []
+      },
+      "day": "2026-10-15",
+      "zone": "Asia/Kathmandu",
+      "expected": 1
+    },
+    {
+      "id": "P20",
+      "row": {
+        "id": "s_d",
+        "member_id": "m",
+        "name": "Vitamin D3",
+        "active": true,
+        "frequency": "daily",
+        "schedule": {
+          "pattern": "weekdays",
+          "every": 1,
+          "weekdays": [
+            3
+          ],
+          "month_day": null,
+          "cycle_on": null,
+          "cycle_off": null,
+          "anchor_date": "2026-10-01",
+          "slots": [
+            {
+              "time": null,
+              "label": null
+            }
+          ],
+          "remind": false,
+          "tz": "Europe/London"
+        },
+        "started_on": "2026-10-01",
+        "ended_on": null,
+        "spans": [
+          {
+            "started_on": "2026-10-01",
+            "ended_on": null
+          }
+        ],
+        "dose": 1,
+        "dose_unit": "tablet",
+        "nutrients": {
+          "vitamin_d_iu": 1000
+        },
+        "reminder_times": []
+      },
+      "day": "2026-10-16",
+      "zone": "Asia/Kathmandu",
+      "expected": 0
+    }
+  ]
+}

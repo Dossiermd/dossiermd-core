@@ -1,0 +1,11 @@
+{
+  "label": "Contributing",
+  "position": 2,
+  "description": "Common kinds of change to the codebase, and the steps each one needs.",
+  "link": {
+    "type": "generated-index",
+    "slug": "/how-to/contributing",
+    "title": "Contributing",
+    "description": "Common kinds of change to the codebase, and the steps each one needs."
+  }
+}

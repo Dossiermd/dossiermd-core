@@ -1,0 +1,6 @@
+[
+  {
+    "callable": "app.services.record_explanations.lifecycle.request_explanation",
+    "shape": "HTTPException(429, 'explanation concurrency limit reached')"
+  }
+]

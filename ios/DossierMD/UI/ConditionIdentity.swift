@@ -1,0 +1,78 @@
+import Foundation
+
+// When two condition records are "the same condition" for one person. The server is the authority
+// (409 `condition_exists`); this copy only lets the picker mark "Already added" before it has to
+// refuse. TWIN: web lib/conditionIdentity.ts <-> Android ui/ConditionIdentity.kt <-> backend
+// app/services/condition_identity.py; pinned on shared vectors by ConditionIdentityTests.swift.
+//
+// Identity is the catalogue code when BOTH records carry one in the same system, else the
+// normalised name (lowercased, trimmed, whitespace collapsed).
+
+struct ConditionKey: Equatable {
+    let name: String
+    let codeSystem: String?
+    let code: String?
+}
+
+/// Shown on a picker row for a condition the person already has. Byte-identical on every client.
+let ALREADY_ADDED_LABEL = "Already added"
+let CONDITION_EXISTS_CODE = "condition_exists"
+/// The server's own refusal sentence, so a lost-race 409 reads the same as the proactive notice.
+let CONDITION_EXISTS_MESSAGE = "That condition is already on this person's record."
+
+func normaliseConditionName(_ name: String) -> String {
+    // Swift Characters compare by canonical equivalence already; NFC makes the lowercased
+    // string itself match the other clients' and the server's.
+    name.precomposedStringWithCanonicalMapping
+        .split(whereSeparator: { $0.isWhitespace || $0 == "\u{0085}" }).joined(separator: " ").lowercased()
+}
+
+func conditionKey(_ title: String, codeSystem: String?, code: String?) -> ConditionKey {
+    let coded = !(codeSystem ?? "").isEmpty && !(code ?? "").trimmed.isEmpty
+    return ConditionKey(
+        name: normaliseConditionName(title),
+        codeSystem: coded ? codeSystem!.trimmed.lowercased() : nil,
+        code: coded ? code!.trimmed.lowercased() : nil
+    )
+}
+
+func sameCondition(_ a: ConditionKey, _ b: ConditionKey) -> Bool {
+    if let ac = a.code, let bc = b.code, a.codeSystem == b.codeSystem { return ac == bc }
+    return !a.name.isEmpty && a.name == b.name
+}
+
+/// The local calendar day as ISO, for the "ending in the future is still active" rule.
+func localIsoDay(_ now: Date = Date()) -> String {
+    let c = Calendar.current.dateComponents([.year, .month, .day], from: now)
+    return String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
+}
+
+/// Active = no end date, or an end date still in the future. Mirrors the server's `is_active_condition`.
+func isActiveCondition(_ endedOn: String?, today: String = localIsoDay()) -> Bool {
+    (endedOn ?? "").isEmpty || endedOn! > today
+}
+
+/// The person's ACTIVE condition with this identity that a NEW record would duplicate. A new record
+/// that is itself resolved (`newEndedOn` in the past) duplicates nothing, exactly as on the server.
+/// When several match, the oldest by diagnosis date wins (undated last, ties to the later row of the
+/// newest-first list): the closest the client gets to the server's oldest-created copy, which is the
+/// one the hub list keeps. TWIN: web `activeConditionMatch`.
+func activeConditionMatch(
+    _ records: [RecordOut], title: String, codeSystem: String?, code: String?,
+    newEndedOn: String? = nil, today: String = localIsoDay()
+) -> RecordOut? {
+    guard isActiveCondition(newEndedOn, today: today) else { return nil }
+    let key = conditionKey(title, codeSystem: codeSystem, code: code)
+    var oldest: RecordOut?
+    for r in records {
+        guard r.record_type == "condition", isActiveCondition(r.ended_on, today: today),
+              sameCondition(key, conditionKey(r.title, codeSystem: r.code_system, code: r.code)) else { continue }
+        if oldest == nil || (r.occurred_on ?? "9999") <= (oldest!.occurred_on ?? "9999") { oldest = r }
+    }
+    return oldest
+}
+
+/// Byte-identical on every client.
+func conditionExistsCopy(_ personName: String) -> String {
+    "\(personName) already has this condition on their record."
+}

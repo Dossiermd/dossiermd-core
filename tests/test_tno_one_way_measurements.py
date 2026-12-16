@@ -1,0 +1,275 @@
+"""The one-way measurement path is family-specific and explicit.
+
+1. A grant for one family says nothing about another: a mirror into the person's second
+   ``tno_v3`` family stays on the one-way path instead of failing ``vault_grant_family_mismatch``.
+2. An interactive write with no keys is refused with 428 ``vault_locked``; only a request that
+   carries ``X-DossierMD-Background-Write: 1`` (or a write-only API token, or a worker) is
+   written keyless. A keyless overwrite of a custom series is refused, never duplicated.
+"""
+
+from __future__ import annotations
+
+import time
+import uuid
+
+import pytest
+from sqlalchemy import select
+
+import app.db as _db
+from app.models.family import Family, FamilyMember, Membership, Role
+from app.models.measurement import Measurement
+from app.security.boundary import provision_tno_family_key
+from app.security.envelope import ENVELOPE_V2_1, ENVELOPE_V3, envelope_version
+from app.security.grant_context import (
+    BACKGROUND_WRITE_HEADER,
+    EPOCH_STORE,
+    GrantRequestContext,
+    _grant_ctx,
+    has_active_vault_bundle_or_grant,
+    keyless_write_permitted,
+    with_vault_bundle,
+)
+from app.security.tokens import create_token
+from app.security.vault_grant import VaultKeyBundle, seal_vault_grant
+from app.security.xwing import xwing_keygen
+from tests.test_tno_grants_and_lazy_batches import _seed_tno_family
+
+MARKER = {BACKGROUND_WRITE_HEADER: "1"}
+
+
+def _grant(fid: uuid.UUID, dk_std: bytes, token: str, method: str, path: str, seed=None) -> str:
+    return seal_vault_grant(
+        epoch=EPOCH_STORE.current_epoch(),
+        bundle=VaultKeyBundle(
+            family_id=fid,
+            key_epoch=1,
+            dk_standard=bytearray(dk_std),
+            priv_vault_seed=bytearray(seed) if seed is not None else None,
+        ),
+        bearer_token=token,
+        method=method,
+        path=path,
+        timestamp=int(time.time()),
+    )
+
+
+def _reading(mid: uuid.UUID, at: str, **extra) -> dict:
+    return {
+        "member_id": str(mid),
+        "metric_type": "heart_rate",
+        "value": 68.0,
+        "unit": "bpm",
+        "measured_at": at,
+        **extra,
+    }
+
+
+async def _rows(fid: uuid.UUID) -> list[Measurement]:
+    async with _db.SessionLocal() as s:
+        return list(
+            (await s.execute(select(Measurement).where(Measurement.family_id == fid))).scalars()
+        )
+
+
+async def _second_tno_family(user_id: uuid.UUID) -> tuple[uuid.UUID, uuid.UUID]:
+    """A second ``tno_v3`` family the same login belongs to, with their own self person."""
+    async with _db.SessionLocal() as s:
+        fam = Family(name="Second unit")
+        s.add(fam)
+        await s.flush()
+        member = FamilyMember(family_id=fam.id, user_id=user_id, display_name="Owner", is_self=True)
+        s.add_all([member, Membership(user_id=user_id, family_id=fam.id, role=Role.owner)])
+        await s.flush()
+        await provision_tno_family_key(
+            s,
+            fam.id,
+            owner_user_id=user_id,
+            wrapped_vk=b"client-wrapped-vk-placeholder",
+            pub_vault=xwing_keygen().public_key,
+            pub_vault_private=xwing_keygen().public_key,
+        )
+        await s.commit()
+        return fam.id, member.id
+
+
+@pytest.mark.asyncio
+async def test_mirror_into_a_second_tno_family_stays_one_way_under_the_first_familys_grant(
+    client,
+):
+    uid, fid, mid, tv, dk_std, _dkp, _vkp, _vpkp = await _seed_tno_family(
+        email="two-families@example.com"
+    )
+    sib_fid, sib_mid = await _second_tno_family(uid)
+    token = create_token(str(uid), "access", token_version=tv)
+    path = f"/families/{fid}/measurements"
+
+    r = await client.post(
+        path,
+        headers={
+            "Authorization": f"Bearer {token}",
+            "X-Vault-Grant": _grant(fid, dk_std, token, "POST", path),
+        },
+        json=_reading(mid, "2026-06-01T10:00:00Z"),
+    )
+    # Before the fix: 403 vault_grant_family_mismatch (the sibling was opened with fid's grant).
+    assert r.status_code == 201, r.text
+
+    primary = await _rows(fid)
+    mirror = await _rows(sib_fid)
+    assert len(primary) == 1 and envelope_version(primary[0].value_ciphertext) == ENVELOPE_V2_1
+    assert len(mirror) == 1 and mirror[0].member_id == sib_mid
+    assert mirror[0].origin_id == primary[0].id
+    # The sibling's keys were never presented: its copy is sealed one-way to its pub_vault.
+    assert envelope_version(mirror[0].value_ciphertext) == ENVELOPE_V3
+
+
+def test_the_key_check_is_family_specific():
+    EPOCH_STORE.reset_for_tests()
+    fid, other = uuid.uuid4(), uuid.uuid4()
+    header = _grant(fid, b"\x01" * 32, "bearer", "POST", "/x")
+    ctx = GrantRequestContext(
+        bearer_token="bearer",  # noqa: S106 - a test AAD value
+        grant_header=header,
+        method="POST",
+        path="/x",
+        received_at=int(time.time()),
+    )
+    tok = _grant_ctx.set(ctx)
+    try:
+        assert has_active_vault_bundle_or_grant(other) is False
+        assert has_active_vault_bundle_or_grant(fid) is True
+        assert has_active_vault_bundle_or_grant(other) is False  # cached, not re-opened
+        assert ctx.grant_family_id == fid
+        # An unopenable grant is "present": the keyed path must raise its own typed error.
+        ctx2 = GrantRequestContext(bearer_token="bearer", grant_header="AAAA", method="POST")  # noqa: S106
+        _grant_ctx.set(ctx2)
+        assert has_active_vault_bundle_or_grant(fid) is True
+    finally:
+        ctx.clear()
+        _grant_ctx.reset(tok)
+
+
+def test_keyless_writes_are_permitted_only_outside_a_request_or_when_marked():
+    assert keyless_write_permitted() is True  # worker / cron / CLI: no request at all
+    bundle = VaultKeyBundle(family_id=uuid.uuid4(), key_epoch=1, dk_standard=bytearray(32))
+    with with_vault_bundle(bundle):
+        assert keyless_write_permitted() is True  # a worker ticket context has no method
+    tok = _grant_ctx.set(GrantRequestContext(method="POST", path="/x"))
+    try:
+        assert keyless_write_permitted() is False  # an ordinary interactive request
+    finally:
+        _grant_ctx.reset(tok)
+    tok = _grant_ctx.set(GrantRequestContext(method="POST", path="/x", blind_ingest_only=True))
+    try:
+        assert keyless_write_permitted() is True  # write-only token / accepted background write
+    finally:
+        _grant_ctx.reset(tok)
+
+
+@pytest.mark.asyncio
+async def test_interactive_write_without_keys_is_refused_and_only_the_marker_goes_one_way(
+    client,
+):
+    uid, fid, mid, tv, _dk, _dkp, _vkp, _vpkp = await _seed_tno_family(
+        email="marker@example.com", mask_member_name=True
+    )
+    auth = {"Authorization": f"Bearer {create_token(str(uid), 'access', token_version=tv)}"}
+    single = f"/families/{fid}/measurements"
+    batch = f"/families/{fid}/measurements/batch"
+
+    # No keys and no marker: the ordinary 428, on both endpoints. Before the fix both were 201
+    # and silently written one-way.
+    r = await client.post(single, headers=auth, json=_reading(mid, "2026-06-01T10:00:00Z"))
+    assert r.status_code == 428, r.text
+    assert r.json()["detail"]["code"] == "vault_locked"
+    r = await client.post(
+        batch, headers=auth, json={"measurements": [_reading(mid, "2026-06-01T11:00:00Z")]}
+    )
+    assert r.status_code == 428, r.text
+    assert r.json()["detail"]["code"] == "vault_locked"
+    # A marker with any other value is not the marker.
+    r = await client.post(
+        single,
+        headers={**auth, BACKGROUND_WRITE_HEADER: "true"},
+        json=_reading(mid, "2026-06-01T10:00:00Z"),
+    )
+    assert r.status_code == 428, r.text
+    assert await _rows(fid) == []
+
+    # The explicit background write is taken keyless.
+    r = await client.post(
+        single, headers={**auth, **MARKER}, json=_reading(mid, "2026-06-01T10:00:00Z")
+    )
+    assert r.status_code == 201, r.text
+    r = await client.post(
+        batch,
+        headers={**auth, **MARKER},
+        json={"measurements": [_reading(mid, "2026-06-01T11:00:00Z", overwrite=True)]},
+    )
+    assert r.status_code == 201, r.text
+    rows = await _rows(fid)
+    assert len(rows) == 2
+    assert all(envelope_version(m.value_ciphertext) == ENVELOPE_V3 for m in rows)
+
+
+@pytest.mark.asyncio
+async def test_the_marker_is_ignored_when_the_familys_keys_are_present(client):
+    uid, fid, mid, tv, dk_std, _dkp, _vkp, _vpkp = await _seed_tno_family(
+        email="marker-keys@example.com"
+    )
+    token = create_token(str(uid), "access", token_version=tv)
+    path = f"/families/{fid}/measurements"
+    r = await client.post(
+        path,
+        headers={
+            "Authorization": f"Bearer {token}",
+            "X-Vault-Grant": _grant(fid, dk_std, token, "POST", path),
+            **MARKER,
+        },
+        json=_reading(mid, "2026-06-01T10:00:00Z"),
+    )
+    assert r.status_code == 201, r.text
+    rows = await _rows(fid)
+    assert [envelope_version(m.value_ciphertext) for m in rows] == [ENVELOPE_V2_1]
+
+
+@pytest.mark.asyncio
+async def test_keyless_overwrite_of_a_custom_series_is_refused_not_duplicated(client):
+    uid, fid, mid, tv, dk_std, _dkp, vault_kp, _vpkp = await _seed_tno_family(
+        email="custom-overwrite@example.com", mask_member_name=True
+    )
+    token = create_token(str(uid), "access", token_version=tv)
+    auth = {"Authorization": f"Bearer {token}"}
+    path = f"/families/{fid}/measurements"
+    custom = {
+        "member_id": str(mid),
+        "metric_type": "other",
+        "custom_metric": "screen_time",
+        "unit": "min",
+        "measured_at": "2026-06-01T00:00:00Z",
+    }
+    r = await client.post(path, headers={**auth, **MARKER}, json={**custom, "value": 90.0})
+    assert r.status_code == 201, r.text
+
+    # The stored name is a keyed blind index: without keys nothing can be matched. Before the
+    # fix this answered 201 and filed a second reading beside the first.
+    r = await client.post(
+        path, headers={**auth, **MARKER}, json={**custom, "value": 120.0, "overwrite": True}
+    )
+    assert r.status_code == 428, r.text
+    assert r.json()["detail"]["code"] == "vault_locked"
+    assert len(await _rows(fid)) == 1
+
+    # With the family's keys (and the ingest seed for the one-way row) the overwrite replaces it.
+    r = await client.post(
+        path,
+        headers={
+            **auth,
+            "X-Vault-Grant": _grant(fid, dk_std, token, "POST", path, seed=vault_kp.seed),
+        },
+        json={**custom, "value": 120.0, "overwrite": True},
+    )
+    assert r.status_code == 201, r.text
+    rows = await _rows(fid)
+    assert len(rows) == 1
+    assert envelope_version(rows[0].value_ciphertext) == ENVELOPE_V2_1

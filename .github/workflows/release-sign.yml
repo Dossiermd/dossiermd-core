@@ -1,0 +1,77 @@
+# Sign a release: on a version tag pushed to the public repository, sign a map of the release
+# (the tag and the commit it names) with cosign in keyless mode, and attach it to the GitHub
+# release as release-envelope.zip. The decision is ADR-0064; the check a self-hoster runs is
+# devdocs/docs/how-to/security/verify-a-release.md.
+#
+# A Compose installation builds its images from the checkout, so the map names no images:
+# what a self-hoster checks is that the tag they build is the commit this workflow signed.
+# A run anywhere but a v* tag of the public repository signs nothing.
+name: Sign release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions: {}
+
+concurrency:
+  group: release-sign-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  sign:
+    name: Sign the release map
+    if: github.repository == 'Dossiermd/dossiermd-core' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write  # create the GitHub release and attach the envelope
+      id-token: write  # the OIDC token cosign signs with
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      # Sign only reviewed code: a v* tag on a commit that never reached the default branch
+      # (a feature branch, say) gets no signature. A tag ruleset on the repository is the other
+      # half, since this file runs from the tagged commit.
+      - name: Refuse a tag whose commit is not on the default branch
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          git fetch --no-tags origin "refs/heads/$DEFAULT_BRANCH"
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" FETCH_HEAD; then
+            echo "::error::$GITHUB_REF_NAME names $GITHUB_SHA, which is not on $DEFAULT_BRANCH"
+            exit 1
+          fi
+      - name: Write the release map
+        run: |
+          mkdir envelope
+          jq -n --arg version "$GITHUB_REF_NAME" --arg source_sha "$GITHUB_SHA" \
+            '{version: $version, source_sha: $source_sha}' > envelope/release.json
+          cat envelope/release.json
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - name: Sign release.json (cosign keyless blob)
+        run: cosign sign-blob --yes --bundle envelope/release.sigstore.json envelope/release.json
+      # The same policy the verify-a-release page gives a self-hoster, applied before anything
+      # is published: an identity that check would refuse fails the release here.
+      - name: Verify the signature as a self-hoster will
+        run: |
+          cosign verify-blob --bundle envelope/release.sigstore.json \
+            --certificate-identity "https://github.com/$GITHUB_REPOSITORY/.github/workflows/release-sign.yml@$GITHUB_REF" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+            --certificate-github-workflow-repository "$GITHUB_REPOSITORY" \
+            --certificate-github-workflow-ref "$GITHUB_REF" \
+            --certificate-github-workflow-sha "$GITHUB_SHA" \
+            envelope/release.json
+      - name: Publish the GitHub release with the envelope
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          (cd envelope && zip -q ../release-envelope.zip release.json release.sigstore.json)
+          sum=$(sha256sum envelope/release.json | cut -d' ' -f1)
+          notes="Release notes: https://github.com/$GITHUB_REPOSITORY/tree/$GITHUB_REF_NAME/devdocs/docs/release-notes
+          Built from commit $GITHUB_SHA.
+          release.json sha256 $sum"
+          gh release create "$GITHUB_REF_NAME" release-envelope.zip \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --title "$GITHUB_REF_NAME" --notes "$notes"

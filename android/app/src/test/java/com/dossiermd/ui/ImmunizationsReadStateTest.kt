@@ -1,0 +1,98 @@
+package com.dossiermd.ui
+
+import androidx.compose.runtime.*
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import com.dossiermd.ui.*
+import com.dossiermd.ui.theme.ThemeMode
+import org.junit.*
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.time.LocalDate
+
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [35], application = android.app.Application::class)
+class ImmunizationsReadStateTest {
+    @get:Rule val compose = createComposeRule()
+    private lateinit var api: FakeApi
+    private val base = "families/$FAMILY_ID"
+    private val day = LocalDate.of(2026, 9, 1)
+    private val now = 1788249120000L
+    private val members = """[{"id":"mem-1","display_name":"Robert Ellison","birth_date":"2019-01-01","is_self":true}]"""
+    private val doses = """[{"id":"imm-1","member_id":"mem-1","vaccine_code":"hepb","dose_number":1,"given_on":"2026-08-01"}]"""
+    @Before fun setup() {
+        api = FakeApi().on("$base/members", members).on("$base/immunizations", doses)
+    }
+    @After fun teardown() { api.stop() }
+    private fun render(theme: ThemeMode = ThemeMode.LIGHT, scale: Float = 1f, role: String = "owner") {
+        val repo = api.repository()
+        compose.renderScreen(theme = theme, fontScale = scale) {
+            ImmunizationsScreen(repo, testSession(role = role), "mem-1", day, { now })
+        }
+    }
+    @Test fun pendingDosesShowRealSkeletonAndNoDerivedSchedule() {
+        api.on("$base/immunizations", doses, bodyDelayMs = 1800)
+        render()
+        compose.onNodeWithContentDescription("Loading immunisations").assertExists()
+        compose.onNodeWithText("Schedule details & record a dose").assertDoesNotExist()
+        compose.onNodeWithText("Overdue").assertDoesNotExist()
+        compose.capture("immunisations-loading")
+        compose.awaitText("Schedule details & record a dose")
+        compose.shows("Hepatitis B")
+    }
+    @Test fun failedReadHasActionableErrorAndRetryRestoresRealDoses() {
+        api.on("$base/immunizations", "{}", 503)
+        render()
+        compose.awaitText("Could not load immunisations")
+        compose.onNodeWithText("Schedule details & record a dose").assertDoesNotExist()
+        compose.onNodeWithText("Overdue").assertDoesNotExist()
+        // No golden: the failed-read card prints the attempt's wall-clock time ("HTTP 503 · 2:04 AM", from
+        // System.currentTimeMillis in the read state), which a test cannot pin, so a capture would change on
+        // every run. Tracked as an issue: capture once the read card takes an injectable clock.
+        api.on("$base/immunizations", doses)
+        compose.onNodeWithText("Try again").performClick()
+        compose.awaitText("Schedule details & record a dose")
+        compose.shows("Hepatitis B")
+    }
+    @Test fun membersFailureDoesNotPretendBirthDateOrPersonMissingAtTwoTimesText() {
+        api.on("$base/members", "{}", 503)
+        render(ThemeMode.DARK, 2f)
+        compose.awaitText("Could not load immunisations")
+        compose.onNodeWithText("Add a person to start tracking.").assertDoesNotExist()
+        // No golden: the failed-read card prints the attempt's wall-clock time ("HTTP 503 · 2:04 AM", from
+        // System.currentTimeMillis in the read state), which a test cannot pin, so a capture would change on
+        // every run. Tracked as an issue: capture once the read card takes an injectable clock.
+        api.on("$base/members", members)
+        compose.onNodeWithText("Try again").performScrollTo().performClick()
+        compose.awaitText("Schedule details & record a dose")
+    }
+    @Test fun successfulEmptyRecordsStillDeriveTheValidSchedule() {
+        api.on("$base/immunizations", "[]")
+        render(role = "viewer")
+        compose.awaitText("Schedule details & record a dose")
+        compose.onNodeWithText("Could not load immunisations").assertDoesNotExist()
+        compose.onNodeWithText("Schedule details & record a dose").assertIsDisplayed().performClick()
+        compose.awaitText("No doses recorded yet.")
+        compose.onNodeWithContentDescription("Delete dose").assertDoesNotExist()
+    }
+    @Test fun identityChangeClearsOldClinicalDataBeforeNewResponse() {
+        var member by mutableStateOf("mem-1")
+        api.on("$base/members", """[{"id":"mem-1","display_name":"Robert","birth_date":"2019-01-01"},{"id":"mem-2","display_name":"Maya","birth_date":"2020-01-01"}]""")
+        api.onQuery("$base/immunizations", mapOf("member_id" to "mem-1"), doses.replace("hepb", "private-marker"))
+        api.onQuery("$base/immunizations", mapOf("member_id" to "mem-2"), "[]")
+        val repo = api.repository()
+        compose.renderScreen { ImmunizationsScreen(repo, testSession(), member, day, { now }) }
+        compose.awaitText("Schedule details & record a dose")
+        compose.onNode(hasScrollToIndexAction()).performScrollToKey("recorded/row/0")
+        compose.onNodeWithText("private-marker").assertIsDisplayed()
+        api.on("$base/immunizations", "[]", bodyDelayMs = 1500)
+        compose.runOnIdle { member = "mem-2" }
+        compose.onNodeWithText("private-marker").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Loading immunisations").assertExists()
+        compose.awaitText("Schedule details & record a dose")
+        compose.onNodeWithText("private-marker").assertDoesNotExist()
+    }
+}

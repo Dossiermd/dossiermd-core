@@ -1,0 +1,1504 @@
+{
+  "version": 1,
+  "toolchain": {
+    "node": "24.18.1",
+    "icu": "78.3",
+    "cldr": "48.0"
+  },
+  "countries": {
+    "AD": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "ca",
+      "date_order_source": "region_language"
+    },
+    "AE": {
+      "date_order": "dmy",
+      "hour_cycle": "h12",
+      "resolved_locale": "en-AE",
+      "date_order_source": "english_region"
+    },
+    "AF": {
+      "date_order": "ymd",
+      "hour_cycle": "h24",
+      "resolved_locale": "fa",
+      "date_order_source": "region_language"
+    },
+    "AG": {
+      "date_order": "dmy",
+      "hour_cycle": "h12",
+      "resolved_locale": "en-AG",
+      "date_order_source": "english_region"
+    },
+    "AI": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "en-AI",
+      "date_order_source": "english_region"
+    },
+    "AL": {
+      "date_order": "dmy",
+      "hour_cycle": "h12",
+      "resolved_locale": "sq",
+      "date_order_source": "region_language"
+    },
+    "AM": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "hy",
+      "date_order_source": "region_language"
+    },
+    "AO": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "pt",
+      "date_order_source": "region_language"
+    },
+    "AQ": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": null,
+      "date_order_source": "default"
+    },
+    "AR": {
+      "date_order": "dmy",
+      "hour_cycle": "h12",
+      "resolved_locale": "es",
+      "date_order_source": "region_language"
+    },
+    "AS": {
+      "date_order": "mdy",
+      "hour_cycle": "h12",
+      "resolved_locale": "en-AS",
+      "date_order_source": "english_region"
+    },
+    "AT": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "en-AT",
+      "date_order_source": "english_region"
+    },
+    "AU": {
+      "date_order": "dmy",
+      "hour_cycle": "h12",
+      "resolved_locale": "en-AU",
+      "date_order_source": "english_region"
+    },
+    "AW": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "nl",
+      "date_order_source": "region_language"
+    },
+    "AX": {
+      "date_order": "ymd",
+      "hour_cycle": "h24",
+      "resolved_locale": "sv",
+      "date_order_source": "region_language"
+    },
+    "AZ": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "az-Latn-AZ",
+      "date_order_source": "region_language"
+    },
+    "BA": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "bs-Latn-BA",
+      "date_order_source": "region_language"
+    },
+    "BB": {
+      "date_order": "dmy",
+      "hour_cycle": "h12",
+      "resolved_locale": "en-BB",
+      "date_order_source": "english_region"
+    },
+    "BD": {
+      "date_order": "dmy",
+      "hour_cycle": "h12",
+      "resolved_locale": "bn",
+      "date_order_source": "region_language"
+    },
+    "BE": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "en-BE",
+      "date_order_source": "english_region"
+    },
+    "BF": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "fr",
+      "date_order_source": "region_language"
+    },
+    "BG": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "bg",
+      "date_order_source": "region_language"
+    },
+    "BH": {
+      "date_order": "dmy",
+      "hour_cycle": "h12",
+      "resolved_locale": "ar",
+      "date_order_source": "region_language"
+    },
+    "BI": {
+      "date_order": "mdy",
+      "hour_cycle": "h24",
+      "resolved_locale": "en-BI",
+      "date_order_source": "english_region"
+    },
+    "BJ": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "fr",
+      "date_order_source": "region_language"
+    },
+    "BL": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "fr",
+      "date_order_source": "region_language"
+    },
+    "BM": {
+      "date_order": "dmy",
+      "hour_cycle": "h12",
+      "resolved_locale": "en-BM",
+      "date_order_source": "english_region"
+    },
+    "BN": {
+      "date_order": "dmy",
+      "hour_cycle": "h12",
+      "resolved_locale": "ms",
+      "date_order_source": "region_language"
+    },
+    "BO": {
+      "date_order": "dmy",
+      "hour_cycle": "h12",
+      "resolved_locale": "es",
+      "date_order_source": "region_language"
+    },
+    "BQ": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": null,
+      "date_order_source": "default"
+    },
+    "BR": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "pt",
+      "date_order_source": "region_language"
+    },
+    "BS": {
+      "date_order": "dmy",
+      "hour_cycle": "h12",
+      "resolved_locale": "en-BS",
+      "date_order_source": "english_region"
+    },
+    "BT": {
+      "date_order": "ymd",
+      "hour_cycle": "h12",
+      "resolved_locale": "dz",
+      "date_order_source": "region_language"
+    },
+    "BV": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "no",
+      "date_order_source": "region_language"
+    },
+    "BW": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "en-BW",
+      "date_order_source": "english_region"
+    },
+    "BY": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "ru",
+      "date_order_source": "region_language"
+    },
+    "BZ": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "en-BZ",
+      "date_order_source": "english_region"
+    },
+    "CA": {
+      "date_order": "ymd",
+      "hour_cycle": "h12",
+      "resolved_locale": "en-CA",
+      "date_order_source": "english_region"
+    },
+    "CC": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "en-CC",
+      "date_order_source": "english_region"
+    },
+    "CD": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "fr",
+      "date_order_source": "region_language"
+    },
+    "CF": {
+      "date_order": "ymd",
+      "hour_cycle": "h24",
+      "resolved_locale": "sg",
+      "date_order_source": "region_language"
+    },
+    "CG": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "fr",
+      "date_order_source": "region_language"
+    },
+    "CH": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "en-CH",
+      "date_order_source": "english_region"
+    },
+    "CI": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "fr",
+      "date_order_source": "region_language"
+    },
+    "CK": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "en-CK",
+      "date_order_source": "english_region"
+    },
+    "CL": {
+      "date_order": "dmy",
+      "hour_cycle": "h12",
+      "resolved_locale": "es",
+      "date_order_source": "region_language"
+    },
+    "CM": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "en-CM",
+      "date_order_source": "english_region"
+    },
+    "CN": {
+      "date_order": "ymd",
+      "hour_cycle": "h24",
+      "resolved_locale": "zh-Hans-CN",
+      "date_order_source": "region_language"
+    },
+    "CO": {
+      "date_order": "dmy",
+      "hour_cycle": "h12",
+      "resolved_locale": "es",
+      "date_order_source": "region_language"
+    },
+    "CR": {
+      "date_order": "dmy",
+      "hour_cycle": "h12",
+      "resolved_locale": "es",
+      "date_order_source": "region_language"
+    },
+    "CU": {
+      "date_order": "dmy",
+      "hour_cycle": "h12",
+      "resolved_locale": "es",
+      "date_order_source": "region_language"
+    },
+    "CV": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "pt",
+      "date_order_source": "region_language"
+    },
+    "CW": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": null,
+      "date_order_source": "default"
+    },
+    "CX": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "en-CX",
+      "date_order_source": "english_region"
+    },
+    "CY": {
+      "date_order": "dmy",
+      "hour_cycle": "h12",
+      "resolved_locale": "en-CY",
+      "date_order_source": "english_region"
+    },
+    "CZ": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "en-CZ",
+      "date_order_source": "english_region"
+    },
+    "DE": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "en-DE",
+      "date_order_source": "english_region"
+    },
+    "DJ": {
+      "date_order": "dmy",
+      "hour_cycle": "h12",
+      "resolved_locale": "fr",
+      "date_order_source": "region_language"
+    },
+    "DK": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "en-DK",
+      "date_order_source": "english_region"
+    },
+    "DM": {
+      "date_order": "dmy",
+      "hour_cycle": "h12",
+      "resolved_locale": "en-DM",
+      "date_order_source": "english_region"
+    },
+    "DO": {
+      "date_order": "dmy",
+      "hour_cycle": "h12",
+      "resolved_locale": "es",
+      "date_order_source": "region_language"
+    },
+    "DZ": {
+      "date_order": "dmy",
+      "hour_cycle": "h12",
+      "resolved_locale": "ar",
+      "date_order_source": "region_language"
+    },
+    "EC": {
+      "date_order": "dmy",
+      "hour_cycle": "h12",
+      "resolved_locale": "es",
+      "date_order_source": "region_language"
+    },
+    "EE": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "en-EE",
+      "date_order_source": "english_region"
+    },
+    "EG": {
+      "date_order": "dmy",
+      "hour_cycle": "h12",
+      "resolved_locale": "ar",
+      "date_order_source": "region_language"
+    },
+    "EH": {
+      "date_order": "dmy",
+      "hour_cycle": "h12",
+      "resolved_locale": "ar",
+      "date_order_source": "region_language"
+    },
+    "ER": {
+      "date_order": "dmy",
+      "hour_cycle": "h12",
+      "resolved_locale": "en-ER",
+      "date_order_source": "english_region"
+    },
+    "ES": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "en-ES",
+      "date_order_source": "english_region"
+    },
+    "ET": {
+      "date_order": "dmy",
+      "hour_cycle": "h12",
+      "resolved_locale": "am",
+      "date_order_source": "region_language"
+    },
+    "FI": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "en-FI",
+      "date_order_source": "english_region"
+    },
+    "FJ": {
+      "date_order": "dmy",
+      "hour_cycle": "h12",
+      "resolved_locale": "en-FJ",
+      "date_order_source": "english_region"
+    },
+    "FK": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "en-FK",
+      "date_order_source": "english_region"
+    },
+    "FM": {
+      "date_order": "dmy",
+      "hour_cycle": "h12",
+      "resolved_locale": "en-FM",
+      "date_order_source": "english_region"
+    },
+    "FO": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "fo",
+      "date_order_source": "region_language"
+    },
+    "FR": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "en-FR",
+      "date_order_source": "english_region"
+    },
+    "GA": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "fr",
+      "date_order_source": "region_language"
+    },
+    "GB": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "en-GB",
+      "date_order_source": "english_region"
+    },
+    "GD": {
+      "date_order": "dmy",
+      "hour_cycle": "h12",
+      "resolved_locale": "en-GD",
+      "date_order_source": "english_region"
+    },
+    "GE": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "en-GE",
+      "date_order_source": "english_region"
+    },
+    "GF": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "fr",
+      "date_order_source": "region_language"
+    },
+    "GG": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "en-GG",
+      "date_order_source": "english_region"
+    },
+    "GH": {
+      "date_order": "dmy",
+      "hour_cycle": "h12",
+      "resolved_locale": "en-GH",
+      "date_order_source": "english_region"
+    },
+    "GI": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "en-GI",
+      "date_order_source": "english_region"
+    },
+    "GL": {
+      "date_order": "ymd",
+      "hour_cycle": "h24",
+      "resolved_locale": "kl",
+      "date_order_source": "region_language"
+    },
+    "GM": {
+      "date_order": "dmy",
+      "hour_cycle": "h12",
+      "resolved_locale": "en-GM",
+      "date_order_source": "english_region"
+    },
+    "GN": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "fr",
+      "date_order_source": "region_language"
+    },
+    "GP": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "fr",
+      "date_order_source": "region_language"
+    },
+    "GQ": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "es",
+      "date_order_source": "region_language"
+    },
+    "GR": {
+      "date_order": "dmy",
+      "hour_cycle": "h12",
+      "resolved_locale": "el",
+      "date_order_source": "region_language"
+    },
+    "GS": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "en-GS",
+      "date_order_source": "english_region"
+    },
+    "GT": {
+      "date_order": "dmy",
+      "hour_cycle": "h12",
+      "resolved_locale": "es",
+      "date_order_source": "region_language"
+    },
+    "GU": {
+      "date_order": "mdy",
+      "hour_cycle": "h12",
+      "resolved_locale": "en-GU",
+      "date_order_source": "english_region"
+    },
+    "GW": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "pt",
+      "date_order_source": "region_language"
+    },
+    "GY": {
+      "date_order": "dmy",
+      "hour_cycle": "h12",
+      "resolved_locale": "en-GY",
+      "date_order_source": "english_region"
+    },
+    "HK": {
+      "date_order": "dmy",
+      "hour_cycle": "h12",
+      "resolved_locale": "en-HK",
+      "date_order_source": "english_region"
+    },
+    "HM": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": null,
+      "date_order_source": "default"
+    },
+    "HN": {
+      "date_order": "dmy",
+      "hour_cycle": "h12",
+      "resolved_locale": "es",
+      "date_order_source": "region_language"
+    },
+    "HR": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "hr",
+      "date_order_source": "region_language"
+    },
+    "HT": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": null,
+      "date_order_source": "default"
+    },
+    "HU": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "en-HU",
+      "date_order_source": "english_region"
+    },
+    "ID": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "en-ID",
+      "date_order_source": "english_region"
+    },
+    "IE": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "en-IE",
+      "date_order_source": "english_region"
+    },
+    "IL": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "en-IL",
+      "date_order_source": "english_region"
+    },
+    "IM": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "en-IM",
+      "date_order_source": "english_region"
+    },
+    "IN": {
+      "date_order": "dmy",
+      "hour_cycle": "h12",
+      "resolved_locale": "en-IN",
+      "date_order_source": "english_region"
+    },
+    "IO": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "en-IO",
+      "date_order_source": "english_region"
+    },
+    "IQ": {
+      "date_order": "dmy",
+      "hour_cycle": "h12",
+      "resolved_locale": "ar",
+      "date_order_source": "region_language"
+    },
+    "IR": {
+      "date_order": "ymd",
+      "hour_cycle": "h24",
+      "resolved_locale": "fa",
+      "date_order_source": "region_language"
+    },
+    "IS": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "is",
+      "date_order_source": "region_language"
+    },
+    "IT": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "en-IT",
+      "date_order_source": "english_region"
+    },
+    "JE": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "en-JE",
+      "date_order_source": "english_region"
+    },
+    "JM": {
+      "date_order": "dmy",
+      "hour_cycle": "h12",
+      "resolved_locale": "en-JM",
+      "date_order_source": "english_region"
+    },
+    "JO": {
+      "date_order": "dmy",
+      "hour_cycle": "h12",
+      "resolved_locale": "ar",
+      "date_order_source": "region_language"
+    },
+    "JP": {
+      "date_order": "ymd",
+      "hour_cycle": "h24",
+      "resolved_locale": "en-JP",
+      "date_order_source": "english_region"
+    },
+    "KE": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "en-KE",
+      "date_order_source": "english_region"
+    },
+    "KG": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": null,
+      "date_order_source": "default"
+    },
+    "KH": {
+      "date_order": "dmy",
+      "hour_cycle": "h12",
+      "resolved_locale": "km",
+      "date_order_source": "region_language"
+    },
+    "KI": {
+      "date_order": "dmy",
+      "hour_cycle": "h12",
+      "resolved_locale": "en-KI",
+      "date_order_source": "english_region"
+    },
+    "KM": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "ar",
+      "date_order_source": "region_language"
+    },
+    "KN": {
+      "date_order": "dmy",
+      "hour_cycle": "h12",
+      "resolved_locale": "en-KN",
+      "date_order_source": "english_region"
+    },
+    "KP": {
+      "date_order": "ymd",
+      "hour_cycle": "h12",
+      "resolved_locale": "ko",
+      "date_order_source": "region_language"
+    },
+    "KR": {
+      "date_order": "ymd",
+      "hour_cycle": "h12",
+      "resolved_locale": "ko",
+      "date_order_source": "region_language"
+    },
+    "KW": {
+      "date_order": "dmy",
+      "hour_cycle": "h12",
+      "resolved_locale": "ar",
+      "date_order_source": "region_language"
+    },
+    "KY": {
+      "date_order": "dmy",
+      "hour_cycle": "h12",
+      "resolved_locale": "en-KY",
+      "date_order_source": "english_region"
+    },
+    "KZ": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "ru",
+      "date_order_source": "region_language"
+    },
+    "LA": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "lo",
+      "date_order_source": "region_language"
+    },
+    "LB": {
+      "date_order": "dmy",
+      "hour_cycle": "h12",
+      "resolved_locale": "ar",
+      "date_order_source": "region_language"
+    },
+    "LC": {
+      "date_order": "dmy",
+      "hour_cycle": "h12",
+      "resolved_locale": "en-LC",
+      "date_order_source": "english_region"
+    },
+    "LI": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "de",
+      "date_order_source": "region_language"
+    },
+    "LK": {
+      "date_order": "ymd",
+      "hour_cycle": "h24",
+      "resolved_locale": "si",
+      "date_order_source": "region_language"
+    },
+    "LR": {
+      "date_order": "dmy",
+      "hour_cycle": "h12",
+      "resolved_locale": "en-LR",
+      "date_order_source": "english_region"
+    },
+    "LS": {
+      "date_order": "dmy",
+      "hour_cycle": "h12",
+      "resolved_locale": "en-LS",
+      "date_order_source": "english_region"
+    },
+    "LT": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "en-LT",
+      "date_order_source": "english_region"
+    },
+    "LU": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "fr",
+      "date_order_source": "region_language"
+    },
+    "LV": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "en-LV",
+      "date_order_source": "english_region"
+    },
+    "LY": {
+      "date_order": "dmy",
+      "hour_cycle": "h12",
+      "resolved_locale": "ar",
+      "date_order_source": "region_language"
+    },
+    "MA": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "ar",
+      "date_order_source": "region_language"
+    },
+    "MC": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "fr",
+      "date_order_source": "region_language"
+    },
+    "MD": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "ro",
+      "date_order_source": "region_language"
+    },
+    "ME": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "sr-Latn-ME",
+      "date_order_source": "region_language"
+    },
+    "MF": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "fr",
+      "date_order_source": "region_language"
+    },
+    "MG": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "en-MG",
+      "date_order_source": "english_region"
+    },
+    "MH": {
+      "date_order": "mdy",
+      "hour_cycle": "h12",
+      "resolved_locale": "en-MH",
+      "date_order_source": "english_region"
+    },
+    "MK": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "mk",
+      "date_order_source": "region_language"
+    },
+    "ML": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "bm",
+      "date_order_source": "region_language"
+    },
+    "MM": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "my",
+      "date_order_source": "region_language"
+    },
+    "MN": {
+      "date_order": "ymd",
+      "hour_cycle": "h24",
+      "resolved_locale": "mn",
+      "date_order_source": "region_language"
+    },
+    "MO": {
+      "date_order": "dmy",
+      "hour_cycle": "h12",
+      "resolved_locale": "en-MO",
+      "date_order_source": "english_region"
+    },
+    "MP": {
+      "date_order": "mdy",
+      "hour_cycle": "h12",
+      "resolved_locale": "en-MP",
+      "date_order_source": "english_region"
+    },
+    "MQ": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "fr",
+      "date_order_source": "region_language"
+    },
+    "MR": {
+      "date_order": "dmy",
+      "hour_cycle": "h12",
+      "resolved_locale": "ar",
+      "date_order_source": "region_language"
+    },
+    "MS": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "en-MS",
+      "date_order_source": "english_region"
+    },
+    "MT": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "en-MT",
+      "date_order_source": "english_region"
+    },
+    "MU": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "en-MU",
+      "date_order_source": "english_region"
+    },
+    "MV": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "en-MV",
+      "date_order_source": "english_region"
+    },
+    "MW": {
+      "date_order": "dmy",
+      "hour_cycle": "h12",
+      "resolved_locale": "en-MW",
+      "date_order_source": "english_region"
+    },
+    "MX": {
+      "date_order": "dmy",
+      "hour_cycle": "h12",
+      "resolved_locale": "es",
+      "date_order_source": "region_language"
+    },
+    "MY": {
+      "date_order": "dmy",
+      "hour_cycle": "h12",
+      "resolved_locale": "en-MY",
+      "date_order_source": "english_region"
+    },
+    "MZ": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "pt",
+      "date_order_source": "region_language"
+    },
+    "NA": {
+      "date_order": "dmy",
+      "hour_cycle": "h12",
+      "resolved_locale": "en-NA",
+      "date_order_source": "english_region"
+    },
+    "NC": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "fr",
+      "date_order_source": "region_language"
+    },
+    "NE": {
+      "date_order": "ymd",
+      "hour_cycle": "h24",
+      "resolved_locale": "ha",
+      "date_order_source": "region_language"
+    },
+    "NF": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "en-NF",
+      "date_order_source": "english_region"
+    },
+    "NG": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "en-NG",
+      "date_order_source": "english_region"
+    },
+    "NI": {
+      "date_order": "dmy",
+      "hour_cycle": "h12",
+      "resolved_locale": "es",
+      "date_order_source": "region_language"
+    },
+    "NL": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "en-NL",
+      "date_order_source": "english_region"
+    },
+    "NO": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "en-NO",
+      "date_order_source": "english_region"
+    },
+    "NP": {
+      "date_order": "ymd",
+      "hour_cycle": "h24",
+      "resolved_locale": "ne",
+      "date_order_source": "region_language"
+    },
+    "NR": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "en-NR",
+      "date_order_source": "english_region"
+    },
+    "NU": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "en-NU",
+      "date_order_source": "english_region"
+    },
+    "NZ": {
+      "date_order": "dmy",
+      "hour_cycle": "h12",
+      "resolved_locale": "en-NZ",
+      "date_order_source": "english_region"
+    },
+    "OM": {
+      "date_order": "dmy",
+      "hour_cycle": "h12",
+      "resolved_locale": "ar",
+      "date_order_source": "region_language"
+    },
+    "PA": {
+      "date_order": "dmy",
+      "hour_cycle": "h12",
+      "resolved_locale": "es",
+      "date_order_source": "region_language"
+    },
+    "PE": {
+      "date_order": "dmy",
+      "hour_cycle": "h12",
+      "resolved_locale": "es",
+      "date_order_source": "region_language"
+    },
+    "PF": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "fr",
+      "date_order_source": "region_language"
+    },
+    "PG": {
+      "date_order": "dmy",
+      "hour_cycle": "h12",
+      "resolved_locale": "en-PG",
+      "date_order_source": "english_region"
+    },
+    "PH": {
+      "date_order": "mdy",
+      "hour_cycle": "h12",
+      "resolved_locale": "en-PH",
+      "date_order_source": "english_region"
+    },
+    "PK": {
+      "date_order": "dmy",
+      "hour_cycle": "h12",
+      "resolved_locale": "en-PK",
+      "date_order_source": "english_region"
+    },
+    "PL": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "en-PL",
+      "date_order_source": "english_region"
+    },
+    "PM": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "fr",
+      "date_order_source": "region_language"
+    },
+    "PN": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "en-PN",
+      "date_order_source": "english_region"
+    },
+    "PR": {
+      "date_order": "mdy",
+      "hour_cycle": "h12",
+      "resolved_locale": "en-PR",
+      "date_order_source": "english_region"
+    },
+    "PS": {
+      "date_order": "dmy",
+      "hour_cycle": "h12",
+      "resolved_locale": "ar",
+      "date_order_source": "region_language"
+    },
+    "PT": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "en-PT",
+      "date_order_source": "english_region"
+    },
+    "PW": {
+      "date_order": "dmy",
+      "hour_cycle": "h12",
+      "resolved_locale": "en-PW",
+      "date_order_source": "english_region"
+    },
+    "PY": {
+      "date_order": "dmy",
+      "hour_cycle": "h12",
+      "resolved_locale": null,
+      "date_order_source": "default"
+    },
+    "QA": {
+      "date_order": "dmy",
+      "hour_cycle": "h12",
+      "resolved_locale": "ar",
+      "date_order_source": "region_language"
+    },
+    "RE": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "fr",
+      "date_order_source": "region_language"
+    },
+    "RO": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "en-RO",
+      "date_order_source": "english_region"
+    },
+    "RS": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "sr-Cyrl-RS",
+      "date_order_source": "region_language"
+    },
+    "RU": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "ru",
+      "date_order_source": "region_language"
+    },
+    "RW": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "en-RW",
+      "date_order_source": "english_region"
+    },
+    "SA": {
+      "date_order": "dmy",
+      "hour_cycle": "h12",
+      "resolved_locale": "ar",
+      "date_order_source": "region_language"
+    },
+    "SB": {
+      "date_order": "dmy",
+      "hour_cycle": "h12",
+      "resolved_locale": "en-SB",
+      "date_order_source": "english_region"
+    },
+    "SC": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "en-SC",
+      "date_order_source": "english_region"
+    },
+    "SD": {
+      "date_order": "dmy",
+      "hour_cycle": "h12",
+      "resolved_locale": "en-SD",
+      "date_order_source": "english_region"
+    },
+    "SE": {
+      "date_order": "ymd",
+      "hour_cycle": "h24",
+      "resolved_locale": "en-SE",
+      "date_order_source": "english_region"
+    },
+    "SG": {
+      "date_order": "dmy",
+      "hour_cycle": "h12",
+      "resolved_locale": "en-SG",
+      "date_order_source": "english_region"
+    },
+    "SH": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "en-SH",
+      "date_order_source": "english_region"
+    },
+    "SI": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "en-SI",
+      "date_order_source": "english_region"
+    },
+    "SJ": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "nb",
+      "date_order_source": "region_language"
+    },
+    "SK": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "en-SK",
+      "date_order_source": "english_region"
+    },
+    "SL": {
+      "date_order": "dmy",
+      "hour_cycle": "h12",
+      "resolved_locale": "en-SL",
+      "date_order_source": "english_region"
+    },
+    "SM": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "it",
+      "date_order_source": "region_language"
+    },
+    "SN": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "wo",
+      "date_order_source": "region_language"
+    },
+    "SO": {
+      "date_order": "dmy",
+      "hour_cycle": "h12",
+      "resolved_locale": "so",
+      "date_order_source": "region_language"
+    },
+    "SR": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "nl",
+      "date_order_source": "region_language"
+    },
+    "SS": {
+      "date_order": "dmy",
+      "hour_cycle": "h12",
+      "resolved_locale": "en-SS",
+      "date_order_source": "english_region"
+    },
+    "ST": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "pt",
+      "date_order_source": "region_language"
+    },
+    "SV": {
+      "date_order": "dmy",
+      "hour_cycle": "h12",
+      "resolved_locale": "es",
+      "date_order_source": "region_language"
+    },
+    "SX": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "en-SX",
+      "date_order_source": "english_region"
+    },
+    "SY": {
+      "date_order": "dmy",
+      "hour_cycle": "h12",
+      "resolved_locale": "ar",
+      "date_order_source": "region_language"
+    },
+    "SZ": {
+      "date_order": "dmy",
+      "hour_cycle": "h12",
+      "resolved_locale": "en-SZ",
+      "date_order_source": "english_region"
+    },
+    "TC": {
+      "date_order": "dmy",
+      "hour_cycle": "h12",
+      "resolved_locale": "en-TC",
+      "date_order_source": "english_region"
+    },
+    "TD": {
+      "date_order": "dmy",
+      "hour_cycle": "h12",
+      "resolved_locale": "ar",
+      "date_order_source": "region_language"
+    },
+    "TF": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "fr",
+      "date_order_source": "region_language"
+    },
+    "TG": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "fr",
+      "date_order_source": "region_language"
+    },
+    "TH": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "th",
+      "date_order_source": "region_language"
+    },
+    "TJ": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "tg",
+      "date_order_source": "region_language"
+    },
+    "TK": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "en-TK",
+      "date_order_source": "english_region"
+    },
+    "TL": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "pt",
+      "date_order_source": "region_language"
+    },
+    "TM": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "tk",
+      "date_order_source": "region_language"
+    },
+    "TN": {
+      "date_order": "dmy",
+      "hour_cycle": "h12",
+      "resolved_locale": "ar",
+      "date_order_source": "region_language"
+    },
+    "TO": {
+      "date_order": "dmy",
+      "hour_cycle": "h12",
+      "resolved_locale": "en-TO",
+      "date_order_source": "english_region"
+    },
+    "TR": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "tr",
+      "date_order_source": "region_language"
+    },
+    "TT": {
+      "date_order": "dmy",
+      "hour_cycle": "h12",
+      "resolved_locale": "en-TT",
+      "date_order_source": "english_region"
+    },
+    "TV": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "en-TV",
+      "date_order_source": "english_region"
+    },
+    "TW": {
+      "date_order": "ymd",
+      "hour_cycle": "h12",
+      "resolved_locale": "zh-Hant-TW",
+      "date_order_source": "region_language"
+    },
+    "TZ": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "en-TZ",
+      "date_order_source": "english_region"
+    },
+    "UA": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "en-UA",
+      "date_order_source": "english_region"
+    },
+    "UG": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "en-UG",
+      "date_order_source": "english_region"
+    },
+    "UM": {
+      "date_order": "mdy",
+      "hour_cycle": "h12",
+      "resolved_locale": "en-UM",
+      "date_order_source": "english_region"
+    },
+    "US": {
+      "date_order": "mdy",
+      "hour_cycle": "h12",
+      "resolved_locale": "en-US",
+      "date_order_source": "english_region"
+    },
+    "UY": {
+      "date_order": "dmy",
+      "hour_cycle": "h12",
+      "resolved_locale": "es",
+      "date_order_source": "region_language"
+    },
+    "UZ": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "uz-Latn-UZ",
+      "date_order_source": "region_language"
+    },
+    "VA": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "it",
+      "date_order_source": "region_language"
+    },
+    "VC": {
+      "date_order": "dmy",
+      "hour_cycle": "h12",
+      "resolved_locale": "en-VC",
+      "date_order_source": "english_region"
+    },
+    "VE": {
+      "date_order": "dmy",
+      "hour_cycle": "h12",
+      "resolved_locale": "es",
+      "date_order_source": "region_language"
+    },
+    "VG": {
+      "date_order": "dmy",
+      "hour_cycle": "h12",
+      "resolved_locale": "en-VG",
+      "date_order_source": "english_region"
+    },
+    "VI": {
+      "date_order": "mdy",
+      "hour_cycle": "h12",
+      "resolved_locale": "en-VI",
+      "date_order_source": "english_region"
+    },
+    "VN": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "vi",
+      "date_order_source": "region_language"
+    },
+    "VU": {
+      "date_order": "dmy",
+      "hour_cycle": "h12",
+      "resolved_locale": "en-VU",
+      "date_order_source": "english_region"
+    },
+    "WF": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "fr",
+      "date_order_source": "region_language"
+    },
+    "WS": {
+      "date_order": "dmy",
+      "hour_cycle": "h12",
+      "resolved_locale": "en-WS",
+      "date_order_source": "english_region"
+    },
+    "YE": {
+      "date_order": "dmy",
+      "hour_cycle": "h12",
+      "resolved_locale": "ar",
+      "date_order_source": "region_language"
+    },
+    "YT": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "fr",
+      "date_order_source": "region_language"
+    },
+    "ZA": {
+      "date_order": "ymd",
+      "hour_cycle": "h24",
+      "resolved_locale": "en-ZA",
+      "date_order_source": "english_region"
+    },
+    "ZM": {
+      "date_order": "dmy",
+      "hour_cycle": "h12",
+      "resolved_locale": "en-ZM",
+      "date_order_source": "english_region"
+    },
+    "ZW": {
+      "date_order": "dmy",
+      "hour_cycle": "h24",
+      "resolved_locale": "en-ZW",
+      "date_order_source": "english_region"
+    }
+  }
+}

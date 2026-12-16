@@ -1,0 +1,2213 @@
+{
+ "fixture_version": 1,
+ "cases": {
+  "complete": {
+   "key": {
+    "member_id": "00000000-0000-0000-0000-000000000064",
+    "metric_type": "blood_glucose",
+    "custom_metric": null,
+    "unit": "mmol/L"
+   },
+   "readings": [
+    {
+     "id": "00000000-0000-0000-0000-000000000001",
+     "at": "2026-10-16T09:00:00+01:00",
+     "value": 3.9,
+     "value2": null
+    },
+    {
+     "id": "00000000-0000-0000-0000-000000000002",
+     "at": "2026-10-16T09:15:00+01:00",
+     "value": 5,
+     "value2": null
+    },
+    {
+     "id": "00000000-0000-0000-0000-000000000003",
+     "at": "2026-10-16T09:30:00+01:00",
+     "value": 7,
+     "value2": null
+    },
+    {
+     "id": "00000000-0000-0000-0000-000000000004",
+     "at": "2026-10-16T09:45:00+01:00",
+     "value": 10,
+     "value2": null
+    },
+    {
+     "id": "00000000-0000-0000-0000-000000000005",
+     "at": "2026-10-16T10:00:00+01:00",
+     "value": 12,
+     "value2": null
+    }
+   ],
+   "policy": {
+    "policy_version": 1,
+    "canonical_version": 1,
+    "resolved_range": {
+     "unit": "mmol/L",
+     "low": 3.9,
+     "high": 10.0,
+     "target": null,
+     "value2_low": null,
+     "value2_high": null,
+     "sources": {
+      "low": "personal",
+      "high": "personal",
+      "target": "none",
+      "value2_low": "none",
+      "value2_high": "none"
+     },
+     "states": {
+      "low": "available",
+      "high": "available",
+      "target": "absent",
+      "value2_low": "absent",
+      "value2_high": "absent"
+     },
+     "lo_inclusive": true,
+     "hi_inclusive": true,
+     "lo2_inclusive": false,
+     "hi2_inclusive": false,
+     "label": "Personal target"
+    },
+    "suggested_range": null,
+    "cumulative": false,
+    "sparse_readings": 5,
+    "prompts": [],
+    "suppressed": [],
+    "consensus_bands": {
+     "mmol/L": [
+      {
+       "key": "very_low",
+       "unit": "mmol/L",
+       "lo": null,
+       "hi": 3.0,
+       "lo_inclusive": false,
+       "hi_inclusive": false
+      },
+      {
+       "key": "low",
+       "unit": "mmol/L",
+       "lo": 3.0,
+       "hi": 3.9,
+       "lo_inclusive": true,
+       "hi_inclusive": false
+      },
+      {
+       "key": "target",
+       "unit": "mmol/L",
+       "lo": 3.9,
+       "hi": 10.0,
+       "lo_inclusive": true,
+       "hi_inclusive": true
+      },
+      {
+       "key": "high",
+       "unit": "mmol/L",
+       "lo": 10.0,
+       "hi": 13.9,
+       "lo_inclusive": false,
+       "hi_inclusive": true
+      },
+      {
+       "key": "very_high",
+       "unit": "mmol/L",
+       "lo": 13.9,
+       "hi": null,
+       "lo_inclusive": false,
+       "hi_inclusive": false
+      }
+     ],
+     "mg/dL": [
+      {
+       "key": "very_low",
+       "unit": "mg/dL",
+       "lo": null,
+       "hi": 54.0,
+       "lo_inclusive": false,
+       "hi_inclusive": false
+      },
+      {
+       "key": "low",
+       "unit": "mg/dL",
+       "lo": 54.0,
+       "hi": 70.0,
+       "lo_inclusive": true,
+       "hi_inclusive": false
+      },
+      {
+       "key": "target",
+       "unit": "mg/dL",
+       "lo": 70.0,
+       "hi": 180.0,
+       "lo_inclusive": true,
+       "hi_inclusive": true
+      },
+      {
+       "key": "high",
+       "unit": "mg/dL",
+       "lo": 180.0,
+       "hi": 250.0,
+       "lo_inclusive": false,
+       "hi_inclusive": true
+      },
+      {
+       "key": "very_high",
+       "unit": "mg/dL",
+       "lo": 250.0,
+       "hi": null,
+       "lo_inclusive": false,
+       "hi_inclusive": false
+      }
+     ]
+    }
+   },
+   "window": {
+    "start": "2026-10-02T23:00:00+00:00",
+    "end_exclusive": "2026-10-16T23:00:00+00:00",
+    "tz": "Europe/London",
+    "assumed_utc": false
+   },
+   "generated_at": "2026-10-16T10:01:00+01:00",
+   "complete": true,
+   "hist_bins": 12,
+   "agp_slots": 48,
+   "legacy_bands": false
+  },
+  "reading_policy_day": {
+   "key": {
+    "member_id": "00000000-0000-0000-0000-000000000064",
+    "metric_type": "blood_glucose",
+    "custom_metric": null,
+    "unit": "mmol/L"
+   },
+   "readings": [
+    {
+     "id": "00000000-0000-0000-0000-000000000001",
+     "at": "2026-10-16T09:00:00+01:00",
+     "value": 3.9,
+     "value2": null
+    },
+    {
+     "id": "00000000-0000-0000-0000-000000000002",
+     "at": "2026-10-16T09:15:00+01:00",
+     "value": 5,
+     "value2": null
+    },
+    {
+     "id": "00000000-0000-0000-0000-000000000003",
+     "at": "2026-10-16T09:30:00+01:00",
+     "value": 7,
+     "value2": null
+    },
+    {
+     "id": "00000000-0000-0000-0000-000000000004",
+     "at": "2026-10-16T09:45:00+01:00",
+     "value": 10,
+     "value2": null
+    },
+    {
+     "id": "00000000-0000-0000-0000-000000000005",
+     "at": "2026-10-16T10:00:00+01:00",
+     "value": 12,
+     "value2": null
+    }
+   ],
+   "policy": {
+    "policy_version": 1,
+    "canonical_version": 1,
+    "resolved_range": {
+     "unit": "mmol/L",
+     "low": 3.9,
+     "high": 10.0,
+     "target": null,
+     "value2_low": null,
+     "value2_high": null,
+     "sources": {
+      "low": "personal",
+      "high": "personal",
+      "target": "none",
+      "value2_low": "none",
+      "value2_high": "none"
+     },
+     "states": {
+      "low": "available",
+      "high": "available",
+      "target": "absent",
+      "value2_low": "absent",
+      "value2_high": "absent"
+     },
+     "lo_inclusive": true,
+     "hi_inclusive": true,
+     "lo2_inclusive": false,
+     "hi2_inclusive": false,
+     "label": "Personal target"
+    },
+    "suggested_range": null,
+    "cumulative": false,
+    "sparse_readings": 5,
+    "prompts": [],
+    "suppressed": [],
+    "consensus_bands": {
+     "mmol/L": [
+      {
+       "key": "very_low",
+       "unit": "mmol/L",
+       "lo": null,
+       "hi": 3.0,
+       "lo_inclusive": false,
+       "hi_inclusive": false
+      },
+      {
+       "key": "low",
+       "unit": "mmol/L",
+       "lo": 3.0,
+       "hi": 3.9,
+       "lo_inclusive": true,
+       "hi_inclusive": false
+      },
+      {
+       "key": "target",
+       "unit": "mmol/L",
+       "lo": 3.9,
+       "hi": 10.0,
+       "lo_inclusive": true,
+       "hi_inclusive": true
+      },
+      {
+       "key": "high",
+       "unit": "mmol/L",
+       "lo": 10.0,
+       "hi": 13.9,
+       "lo_inclusive": false,
+       "hi_inclusive": true
+      },
+      {
+       "key": "very_high",
+       "unit": "mmol/L",
+       "lo": 13.9,
+       "hi": null,
+       "lo_inclusive": false,
+       "hi_inclusive": false
+      }
+     ],
+     "mg/dL": [
+      {
+       "key": "very_low",
+       "unit": "mg/dL",
+       "lo": null,
+       "hi": 54.0,
+       "lo_inclusive": false,
+       "hi_inclusive": false
+      },
+      {
+       "key": "low",
+       "unit": "mg/dL",
+       "lo": 54.0,
+       "hi": 70.0,
+       "lo_inclusive": true,
+       "hi_inclusive": false
+      },
+      {
+       "key": "target",
+       "unit": "mg/dL",
+       "lo": 70.0,
+       "hi": 180.0,
+       "lo_inclusive": true,
+       "hi_inclusive": true
+      },
+      {
+       "key": "high",
+       "unit": "mg/dL",
+       "lo": 180.0,
+       "hi": 250.0,
+       "lo_inclusive": false,
+       "hi_inclusive": true
+      },
+      {
+       "key": "very_high",
+       "unit": "mg/dL",
+       "lo": 250.0,
+       "hi": null,
+       "lo_inclusive": false,
+       "hi_inclusive": false
+      }
+     ]
+    }
+   },
+   "window": {
+    "start": "2026-10-15T23:00:00+00:00",
+    "end_exclusive": "2026-10-16T23:00:00+00:00",
+    "tz": "Europe/London",
+    "assumed_utc": false
+   },
+   "generated_at": "2026-10-16T10:01:00+01:00",
+   "complete": true,
+   "hist_bins": 12,
+   "agp_slots": 0,
+   "legacy_bands": false
+  },
+  "reading_policy_personal": {
+   "key": {
+    "member_id": "00000000-0000-0000-0000-000000000064",
+    "metric_type": "blood_glucose",
+    "custom_metric": null,
+    "unit": "mmol/L"
+   },
+   "readings": [
+    {
+     "id": "00000000-0000-0000-0000-000000000001",
+     "at": "2026-10-16T09:00:00+01:00",
+     "value": 3.9,
+     "value2": null
+    },
+    {
+     "id": "00000000-0000-0000-0000-000000000002",
+     "at": "2026-10-16T09:15:00+01:00",
+     "value": 5,
+     "value2": null
+    },
+    {
+     "id": "00000000-0000-0000-0000-000000000003",
+     "at": "2026-10-16T09:30:00+01:00",
+     "value": 7,
+     "value2": null
+    },
+    {
+     "id": "00000000-0000-0000-0000-000000000004",
+     "at": "2026-10-16T09:45:00+01:00",
+     "value": 10,
+     "value2": null
+    },
+    {
+     "id": "00000000-0000-0000-0000-000000000005",
+     "at": "2026-10-16T10:00:00+01:00",
+     "value": 12,
+     "value2": null
+    }
+   ],
+   "policy": {
+    "policy_version": 1,
+    "canonical_version": 1,
+    "resolved_range": {
+     "unit": "mmol/L",
+     "low": 5.0,
+     "high": 8.0,
+     "target": null,
+     "value2_low": null,
+     "value2_high": null,
+     "sources": {
+      "low": "personal",
+      "high": "personal",
+      "target": "none",
+      "value2_low": "none",
+      "value2_high": "none"
+     },
+     "states": {
+      "low": "available",
+      "high": "available",
+      "target": "absent",
+      "value2_low": "absent",
+      "value2_high": "absent"
+     },
+     "lo_inclusive": true,
+     "hi_inclusive": true,
+     "lo2_inclusive": false,
+     "hi2_inclusive": false,
+     "label": "Personal target"
+    },
+    "suggested_range": null,
+    "cumulative": false,
+    "sparse_readings": 5,
+    "prompts": [],
+    "suppressed": [],
+    "consensus_bands": {
+     "mmol/L": [
+      {
+       "key": "very_low",
+       "unit": "mmol/L",
+       "lo": null,
+       "hi": 3.0,
+       "lo_inclusive": false,
+       "hi_inclusive": false
+      },
+      {
+       "key": "low",
+       "unit": "mmol/L",
+       "lo": 3.0,
+       "hi": 3.9,
+       "lo_inclusive": true,
+       "hi_inclusive": false
+      },
+      {
+       "key": "target",
+       "unit": "mmol/L",
+       "lo": 3.9,
+       "hi": 10.0,
+       "lo_inclusive": true,
+       "hi_inclusive": true
+      },
+      {
+       "key": "high",
+       "unit": "mmol/L",
+       "lo": 10.0,
+       "hi": 13.9,
+       "lo_inclusive": false,
+       "hi_inclusive": true
+      },
+      {
+       "key": "very_high",
+       "unit": "mmol/L",
+       "lo": 13.9,
+       "hi": null,
+       "lo_inclusive": false,
+       "hi_inclusive": false
+      }
+     ],
+     "mg/dL": [
+      {
+       "key": "very_low",
+       "unit": "mg/dL",
+       "lo": null,
+       "hi": 54.0,
+       "lo_inclusive": false,
+       "hi_inclusive": false
+      },
+      {
+       "key": "low",
+       "unit": "mg/dL",
+       "lo": 54.0,
+       "hi": 70.0,
+       "lo_inclusive": true,
+       "hi_inclusive": false
+      },
+      {
+       "key": "target",
+       "unit": "mg/dL",
+       "lo": 70.0,
+       "hi": 180.0,
+       "lo_inclusive": true,
+       "hi_inclusive": true
+      },
+      {
+       "key": "high",
+       "unit": "mg/dL",
+       "lo": 180.0,
+       "hi": 250.0,
+       "lo_inclusive": false,
+       "hi_inclusive": true
+      },
+      {
+       "key": "very_high",
+       "unit": "mg/dL",
+       "lo": 250.0,
+       "hi": null,
+       "lo_inclusive": false,
+       "hi_inclusive": false
+      }
+     ]
+    }
+   },
+   "window": {
+    "start": "2026-10-02T23:00:00+00:00",
+    "end_exclusive": "2026-10-16T23:00:00+00:00",
+    "tz": "Europe/London",
+    "assumed_utc": false
+   },
+   "generated_at": "2026-10-16T10:01:00+01:00",
+   "complete": true,
+   "hist_bins": 12,
+   "agp_slots": 0,
+   "legacy_bands": false
+  },
+  "cumulative_steps": {
+   "key": {
+    "member_id": "00000000-0000-0000-0000-000000000064",
+    "metric_type": "steps",
+    "custom_metric": null,
+    "unit": "steps"
+   },
+   "readings": [
+    {
+     "id": "00000000-0000-0000-0000-000000000001",
+     "at": "2026-10-04T18:30:00+00:00",
+     "value": 2,
+     "value2": null
+    },
+    {
+     "id": "00000000-0000-0000-0000-000000000002",
+     "at": "2026-10-04T18:31:00+00:00",
+     "value": 3,
+     "value2": null
+    },
+    {
+     "id": "00000000-0000-0000-0000-000000000003",
+     "at": "2026-10-05T18:30:00+00:00",
+     "value": 10,
+     "value2": null
+    },
+    {
+     "id": "00000000-0000-0000-0000-000000000004",
+     "at": "2026-10-06T18:30:00+00:00",
+     "value": 20,
+     "value2": null
+    },
+    {
+     "id": "00000000-0000-0000-0000-000000000005",
+     "at": "2026-10-07T18:30:00+00:00",
+     "value": 30,
+     "value2": null
+    },
+    {
+     "id": "00000000-0000-0000-0000-000000000006",
+     "at": "2026-10-11T18:30:00+00:00",
+     "value": 1,
+     "value2": null
+    },
+    {
+     "id": "00000000-0000-0000-0000-000000000007",
+     "at": "2026-10-11T18:31:00+00:00",
+     "value": 2,
+     "value2": null
+    },
+    {
+     "id": "00000000-0000-0000-0000-000000000008",
+     "at": "2026-10-11T18:32:00+00:00",
+     "value": 3,
+     "value2": null
+    },
+    {
+     "id": "00000000-0000-0000-0000-000000000009",
+     "at": "2026-10-11T18:33:00+00:00",
+     "value": 4,
+     "value2": null
+    },
+    {
+     "id": "00000000-0000-0000-0000-00000000000a",
+     "at": "2026-10-11T18:34:00+00:00",
+     "value": 5,
+     "value2": null
+    }
+   ],
+   "policy": {
+    "policy_version": 1,
+    "canonical_version": 1,
+    "resolved_range": {
+     "unit": "steps",
+     "low": null,
+     "high": null,
+     "target": null,
+     "value2_low": null,
+     "value2_high": null,
+     "sources": {
+      "low": "none",
+      "high": "none",
+      "target": "none",
+      "value2_low": "none",
+      "value2_high": "none"
+     },
+     "states": {
+      "low": "absent",
+      "high": "absent",
+      "target": "absent",
+      "value2_low": "absent",
+      "value2_high": "absent"
+     },
+     "lo_inclusive": false,
+     "hi_inclusive": false,
+     "lo2_inclusive": false,
+     "hi2_inclusive": false,
+     "label": "No reference"
+    },
+    "suggested_range": null,
+    "cumulative": true,
+    "sparse_readings": 5,
+    "prompts": [],
+    "suppressed": [],
+    "consensus_bands": {}
+   },
+   "window": {
+    "start": "2026-10-02T18:15:00+00:00",
+    "end_exclusive": "2026-10-16T18:15:00+00:00",
+    "tz": "Asia/Kathmandu",
+    "assumed_utc": false
+   },
+   "generated_at": "2026-10-17T00:00:00+00:00",
+   "complete": true,
+   "hist_bins": 12,
+   "agp_slots": 0,
+   "legacy_bands": false
+  },
+  "sparse_urgent": {
+   "key": {
+    "member_id": "00000000-0000-0000-0000-000000000064",
+    "metric_type": "blood_glucose",
+    "custom_metric": null,
+    "unit": "mmol/L"
+   },
+   "readings": [
+    {
+     "id": "00000000-0000-0000-0000-000000000001",
+     "at": "2026-10-16T08:00:00+00:00",
+     "value": 2.999,
+     "value2": null
+    }
+   ],
+   "policy": {
+    "policy_version": 1,
+    "canonical_version": 1,
+    "resolved_range": {
+     "unit": "mmol/L",
+     "low": 3.9,
+     "high": 7.8,
+     "target": null,
+     "value2_low": null,
+     "value2_high": null,
+     "sources": {
+      "low": "personal",
+      "high": "personal",
+      "target": "none",
+      "value2_low": "none",
+      "value2_high": "none"
+     },
+     "states": {
+      "low": "available",
+      "high": "available",
+      "target": "absent",
+      "value2_low": "absent",
+      "value2_high": "absent"
+     },
+     "lo_inclusive": true,
+     "hi_inclusive": true,
+     "lo2_inclusive": false,
+     "hi2_inclusive": false,
+     "label": "Personal target"
+    },
+    "suggested_range": null,
+    "cumulative": false,
+    "sparse_readings": 5,
+    "prompts": [],
+    "suppressed": [],
+    "consensus_bands": {
+     "mmol/L": [
+      {
+       "key": "very_low",
+       "unit": "mmol/L",
+       "lo": null,
+       "hi": 3.0,
+       "lo_inclusive": false,
+       "hi_inclusive": false
+      },
+      {
+       "key": "low",
+       "unit": "mmol/L",
+       "lo": 3.0,
+       "hi": 3.9,
+       "lo_inclusive": true,
+       "hi_inclusive": false
+      },
+      {
+       "key": "target",
+       "unit": "mmol/L",
+       "lo": 3.9,
+       "hi": 10.0,
+       "lo_inclusive": true,
+       "hi_inclusive": true
+      },
+      {
+       "key": "high",
+       "unit": "mmol/L",
+       "lo": 10.0,
+       "hi": 13.9,
+       "lo_inclusive": false,
+       "hi_inclusive": true
+      },
+      {
+       "key": "very_high",
+       "unit": "mmol/L",
+       "lo": 13.9,
+       "hi": null,
+       "lo_inclusive": false,
+       "hi_inclusive": false
+      }
+     ],
+     "mg/dL": [
+      {
+       "key": "very_low",
+       "unit": "mg/dL",
+       "lo": null,
+       "hi": 54.0,
+       "lo_inclusive": false,
+       "hi_inclusive": false
+      },
+      {
+       "key": "low",
+       "unit": "mg/dL",
+       "lo": 54.0,
+       "hi": 70.0,
+       "lo_inclusive": true,
+       "hi_inclusive": false
+      },
+      {
+       "key": "target",
+       "unit": "mg/dL",
+       "lo": 70.0,
+       "hi": 180.0,
+       "lo_inclusive": true,
+       "hi_inclusive": true
+      },
+      {
+       "key": "high",
+       "unit": "mg/dL",
+       "lo": 180.0,
+       "hi": 250.0,
+       "lo_inclusive": false,
+       "hi_inclusive": true
+      },
+      {
+       "key": "very_high",
+       "unit": "mg/dL",
+       "lo": 250.0,
+       "hi": null,
+       "lo_inclusive": false,
+       "hi_inclusive": false
+      }
+     ]
+    }
+   },
+   "window": {
+    "start": "2026-10-02T18:15:00+00:00",
+    "end_exclusive": "2026-10-16T18:15:00+00:00",
+    "tz": "Asia/Kathmandu",
+    "assumed_utc": false
+   },
+   "generated_at": "2026-10-17T00:00:00+00:00",
+   "complete": true,
+   "hist_bins": 12,
+   "agp_slots": 0,
+   "legacy_bands": false
+  },
+  "excluded_only": {
+   "key": {
+    "member_id": "00000000-0000-0000-0000-000000000064",
+    "metric_type": "blood_glucose",
+    "custom_metric": null,
+    "unit": "mmol/L"
+   },
+   "readings": [
+    {
+     "id": "00000000-0000-0000-0000-000000000001",
+     "at": "2026-10-16T08:00:00+00:00",
+     "value": null,
+     "value2": null
+    }
+   ],
+   "policy": {
+    "policy_version": 1,
+    "canonical_version": 1,
+    "resolved_range": {
+     "unit": "mmol/L",
+     "low": null,
+     "high": null,
+     "target": null,
+     "value2_low": null,
+     "value2_high": null,
+     "sources": {
+      "low": "none",
+      "high": "none",
+      "target": "none",
+      "value2_low": "none",
+      "value2_high": "none"
+     },
+     "states": {
+      "low": "absent",
+      "high": "absent",
+      "target": "absent",
+      "value2_low": "absent",
+      "value2_high": "absent"
+     },
+     "lo_inclusive": false,
+     "hi_inclusive": false,
+     "lo2_inclusive": false,
+     "hi2_inclusive": false,
+     "label": "No reference"
+    },
+    "suggested_range": {
+     "unit": "mmol/L",
+     "low": 3.9,
+     "high": 7.8,
+     "target": null,
+     "value2_low": null,
+     "value2_high": null,
+     "sources": {
+      "low": "general",
+      "high": "general",
+      "target": "none",
+      "value2_low": "none",
+      "value2_high": "none"
+     },
+     "states": {
+      "low": "available",
+      "high": "available",
+      "target": "absent",
+      "value2_low": "absent",
+      "value2_high": "absent"
+     },
+     "lo_inclusive": true,
+     "hi_inclusive": true,
+     "lo2_inclusive": false,
+     "hi2_inclusive": false,
+     "label": "General reference"
+    },
+    "cumulative": false,
+    "sparse_readings": 5,
+    "prompts": [],
+    "suppressed": [],
+    "consensus_bands": {
+     "mmol/L": [
+      {
+       "key": "very_low",
+       "unit": "mmol/L",
+       "lo": null,
+       "hi": 3.0,
+       "lo_inclusive": false,
+       "hi_inclusive": false
+      },
+      {
+       "key": "low",
+       "unit": "mmol/L",
+       "lo": 3.0,
+       "hi": 3.9,
+       "lo_inclusive": true,
+       "hi_inclusive": false
+      },
+      {
+       "key": "target",
+       "unit": "mmol/L",
+       "lo": 3.9,
+       "hi": 10.0,
+       "lo_inclusive": true,
+       "hi_inclusive": true
+      },
+      {
+       "key": "high",
+       "unit": "mmol/L",
+       "lo": 10.0,
+       "hi": 13.9,
+       "lo_inclusive": false,
+       "hi_inclusive": true
+      },
+      {
+       "key": "very_high",
+       "unit": "mmol/L",
+       "lo": 13.9,
+       "hi": null,
+       "lo_inclusive": false,
+       "hi_inclusive": false
+      }
+     ],
+     "mg/dL": [
+      {
+       "key": "very_low",
+       "unit": "mg/dL",
+       "lo": null,
+       "hi": 54.0,
+       "lo_inclusive": false,
+       "hi_inclusive": false
+      },
+      {
+       "key": "low",
+       "unit": "mg/dL",
+       "lo": 54.0,
+       "hi": 70.0,
+       "lo_inclusive": true,
+       "hi_inclusive": false
+      },
+      {
+       "key": "target",
+       "unit": "mg/dL",
+       "lo": 70.0,
+       "hi": 180.0,
+       "lo_inclusive": true,
+       "hi_inclusive": true
+      },
+      {
+       "key": "high",
+       "unit": "mg/dL",
+       "lo": 180.0,
+       "hi": 250.0,
+       "lo_inclusive": false,
+       "hi_inclusive": true
+      },
+      {
+       "key": "very_high",
+       "unit": "mg/dL",
+       "lo": 250.0,
+       "hi": null,
+       "lo_inclusive": false,
+       "hi_inclusive": false
+      }
+     ]
+    }
+   },
+   "window": {
+    "start": "2026-10-02T18:15:00+00:00",
+    "end_exclusive": "2026-10-16T18:15:00+00:00",
+    "tz": "Asia/Kathmandu",
+    "assumed_utc": false
+   },
+   "generated_at": "2026-10-17T00:00:00+00:00",
+   "complete": true,
+   "hist_bins": 12,
+   "agp_slots": 0,
+   "legacy_bands": false
+  },
+  "bp_missing_pair": {
+   "key": {
+    "member_id": "00000000-0000-0000-0000-000000000064",
+    "metric_type": "blood_pressure",
+    "custom_metric": null,
+    "unit": "mmHg"
+   },
+   "readings": [
+    {
+     "id": "00000000-0000-0000-0000-000000000001",
+     "at": "2026-10-16T08:00:00+00:00",
+     "value": 110,
+     "value2": 70
+    },
+    {
+     "id": "00000000-0000-0000-0000-000000000002",
+     "at": "2026-10-16T08:01:00+00:00",
+     "value": 110,
+     "value2": 70
+    },
+    {
+     "id": "00000000-0000-0000-0000-000000000003",
+     "at": "2026-10-16T08:02:00+00:00",
+     "value": 110,
+     "value2": 70
+    },
+    {
+     "id": "00000000-0000-0000-0000-000000000004",
+     "at": "2026-10-16T08:03:00+00:00",
+     "value": 110,
+     "value2": 70
+    },
+    {
+     "id": "00000000-0000-0000-0000-000000000005",
+     "at": "2026-10-16T08:04:00+00:00",
+     "value": 145,
+     "value2": null
+    }
+   ],
+   "policy": {
+    "policy_version": 1,
+    "canonical_version": 1,
+    "resolved_range": {
+     "unit": "mmHg",
+     "low": 90.0,
+     "high": 120.0,
+     "target": null,
+     "value2_low": 60.0,
+     "value2_high": 80.0,
+     "sources": {
+      "low": "personal",
+      "high": "personal",
+      "target": "none",
+      "value2_low": "personal",
+      "value2_high": "personal"
+     },
+     "states": {
+      "low": "available",
+      "high": "available",
+      "target": "absent",
+      "value2_low": "available",
+      "value2_high": "available"
+     },
+     "lo_inclusive": true,
+     "hi_inclusive": true,
+     "lo2_inclusive": true,
+     "hi2_inclusive": true,
+     "label": "Personal target"
+    },
+    "suggested_range": null,
+    "cumulative": false,
+    "sparse_readings": 5,
+    "prompts": [],
+    "suppressed": [],
+    "consensus_bands": {}
+   },
+   "window": {
+    "start": "2026-10-02T18:15:00+00:00",
+    "end_exclusive": "2026-10-16T18:15:00+00:00",
+    "tz": "Asia/Kathmandu",
+    "assumed_utc": false
+   },
+   "generated_at": "2026-10-17T00:00:00+00:00",
+   "complete": true,
+   "hist_bins": 12,
+   "agp_slots": 0,
+   "legacy_bands": false
+  },
+  "bp_components": {
+   "key": {
+    "member_id": "00000000-0000-0000-0000-000000000064",
+    "metric_type": "blood_pressure",
+    "custom_metric": null,
+    "unit": "mmHg"
+   },
+   "readings": [
+    {
+     "id": "00000000-0000-0000-0000-000000000001",
+     "at": "2026-10-16T08:00:00+00:00",
+     "value": 130,
+     "value2": 70
+    },
+    {
+     "id": "00000000-0000-0000-0000-000000000002",
+     "at": "2026-10-16T08:01:00+00:00",
+     "value": 110,
+     "value2": 70
+    },
+    {
+     "id": "00000000-0000-0000-0000-000000000003",
+     "at": "2026-10-16T08:02:00+00:00",
+     "value": 85,
+     "value2": 55
+    },
+    {
+     "id": "00000000-0000-0000-0000-000000000004",
+     "at": "2026-10-16T08:03:00+00:00",
+     "value": 118,
+     "value2": 95
+    },
+    {
+     "id": "00000000-0000-0000-0000-000000000005",
+     "at": "2026-10-16T08:04:00+00:00",
+     "value": 110,
+     "value2": 75
+    },
+    {
+     "id": "00000000-0000-0000-0000-000000000006",
+     "at": "2026-10-16T08:05:00+00:00",
+     "value": 110,
+     "value2": null
+    }
+   ],
+   "policy": {
+    "policy_version": 1,
+    "canonical_version": 1,
+    "resolved_range": {
+     "unit": "mmHg",
+     "low": 90.0,
+     "high": 120.0,
+     "target": null,
+     "value2_low": 60.0,
+     "value2_high": 80.0,
+     "sources": {
+      "low": "personal",
+      "high": "personal",
+      "target": "none",
+      "value2_low": "personal",
+      "value2_high": "personal"
+     },
+     "states": {
+      "low": "available",
+      "high": "available",
+      "target": "absent",
+      "value2_low": "available",
+      "value2_high": "available"
+     },
+     "lo_inclusive": true,
+     "hi_inclusive": true,
+     "lo2_inclusive": true,
+     "hi2_inclusive": true,
+     "label": "Personal target"
+    },
+    "suggested_range": null,
+    "cumulative": false,
+    "sparse_readings": 5,
+    "prompts": [],
+    "suppressed": [],
+    "consensus_bands": {}
+   },
+   "window": {
+    "start": "2026-10-02T18:15:00+00:00",
+    "end_exclusive": "2026-10-16T18:15:00+00:00",
+    "tz": "Asia/Kathmandu",
+    "assumed_utc": false
+   },
+   "generated_at": "2026-10-17T00:00:00+00:00",
+   "complete": true,
+   "hist_bins": 12,
+   "agp_slots": 0,
+   "legacy_bands": false
+  },
+  "cumulative_uneven": {
+   "key": {
+    "member_id": "00000000-0000-0000-0000-000000000064",
+    "metric_type": "other",
+    "custom_metric": "Water intake",
+    "unit": "L"
+   },
+   "readings": [
+    {
+     "id": "00000000-0000-0000-0000-000000000001",
+     "at": "2026-10-04T18:30:00+00:00",
+     "value": 2,
+     "value2": null
+    },
+    {
+     "id": "00000000-0000-0000-0000-000000000002",
+     "at": "2026-10-04T18:31:00+00:00",
+     "value": 3,
+     "value2": null
+    },
+    {
+     "id": "00000000-0000-0000-0000-000000000003",
+     "at": "2026-10-05T18:30:00+00:00",
+     "value": 10,
+     "value2": null
+    },
+    {
+     "id": "00000000-0000-0000-0000-000000000004",
+     "at": "2026-10-06T18:30:00+00:00",
+     "value": 20,
+     "value2": null
+    },
+    {
+     "id": "00000000-0000-0000-0000-000000000005",
+     "at": "2026-10-07T18:30:00+00:00",
+     "value": 30,
+     "value2": null
+    },
+    {
+     "id": "00000000-0000-0000-0000-000000000006",
+     "at": "2026-10-11T18:30:00+00:00",
+     "value": 1,
+     "value2": null
+    },
+    {
+     "id": "00000000-0000-0000-0000-000000000007",
+     "at": "2026-10-11T18:31:00+00:00",
+     "value": 2,
+     "value2": null
+    },
+    {
+     "id": "00000000-0000-0000-0000-000000000008",
+     "at": "2026-10-11T18:32:00+00:00",
+     "value": 3,
+     "value2": null
+    },
+    {
+     "id": "00000000-0000-0000-0000-000000000009",
+     "at": "2026-10-11T18:33:00+00:00",
+     "value": 4,
+     "value2": null
+    },
+    {
+     "id": "00000000-0000-0000-0000-00000000000a",
+     "at": "2026-10-11T18:34:00+00:00",
+     "value": 5,
+     "value2": null
+    }
+   ],
+   "policy": {
+    "policy_version": 1,
+    "canonical_version": 1,
+    "resolved_range": {
+     "unit": "L",
+     "low": 10.0,
+     "high": 20.0,
+     "target": null,
+     "value2_low": null,
+     "value2_high": null,
+     "sources": {
+      "low": "personal",
+      "high": "personal",
+      "target": "none",
+      "value2_low": "none",
+      "value2_high": "none"
+     },
+     "states": {
+      "low": "available",
+      "high": "available",
+      "target": "absent",
+      "value2_low": "absent",
+      "value2_high": "absent"
+     },
+     "lo_inclusive": true,
+     "hi_inclusive": true,
+     "lo2_inclusive": false,
+     "hi2_inclusive": false,
+     "label": "Personal target"
+    },
+    "suggested_range": null,
+    "cumulative": true,
+    "sparse_readings": 5,
+    "prompts": [],
+    "suppressed": [],
+    "consensus_bands": {}
+   },
+   "window": {
+    "start": "2026-10-02T18:15:00+00:00",
+    "end_exclusive": "2026-10-16T18:15:00+00:00",
+    "tz": "Asia/Kathmandu",
+    "assumed_utc": false
+   },
+   "generated_at": "2026-10-17T00:00:00+00:00",
+   "complete": true,
+   "hist_bins": 5,
+   "agp_slots": 0,
+   "legacy_bands": false
+  },
+  "unavailable_personal_edge": {
+   "key": {
+    "member_id": "00000000-0000-0000-0000-000000000064",
+    "metric_type": "blood_glucose",
+    "custom_metric": null,
+    "unit": "mmol/L"
+   },
+   "readings": [
+    {
+     "id": "00000000-0000-0000-0000-000000000001",
+     "at": "2026-10-16T08:00:00+00:00",
+     "value": 2,
+     "value2": null
+    },
+    {
+     "id": "00000000-0000-0000-0000-000000000002",
+     "at": "2026-10-16T08:15:00+00:00",
+     "value": 3,
+     "value2": null
+    },
+    {
+     "id": "00000000-0000-0000-0000-000000000003",
+     "at": "2026-10-16T08:30:00+00:00",
+     "value": 4,
+     "value2": null
+    },
+    {
+     "id": "00000000-0000-0000-0000-000000000004",
+     "at": "2026-10-16T08:45:00+00:00",
+     "value": 5,
+     "value2": null
+    },
+    {
+     "id": "00000000-0000-0000-0000-000000000005",
+     "at": "2026-10-16T09:00:00+00:00",
+     "value": 6,
+     "value2": null
+    }
+   ],
+   "policy": {
+    "policy_version": 1,
+    "canonical_version": 1,
+    "resolved_range": {
+     "unit": "mmol/L",
+     "low": null,
+     "high": null,
+     "target": null,
+     "value2_low": null,
+     "value2_high": null,
+     "sources": {
+      "low": "personal",
+      "high": "none",
+      "target": "none",
+      "value2_low": "none",
+      "value2_high": "none"
+     },
+     "states": {
+      "low": "unavailable",
+      "high": "absent",
+      "target": "absent",
+      "value2_low": "absent",
+      "value2_high": "absent"
+     },
+     "lo_inclusive": false,
+     "hi_inclusive": false,
+     "lo2_inclusive": false,
+     "hi2_inclusive": false,
+     "label": "Personal target"
+    },
+    "suggested_range": {
+     "unit": "mmol/L",
+     "low": null,
+     "high": 7.8,
+     "target": null,
+     "value2_low": null,
+     "value2_high": null,
+     "sources": {
+      "low": "none",
+      "high": "general",
+      "target": "none",
+      "value2_low": "none",
+      "value2_high": "none"
+     },
+     "states": {
+      "low": "absent",
+      "high": "available",
+      "target": "absent",
+      "value2_low": "absent",
+      "value2_high": "absent"
+     },
+     "lo_inclusive": false,
+     "hi_inclusive": true,
+     "lo2_inclusive": false,
+     "hi2_inclusive": false,
+     "label": "General reference"
+    },
+    "cumulative": false,
+    "sparse_readings": 5,
+    "prompts": [],
+    "suppressed": [
+     {
+      "feature": "range_shares",
+      "reason": "reference_unavailable",
+      "component": "value",
+      "message": null
+     },
+     {
+      "feature": "distributions",
+      "reason": "reference_unavailable",
+      "component": "value",
+      "message": null
+     },
+     {
+      "feature": "verdicts",
+      "reason": "reference_unavailable",
+      "component": "value",
+      "message": null
+     }
+    ],
+    "consensus_bands": {
+     "mmol/L": [
+      {
+       "key": "very_low",
+       "unit": "mmol/L",
+       "lo": null,
+       "hi": 3.0,
+       "lo_inclusive": false,
+       "hi_inclusive": false
+      },
+      {
+       "key": "low",
+       "unit": "mmol/L",
+       "lo": 3.0,
+       "hi": 3.9,
+       "lo_inclusive": true,
+       "hi_inclusive": false
+      },
+      {
+       "key": "target",
+       "unit": "mmol/L",
+       "lo": 3.9,
+       "hi": 10.0,
+       "lo_inclusive": true,
+       "hi_inclusive": true
+      },
+      {
+       "key": "high",
+       "unit": "mmol/L",
+       "lo": 10.0,
+       "hi": 13.9,
+       "lo_inclusive": false,
+       "hi_inclusive": true
+      },
+      {
+       "key": "very_high",
+       "unit": "mmol/L",
+       "lo": 13.9,
+       "hi": null,
+       "lo_inclusive": false,
+       "hi_inclusive": false
+      }
+     ],
+     "mg/dL": [
+      {
+       "key": "very_low",
+       "unit": "mg/dL",
+       "lo": null,
+       "hi": 54.0,
+       "lo_inclusive": false,
+       "hi_inclusive": false
+      },
+      {
+       "key": "low",
+       "unit": "mg/dL",
+       "lo": 54.0,
+       "hi": 70.0,
+       "lo_inclusive": true,
+       "hi_inclusive": false
+      },
+      {
+       "key": "target",
+       "unit": "mg/dL",
+       "lo": 70.0,
+       "hi": 180.0,
+       "lo_inclusive": true,
+       "hi_inclusive": true
+      },
+      {
+       "key": "high",
+       "unit": "mg/dL",
+       "lo": 180.0,
+       "hi": 250.0,
+       "lo_inclusive": false,
+       "hi_inclusive": true
+      },
+      {
+       "key": "very_high",
+       "unit": "mg/dL",
+       "lo": 250.0,
+       "hi": null,
+       "lo_inclusive": false,
+       "hi_inclusive": false
+      }
+     ]
+    }
+   },
+   "window": {
+    "start": "2026-10-02T18:15:00+00:00",
+    "end_exclusive": "2026-10-16T18:15:00+00:00",
+    "tz": "Asia/Kathmandu",
+    "assumed_utc": false
+   },
+   "generated_at": "2026-10-17T00:00:00+00:00",
+   "complete": true,
+   "hist_bins": 12,
+   "agp_slots": 0,
+   "legacy_bands": false
+  },
+  "glucose_suggested_only": {
+   "key": {
+    "member_id": "00000000-0000-0000-0000-000000000064",
+    "metric_type": "blood_glucose",
+    "custom_metric": null,
+    "unit": "mmol/L"
+   },
+   "readings": [
+    {
+     "id": "00000000-0000-0000-0000-000000000001",
+     "at": "2026-10-16T08:00:00+00:00",
+     "value": 3.4,
+     "value2": null
+    },
+    {
+     "id": "00000000-0000-0000-0000-000000000002",
+     "at": "2026-10-16T08:15:00+00:00",
+     "value": 6,
+     "value2": null
+    },
+    {
+     "id": "00000000-0000-0000-0000-000000000003",
+     "at": "2026-10-16T08:30:00+00:00",
+     "value": 9,
+     "value2": null
+    },
+    {
+     "id": "00000000-0000-0000-0000-000000000004",
+     "at": "2026-10-16T08:45:00+00:00",
+     "value": 12,
+     "value2": null
+    },
+    {
+     "id": "00000000-0000-0000-0000-000000000005",
+     "at": "2026-10-16T09:00:00+00:00",
+     "value": 8,
+     "value2": null
+    }
+   ],
+   "policy": {
+    "policy_version": 1,
+    "canonical_version": 1,
+    "resolved_range": {
+     "unit": "mmol/L",
+     "low": null,
+     "high": null,
+     "target": null,
+     "value2_low": null,
+     "value2_high": null,
+     "sources": {
+      "low": "none",
+      "high": "none",
+      "target": "none",
+      "value2_low": "none",
+      "value2_high": "none"
+     },
+     "states": {
+      "low": "absent",
+      "high": "absent",
+      "target": "absent",
+      "value2_low": "absent",
+      "value2_high": "absent"
+     },
+     "lo_inclusive": false,
+     "hi_inclusive": false,
+     "lo2_inclusive": false,
+     "hi2_inclusive": false,
+     "label": "No reference"
+    },
+    "suggested_range": {
+     "unit": "mmol/L",
+     "low": 3.9,
+     "high": 7.8,
+     "target": null,
+     "value2_low": null,
+     "value2_high": null,
+     "sources": {
+      "low": "general",
+      "high": "general",
+      "target": "none",
+      "value2_low": "none",
+      "value2_high": "none"
+     },
+     "states": {
+      "low": "available",
+      "high": "available",
+      "target": "absent",
+      "value2_low": "absent",
+      "value2_high": "absent"
+     },
+     "lo_inclusive": true,
+     "hi_inclusive": true,
+     "lo2_inclusive": false,
+     "hi2_inclusive": false,
+     "label": "General reference"
+    },
+    "cumulative": false,
+    "sparse_readings": 5,
+    "prompts": [],
+    "suppressed": [],
+    "consensus_bands": {
+     "mmol/L": [
+      {
+       "key": "very_low",
+       "unit": "mmol/L",
+       "lo": null,
+       "hi": 3.0,
+       "lo_inclusive": false,
+       "hi_inclusive": false
+      },
+      {
+       "key": "low",
+       "unit": "mmol/L",
+       "lo": 3.0,
+       "hi": 3.9,
+       "lo_inclusive": true,
+       "hi_inclusive": false
+      },
+      {
+       "key": "target",
+       "unit": "mmol/L",
+       "lo": 3.9,
+       "hi": 10.0,
+       "lo_inclusive": true,
+       "hi_inclusive": true
+      },
+      {
+       "key": "high",
+       "unit": "mmol/L",
+       "lo": 10.0,
+       "hi": 13.9,
+       "lo_inclusive": false,
+       "hi_inclusive": true
+      },
+      {
+       "key": "very_high",
+       "unit": "mmol/L",
+       "lo": 13.9,
+       "hi": null,
+       "lo_inclusive": false,
+       "hi_inclusive": false
+      }
+     ],
+     "mg/dL": [
+      {
+       "key": "very_low",
+       "unit": "mg/dL",
+       "lo": null,
+       "hi": 54.0,
+       "lo_inclusive": false,
+       "hi_inclusive": false
+      },
+      {
+       "key": "low",
+       "unit": "mg/dL",
+       "lo": 54.0,
+       "hi": 70.0,
+       "lo_inclusive": true,
+       "hi_inclusive": false
+      },
+      {
+       "key": "target",
+       "unit": "mg/dL",
+       "lo": 70.0,
+       "hi": 180.0,
+       "lo_inclusive": true,
+       "hi_inclusive": true
+      },
+      {
+       "key": "high",
+       "unit": "mg/dL",
+       "lo": 180.0,
+       "hi": 250.0,
+       "lo_inclusive": false,
+       "hi_inclusive": true
+      },
+      {
+       "key": "very_high",
+       "unit": "mg/dL",
+       "lo": 250.0,
+       "hi": null,
+       "lo_inclusive": false,
+       "hi_inclusive": false
+      }
+     ]
+    }
+   },
+   "window": {
+    "start": "2026-10-02T18:15:00+00:00",
+    "end_exclusive": "2026-10-16T18:15:00+00:00",
+    "tz": "Asia/Kathmandu",
+    "assumed_utc": false
+   },
+   "generated_at": "2026-10-17T00:00:00+00:00",
+   "complete": true,
+   "hist_bins": 12,
+   "agp_slots": 0,
+   "legacy_bands": false
+  },
+  "glucose_condition_suggested_only": {
+   "key": {
+    "member_id": "00000000-0000-0000-0000-000000000064",
+    "metric_type": "blood_glucose",
+    "custom_metric": null,
+    "unit": "mmol/L"
+   },
+   "readings": [
+    {
+     "id": "00000000-0000-0000-0000-000000000001",
+     "at": "2026-10-16T08:00:00+00:00",
+     "value": 3.4,
+     "value2": null
+    },
+    {
+     "id": "00000000-0000-0000-0000-000000000002",
+     "at": "2026-10-16T08:15:00+00:00",
+     "value": 6,
+     "value2": null
+    },
+    {
+     "id": "00000000-0000-0000-0000-000000000003",
+     "at": "2026-10-16T08:30:00+00:00",
+     "value": 9,
+     "value2": null
+    },
+    {
+     "id": "00000000-0000-0000-0000-000000000004",
+     "at": "2026-10-16T08:45:00+00:00",
+     "value": 12,
+     "value2": null
+    },
+    {
+     "id": "00000000-0000-0000-0000-000000000005",
+     "at": "2026-10-16T09:00:00+00:00",
+     "value": 8,
+     "value2": null
+    }
+   ],
+   "policy": {
+    "policy_version": 1,
+    "canonical_version": 1,
+    "resolved_range": {
+     "unit": "mmol/L",
+     "low": null,
+     "high": null,
+     "target": null,
+     "value2_low": null,
+     "value2_high": null,
+     "sources": {
+      "low": "none",
+      "high": "none",
+      "target": "none",
+      "value2_low": "none",
+      "value2_high": "none"
+     },
+     "states": {
+      "low": "absent",
+      "high": "absent",
+      "target": "absent",
+      "value2_low": "absent",
+      "value2_high": "absent"
+     },
+     "lo_inclusive": false,
+     "hi_inclusive": false,
+     "lo2_inclusive": false,
+     "hi2_inclusive": false,
+     "label": "No reference"
+    },
+    "suggested_range": {
+     "unit": "mmol/L",
+     "low": 3.9,
+     "high": 10.0,
+     "target": null,
+     "value2_low": null,
+     "value2_high": null,
+     "sources": {
+      "low": "condition",
+      "high": "condition",
+      "target": "none",
+      "value2_low": "none",
+      "value2_high": "none"
+     },
+     "states": {
+      "low": "available",
+      "high": "available",
+      "target": "absent",
+      "value2_low": "absent",
+      "value2_high": "absent"
+     },
+     "lo_inclusive": true,
+     "hi_inclusive": true,
+     "lo2_inclusive": false,
+     "hi2_inclusive": false,
+     "label": "Condition-based target"
+    },
+    "cumulative": false,
+    "sparse_readings": 5,
+    "prompts": [],
+    "suppressed": [],
+    "consensus_bands": {
+     "mmol/L": [
+      {
+       "key": "very_low",
+       "unit": "mmol/L",
+       "lo": null,
+       "hi": 3.0,
+       "lo_inclusive": false,
+       "hi_inclusive": false
+      },
+      {
+       "key": "low",
+       "unit": "mmol/L",
+       "lo": 3.0,
+       "hi": 3.9,
+       "lo_inclusive": true,
+       "hi_inclusive": false
+      },
+      {
+       "key": "target",
+       "unit": "mmol/L",
+       "lo": 3.9,
+       "hi": 10.0,
+       "lo_inclusive": true,
+       "hi_inclusive": true
+      },
+      {
+       "key": "high",
+       "unit": "mmol/L",
+       "lo": 10.0,
+       "hi": 13.9,
+       "lo_inclusive": false,
+       "hi_inclusive": true
+      },
+      {
+       "key": "very_high",
+       "unit": "mmol/L",
+       "lo": 13.9,
+       "hi": null,
+       "lo_inclusive": false,
+       "hi_inclusive": false
+      }
+     ],
+     "mg/dL": [
+      {
+       "key": "very_low",
+       "unit": "mg/dL",
+       "lo": null,
+       "hi": 54.0,
+       "lo_inclusive": false,
+       "hi_inclusive": false
+      },
+      {
+       "key": "low",
+       "unit": "mg/dL",
+       "lo": 54.0,
+       "hi": 70.0,
+       "lo_inclusive": true,
+       "hi_inclusive": false
+      },
+      {
+       "key": "target",
+       "unit": "mg/dL",
+       "lo": 70.0,
+       "hi": 180.0,
+       "lo_inclusive": true,
+       "hi_inclusive": true
+      },
+      {
+       "key": "high",
+       "unit": "mg/dL",
+       "lo": 180.0,
+       "hi": 250.0,
+       "lo_inclusive": false,
+       "hi_inclusive": true
+      },
+      {
+       "key": "very_high",
+       "unit": "mg/dL",
+       "lo": 250.0,
+       "hi": null,
+       "lo_inclusive": false,
+       "hi_inclusive": false
+      }
+     ]
+    }
+   },
+   "window": {
+    "start": "2026-10-02T18:15:00+00:00",
+    "end_exclusive": "2026-10-16T18:15:00+00:00",
+    "tz": "Asia/Kathmandu",
+    "assumed_utc": false
+   },
+   "generated_at": "2026-10-17T00:00:00+00:00",
+   "complete": true,
+   "hist_bins": 12,
+   "agp_slots": 0,
+   "legacy_bands": false
+  },
+  "bp_suggested_only": {
+   "key": {
+    "member_id": "00000000-0000-0000-0000-000000000064",
+    "metric_type": "blood_pressure",
+    "custom_metric": null,
+    "unit": "mmHg"
+   },
+   "readings": [
+    {
+     "id": "00000000-0000-0000-0000-000000000001",
+     "at": "2026-10-16T08:00:00+00:00",
+     "value": 130,
+     "value2": 70
+    },
+    {
+     "id": "00000000-0000-0000-0000-000000000002",
+     "at": "2026-10-16T08:01:00+00:00",
+     "value": 110,
+     "value2": 70
+    },
+    {
+     "id": "00000000-0000-0000-0000-000000000003",
+     "at": "2026-10-16T08:02:00+00:00",
+     "value": 85,
+     "value2": 55
+    },
+    {
+     "id": "00000000-0000-0000-0000-000000000004",
+     "at": "2026-10-16T08:03:00+00:00",
+     "value": 118,
+     "value2": 95
+    },
+    {
+     "id": "00000000-0000-0000-0000-000000000005",
+     "at": "2026-10-16T08:04:00+00:00",
+     "value": 130,
+     "value2": 70
+    },
+    {
+     "id": "00000000-0000-0000-0000-000000000006",
+     "at": "2026-10-16T08:05:00+00:00",
+     "value": 110,
+     "value2": 70
+    },
+    {
+     "id": "00000000-0000-0000-0000-000000000007",
+     "at": "2026-10-16T08:06:00+00:00",
+     "value": 85,
+     "value2": 55
+    },
+    {
+     "id": "00000000-0000-0000-0000-000000000008",
+     "at": "2026-10-16T08:07:00+00:00",
+     "value": 118,
+     "value2": 95
+    }
+   ],
+   "policy": {
+    "policy_version": 1,
+    "canonical_version": 1,
+    "resolved_range": {
+     "unit": "mmHg",
+     "low": null,
+     "high": null,
+     "target": null,
+     "value2_low": null,
+     "value2_high": null,
+     "sources": {
+      "low": "none",
+      "high": "none",
+      "target": "none",
+      "value2_low": "none",
+      "value2_high": "none"
+     },
+     "states": {
+      "low": "absent",
+      "high": "absent",
+      "target": "absent",
+      "value2_low": "absent",
+      "value2_high": "absent"
+     },
+     "lo_inclusive": false,
+     "hi_inclusive": false,
+     "lo2_inclusive": false,
+     "hi2_inclusive": false,
+     "label": "No reference"
+    },
+    "suggested_range": {
+     "unit": "mmHg",
+     "low": 90.0,
+     "high": 120.0,
+     "target": null,
+     "value2_low": 60.0,
+     "value2_high": 80.0,
+     "sources": {
+      "low": "general",
+      "high": "general",
+      "target": "none",
+      "value2_low": "general",
+      "value2_high": "general"
+     },
+     "states": {
+      "low": "available",
+      "high": "available",
+      "target": "absent",
+      "value2_low": "available",
+      "value2_high": "available"
+     },
+     "lo_inclusive": true,
+     "hi_inclusive": true,
+     "lo2_inclusive": true,
+     "hi2_inclusive": true,
+     "label": "General reference"
+    },
+    "cumulative": false,
+    "sparse_readings": 5,
+    "prompts": [],
+    "suppressed": [],
+    "consensus_bands": {}
+   },
+   "window": {
+    "start": "2026-10-02T18:15:00+00:00",
+    "end_exclusive": "2026-10-16T18:15:00+00:00",
+    "tz": "Asia/Kathmandu",
+    "assumed_utc": false
+   },
+   "generated_at": "2026-10-17T00:00:00+00:00",
+   "complete": true,
+   "hist_bins": 12,
+   "agp_slots": 0,
+   "legacy_bands": false
+  },
+  "glucose_high_only": {
+   "key": {
+    "member_id": "00000000-0000-0000-0000-000000000064",
+    "metric_type": "blood_glucose",
+    "custom_metric": null,
+    "unit": "mmol/L"
+   },
+   "readings": [
+    {
+     "id": "00000000-0000-0000-0000-000000000001",
+     "at": "2026-10-16T08:00:00+00:00",
+     "value": 3.4,
+     "value2": null
+    },
+    {
+     "id": "00000000-0000-0000-0000-000000000002",
+     "at": "2026-10-16T08:15:00+00:00",
+     "value": 6,
+     "value2": null
+    },
+    {
+     "id": "00000000-0000-0000-0000-000000000003",
+     "at": "2026-10-16T08:30:00+00:00",
+     "value": 9,
+     "value2": null
+    },
+    {
+     "id": "00000000-0000-0000-0000-000000000004",
+     "at": "2026-10-16T08:45:00+00:00",
+     "value": 12,
+     "value2": null
+    },
+    {
+     "id": "00000000-0000-0000-0000-000000000005",
+     "at": "2026-10-16T09:00:00+00:00",
+     "value": 8,
+     "value2": null
+    }
+   ],
+   "policy": {
+    "policy_version": 1,
+    "canonical_version": 1,
+    "resolved_range": {
+     "unit": "mmol/L",
+     "low": null,
+     "high": 10.0,
+     "target": null,
+     "value2_low": null,
+     "value2_high": null,
+     "sources": {
+      "low": "none",
+      "high": "personal",
+      "target": "none",
+      "value2_low": "none",
+      "value2_high": "none"
+     },
+     "states": {
+      "low": "absent",
+      "high": "available",
+      "target": "absent",
+      "value2_low": "absent",
+      "value2_high": "absent"
+     },
+     "lo_inclusive": false,
+     "hi_inclusive": true,
+     "lo2_inclusive": false,
+     "hi2_inclusive": false,
+     "label": "Personal target"
+    },
+    "suggested_range": {
+     "unit": "mmol/L",
+     "low": 3.9,
+     "high": null,
+     "target": null,
+     "value2_low": null,
+     "value2_high": null,
+     "sources": {
+      "low": "general",
+      "high": "none",
+      "target": "none",
+      "value2_low": "none",
+      "value2_high": "none"
+     },
+     "states": {
+      "low": "available",
+      "high": "absent",
+      "target": "absent",
+      "value2_low": "absent",
+      "value2_high": "absent"
+     },
+     "lo_inclusive": true,
+     "hi_inclusive": false,
+     "lo2_inclusive": false,
+     "hi2_inclusive": false,
+     "label": "General reference"
+    },
+    "cumulative": false,
+    "sparse_readings": 5,
+    "prompts": [],
+    "suppressed": [],
+    "consensus_bands": {
+     "mmol/L": [
+      {
+       "key": "very_low",
+       "unit": "mmol/L",
+       "lo": null,
+       "hi": 3.0,
+       "lo_inclusive": false,
+       "hi_inclusive": false
+      },
+      {
+       "key": "low",
+       "unit": "mmol/L",
+       "lo": 3.0,
+       "hi": 3.9,
+       "lo_inclusive": true,
+       "hi_inclusive": false
+      },
+      {
+       "key": "target",
+       "unit": "mmol/L",
+       "lo": 3.9,
+       "hi": 10.0,
+       "lo_inclusive": true,
+       "hi_inclusive": true
+      },
+      {
+       "key": "high",
+       "unit": "mmol/L",
+       "lo": 10.0,
+       "hi": 13.9,
+       "lo_inclusive": false,
+       "hi_inclusive": true
+      },
+      {
+       "key": "very_high",
+       "unit": "mmol/L",
+       "lo": 13.9,
+       "hi": null,
+       "lo_inclusive": false,
+       "hi_inclusive": false
+      }
+     ],
+     "mg/dL": [
+      {
+       "key": "very_low",
+       "unit": "mg/dL",
+       "lo": null,
+       "hi": 54.0,
+       "lo_inclusive": false,
+       "hi_inclusive": false
+      },
+      {
+       "key": "low",
+       "unit": "mg/dL",
+       "lo": 54.0,
+       "hi": 70.0,
+       "lo_inclusive": true,
+       "hi_inclusive": false
+      },
+      {
+       "key": "target",
+       "unit": "mg/dL",
+       "lo": 70.0,
+       "hi": 180.0,
+       "lo_inclusive": true,
+       "hi_inclusive": true
+      },
+      {
+       "key": "high",
+       "unit": "mg/dL",
+       "lo": 180.0,
+       "hi": 250.0,
+       "lo_inclusive": false,
+       "hi_inclusive": true
+      },
+      {
+       "key": "very_high",
+       "unit": "mg/dL",
+       "lo": 250.0,
+       "hi": null,
+       "lo_inclusive": false,
+       "hi_inclusive": false
+      }
+     ]
+    }
+   },
+   "window": {
+    "start": "2026-10-02T18:15:00+00:00",
+    "end_exclusive": "2026-10-16T18:15:00+00:00",
+    "tz": "Asia/Kathmandu",
+    "assumed_utc": false
+   },
+   "generated_at": "2026-10-17T00:00:00+00:00",
+   "complete": true,
+   "hist_bins": 12,
+   "agp_slots": 0,
+   "legacy_bands": false
+  }
+ }
+}

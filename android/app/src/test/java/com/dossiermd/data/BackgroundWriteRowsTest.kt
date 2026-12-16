@@ -1,0 +1,51 @@
+package com.dossiermd.data
+
+import java.time.LocalDate
+import java.time.ZoneId
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * Which device-sync rows can go up keyless. The server takes a keyless measurement write only from
+ * a request marked `X-DossierMD-Background-Write: 1`, and even then refuses the WHOLE batch (428
+ * `vault_locked`) when one row replaces a reading of a custom series, which it can match only with
+ * the family's keys (`tests/test_tno_one_way_measurements.py`). Plain JVM: no Android.
+ */
+class BackgroundWriteRowsTest {
+    private fun row(metric: String, custom: String? = null, overwrite: Boolean) = MeasurementCreate(
+        member_id = "mem-1",
+        metric_type = metric,
+        value = 1.0,
+        custom_metric = custom,
+        overwrite = overwrite,
+    )
+
+    @Test fun onlyACustomSeriesReplacementNeedsTheFamilysKeys() {
+        assertTrue(needsVaultKeysToReplace(row("other", "sleep", overwrite = true)))
+        // A custom reading that replaces nothing is filed keyless.
+        assertFalse(needsVaultKeysToReplace(row("other", "sleep", overwrite = false)))
+        // A first-class metric is matched without keys, replacement or not.
+        assertFalse(needsVaultKeysToReplace(row("heart_rate", overwrite = true)))
+        assertFalse(needsVaultKeysToReplace(row("blood_glucose", overwrite = true)))
+        assertFalse(needsVaultKeysToReplace(row("screen_time", overwrite = true)))
+    }
+
+    /** Screen time replaces a day on every sync and runs headless, so its rows must stay ones the
+     *  server replaces without keys: the first-class `screen_time` metric, never a custom series. */
+    @Test fun screenTimeRowsAreFirstClassReplacementsThatNeedNoKeys() {
+        val zone = ZoneId.of("Europe/Berlin")
+        val drafts = screenTimeDrafts(
+            listOf(LocalDate.of(2026, 11, 29) to 185, LocalDate.of(2026, 11, 30) to 0),
+            memberId = "mem-1",
+            zone = zone,
+        )
+        assertEquals(listOf("screen_time", "screen_time"), drafts.map { it.metric_type })
+        assertTrue(drafts.all { it.custom_metric == null && it.overwrite && it.source == "device" && it.unit == "min" })
+        assertTrue("a screen-time row would be refused keyless", drafts.none(::needsVaultKeysToReplace))
+        assertEquals(listOf(185.0, 0.0), drafts.map { it.value })
+        // The day at LOCAL midnight, so a re-sync replaces the same reading.
+        assertEquals(listOf("2026-11-28T23:00:00Z", "2026-11-29T23:00:00Z"), drafts.map { it.measured_at })
+    }
+}

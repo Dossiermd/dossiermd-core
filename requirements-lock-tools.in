@@ -1,0 +1,2 @@
+# scripts/lock_python.py reads and enforces this exact generator version.
+uv==0.12.12

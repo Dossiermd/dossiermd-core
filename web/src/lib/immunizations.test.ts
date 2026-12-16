@@ -1,0 +1,270 @@
+import { describe, expect, it } from "vitest";
+
+import type { Immunization } from "./types";
+import {
+  ageInMonths,
+  scheduleStatus,
+  STATUS_LABEL,
+  summarize,
+  VACCINE_BY_CODE,
+  VACCINES,
+  vaccineName,
+} from "./immunizations";
+
+// Minimal Immunization record; vaccine_code + dose_number + given_on drive status math.
+function rec(
+  vaccine_code: string,
+  given_on: string | null = "2026-01-01",
+  dose_number: number | null = null,
+): Immunization {
+  return {
+    id: `${vaccine_code}-${given_on}-${dose_number}`,
+    member_id: "m",
+    vaccine_code,
+    given_on,
+    dose_number,
+    lot: null,
+    provider: null,
+    site: null,
+    notes: null,
+  } as Immunization;
+}
+
+describe("catalog", () => {
+  it("indexes every vaccine by code", () => {
+    expect(Object.keys(VACCINE_BY_CODE).length).toBe(VACCINES.length);
+    expect(VACCINE_BY_CODE.hepb.name).toBe("Hepatitis B");
+    expect(VACCINE_BY_CODE.mmr.category).toBe("childhood");
+  });
+
+  it("uses the Y() helper for year-based doses", () => {
+    // dtap dose 5 is 4 years = 48 months.
+    const dtap = VACCINE_BY_CODE.dtap;
+    expect(dtap.doses[4].months).toBe(48);
+    // hpv dose 2 is Y(11) + 6 = 138 months.
+    expect(VACCINE_BY_CODE.hpv.doses[1].months).toBe(11 * 12 + 6);
+  });
+});
+
+describe("vaccineName", () => {
+  it("returns the catalog name for a known code", () => {
+    expect(vaccineName("influenza")).toBe("Influenza (flu)");
+  });
+
+  it("falls back to the raw code for an unknown vaccine", () => {
+    expect(vaccineName("nope")).toBe("nope");
+  });
+});
+
+describe("ageInMonths", () => {
+  it("returns null with no birth date", () => {
+    expect(ageInMonths(null, "2026-01-01")).toBeNull();
+    expect(ageInMonths(undefined, "2026-01-01")).toBeNull();
+    expect(ageInMonths("", "2026-01-01")).toBeNull();
+  });
+
+  it("counts whole months exactly on a month boundary", () => {
+    expect(ageInMonths("2026-01-15", "2026-04-15")).toBe(3);
+  });
+
+  it("subtracts a month when the day-of-month hasn't been reached", () => {
+    // From Jan 15 to Apr 10: not yet the 15th, so 2 whole months, not 3.
+    expect(ageInMonths("2026-01-15", "2026-04-10")).toBe(2);
+  });
+
+  it("does not subtract when the day-of-month is past", () => {
+    expect(ageInMonths("2026-01-15", "2026-04-20")).toBe(3);
+  });
+
+  it("clamps negative ages (future birth date) to 0", () => {
+    expect(ageInMonths("2026-06-01", "2026-01-01")).toBe(0);
+  });
+
+  it("spans multiple years", () => {
+    expect(ageInMonths("2020-01-01", "2026-01-01")).toBe(72);
+  });
+});
+
+describe("scheduleStatus", () => {
+  it("credits a recorded dose to its own dose_number", () => {
+    // Rewritten. This used to be "marks recorded doses given, matching by count
+    // regardless of dose_number" and pinned the bug as intended: a record explicitly labelled
+    // dose 3 credited dose 1. The screen's own primary affordance writes dose_number
+    // (`markGiven` sends `dose_number: s.dose.dose`), so ignoring it ticked the wrong row.
+    const out = scheduleStatus([rec("hepb", "2026-01-01", 3)], 24);
+    const hepb = out.filter((s) => s.vaccine.code === "hepb");
+    expect(hepb[2].status).toBe("given");
+    expect(hepb[2].givenOn).toBe("2026-01-01");
+    expect(hepb[0].status).not.toBe("given");
+  });
+
+  it("falls back to order for records that carry no dose_number", () => {
+    // Imported and archive-restored rows often have no dose_number at all, so the old
+    // positional rule is still the fallback — just no longer the only rule.
+    const out = scheduleStatus([rec("hepb", "2026-01-01"), rec("hepb", "2026-02-01")], 24);
+    const hepb = out.filter((s) => s.vaccine.code === "hepb");
+    expect(hepb[0].status).toBe("given");
+    expect(hepb[1].status).toBe("given");
+    // Third dose not recorded → derived by age (>= 6 + grace) → overdue.
+    expect(hepb[2].status).toBe("overdue");
+    expect(hepb[0].givenOn).toBe("2026-01-01");
+  });
+
+  it("does not let an unnumbered record take a slot a numbered one has claimed", () => {
+    const out = scheduleStatus([rec("hepb", "2026-01-01", 3), rec("hepb", "2026-02-01")], 24);
+    const hepb = out.filter((s) => s.vaccine.code === "hepb");
+    expect(hepb[2].givenOn).toBe("2026-01-01");
+    expect(hepb[0].givenOn).toBe("2026-02-01");
+  });
+
+  it("sorts multiple records by given_on so earliest maps to dose 1", () => {
+    const out = scheduleStatus([rec("hepb", "2026-03-01"), rec("hepb", "2026-01-01")], 0);
+    const hepb = out.filter((s) => s.vaccine.code === "hepb");
+    expect(hepb[0].givenOn).toBe("2026-01-01");
+    expect(hepb[1].givenOn).toBe("2026-03-01");
+  });
+
+  it("treats a null given_on as sorting first", () => {
+    const out = scheduleStatus([rec("hepb", "2026-01-01"), rec("hepb", null)], 0);
+    const hepb = out.filter((s) => s.vaccine.code === "hepb");
+    expect(hepb[0].givenOn).toBeNull();
+  });
+
+  it("says the age is unknown rather than calling the whole schedule upcoming", () => {
+    // Rewritten. This used to be "marks all non-recorded doses upcoming when age is
+    // unknown". "Upcoming" is a claim about the future, and with no date of birth we cannot
+    // make it — a 34-year-old was shown the entire infant schedule stamped UPCOMING. The
+    // offline viewer already said so in words; the apps now agree with it.
+    const out = scheduleStatus([], null);
+    expect(out.every((s) => s.status === "unknown")).toBe(true);
+    expect(out.some((s) => s.status === "upcoming")).toBe(false);
+  });
+
+  it("still credits a recorded dose when the age is unknown", () => {
+    const out = scheduleStatus([rec("hepb", "2026-01-01", 1)], null);
+    const hepb = out.filter((s) => s.vaccine.code === "hepb");
+    expect(hepb[0].status).toBe("given");
+    expect(hepb[1].status).toBe("unknown");
+  });
+
+  it("classifies due exactly at the recommended age (below the grace boundary)", () => {
+    // rotavirus dose 1 at 2 months; at exactly 2 months, no grace exceeded → due.
+    const out = scheduleStatus([], 2);
+    const rv1 = out.find((s) => s.vaccine.code === "rv" && s.dose.dose === 1)!;
+    expect(rv1.status).toBe("due");
+  });
+
+  it("classifies overdue once the 1-month grace is exceeded", () => {
+    // rotavirus dose 1 at 2 months + 1 grace = 3 → overdue at age 3.
+    const out = scheduleStatus([], 3);
+    const rv1 = out.find((s) => s.vaccine.code === "rv" && s.dose.dose === 1)!;
+    expect(rv1.status).toBe("overdue");
+  });
+
+  it("classifies upcoming below the recommended age", () => {
+    // rotavirus dose 1 at 2 months; at age 1 → upcoming.
+    const out = scheduleStatus([], 1);
+    const rv1 = out.find((s) => s.vaccine.code === "rv" && s.dose.dose === 1)!;
+    expect(rv1.status).toBe("upcoming");
+  });
+
+  it("marks a dose given even before its recommended age", () => {
+    // hepb dose given at age 0 → given (record wins over age math).
+    const out = scheduleStatus([rec("hepb")], 0);
+    const hepb1 = out.find((s) => s.vaccine.code === "hepb" && s.dose.dose === 1)!;
+    expect(hepb1.status).toBe("given");
+  });
+
+  it("emits one entry per catalog dose", () => {
+    const totalDoses = VACCINES.reduce((n, v) => n + v.doses.length, 0);
+    expect(scheduleStatus([], 0)).toHaveLength(totalDoses);
+    // Still one row per dose for an adult: an aged-out dose carries `not_applicable` and the
+    // SCREENS drop it, so the maths stays total and only the rendering is filtered.
+    expect(scheduleStatus([], 47 * 12)).toHaveLength(totalDoses);
+  });
+
+  it("closes an infant series instead of calling a 47-year-old overdue for it", () => {
+    // The headline case. Asserts BEHAVIOUR, never the ceiling values — a clinical review may
+    // move any maxMonths without touching this test.
+    const out = scheduleStatus([], 47 * 12);
+    const rv = out.filter((s) => s.vaccine.code === "rv");
+    expect(rv.length).toBeGreaterThan(0);
+    expect(rv.every((s) => s.status === "not_applicable")).toBe(true);
+    expect(out.filter((s) => s.status !== "not_applicable").length).toBeLessThan(out.length);
+  });
+
+  it("does not mute a dose whose window is still open", () => {
+    // The ceiling is a comparison, not a blanket mute: at 8 an MMR booster (no ceiling at all)
+    // and a polio booster (a ceiling nowhere near) are both still overdue.
+    const out = scheduleStatus([], 8 * 12);
+    expect(out.some((s) => s.vaccine.code === "mmr" && s.status === "overdue")).toBe(true);
+    expect(out.some((s) => s.vaccine.code === "ipv" && s.status === "overdue")).toBe(true);
+    expect(
+      out
+        .filter((s) => ["rv", "hib", "pcv"].includes(s.vaccine.code))
+        .some((s) => s.status === "overdue"),
+    ).toBe(false);
+  });
+
+  it("keeps a dose that was actually given, even past its window", () => {
+    // A fact outranks a catalog: a recorded rotavirus dose stays "given" at 47.
+    const out = scheduleStatus([rec("rv", "1979-05-01", 1)], 47 * 12);
+    const rv = out.filter((s) => s.vaccine.code === "rv");
+    expect(rv[0].status).toBe("given");
+    expect(rv[1].status).toBe("not_applicable");
+  });
+
+  it("credits no catalog dose for an unknown vaccine code", () => {
+    const out = scheduleStatus([rec("unknown-code")], 0);
+    // Nothing marked given from an unknown code — the curated catalog is not widened on a
+    // guess. What the record IS counted in is `summarize(...).recorded`, below.
+    expect(out.some((s) => s.status === "given")).toBe(false);
+  });
+});
+
+describe("summarize", () => {
+  it("counts each status independently", () => {
+    const records = [rec("hepb", "2026-01-01")];
+    const schedule = scheduleStatus(records, 24);
+    const s = summarize(schedule, records);
+    expect(s.given).toBeGreaterThanOrEqual(1);
+    expect(s.due + s.overdue).toBeGreaterThan(0);
+    // upcoming is not part of the summary counts.
+    const given = schedule.filter((x) => x.status === "given").length;
+    expect(s.given).toBe(given);
+  });
+
+  it("counts every record, including one no catalog dose could be credited for", () => {
+    // "0 Recorded" sat above four recorded doses because the tile counted CREDITED
+    // SCHEDULE ROWS, not records. `recorded` is what the person actually has; `given` keeps
+    // meaning "catalog doses credited", which is a different and smaller number by design.
+    const records = [rec("hepb", "2026-01-01", 1), rec("mmr", "2026-02-01", 1), rec("bcg")];
+    const s = summarize(scheduleStatus(records, 24), records);
+    expect(s.recorded).toBe(3);
+    expect(s.given).toBe(2);
+  });
+
+  it("returns all-zero for an empty schedule", () => {
+    expect(summarize([], [])).toEqual({ recorded: 0, given: 0, due: 0, overdue: 0 });
+  });
+});
+
+describe("STATUS_LABEL", () => {
+  it("has a human label for every status", () => {
+    expect(STATUS_LABEL.given).toBe("Given");
+    expect(STATUS_LABEL.due).toBe("Due now");
+    expect(STATUS_LABEL.overdue).toBe("Overdue");
+    expect(STATUS_LABEL.upcoming).toBe("Upcoming");
+    expect(STATUS_LABEL.unknown).toBe("Age not recorded");
+    expect(STATUS_LABEL.not_applicable).toBe("Not in the routine schedule");
+  });
+
+  it("leaves no status a screen can produce without a label", () => {
+    const produced = new Set([
+      ...scheduleStatus([], null).map((s) => s.status),
+      ...scheduleStatus([rec("hepb", "2026-01-01", 1)], 47 * 12).map((s) => s.status),
+      ...scheduleStatus([], 2).map((s) => s.status),
+    ]);
+    for (const status of produced) expect(STATUS_LABEL[status]).toBeTruthy();
+  });
+});

@@ -1,0 +1,59 @@
+name: Bug report
+description: Something in DossierMD does not work as it should.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report a problem. Do not include health data, passwords,
+        recovery phrases or anything else private: issues are public. To report a security
+        vulnerability, use private vulnerability reporting on the Security tab instead.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you saw, and what you expected to see instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Go to …
+        2. Select …
+        3. See …
+    validations:
+      required: true
+  - type: dropdown
+    id: surface
+    attributes:
+      label: Where
+      multiple: true
+      options:
+        - Web app
+        - Android app
+        - iOS app
+        - Server or API
+        - Command line (dossiermd CLI)
+        - Self-host install (Docker Compose)
+        - Offline archive viewer
+        - Documentation
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: The DossierMD release or commit you run, and the app version if it is a phone app.
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Browser, phone and OS version, or the host the server runs on.
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Relevant log lines, with anything private removed.
+      render: text

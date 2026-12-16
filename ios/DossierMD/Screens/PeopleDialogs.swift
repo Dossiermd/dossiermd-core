@@ -1,0 +1,416 @@
+import SwiftUI
+
+// Port of android ui/PeopleDialogs.kt — AddMemberDialog + EditMemberDialog.
+// NOTE: AddRelationshipDialog (also in the Kotlin file) was already homed in
+// Screens/WriteDialogs.swift by the port plan — it is NOT redefined here.
+//
+// Presentation: Compose `AlertDialog` forms → `.sheet` content views (PORTING.md); each
+// dialog carries its own Cancel / Save chrome so callers just present it.
+
+private let SEXES: [(String, String)] = ["female", "male", "intersex", "unknown"]
+    .map { ($0, $0.prefix(1).uppercased() + $0.dropFirst()) }
+
+// The relationship choices, copy and payload are the twin in UI/Relationships.swift.
+
+/// Shared sheet chrome for this file's form dialogs (the `AlertDialog` → `.sheet`
+/// substitution): inline title, Cancel, and a validity-gated Save.
+/// Named apart from the shared `DialogSheet` (UI/DialogSheet.swift) so the two never
+/// collide in type lookup; this chrome differs and is not yet consolidated (tracked as an issue).
+private struct PeopleDialogSheet<Content: View>: View {
+    let title: String
+    var saveLabel: String = "Save"
+    let valid: Bool
+    // A save in flight blocks Save and dismissal; an unresolved result confirms deliberate leave.
+    var busy: Bool = false
+    // Why the last save failed. The fields stay as typed, for a retry under the same key.
+    var error: String? = nil
+    var blockedReason: String? = nil
+    var editsLocked = false
+    var unresolved = false
+    @State private var leaving = false
+    var onRetry: (() -> Void)? = nil
+    var failureRevision = 0
+    var onStartNewAfterReview: (() -> Void)? = nil
+    let onDismiss: () -> Void
+    let onSave: () -> Void
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                ContentColumn {
+                    VStack(alignment: .leading, spacing: 8) {
+                        content().disabled(editsLocked)
+                    }
+                    .padding(16)
+                }
+            }
+            .background(Color.brandBackground)
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { if unresolved { leaving = true } else { onDismiss() } }.disabled(busy)
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(busy ? "Saving…" : saveLabel, action: onSave)
+                        .fontWeight(.semibold)
+                        .disabled(!valid || busy || editsLocked)
+                }
+            }
+        }
+        .safeAreaInset(edge: .bottom) {
+            FormActionMessage(error: error, blockedReason: blockedReason, onRetry: onRetry, retryEnabled: !busy && blockedReason == nil, failureRevision: failureRevision, onStartNewAfterReview: onStartNewAfterReview)
+                .padding(.horizontal, 16)
+                .padding(.vertical, error != nil || blockedReason != nil ? 8 : 0)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.brandBackground)
+        }
+        .confirmationDialog("This save hasn't been confirmed. Leave this form?", isPresented: $leaving, titleVisibility: .visible) {
+            Button("Leave form", role: .destructive, action: onDismiss)
+            Button("Keep editing", role: .cancel) {}
+        } message: { Text("Check your saved history before starting a new entry.") }
+        .interactiveDismissDisabled(busy || unresolved)
+        .presentationDetents([.medium, .large])
+    }
+}
+
+/// Add a person AND relate them to an existing member in ONE POST /members (like web
+/// AddMemberDialog): [onSave] receives the body with its `relationship` already inside and this
+/// form's create key, so a failure saves neither. It closes the sheet itself once the person
+/// exists; a throw keeps the form open as typed, with the reason, and the retry re-sends the same
+/// key — never a second person holding a second seat. The relationship starts unselected and "No
+/// relationship recorded" is a deliberate choice; only a validated `defaultAnchorId` is preselected.
+/// `title`/`submitLabel` let the family-history capture reuse this one person form.
+/// TWIN: Android PeopleDialogs.kt AddMemberDialog.
+struct AddMemberDialog: View {
+    let tokens: TokenStore
+    var isPresented: Binding<Bool>?
+    let writeOwner: WriteOwner
+    let members: [MemberDto]
+    let defaultAnchorId: String?
+    let title: String
+    let submitLabel: String?
+    let onDismiss: () -> Void
+    let onSave: @MainActor (FamilyMemberCreate, _ createKey: String) async throws -> Void
+    // TWIN: Android PeopleDialogs.kt; connectivity changes gate Save, never the editor identity.
+    @ObservedObject private var offline = OfflineState.shared
+
+    @State private var name = ""
+    @State private var term = UNSELECTED_RELATIONSHIP
+    @State private var anchorId: String
+    @State private var sex = ""
+    @State private var birthDate = ""
+    @State private var birthYear = ""
+    // An explicit "nobody knows when they were born" (web BirthDateField `allowUnknown`).
+    @State private var birthUnknown = false
+    @State private var deceased = false
+    @State private var deceasedOn = ""
+    @State private var deceasedApprox = false
+    // Cause of death — captured inline for a person added as deceased (stored as a hereditary
+    // condition server-side).
+    @State private var cause = ""
+    @State private var causeHereditary = true
+    @State private var fullSibling = true
+    @State private var biological = true
+    // One-time acknowledgment that you're recording a third party's health data (remembered
+    // per-device; silent after the first add). Mirrors the web localStorage gate
+    // (Android SharedPreferences "managed_person_ack" → UserDefaults).
+    @State private var managedAcked: Bool
+    @State private var ackChecked = false
+    // The create key, busy guard and last error — minted with the fields above, gone with them.
+    @State private var submit = CreateSubmit()
+
+    init(
+        members: [MemberDto],
+        defaultAnchorId: String?,
+        onDismiss: @escaping () -> Void,
+        onSave: @escaping @MainActor (FamilyMemberCreate, _ createKey: String) async throws -> Void,
+        writeOwner: WriteOwner,
+        isPresented: Binding<Bool>? = nil,
+        tokens: TokenStore,
+        title: String = "Add person",
+        submitLabel: String? = nil
+    ) {
+        self.tokens = tokens
+        self.isPresented = isPresented
+        self.writeOwner = writeOwner
+        self.members = members
+        self.defaultAnchorId = defaultAnchorId
+        self.title = title
+        self.submitLabel = submitLabel
+        self.onDismiss = onDismiss
+        self.onSave = onSave
+        self._anchorId = State(initialValue: initialRelationshipAnchor(defaultAnchorId, members.map(\.id)))
+        self._managedAcked = State(initialValue: UserDefaults.standard.bool(forKey: "managed_person_ack"))
+    }
+
+    private var rel: RelationOption? { relationOption(term) }
+
+    // Name + a deliberate relationship (anchored in this roster) + sex + date of birth (or an
+    // explicit unknown) are all required (mirrors web).
+    private var valid: Bool {
+        !name.trimmingCharacters(in: .whitespaces).isEmpty &&
+            (members.isEmpty || relationshipChoiceReady(term, anchorId, members.map(\.id))) && !sex.isEmpty &&
+            (!birthDate.isEmpty || !birthYear.isEmpty || birthUnknown) && (managedAcked || ackChecked)
+    }
+
+    private func save() {
+        guard !offline.offline, valid, !submit.editsLocked else { return }
+        // Remember the third-party acknowledgment so it's a one-time gate.
+        UserDefaults.standard.set(true, forKey: "managed_person_ack")
+        managedAcked = true
+        let member = FamilyMemberCreate(
+            display_name: name.trimmingCharacters(in: .whitespaces),
+            sex: sex,
+            // Year-only members carry just birth_year; an exact DOB derives it.
+            birth_year: birthUnknown ? nil : Int(birthYear),
+            birth_date: birthUnknown || birthDate.isEmpty ? nil : birthDate,
+            is_deceased: deceased,
+            deceased_on: deceased ? (deceasedOn.isEmpty ? nil : deceasedOn) : nil,
+            deceased_on_approximate: deceased && !deceasedOn.isEmpty && deceasedApprox,
+            cause_of_death: deceased ? {
+                let c = cause.trimmingCharacters(in: .whitespaces)
+                return c.isEmpty ? nil : c
+            }() : nil,
+            cause_of_death_hereditary: causeHereditary,
+            relationship: members.isEmpty ? nil :
+                memberRelationship(term, anchorId, shareParents: fullSibling, biological: biological)
+        )
+        do {
+            dispatch(try formWriteSnapshot(member, owner: writeOwner, submit: submit))
+        } catch { submit.end(formWriteFailureMessage(error, "Could not prepare this person.")) }
+    }
+    private func dispatch(_ proposed: WriteSnapshot) {
+        guard let frozen = submit.begin(snapshot: proposed) else { return }
+        Task { @MainActor in
+            guard submit.snapshot == frozen, writeOwner == frozen.owner else { return }
+            let result = await runFormWrite(snapshot: frozen) { snapshot in
+                let member = try JSONDecoder().decode(FamilyMemberCreate.self, from: Data(snapshot.bodyJson.utf8))
+                try await onSave(member, snapshot.key)
+                return .SYNCED
+            }
+            guard submit.snapshot == frozen, writeOwner == frozen.owner else { return }
+            submit.end(outcome: result.outcome, error: result.error)
+        }
+    }
+
+    private func clearRetainedDraft() {
+        submit.clear()
+        name = ""; birthDate = ""; birthYear = ""; birthUnknown = false; deceasedOn = ""; cause = ""
+        anchorId = initialRelationshipAnchor(defaultAnchorId, members.map(\.id))
+        term = UNSELECTED_RELATIONSHIP; sex = ""
+        deceased = false; deceasedApprox = false; ackChecked = false
+        isPresented?.wrappedValue = false
+    }
+
+    var body: some View {
+        PeopleDialogSheet(
+            title: title,
+            saveLabel: submitLabel ?? "Save",
+            valid: valid && !offline.offline,
+            busy: submit.saving,
+            error: submit.error,
+            blockedReason: offline.offline ? "Connect to add this person. Your draft is kept." : nil,
+            editsLocked: submit.editsLocked,
+            unresolved: submit.snapshot != nil,
+            onRetry: submit.canRetry ? { if let snapshot = submit.snapshot { dispatch(snapshot) } } : nil,
+            failureRevision: submit.failureRevision,
+            onStartNewAfterReview: submit.phase == .PARKED ? { submit.startNewAfterReview() } : nil,
+            onDismiss: onDismiss,
+            onSave: save
+        ) {
+            Field("Name", text: $name)
+            if !members.isEmpty {
+            MutedText("Relationship")
+            // One chip per shared choice plus the deliberate no-edge choice; nothing is preselected.
+            if term == UNSELECTED_RELATIONSHIP { MutedText(RELATIONSHIP_PLACEHOLDER) }
+            ChipRow(options: RELATION_OPTIONS.map { ($0.label, $0.label) } + [(NO_RELATIONSHIP, NO_RELATIONSHIP_LABEL)], selected: term) { t in
+                term = t
+                if let s = relationOption(t)?.sex { sex = s }
+            }
+            if term != NO_RELATIONSHIP {
+                MutedText("…of")
+                if anchorId == UNSELECTED_RELATIONSHIP { MutedText(RELATIONSHIP_ANCHOR_PLACEHOLDER) }
+                ChipRow(options: members.map { ($0.id, $0.display_name) }, selected: anchorId) { anchorId = $0 }
+            }
+            // The preview names the relationship only once it is chosen (relationshipPreview).
+            if let anchor = members.first(where: { $0.id == anchorId }), rel != nil {
+                MutedText(relationshipPreview(name, term, anchor.display_name, anchor.is_self))
+            } else if term == NO_RELATIONSHIP {
+                MutedText(relationshipPreview(name, term, "", false))
+            }
+            } else {
+                MutedText("Start this family's first person record. You can add relationships after another person is added.")
+            }
+            MutedText("Sex at birth")
+            ChipRow(options: SEXES, selected: sex) { sex = $0 }
+            BirthDateField(
+                birthDate: birthDate,
+                birthYear: birthYear,
+                onChange: { d, y in
+                    birthDate = d
+                    birthYear = y
+                },
+                required: true,
+                allowUnknown: true,
+                unknown: birthUnknown,
+                onUnknownChange: { birthUnknown = $0 }
+            )
+            ToggleRow(label: "Deceased", checked: deceased) { deceased = $0 }
+            if deceased {
+                DateField("Date of passing (optional)", value: deceasedOn) { deceasedOn = $0 }
+                if !deceasedOn.isEmpty {
+                    ToggleRow(label: "Approximate date", checked: deceasedApprox) { deceasedApprox = $0 }
+                }
+                Field("Cause of death (optional)", text: $cause)
+                MutedText(
+                    "Saved as a condition on their record — one of the most valuable " +
+                        "pieces of family history you can keep."
+                )
+                if !cause.isEmpty {
+                    ToggleRow(label: "Runs in the family (hereditary)", checked: causeHereditary) {
+                        causeHereditary = $0
+                    }
+                }
+            }
+            if !members.isEmpty && rel?.relation == "sibling" {
+                ToggleRow(label: "Full sibling (share parents)", checked: fullSibling) { fullSibling = $0 }
+            }
+            if !members.isEmpty && (rel?.relation == "parent" || rel?.relation == "sibling") {
+                ToggleRow(label: "Biological relative", checked: biological) { biological = $0 }
+            }
+            if !managedAcked {
+                ToggleRow(
+                    label: "I'm recording health information about another person. I'm their parent " +
+                        "or guardian, have their consent, or it's family-history information " +
+                        "it's appropriate for me to keep.",
+                    checked: ackChecked
+                ) { ackChecked = $0 }
+            }
+        }
+        .formPresentation(isPresented)
+        .onChange(of: writeOwner) { _, _ in clearRetainedDraft() }
+        .onReceive(NotificationCenter.default.publisher(for: TokenStore.sessionBoundaryChanged, object: tokens).receive(on: DispatchQueue.main)) { _ in clearRetainedDraft() }
+    }
+}
+
+/// Edit a person's demographics, or delete them.
+struct EditMemberDialog: View {
+    let member: MemberDto
+    let onDismiss: () -> Void
+    let onSave: (FamilyMemberCreate) -> Void
+    // Nil suppresses the in-dialog delete (e.g. a person linked from a connected
+    // account, who can only be removed by unlinking on the Connections page).
+    var onDelete: (() -> Void)? = nil
+    // TWIN: Android PeopleDialogs.kt; only network writes are connection-gated.
+    @ObservedObject private var offline = OfflineState.shared
+
+    @State private var name: String
+    @State private var sex: String
+    @State private var birthYear: String
+    @State private var birthDate: String
+    @State private var deceased: Bool
+    @State private var deceasedOn: String
+    @State private var deceasedApprox: Bool
+    @State private var bloodType: String
+    // Cause of death — captured inline when a living person is newly marked deceased, and
+    // stored server-side as a (by default hereditary) condition. Only sent on that transition.
+    @State private var cause = ""
+    @State private var causeHereditary = true
+
+    init(
+        member: MemberDto,
+        onDismiss: @escaping () -> Void,
+        onSave: @escaping (FamilyMemberCreate) -> Void,
+        onDelete: (() -> Void)? = nil
+    ) {
+        self.member = member
+        self.onDismiss = onDismiss
+        self.onSave = onSave
+        self.onDelete = onDelete
+        self._name = State(initialValue: member.display_name)
+        self._sex = State(initialValue: member.sex ?? "unknown")
+        self._birthYear = State(initialValue: member.birth_year.map(String.init) ?? "")
+        self._birthDate = State(initialValue: member.birth_date ?? "")
+        self._deceased = State(initialValue: member.is_deceased)
+        self._deceasedOn = State(initialValue: member.deceased_on ?? "")
+        self._deceasedApprox = State(initialValue: member.deceased_on_approximate)
+        self._bloodType = State(initialValue: member.blood_type ?? "")
+    }
+
+    private var marksNewlyDeceased: Bool { deceased && !member.is_deceased }
+
+    private func save() {
+        guard !offline.offline else { return }
+        let trimmedCause = cause.trimmingCharacters(in: .whitespaces)
+        onSave(
+            FamilyMemberCreate(
+                display_name: name.trimmingCharacters(in: .whitespaces),
+                sex: sex,
+                birth_year: Int(birthYear.trimmingCharacters(in: .whitespaces)),
+                // Editable now via the shared BirthDateField. (A nil is omitted from the PATCH
+                // body — Codable `encodeIfPresent`, the Gson-drops-null parity — so downgrading
+                // an existing exact DOB to year-only can't clear it here; web can. Tracked
+                // as an issue.)
+                birth_date: birthDate.isEmpty ? nil : birthDate,
+                is_deceased: deceased,
+                deceased_on: deceased ? (deceasedOn.isEmpty ? nil : deceasedOn) : nil,
+                deceased_on_approximate: deceased && !deceasedOn.isEmpty && deceasedApprox,
+                // "" (not nil): nil fields are dropped from the PATCH body, which would make a
+                // wrong blood type impossible to clear — the server normalises blank to NULL.
+                blood_type: bloodType,
+                cause_of_death: marksNewlyDeceased ? (trimmedCause.isEmpty ? nil : trimmedCause) : nil,
+                cause_of_death_hereditary: causeHereditary
+            )
+        )
+    }
+
+    var body: some View {
+        PeopleDialogSheet(title: "Edit person", valid: !name.isEmpty && !offline.offline,
+            blockedReason: offline.offline ? "Connect to update this person. Your draft is kept." : nil,
+            onDismiss: onDismiss, onSave: save) {
+            if !member.is_self, let onDelete {
+                DeleteRow(noun: "person", onDelete: { if !offline.offline { onDelete() } })
+                    .disabled(offline.offline)
+            }
+            Field("Name", text: $name)
+            MutedText("Sex at birth")
+            ChipRow(options: SEXES, selected: sex) { sex = $0 }
+            BirthDateField(
+                birthDate: birthDate,
+                birthYear: birthYear,
+                onChange: { d, y in
+                    birthDate = d
+                    birthYear = y
+                }
+            )
+            MutedText("Blood type (shown on the emergency card)")
+            ChipRow(
+                options: [("", "Unknown")] +
+                    ["O+", "O−", "A+", "A−", "B+", "B−", "AB+", "AB−"].map { ($0, $0) },
+                selected: bloodType
+            ) { bloodType = $0 }
+            ToggleRow(label: "Deceased", checked: deceased) { deceased = $0 }
+            if deceased {
+                DateField("Date of passing (optional)", value: deceasedOn) { deceasedOn = $0 }
+                if !deceasedOn.isEmpty {
+                    ToggleRow(label: "Approximate date", checked: deceasedApprox) { deceasedApprox = $0 }
+                }
+                if marksNewlyDeceased {
+                    MutedText("Their standing reminders are silenced.")
+                    Field("Cause of death (optional)", text: $cause)
+                    MutedText(
+                        "Saved as a condition on their record — one of the most valuable " +
+                            "pieces of family history you can keep."
+                    )
+                    if !cause.isEmpty {
+                        ToggleRow(label: "Runs in the family (hereditary)", checked: causeHereditary) {
+                            causeHereditary = $0
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

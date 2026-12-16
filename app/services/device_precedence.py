@@ -1,0 +1,226 @@
+"""Cloud connections take precedence over the same provider's phone uploads.
+
+A phone (`source="health_app"`) row is skipped only inside the period a cloud connection covers
+and only for data types that connector actually fetches: its `source_app` is a connected
+provider's label, its kind is covered for that connection, and its time is on/after the kind's
+coverage start. Everything else is
+accepted. After an outage beyond the fetch horizon, reconnect before re-importing unretrievable
+history (the documented fixed-anchor limitation). Tier-0 only: never decrypts.
+
+"""
+
+from __future__ import annotations
+
+import datetime
+import uuid
+from collections.abc import Iterable
+from dataclasses import dataclass
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models.integration import Integration
+from app.models.measurement import MetricType, ObservationSource, promoted_metric_for
+from app.services.integration_registry import IntegrationDef, get_integration, is_available
+from app.services.integrations import provider_enabled
+from app.services.oauth_health import STATUS_DISCONTINUED, fitbit_connect_retired
+
+SLEEP_KIND = "sleep"
+WORKOUTS_KIND = "workouts"
+# Staleness windows that differ from a kind's backfill days: how long a connection may go
+# without a successful pull and still recover the gap on its next one.
+_RESUME_DAYS: dict[tuple[str, str], int] = {}
+# The structured 409 a covered singleton upload answers with; the phones settle it as skipped.
+CLOUD_PRECEDENCE_DETAIL = {
+    "code": "cloud_precedence",
+    "message": "A connected cloud account supplies this data for this period.",
+}
+
+
+@dataclass(frozen=True)
+class CloudCoverage:
+    kinds: dict[str, datetime.datetime]  # kind -> coverage start (aware UTC)
+
+
+def _now() -> datetime.datetime:
+    return datetime.datetime.now(tz=datetime.UTC)
+
+
+def measurement_kind(metric_type: MetricType | str, custom_metric: str | None) -> str:
+    metric = MetricType(metric_type)
+    if metric is not MetricType.other:
+        return str(metric.value)
+    # Legacy names an earlier migration promoted are the cloud's first-class kinds: Android still
+    # uploads Health Connect HRV / resting HR / VO2 max as other:<name>.
+    promoted = promoted_metric_for(custom_metric)
+    if promoted is not None:
+        return str(promoted.value)
+    return f"other:{(custom_metric or '').strip().lower()}"
+
+
+def _utc(at: datetime.datetime) -> datetime.datetime:
+    # SQLite hands back naive UTC; Postgres and request bodies hand back aware values.
+    return at.replace(tzinfo=datetime.UTC) if at.tzinfo is None else at.astimezone(datetime.UTC)
+
+
+def _kinds_of(definition: IntegrationDef, endpoints: Iterable[str]) -> set[str]:
+    """The covered kinds any of these fetch endpoints supplies."""
+    return {kind for name in endpoints for kind in definition.endpoint_kinds.get(name, ())}
+
+
+def _covered_starts(
+    definition: IntegrationDef,
+    *,
+    connected_at: datetime.datetime,
+    last_synced_at: datetime.datetime | None,
+    unavailable: str | None,
+    last_error: str | None,
+    now: datetime.datetime,
+    registration_confirmed_at: datetime.datetime | None = None,
+) -> dict[str, datetime.datetime]:
+    """One connection's covered kinds and their coverage starts."""
+    if last_synced_at is None:
+        return {}  # a grant is not proof of even one completed pull
+    connected = _utc(connected_at)
+    # A (re)connect resets the cursor on (re)connect and advances it only after a complete pull.
+    last_ok = _utc(last_synced_at)
+    # A kind is withheld when ANY endpoint supplying it is unavailable to this grant.
+    withheld = _kinds_of(definition, (unavailable or "").split(","))
+    if last_error is not None:
+        # Any sync error leaves optional capabilities uncertain until a complete pull clears
+        # last_error and replaces the unavailable snapshot (controller U4 / T2-R1).
+        withheld |= _kinds_of(definition, definition.scope_optional)
+    starts: dict[str, datetime.datetime] = {}
+    for kind, (days, since) in definition.cloud_covers.items():
+        if kind in withheld:
+            continue
+        resume = _RESUME_DAYS.get((definition.key, kind), days)
+        if last_ok < now - datetime.timedelta(days=resume):
+            continue  # stale: the next pull could no longer recover this kind's gap
+        start = connected - datetime.timedelta(days=days)
+        if since is not None:
+            start = max(
+                connected,
+                start,
+                datetime.datetime.combine(since, datetime.time(), tzinfo=datetime.UTC),
+            )
+        if kind in definition.registration_anchored:
+            if registration_confirmed_at is None:
+                continue  # the cloud cannot fetch these until registration is confirmed
+            start = max(start, _utc(registration_confirmed_at))
+        starts[kind] = start
+    return starts
+
+
+async def cloud_coverage(
+    session: AsyncSession, *, family_id: uuid.UUID, member_id: uuid.UUID
+) -> dict[str, CloudCoverage]:
+    """Per provider label: each covered kind's start; a label with nothing covered is absent.
+    Keyed on the path family AND the member, so another family's connection never applies
+    (IDOR rule)."""
+    rows = (
+        await session.execute(
+            select(
+                Integration.provider,
+                Integration.connected_at,
+                Integration.last_synced_at,
+                Integration.unavailable,
+                Integration.last_error,
+                Integration.registration_confirmed_at,
+            ).where(
+                Integration.family_id == family_id,
+                Integration.member_id == member_id,
+                Integration.status.not_in(("disabled", STATUS_DISCONTINUED)),
+                Integration.credentials_ciphertext != b"",
+            )
+        )
+    ).all()
+    now = _now()
+    starts: dict[str, dict[str, datetime.datetime]] = {}
+    for row in rows:
+        provider, connected_at, last_synced_at, unavailable, last_error, confirmed = row
+        definition = get_integration(provider)
+        if (
+            definition is None
+            or not is_available(definition)
+            or not definition.cloud_covers
+            or not provider_enabled(provider)
+        ):
+            continue
+        # This registry entry describes only the legacy Fitbit fetcher. Its API stops at
+        # the cutoff even before the worker marks the row. A future Google Health connector
+        # must select its own coverage using the bundle's api="google_health" discriminator;
+        # coverage here stays Tier-0 and never opens the token bundle.
+        if provider == "fitbit" and fitbit_connect_retired():
+            continue
+        covered = _covered_starts(
+            definition,
+            connected_at=connected_at,
+            last_synced_at=last_synced_at,
+            unavailable=unavailable,
+            last_error=last_error,
+            now=now,
+            registration_confirmed_at=confirmed,
+        )
+        for label in definition.device_origins:
+            for kind, start in covered.items():
+                kinds = starts.setdefault(label, {})
+                # Two rows for one provider (pre-phase-4 duplicates): the earlier start wins.
+                if kind not in kinds or start < kinds[kind]:
+                    kinds[kind] = start
+    return {label: CloudCoverage(kinds=kinds) for label, kinds in starts.items()}
+
+
+def cloud_covered(
+    coverage: dict[str, CloudCoverage],
+    *,
+    source_app: str | None,
+    kind: str,
+    at: datetime.datetime,
+) -> bool:
+    if source_app is None:
+        return False
+    found = coverage.get(source_app)
+    start = found.kinds.get(kind) if found is not None else None
+    return start is not None and _utc(at) >= start
+
+
+def cloud_covered_date(
+    coverage: dict[str, CloudCoverage],
+    *,
+    source_app: str | None,
+    kind: str,
+    day: datetime.date,
+) -> bool:
+    """A date without a timezone can span UTC+14 midnight to UTC−12 end-of-day.
+
+    Cover the whole possible interval or accept the phone row. In particular, noon UTC
+    cannot prove that an activity happened after a same-day Polar registration.
+    """
+    midnight = datetime.datetime.combine(day, datetime.time(), tzinfo=datetime.UTC)
+    return all(
+        cloud_covered(coverage, source_app=source_app, kind=kind, at=at)
+        for at in (
+            midnight - datetime.timedelta(hours=14),
+            midnight + datetime.timedelta(days=1, hours=12),
+        )
+    )
+
+
+async def upload_is_cloud_covered(
+    session: AsyncSession,
+    *,
+    family_id: uuid.UUID,
+    member_id: uuid.UUID,
+    source: ObservationSource | str,
+    source_app: str | None,
+    kind: str,
+    at: datetime.datetime | datetime.date,
+) -> bool:
+    """The singleton routes' check. Only platform uploads are ever covered."""
+    if source != ObservationSource.health_app.value or source_app is None:
+        return False
+    coverage = await cloud_coverage(session, family_id=family_id, member_id=member_id)
+    if not isinstance(at, datetime.datetime):
+        return cloud_covered_date(coverage, source_app=source_app, kind=kind, day=at)
+    return cloud_covered(coverage, source_app=source_app, kind=kind, at=at)

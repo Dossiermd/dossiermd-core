@@ -1,0 +1,75 @@
+# Secrets — never commit
+.env
+*.key
+*.pem
+master.key
+
+# Signing material — never commit. Android keystores, Apple certificates, App Store Connect
+# keys and provisioning profiles. Release builds get theirs from CI secrets.
+*.jks
+*.keystore
+keystore.properties
+*.p12
+*.pfx
+*.p8
+*.mobileprovision
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+dist/
+web/dist-policy/
+admin/dist-policy/
+# Prebuilt edge bundles (the release assets build → release_manifest.py unpack).
+release-assets/
+release-bundles/
+build/
+# app/export/viewer_assets/ is a COMMITTED build artifact (the offline archive viewer,
+# built from viewer/ — see viewer/CLAUDE.md). Never ignore it; CI diffs it against a rebuild.
+!app/export/viewer_assets/
+!app/export/viewer_assets/**
+# viewer/build/ is SOURCE (the viewer's Vite build plugins), not output — the blanket
+# `build/` above is for the Python sdist dir and the gradle output under android/ + ios/.
+!viewer/build/
+
+# Coverage artifacts (backend pytest-cov + frontend vitest/v8)
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+coverage/
+
+# JS/TS tool caches (Vite/Vitest write a .vite/ cache; web/ ignores its own,
+# this catches a stray root-level one from running tests at the repo root)
+.vite/
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
+.worktrees/
+.ds-sync/
+ds-bundle/
+
+# SQLite session artifact — some tooling that opens the in-memory DB by path
+# (":memory:") drops a sibling "<path>.ses" file in the CWD. Never ours to keep;
+# one was committed by accident once and removed in the follow-up.
+*.ses
+
+# Merge-conflict leftovers. Seven of these were committed by the 2026-09-18 merge
+# into the Android 5b redesign branch and sat in `android/app/src/` looking like
+# live source until they were deleted. `git add -A` picks them up.
+*.orig
+
+# Brainstorming visual-companion scratch (mockups shown in-browser during design sessions)
+.superpowers/
+
+# Local design exports and screenshots (root only).
+/*.html
+/*.png

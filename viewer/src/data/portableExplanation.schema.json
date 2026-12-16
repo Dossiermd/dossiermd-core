@@ -1,0 +1,948 @@
+{
+  "$defs": {
+    "ComparisonItem": {
+      "additionalProperties": false,
+      "properties": {
+        "label": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Label",
+          "type": "string"
+        },
+        "left_evidence_ids": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 4096,
+          "title": "Left Evidence Ids",
+          "type": "array"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ComparisonReason"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "right_evidence_ids": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 4096,
+          "title": "Right Evidence Ids",
+          "type": "array"
+        },
+        "status": {
+          "enum": [
+            "changed",
+            "same",
+            "cannot_compare"
+          ],
+          "title": "Status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "label",
+        "status",
+        "left_evidence_ids",
+        "right_evidence_ids"
+      ],
+      "title": "ComparisonItem",
+      "type": "object"
+    },
+    "ComparisonReason": {
+      "enum": [
+        "chronology_unknown",
+        "chronology_equal",
+        "chronology_reversed",
+        "incompatible_sources",
+        "identity_not_established",
+        "ambiguous_match",
+        "incompatible_units",
+        "partial_coverage",
+        "unsupported_numeric_precision",
+        "not_recorded_in_selection",
+        "text_only"
+      ],
+      "title": "ComparisonReason",
+      "type": "string"
+    },
+    "EvidenceBlock": {
+      "additionalProperties": false,
+      "properties": {
+        "field_path": {
+          "anyOf": [
+            {
+              "maxLength": 512,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Field Path"
+        },
+        "id": {
+          "maxLength": 512,
+          "minLength": 1,
+          "title": "Id",
+          "type": "string"
+        },
+        "label": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Label",
+          "type": "string"
+        },
+        "source": {
+          "$ref": "#/$defs/SourceRef"
+        },
+        "text": {
+          "maxLength": 24000,
+          "minLength": 1,
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "source",
+        "label",
+        "text"
+      ],
+      "title": "EvidenceBlock",
+      "type": "object"
+    },
+    "ExplainedTerm": {
+      "additionalProperties": false,
+      "properties": {
+        "evidence_ids": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 12,
+          "minItems": 1,
+          "title": "Evidence Ids",
+          "type": "array"
+        },
+        "reference_id": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Reference Id",
+          "type": "string"
+        },
+        "term": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Term",
+          "type": "string"
+        }
+      },
+      "required": [
+        "term",
+        "evidence_ids",
+        "reference_id"
+      ],
+      "title": "ExplainedTerm",
+      "type": "object"
+    },
+    "ExplanationCreate": {
+      "additionalProperties": false,
+      "properties": {
+        "block_ids": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 256,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Block Ids"
+        },
+        "comparison": {
+          "default": false,
+          "title": "Comparison",
+          "type": "boolean"
+        },
+        "mode": {
+          "default": "auto",
+          "enum": [
+            "auto",
+            "basic"
+          ],
+          "title": "Mode",
+          "type": "string"
+        },
+        "refresh": {
+          "default": false,
+          "title": "Refresh",
+          "type": "boolean"
+        },
+        "related_sources": {
+          "items": {
+            "$ref": "#/$defs/SourceRef"
+          },
+          "maxItems": 5,
+          "title": "Related Sources",
+          "type": "array"
+        },
+        "source": {
+          "$ref": "#/$defs/SourceRef"
+        }
+      },
+      "required": [
+        "source"
+      ],
+      "title": "ExplanationCreate",
+      "type": "object"
+    },
+    "ExplanationResult": {
+      "additionalProperties": false,
+      "properties": {
+        "comparison": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RecordComparison"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "generated_at": {
+          "format": "date-time",
+          "title": "Generated At",
+          "type": "string"
+        },
+        "historical": {
+          "default": false,
+          "title": "Historical",
+          "type": "boolean"
+        },
+        "mode": {
+          "enum": [
+            "explanation",
+            "basic"
+          ],
+          "title": "Mode",
+          "type": "string"
+        },
+        "provenance": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GenerationProvenance"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "references": {
+          "items": {
+            "$ref": "#/$defs/ReferenceDefinition"
+          },
+          "maxItems": 8,
+          "title": "References",
+          "type": "array"
+        },
+        "saved_question_indices": {
+          "items": {
+            "maximum": 21,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maxItems": 3,
+          "title": "Saved Question Indices",
+          "type": "array"
+        },
+        "schema_version": {
+          "const": 1,
+          "default": 1,
+          "title": "Schema Version",
+          "type": "integer"
+        },
+        "sources": {
+          "items": {
+            "$ref": "#/$defs/SourceSnapshot"
+          },
+          "maxItems": 6,
+          "minItems": 1,
+          "title": "Sources",
+          "type": "array"
+        },
+        "statements": {
+          "items": {
+            "$ref": "#/$defs/ExplanationStatement"
+          },
+          "maxItems": 22,
+          "title": "Statements",
+          "type": "array"
+        },
+        "terms": {
+          "items": {
+            "$ref": "#/$defs/ExplainedTerm"
+          },
+          "maxItems": 8,
+          "title": "Terms",
+          "type": "array"
+        }
+      },
+      "required": [
+        "mode",
+        "sources",
+        "statements",
+        "terms",
+        "references",
+        "generated_at"
+      ],
+      "title": "ExplanationResult",
+      "type": "object"
+    },
+    "ExplanationStatement": {
+      "additionalProperties": false,
+      "properties": {
+        "evidence_ids": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 12,
+          "minItems": 1,
+          "title": "Evidence Ids",
+          "type": "array"
+        },
+        "section": {
+          "enum": [
+            "summary",
+            "uncertainty",
+            "next_steps",
+            "questions",
+            "connections"
+          ],
+          "title": "Section",
+          "type": "string"
+        },
+        "text": {
+          "maxLength": 800,
+          "minLength": 1,
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "section",
+        "text",
+        "evidence_ids"
+      ],
+      "title": "ExplanationStatement",
+      "type": "object"
+    },
+    "GenerationProvenance": {
+      "additionalProperties": false,
+      "properties": {
+        "evidence_builder_version": {
+          "maxLength": 100,
+          "minLength": 1,
+          "title": "Evidence Builder Version",
+          "type": "string"
+        },
+        "generation_identity": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Generation Identity"
+        },
+        "model": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Model",
+          "type": "string"
+        },
+        "model_revision": {
+          "anyOf": [
+            {
+              "maxLength": 256,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Model Revision"
+        },
+        "profile_version": {
+          "maxLength": 100,
+          "minLength": 1,
+          "title": "Profile Version",
+          "type": "string"
+        },
+        "prompt_version": {
+          "maxLength": 100,
+          "minLength": 1,
+          "title": "Prompt Version",
+          "type": "string"
+        },
+        "reference_versions": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "maxProperties": 8,
+          "title": "Reference Versions",
+          "type": "object"
+        },
+        "tokenizer_revision": {
+          "maxLength": 256,
+          "minLength": 1,
+          "title": "Tokenizer Revision",
+          "type": "string"
+        }
+      },
+      "required": [
+        "model",
+        "prompt_version",
+        "profile_version",
+        "tokenizer_revision",
+        "evidence_builder_version"
+      ],
+      "title": "GenerationProvenance",
+      "type": "object"
+    },
+    "PortableOrigin": {
+      "additionalProperties": false,
+      "description": "Original attribution, never a grant or a claim of clinical verification.",
+      "properties": {
+        "artifact_id": {
+          "format": "uuid",
+          "title": "Artifact Id",
+          "type": "string"
+        },
+        "disposition": {
+          "enum": [
+            "source_current_generation_identity_matched",
+            "source_current_basic",
+            "historical_retained",
+            "generation_verification_unavailable"
+          ],
+          "title": "Disposition",
+          "type": "string"
+        },
+        "family_id": {
+          "format": "uuid",
+          "title": "Family Id",
+          "type": "string"
+        },
+        "member_id": {
+          "format": "uuid",
+          "title": "Member Id",
+          "type": "string"
+        },
+        "schema_version": {
+          "const": 1,
+          "default": 1,
+          "title": "Schema Version",
+          "type": "integer"
+        },
+        "sources": {
+          "items": {
+            "$ref": "#/$defs/PortableSourceLink"
+          },
+          "maxItems": 6,
+          "minItems": 1,
+          "title": "Sources",
+          "type": "array"
+        }
+      },
+      "required": [
+        "family_id",
+        "artifact_id",
+        "member_id",
+        "sources",
+        "disposition"
+      ],
+      "title": "PortableOrigin",
+      "type": "object"
+    },
+    "PortableSourceLink": {
+      "additionalProperties": false,
+      "properties": {
+        "ordinal": {
+          "maximum": 5,
+          "minimum": 0,
+          "title": "Ordinal",
+          "type": "integer"
+        },
+        "source": {
+          "$ref": "#/$defs/SourceRef"
+        }
+      },
+      "required": [
+        "source",
+        "ordinal"
+      ],
+      "title": "PortableSourceLink",
+      "type": "object"
+    },
+    "RecordComparison": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/ComparisonItem"
+          },
+          "maxItems": 8192,
+          "minItems": 1,
+          "title": "Items",
+          "type": "array"
+        },
+        "method": {
+          "const": "literal_fields_v1",
+          "default": "literal_fields_v1",
+          "title": "Method",
+          "type": "string"
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "title": "RecordComparison",
+      "type": "object"
+    },
+    "RecordType": {
+      "enum": [
+        "condition",
+        "medication",
+        "allergy",
+        "intolerance",
+        "procedure",
+        "visit",
+        "incident",
+        "lab_result",
+        "immunization",
+        "family_history",
+        "note"
+      ],
+      "title": "RecordType",
+      "type": "string"
+    },
+    "ReferenceDefinition": {
+      "additionalProperties": false,
+      "properties": {
+        "definition": {
+          "maxLength": 1200,
+          "minLength": 1,
+          "title": "Definition",
+          "type": "string"
+        },
+        "id": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Id",
+          "type": "string"
+        },
+        "review_status": {
+          "enum": [
+            "clinical_reviewed",
+            "product_semantics"
+          ],
+          "title": "Review Status",
+          "type": "string"
+        },
+        "reviewed_on": {
+          "format": "date",
+          "title": "Reviewed On",
+          "type": "string"
+        },
+        "source_title": {
+          "maxLength": 300,
+          "minLength": 1,
+          "title": "Source Title",
+          "type": "string"
+        },
+        "source_url": {
+          "anyOf": [
+            {
+              "maxLength": 2000,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Source Url"
+        },
+        "version": {
+          "maxLength": 100,
+          "minLength": 1,
+          "title": "Version",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "definition",
+        "source_title",
+        "source_url",
+        "reviewed_on",
+        "version",
+        "review_status"
+      ],
+      "title": "ReferenceDefinition",
+      "type": "object"
+    },
+    "SavedRequest": {
+      "additionalProperties": false,
+      "description": "Private envelope: the accepted revisions survive restarts, never plaintext storage.",
+      "properties": {
+        "generation_identity": {
+          "anyOf": [
+            {
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Generation Identity"
+        },
+        "portable_origin": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PortableOrigin"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "request": {
+          "$ref": "#/$defs/ExplanationCreate"
+        },
+        "revisions": {
+          "items": {
+            "$ref": "#/$defs/SourceRevision"
+          },
+          "maxItems": 6,
+          "minItems": 1,
+          "title": "Revisions",
+          "type": "array"
+        },
+        "selected_block_ids": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 24576,
+          "minItems": 1,
+          "title": "Selected Block Ids",
+          "type": "array"
+        }
+      },
+      "required": [
+        "request",
+        "selected_block_ids",
+        "revisions"
+      ],
+      "title": "SavedRequest",
+      "type": "object"
+    },
+    "SourceCoverage": {
+      "additionalProperties": false,
+      "properties": {
+        "completeness": {
+          "enum": [
+            "complete",
+            "partial",
+            "unknown"
+          ],
+          "title": "Completeness",
+          "type": "string"
+        },
+        "method": {
+          "anyOf": [
+            {
+              "maxLength": 100,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Method"
+        },
+        "pages_read": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Pages Read"
+        },
+        "pages_total": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Pages Total"
+        },
+        "scope": {
+          "enum": [
+            "structured_record",
+            "extracted_text",
+            "selected_passages"
+          ],
+          "title": "Scope",
+          "type": "string"
+        },
+        "text_truncated": {
+          "default": false,
+          "title": "Text Truncated",
+          "type": "boolean"
+        },
+        "warnings": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 32,
+          "title": "Warnings",
+          "type": "array"
+        }
+      },
+      "required": [
+        "scope",
+        "completeness"
+      ],
+      "title": "SourceCoverage",
+      "type": "object"
+    },
+    "SourceKind": {
+      "enum": [
+        "record",
+        "document",
+        "lab_panel",
+        "supplement"
+      ],
+      "title": "SourceKind",
+      "type": "string"
+    },
+    "SourceRef": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "format": "uuid",
+          "title": "Id",
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/SourceKind"
+        }
+      },
+      "required": [
+        "kind",
+        "id"
+      ],
+      "title": "SourceRef",
+      "type": "object"
+    },
+    "SourceRevision": {
+      "additionalProperties": false,
+      "properties": {
+        "revision": {
+          "maxLength": 256,
+          "minLength": 1,
+          "title": "Revision",
+          "type": "string"
+        },
+        "source": {
+          "$ref": "#/$defs/SourceRef"
+        }
+      },
+      "required": [
+        "source",
+        "revision"
+      ],
+      "title": "SourceRevision",
+      "type": "object"
+    },
+    "SourceSnapshot": {
+      "additionalProperties": false,
+      "properties": {
+        "blocks": {
+          "items": {
+            "$ref": "#/$defs/EvidenceBlock"
+          },
+          "maxItems": 4096,
+          "title": "Blocks",
+          "type": "array"
+        },
+        "canonical": {
+          "additionalProperties": true,
+          "title": "Canonical",
+          "type": "object"
+        },
+        "coverage": {
+          "$ref": "#/$defs/SourceCoverage"
+        },
+        "family_id": {
+          "format": "uuid",
+          "title": "Family Id",
+          "type": "string"
+        },
+        "member_id": {
+          "format": "uuid",
+          "title": "Member Id",
+          "type": "string"
+        },
+        "occurred_on": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Occurred On"
+        },
+        "record_type": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RecordType"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "revision": {
+          "maxLength": 256,
+          "minLength": 1,
+          "title": "Revision",
+          "type": "string"
+        },
+        "source": {
+          "$ref": "#/$defs/SourceRef"
+        },
+        "title": {
+          "maxLength": 800,
+          "minLength": 1,
+          "title": "Title",
+          "type": "string"
+        }
+      },
+      "required": [
+        "source",
+        "family_id",
+        "member_id",
+        "title",
+        "canonical",
+        "revision",
+        "blocks",
+        "coverage"
+      ],
+      "title": "SourceSnapshot",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "disposition": {
+      "enum": [
+        "source_current_generation_identity_matched",
+        "source_current_basic",
+        "historical_retained",
+        "generation_verification_unavailable"
+      ],
+      "title": "Disposition",
+      "type": "string"
+    },
+    "family_id": {
+      "format": "uuid",
+      "title": "Family Id",
+      "type": "string"
+    },
+    "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+    },
+    "links": {
+      "items": {
+        "$ref": "#/$defs/PortableSourceLink"
+      },
+      "maxItems": 6,
+      "minItems": 1,
+      "title": "Links",
+      "type": "array"
+    },
+    "member_id": {
+      "format": "uuid",
+      "title": "Member Id",
+      "type": "string"
+    },
+    "origin": {
+      "$ref": "#/$defs/PortableOrigin"
+    },
+    "request": {
+      "$ref": "#/$defs/SavedRequest"
+    },
+    "result": {
+      "$ref": "#/$defs/ExplanationResult"
+    },
+    "schema_version": {
+      "const": 1,
+      "default": 1,
+      "title": "Schema Version",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "id",
+    "family_id",
+    "member_id",
+    "disposition",
+    "origin",
+    "request",
+    "links",
+    "result"
+  ],
+  "title": "PortableExplanationEnvelopeV1",
+  "type": "object"
+}

@@ -1,0 +1,619 @@
+---
+title: "Inside a backup and an archive"
+sidebar_label: "Inside the files"
+sidebar_position: 5.5
+hide_table_of_contents: true
+description: "Every entry in an encrypted family backup, a portable archive and the archive's passphrase wrapper, with its tier, whether it is plaintext or ciphertext and which key protects it."
+---
+
+import {
+  Diagram,
+  Grid,
+  Node,
+  Details,
+  Detail,
+  Facts,
+  Datum,
+  Key,
+  Legend,
+} from "@site/src/components/diagram";
+import { Anatomy, FileRoot, Entry, Folder } from "@site/src/components/anatomy";
+
+# Inside a backup and an archive
+
+This page opens up the files that carry a whole family's data out of DossierMD: the encrypted family backup, the portable archive, and the passphrase wrapper an archive can have. For each entry it shows what the entry holds, whether it is plaintext or ciphertext, at which [tier](data-tiers.md), and which key protects it. It is for anyone deciding where to keep these files, or checking what one exposes if it leaks. The field-by-field formats are in [Backup, archive and export formats](file-formats.md).
+
+In each diagram, select an entry to read what it holds, how it is encrypted and where the code is, or choose **Show all**. The table under each diagram lists the same entries as plain text.
+
+## At a glance
+
+The three files hold the same family's data in three different states.
+
+<Diagram
+  title="Three files, three kinds of protection"
+  caption="The chips in each file show the state of each kind of data inside it."
+>
+
+<Grid columns={3}>
+<Node shape="file" label="Encrypted family backup" sub="Opens with the family's recovery phrase">
+<Datum tier={0} state="plain">names, types, dates</Datum>
+<Datum tier={1} state="cipher">medical content</Datum>
+<Datum tier={2} state="cipher">private items</Datum>
+<Key wrapped>family DEK</Key>
+</Node>
+<Node shape="file" label="Portable archive" sub="Opens with nothing: anyone with the file can read it">
+<Datum tier={0} state="plain">names, types, dates</Datum>
+<Datum tier={1} state="plain">medical content</Datum>
+<Datum tier={2} state="plain">private items</Datum>
+</Node>
+<Node shape="file" label="Passphrase-wrapped archive" sub="Opens with the archive passphrase">
+<Datum tier={0} state="cipher">names, types, dates</Datum>
+<Datum tier={1} state="cipher">medical content</Datum>
+<Datum tier={2} state="cipher">private items</Datum>
+</Node>
+</Grid>
+
+<Legend only={["tier0", "tier1", "tier2", "cipher", "plain", "wrapped"]} />
+
+</Diagram>
+
+- The **encrypted family backup** is the database's own ciphertext, copied out without decrypting anything, with the family's data key (DEK) wrapped by the recovery phrase. It restores onto any DossierMD server. Its Tier 0 fields, such as people's names, record types, dates and file names, are plaintext in the file.
+- The **portable archive** is the readable copy of record. Everything in it is decrypted, private items included, and the ZIP has no encryption of its own.
+- The **passphrase wrapper** is the only encryption an archive can have. Only a direct archive download from the app applies it, and only when the person sets a passphrase.
+
+## The encrypted family backup
+
+A backup is a ZIP with two kinds of member: one `manifest.json` and one `.bin` file per stored document. The ZIP is not encrypted. What is encrypted is the data inside it, column by column, exactly as the database holds it.
+
+<Diagram
+  title="Inside a family backup"
+  caption="The backup ZIP opened up into its members, and the manifest into its parts. Each chip shows one kind of data and its state in the file; the key line names the key that protects it."
+  defaultPart="b-zip"
+>
+
+<Anatomy>
+
+<FileRoot
+  part="b-zip"
+  name="dossiermd-backup-<family id>-<date>.zip"
+  sub="ZIP, format dossiermd.backup.v2"
+  opens="the family's recovery phrase"
+>
+<Datum tier={0} state="plain">names, types, dates</Datum>
+<Datum tier={1} state="cipher">medical content</Datum>
+<Datum tier={2} state="cipher">private items</Datum>
+<Entry part="b-manifest" path="manifest.json" sub="every row of the family, one JSON document" keyName="family DEK, for the encrypted columns">
+<Datum tier={0} state="plain">Tier 0 columns</Datum>
+<Datum tier={1} state="cipher">encrypted columns</Datum>
+<Key wrapped>family DEK</Key>
+<Entry part="b-header" path="format, encrypted, created_at, family" sub="the header" keyName="none">
+<Datum tier={0} state="plain">family id and name</Datum>
+</Entry>
+<Entry part="b-key" path="key" sub="recovery_salt, recovery_wrapped_dek" shape="key" keyName="recovery key, from the phrase">
+<Datum state="plain">salt</Datum>
+<Key wrapped>family DEK</Key>
+</Entry>
+<Entry part="b-tables" path="tables" sub="one array of rows per table" shape="store" keyName="family DEK, for the encrypted columns">
+<Datum tier={0} state="plain">names, types, dates, file names</Datum>
+<Datum tier={1} state="cipher">values, notes, titles</Datum>
+<Datum tier={1} state="cipher">photos, routes</Datum>
+<Datum tier={2} state="cipher">private items</Datum>
+</Entry>
+<Entry part="b-counts" path="counts" sub="rows per table" keyName="none">
+<Datum tier={0} state="plain">row counts</Datum>
+</Entry>
+</Entry>
+<Entry part="b-documents" path="documents/<document id>.bin" sub="one per stored document file" many keyName="family DEK">
+<Datum tier={1} state="cipher">file</Datum>
+<Datum tier={2} state="cipher">private file</Datum>
+</Entry>
+</FileRoot>
+
+<Details>
+<Detail part="b-zip" title="The backup file">
+
+The encrypted family backup is one ZIP for one family, named `dossiermd-backup-<family id>-<date>.zip`. It is written by `python -m app.cli backup`, or by an owner's or admin's download from the app. The ZIP container itself is not encrypted: anyone with the file can list its members and read `manifest.json`.
+
+The builder never opens the family key. It copies every column of every row as the database stores it, from one `REPEATABLE READ` snapshot on PostgreSQL, so medical content stays ciphertext and Tier 0 fields stay plaintext. The family DEK is in the file only wrapped by the recovery key, so the medical content opens only with the family's 24-word recovery phrase, on any DossierMD server. The master key's wrap of the DEK is not in the file, nor are logins, sessions, capability tokens, integration credentials or the audit log.
+
+<Facts>
+
+- **Plaintext:** the member names, the manifest header, every Tier 0 column and the row counts.
+- **Ciphertext:** every encrypted column, every document file and the wrapped DEK.
+- **Key:** the recovery phrase gives the recovery key, which unwraps the family DEK, which opens the rest.
+- **Code:** [`create_backup_archive`](gh:app/backup/archive.py#L708-L729), [`preflight_backup`](gh:app/backup/archive.py#L554-L705), [`BACKUP_EXCLUDED_TABLES`](gh:app/backup/archive.py#L283)
+
+</Facts>
+
+</Detail>
+<Detail part="b-manifest" title="manifest.json">
+
+The backup's `manifest.json` is one JSON document holding everything except the document files: a header, the wrapped key, the rows of every covered table and a row count per table. It may be at most 64 MiB. Before the ZIP is finished, the builder checks the manifest with the restore validator, and then reads the finished ZIP back through the same bounded reader that restore uses.
+
+<Facts>
+
+- **Plaintext:** the header, every Tier 0 column and the counts.
+- **Ciphertext:** every encrypted column, as base64, and the wrapped DEK.
+- **Key:** the family DEK for the columns; the recovery key for the DEK.
+- **Code:** [`preflight_backup`](gh:app/backup/archive.py#L554-L705), [`app/backup/limits.py`](gh:app/backup/limits.py)
+
+</Facts>
+
+</Detail>
+<Detail part="b-header" title="The manifest header">
+
+The backup manifest's header has four fields: `format` (`dossiermd.backup.v2`, or `dossiermd.backup.v3` for a family in the zero-standing-key custody mode), `encrypted` (always `true`), `created_at` (the UTC build time, with microseconds) and `family`, which holds the family's `id` and `name`. All four are plaintext, so the family name can be read from the file without a key. `encrypted: true` does not mean the whole file is encrypted.
+
+<Facts>
+
+- **Plaintext:** all four fields.
+- **Ciphertext:** none.
+- **Key:** none.
+- **Code:** [the header](gh:app/backup/archive.py#L570-L579)
+
+</Facts>
+
+</Detail>
+<Detail part="b-key" title="The wrapped key">
+
+The backup manifest's `key` object carries the family DEK, wrapped by the recovery key, and the salt needed to derive that key again. `recovery_salt` is 16 random bytes, plaintext and not secret. `recovery_wrapped_dek` is one version byte, a 12-byte random nonce, then the DEK encrypted with AES-256-GCM, with its tag. The associated data is `recovery:family:<family id>`, so a wrapped key copied into another family's backup does not unwrap.
+
+A family in the zero-standing-key custody mode (created under `DM_TNO_MODE=enforce`) writes a `dossiermd.backup.v3` file instead ([the v3 key block](gh:app/backup/archive.py#L594-L611)). Its `key` object also names the custody mode and key epoch, carries the family's two public vault keys with their signatures and the `strict_tno` flag, all plaintext. Its `recovery_wrapped_dek` is a 173-byte version 4 wrap: Argon2id (time cost 2, 19 MiB, parallelism 1) over the phrase, then AES-256-GCM over 128 bytes holding both the standard key and the private key with their vault seeds, with the associated data `dm-recovery-v4:<family id>` ([`wrap_recovery_v4`](gh:app/security/opaque.py#L828)). The recovery phrase therefore opens private items too.
+
+The recovery key is Argon2id over the normalised phrase (lowercase words, single spaces) and the salt. The version byte selects the Argon2id profile; version 1 is time cost 3, 64 MiB of memory, parallelism 4 and a 32-byte output. The phrase is not in the file, and the server never stores it.
+
+<Facts>
+
+- **Plaintext:** the salt.
+- **Ciphertext:** the DEK.
+- **Key:** the recovery key, derived from the 24-word phrase.
+- **Code:** [the key block](gh:app/backup/archive.py#L575-L578), [`wrap_dek_prepared`](gh:app/security/recovery.py#L241-L251), [the associated data](gh:app/security/recovery.py#L93-L94), [the derivation](gh:app/security/recovery.py#L97-L98)
+
+</Facts>
+
+</Detail>
+<Detail part="b-tables" title="Table rows">
+
+The backup manifest's `tables` object has one array of row objects for each table in `BACKUP_TABLES`, parents before children. `_dump_row` writes every mapped column of every row in the state the database holds it, with bytes as base64. Nothing is decrypted.
+
+Tier 0 columns are plaintext: ids, people's display names and birth dates, record types and dates, measurement types, units and times, document file names, and the private flag (`exclude_from_processing`). Columns whose names end in `_ciphertext` stay ciphertext: AES-256-GCM with a version byte and a 12-byte random nonce. Version 2 encrypts under a subkey that HKDF-SHA256 derives from the family DEK and the field's associated data, `<family id>|<kind>:<row id>|<column>` (for example `record:<id>|title_ciphertext`); older rows in version 1 or the unversioned framing are copied as they are. The associated data names the row id, which is why restore keeps every id. In a legacy family, private (Tier 2) items use the same key. In a zero-standing-key family they are encrypted under the private key, `DK_Private`, and the slot is named in the envelope.
+
+Profile photos, meal photos and GPS routes are inlined in their rows, bound to `member-photo:<id>`, `meal-photo:<id>` and `workout_route:<id>`. Columns that link a login account, such as `user_id`, and integration credentials are left out.
+
+<Facts>
+
+- **Plaintext:** every Tier 0 column.
+- **Ciphertext:** every `_ciphertext` column, including the inline photos and routes.
+- **Key:** the family DEK, through a per-field HKDF subkey.
+- **Code:** [`_dump_row`](gh:app/backup/archive.py#L432-L449), [`BACKUP_TABLES`](gh:app/backup/archive.py#L166-L270), [inline files](gh:app/backup/archive.py#L661-L678), [`FamilyCipher.encrypt`](gh:app/security/envelope.py#L111-L119), [the subkey](gh:app/security/envelope.py#L167-L176)
+
+</Facts>
+
+</Detail>
+<Detail part="b-counts" title="Row counts">
+
+The backup manifest's `counts` object gives the number of rows written for each table, by table name. It is plaintext, so the file shows how much of each kind of data a family has, for example how many measurements or journal entries, without showing what they say.
+
+<Facts>
+
+- **Plaintext:** the counts.
+- **Ciphertext:** none.
+- **Key:** none.
+- **Code:** [the counts](gh:app/backup/archive.py#L686-L689)
+
+</Facts>
+
+</Detail>
+<Detail part="b-documents" title="Document files">
+
+Each `documents/<document id>.bin` member of a backup is one document's file, as the ciphertext that DossierMD stores. It is streamed from the database column or the file store, piece by piece, and never decrypted. At upload, the file was compressed with zstd if compression was on (the default) and made it smaller, then encrypted with AES-256-GCM in the envelope's framing, bound to `<family id>|document:<id>`.
+
+The document's row in `manifest.json` names its member in `content_path`, and keeps the file name, type and size as plaintext. Its extracted text and parser output are encrypted columns of that row, not members. A document with no stored original has a row and no member.
+
+<Facts>
+
+- **Plaintext:** the member name, which is the document's id.
+- **Ciphertext:** the file.
+- **Key:** the family DEK, through the subkey for `document:<id>`.
+- **Code:** [the document members](gh:app/backup/archive.py#L631-L660), [`_blob_chunks`](gh:app/backup/archive.py#L517-L537), [encryption at upload](gh:app/services/documents.py#L255-L264)
+
+</Facts>
+
+</Detail>
+</Details>
+
+</Anatomy>
+
+<Legend only={["tier0", "tier1", "tier2", "cipher", "plain", "wrapped"]} />
+
+</Diagram>
+
+Every entry in a backup, as text:
+
+| Entry | What it holds | State | Key |
+| --- | --- | --- | --- |
+| The ZIP container | the members below | not encrypted | none |
+| `manifest.json`, header | `format`, `encrypted`, `created_at`, the family's id and name | Tier 0, plaintext | none |
+| `manifest.json`, `key.recovery_salt` | the Argon2id salt | plaintext, not secret | none |
+| `manifest.json`, `key.recovery_wrapped_dek` | the family DEK | ciphertext (AES-256-GCM) | the recovery key, from the recovery phrase |
+| `manifest.json`, `tables`, Tier 0 columns | ids, names, birth dates, record types and dates, measurement types and units, file names, the private flag | Tier 0, plaintext | none |
+| `manifest.json`, `tables`, `_ciphertext` columns | medical content, private items, profile photos, meal photos, GPS routes | Tier 1 and Tier 2, ciphertext (AES-256-GCM) | the family DEK |
+| `manifest.json`, `counts` | rows per table | Tier 0, plaintext | none |
+| `documents/<document id>.bin` | one stored document file each | Tier 1, or Tier 2 if private, ciphertext (AES-256-GCM) | the family DEK |
+
+## The portable archive
+
+An archive is the family's data decrypted, in open formats, with the original files and an offline viewer. Building one opens the family key through the audited boundary; the file that comes out has no key at all.
+
+<Diagram
+  title="Inside a portable archive"
+  caption="The archive ZIP opened up into its members. Every chip is plaintext: nothing in the archive needs a key."
+  defaultPart="a-zip"
+>
+
+<Anatomy>
+
+<FileRoot
+  part="a-zip"
+  name="dossiermd-archive-<family>-<date>.zip"
+  sub="ZIP, format dossiermd.archive.v2"
+  opens="nothing: anyone with the file can read it"
+>
+<Datum tier={0} state="plain">names, types, dates</Datum>
+<Datum tier={1} state="plain">medical content</Datum>
+<Datum tier={2} state="plain">private items</Datum>
+<Entry part="a-index" path="index.html" sub="the offline viewer's page" keyName="none">
+<Datum tier={0} state="plain">family name</Datum>
+</Entry>
+<Entry part="a-readme" path="README.md" sub="a plain-language guide" keyName="none">
+<Datum tier={0} state="plain">family name, counts</Datum>
+</Entry>
+<Entry part="a-manifest" path="manifest.json" sub="format, counts and layout" keyName="none">
+<Datum tier={0} state="plain">family, counts, settings</Datum>
+</Entry>
+<Entry part="a-data" path="data/<dataset>.json" sub="family.json and one file per dataset" many keyName="none">
+<Datum tier={0} state="plain">names, types, dates</Datum>
+<Datum tier={1} state="plain">medical content</Datum>
+<Datum tier={2} state="plain">private items</Datum>
+</Entry>
+<Entry part="a-documents" path="documents/<person id>/<document id>.<suffix>" sub="the original files" many keyName="none">
+<Datum tier={1} state="plain">file</Datum>
+<Datum tier={2} state="plain">private file</Datum>
+</Entry>
+<Entry part="a-photos" path="photos/<person id>.<suffix>" sub="profile photos" many keyName="none">
+<Datum tier={1} state="plain">photo</Datum>
+</Entry>
+<Entry part="a-meals" path="meal-photos/<person id>/<photo id>.jpg" sub="meal photographs" many keyName="none">
+<Datum tier={1} state="plain">photo</Datum>
+</Entry>
+<Entry part="a-fhir" path="fhir/bundle.json" sub="an HL7 FHIR R4 Bundle" keyName="none">
+<Datum tier={0} state="plain">people</Datum>
+<Datum tier={1} state="plain">records</Datum>
+<Datum tier={2} state="plain">private records</Datum>
+</Entry>
+<Folder path="viewer/" sub="the offline viewer and a copy of the data for it">
+<Entry part="a-bundle" path="app.js, app.css, viewer-manifest.json, THIRD-PARTY-LICENSES.txt" sub="the viewer app" keyName="none">
+<Datum state="plain">viewer code</Datum>
+</Entry>
+<Entry part="a-shards" path="data/<dataset>-NNN.js" sub="data shards" many keyName="none">
+<Datum tier={0} state="plain">names, types, dates</Datum>
+<Datum tier={1} state="plain">medical content</Datum>
+<Datum tier={2} state="plain">private items</Datum>
+</Entry>
+<Entry part="a-boot" path="data/boot.js" sub="written last" keyName="none">
+<Datum tier={0} state="plain">manifest, dataset index</Datum>
+</Entry>
+<Entry part="a-previews" path="previews/<document id>.png" sub="rendered scan slices" many keyName="none">
+<Datum tier={1} state="plain">scan image</Datum>
+</Entry>
+</Folder>
+</FileRoot>
+
+<Details>
+<Detail part="a-zip" title="The archive file">
+
+The portable archive is one ZIP, named `dossiermd-archive-<family name>-<date>.zip`, with every run of characters other than letters, digits, dots, underscores and hyphens in the name replaced by one hyphen. It is written by `python -m app.cli archive`, by a download from the app, or by the app's background "Prepare archive" job. `build_portable_archive` opens the family key through the audited boundary and writes everything decrypted, private (Tier 2) items included with their flag kept, because the archive is the family taking its own data. What it contains follows what the requester may read: health-history questionnaire answers need the member role or higher, and private journals follow the requester's journal permissions.
+
+The ZIP has no encryption of its own. Anyone with the file can read every entry, with an unzip tool or a web browser. Its only possible protection is the passphrase wrapper below, which only a direct download from the app applies, and only when the person sets a passphrase. The command line and the background job always write the plain ZIP. Integration credentials are never exported.
+
+<Facts>
+
+- **Plaintext:** every entry.
+- **Ciphertext:** none.
+- **Key:** none in the file. The family DEK is used only while the archive is built.
+- **Code:** [`build_portable_archive`](gh:app/export/portable.py#L2306-L2503)
+
+</Facts>
+
+</Detail>
+<Detail part="a-index" title="index.html">
+
+The archive's `index.html` is the page that starts the offline viewer: the committed page from [`app/export/viewer_assets/`](gh:app/export/viewer_assets/), with its title set to the family's name. Opened from the file system, it runs the viewer in `viewer/` with no server and no network.
+
+<Facts>
+
+- **Plaintext:** the page and the family name.
+- **Ciphertext:** none.
+- **Key:** none.
+- **Code:** [`render_index_html`](gh:app/export/viewer.py#L169-L171), [where it is written](gh:app/export/portable.py#L2436)
+
+</Facts>
+
+</Detail>
+<Detail part="a-readme" title="README.md">
+
+The archive's `README.md` is a plain-language guide: the family name and export time, what each top-level entry is, counts of people, records, measurements and other data, how to re-import the archive, and a warning that the copy can contain private records.
+
+<Facts>
+
+- **Plaintext:** all of it.
+- **Ciphertext:** none.
+- **Key:** none.
+- **Code:** [`_render_readme`](gh:app/export/portable.py#L5184-L5242)
+
+</Facts>
+
+</Detail>
+<Detail part="a-manifest" title="manifest.json">
+
+The archive's `manifest.json` describes the archive: `format` (`dossiermd.archive.v2`), the schema version, the family's id and name, row counts per dataset, any datasets left out for this requester, the measurement unit registry, each measurement series' resolved reference ranges, the nutrient reference table, the viewer's version, the requester's feature switches and preferences at export time, and a short description of each top-level entry.
+
+<Facts>
+
+- **Plaintext:** all of it.
+- **Ciphertext:** none.
+- **Key:** none.
+- **Code:** [`_build_manifest`](gh:app/export/portable.py#L2723-L2780), [where it is written](gh:app/export/portable.py#L2434)
+
+</Facts>
+
+</Detail>
+<Detail part="a-data" title="Datasets">
+
+The archive's `data/` folder is the canonical copy of the family's data: `family.json`, then one JSON array per dataset, in the `_DATA_KEYS` order (people, relationships, records, measurements, medications, sleep, nutrition, workouts, journals and the rest). Each row holds its Tier 0 fields beside its decrypted Tier 1 and Tier 2 content. Private items keep their flag. Packed measurement chunks are expanded into ordinary readings, so the files are complete without DossierMD. The archive import reads these files.
+
+<Facts>
+
+- **Plaintext:** every row.
+- **Ciphertext:** none.
+- **Key:** none.
+- **Code:** [`_DATA_KEYS`](gh:app/export/portable.py#L2504), [where they are written](gh:app/export/portable.py#L2438-L2440)
+
+</Facts>
+
+</Detail>
+<Detail part="a-documents" title="Original files">
+
+The archive's `documents/` folder holds each person's uploaded files, decrypted and decompressed, in their original format. Each file is named by the document's id, with a suffix chosen by the file-type classifier, never by its uploaded name; the uploaded name is in `data/documents.json`. Only a file that may be served is included: one the malware scanner marked clean, or one never scanned while scanning is off. A file still pending a scan, or blocked, is listed in `data/documents.json` without its bytes.
+
+<Facts>
+
+- **Plaintext:** the file.
+- **Ciphertext:** none.
+- **Key:** none.
+- **Code:** [the document files](gh:app/export/portable.py#L1526-L1540), [`decrypt_file_snapshot`](gh:app/services/file_snapshot.py#L206), [`is_servable`](gh:app/services/scan_gate.py#L25-L31)
+
+</Facts>
+
+</Detail>
+<Detail part="a-photos" title="Profile photos">
+
+The archive's `photos/` folder holds one decrypted profile photo per person who has one, named by the person's id with a suffix chosen by the file-type classifier.
+
+<Facts>
+
+- **Plaintext:** the photo.
+- **Ciphertext:** none.
+- **Key:** none.
+- **Code:** [the photos](gh:app/export/portable.py#L1073-L1083)
+
+</Facts>
+
+</Detail>
+<Detail part="a-meals" title="Meal photos">
+
+The archive's `meal-photos/` folder holds the photographs of logged meals, decrypted, one JPEG per photo, in a folder per person. Food entries in `data/food_entries.json` refer to them by path.
+
+<Facts>
+
+- **Plaintext:** the photo.
+- **Ciphertext:** none.
+- **Key:** none.
+- **Code:** [the meal photos](gh:app/export/portable.py#L1785-L1794)
+
+</Facts>
+
+</Detail>
+<Detail part="a-fhir" title="fhir/bundle.json">
+
+The archive's `fhir/bundle.json` is an HL7 FHIR R4 `Bundle` of the family's people and medical records, for other health tools. It is a minimal mapping. Private records are in it without a marker.
+
+<Facts>
+
+- **Plaintext:** all of it.
+- **Ciphertext:** none.
+- **Key:** none.
+- **Code:** [where it is written](gh:app/export/portable.py#L2441-L2453), [`to_bundle`](gh:app/export/fhir.py#L160)
+
+</Facts>
+
+</Detail>
+<Detail part="a-bundle" title="The viewer app">
+
+The archive's viewer app is `viewer/app.js`, `viewer/app.css`, `viewer/viewer-manifest.json` (its version and boot protocol) and `viewer/THIRD-PARTY-LICENSES.txt`. They are the same committed files in every archive, copied from `app/export/viewer_assets/`, and hold no family data.
+
+<Facts>
+
+- **Plaintext:** the code.
+- **Ciphertext:** none.
+- **Key:** none.
+- **Code:** [the bundle files](gh:app/export/viewer.py#L643-L646), [`app/export/viewer_assets/`](gh:app/export/viewer_assets/)
+
+</Facts>
+
+</Detail>
+<Detail part="a-shards" title="Data shards">
+
+The archive's `viewer/data/<dataset>-NNN.js` files are a second copy of the data, shaped for the viewer. A page opened from the file system cannot fetch a sibling file, so each shard is a classic script with one statement that hands its rows to the viewer. A dataset is split into a new shard after about 4 MiB. Two derived datasets are added: one row per measurement series per UTC day, and the condition hubs resolved at export time. Deleting `viewer/` loses no data; `data/` stays the record.
+
+<Facts>
+
+- **Plaintext:** every row.
+- **Ciphertext:** none.
+- **Key:** none.
+- **Code:** [`_statement`](gh:app/export/viewer.py#L485-L498), [`_shard_rows`](gh:app/export/viewer.py#L500), [`iter_viewer_payload`](gh:app/export/viewer.py#L618-L708)
+
+</Facts>
+
+</Detail>
+<Detail part="a-boot" title="boot.js">
+
+The archive's `viewer/data/boot.js` carries the manifest, the requester's feature switches and preferences, the index of every dataset and its shards, and the list of scan previews. It is written last, so an archive cut short has no boot file and the viewer reports it as broken.
+
+<Facts>
+
+- **Plaintext:** all of it.
+- **Ciphertext:** none.
+- **Key:** none.
+- **Code:** [the boot file](gh:app/export/viewer.py#L686-L708)
+
+</Facts>
+
+</Detail>
+<Detail part="a-previews" title="Scan previews">
+
+The archive's `viewer/previews/<document id>.png` files are DICOM scan slices rendered to PNG, because a browser cannot decode DICOM offline. The rendering runs in the restricted runner, in batches, and a slice larger than 25 MiB is skipped. The original scan file stays in `documents/`.
+
+<Facts>
+
+- **Plaintext:** the image.
+- **Ciphertext:** none.
+- **Key:** none.
+- **Code:** [`_emit_previews`](gh:app/export/portable.py#L255-L280), [`app/export/dicom_preview.py`](gh:app/export/dicom_preview.py)
+
+</Facts>
+
+</Detail>
+</Details>
+
+</Anatomy>
+
+<Legend only={["tier0", "tier1", "tier2", "plain"]} />
+
+</Diagram>
+
+Every entry in an archive, as text:
+
+| Entry | What it holds | State | Key |
+| --- | --- | --- | --- |
+| The ZIP container | the members below | not encrypted | none |
+| `index.html` | the viewer's start page, titled with the family name | Tier 0, plaintext | none |
+| `README.md` | a guide, with the family name and counts | Tier 0, plaintext | none |
+| `manifest.json` | format, family, counts, ranges, the requester's preferences | Tier 0, plaintext | none |
+| `data/family.json`, `data/<dataset>.json` | every dataset's rows | Tier 0, 1 and 2, plaintext | none |
+| `documents/<person id>/<document id>.<suffix>` | the original files that may be served | Tier 1, or Tier 2 if private, plaintext | none |
+| `photos/<person id>.<suffix>` | profile photos | Tier 1, plaintext | none |
+| `meal-photos/<person id>/<photo id>.jpg` | meal photographs | Tier 1, plaintext | none |
+| `fhir/bundle.json` | people and medical records | Tier 0, 1 and 2, plaintext | none |
+| `viewer/app.js`, `app.css`, `viewer-manifest.json`, `THIRD-PARTY-LICENSES.txt` | the viewer app | no family data | none |
+| `viewer/data/<dataset>-NNN.js` | a copy of the datasets, as scripts | Tier 0, 1 and 2, plaintext | none |
+| `viewer/data/boot.js` | the manifest and the dataset index | Tier 0, plaintext | none |
+| `viewer/previews/<document id>.png` | rendered scan slices | Tier 1, plaintext | none |
+
+## The passphrase wrapper
+
+When a person downloads an archive from the app and sets a passphrase, the server encrypts the finished ZIP before it sends it, and adds `.enc` to the file name. The wrapper does not use the family DEK, the master key or the recovery phrase: the passphrase alone opens it, and a forgotten passphrase cannot be recovered.
+
+<Diagram
+  title="Inside a wrapped archive"
+  caption="The wrapped file opened up: a short plaintext header, then the archive ZIP as a run of encrypted frames."
+  defaultPart="w-file"
+>
+
+<Anatomy>
+
+<FileRoot
+  part="w-file"
+  name="dossiermd-archive-<family>-<date>.zip.enc"
+  sub="passphrase-wrapped archive, header DMARC1"
+  opens="the archive passphrase"
+>
+<Datum tier={0} state="cipher">names, types, dates</Datum>
+<Datum tier={1} state="cipher">medical content</Datum>
+<Datum tier={2} state="cipher">private items</Datum>
+<Entry part="w-header" path="magic, salt, nonce prefix" sub="the first 28 bytes" keyName="none">
+<Datum state="plain">DMARC1, salt, nonce prefix</Datum>
+</Entry>
+<Entry part="w-frames" path="frames" sub="up to 1 MiB of the ZIP each" many keyName="archive key, from the passphrase">
+<Datum state="plain">frame length</Datum>
+<Datum tier={1} state="cipher">the archive ZIP</Datum>
+</Entry>
+</FileRoot>
+
+<Details>
+<Detail part="w-file" title="The wrapped file">
+
+A passphrase-wrapped archive is a portable archive ZIP encrypted as a whole, named like the archive with `.enc` added. Only the direct archive download from the app writes one, when the request carries a passphrase of 8 to 256 characters in the `X-Archive-Passphrase` header. Each download gets a fresh random salt, so the same passphrase gives a different key every time. The in-app archive import, when it is enabled, reads the file with the same passphrase. The offline viewer cannot open it, and the command line does not read or write it.
+
+<Facts>
+
+- **Plaintext:** the 28-byte header and each frame's length.
+- **Ciphertext:** the whole archive ZIP.
+- **Key:** the archive key, derived from the passphrase. No other key opens it.
+- **Code:** [`download_archive`](gh:app/api/data.py#L332-L351), [the wrap](gh:app/api/data.py#L418-L435), [`app/export/archive_crypto.py`](gh:app/export/archive_crypto.py)
+
+</Facts>
+
+</Detail>
+<Detail part="w-header" title="The header">
+
+The wrapped archive starts with a 28-byte plaintext header: the 8-byte magic (`DMARC1` and two zero bytes), a 16-byte random salt, and a 4-byte random nonce prefix. None of it is secret. The importer reads the magic to tell a wrapped archive from a plain ZIP.
+
+<Facts>
+
+- **Plaintext:** all 28 bytes.
+- **Ciphertext:** none.
+- **Key:** none.
+- **Code:** [`MAGIC`](gh:app/export/archive_crypto.py#L30), [`wrap_stream_prepared`](gh:app/export/archive_crypto.py#L152-L175)
+
+</Facts>
+
+</Detail>
+<Detail part="w-frames" title="Encrypted frames">
+
+After the header, the wrapped archive is a run of frames. Each frame is a 4-byte big-endian length, then the AES-256-GCM ciphertext and 16-byte tag of up to 1 MiB of the ZIP. The key is Argon2id over the UTF-8 passphrase and the header's salt, with time cost 3, 64 MiB of memory, parallelism 4 and a 32-byte output. Frame *n* uses the nonce `prefix || n`, with *n* as an 8-byte big-endian counter, and the associated data `n || final`, where `final` is one byte, 1 only on the last frame. A file that is cut short, reordered or extended therefore fails to decrypt.
+
+<Facts>
+
+- **Plaintext:** each frame's length.
+- **Ciphertext:** the ZIP, 1 MiB at a time.
+- **Key:** the archive key, derived from the passphrase with Argon2id.
+- **Code:** [the key derivation](gh:app/export/archive_crypto.py#L37-L46), [`wrap_stream_prepared`](gh:app/export/archive_crypto.py#L152-L175)
+
+</Facts>
+
+</Detail>
+</Details>
+
+</Anatomy>
+
+<Legend only={["tier0", "tier1", "tier2", "cipher", "plain"]} />
+
+</Diagram>
+
+Every entry in a wrapped archive, as text:
+
+| Entry | What it holds | State | Key |
+| --- | --- | --- | --- |
+| Header | the magic `DMARC1`, a 16-byte salt and a 4-byte nonce prefix | plaintext, not secret | none |
+| Each frame's length | 4 bytes | plaintext | none |
+| Each frame's body | up to 1 MiB of the archive ZIP, with its tag | Tier 0, 1 and 2 inside, ciphertext (AES-256-GCM) | the archive key, from the passphrase with Argon2id |
+
+## Related pages
+
+- [Backup, archive and export formats](file-formats.md): every field of each format
+- [Back up and restore](../how-to/self-hosting/back-up-and-restore.md)
+- [Backups, restore and erasure](../explanation/security/backup-and-erasure-safeguards.md): why a backup is built this way
+- [The life of a reading](../explanation/security/life-of-a-reading.mdx): one measurement on its way into a backup and an archive
+- [The offline archive viewer](../explanation/architecture/offline-viewer.md)
+- [Data tier reference](data-tiers.md)

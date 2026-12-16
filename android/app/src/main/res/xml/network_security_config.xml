@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Shipped policy: no plaintext HTTP, ever.
+
+  The manifest used to permit cleartext app-wide.
+  A release build has nowhere cleartext to go: every environment in data/Environments.kt
+  except DEV is https, and DEV is unreachable outside a debug build because
+  `ApiEnv.available`/`ApiEnv.resolve` filter it out. Note the release APK still CARRIES the
+  dev http URL — `buildConfigField` sits in `defaultConfig` — so those two functions are the
+  whole invariant. `ApiEnvironmentTest` pins both halves so a future simplification of
+  `resolve` cannot delete it silently.
+
+  The other release network consumer is osmdroid's map tiles
+  (ui/ExerciseScreen.kt, TileSourceFactory.MAPNIK — https in the pinned 6.1.20). A change of
+  tile source has to come back here.
+
+  The debug build type overrides this whole file with a permissive copy
+  (src/debug/res/xml/network_security_config.xml): a build-type resource of the same name
+  wins the merge, so the manifest names the config exactly once and there is no debug
+  manifest overlay to keep in step.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

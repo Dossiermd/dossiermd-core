@@ -1,0 +1,615 @@
+import XCTest
+@testable import DossierMD
+
+/// The health-store sync cursor only moves over a window DossierMD took in full.
+/// Twin of Android `HealthSyncCursorTest.kt`.
+///
+/// - A night that never reached DossierMD holds the cursor: with only `BACKFILL_LOOKBACK_DAYS`
+///   behind it, a night that failed a week ago was never re-read. A night DossierMD REFUSED is
+///   reported but cannot hold it (it would re-read an ever-growing window for good).
+/// - A failed dedup read is not "no nights on the server": sleep is skipped and the cursor held.
+/// - A FIRST sync that was cut short re-sends with `overwrite`, or its retry duplicates every chunk
+///   the first attempt committed (the server dedups only `overwrite` rows).
+/// - A failed read of the existing cycle days aborts the import instead of overwriting the user's
+///   own symptoms, notes and "Keep private" flag.
+/// - Re-import fails before it clears the cursor when it cannot resolve its source (an unscoped wipe
+///   would delete file imports too) or its delete fails (a year re-posted without dedup doubles it).
+/// - A failed source lookup registers nothing, and a first sync into an ADOPTED source dedups.
+/// - A cycle import that found days never reads as "no data": nothing saved throws, a partial save
+///   reports found and imported.
+final class HealthSyncCursorTests: XCTestCase {
+    func testBatchReceiptDecodesBothResponseShapes() throws {
+        let counted = try JSONDecoder().decode(
+            MeasurementBatchOut.self, from: Data(#"{"measurements":[],"skipped_cloud":2}"#.utf8))
+        XCTAssertEqual(counted.skipped_cloud, 2)
+        let legacy = try JSONDecoder().decode(MeasurementBatchOut.self, from: Data("[]".utf8))
+        XCTAssertEqual(legacy.measurements.count, 0)
+        XCTAssertEqual(legacy.skipped_cloud, 0)
+        let uncounted = try JSONDecoder().decode(
+            MeasurementBatchOut.self, from: Data(#"{"measurements":[]}"#.utf8))
+        XCTAssertEqual(uncounted.skipped_cloud, 0)
+    }
+
+    private var tokens: TokenStore!
+    private var health: FakeHealthStore!
+    private var repo: DossierMDRepository!
+
+    override func setUp() {
+        RepoStubURLProtocol.reset()
+        tokens = TokenStore()
+        tokens.clear()
+        try! tokens.save(TokenPair(access_token: "access", refresh_token: "refresh", token_type: "bearer"))
+        // A registered Apple Health source, so the sync goes straight to the upload.
+        tokens.setHealthSourceId("source-1")
+        UserDefaults.standard.removeObject(forKey: "health_first_sync_started")
+        health = FakeHealthStore()
+        let api = ApiService(tokens: tokens, session: RepoStubURLProtocol.session())
+        repo = DossierMDRepository(api: api, rawApi: api, tokens: tokens, health: health)
+    }
+
+    override func tearDown() {
+        tokens?.clear()
+        UserDefaults.standard.removeObject(forKey: "health_first_sync_started")
+        RepoStubURLProtocol.reset()
+    }
+
+    // MARK: - fixtures
+
+    private func session() -> Session {
+        let me = try! JSONDecoder().decode(Me.self, from: Data(
+            #"{"id":"user-1","email":"ada@example.com","display_name":"Ada","units":[{"id":"family-1","name":"Family","is_personal":true,"role":"owner"}]}"#.utf8
+        ))
+        return Session(me: me, activeFamilyId: "family-1", selfMemberId: "member-1", flagResolution: .resolved)
+    }
+
+    private static let reading = HcSample(
+        metricType: "weight", value: 70, unit: "kg", measuredAt: Date().addingTimeInterval(-86_400)
+    )
+
+    private static let night = HcSleepSession(
+        start: Date().addingTimeInterval(-2 * 86_400), end: Date().addingTimeInterval(-2 * 86_400 + 8 * 3_600), stages: []
+    )
+
+    /// The server: the batch takes every reading; the sleep list and the sleep POST answer as given.
+    private static func server(
+        batch: Int = 200, sleepList: Int = 200, sleepPost: Int = 201
+    ) -> (URLRequest) -> RepoStubURLProtocol.Reply {
+        { request in
+            let path = request.url?.path ?? ""
+            let json = "application/json"
+            if path.hasSuffix("/measurements/batch") {
+                if batch == 200 {
+                    let counted = request.url?.query?.contains("report_skipped_cloud=true") == true
+                    return .init(status: 200, contentType: json,
+                                 body: counted ? #"{"measurements":[],"skipped_cloud":0}"# : "[]")
+                }
+                return .init(status: batch, contentType: "text/html", body: "<h1>Bad gateway</h1>")
+            }
+            if path.hasSuffix("/sleep-entries"), request.httpMethod == "GET" {
+                return sleepList == 200 ? .init(status: 200, contentType: json, body: "[]")
+                    : .init(status: sleepList, contentType: "text/html", body: "<h1>Unavailable</h1>")
+            }
+            if path.hasSuffix("/sleep-entries"), request.httpMethod == "POST" {
+                switch sleepPost {
+                case 201:
+                    return .init(status: 201, contentType: json,
+                                 body: #"{"id":"s-1","member_id":"member-1","night_of":"2026-09-22","source":"health_app"}"#)
+                case 500...: return .init(status: sleepPost, contentType: "text/html", body: "<h1>Unavailable</h1>")
+                default: return .init(status: sleepPost, contentType: json, body: #"{"detail":"no"}"#)
+                }
+            }
+            return .init(status: 404, contentType: json, body: #"{"detail":"not stubbed"}"#)
+        }
+    }
+
+    private func sleepPosts() -> Int { RepoStubURLProtocol.requests(pathSuffix: "/sleep-entries", method: "POST").count }
+
+    func testSleepUploadUsesIndependentAsleepStages() async throws {
+        let start=Self.night.start, end=Self.night.end
+        health.sleep=[HcSleepSession(start:start,end:end,stages:[
+            HcSleepStage(stage:"light",start:start,end:start.addingTimeInterval(7*3600)),
+            HcSleepStage(stage:"awake",start:start.addingTimeInterval(7*3600),end:end)])]
+        RepoStubURLProtocol.respond(Self.server())
+        _ = try await repo.syncHealth(session())
+        let req=try XCTUnwrap(RepoStubURLProtocol.requests(pathSuffix:"/sleep-entries",method:"POST").first)
+        let body=try JSONDecoder().decode(SleepEntryCreate.self,from:try XCTUnwrap(req.httpBody))
+        XCTAssertEqual(420,try XCTUnwrap(body.duration_min),accuracy:1e-9)
+        XCTAssertEqual("device",body.duration_basis)
+        XCTAssertEqual(["light","awake"],body.stages!.map { $0.stage })
+        XCTAssertEqual(ISO8601DateFormatter().string(from:start),body.sleep_start)
+        XCTAssertEqual(ISO8601DateFormatter().string(from:end),body.sleep_end)
+    }
+
+    func testSleepUploadWithoutStagesIsUnknown() async throws {
+        health.sleep=[Self.night]; RepoStubURLProtocol.respond(Self.server())
+        _ = try await repo.syncHealth(session())
+        let req=try XCTUnwrap(RepoStubURLProtocol.requests(pathSuffix:"/sleep-entries",method:"POST").first)
+        let body=try JSONDecoder().decode(SleepEntryCreate.self,from:try XCTUnwrap(req.httpBody))
+        XCTAssertNil(body.duration_min); XCTAssertEqual("unknown",body.duration_basis)
+    }
+
+    // MARK: - sleep
+
+    /// A night whose POST got no answer from DossierMD holds the cursor, and the next sync re-sends it.
+    func testAFailedSleepImportDoesNotAdvanceTheCursor() async throws {
+        health.samples = [Self.reading]
+        health.sleep = [Self.night]
+        RepoStubURLProtocol.respond(Self.server(sleepPost: 503))
+
+        let failed = try await repo.syncHealth(session())
+
+        XCTAssertEqual(failed.sleepFailed, 1)
+        XCTAssertEqual(failed.sleepImported, 0)
+        XCTAssertNil(tokens.lastSync(), "the cursor moved past a night that never reached DossierMD")
+
+        RepoStubURLProtocol.respond(Self.server())
+        let retried = try await repo.syncHealth(session())
+
+        XCTAssertEqual(retried.sleepImported, 1)
+        XCTAssertEqual(retried.sleepFailed, 0)
+        XCTAssertNotNil(tokens.lastSync())
+    }
+
+    /// A night already on the record (the server's 409) is imported, not failed.
+    func testANightAlreadyOnTheRecordStillAdvancesTheCursor() async throws {
+        health.samples = [Self.reading]
+        health.sleep = [Self.night]
+        RepoStubURLProtocol.respond(Self.server(sleepPost: 409))
+
+        let result = try await repo.syncHealth(session())
+
+        XCTAssertEqual(result.sleepImported, 1)
+        XCTAssertEqual(result.sleepFailed, 0)
+        XCTAssertNotNil(tokens.lastSync())
+    }
+
+    /// DossierMD refusing a night's content is reported, but cannot hold the cursor: the same body gets
+    /// the same answer on every retry, and a held cursor would re-read a growing window for good.
+    func testARefusedNightIsReportedButDoesNotHoldTheCursor() async throws {
+        health.samples = [Self.reading]
+        health.sleep = [Self.night]
+        RepoStubURLProtocol.respond(Self.server(sleepPost: 422))
+
+        let result = try await repo.syncHealth(session())
+
+        XCTAssertEqual(result.sleepFailed, 1)
+        XCTAssertNotNil(tokens.lastSync())
+    }
+
+    /// The nights already on the server could not be listed: that is not "none yet". No night is sent
+    /// this time, the shortfall is reported, and the cursor stays for the next sync.
+    func testAFailedDedupReadSkipsSleepAndKeepsTheCursor() async throws {
+        health.samples = [Self.reading]
+        health.sleep = [Self.night]
+        RepoStubURLProtocol.respond(Self.server(sleepList: 503))
+
+        let result = try await repo.syncHealth(session())
+
+        XCTAssertEqual(sleepPosts(), 0, "nights were sent without knowing which are already on the server")
+        XCTAssertEqual(result.sleepFailed, 1)
+        XCTAssertNil(tokens.lastSync())
+    }
+
+    func testCloudSkippedSleepKeepsOtherOriginEligibleAndSettlesCursor() async throws {
+        health.samples = [Self.reading]
+        var a = Self.night
+        a.originApp = "Polar"
+        var b = Self.night
+        b.originApp = "Samsung Health"
+        health.sleep = [a, b]
+        let fallback = Self.server()
+        RepoStubURLProtocol.respond { request in
+            if request.url?.path.hasSuffix("/sleep-entries") == true, request.httpMethod == "POST" {
+                return .init(status: 409, contentType: "application/json",
+                             body: #"{"detail":{"code":"cloud_precedence"}}"#)
+            }
+            return fallback(request)
+        }
+        let result = try await repo.syncHealth(session())
+        let bodies = RepoStubURLProtocol.requests(pathSuffix: "/sleep-entries", method: "POST")
+            .compactMap { seen -> SleepEntryCreate? in
+                guard let data = seen.body else { return nil }
+                return try? JSONDecoder().decode(SleepEntryCreate.self, from: data)
+            }
+        XCTAssertEqual(bodies.compactMap { $0.source_app }, ["Polar", "Samsung Health"])
+        XCTAssertEqual(result.sleepImported, 0)
+        XCTAssertEqual(result.sleepFailed, 0)
+        XCTAssertEqual(result.skippedCloud, 2)
+        XCTAssertNotNil(tokens.lastSync())
+    }
+
+    func testCountedBatchUsesServerAcceptedCountAndSettlesAllSkippedWindow() async throws {
+        health.samples = [Self.reading]
+        let fallback = Self.server()
+        RepoStubURLProtocol.respond { request in
+            if request.url?.path.hasSuffix("/measurements/batch") == true {
+                XCTAssertTrue(request.url?.query?.contains("report_skipped_cloud=true") == true)
+                return .init(status: 201, contentType: "application/json",
+                             body: #"{"measurements":[],"skipped_cloud":1}"#)
+            }
+            return fallback(request)
+        }
+        let result = try await repo.syncHealth(session())
+        XCTAssertEqual(result.count, 0)
+        XCTAssertEqual(result.skippedCloud, 1)
+        XCTAssertNotNil(tokens.lastSync())
+    }
+
+    func testOlderServerArrayReplySettlesTheSyncWithNoSkips() async throws {
+        // An older server ignores ?report_skipped_cloud=true and answers the plain array.
+        health.samples = [Self.reading]
+        let fallback = Self.server()
+        RepoStubURLProtocol.respond { request in
+            if request.url?.path.hasSuffix("/measurements/batch") == true {
+                return .init(status: 201, contentType: "application/json", body: "[]")
+            }
+            return fallback(request)
+        }
+        let result = try await repo.syncHealth(session())
+        XCTAssertEqual(result.skippedCloud, 0)
+        XCTAssertNotNil(tokens.lastSync())
+    }
+
+    func testAnotherWriterCanStoreACloudSkippedNight() async throws {
+        health.samples = [Self.reading]
+        var polar = Self.night
+        polar.originApp = "Polar"
+        var watch = Self.night
+        watch.originApp = "Apple Health"
+        health.sleep = [polar, watch]
+        let fallback = Self.server()
+        let posts = PostCounter()
+        RepoStubURLProtocol.respond { request in
+            if request.url?.path.hasSuffix("/sleep-entries") == true, request.httpMethod == "POST" {
+                posts.count += 1
+                if posts.count == 1 {
+                    return .init(status: 409, contentType: "application/json",
+                                 body: #"{"detail":{"code":"cloud_precedence"}}"#)
+                }
+            }
+            return fallback(request)
+        }
+
+        let result = try await repo.syncHealth(session())
+
+        let bodies = RepoStubURLProtocol.requests(pathSuffix: "/sleep-entries", method: "POST")
+            .compactMap { seen -> SleepEntryCreate? in
+                guard let data = seen.body else { return nil }
+                return try? JSONDecoder().decode(SleepEntryCreate.self, from: data)
+            }
+        XCTAssertEqual(bodies.compactMap(\.source_app), ["Polar", "Apple Health"])
+        XCTAssertEqual(result.sleepImported, 1)
+        XCTAssertEqual(result.sleepFailed, 0)
+        XCTAssertEqual(result.skippedCloud, 1)
+        XCTAssertNotNil(tokens.lastSync())
+    }
+
+    func testCountedBatchReportsAcceptedRowsAndCloudSkipsSeparately() async throws {
+        var a = Self.reading
+        a.originApp = "Withings"
+        var b = Self.reading
+        b.originApp = "Apple Health"
+        var c = Self.reading
+        c.originApp = "vendor.c"
+        health.samples = [a, b, c]
+        let fallback = Self.server()
+        RepoStubURLProtocol.respond { request in
+            if request.url?.path.hasSuffix("/measurements/batch") == true {
+                return .init(status: 201, contentType: "application/json", body:
+                    #"{"measurements":[{"id":"r-1","member_id":"member-1","metric_type":"weight","value":70,"unit":"kg","measured_at":"2026-09-22T08:00:00Z","source":"health_app","source_app":"Apple Health"}],"skipped_cloud":1}"#)
+            }
+            return fallback(request)
+        }
+
+        let result = try await repo.syncHealth(session())
+
+        XCTAssertEqual(result.count, 1, "use the accepted receipt, not submitted minus cloud skips")
+        XCTAssertEqual(result.skippedCloud, 1)
+        XCTAssertNotNil(tokens.lastSync())
+    }
+
+    // MARK: - first sync
+
+    private func overwriteFlags() -> [Bool] {
+        RepoStubURLProtocol.requests(pathSuffix: "/measurements/batch").compactMap { seen -> [Bool]? in
+            guard let body = seen.body,
+                  let json = try? JSONSerialization.jsonObject(with: body) as? [String: Any],
+                  let rows = json["measurements"] as? [[String: Any]] else { return nil }
+            return rows.map { $0["overwrite"] as? Bool ?? false }
+        }.flatMap { $0 }
+    }
+
+    /// A first sync cut short after the server may have committed some of it: the retry re-sends with
+    /// `overwrite`, so the committed rows are replaced rather than duplicated. A clean first sync still
+    /// takes the fast insert path.
+    func testARetriedFirstSyncDoesNotDuplicateChunks() async throws {
+        health.samples = [Self.reading]
+        RepoStubURLProtocol.respond(Self.server(batch: 502))
+        do {
+            _ = try await repo.syncHealth(session())
+            XCTFail("a failed batch must fail the sync")
+        } catch {}
+        XCTAssertEqual(overwriteFlags(), [false], "a clean first sync inserts without per-row dedup")
+        XCTAssertNil(tokens.lastSync())
+
+        RepoStubURLProtocol.reset()
+        RepoStubURLProtocol.respond(Self.server())
+        _ = try await repo.syncHealth(session())
+
+        XCTAssertEqual(overwriteFlags(), [true], "the retried first sync re-inserted rows the server may already hold")
+        XCTAssertNotNil(tokens.lastSync())
+
+        // The cursor landed, so the resume flag is spent: the next first sync (after a reset) is a
+        // clean one again and takes the fast insert path.
+        tokens.clearLastSync()
+        RepoStubURLProtocol.reset()
+        RepoStubURLProtocol.respond(Self.server())
+        _ = try await repo.syncHealth(session())
+        XCTAssertEqual(overwriteFlags(), [false], "the resume flag outlived the sync it was for")
+    }
+
+    func testIncrementalAndResumedSyncsKeepEachWriterAndRequestOverwrite() async throws {
+        var a = Self.reading
+        a.originApp = "vendor.a"
+        var b = Self.reading
+        b.originApp = "vendor.b"
+        health.samples = [a, b]
+        for incremental in [true, false] {
+            tokens.clearLastSync()
+            if incremental {
+                tokens.setLastSync("2026-09-01T00:00:00Z")
+            } else {
+                UserDefaults.standard.set(true, forKey: "health_first_sync_started")
+            }
+            RepoStubURLProtocol.reset()
+            RepoStubURLProtocol.respond(Self.server())
+
+            let result = try await repo.syncHealth(session())
+
+            let bodies = RepoStubURLProtocol.requests(pathSuffix: "/measurements/batch")
+                .compactMap { seen -> MeasurementBatch? in
+                    guard let data = seen.body else { return nil }
+                    return try? JSONDecoder().decode(MeasurementBatch.self, from: data)
+                }
+            XCTAssertEqual(bodies.count, 1)
+            XCTAssertEqual(bodies.first?.measurements.compactMap(\.source_app), ["vendor.a", "vendor.b"])
+            XCTAssertEqual(overwriteFlags(), [true, true])
+            XCTAssertEqual(result.incremental, incremental)
+            XCTAssertNotNil(tokens.lastSync())
+        }
+    }
+
+    func testGlucoseObserverKeepsWriterScopedCorrectionsOnTheLegacyBatch() async throws {
+        let start = Date(timeIntervalSince1970: 1_700_000_037)
+        let samples = [
+            HcSample(metricType: "blood_glucose", value: 5.6, unit: "mmol/L", measuredAt: start,
+                     originApp: "Dexcom", isCgm: true),
+            HcSample(metricType: "blood_glucose", value: 5.7, unit: "mmol/L", measuredAt: start,
+                     originApp: "Dexcom", isCgm: true),
+            HcSample(metricType: "blood_glucose", value: 5.6, unit: "mmol/L", measuredAt: start,
+                     originApp: "vendor.b", isCgm: true),
+        ]
+        let drafts = DossierMDRepository.buildHealthDrafts(samples: samples, memberId: "member-1", overwrite: true)
+        RepoStubURLProtocol.respond(Self.server())
+
+        _ = try await repo.ingestHealthKitReadings("family-1", "member-1", drafts)
+
+        let batches = RepoStubURLProtocol.requests(pathSuffix: "/measurements/batch")
+        XCTAssertEqual(batches.count, 1)
+        XCTAssertFalse(batches[0].request.url?.query?.contains("report_skipped_cloud") == true)
+        let body = try XCTUnwrap(batches[0].body)
+        let batch = try JSONDecoder().decode(MeasurementBatch.self, from: body)
+        XCTAssertEqual(batch.measurements.compactMap(\.source_app), ["Dexcom", "Dexcom", "vendor.b"])
+        XCTAssertEqual(batch.measurements.map(\.source), ["health_app", "health_app", "health_app"])
+        XCTAssertEqual(batch.measurements.map(\.value), [5.6, 5.7, 5.6])
+        XCTAssertEqual(Set(batch.measurements.compactMap(\.measured_at)).count, 1)
+        XCTAssertTrue(batch.measurements.allSatisfy(\.overwrite))
+        XCTAssertNil(tokens.lastSync(), "the glucose observer must not move the windowed sync cursor")
+    }
+
+    // MARK: - cycle import
+
+    /// The existing days could not be read: the import stops. Read as "nothing logged yet", every
+    /// imported day replaced the user's own symptoms and notes, and cleared "Keep private".
+    func testAFailedCycleReadAbortsTheImport() async throws {
+        health.cycle = [HcCycleDay(date: "2026-09-20", flow: "light")]
+        RepoStubURLProtocol.respond { request in
+            if request.url?.path.hasSuffix("/cycle-logs") == true, request.httpMethod == "GET" {
+                return .init(status: 503, contentType: "text/html", body: "<h1>Unavailable</h1>")
+            }
+            return .init(status: 201, contentType: "application/json", body: "{}")
+        }
+
+        do {
+            _ = try await repo.importCycleFromHealthConnect(
+                familyId: "family-1", memberId: "member-1",
+                since: Date().addingTimeInterval(-30 * 86_400), until: Date()
+            )
+            XCTFail("a failed read of the existing days must abort the import")
+        } catch {}
+        XCTAssertEqual(RepoStubURLProtocol.requests(pathSuffix: "/cycle-logs", method: "POST").count, 0,
+                       "a day was overwritten without knowing what the user had logged on it")
+    }
+
+    // MARK: - re-import
+
+    private static func json(_ status: Int, _ body: String) -> RepoStubURLProtocol.Reply {
+        .init(status: status, contentType: "application/json", body: body)
+    }
+
+    private static let unavailable = RepoStubURLProtocol.Reply(
+        status: 503, contentType: "text/html", body: "<h1>Unavailable</h1>"
+    )
+
+    private func deletes() -> Int { RepoStubURLProtocol.requests(pathSuffix: "/measurements", method: "DELETE").count }
+    private func batches() -> Int { RepoStubURLProtocol.requests(pathSuffix: "/measurements/batch").count }
+    private func registrations() -> Int {
+        RepoStubURLProtocol.requests(pathSuffix: "/health-sources", method: "POST").count
+    }
+
+    /// The scoped delete failed: nothing is re-posted and the cursor stays. Swallowed, the sync went on
+    /// to re-send a year with `overwrite=false` over the rows still on the server.
+    func testAReImportWhoseDeleteFailsSendsNothing() async throws {
+        health.samples = [Self.reading]
+        tokens.setLastSync("2026-09-01T00:00:00Z")
+        let serve = Self.server()
+        RepoStubURLProtocol.respond { request in
+            if request.url?.path.hasSuffix("/measurements") == true, request.httpMethod == "DELETE" {
+                return Self.unavailable
+            }
+            return serve(request)
+        }
+
+        do {
+            _ = try await repo.resyncHealthFromScratch(session())
+            XCTFail("a failed delete must fail the re-import")
+        } catch {}
+
+        XCTAssertEqual(deletes(), 1)
+        XCTAssertEqual(batches(), 0, "readings were re-posted over rows the delete never removed")
+        XCTAssertEqual(tokens.lastSync(), "2026-09-01T00:00:00Z", "the cursor was cleared by a re-import that did nothing")
+    }
+
+    /// The source could not be resolved: nothing is deleted. A nil source id made the delete UNSCOPED,
+    /// wiping every health_app reading, file imports included.
+    func testAReImportThatCannotResolveItsSourceDeletesNothing() async throws {
+        health.samples = [Self.reading]
+        tokens.clearHealthSourceId()
+        tokens.setLastSync("2026-09-01T00:00:00Z")
+        let serve = Self.server()
+        RepoStubURLProtocol.respond { request in
+            if request.url?.path.hasSuffix("/health-sources") == true { return Self.unavailable }
+            return serve(request)
+        }
+
+        do {
+            _ = try await repo.resyncHealthFromScratch(session())
+            XCTFail("an unresolved source must fail the re-import")
+        } catch {}
+
+        XCTAssertEqual(deletes(), 0, "an unscoped delete would wipe file imports too")
+        XCTAssertEqual(batches(), 0)
+        XCTAssertEqual(tokens.lastSync(), "2026-09-01T00:00:00Z")
+    }
+
+    // MARK: - source lookup
+
+    /// A cleared store (a re-login) adopts the source the server already has: its readings are on the
+    /// server, so the first sync dedups instead of inserting a second copy of the year.
+    func testAFirstSyncIntoAnExistingSourceDedups() async throws {
+        health.samples = [Self.reading]
+        tokens.clearHealthSourceId()
+        let serve = Self.server()
+        RepoStubURLProtocol.respond { request in
+            if request.url?.path.hasSuffix("/health-sources") == true, request.httpMethod == "GET" {
+                return Self.json(200, #"[{"id":"source-9","member_id":"member-1","kind":"apple_health","label":"iOS · HealthKit"}]"#)
+            }
+            return serve(request)
+        }
+
+        _ = try await repo.syncHealth(session())
+
+        XCTAssertEqual(registrations(), 0, "a second source was registered beside the existing one")
+        XCTAssertEqual(tokens.healthSourceId(), "source-9")
+        XCTAssertEqual(overwriteFlags(), [true], "a first sync into an existing source inserted without dedup")
+    }
+
+    /// The source list could not be read: that is not "no source yet". Nothing is registered and
+    /// nothing is sent.
+    func testAFailedSourceLookupRegistersNothing() async throws {
+        health.samples = [Self.reading]
+        tokens.clearHealthSourceId()
+        let serve = Self.server()
+        RepoStubURLProtocol.respond { request in
+            if request.url?.path.hasSuffix("/health-sources") == true, request.httpMethod == "GET" {
+                return Self.unavailable
+            }
+            if request.url?.path.hasSuffix("/health-sources") == true {
+                return Self.json(201, #"{"id":"source-2","member_id":"member-1","kind":"apple_health","label":"iOS · HealthKit"}"#)
+            }
+            return serve(request)
+        }
+
+        do {
+            _ = try await repo.syncHealth(session())
+            XCTFail("a failed source lookup must fail the sync")
+        } catch {}
+
+        XCTAssertEqual(registrations(), 0, "a failed lookup registered a duplicate source")
+        XCTAssertEqual(batches(), 0)
+        XCTAssertNil(tokens.healthSourceId())
+    }
+
+    // MARK: - cycle import outcome
+
+    private static func cycleDay(_ date: String) -> String {
+        #"{"id":"c-\#(date)","member_id":"member-1","logged_on":"\#(date)"}"#
+    }
+
+    private func importCycle() async throws -> CycleImportResult {
+        try await repo.importCycleFromHealthConnect(
+            familyId: "family-1", memberId: "member-1",
+            since: Date().addingTimeInterval(-30 * 86_400), until: Date()
+        )
+    }
+
+    /// Days were found but none could be saved: that is a failure, never "No cycle data found".
+    func testACycleImportThatSavedNothingIsNotNoData() async throws {
+        health.cycle = [HcCycleDay(date: "2026-09-19", flow: "light"), HcCycleDay(date: "2026-09-20", flow: "medium")]
+        RepoStubURLProtocol.respond { request in
+            if request.url?.path.hasSuffix("/cycle-logs") == true, request.httpMethod == "GET" {
+                return Self.json(200, "[]")
+            }
+            return Self.unavailable
+        }
+
+        do {
+            let result = try await importCycle()
+            XCTFail("an import that saved none of the days it found must throw, not report \(result)")
+        } catch {}
+        XCTAssertEqual(RepoStubURLProtocol.requests(pathSuffix: "/cycle-logs", method: "POST").count, 2)
+    }
+
+    /// One of two days saved: the result says so, so the screen can say "1 of 2".
+    func testAPartialCycleImportReportsFoundAndImported() async throws {
+        health.cycle = [HcCycleDay(date: "2026-09-19", flow: "light"), HcCycleDay(date: "2026-09-20", flow: "medium")]
+        let posts = PostCounter()
+        RepoStubURLProtocol.respond { request in
+            if request.url?.path.hasSuffix("/cycle-logs") == true, request.httpMethod == "GET" {
+                return Self.json(200, "[]")
+            }
+            // The stub answers under its own lock, so the count is serial.
+            posts.count += 1
+            return posts.count == 1 ? Self.json(201, Self.cycleDay("2026-09-19")) : Self.unavailable
+        }
+
+        let result = try await importCycle()
+
+        XCTAssertEqual(result, CycleImportResult(found: 2, imported: 1))
+    }
+
+    /// Nothing in the health store is "no data", not a failure.
+    func testACycleImportWithNoDaysFoundIsEmpty() async throws {
+        health.cycle = []
+
+        let result = try await importCycle()
+
+        XCTAssertEqual(result, CycleImportResult(found: 0, imported: 0))
+        XCTAssertTrue(RepoStubURLProtocol.requests.isEmpty)
+    }
+}
+
+private final class PostCounter { var count = 0 }
+
+/// The device health store, as the sync reads it.
+private final class FakeHealthStore: HealthSyncing {
+    var samples: [HcSample] = []
+    var sleep: [HcSleepSession] = []
+    var cycle: [HcCycleDay] = []
+
+    func hasAllPermissions() async -> Bool { true }
+    func hasCyclePermissions() async -> Bool { true }
+    func readSamples(since: Date, until: Date) async throws -> [HcSample] { samples }
+    func readSleepSessions(since: Date, until: Date) async throws -> [HcSleepSession] { sleep }
+    func readCycleDays(since: Date, until: Date) async throws -> [HcCycleDay] { cycle }
+}

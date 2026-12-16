@@ -1,0 +1,2116 @@
+import HealthKit
+import SwiftUI
+
+// Port of android ui/CycleScreen.kt — keep in lockstep (see ios/PORTING.md).
+
+// ===========================================================================
+// Menstrual-cycle labels + analytics.
+//
+// TWIN: this ports web/src/lib/cycle.ts byte-for-byte in logic — the cycle/period
+// lengths, current phase, and next-period / fertile-window predictions are all
+// derived CLIENT-SIDE from the decrypted daily logs (the server never reads flow).
+// Change both files together (CLAUDE.md "shared client logic twins" rule).
+// ===========================================================================
+
+let FLOW_OPTIONS = ["spotting", "light", "medium", "heavy"]
+
+let FLOW_LABEL: [String: String] = [
+    "spotting": "Spotting",
+    "light": "Light",
+    "medium": "Medium",
+    "heavy": "Heavy",
+]
+
+/// Intensity rank (for colour scaling); spotting < light < medium < heavy.
+let FLOW_RANK: [String: Int] = ["spotting": 1, "light": 2, "medium": 3, "heavy": 4]
+
+let COMMON_SYMPTOMS = [
+    "cramps", "headache", "bloating", "tender breasts", "fatigue", "acne",
+    "backache", "nausea", "cravings", "insomnia", "diarrhea", "constipation",
+    // Perimenopause-relevant symptoms (cycles often turn irregular in the 40s).
+    "hot flashes", "night sweats", "mood swings", "low libido", "dizziness",
+]
+
+// --- Fertility-awareness fields (TTC + ovulation confirmation) ---------------
+// CYCLE_ prefix on the options list: even file-private, a same-name top-level `let` collides
+// with ExerciseCards.swift's internal ACTIVITY_OPTIONS (variables don't overload). The names
+// still mirror the cycle.ts twin (MUCUS_OPTIONS/MUCUS_LABEL, ACTIVITY_OPTIONS/ACTIVITY_LABEL).
+private let MUCUS_OPTIONS = ["dry", "sticky", "creamy", "eggwhite", "watery"]
+private let MUCUS_LABEL: [String: String] = [
+    "dry": "Dry",
+    "sticky": "Sticky",
+    "creamy": "Creamy",
+    "eggwhite": "Egg-white",
+    "watery": "Watery",
+]
+private let CYCLE_ACTIVITY_OPTIONS = ["none", "protected", "unprotected"]
+private let ACTIVITY_LABEL: [String: String] = [
+    "none": "None",
+    "protected": "Protected",
+    "unprotected": "Unprotected",
+]
+
+let COMMON_MOODS = [
+    "happy", "calm", "energetic", "irritable", "anxious", "sad", "tired",
+]
+
+enum Phase: String, Hashable {
+    case MENSTRUAL, FOLLICULAR, FERTILE, LUTEAL, LATE, PREGNANCY, POSTPARTUM, UNKNOWN
+
+    /// Kotlin enum `.name` parity (the TwinLogicTests assert on it).
+    var name: String { rawValue }
+}
+
+/// Options that steer prediction (twin: web cycle.ts CycleOptions): an active pregnancy suspends
+/// period/fertile predictions, and user-declared expected lengths seed predictions before enough
+/// cycles are logged to measure the real averages.
+struct CycleOptions {
+    var pregnant: Bool = false
+    var expectedCycleLength: Int? = nil
+    var expectedPeriodLength: Int? = nil
+    /// True after a pregnancy ends and before the first period back — suspends predictions
+    /// rather than rolling a stale pre-pregnancy period start forward.
+    var postpartum: Bool = false
+    /// ISO date the pregnancy ended. A period logged after it means cycles have resumed, so the
+    /// postpartum suspension lifts on its own.
+    var postpartumSince: String? = nil
+    /// True when the person uses contraception that suppresses ovulation (continuous pill, IUD,
+    /// implant). Periods are still predicted; the fertile window is not drawn. User-declared —
+    /// never inferred from a medication name.
+    var suppressesOvulation: Bool = false
+}
+
+let PHASE_LABEL: [Phase: String] = [
+    .MENSTRUAL: "Period",
+    .FOLLICULAR: "Follicular",
+    .FERTILE: "Fertile window",
+    .LUTEAL: "Luteal",
+    .LATE: "Late",
+    .PREGNANCY: "Pregnant",
+    .POSTPARTUM: "Postpartum",
+    .UNKNOWN: "—",
+]
+
+struct CycleStats {
+    let loggedDays: Int
+    let completedCycles: Int
+    let avgCycleLength: Int?
+    let avgPeriodLength: Int?
+    let cycleLengthRange: (Int, Int)?
+    let regularity: String // "regular" | "irregular" | "unknown"
+    let lastPeriodStart: String?
+    let periodStarts: [String]
+    let currentCycleDay: Int?
+    let phase: Phase
+    let nextPeriod: String?
+    // Confidence window for the next period (ISO earliest..latest), widened by how much the
+    // user's cycle length varies — so an irregular cycle shows a range, not a false-precise day.
+    let nextPeriodRange: (String, String)?
+    let daysUntilNextPeriod: Int?
+    // Days past the predicted date when the period is overdue beyond the confidence window,
+    // else null. Non-null implies `phase == .LATE`.
+    let daysLate: Int?
+    let ovulation: String?
+    // The day ovulation was OBSERVED to have happened (a sustained BBT rise or a positive LH
+    // test), or null when neither signal is present. `ovulation` prefers this over the
+    // forecast-derived estimate.
+    let ovulationConfirmed: String?
+    // Which signal confirmed it, for labelling ("confirmed" vs "est."): "bbt" | "lh" | null.
+    let ovulationSource: String?
+    let fertileWindow: (String, String)?
+    let predictionIsEstimate: Bool
+    // Spread of observed cycle lengths in days (max−min); drives the confidence range.
+    let cycleVariability: Int?
+    // A plain-language note when cycles are irregular. Null when regular/unknown.
+    let insight: String?
+}
+
+// --- date helpers (treat the YYYY-MM-DD as a calendar day, TZ-safe) ----------
+func addDaysIso(_ iso: String, _ n: Int) -> String {
+    LocalDate.parse(iso)?.plusDays(n).description ?? iso
+}
+
+/// daysBetween(a, b) = a − b in whole days (matches web cycle.ts).
+func daysBetween(_ aIso: String, _ bIso: String) -> Int {
+    guard let a = LocalDate.parse(aIso), let b = LocalDate.parse(bIso) else { return 0 }
+    return a.toEpochDay - b.toEpochDay
+}
+
+func cycleTodayIso() -> String { LocalDate.now().description }
+
+private let DEFAULT_CYCLE = 28
+private let LUTEAL = 14 // ovulation ≈ next period − 14 days
+private let FERTILE_BEFORE = 5 // fertile window opens ~5 days before ovulation (sperm survival)
+private let FERTILE_AFTER = 1 // …and closes ~1 day after it (the egg stays viable ~24h)
+// Ovulation confirmation from a biphasic BBT chart: N high readings above the mean of the
+// preceding M, by at least this many °C. Values are stored canonically in °C.
+private let BBT_BASELINE_DAYS = 6
+private let BBT_HIGH_DAYS = 3
+private let BBT_SHIFT_C = 0.2
+private let LH_SURGE_TO_OVULATION = 1 // a positive LH test precedes ovulation by ~a day
+// How far past the predicted date a period is simply "late" rather than a missed log. Scaled by
+// the user's own variability, then floored so a very regular cycle still gets a day's grace.
+private let LATE_GRACE_DAYS = 1
+
+/// Java `Math.round` parity (half-up) — matches the Kotlin/web twins.
+private func mathRound(_ v: Double) -> Double { (v + 0.5).rounded(.down) }
+
+private func cycleMean(_ xs: [Double]) -> Double {
+    xs.reduce(0, +) / Double(xs.count)
+}
+
+/// Period starts = a bleeding day whose previous calendar day had no bleeding — but spotting
+/// alone doesn't open a period. Ovulation spotting, implantation spotting and breakthrough
+/// bleeding on contraception each forge a false cycle start, which shortens the measured
+/// average, widens the range, and can flip the regularity verdict to "irregular". A start must
+/// reach `light` (FLOW_RANK >= 2), or be the first day of a run that does.
+func detectPeriodStarts(_ logs: [CycleLogOut]) -> [String] {
+    let bleeding = Set(logs.filter { !($0.flow ?? "").isEmpty }.map { $0.logged_on })
+    let strong = Set(
+        logs.filter { (FLOW_RANK[$0.flow ?? ""] ?? 0) >= (FLOW_RANK["light"] ?? 2) }
+            .map { $0.logged_on }
+    )
+    let days = bleeding.sorted()
+    return days.filter {
+        !bleeding.contains(addDaysIso($0, -1))
+            && (strong.contains($0) || strong.contains(addDaysIso($0, 1)))
+    }
+}
+
+/// The day a sustained BBT rise confirms ovulation already happened, or null.
+///
+/// The classic fertility-awareness rule: three consecutive readings above the mean of the six
+/// before them by at least `BBT_SHIFT_C`. Ovulation is the day BEFORE the first high reading.
+/// This is a confirmation, never a prediction — the shift only shows up after the fact.
+func confirmOvulationFromBbt(_ logs: [CycleLogOut], _ since: String?) -> String? {
+    let temps = logs
+        .filter { $0.bbt != nil && (since == nil || $0.logged_on >= since!) }
+        .sorted { $0.logged_on < $1.logged_on }
+    var i = BBT_BASELINE_DAYS
+    while i + BBT_HIGH_DAYS <= temps.count {
+        let baseline = temps[(i - BBT_BASELINE_DAYS)..<i].map { $0.bbt! }
+        let highs = temps[i..<(i + BBT_HIGH_DAYS)].map { $0.bbt! }
+        let threshold = cycleMean(baseline) + BBT_SHIFT_C
+        if highs.allSatisfy({ $0 >= threshold }) { return addDaysIso(temps[i].logged_on, -1) }
+        i += 1
+    }
+    return nil
+}
+
+/// The day a positive LH (ovulation) test implies ovulation, or null. A surge precedes
+/// ovulation by roughly a day.
+func confirmOvulationFromLh(_ logs: [CycleLogOut], _ since: String?) -> String? {
+    let positives = logs
+        .filter { $0.lh_test == "positive" && (since == nil || $0.logged_on >= since!) }
+        .map { $0.logged_on }
+        .sorted()
+    guard let last = positives.last else { return nil }
+    return addDaysIso(last, LH_SURGE_TO_OVULATION)
+}
+
+private func periodLengthFrom(_ start: String, _ bleeding: Set<String>) -> Int {
+    var n = 0
+    var cur = start
+    while bleeding.contains(cur) {
+        n += 1
+        cur = addDaysIso(cur, 1)
+    }
+    return n
+}
+
+func analyzeCycles(
+    _ logs: [CycleLogOut],
+    _ today: String = cycleTodayIso(),
+    _ opts: CycleOptions = CycleOptions()
+) -> CycleStats {
+    let bleeding = Set(logs.filter { !($0.flow ?? "").isEmpty }.map { $0.logged_on })
+    let starts = detectPeriodStarts(logs)
+
+    var cycleLengths: [Int] = []
+    if starts.count >= 2 {
+        for i in 1..<starts.count { cycleLengths.append(daysBetween(starts[i], starts[i - 1])) }
+    }
+    // Period lengths for completed periods (exclude an in-progress current period).
+    let periodLengths = starts.map { periodLengthFrom($0, bleeding) }.filter { $0 > 0 }
+
+    let avgCycleLength: Int? = cycleLengths.isEmpty
+        ? nil
+        : Int(mathRound(Double(cycleLengths.reduce(0, +)) / Double(cycleLengths.count)))
+    let avgPeriodLength: Int? = periodLengths.isEmpty
+        ? nil
+        : Int(mathRound(Double(periodLengths.reduce(0, +)) / Double(periodLengths.count)))
+    let cycleLengthRange: (Int, Int)? = cycleLengths.isEmpty
+        ? nil
+        : (cycleLengths.min()!, cycleLengths.max()!)
+    let regularity: String
+    if cycleLengths.count < 2 {
+        regularity = "unknown"
+    } else if let r = cycleLengthRange, r.1 - r.0 <= 7 {
+        regularity = "regular"
+    } else {
+        regularity = "irregular"
+    }
+
+    let lastPeriodStart = starts.last
+    // Prefer the measured average; fall back to the user's declared expected length (predictions
+    // from cycle 1), then the population default only if neither exists.
+    let cycleLen = avgCycleLength ?? opts.expectedCycleLength ?? DEFAULT_CYCLE
+    let predictionIsEstimate = avgCycleLength == nil
+
+    // Confidence margin: half the observed spread of cycle lengths, clamped to 1–7 days, so an
+    // irregular cycle yields a wider window rather than a false-precise single day.
+    let cycleVariability = cycleLengthRange.map { $0.1 - $0.0 }
+    let margin: Int = cycleVariability.map { min(max(Int(mathRound(Double($0) / 2.0)), 1), 7) } ?? 2
+
+    var currentCycleDay: Int? = nil
+    var nextPeriod: String? = nil
+    var nextPeriodRange: (String, String)? = nil
+    var ovulation: String? = nil
+    var fertileWindow: (String, String)? = nil
+    var phase = Phase.UNKNOWN
+    var daysUntilNextPeriod: Int? = nil
+    var daysLate: Int? = nil
+    var ovulationConfirmed: String? = nil
+    var ovulationSource: String? = nil
+
+    // Postpartum: cycles have not restarted yet, so the pre-pregnancy period start is stale by
+    // most of a year. Rolling it forward would show a confident cycle day, phase and fertile
+    // window derived from nothing — the same trap pregnancy already avoids.
+    let postpartum: Bool = {
+        guard opts.postpartum else { return false }
+        guard let last = lastPeriodStart, let since = opts.postpartumSince else { return true }
+        return last < since
+    }()
+
+    if opts.pregnant {
+        // An active pregnancy suspends the whole cycle: no next period, ovulation or fertile
+        // window to predict. Historical stats above still stand.
+        phase = .PREGNANCY
+    } else if postpartum {
+        phase = .POSTPARTUM
+    } else if let lastPeriodStart {
+        currentCycleDay = daysBetween(today, lastPeriodStart) + 1
+        let np = addDaysIso(lastPeriodStart, cycleLen)
+        // Past the prediction? Say so. Rolling silently forward hid one of the highest-salience
+        // events in cycle tracking — for conception, contraception failure and perimenopause alike.
+        let overdueBy = -daysBetween(np, today)
+        let grace = max(LATE_GRACE_DAYS, margin)
+        if overdueBy > grace { daysLate = overdueBy }
+        nextPeriod = np
+        nextPeriodRange = (addDaysIso(np, -margin), addDaysIso(np, margin))
+        daysUntilNextPeriod = daysBetween(np, today)
+
+        // Ovulation: prefer what was OBSERVED this cycle over the forecast-derived estimate.
+        let fromBbt = confirmOvulationFromBbt(logs, lastPeriodStart)
+        ovulationConfirmed = fromBbt ?? confirmOvulationFromLh(logs, lastPeriodStart)
+        if ovulationConfirmed != nil {
+            ovulationSource = fromBbt != nil ? "bbt" : "lh"
+        }
+        if opts.suppressesOvulation {
+            // Hormonal contraception that suppresses ovulation: there is no fertile window to
+            // draw, and drawing one anyway is the most consequential thing this page could get
+            // wrong.
+            ovulation = nil
+            fertileWindow = nil
+            ovulationConfirmed = nil
+            ovulationSource = nil
+        } else {
+            let ov = ovulationConfirmed ?? addDaysIso(np, -LUTEAL)
+            ovulation = ov
+            fertileWindow = (addDaysIso(ov, -FERTILE_BEFORE), addDaysIso(ov, FERTILE_AFTER))
+        }
+
+        let periodLen = avgPeriodLength ?? opts.expectedPeriodLength ?? 5
+        if bleeding.contains(today) || currentCycleDay! <= periodLen {
+            phase = .MENSTRUAL
+        } else if daysLate != nil {
+            phase = .LATE
+        } else if let fw = fertileWindow,
+                  daysBetween(today, fw.0) >= 0, daysBetween(fw.1, today) >= 0 {
+            phase = .FERTILE
+        } else if let ov = ovulation, daysBetween(today, ov) > 0 {
+            phase = .LUTEAL
+        } else if ovulation == nil, Double(currentCycleDay!) > Double(cycleLen) / 2.0 {
+            phase = .LUTEAL
+        } else {
+            phase = .FOLLICULAR
+        }
+    }
+
+    let insight: String? = (regularity == "irregular" && cycleVariability != nil)
+        ? "Your cycle length varies by about \(cycleVariability!) days, so predictions are " +
+            "approximate. Irregular cycles are common and often normal, but persistent irregularity " +
+            "(especially over 40) can signal perimenopause, PCOS, thyroid or other causes — worth " +
+            "discussing with a clinician."
+        : nil
+
+    return CycleStats(
+        loggedDays: logs.count,
+        completedCycles: cycleLengths.count,
+        avgCycleLength: avgCycleLength,
+        avgPeriodLength: avgPeriodLength,
+        cycleLengthRange: cycleLengthRange,
+        regularity: regularity,
+        lastPeriodStart: lastPeriodStart,
+        periodStarts: starts,
+        currentCycleDay: currentCycleDay,
+        phase: phase,
+        nextPeriod: nextPeriod,
+        nextPeriodRange: nextPeriodRange,
+        daysUntilNextPeriod: daysUntilNextPeriod,
+        daysLate: daysLate,
+        ovulation: ovulation,
+        ovulationConfirmed: ovulationConfirmed,
+        ovulationSource: ovulationSource,
+        fertileWindow: fertileWindow,
+        predictionIsEstimate: predictionIsEstimate,
+        cycleVariability: cycleVariability,
+        insight: insight
+    )
+}
+
+// --- BBT + symptom-pattern analytics -----------------------------------------
+
+/// A basal-body-temperature point for the chart (date + value, °C).
+struct BbtPoint {
+    let date: String
+    let value: Double
+}
+
+/// Basal-body-temperature points (date + value), oldest→newest, for the chart — shows the
+/// post-ovulation biphasic shift.
+func bbtSeries(_ logs: [CycleLogOut]) -> [BbtPoint] {
+    logs.filter { $0.bbt != nil }
+        .map { BbtPoint(date: $0.logged_on, value: $0.bbt!) }
+        .sorted { $0.date < $1.date }
+}
+
+struct SymptomPattern {
+    let symptom: String
+    // Count of logged occurrences per phase (only days we could phase-classify).
+    let byPhase: [Phase: Int]
+    let total: Int
+    // The phase where this symptom most concentrates.
+    let topPhase: Phase?
+}
+
+/// Which cycle phase a given date falls in, relative to the period starts (for back-dating a
+/// symptom to the phase it occurred in). Returns UNKNOWN outside any known cycle.
+func phaseOfDay(_ iso: String, _ s: CycleStats) -> Phase {
+    let starts = s.periodStarts
+    if starts.isEmpty { return .UNKNOWN }
+    // Find the period start on/before this date.
+    var start: String? = nil
+    for ps in starts where daysBetween(iso, ps) >= 0 { start = ps }
+    guard let start else { return .UNKNOWN }
+    let cycleLen = s.avgCycleLength ?? DEFAULT_CYCLE
+    let day = daysBetween(iso, start) + 1 // 1-based cycle day
+    let periodLen = s.avgPeriodLength ?? 5
+    let ovDay = cycleLen - LUTEAL // ovulation cycle-day
+    if day <= periodLen { return .MENSTRUAL }
+    if day >= ovDay - FERTILE_BEFORE && day <= ovDay { return .FERTILE }
+    if day > ovDay { return .LUTEAL }
+    return .FOLLICULAR
+}
+
+/// For each logged symptom, how its occurrences distribute across cycle phases — surfaces
+/// patterns like "headaches cluster in your luteal phase".
+func symptomPhasePatterns(_ logs: [CycleLogOut], _ s: CycleStats) -> [SymptomPattern] {
+    func empty() -> [Phase: Int] {
+        [
+            .MENSTRUAL: 0, .FOLLICULAR: 0, .FERTILE: 0, .LUTEAL: 0, .LATE: 0,
+            .PREGNANCY: 0, .POSTPARTUM: 0, .UNKNOWN: 0,
+        ]
+    }
+    // LinkedHashMap parity: keep first-seen symptom order.
+    var order: [String] = []
+    var map: [String: [Phase: Int]] = [:]
+    for l in logs {
+        if l.symptoms.isEmpty { continue }
+        let phase = phaseOfDay(l.logged_on, s)
+        if phase == .UNKNOWN { continue }
+        for sym in l.symptoms {
+            if map[sym] == nil {
+                map[sym] = empty()
+                order.append(sym)
+            }
+            map[sym]![phase] = (map[sym]![phase] ?? 0) + 1
+        }
+    }
+    var out: [SymptomPattern] = []
+    for symptom in order {
+        let byPhase = map[symptom]!
+        let total = byPhase.values.reduce(0, +)
+        if total < 2 { continue } // need a couple of occurrences to call a pattern
+        let phases: [Phase] = [.MENSTRUAL, .FOLLICULAR, .FERTILE, .LUTEAL]
+        var topPhase: Phase? = nil
+        var best = 0
+        for p in phases {
+            let c = byPhase[p] ?? 0
+            if c > best {
+                best = c
+                topPhase = p
+            }
+        }
+        out.append(SymptomPattern(symptom: symptom, byPhase: byPhase, total: total, topPhase: topPhase))
+    }
+    return out.sorted { $0.total > $1.total }
+}
+
+/// Day classification for a calendar cell, given the logs + computed stats.
+enum DayMark: Hashable {
+    case PERIOD, PREDICTED_PERIOD, FERTILE, OVULATION, LOGGED
+}
+
+func classifyDay(_ iso: String, _ logByDay: [String: CycleLogOut], _ s: CycleStats) -> DayMark? {
+    let log = logByDay[iso]
+    if let f = log?.flow, !f.isEmpty { return .PERIOD }
+    if s.ovulation == iso { return .OVULATION }
+    if let fw = s.fertileWindow,
+       daysBetween(iso, fw.0) >= 0,
+       daysBetween(fw.1, iso) >= 0 {
+        return .FERTILE
+    }
+    // Predicted-period band: nextPeriod for avg period length.
+    if let np = s.nextPeriod {
+        let len = s.avgPeriodLength ?? 5
+        let d = daysBetween(iso, np)
+        if d >= 0 && d < len { return .PREDICTED_PERIOD }
+    }
+    // Fertility-only days (BBT / LH / mucus / activity) count as logged too — a daily BBT
+    // tracker's calendar must not read as "not logged".
+    if let log,
+       !log.symptoms.isEmpty || !(log.mood ?? "").isEmpty || !(log.notes ?? "").isEmpty
+        || log.bbt != nil || !(log.lh_test ?? "").isEmpty
+        || !(log.cervical_mucus ?? "").isEmpty || !(log.sexual_activity ?? "").isEmpty {
+        return .LOGGED
+    }
+    return nil
+}
+
+// --- mark colours + labels (mirror web MARK_STYLE) ---------------------------
+private struct MarkStyle {
+    let dot: Color
+    let label: String
+}
+
+// Ordered (the legend iterates in this order — Kotlin mapOf is insertion-ordered).
+private let MARK_STYLE: [(DayMark, MarkStyle)] = [
+    // Editorial palette (mirror web MARK_STYLE): period = clay, fertile/ovulation = teal.
+    (.PERIOD, MarkStyle(dot: toneColor(.CLAY), label: "Period")),
+    (.PREDICTED_PERIOD, MarkStyle(dot: toneColor(.CLAY).opacity(0.5), label: "Predicted period")),
+    (.FERTILE, MarkStyle(dot: Color.brandPrimary.opacity(0.5), label: "Fertile window")),
+    (.OVULATION, MarkStyle(dot: Color.brandPrimary, label: "Ovulation")),
+    (.LOGGED, MarkStyle(dot: toneColor(.MUTED), label: "Logged")),
+]
+
+private func markStyle(_ mark: DayMark) -> MarkStyle {
+    MARK_STYLE.first { $0.0 == mark }!.1
+}
+
+// ===========================================================================
+// Screen
+// ===========================================================================
+
+struct CycleScreen: View {
+    @ObservedObject var vm: MainViewModel
+    let session: Session
+    var preselectMemberId: String? = nil
+    var intimacyOnly = false
+
+    @ObservedObject private var activePerson = ActivePerson.shared
+    @StateObject private var captures = PendingCaptures()
+    @State private var savedCapture: CaptureReceipt?
+    @State private var reviewDay: OfflineQueue.PendingWrite?
+    @State private var refresh = 0
+    // Reminders reuse the calendar/events infra; bump to refetch after create/clear.
+    @State private var reminderRefresh = 0
+    // The daily reminder's create, keyed per person (twin of Android CycleReminderCard's
+    // `createKey`): a retry after a lost answer replays the first create instead of filing a
+    // second reminder. The entry goes once the create has landed. It and the day editor's attempt
+    // live in the session's CreateSubmitStore: a person switch hides them,
+    // returning restores them with the same key; a family switch or session boundary erases them.
+    @ObservedObject private var submitStore = CreateSubmitStore.shared
+    private static let reminderRow = "cycle-reminder"
+    private static let dayRow = "day"
+    private func reminderOwner(_ memberId: String) -> WriteOwner {
+        formWriteOwner(repo, fid, memberId, "events", userId: session.me.id)
+    }
+    private func dayOwner(_ memberId: String) -> WriteOwner { formWriteOwner(repo, fid, memberId, "cycle-logs") }
+
+    @State private var membersState: LoadState<[MemberDto]> = .loading
+    @State private var logsState: LoadState<[CycleLogOut]> = .loading
+    @State private var eventsState: LoadState<[EventOut]> = .loading
+    @State private var pregnanciesState: LoadState<[PregnancyOut]> = .loading
+    @State private var prefState: LoadState<CyclePreferenceOut?> = .loading
+    // "Keep private" seeds from the unit's default_private setting, the same way a new
+    // supplement or record does — so a unit that defaults to private gets private cycle days.
+    @State private var usageState: LoadState<UsageOut> = .loading
+
+    // --- day-log editor (upsert) ---------------------------------------------
+    @State private var date = cycleTodayIso()
+    @State private var daySaving = false
+    // A day DossierMD refused, said in the editor that still holds it.
+    @State private var dayError: String?
+    private var daySubmit: CreateSubmit {
+        get { submitStore[dayOwner(memberId ?? ""), row: Self.dayRow] }
+        nonmutating set { submitStore[dayOwner(memberId ?? ""), row: Self.dayRow] = newValue }
+    }
+
+    private var repo: DossierMDRepository { vm.repo }
+    private var fid: String { session.activeFamilyId }
+    private var editable: Bool { canEdit(session) } // read-only viewers get no write affordances
+
+    private var members: [MemberDto] { membersState.value ?? [] }
+
+    // The active person comes from the top-bar switcher (ActivePerson); a deep-link arg wins.
+    /// The ONE sender for Save and Retry (a closure, so both resend this exact frozen day through
+    /// the keyed wrapper). A reviewed, refused capture of this day is replaced by this new intent
+    /// (its own key); it is never retried under the refused key. TWIN: Android CycleScreen dayWrite.
+    private var dispatchDay: (WriteSnapshot) -> Void { { proposal in
+        var write = submitStore[proposal.owner, row: Self.dayRow]
+        guard formWriteCurrent(proposal, repo: repo), let frozen = write.begin(snapshot: proposal) else { return }
+        submitStore[proposal.owner, row: Self.dayRow] = write
+        let attempt = write.attempt
+        let refused = reviewDay ?? captures.current(repo).writes.first { $0.idempotencyKey == savedCapture?.key && $0.failureStatus != nil }
+        Task { @MainActor in
+            let result = await runFormWrite(snapshot: frozen) { snapshot in
+                try await replaceReviewed(repo, refused) {
+                    try await repo.logCycleDay(snapshot.owner.familyId, try snapshot.decoded(CycleLogCreate.self), idempotencyKey: snapshot.key)
+                }
+            }
+            // A day hidden by a person switch became UNKNOWN: only its Retry's answer settles it.
+            guard formWriteCurrent(frozen, repo: repo),
+                  submitStore.settle(frozen, row: Self.dayRow, attempt: attempt, result) else { return }
+            if let outcome = result.outcome {
+                savedCapture = CaptureReceipt(key: frozen.key, outcome: outcome)
+                refresh += 1
+                if outcome == .SYNCED { reviewDay = nil }
+            }
+        }
+    } }
+
+    private var memberId: String? {
+        preselectMemberId
+            ?? activePerson.memberId
+            ?? session.selfMemberId
+            ?? members.first?.id
+    }
+
+    var body: some View {
+        if intimacyOnly {
+            IntimacyHistory(vm: vm, session: session, memberId: memberId)
+        } else {
+            cycleBody
+        }
+    }
+
+    private var cycleBody: some View {
+        // HealthKit cycle import (the Health Connect substitution): available whenever the
+        // device has a health store. iOS keeps read-permission status opaque, so the manager
+        // requests authorization lazily during the read — no separate permission launcher.
+        let hcAvailable = HKHealthStore.isHealthDataAvailable()
+        let logs = logsState.value ?? []
+        let isPregnant = (pregnanciesState.value ?? []).contains { $0.active == true }
+        let pref = prefState.value ?? nil
+        let defaultPrivate = usageState.value?.default_private ?? false
+        // The most recent pregnancy that has ENDED. Until a period is logged after it, cycles
+        // have not restarted — predicting from the pre-pregnancy period start would be most of a
+        // year stale. `analyzeCycles` lifts the suspension itself once a later period appears.
+        let endedOn = (pregnanciesState.value ?? [])
+            .filter { $0.active != true }
+            .compactMap { ($0.ended_on ?? "").isEmpty ? nil : $0.ended_on }
+            .sorted()
+            .last
+        let logByDay = Dictionary(logs.map { ($0.logged_on, $0) }, uniquingKeysWith: { _, b in b })
+        let stats = analyzeCycles(
+            logs,
+            cycleTodayIso(),
+            CycleOptions(
+                pregnant: isPregnant,
+                expectedCycleLength: pref?.expected_cycle_length,
+                expectedPeriodLength: pref?.expected_period_length,
+                postpartum: !isPregnant && endedOn != nil,
+                postpartumSince: endedOn,
+                suppressesOvulation: pref?.suppresses_ovulation ?? false
+            )
+        )
+        let current = logByDay[date]
+
+        ScreenColumn("Cycle") {
+            if let text = savedCapture?.text(captures.current(repo).writes) { MutedText(text) }
+            ForEach(captures.current(repo).writes.filter { $0.familyId == fid && $0.kind == "cycle_log" && $0.failureStatus != nil }, id: \.idempotencyKey) { write in
+                if let body = try? JSONDecoder().decode(CycleLogCreate.self, from: Data(write.bodyJson.utf8)), body.member_id == memberId {
+                    RefusedCaptureReceipt(repo: repo, write: write, title: "Cycle day refused: \(fmtDate(body.logged_on))", noun: "day",
+                        reviewLabel: "Review day", onReview: { date = body.logged_on; reviewDay = write })
+                }
+            }
+            MutedText("Track periods, symptoms and mood — and predict your next period and fertile window.")
+
+            if memberId == nil {
+                MutedText("Add a person to start tracking.")
+            } else {
+                if hcAvailable && editable {
+                    SectionCard("Import from Apple Health") {
+                        MutedText(
+                            "Pull periods, basal body temperature and fertility signs (LH tests, cervical " +
+                                "mucus, sexual activity) from Apple Health — the last 180 days. Your phone " +
+                                "reads them on-device; existing manual entries are preserved."
+                        )
+                        if let msg = vm.cycleImportMessage {
+                            Text(msg)
+                                .font(.subheadline)
+                                .foregroundStyle(Color.brandPrimary)
+                        }
+                        Button {
+                            if let memberId {
+                                vm.startCycleImport(session: session, memberId: memberId) {
+                                    // HealthKit shows its own authorization sheet lazily on the
+                                    // first read (read status is opaque on iOS — the Android
+                                    // permission launcher has no equivalent), so import directly;
+                                    // the health manager requests access as part of the read.
+                                    vm.importCycle(session: session, memberId: memberId)
+                                }
+                            }
+                        } label: {
+                            if vm.cycleImporting {
+                                ProgressView()
+                                    .controlSize(.small)
+                                    .frame(maxWidth: .infinity)
+                            } else {
+                                Text("Import from Apple Health")
+                                    .frame(maxWidth: .infinity)
+                            }
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(vm.cycleImporting)
+                    }
+                }
+
+                CurrentStatusCard(stats: stats, editable: editable)
+
+                if editable {
+                    DayEditorCard(
+                        date: date,
+                        current: current,
+                        // A reviewed refusal, else this person's retained attempt for the shown day.
+                        draft: reviewDay.flatMap { try? JSONDecoder().decode(CycleLogCreate.self, from: Data($0.bodyJson.utf8)) }
+                            ?? (try? daySubmit.snapshot?.decoded(CycleLogCreate.self)).flatMap { $0.logged_on == date ? $0 : nil },
+                        defaultPrivate: defaultPrivate,
+                        saving: daySaving,
+                        error: dayError,
+                        submit: daySubmit,
+                        onRetry: { if let snapshot = daySubmit.snapshot { dispatchDay(snapshot) } },
+                        onStartNew: { daySubmit.startNewAfterReview() },
+                        onSelectDate: { selected in
+                            guard !daySubmit.editsLocked else { return }
+                            date = selected
+                            dayError = nil
+                            daySubmit.clear()
+                        },
+                        onSave: { create in
+                            guard !daySaving, let memberId else { return }
+                            var body = create
+                            body.member_id = memberId
+                            body.logged_on = date
+                            guard let snapshot = try? formWriteSnapshot(body,
+                                owner: dayOwner(memberId), submit: daySubmit) else { return }
+                            dispatchDay(snapshot)
+                        },
+                        onClear: {
+                            if let c = current {
+                                Task {
+                                    try? await repo.deleteCycle(fid, c.id)
+                                    refresh += 1
+                                }
+                            }
+                        }
+                    )
+                    // Kotlin `remember(date, current)`: recreate the editor state whenever the
+                    // selected day (or its stored log) changes — and once the unit's
+                    // default_private lands, so a new day seeds "Keep private" from it.
+                    // The person too: another person's day is a fresh editor, and returning reseeds
+                    // it from that person's retained attempt.
+                    .id("editor|\(memberId ?? "")|\(date)|\(reviewDay?.idempotencyKey ?? "")")
+                }
+
+                CycleCalendarCard(
+                    logByDay: logByDay,
+                    stats: stats,
+                    selected: date,
+                    onSelect: { date = $0 }
+                )
+
+                if editable, let memberId {
+                    CycleReminderCard(
+                        existing: (eventsState.value ?? [])
+                            .filter { $0.event_type == "cycle" && $0.status == "scheduled" },
+                        write: submitStore.peek(reminderOwner(memberId), row: Self.reminderRow),
+                    onRetry: { if let snapshot = submitStore.peek(reminderOwner(memberId), row: Self.reminderRow)?.snapshot { dispatchReminder(snapshot) } },
+                    onStartNewAfterReview: { submitStore[reminderOwner(memberId), row: Self.reminderRow].startNewAfterReview() },
+                        onCreate: { create in createReminder(create, memberId: memberId) },
+                        onClear: { event in
+                            Task {
+                                try? await repo.api.deleteEvent(fid, event.id)
+                                reminderRefresh += 1
+                            }
+                        },
+                        memberId: memberId
+                    )
+                }
+
+                if editable, let memberId {
+                    CycleSettingsCard(pref: pref) { cycleLen, periodLen, suppresses in
+                        Task {
+                            _ = try? await repo.api.setCyclePreference(
+                                fid,
+                                memberId: memberId,
+                                CyclePreferenceUpdate(
+                                    expected_cycle_length: cycleLen,
+                                    expected_period_length: periodLen,
+                                    suppresses_ovulation: suppresses
+                                )
+                            )
+                            refresh += 1
+                        }
+                    }
+                    .id("cyclepref|\(pref?.hashValue ?? 0)")
+                }
+
+                InsightsCard(stats: stats)
+
+                BbtChartCard(logs: logs, stats: stats)
+
+                SymptomPatternsCard(logs: logs, stats: stats)
+
+                RecentEntriesCard(
+                    logs: logs,
+                    onSelectDay: { date = $0 },
+                    // Deleting an entry is a write — viewers get the read-only list.
+                    onDelete: !editable ? nil : { id in
+                        Task {
+                            try? await repo.deleteCycle(fid, id)
+                            refresh += 1
+                        }
+                    }
+                )
+
+                MutedText(
+                    "Predictions are estimates from your logged history, not medical advice or " +
+                        "contraception guidance. Cycles vary — consult a clinician with any concerns."
+                )
+            }
+        }
+        .observeCaptures(repo, captures, "\(session.me.id)|\(fid)")
+        // A person switch hides the reminder and day attempts; returning restores them, and the
+        // editor moves to the day the retained attempt was for (CreateSubmitStore).
+        .retainsCreateSubmit(owner: reminderOwner(memberId ?? ""), row: Self.reminderRow)
+        .retainsCreateSubmit(owner: dayOwner(memberId ?? ""), row: Self.dayRow) { restored in
+            if let sent = try? restored?.decoded(CycleLogCreate.self) { date = sent.logged_on }
+            dayError = nil
+        }
+        // Quick add → "Cycle day": the day editor is always on screen here, so landing on it means
+        // putting it on TODAY (not a day picked earlier) for this person. Twin: Android
+        // ConsumeQuickAdd("cycle"), which opens its collapsible editor on today. Inline: no
+        // presentation claims the shell's Add launch, so the arrival heading takes focus.
+        .consumeQuickAdd("cycle", inline: true) {
+            if editable && !daySaving {
+                date = cycleTodayIso()
+                reviewDay = nil
+                dayError = nil
+            }
+        }
+        .onChange(of: captures.confirmations) { _, _ in
+            if captures.writes.contains(where: { $0.familyId == fid && ["cycle_log"].contains($0.kind) && $0.confirmedId != nil }) {
+                refresh += 1
+            }
+        }
+        .loadTask(id: fid, into: $membersState) { try await repo.api.members(fid) }
+        .loadTask(id: fid, into: $usageState) { try await repo.api.usage(fid) }
+        .loadTask(id: "logs|\(fid)|\(memberId ?? "")|\(refresh)", into: $logsState) {
+            guard let memberId else { return [] }
+            return try await repo.cycleLogs(fid, memberId)
+        }
+        .loadTask(id: "events|\(fid)|\(memberId ?? "")|\(reminderRefresh)", into: $eventsState) {
+            guard let memberId else { return [] }
+            return try await repo.api.events(fid, memberId: memberId)
+        }
+        // An active pregnancy suspends predictions; the expected lengths (Tier-0) seed predictions
+        // before enough cycles are logged to measure the real averages.
+        .loadTask(id: "preg|\(fid)|\(memberId ?? "")", into: $pregnanciesState) {
+            guard let memberId else { return [] }
+            return try await repo.pregnancies(fid, memberId).completeOrThrow()
+        }
+        .loadTask(id: "cyclepref|\(fid)|\(memberId ?? "")|\(refresh)", into: $prefState) {
+            guard let memberId else { return nil }
+            return try await repo.api.cyclePreference(fid, memberId: memberId)
+        }
+        // Refresh the cycle list once an import finishes (the import message flips).
+        .onChange(of: vm.cycleImportMessage) { _, msg in
+            if msg != nil { refresh += 1 }
+        }
+    }
+
+    /// The reminder card's create. A failure stays under the card and keeps its key for the retry.
+    private func createReminder(_ create: EventCreate, memberId: String) {
+        do {
+            let owner = reminderOwner(memberId)
+            let proposal = try formWriteSnapshot(create, owner: owner, submit: submitStore[owner, row: Self.reminderRow])
+            dispatchReminder(proposal)
+        } catch {
+            submitStore[reminderOwner(memberId), row: Self.reminderRow].end(formWriteFailureMessage(error, "Could not prepare the reminder."))
+        }
+    }
+    private func dispatchReminder(_ proposal: WriteSnapshot) {
+        var write = submitStore[proposal.owner, row: Self.reminderRow]
+        let started = write.begin(snapshot: proposal)
+        submitStore[proposal.owner, row: Self.reminderRow] = write
+        guard let frozen = started else { return }
+        let attempt = write.attempt
+        Task { @MainActor in
+            let result = await runFormWrite(snapshot: frozen) { snapshot in
+                _ = try await repo.api.createEvent(snapshot.owner.familyId, idempotencyKey: snapshot.key, bodyJson: snapshot.bodyJson)
+                return .SYNCED
+            }
+            guard fid == frozen.owner.familyId, formWriteCurrent(frozen, repo: repo),
+                  submitStore.settle(frozen, row: Self.reminderRow, attempt: attempt, result) else { return }
+            if result.outcome != nil && result.error == nil {
+                submitStore.clear(frozen.owner, row: Self.reminderRow); reminderRefresh += 1
+            }
+        }
+    }
+
+}
+
+private struct CurrentStatusCard: View {
+    let stats: CycleStats
+    let editable: Bool
+
+    var body: some View {
+        SectionCard {
+            if stats.phase == .PREGNANCY {
+                HStack {
+                    Spacer(minLength: 0)
+                    PhaseBadge(phase: stats.phase)
+                    Spacer(minLength: 0)
+                }
+                MutedText(
+                    "Period and fertile-window predictions are paused during pregnancy. Track your " +
+                        "pregnancy on the Pregnancy page; cycle predictions resume once it ends."
+                )
+            } else if stats.phase == .POSTPARTUM {
+                HStack {
+                    Spacer(minLength: 0)
+                    PhaseBadge(phase: stats.phase)
+                    Spacer(minLength: 0)
+                }
+                MutedText(
+                    "Predictions are paused until your first period after the birth. Cycles often " +
+                        "take months to return, especially while breastfeeding. Log a period day and " +
+                        "your cycle picks up from there."
+                )
+            } else if stats.lastPeriodStart == nil {
+                MutedText(
+                    // Neutral copy for read-only viewers (no editor to act on).
+                    editable
+                        ? "Log your most recent period (set the flow on its days) to see your current cycle " +
+                            "day, phase and next-period prediction."
+                        : "No period logged yet."
+                )
+            } else {
+                // Radial phase ring (design): coloured arcs per phase + the cycle day in the centre.
+                HStack {
+                    Spacer(minLength: 0)
+                    CyclePhaseRing(stats: stats)
+                    Spacer(minLength: 0)
+                }
+                HStack {
+                    Spacer(minLength: 0)
+                    PhaseBadge(phase: stats.phase)
+                    Spacer(minLength: 0)
+                }
+                .padding(.top, 2)
+                let until = stats.daysUntilNextPeriod
+                // A late period is the headline, not a negative countdown.
+                let nextLine = (stats.daysLate.map { -$0 } ?? until).map { estimateLabel($0, .PERIOD) }
+                    ?? "Next period estimate unavailable"
+                Text(nextLine)
+                    .font(.subheadline)
+                    .fontWeight(.semibold)
+                // The confidence WINDOW, not a false-precise single day — it widens with the
+                // user's own variability.
+                if let range = stats.nextPeriodRange {
+                    MutedText("\(fmtDate(range.0)) – \(fmtDate(range.1))")
+                }
+                if let fw = stats.fertileWindow {
+                    Text("Fertile window")
+                        .font(.subheadline)
+                        .fontWeight(.semibold)
+                    MutedText("\(fmtDate(fw.0)) – \(fmtDate(fw.1))")
+                    // Name the ovulation day in words. It used to reach the UI only as a coloured
+                    // dot in the calendar grid, so anyone trying to conceive had to hunt for it.
+                    if let ov = stats.ovulation {
+                        MutedText(
+                            "Ovulation \(fmtDate(ov))"
+                                + (stats.ovulationConfirmed != nil ? " (confirmed)" : " (est.)")
+                        )
+                    }
+                }
+                if stats.phase == .LATE, let late = stats.daysLate {
+                    LateCallout(daysLate: late)
+                }
+                // Phase legend (matches the ring arcs).
+                HStack(spacing: 10) {
+                    legendItem("Period", toneColor(.CLAY))
+                    legendItem("Follicular", toneColor(.STEEL))
+                    legendItem("Fertile", Color.brandPrimary)
+                    legendItem("Luteal", toneColor(.OCHRE))
+                }
+                .padding(.top, 4)
+                if let insight = stats.insight {
+                    InsightCallout(text: insight)
+                }
+            }
+        }
+    }
+
+    private func legendItem(_ label: String, _ color: Color) -> some View {
+        HStack(spacing: 4) {
+            Circle().fill(color).frame(width: 8, height: 8)
+            Text(label)
+                .font(.caption2)
+                .foregroundStyle(Color.brandMutedFg)
+        }
+    }
+}
+
+/// The design's radial cycle gauge: a ring of phase-coloured arcs (period/follicular/fertile/
+/// luteal) with a marker at today's position and the cycle day in the centre.
+private struct CyclePhaseRing: View {
+    let stats: CycleStats
+
+    var body: some View {
+        let cycleLen = min(max(stats.avgCycleLength ?? 28, 18), 45)
+        let periodLen = min(max(stats.avgPeriodLength ?? 5, 1), cycleLen - 2)
+        let ovDay = min(max(cycleLen - 14, periodLen + 1), cycleLen - 1)
+        let fertileStart = min(max(ovDay - 5, periodLen + 1), ovDay)
+        let day = min(max(stats.currentCycleDay ?? 1, 1), cycleLen)
+        let track = Color.brandMuted
+        let cardColor = Color.brandCard
+        let ink = Color.brandForeground
+
+        ZStack {
+            Canvas { ctx, size in
+                let stroke: CGFloat = 20
+                let center = CGPoint(x: size.width / 2, y: size.height / 2)
+                let radius = (min(size.width, size.height) - stroke) / 2
+                func seg(_ from: Int, _ to: Int, _ color: Color) {
+                    guard to > from else { return }
+                    var p = Path()
+                    p.addArc(
+                        center: center,
+                        radius: radius,
+                        startAngle: .degrees(-90 + Double(from) / Double(cycleLen) * 360),
+                        endAngle: .degrees(-90 + Double(to) / Double(cycleLen) * 360),
+                        clockwise: false
+                    )
+                    ctx.stroke(p, with: .color(color), style: StrokeStyle(lineWidth: stroke, lineCap: .butt))
+                }
+                // Track ring.
+                ctx.stroke(
+                    Path(ellipseIn: CGRect(
+                        x: center.x - radius, y: center.y - radius,
+                        width: radius * 2, height: radius * 2
+                    )),
+                    with: .color(track),
+                    lineWidth: stroke
+                )
+                seg(0, periodLen, toneColor(.CLAY))
+                seg(periodLen, fertileStart - 1, toneColor(.STEEL))
+                seg(fertileStart - 1, ovDay, Color.brandPrimary)
+                seg(ovDay, cycleLen, toneColor(.OCHRE))
+                // Today's marker.
+                let ang = (-90.0 + Double(day) / Double(cycleLen) * 360.0) * .pi / 180.0
+                let cx = center.x + radius * CGFloat(cos(ang))
+                let cy = center.y + radius * CGFloat(sin(ang))
+                ctx.fill(
+                    Path(ellipseIn: CGRect(
+                        x: cx - stroke * 0.62, y: cy - stroke * 0.62,
+                        width: stroke * 1.24, height: stroke * 1.24
+                    )),
+                    with: .color(cardColor)
+                )
+                ctx.fill(
+                    Path(ellipseIn: CGRect(
+                        x: cx - stroke * 0.34, y: cy - stroke * 0.34,
+                        width: stroke * 0.68, height: stroke * 0.68
+                    )),
+                    with: .color(ink)
+                )
+            }
+            .frame(width: 190, height: 190)
+            // TalkBack/VoiceOver can't see a Canvas: the label carries the same meaning the
+            // arcs and marker do, including the phase (which now covers late/postpartum).
+            .accessibilityLabel(
+                "Cycle ring, day \(day) of \(cycleLen), \((PHASE_LABEL[stats.phase] ?? "").lowercased())"
+            )
+
+            VStack(spacing: 0) {
+                Text("DAY")
+                    .font(.caption)
+                    .fontWeight(.medium)
+                    .foregroundStyle(Color.brandMutedFg)
+                Text("\(day)")
+                    .font(.system(.largeTitle, design: .serif))
+                    .fontWeight(.bold)
+            }
+        }
+    }
+}
+
+/// The late-period banner — a calm, non-alarming clay note (mirrors the web `phase === "late"`
+/// callout in CurrentStatus).
+private struct LateCallout: View {
+    let daysLate: Int
+
+    var body: some View {
+        Text(
+            "Your period is \(daysLate) days later than predicted. Cycles shift for many ordinary " +
+                "reasons — stress, illness, travel, a change in routine. Log a day when it arrives " +
+                "and the prediction re-centres itself."
+        )
+        .font(.footnote)
+        .foregroundStyle(toneColor(.CLAY))
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 8).fill(toneTint(.CLAY)))
+    }
+}
+
+/// An amber low-emphasis note for the irregular-cycle / perimenopause insight (mirrors the
+/// web amber callout in CurrentStatus).
+private struct InsightCallout: View {
+    let text: String
+
+    var body: some View {
+        let amber = Color(hex: 0xFFB45309) // amber-700
+        Text(text)
+            .font(.footnote)
+            .foregroundStyle(amber)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 8).fill(Color(hex: 0xFFFFFBEB))) // amber-50
+            .overlay(
+                RoundedRectangle(cornerRadius: 8)
+                    .stroke(Color(hex: 0xFFFCD34D).opacity(0.6), lineWidth: 1) // amber-300
+            )
+    }
+}
+
+private struct PhaseBadge: View {
+    let phase: Phase
+
+    var body: some View {
+        let tone: Color = {
+            switch phase {
+            case .MENSTRUAL, .LATE: return toneColor(.CLAY)
+            case .FERTILE: return .brandPrimary
+            case .PREGNANCY, .POSTPARTUM: return toneColor(.PLUM)
+            case .FOLLICULAR, .LUTEAL, .UNKNOWN: return .brandMutedFg
+            }
+        }()
+        Text(PHASE_LABEL[phase] ?? "—")
+            .font(.footnote)
+            .foregroundStyle(tone)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 4)
+            .overlay(Capsule().stroke(tone, lineWidth: 1))
+    }
+}
+
+// Twin: android ui/CycleScreen.kt. New days can queue; existing-day edits need a connection.
+func cycleDaySubmitAllowed(_ existing: Bool, _ offline: Bool) -> Bool { !existing || !offline }
+
+private struct DayEditorCard: View {
+    @ObservedObject private var offlineState = OfflineState.shared
+    let date: String
+    let current: CycleLogOut?
+    /// The unit's default_private setting — seeds "Keep private" on a day with no log yet.
+    let defaultPrivate: Bool
+    let saving: Bool
+    let error: String?
+    let submit: CreateSubmit
+    let onRetry: (() -> Void)?
+    let onStartNew: (() -> Void)?
+    let onSelectDate: (String) -> Void
+    let onSave: (CycleLogCreate) -> Void
+    let onClear: () -> Void
+
+    // Form mirrors the selected day's existing log; the caller resets this card's state
+    // whenever the day changes (`.id(date, current)` — the Kotlin remember(date, current)).
+    @State private var flow: String?
+    @State private var symptoms: Set<String>
+    @State private var mood: String?
+    @State private var notes: String
+    // Fertility-awareness fields. BBT is stored canonically in °C; show/enter in the pref unit.
+    @State private var bbt: String
+    @State private var lhTest: String?
+    @State private var mucus: String?
+    @State private var activity: String?
+    // Tier-2 opt-out for this day (the same "Keep private" medications and records have).
+    @State private var keepPrivate: Bool
+    // Clearing a day wipes flow, symptoms, mood, temperature and fertility notes at once, so
+    // it asks first (the twin of the web ConfirmDialog).
+    @State private var confirmClear = false
+
+    init(
+        date: String,
+        current: CycleLogOut?,
+        draft: CycleLogCreate? = nil,
+        defaultPrivate: Bool,
+        saving: Bool,
+        error: String?,
+        submit: CreateSubmit,
+        onRetry: (() -> Void)?,
+        onStartNew: (() -> Void)?,
+        onSelectDate: @escaping (String) -> Void,
+        onSave: @escaping (CycleLogCreate) -> Void,
+        onClear: @escaping () -> Void
+    ) {
+        self.date = date
+        self.current = current
+        self.defaultPrivate = defaultPrivate
+        self.saving = saving
+        self.error = error
+        self.submit = submit
+        self.onRetry = onRetry
+        self.onStartNew = onStartNew
+        self.onSelectDate = onSelectDate
+        self.onSave = onSave
+        self.onClear = onClear
+        self._flow = State(initialValue: (draft == nil ? current?.flow : draft?.flow))
+        self._symptoms = State(initialValue: Set(draft == nil ? (current?.symptoms ?? []) : (draft?.symptoms ?? [])))
+        self._mood = State(initialValue: (draft == nil ? current?.mood : draft?.mood))
+        self._notes = State(initialValue: (draft == nil ? current?.notes : draft?.notes) ?? "")
+        self._bbt = State(
+            initialValue: ((draft == nil ? current?.bbt : draft?.bbt)).map { formatDecimalInput(tidyNumber(metricValueOrNull("temperature",$0, "°C", tempUnitLabel())!)) } ?? ""
+        )
+        self._lhTest = State(initialValue: (draft == nil ? current?.lh_test : draft?.lh_test))
+        self._mucus = State(initialValue: (draft == nil ? current?.cervical_mucus : draft?.cervical_mucus))
+        self._activity = State(initialValue: (draft == nil ? current?.sexual_activity : draft?.sexual_activity))
+        self._keepPrivate = State(initialValue: (draft == nil ? current?.exclude_from_processing : draft?.exclude_from_processing) ?? defaultPrivate)
+    }
+
+    var body: some View {
+        SectionCard("Log a day") {
+            FormActionMessage(error: submit.error, onRetry: submit.canRetry ? onRetry : nil,
+                retryEnabled: submit.canRetry, failureRevision: submit.failureRevision, onStartNewAfterReview: onStartNew)
+            Group {
+                // A day can't be logged before it happens: a future-dated flow entry forges a
+                // phantom period start that corrupts every derived average.
+                DateField("Date", value: date, max: cycleTodayIso()) { onSelectDate($0) }
+
+                Text("Flow")
+                    .font(.subheadline)
+                    .fontWeight(.medium)
+                ChipRow(
+                    options: [("", "None")] + FLOW_OPTIONS.map { ($0, FLOW_LABEL[$0] ?? $0) },
+                    selected: flow ?? "",
+                    onSelect: { flow = $0.isEmpty ? nil : $0 }
+                )
+
+                Text("Symptoms")
+                    .font(.subheadline)
+                    .fontWeight(.medium)
+                MultiChipRow(
+                    options: COMMON_SYMPTOMS.map { ($0, $0) },
+                    selected: symptoms,
+                    onToggle: { s in
+                        if symptoms.contains(s) { symptoms.remove(s) } else { symptoms.insert(s) }
+                    }
+                )
+
+                Text("Mood")
+                    .font(.subheadline)
+                    .fontWeight(.medium)
+                ChipRow(
+                    options: COMMON_MOODS.map { ($0, $0) },
+                    selected: mood ?? "",
+                    onSelect: { m in mood = (mood == m) ? nil : m }
+                )
+
+                // Fertility-awareness (TTC + ovulation confirmation).
+                FertilitySection(
+                    bbt: bbt,
+                    onBbt: { bbt = $0 },
+                    lhTest: lhTest,
+                    onLhTest: { lhTest = $0 },
+                    mucus: mucus,
+                    onMucus: { mucus = $0 },
+                    activity: activity,
+                    onActivity: { activity = $0 }
+                )
+
+                // "Keep private" — the same Tier-2 opt-out medications have. A private day is
+                // filtered from the physician report, the caregiver digest and the assistant's
+                // context; it still rides your own archive.
+                ToggleRow(label: "Keep this day private", checked: keepPrivate) { keepPrivate = $0 }
+                MutedText(
+                    "Excluded from shared reports, the caregiver digest and the assistant. Still yours, " +
+                        "and still in your own backups and exports."
+                )
+
+                Field("Notes", text: $notes)
+
+                if submit.error == nil, let error {
+                    Text(error)
+                        .font(.footnote)
+                        .foregroundStyle(Color.brandDestructive)
+                }
+                if current != nil && offlineState.offline { MutedText("Connect to update or delete an existing cycle day.") }
+                HStack(spacing: 8) {
+                    Button(saving ? "Saving…" : current != nil ? "Update day" : "Save day") {
+                        let trimmedNotes = notes.trimmingCharacters(in: .whitespacesAndNewlines)
+                        onSave(
+                            CycleLogCreate(
+                                member_id: "", // filled by caller
+                                logged_on: date,
+                                flow: flow,
+                                symptoms: Array(symptoms),
+                                mood: mood,
+                                notes: trimmedNotes.isEmpty ? nil : trimmedNotes,
+                                // Convert the entered value back to °C for storage (the schema bound is °C).
+                                bbt: parseNumber(bbt)
+                                    .flatMap { metricValueOrNull("temperature",$0,tempUnitLabel(),"°C") },
+                                lh_test: lhTest,
+                                cervical_mucus: mucus,
+                                sexual_activity: activity,
+                                exclude_from_processing: keepPrivate
+                            )
+                        )
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(saving || (!bbt.isBlank && parseNumber(bbt) == nil) || !cycleDaySubmitAllowed(current != nil, offlineState.offline))
+                    if current != nil {
+                        Button("Clear this day") { confirmClear = true }
+                            .font(.subheadline)
+                            .disabled(offlineState.offline)
+                    }
+                }
+            }
+            .disabled(submit.editsLocked)
+        }
+        .confirmDialog(
+            "Delete this day?",
+            isPresented: $confirmClear,
+            message: "Everything logged on \(fmtDate(date)) — flow, symptoms, mood, temperature and "
+                + "fertility notes — is removed. This can't be undone.",
+            confirmLabel: "Delete day"
+        ) {
+            guard !offlineState.offline else { return }
+            onClear()
+        }
+    }
+}
+
+/// Display text for a stored BBT value (drops a trailing ".0", like web's String(number)).
+private func bbtText(_ v: Double) -> String {
+    v == v.rounded(.towardZero) && abs(v) < Double(Int64.max)
+        ? String(Int64(v))
+        : String(v)
+}
+
+/// The "Fertility & temperature (optional)" block of the day editor: basal temp, LH test,
+/// cervical mucus, and sexual activity. Mirrors the web CyclePage fertility section.
+private struct FertilitySection: View {
+    let bbt: String
+    let onBbt: (String) -> Void
+    let lhTest: String?
+    let onLhTest: (String?) -> Void
+    let mucus: String?
+    let onMucus: (String?) -> Void
+    let activity: String?
+    let onActivity: (String?) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            MutedText("Fertility & temperature (optional)")
+
+            DecimalField("Basal temp (\(tempUnitLabel()))", text: Binding(get: { bbt }, set: onBbt),
+                placeholder: tempUnitLabel() == "°F" ? "97.70" : "36.50",
+                error: !bbt.isBlank && parseNumber(bbt) == nil ? "Enter a number." : nil) { _, _ in }
+
+            Text("Ovulation (LH) test")
+                .font(.subheadline)
+                .fontWeight(.medium)
+            ChipRow(
+                options: [("", "—"), ("positive", "Positive"), ("negative", "Negative")],
+                selected: lhTest ?? "",
+                onSelect: { onLhTest($0.isEmpty ? nil : $0) }
+            )
+
+            Text("Cervical mucus")
+                .font(.subheadline)
+                .fontWeight(.medium)
+            ChipRow(
+                options: [("", "—")] + MUCUS_OPTIONS.map { ($0, MUCUS_LABEL[$0] ?? $0) },
+                selected: mucus ?? "",
+                onSelect: { v in
+                    let next = v.isEmpty ? nil : v
+                    onMucus(mucus == next ? nil : next)
+                }
+            )
+
+            Text("Sex")
+                .font(.subheadline)
+                .fontWeight(.medium)
+            ChipRow(
+                options: CYCLE_ACTIVITY_OPTIONS.map { ($0, ACTIVITY_LABEL[$0] ?? $0) },
+                selected: activity ?? "",
+                onSelect: { a in onActivity(activity == a ? nil : a) }
+            )
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 8).fill(Color.brandMuted.opacity(0.4)))
+    }
+}
+
+struct CycleCalendarCard: View {
+    let logByDay: [String: CycleLogOut]
+    let stats: CycleStats
+    let selected: String
+    let onSelect: (String) -> Void
+
+    // YYYY-MM anchor, defaults to the selected day's month.
+    @State private var anchor: YearMonth
+    @State private var activeDate: String?
+    @FocusState private var focusedDate: String?
+
+    init(
+        logByDay: [String: CycleLogOut],
+        stats: CycleStats,
+        selected: String,
+        onSelect: @escaping (String) -> Void
+    ) {
+        self.logByDay = logByDay
+        self.stats = stats
+        self.selected = selected
+        self.onSelect = onSelect
+        self._anchor = State(initialValue: YearMonth.from(LocalDate.parse(selected) ?? LocalDate.now()))
+    }
+
+    private var monthTitle: String {
+        fmtCalendarHeading(String(format: "%04d-%02d-01", anchor.year, anchor.month))
+    }
+
+    var body: some View {
+        SectionCard("Calendar") {
+            HStack {
+                Button {
+                    anchor = anchor.minusMonths(1)
+                } label: {
+                    Image(systemName: "chevron.left")
+                }
+                .accessibilityLabel("Previous month")
+                Spacer(minLength: 0)
+                Text(monthTitle)
+                    .font(.body)
+                    .fontWeight(.medium)
+                Spacer(minLength: 0)
+                Button {
+                    anchor = anchor.plusMonths(1)
+                } label: {
+                    Image(systemName: "chevron.right")
+                }
+                .accessibilityLabel("Next month")
+            }
+
+            // Preserve the Sunday-first visual rows; the keyboard twin receives weekStartsOn=0.
+            HStack(spacing: 0) {
+                ForEach(Array(["S", "M", "T", "W", "T", "F", "S"].enumerated()), id: \.offset) { _, d in
+                    MutedText(d)
+                        .frame(maxWidth: .infinity)
+                }
+            }
+
+            let first = anchor.atDay(1)
+            let startBlanks = first.dayOfWeek % 7 // Mon=1..Sun=7 → Sun=0
+            let daysInMonth = first.plusMonths(1).minusDays(1).dayOfMonth
+            let cells: [String?] = Array(repeating: nil, count: startBlanks)
+                + (1...daysInMonth).map { anchor.atDay($0).description }
+            let today = cycleTodayIso()
+
+            ForEach(Array(cells.chunked(7).enumerated()), id: \.offset) { _, week in
+                HStack(spacing: 0) {
+                    ForEach(Array(week.enumerated()), id: \.offset) { _, iso in
+                        Group {
+                            if let iso {
+                                dayCell(iso, today: today)
+                                    .id(iso) // TWIN: Android CycleCalendarCard key(iso).
+                            } else {
+                                Color.clear
+                            }
+                        }
+                        .aspectRatio(1, contentMode: .fit)
+                        .frame(maxWidth: .infinity)
+                    }
+                    // Pad short final week so columns stay aligned.
+                    ForEach(0..<(7 - week.count), id: \.self) { _ in
+                        Color.clear
+                            .aspectRatio(1, contentMode: .fit)
+                            .frame(maxWidth: .infinity)
+                    }
+                }
+            }
+
+            // Legend.
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 12) {
+                    ForEach(Array(MARK_STYLE.enumerated()), id: \.offset) { _, pair in
+                        HStack(spacing: 4) {
+                            Circle().fill(pair.1.dot).frame(width: 8, height: 8)
+                            MutedText(pair.1.label)
+                        }
+                    }
+                }
+            }
+        }
+        .onChange(of: anchor) { _, _ in
+            let start = anchor.atDay(1).description
+            let end = anchor.atDay(1).plusMonths(1).minusDays(1).description
+            activeDate = dateGridFallback(activeDate ?? cycleTodayIso(), start, end)
+            if focusedDate != nil { focusedDate = activeDate }
+            // TWIN: Android CycleCalendarCard's polite live region; web/viewer Cycle use MonthGrid.
+            UIAccessibility.post(notification: .announcement, argument: "Visible dates: \(fmtDate(start)) to \(fmtDate(end)). Active date: \(fmtDate(activeDate ?? start)).")
+        }
+    }
+
+    @ViewBuilder
+    private func dayCell(_ iso: String, today: String) -> some View {
+        let mark = classifyDay(iso, logByDay, stats)
+        let isSel = iso == selected
+        let isFuture = daysBetween(iso, today) > 0
+        let dayNum = Int(iso.suffix(2)).map(String.init) ?? String(iso.suffix(2))
+        Button {
+            // A day can't be logged before it happens — the month picker reaches future
+            // months, and a future-dated flow entry forges a phantom period start.
+            activeDate = iso
+            if !isFuture { onSelect(iso) }
+        } label: {
+            VStack(spacing: 2) {
+                Text(dayNum)
+                    .font(.footnote)
+                    .foregroundStyle(Color.brandForeground)
+                if let mark {
+                    Circle()
+                        .fill(markStyle(mark).dot)
+                        .frame(width: 6, height: 6)
+                } else {
+                    Color.clear.frame(width: 6, height: 6)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .overlay(
+            RoundedRectangle(cornerRadius: 8)
+                .stroke(
+                    isSel ? Color.brandPrimary : (iso == today ? Color.brandBorder : Color.clear),
+                    lineWidth: isSel ? 2 : 1
+                )
+        )
+        // TWIN: Android CycleCalendarCard keeps future dates visibly and semantically disabled.
+        .disabled(isFuture)
+        .focusable((activeDate ?? dateGridFallback(today, anchor.atDay(1).description, anchor.atDay(1).plusMonths(1).minusDays(1).description)) == iso)
+        .focused($focusedDate, equals: iso)
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(focusedDate == iso ? Color.primary : Color.clear, lineWidth: 2))
+        .modifier(DateGridKeys { key in
+            let next = dateGridMove(iso, key, "month", anchor.atDay(1).description, anchor.atDay(1).plusMonths(1).minusDays(1).description, 0)
+            activeDate = next
+            if key.hasPrefix("Page"), let date = LocalDate.parse(next) { anchor = YearMonth.from(date) }
+            focusedDate = next
+        })
+        // Colour is the visual channel; the label carries the same meaning for VoiceOver
+        // ("Period, logged", "Fertile window", …).
+        .accessibilityLabel(
+            fmtDate(iso)
+                + (mark.map {
+                    ", \(markStyle($0).label)"
+                        + ($0 != .LOGGED && logByDay[iso] != nil ? ", logged" : "")
+                } ?? "")
+                + (isSel ? ", selected" : "")
+        )
+    }
+}
+
+/// "Log your cycle" daily reminder — a recurring calendar event (event_type "cycle") that
+/// nudges the user each day to log their cycle. Decoupled/self-clearing like the sleep
+/// reminder: it suppresses itself once that day is logged (backend). Mirrors the web
+/// `CycleReminderCard` (web/src/pages/CyclePage.tsx) + the sleep reminder in SleepScreen.swift;
+/// reuses the same events repo/API + EventCreate DTO — no new endpoints.
+private struct CycleReminderCard: View {
+    @ObservedObject private var offlineState = OfflineState.shared
+    let existing: [EventOut]
+    // This person's create in flight or failed (nil when there is neither).
+    let write: CreateSubmit?
+    var onRetry: (() -> Void)? = nil
+    var onStartNewAfterReview: (() -> Void)? = nil
+    let onCreate: (EventCreate) -> Void
+    let onClear: (EventOut) -> Void
+    let memberId: String
+
+    @State private var time = "20:00"
+
+    var body: some View {
+        SectionCard("Daily reminder") {
+            if !existing.isEmpty {
+                ForEach(existing) { e in
+                    HStack {
+                        Text("Daily\(e.scheduled_time.flatMap { $0.isEmpty ? nil : " at \(fmtTime($0))" } ?? "") — “Log your cycle”")
+                            .font(.body)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        Button("Clear") { onClear(e) }
+                            .font(.subheadline)
+                            .disabled(offlineState.offline || write?.editsLocked == true)
+                    }
+                    .padding(.vertical, 6)
+                }
+            } else {
+                TimeField("Time", value: time) { time = $0 }.disabled(write?.editsLocked == true)
+                Button {
+                    onCreate(
+                        EventCreate(
+                            member_id: memberId,
+                            event_type: "cycle",
+                            scheduled_for: cycleTodayIso(),
+                            scheduled_time: time.trimmingCharacters(in: .whitespaces),
+                            title: "Log your cycle",
+                            recurrence_interval: 1,
+                            recurrence_unit: "day",
+                            reminder_days_before: 0
+                        )
+                    )
+                } label: {
+                    Text(write?.saving == true ? "Saving…" : "Remind me daily")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(time.trimmingCharacters(in: .whitespaces).isEmpty || write?.saving == true || write?.editsLocked == true || offlineState.offline)
+                .padding(.top, 8)
+
+            }
+                FormActionMessage(error: write?.error,
+                    onRetry: write?.canRetry == true ? onRetry : nil,
+                    retryEnabled: write?.saving != true && !offlineState.offline,
+                    failureRevision: write?.failureRevision ?? 0,
+                    onStartNewAfterReview: write?.phase == .PARKED ? onStartNewAfterReview : nil)
+            if offlineState.offline { MutedText("Connect to create or remove cycle reminders.") }
+            MutedText("We'll nudge you to log each day; the reminder clears itself once you've logged that day.")
+        }
+    }
+}
+
+/// Expected typical cycle/period length — seeds predictions before enough cycles are logged to
+/// measure the real averages (Tier-0). TWIN: web CyclePage `CycleSettingsCard`.
+private struct CycleSettingsCard: View {
+    @ObservedObject private var offlineState = OfflineState.shared
+    let pref: CyclePreferenceOut?
+    let onSave: (Int?, Int?, Bool) -> Void
+
+    @State private var cycle: String
+    @State private var period: String
+    @State private var suppresses: Bool
+
+    init(pref: CyclePreferenceOut?, onSave: @escaping (Int?, Int?, Bool) -> Void) {
+        self.pref = pref
+        self.onSave = onSave
+        self._cycle = State(initialValue: pref?.expected_cycle_length.map(String.init) ?? "")
+        self._period = State(initialValue: pref?.expected_period_length.map(String.init) ?? "")
+        self._suppresses = State(initialValue: pref?.suppresses_ovulation ?? false)
+    }
+
+    var body: some View {
+        SectionCard("Expected cycle length") {
+            HStack(alignment: .top, spacing: 12) {
+                Field(
+                    "Cycle (days)",
+                    text: Binding(get: { cycle }, set: { cycle = $0.filter(\.isNumber) }),
+                    placeholder: "28",
+                    keyboard: .numberPad
+                )
+                Field(
+                    "Period (days)",
+                    text: Binding(get: { period }, set: { period = $0.filter(\.isNumber) }),
+                    placeholder: "5",
+                    keyboard: .numberPad
+                )
+            }
+            if offlineState.offline { MutedText("Connect to save cycle settings.") }
+            Button {
+                onSave(
+                    Int(cycle.trimmingCharacters(in: .whitespaces)),
+                    Int(period.trimmingCharacters(in: .whitespaces)),
+                    suppresses
+                )
+            } label: {
+                Text("Save")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+            .disabled(offlineState.offline)
+            .padding(.top, 8)
+            MutedText(
+                "Used to predict your next period and fertile window from your very first logged " +
+                    "cycle. Once you've logged a few cycles, your measured average takes over. Leave " +
+                    "blank to use the 28-day default."
+            )
+            // Ovulation-suppressing contraception. Asked, never inferred from your medication
+            // list: deriving contraception use from a supplement name is exactly the inference
+            // the reproductive threat model refuses to make.
+            Divider()
+            ToggleRow(label: "My contraception stops ovulation", checked: suppresses) {
+                suppresses = $0
+            }
+            MutedText(
+                "For a continuous pill, hormonal IUD or implant. Periods and symptoms are still " +
+                    "tracked; the fertile window and ovulation day are hidden, because there isn't " +
+                    "one to predict. Remember to press Save."
+            )
+        }
+    }
+}
+
+private struct InsightsCard: View {
+    let stats: CycleStats
+
+    var body: some View {
+        SectionCard("Cycle insights") {
+            if stats.completedCycles == 0 {
+                MutedText(
+                    "Log a few periods and your average cycle length, period length and predictions " +
+                        "will appear here."
+                )
+            } else {
+                let regularity: String = {
+                    switch stats.regularity {
+                    case "regular": return "Regular"
+                    case "irregular": return "Irregular"
+                    default: return "—"
+                    }
+                }()
+                let tiles: [(String, String)] = [
+                    ("Avg cycle length", stats.avgCycleLength.map { "\($0)d" } ?? "—"),
+                    ("Avg period length", stats.avgPeriodLength.map { "\($0)d" } ?? "—"),
+                    ("Regularity", regularity),
+                    ("Cycles logged", "\(stats.completedCycles)"),
+                ]
+                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], alignment: .leading, spacing: 12) {
+                    ForEach(Array(tiles.enumerated()), id: \.offset) { _, tile in
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(tile.1)
+                                .font(.headline)
+                                .fontWeight(.semibold)
+                            MutedText(tile.0)
+                        }
+                        .padding(.vertical, 4)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+                if let range = stats.cycleLengthRange {
+                    MutedText("Cycle length range: \(range.0)–\(range.1)d")
+                }
+            }
+        }
+    }
+}
+
+/// Basal body temperature chart — shows the post-ovulation biphasic shift. Reuses the shared
+/// [MeasurementChart] (same as the insulin chart) by mapping BBT points into its measurement
+/// shape. Self-hides below 2 points. Mirrors the web "Basal body temperature" card.
+private struct BbtChartCard: View {
+    let logs: [CycleLogOut]
+    let stats: CycleStats
+
+    var body: some View {
+        let series = bbtSeries(logs)
+        if series.count >= 2 {
+            SectionCard("Basal body temperature") {
+                // Stored in °C; chart in the user's preferred unit.
+                let pts = series.compactMap { p -> MeasurementOut? in
+                    guard let value = metricValueOrNull("temperature",p.value,"°C",tempUnitLabel()) else { return nil }
+                    return MeasurementOut(
+                        id: p.date,
+                        member_id: "",
+                        metric_type: "other",
+                        unit: tempUnitLabel(),
+                        measured_at: "\(p.date)T12:00:00Z",
+                        value: value,
+                        value2: nil,
+                        custom_metric: "BBT"
+                    )
+                }
+                MeasurementChart(points: pts, refLow: nil, refHigh: nil, yLabel: "BBT (\(tempUnitLabel()))", trendCaption: true)
+                MutedText(
+                    "A sustained rise of ~0.3°C usually follows ovulation — the biphasic pattern confirms " +
+                        "ovulation has occurred (it doesn't predict it in advance)."
+                        + (stats.ovulationSource == "bbt" && stats.ovulationConfirmed != nil
+                            ? " Your chart shows that shift, so ovulation is marked as confirmed on "
+                                + "\(fmtDate(stats.ovulationConfirmed!))."
+                            : "")
+                )
+            }
+        }
+    }
+}
+
+// Per-phase bar colours (mirror web PHASE_BAR_COLOR: clay/steel/teal/ochre).
+private let PHASE_BAR_COLOR: [Phase: Color] = [
+    .MENSTRUAL: toneColor(.CLAY),
+    .FOLLICULAR: toneColor(.STEEL),
+    .FERTILE: Color.brandPrimary,
+    .LUTEAL: toneColor(.OCHRE),
+    .LATE: toneColor(.CLAY),
+    .PREGNANCY: toneColor(.PLUM),
+    .POSTPARTUM: toneColor(.PLUM),
+    .UNKNOWN: Color.brandMuted,
+]
+
+/// Symptom patterns by phase — per symptom, a horizontal stacked bar of its per-phase
+/// distribution + a "mostly in <phase>" caption, with a phase legend. Self-hides when no
+/// symptom recurs ≥2 times in classifiable cycles. Mirrors the web PhasePatterns.
+private struct SymptomPatternsCard: View {
+    let logs: [CycleLogOut]
+    let stats: CycleStats
+
+    var body: some View {
+        let patterns = symptomPhasePatterns(logs, stats)
+        if !patterns.isEmpty {
+            let phases: [Phase] = [.MENSTRUAL, .FOLLICULAR, .FERTILE, .LUTEAL]
+            let shown = Array(patterns.prefix(8))
+            // Bar LENGTH encodes how often the symptom occurs, scaled to the most frequent one;
+            // the phase split rides inside that length. Normalising every bar to full width made
+            // a 14-day symptom and a 4-day symptom identical, so the chart implied everything was
+            // equally common.
+            let busiest = max(1, shown.map { $0.total }.max() ?? 1)
+            SectionCard("Symptom patterns by phase") {
+                ForEach(Array(shown.enumerated()), id: \.offset) { _, p in
+                    HStack {
+                        Text(p.symptom)
+                            .font(.subheadline)
+                        Spacer(minLength: 0)
+                        MutedText(
+                            "\(p.total) day\(p.total == 1 ? "" : "s")"
+                                + (p.topPhase.map { " · mostly in \((PHASE_LABEL[$0] ?? "").lowercased())" } ?? "")
+                        )
+                    }
+                    // Stacked distribution bar — each phase a width-weighted segment.
+                    let desc = "\(p.symptom): \(p.total) days — " + phases
+                        .filter { (p.byPhase[$0] ?? 0) > 0 }
+                        .map { "\(PHASE_LABEL[$0] ?? "") \(p.byPhase[$0] ?? 0)" }
+                        .joined(separator: ", ")
+                    GeometryReader { g in
+                        HStack(spacing: 0) {
+                            ForEach(phases, id: \.self) { ph in
+                                let c = p.byPhase[ph] ?? 0
+                                if c > 0 {
+                                    Rectangle()
+                                        .fill(PHASE_BAR_COLOR[ph] ?? Color.brandMutedFg)
+                                        .frame(width: g.size.width * CGFloat(c) / CGFloat(busiest))
+                                }
+                            }
+                            Spacer(minLength: 0)
+                        }
+                    }
+                    .frame(height: 8)
+                    .background(Capsule().fill(Color.brandMuted))
+                    .clipShape(Capsule())
+                    .accessibilityLabel(desc)
+                    .padding(.bottom, 4)
+                }
+                // Phase legend.
+                HStack(spacing: 12) {
+                    ForEach(phases, id: \.self) { ph in
+                        HStack(spacing: 4) {
+                            Circle()
+                                .fill(PHASE_BAR_COLOR[ph] ?? Color.brandMutedFg)
+                                .frame(width: 8, height: 8)
+                            MutedText(PHASE_LABEL[ph] ?? "")
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// TWIN: Android CycleScreen.kt intimacyHistory. Keep period fields out of the focused view.
+func intimacyHistory(_ logs: [CycleLogOut]) -> [CycleLogOut] {
+    logs.filter { ["protected", "unprotected"].contains($0.sexual_activity ?? "") }.map { log in
+        var day = log
+        day.flow = nil
+        day.symptoms = []
+        day.mood = nil
+        day.notes = nil
+        day.bbt = nil
+        day.lh_test = nil
+        day.cervical_mucus = nil
+        return day
+    }.sorted { $0.logged_on > $1.logged_on }
+}
+
+// TWIN: Android CycleScreen.kt intimacyCaptureStatus. A failed read cannot undo a saved receipt.
+func intimacyCaptureStatus(_ write: OfflineQueue.PendingWrite) -> String {
+    if write.failureStatus != nil { return "Needs review" }
+    if write.confirmedId != nil { return "Saved" }
+    return "Waiting to send"
+}
+
+private struct IntimacyHistory: View {
+    let vm: MainViewModel
+    let session: Session
+    let memberId: String?
+    @State private var logsState: LoadState<[CycleLogOut]> = .loading
+    @State private var refresh = 0
+    @StateObject private var captures = PendingCaptures()
+    @State private var logOpen = false
+
+    var body: some View {
+        ScreenColumn("Intimacy") {
+            MutedText("Your logged intimacy days.")
+            // The page is the only home for these days, so it logs one too (Cycle may be switched off).
+            if canEdit(session), memberId != nil {
+                Button("Log intimacy") { logOpen = true }
+            }
+            ForEach(captures.current(vm.repo).writes.filter { write in
+                write.familyId == session.activeFamilyId && write.kind == "intimacy" &&
+                    !(logsState.value ?? []).contains(where: { day in day.id == write.confirmedId })
+            }, id: \.idempotencyKey) { write in
+                if let day = try? JSONDecoder().decode(IntimacyLogCreate.self, from: Data(write.bodyJson.utf8)),
+                   day.member_id == memberId {
+                    SectionCard(intimacyCaptureStatus(write)) {
+                        Text(fmtDate(day.logged_on))
+                        MutedText(ACTIVITY_LABEL[day.sexual_activity ?? ""] ?? "Intimacy")
+                    }
+                }
+            }
+            if logsState.isLoading {
+                ProgressView()
+            } else if let error = logsState.error {
+                ErrorText(error)
+                Button("Try again") { refresh += 1 }
+            } else {
+                RecentEntriesCard(logs: intimacyHistory(logsState.value ?? []),
+                    onSelectDay: { _ in }, onDelete: nil, intimacyOnly: true)
+            }
+        }
+        .observeCaptures(vm.repo, captures, "\(session.me.id)|\(session.activeFamilyId)")
+        .onChange(of: captures.confirmations) { _, _ in refresh += 1 }
+        .loadTask(id: "\(session.activeFamilyId)|\(memberId ?? "")|\(refresh)", into: $logsState) {
+            guard let memberId else { return [] }
+            return try await vm.repo.api.cycleLogs(session.activeFamilyId, memberId: memberId,
+                since: "1900-01-01", limit: 10000, intimacyOnly: true)
+        }
+        .background {
+            if let memberId {
+                IntimacyDialog(repo: vm.repo, familyId: session.activeFamilyId, memberId: memberId, isPresented: $logOpen)
+            }
+        }
+    }
+}
+
+private struct RecentEntriesCard: View {
+    @ObservedObject private var offlineState = OfflineState.shared
+    let logs: [CycleLogOut]
+    let onSelectDay: (String) -> Void
+    // Null = read-only (viewer): the list renders without delete actions.
+    let onDelete: ((String) -> Void)?
+    var intimacyOnly = false
+
+    // Deleting a day is irreversible and the trash icon is the only visible affordance on every
+    // row, so it asks first (the twin of the web ConfirmDialog). The row is held separately from
+    // the presentation flag so the confirm action still sees it after SwiftUI dismisses.
+    @State private var pendingDelete: CycleLogOut? = nil
+    @State private var confirmDelete = false
+
+    var body: some View {
+        SectionCard(intimacyOnly ? "Intimacy days" : "Recent entries") {
+            if onDelete != nil && offlineState.offline { MutedText("Connect to delete cycle entries.") }
+            if logs.isEmpty {
+                MutedText(
+                    intimacyOnly
+                        ? "No intimacy days yet. Entries are saved here, and never included in reports or shares."
+                        : onDelete != nil
+                            ? "No entries yet — log a day above to get started."
+                            : "No entries yet."
+                )
+            } else {
+                ForEach(intimacyOnly ? logs : Array(logs.prefix(20))) { l in
+                    HStack(spacing: 8) {
+                        Button {
+                            onSelectDay(l.logged_on)
+                        } label: {
+                            VStack(alignment: .leading, spacing: 2) {
+                                HStack(spacing: 6) {
+                                    Text(fmtDate(l.logged_on))
+                                        .font(.body)
+                                        .foregroundStyle(Color.brandForeground)
+                                    if let f = l.flow {
+                                        TagChip(text: FLOW_LABEL[f] ?? f)
+                                    }
+                                    if let m = l.mood {
+                                        TagChip(text: m)
+                                    }
+                                    // Compact fertility summary — a BBT-only day must not render as
+                                    // a bare date row. BBT is stored in °C; show in the pref unit
+                                    // like the editor.
+                                    if let b = l.bbt {
+                                        TagChip(text: "\(bbtText(tidyNumber(metricValueOrNull("temperature",b, "°C", tempUnitLabel())!)))\(tempUnitLabel())")
+                                    }
+                                    if let lh = l.lh_test {
+                                        TagChip(text: lh == "positive" ? "LH +" : "LH −")
+                                    }
+                                    if let cm = l.cervical_mucus {
+                                        TagChip(text: MUCUS_LABEL[cm] ?? cm)
+                                    }
+                                    // Intercourse was writable but never readable back — you
+                                    // could log it and then only see it again by reopening that
+                                    // day's editor. It's a fertility signal people log precisely
+                                    // to read against the window.
+                                    if let sa = l.sexual_activity, sa != "none" {
+                                        TagChip(text: ACTIVITY_LABEL[sa] ?? sa)
+                                    }
+                                    if l.exclude_from_processing {
+                                        TagChip(text: "Private", systemImage: "lock")
+                                    }
+                                }
+                                if !l.symptoms.isEmpty {
+                                    MutedText(l.symptoms.joined(separator: ", "))
+                                }
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(intimacyOnly)
+                        if onDelete != nil {
+                            Button {
+                                pendingDelete = l
+                                confirmDelete = true
+                            } label: {
+                                Image(systemName: "trash")
+                                    .foregroundStyle(Color.brandMutedFg)
+                            }
+                            .accessibilityLabel("Delete entry")
+                            .disabled(offlineState.offline)
+                        }
+                    }
+                    .padding(.vertical, 4)
+                }
+            }
+        }
+        .confirmDialog(
+            "Delete this day?",
+            isPresented: $confirmDelete,
+            message: pendingDelete.map {
+                "Everything logged on \(fmtDate($0.logged_on)) — flow, symptoms, mood, temperature "
+                    + "and fertility notes — is removed. This can't be undone."
+            },
+            confirmLabel: "Delete day"
+        ) {
+            guard !offlineState.offline else { return }
+            if let l = pendingDelete { onDelete?(l.id) }
+            pendingDelete = nil
+        }
+    }
+}
+
+private struct TagChip: View {
+    let text: String
+    var systemImage: String? = nil
+
+    var body: some View {
+        HStack(spacing: 3) {
+            if let systemImage {
+                Image(systemName: systemImage)
+                    .font(.system(size: 10))
+                    .accessibilityHidden(true)
+            }
+            Text(text)
+        }
+        .font(.caption2)
+        .foregroundStyle(Color.brandMutedFg)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 2)
+        .overlay(Capsule().stroke(Color.brandBorder, lineWidth: 1))
+    }
+}
+
+/// Compact per-person cycle summary for the profile page — renders ONLY when the person has
+/// cycle data (so it doesn't clutter every member's page), mirroring CycleCard.tsx. Reuses the
+/// shared [analyzeCycles] so its numbers match the full Cycle screen. [onOpen] navigates there.
+struct PersonCycleCard: View {
+    let logs: [CycleLogOut]
+    let onOpen: () -> Void
+    var pregnant: Bool = false
+    var pref: CyclePreferenceOut? = nil
+
+    var body: some View {
+        if !logs.isEmpty { // not a tracker → don't show
+            let stats = analyzeCycles(
+                logs,
+                cycleTodayIso(),
+                CycleOptions(
+                    pregnant: pregnant,
+                    expectedCycleLength: pref?.expected_cycle_length,
+                    expectedPeriodLength: pref?.expected_period_length
+                )
+            )
+            let last = logs.first!
+            SectionCard {
+                HStack {
+                    Text("Cycle")
+                        .font(.headline)
+                        .fontWeight(.semibold)
+                    Spacer(minLength: 0)
+                    Button("Open", action: onOpen)
+                        .font(.subheadline)
+                }
+                if stats.phase == .PREGNANCY {
+                    HStack(spacing: 12) {
+                        PhaseBadge(phase: stats.phase)
+                        MutedText("predictions paused")
+                    }
+                } else if stats.lastPeriodStart != nil {
+                    HStack(spacing: 12) {
+                        Text("Day \(stats.currentCycleDay.map(String.init) ?? "—")")
+                            .font(.title3)
+                            .fontWeight(.bold)
+                        PhaseBadge(phase: stats.phase)
+                        if let until = stats.daysUntilNextPeriod {
+                            MutedText(estimateLabel(until, .PERIOD))
+                        }
+                    }
+                } else {
+                    MutedText("No period logged yet.")
+                }
+                MutedText(
+                    "Last entry \(fmtDate(last.logged_on))"
+                        + (last.flow.map { " · \(FLOW_LABEL[$0] ?? $0)" } ?? "")
+                        + (stats.avgCycleLength.map { " · avg cycle \($0)d" } ?? "")
+                )
+            }
+        }
+    }
+}
+
+// Kotlin `chunked` parity for the calendar rows.
+private extension Array {
+    func chunked(_ size: Int) -> [[Element]] {
+        guard size > 0 else { return [self] }
+        return stride(from: 0, to: count, by: size).map { Array(self[$0..<Swift.min($0 + size, count)]) }
+    }
+}

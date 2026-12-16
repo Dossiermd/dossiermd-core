@@ -1,0 +1,140 @@
+"""Explicit in-process data-path transport; never container-isolation evidence."""
+
+import io
+import json
+from collections import deque
+from dataclasses import replace
+
+import pytest
+from greenlet import GreenletExit, greenlet
+
+from app.backup.limits import BackupValidationError
+from app.backup.runner import RestoreProfile, receive_inventory
+from app.backup.validation import restore_descriptor
+from restore_runner.protocol import OPERATION, frame, read_frame
+from restore_runner.worker import run
+
+
+class HostRestoreRunner:
+    profile = replace(RestoreProfile(), spool_bytes=128 * 1024 * 1024)
+
+    def __init__(self, *, directory, **kwargs):
+        self.directory = directory
+        self.worker = None
+
+    async def run(self, source, sink):
+        # A greenlet steps the synchronous worker between protocol frames on
+        # this thread. No subprocess, rlimits, credentials or runtime fallback.
+        incoming = deque()
+
+        def worker_receive():
+            if not incoming:
+                raise AssertionError("worker requested an unprovided frame")
+            return read_frame(io.BytesIO(incoming.popleft()))
+
+        def worker_send(kind, data):
+            self.worker.parent.switch(frame(kind, data))
+
+        def worker_main():
+            try:
+                run(worker_receive, worker_send)
+            except BackupValidationError as exc:
+                worker_send(b"X", exc.code.encode("ascii"))
+
+        self.worker = greenlet(worker_main)
+
+        async def receive():
+            raw = self.worker.switch()
+            if self.worker.dead:
+                raise BackupValidationError()
+            return read_frame(io.BytesIO(raw))
+
+        async def send(kind, data):
+            incoming.append(frame(kind, data))
+
+        source.seek(0, 2)
+        descriptor = restore_descriptor()
+        await send(
+            b"J",
+            json.dumps(
+                {"operation": OPERATION, "size": source.tell(), "descriptor": descriptor}
+            ).encode(),
+        )
+        result = await receive_inventory(source, sink, receive, send, descriptor=descriptor)
+        self.worker.switch()  # Consume the final acknowledgement.
+        assert self.worker.dead and not incoming
+        return result
+
+    async def close(self):
+        if self.worker is not None and not self.worker.dead:
+            self.worker.throw(GreenletExit)
+
+
+@pytest.fixture
+def host_restore_runner(monkeypatch, tmp_path_factory, request):
+    from app.backup import runner
+
+    directory = tmp_path_factory.mktemp("operator-restore") / "spool"
+    monkeypatch.setattr(
+        runner,
+        "OperatorRestoreRunner",
+        lambda **kwargs: HostRestoreRunner(directory=directory, **kwargs),
+    )
+
+
+async def replay_restored(session=None) -> int:
+    """Deliberately complete the restore/replay fence after a committed test restore.
+
+    Runs the real coordinator (real ledger replay + verification); never marks a generation
+    complete by hand. Call it with the restoring session committed and idle. ``session``
+    names the database when it is not ``app.db.SessionLocal``'s (a bare ``db_session``):
+    the coordinator then runs on guarded sessions over that same bind.
+    """
+    from sqlalchemy.ext.asyncio import async_sessionmaker
+
+    import app.db as app_db
+    from app.services.erasure.restore import resume_restore_replays
+
+    if session is None:
+        return await resume_restore_replays()
+    original = app_db.SessionLocal
+    app_db.SessionLocal = async_sessionmaker(
+        session.bind, expire_on_commit=False, sync_session_class=app_db.RestoreGuardedSession
+    )
+    try:
+        return await resume_restore_replays()
+    finally:
+        app_db.SessionLocal = original
+
+
+def offline_recovery(session=None):
+    """The explicit recovery scope a direct restore caller must hold.
+
+    ``session`` names the database being restored into when it is not ``app.db.SessionLocal``
+    (a bare ``db_session``); SQLite recovery runs under the test-only gate (conftest).
+    """
+    from app.services.erasure.restore import recovery_scope
+
+    return recovery_scope(bind=None if session is None else session.bind)
+
+
+async def restore_in_scope(restore, session, *args, **kwargs):
+    """Run one direct restore entrance inside ``offline_recovery``.
+
+    The scope ends with the call: the caller's later commit is the modelled crash boundary,
+    and a guarded reader then needs ``replay_restored()`` before it may read again.
+    """
+    from app.db import RestoreGuardedSession
+    from app.services.erasure.restore import bind_recovery_lease, drop_recovery_lease
+
+    async with offline_recovery(session):
+        # A guarded session joins the lease it is CONSTRUCTED under; this one was built before
+        # the scope opened (a pg_client session), so bind it for the call, as if built inside.
+        guarded = isinstance(session.sync_session, RestoreGuardedSession)
+        if guarded:
+            bind_recovery_lease(session.sync_session)
+        try:
+            return await restore(session, *args, **kwargs)
+        finally:
+            if guarded:
+                drop_recovery_lease(session.sync_session)

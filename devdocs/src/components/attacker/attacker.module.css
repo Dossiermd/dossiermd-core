@@ -1,0 +1,755 @@
+/* "What does an attacker get?": the tick grid, its verdict marks, the detail panel and the
+   text version. Colours are the diagram language's --dg-* tokens (diagram/tokens.module.css),
+   so light and dark mode follow the page. Layout follows the width of the matrix itself
+   (container queries), like the diagram primitives. */
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+.root {
+  container: amroot / inline-size;
+  margin-top: 12px;
+  color: var(--dg-body);
+}
+
+/* ---------- Presets ---------- */
+
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 12px;
+  margin: 0 0 12px;
+}
+.controlsLabel,
+.keyTitle {
+  flex: none;
+  font: 650 11px/1.2 var(--dg-font);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--dg-muted);
+}
+.presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.preset {
+  padding: 3px 11px;
+  font: 600 13px/1.5 var(--dg-font);
+  color: var(--dg-body);
+  background: var(--dg-plate);
+  border: 1px solid var(--dg-stroke);
+  border-radius: 999px;
+  cursor: pointer;
+  transition:
+    border-color 120ms ease,
+    background-color 120ms ease;
+}
+.preset:hover:not(:disabled) {
+  border-color: var(--dg-stroke-strong);
+}
+.preset[aria-pressed="true"] {
+  color: var(--dg-ink);
+  background: var(--dg-accent-tint);
+  border-color: var(--dg-accent);
+}
+.clear {
+  color: var(--dg-accent);
+  border-color: transparent;
+  background: none;
+}
+.clear:disabled {
+  color: var(--dg-muted);
+  opacity: 0.55;
+  cursor: default;
+}
+.preset:focus-visible,
+.cell:focus-visible,
+.colButton:focus-visible,
+.textToggle:focus-visible,
+.tick input:focus-visible {
+  outline: 2px solid var(--dg-accent);
+  outline-offset: 2px;
+}
+
+/* ---------- The grid ---------- */
+
+.scroller {
+  container: amgrid / inline-size;
+  overflow-x: auto;
+  /* Room for focus rings at the edges. */
+  padding: 2px 3px 4px;
+  margin: 0 -3px;
+}
+.root .grid {
+  display: table;
+  width: 100%;
+  margin: 0;
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 13.5px;
+  line-height: 1.3;
+  background: none;
+}
+.root .grid tr {
+  background: none;
+  border: 0;
+}
+/* Undo the site's paper-table styles (custom.css, .markdown table), which outrank a single
+   class: no uppercase headers, no nowrap, no borders of their own. */
+.root .grid :where(th, td),
+.root .textTable :where(th, td) {
+  padding: 0;
+  font-size: inherit;
+  font-weight: inherit;
+  letter-spacing: normal;
+  text-transform: none;
+  white-space: normal;
+  color: inherit;
+  border: 0;
+  background: none;
+}
+.colLabel {
+  width: 14.5rem;
+}
+.root .corner {
+  vertical-align: bottom;
+  padding: 0 8px 6px 2px !important;
+}
+.cornerText {
+  font: 650 11px/1.25 var(--dg-font);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--dg-muted);
+}
+.root .colHead {
+  vertical-align: bottom;
+  padding: 0 2px 6px !important;
+  text-align: center;
+}
+.colButton {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  width: 100%;
+  min-height: 2.9rem;
+  padding: 4px 2px 5px;
+  font: 600 12px/1.2 var(--dg-font);
+  color: var(--dg-ink);
+  background: none;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  cursor: pointer;
+}
+span.colButton {
+  cursor: default;
+}
+button.colButton:hover {
+  background: var(--dg-hover);
+}
+.colCurrent,
+.colCurrent:hover {
+  background: var(--dg-accent-tint);
+  border-color: var(--dg-accent);
+}
+.colWord {
+  overflow-wrap: anywhere;
+  hyphens: auto;
+}
+
+.root .groupRow th {
+  padding: 14px 2px 5px !important;
+  font: 650 11px/1.2 var(--dg-font);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  text-align: left;
+  color: var(--dg-muted);
+  border-bottom: 1px solid var(--dm-border) !important;
+}
+.root .grid tbody tr:not(.groupRow) > * {
+  border-bottom: 1px solid color-mix(in srgb, var(--dg-stroke) 55%, transparent);
+}
+.root .rowHead {
+  padding: 5px 8px 5px 2px !important;
+  font-weight: 500;
+  text-align: left;
+  vertical-align: middle;
+  color: var(--dg-ink);
+}
+.root .rowHeld > * {
+  background: color-mix(in srgb, var(--dg-accent-tint) 70%, transparent) !important;
+}
+.root .rowHeld > .rowHead {
+  border-radius: 8px 0 0 8px;
+}
+.tick {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+.tick input {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  margin: 1px 0 0;
+  accent-color: var(--dg-accent);
+  cursor: pointer;
+}
+.tick input:disabled {
+  cursor: default;
+}
+.tick label {
+  cursor: pointer;
+}
+.tick input:disabled + label {
+  cursor: default;
+}
+.rowLabel {
+  display: block;
+}
+.via {
+  display: block;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--dg-muted);
+}
+.root .grid td {
+  padding: 4px 2px !important;
+  text-align: center;
+  vertical-align: middle;
+}
+.cell,
+.cellStatic {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  max-width: 100%;
+  padding: 2px;
+  font: inherit;
+  background: none;
+  border: 1.5px solid transparent;
+  border-radius: 9px;
+}
+.cell {
+  cursor: pointer;
+  transition: border-color 120ms ease;
+}
+.cell:hover {
+  border-color: var(--dg-stroke-strong);
+}
+.cellCurrent,
+.cellCurrent:hover {
+  border-color: var(--dg-accent);
+  box-shadow: 0 0 0 1.5px var(--dg-accent);
+}
+.cellEmpty {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  background: var(--dg-stroke);
+  border-radius: 999px;
+}
+
+.root .ruleRow > * {
+  background: var(--dg-panel) !important;
+}
+.root .ruleRow .rowLabel {
+  font-weight: 600;
+}
+.plus {
+  margin-right: 5px;
+  color: var(--dg-accent);
+  font-weight: 700;
+}
+.root .togetherRow > * {
+  padding-top: 8px !important;
+  padding-bottom: 8px !important;
+  background: var(--dg-panel) !important;
+  border-top: 2px solid var(--dg-ink);
+}
+.root .togetherRow > .rowHead {
+  border-radius: 0 0 0 12px;
+  font: 400 1.08rem/1.2 var(--dg-serif);
+  padding-left: 10px !important;
+}
+.root .togetherRow > :last-child {
+  border-radius: 0 0 12px 0;
+}
+.root .togetherRow .via {
+  font-family: var(--dg-font);
+}
+
+/* ---------- Verdict marks ---------- */
+
+.mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 22px;
+  padding: 1px 7px 1px 5px;
+  font: 600 12.5px/1.25 var(--dg-font);
+  color: var(--dg-tier-ink, var(--dg-ink));
+  vertical-align: 0.05em;
+  white-space: nowrap;
+  border: 1px solid var(--dg-stroke);
+  border-radius: 7px;
+}
+.markGlyph {
+  display: flex;
+  flex: none;
+}
+.markWord {
+  color: var(--dg-ink);
+}
+.markShort {
+  justify-content: center;
+  min-width: 26px;
+}
+.t0 {
+  --dg-tier-ink: var(--dg-t0-ink);
+  --dg-tier-solid: var(--dg-t0-solid);
+  --dg-tier-tint: var(--dg-t0-tint);
+  --dg-tier-hatch: var(--dg-t0-hatch);
+}
+.t1 {
+  --dg-tier-ink: var(--dg-t1-ink);
+  --dg-tier-solid: var(--dg-t1-solid);
+  --dg-tier-tint: var(--dg-t1-tint);
+  --dg-tier-hatch: var(--dg-t1-hatch);
+}
+.t2 {
+  --dg-tier-ink: var(--dg-t2-ink);
+  --dg-tier-solid: var(--dg-t2-solid);
+  --dg-tier-tint: var(--dg-t2-tint);
+  --dg-tier-hatch: var(--dg-t2-hatch);
+}
+/* Data with no tier (login secrets, passwords) uses the neutral ink. */
+.noTier {
+  --dg-tier-ink: var(--dg-body);
+  --dg-tier-solid: var(--dg-body);
+  --dg-tier-tint: var(--dm-band);
+  --dg-tier-hatch: var(--dg-stroke);
+}
+/* Readable: plaintext, the strongest mark and the one a reader scans for. Solid tier fill. */
+.v-open {
+  color: #fff;
+  background: var(--dg-tier-solid);
+  border-color: var(--dg-tier-solid);
+}
+.v-open .markWord {
+  color: #fff;
+}
+:global([data-theme="dark"]) .v-open,
+:global([data-theme="dark"]) .v-open .markWord {
+  color: #15130f;
+}
+:global([data-theme="dark"]) .v-open {
+  background: var(--dg-tier-ink);
+  border-color: var(--dg-tier-ink);
+}
+/* Partly readable: plain on the left half, hatched on the right. */
+.v-partial {
+  background:
+    linear-gradient(to right, var(--dg-tier-tint) 50%, transparent 50%),
+    repeating-linear-gradient(-45deg, var(--dg-tier-tint) 0 3.5px, var(--dg-tier-hatch) 3.5px 4.75px);
+  border-color: color-mix(in srgb, var(--dg-tier-solid) 70%, transparent);
+}
+/* Sealed: ciphertext, hatched across the whole chip. */
+.v-sealed {
+  background: repeating-linear-gradient(
+    -45deg,
+    var(--dg-tier-tint) 0 3.5px,
+    var(--dg-tier-hatch) 3.5px 4.75px
+  );
+  border-color: color-mix(in srgb, var(--dg-tier-solid) 40%, transparent);
+}
+.v-sealed .markWord,
+.v-partial .markWord {
+  padding: 0 3px;
+  margin: 0 -3px;
+  background: var(--dg-tier-tint);
+  border-radius: 3px;
+}
+/* Hash only: not ciphertext, so never hatched. A plain chip with the hash glyph. */
+.v-hash {
+  color: var(--dg-body);
+  background: var(--dg-fill);
+  border-color: var(--dg-stroke-strong);
+}
+/* Out of reach: nothing there. No fill, no outline, a muted dash. */
+.v-none {
+  color: var(--dg-muted);
+  background: none;
+  border-color: transparent;
+}
+.v-none .markWord {
+  color: var(--dg-muted);
+  font-weight: 500;
+}
+
+.tierTag {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  font: 700 10px/1 var(--dg-font);
+  font-variant-numeric: tabular-nums;
+  color: #fff;
+  background: var(--dg-tier-solid);
+  border-radius: 4px;
+}
+/* Keeps headings of untiered columns level with the tagged ones. */
+.tagSpace {
+  visibility: hidden;
+}
+:global([data-theme="dark"]) .tierTag {
+  color: #15130f;
+  background: var(--dg-tier-ink);
+}
+
+/* ---------- Narrow grids: marks lose their words, headings turn on their side ---------- */
+
+@container amgrid (max-width: 820px) {
+  .colLabel {
+    width: 11.5rem;
+  }
+  .markShort .markWord {
+    display: none;
+  }
+  .markShort {
+    padding: 1px 4px;
+  }
+}
+@container amgrid (max-width: 560px) {
+  .colLabel {
+    width: 7.9rem;
+  }
+  .root .grid {
+    font-size: 12.5px;
+  }
+  .via {
+    font-size: 11px;
+  }
+  .tick {
+    gap: 5px;
+  }
+  .tick input {
+    width: 14px;
+    height: 14px;
+  }
+  .colButton {
+    padding: 4px 0 5px;
+  }
+  /* Rotated headings differ in height, so the tier tag goes under the word, on one line. */
+  .colButton .tierTag {
+    order: 2;
+  }
+  .colWord {
+    writing-mode: vertical-rl;
+    transform: rotate(180deg);
+    max-height: 7rem;
+    font-size: 11.5px;
+    line-height: 1.1;
+    overflow-wrap: normal;
+  }
+  .markShort {
+    min-width: 0;
+    width: 24px;
+    padding: 1px 0;
+  }
+  .cell,
+  .cellStatic {
+    padding: 1px;
+  }
+  .root .grid td {
+    padding: 3px 0 !important;
+  }
+  .root .togetherRow > .rowHead {
+    font-size: 0.98rem;
+    padding-left: 6px !important;
+  }
+}
+
+/* ---------- Notes, the detail panel ---------- */
+
+.notes {
+  display: grid;
+  gap: 8px;
+  margin-top: 14px;
+}
+.note {
+  padding: 10px 14px;
+  border-left: 3px solid var(--dg-accent);
+  background: var(--dg-accent-tint);
+  border-radius: 0 10px 10px 0;
+}
+.noteTitle {
+  margin: 0 0 2px;
+  font: 650 13px/1.35 var(--dg-font);
+  color: var(--dg-ink);
+}
+.panel {
+  margin-top: 14px;
+  min-height: 11rem;
+  padding: 16px 18px 12px;
+  background: var(--dg-panel);
+  border-radius: 14px;
+}
+.detail {
+  min-width: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .detail {
+    animation: am-fade 160ms ease-out;
+  }
+}
+@keyframes am-fade {
+  from {
+    opacity: 0.35;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .preset,
+  .cell {
+    transition: none;
+  }
+}
+.eyebrow {
+  display: block;
+  margin: 0 0 2px;
+  font: 650 11px/1.3 var(--dg-font);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--dg-muted);
+}
+.detailTitle {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  margin: 0 0 0.6rem;
+  font: 400 1.22rem/1.25 var(--dg-serif);
+  letter-spacing: -0.01em;
+  color: var(--dg-ink);
+}
+.because + .because {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid color-mix(in srgb, var(--dg-stroke) 60%, transparent);
+}
+.from {
+  margin: 0 0 3px;
+  font: 650 12.5px/1.35 var(--dg-font);
+  color: var(--dg-muted);
+}
+.prose {
+  font-size: 15px;
+  line-height: 1.6;
+}
+.prose p {
+  margin: 0 0 0.6rem;
+}
+.prose > :last-child,
+.prose > :last-child > :last-child {
+  margin-bottom: 0;
+}
+.context {
+  margin-top: 12px;
+  padding-top: 10px;
+  font-size: 14px;
+  color: var(--dg-muted);
+  border-top: 1px solid color-mix(in srgb, var(--dg-stroke) 60%, transparent);
+}
+.context a {
+  color: inherit;
+  text-decoration: underline;
+}
+
+/* ---------- The verdict key ---------- */
+
+.key {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px 16px;
+  margin: 16px 0 0;
+  padding: 12px 0 0;
+  font: 500 12.5px/1.35 var(--dg-font);
+  color: var(--dg-muted);
+  border-top: 1px solid var(--dm-border);
+}
+.keyList {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(15.5rem, 1fr));
+  gap: 7px 18px;
+  flex: 1 1 30rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.keyList > li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+}
+.keyList strong {
+  font-weight: 650;
+  color: var(--dg-ink);
+}
+.keyList .mark {
+  flex: none;
+  justify-content: center;
+  width: 30px;
+  padding: 1px 0;
+}
+
+/* ---------- The text version ----------
+   Always in the HTML. Without scripting it is shown in full; with scripting it opens from
+   a button, because the grid above carries the same content. */
+
+.text {
+  container: amtext / inline-size;
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--dm-border);
+}
+.textToggle {
+  padding: 3px 10px;
+  font: 600 13px/1.5 var(--dg-font);
+  color: var(--dg-accent);
+  background: none;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  cursor: pointer;
+}
+.textToggle:hover {
+  background: var(--dg-accent-tint);
+}
+@media (scripting: enabled) {
+  .text:not(.textOpen) .textBody {
+    display: none;
+  }
+}
+@media print {
+  .textBody {
+    display: block !important;
+  }
+  .textToggle,
+  .controls,
+  .panel {
+    display: none;
+  }
+}
+.textHeading {
+  margin: 1.6rem 0 0.6rem;
+  font: 400 1.25rem/1.25 var(--dg-serif);
+  color: var(--dg-ink);
+}
+.textBody > :first-child {
+  margin-top: 0.8rem;
+}
+.textName {
+  margin: 1.2rem 0 0.35rem;
+  font: 650 15px/1.35 var(--dg-font);
+  color: var(--dg-ink);
+}
+.needs {
+  margin: 0 0 0.4rem;
+  font-size: 14px;
+  color: var(--dg-muted);
+}
+.kinds {
+  margin: 0;
+}
+.kinds > div {
+  padding: 8px 0;
+  border-top: 1px solid color-mix(in srgb, var(--dg-stroke) 60%, transparent);
+}
+.kinds dt {
+  font-weight: 650;
+  color: var(--dg-ink);
+}
+.kinds dd {
+  margin: 2px 0 0;
+}
+.root .textTable {
+  display: table;
+  width: 100%;
+  margin: 0.5rem 0 0;
+  font-size: 14.5px;
+  border-collapse: collapse;
+}
+.root .textTable thead th {
+  font: 650 11px/1.2 var(--dg-font);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  text-align: left;
+  color: var(--dg-muted);
+}
+.root .textTable tr {
+  background: none !important;
+  border: 0;
+}
+.root .textTable th,
+.root .textTable td {
+  padding: 7px 10px 7px 0;
+  vertical-align: top;
+  text-align: left;
+  border: 0;
+  border-top: 1px solid color-mix(in srgb, var(--dg-stroke) 60%, transparent);
+  background: none;
+}
+.root .textTable tbody th {
+  width: 11rem;
+  font-weight: 600;
+  color: var(--dg-ink);
+}
+.root .textTable td:nth-child(2) {
+  width: 9.5rem;
+}
+.root .textTable .prose {
+  font-size: 14.5px;
+}
+@container amtext (max-width: 560px) {
+  .root .textTable thead {
+    display: none;
+  }
+  .root .textTable,
+  .root .textTable tbody {
+    display: block;
+  }
+  .root .textTable tr {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 2px 10px;
+    padding: 8px 0;
+    border-top: 1px solid color-mix(in srgb, var(--dg-stroke) 60%, transparent);
+  }
+  .root .textTable th,
+  .root .textTable td {
+    width: auto !important;
+    padding: 0;
+    border: 0;
+  }
+  .root .textTable td:last-child {
+    grid-column: 1 / -1;
+  }
+}

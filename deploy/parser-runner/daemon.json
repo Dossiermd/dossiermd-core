@@ -1,0 +1,9 @@
+{
+  "userns-remap": "dossiermd-parser-remap",
+  "no-new-privileges": true,
+  "live-restore": false,
+  "log-driver": "none",
+  "hosts": [
+    "unix:///run/dossiermd-parser-engine/docker.sock"
+  ]
+}

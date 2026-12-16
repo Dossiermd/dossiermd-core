@@ -1,0 +1,474 @@
+"""Measurement chunk compaction — the nightly packer.
+
+Packs closed UTC days of device/health_app readings older than the watermark into
+one immutable :class:`MeasurementChunk` per (member, metric, custom_metric, unit,
+source, source_id, day), then deletes the packed rows — cutting per-reading storage
+~50-100x and read-path GCM ops ~100x. Recent data (the trailing
+``DM_MEASUREMENT_COMPACT_AFTER_DAYS``, default 90) always stays as editable rows,
+which is what keeps reminders, connector dedup, and the default chart window
+row-only with zero new code.
+
+Safety properties (each has a regression test):
+
+* **Full candidate predicate at claim time** — the ``FOR UPDATE SKIP LOCKED`` select
+  re-applies every scope rule (device-ish source, watermark, settle window, no
+  notes, not a mirror, no live mirrors), not just the group key: a note added or a
+  mirror created between discovery and claim must exclude the row, or packing would
+  destroy the note / cascade-delete another family's mirror.
+* **Verify before write** — the freshly built chunk is decrypted, decompressed and
+  compared sample-by-sample against the claimed source readings in memory; any
+  mismatch rolls the group back and is counted, never committed.
+* **Audit durability** — the boundary-open ``key_unwrap`` row is committed BEFORE
+  any group runs and the per-family ``measurement_compact`` row after the loop, in
+  their own transactions, so group rollbacks (all of shadow mode) can never erase
+  the decryption trail. "Write nothing" != "commit nothing".
+* **Crypto mutual exclusion** — every group transaction takes the per-family
+  advisory try-lock that ``rotate_family_dek`` also takes, plus a ``FamilyKey.
+  key_version`` re-check (column select — an entity select would return the
+  identity-mapped stale object), so a chunk can never commit under a retiring DEK.
+* **Idempotent by construction** — committed groups vanish from the candidate
+  query; a crash mid-family resumes next run; late rows for an already-chunked day
+  become rows the next run coalesces into the chunk (exact-timestamp dedup,
+  row wins — the same rule the read merge and rollup maintenance apply).
+
+Shadow mode (``DM_MEASUREMENT_COMPACTION=shadow``) runs the full pipeline — claim,
+pack, encrypt, verify — then rolls every group back, logging Tier-0 stats only
+(never values, never custom_metric free text: DB-Tier-0 does not imply log-safe).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import datetime
+import logging
+import uuid
+from dataclasses import dataclass, field, replace
+
+from sqlalchemy import delete, exists, or_, select
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncSession
+from sqlalchemy.orm import undefer
+
+from app.audit.log import record_audit
+from app.config import get_settings
+from app.db import RestoreGuardedSession
+from app.models.audit import AuditAction
+from app.models.measurement import Measurement, MeasurementChunk, MetricType, ObservationSource
+from app.security.boundary import open_family_cipher
+from app.security.locks import acquire_family_crypto_lock
+from app.security.principal import Principal
+from app.services.instance_settings import get_demo_state
+from app.services.measurement import (
+    _chunk_samples,
+    _chunks_available,
+    _measurement_chunk_sample,
+    _rollup_day,
+    _utc_us,
+    decode_chunk,
+    write_measurement_value,
+)
+from app.services.measurement_codec import ChunkSample
+
+log = logging.getLogger("mm.worker")
+
+COMPACTION_PRINCIPAL = Principal.worker("measurement-compaction")
+
+# Sources that compact. Manual / home_test / lab_import readings stay rows forever.
+COMPACT_SOURCES = (ObservationSource.device, ObservationSource.health_app)
+
+# Groups smaller than this are skipped unless a sibling chunk already exists to
+# coalesce into — tiny chunks are negative-value, and the floor caps the nightly
+# work an adversarial high-cardinality custom_metric spray could manufacture.
+MIN_READINGS_PER_CHUNK = 24
+
+
+class FamilyBusy(Exception):
+    """Another crypto-state writer (rotation, a concurrent run) holds the family."""
+
+
+@dataclass
+class CompactionStats:
+    groups: int = 0
+    rows_packed: int = 0
+    chunks_written: int = 0
+    coalesced: int = 0
+    verify_failures: int = 0
+    skipped_small: int = 0
+    packed_bytes: int = 0
+    per_metric: dict[str, int] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class _Group:
+    member_id: uuid.UUID
+    metric_type: MetricType
+    custom_metric: str | None
+    unit: str | None
+    source: ObservationSource
+    source_id: uuid.UUID | None
+    # Origin app is part of the chunk key: a day mixing origin apps packs into one chunk per
+    # origin, so exploded readings keep their source_app (no silent provenance loss on packing).
+    source_app: str | None
+    day: datetime.date
+
+
+def _cutoffs(now: datetime.datetime) -> tuple[datetime.datetime, datetime.datetime]:
+    """(watermark, settle): pack only rows measured before UTC-midnight minus the
+    configured days AND created at least 24h ago (an in-flight import/backfill's
+    just-written rows with old timestamps must settle before packing)."""
+    settings = get_settings()
+    midnight = datetime.datetime.combine(now.date(), datetime.time.min, tzinfo=datetime.UTC)
+    watermark = midnight - datetime.timedelta(days=settings.measurement_compact_after_days)
+    settle = now - datetime.timedelta(hours=24)
+    return watermark, settle
+
+
+def _candidate_filter(stmt, watermark: datetime.datetime, settle: datetime.datetime):
+    """The FULL candidate predicate — used by
+    discovery AND re-applied verbatim inside every claim select."""
+    return stmt.where(
+        Measurement.source.in_(COMPACT_SOURCES),
+        Measurement.measured_at < watermark,
+        Measurement.created_at < settle,
+        Measurement.origin_id.is_(None),  # never pack a mirror
+        Measurement.notes_ciphertext.is_(None),  # a noted reading stays a row
+        or_(Measurement.custom_metric.is_(None), Measurement.custom_metric != "h1:v3blind"),
+        # ...and never pack a primary that has live mirrors: deleting it would
+        # CASCADE-delete the sibling family's copies (origin_id FK).
+        ~exists(
+            select(1).where(Measurement.__table__.alias("mirror").c.origin_id == Measurement.id)
+        ),
+    )
+
+
+async def demo_family_ids(session: AsyncSession) -> set[uuid.UUID]:
+    """Demo families are excluded outright: the tick's raw-row prune and
+    reading_count recount assume rows, and compacting a dataset the tick re-seeds
+    is wasted churn."""
+    state = await get_demo_state(session)
+    out: set[uuid.UUID] = set()
+    for raw in state.get("family_ids", []):
+        try:
+            out.add(uuid.UUID(str(raw)))
+        except ValueError:
+            continue
+    return out
+
+
+async def families_with_compaction_work(
+    session: AsyncSession, now: datetime.datetime
+) -> list[uuid.UUID]:
+    """Tier-0 pre-filter (the ``families_with_reminder_work`` pattern): only families
+    holding candidate rows are visited, so an idle family's DEK is never unwrapped."""
+    watermark, settle = _cutoffs(now)
+    stmt = _candidate_filter(select(Measurement.family_id).distinct(), watermark, settle)
+    fids = set((await session.execute(stmt)).scalars())
+    if not fids:
+        return []
+    fids -= await demo_family_ids(session)
+    return sorted(fids)
+
+
+def _group_key_filter(stmt, group: _Group):
+    """NULL-safe equality on every group-key column + the group's UTC-day bounds."""
+
+    def _eq(col, val):  # noqa: ANN001, ANN202
+        return col.is_(None) if val is None else col == val
+
+    lo = datetime.datetime.combine(group.day, datetime.time.min, tzinfo=datetime.UTC)
+    hi = lo + datetime.timedelta(days=1)
+    return stmt.where(
+        Measurement.member_id == group.member_id,
+        Measurement.metric_type == group.metric_type,
+        _eq(Measurement.custom_metric, group.custom_metric),
+        _eq(Measurement.unit, group.unit),
+        Measurement.source == group.source,
+        _eq(Measurement.source_id, group.source_id),
+        _eq(Measurement.source_app, group.source_app),
+        Measurement.measured_at >= lo,
+        Measurement.measured_at < hi,
+    )
+
+
+async def _candidate_groups(
+    session: AsyncSession,
+    family_id: uuid.UUID,
+    watermark: datetime.datetime,
+    settle: datetime.datetime,
+    max_groups: int,
+) -> list[_Group]:
+    """Discover (chunk key, day) groups from Tier-0 columns, oldest days first (the
+    historical backfill drains oldest-first across nights). Discovery bucketing uses
+    Python-side UTC-day normalisation of each candidate's timestamp — never SQL
+    ``date()``, whose bucketing is dialect/TZ-dependent; the per-group claim select
+    re-bounds the exact UTC day, so discovery only has to find keys, not be exact."""
+    stmt = _candidate_filter(
+        select(
+            Measurement.member_id,
+            Measurement.metric_type,
+            Measurement.custom_metric,
+            Measurement.unit,
+            Measurement.source,
+            Measurement.source_id,
+            Measurement.source_app,
+            Measurement.measured_at,
+        ).where(Measurement.family_id == family_id),
+        watermark,
+        settle,
+    )
+    seen: dict[_Group, int] = {}
+    for (
+        member_id,
+        metric,
+        custom,
+        unit,
+        source,
+        source_id,
+        source_app,
+        measured_at,
+    ) in (await session.execute(stmt)).all():
+        g = _Group(
+            member_id=member_id,
+            metric_type=metric,
+            custom_metric=custom,
+            unit=unit,
+            source=source,
+            source_id=source_id,
+            source_app=source_app,
+            day=_rollup_day(measured_at),
+        )
+        seen[g] = seen.get(g, 0) + 1
+    ordered = sorted(seen, key=lambda g: (g.day, str(g.member_id), g.metric_type.value))
+    return ordered[:max_groups]
+
+
+async def _sibling_chunks(
+    session: AsyncSession, family_id: uuid.UUID, group: _Group
+) -> list[MeasurementChunk]:
+    def _eq(col, val):  # noqa: ANN001, ANN202
+        return col.is_(None) if val is None else col == val
+
+    stmt = (
+        select(MeasurementChunk)
+        .where(
+            MeasurementChunk.family_id == family_id,
+            MeasurementChunk.member_id == group.member_id,
+            MeasurementChunk.metric_type == group.metric_type,
+            _eq(MeasurementChunk.custom_metric, group.custom_metric),
+            _eq(MeasurementChunk.unit, group.unit),
+            MeasurementChunk.source == group.source,
+            _eq(MeasurementChunk.source_id, group.source_id),
+            _eq(MeasurementChunk.source_app, group.source_app),
+            MeasurementChunk.day == group.day,
+        )
+        .options(undefer(MeasurementChunk.payload_ciphertext))
+        .with_for_update(skip_locked=True)
+        .order_by(MeasurementChunk.created_at.desc())  # newest sibling wins dup timestamps
+        .execution_options(populate_existing=True)
+    )
+    return list((await session.execute(stmt)).scalars())
+
+
+async def _compact_group(
+    session: AsyncSession,
+    *,
+    family_id: uuid.UUID,
+    group: _Group,
+    watermark: datetime.datetime,
+    settle: datetime.datetime,
+    stats: CompactionStats,
+) -> bool:
+    """One group = one transaction's worth of work (the caller commits/rolls back).
+    Returns True when a chunk was built (commit-worthy). Raises FamilyBusy when
+    rotation (or another run) holds the family — abort the family, retry tomorrow."""
+    # Crypto mutual exclusion FIRST (xact-scoped): never blocking — skip, don't queue.
+    if not await acquire_family_crypto_lock(session, family_id):
+        raise FamilyBusy
+    bind = session.bind.engine if isinstance(session.bind, AsyncConnection) else session.bind
+    async with AsyncSession(
+        bind=bind, expire_on_commit=False, sync_session_class=RestoreGuardedSession
+    ) as audit_session:
+        async with open_family_cipher(
+            session,
+            family_id,
+            COMPACTION_PRINCIPAL,
+            reason="measurement compaction",
+            audit_session=audit_session,
+        ) as cipher:
+            claim = (
+                _group_key_filter(
+                    _candidate_filter(
+                        select(Measurement).where(Measurement.family_id == family_id),
+                        watermark,
+                        settle,
+                    ),
+                    group,
+                )
+                .with_for_update(skip_locked=True)
+                .execution_options(populate_existing=True)
+            )
+            rows = list((await session.execute(claim)).scalars())
+            siblings = await _sibling_chunks(session, family_id, group)
+            if not rows and len(siblings) < 2:
+                return False  # nothing to pack, nothing to coalesce
+            if not siblings and len(rows) < MIN_READINGS_PER_CHUNK:
+                stats.skipped_small += 1
+                return False
+
+            def _build() -> list[ChunkSample]:
+                # Rows retain duplicate timestamps; siblings yield to rows and newer siblings.
+                merged: list[ChunkSample] = []
+                row_us: set[int] = set()
+                for m in rows:
+                    sample = _measurement_chunk_sample(cipher, m)
+                    row_us.add(_utc_us(sample.measured_at))
+                    merged.append(sample)
+                taken_chunk_us: set[int] = set()
+                for sib in siblings:
+                    for sample in _chunk_samples(cipher, sib):
+                        us = _utc_us(sample.measured_at)
+                        if us in row_us or us in taken_chunk_us:
+                            continue
+                        taken_chunk_us.add(us)
+                        merged.append(sample)
+                ordered_merged = sorted(merged, key=lambda s: (_utc_us(s.measured_at), s.value))
+                cm_val = next(
+                    (s.custom_metric for s in ordered_merged if s.custom_metric is not None), None
+                )
+                if cm_val is not None:
+                    ordered_merged = [replace(s, custom_metric=cm_val) for s in ordered_merged]
+                return ordered_merged
+
+            merged = await asyncio.to_thread(_build)
+
+            new_chunk = MeasurementChunk(
+                id=uuid.uuid4(),  # pre-assigned so aad_context() needs no flush
+                family_id=family_id,
+                member_id=group.member_id,
+                metric_type=group.metric_type,
+                custom_metric=group.custom_metric,
+                unit=group.unit,
+                source=group.source,
+                source_id=group.source_id,
+                source_app=group.source_app,
+                day=group.day,
+                start_at=min(s.measured_at for s in merged),
+                end_at=max(s.measured_at for s in merged),
+                count=len(merged),
+                payload_ciphertext=b"",
+            )
+            await asyncio.to_thread(
+                lambda: write_measurement_value(cipher, new_chunk, samples=merged, mode="preserve")
+            )
+
+            def _verify() -> bool:
+                # Decrypt + unpack what we are about to store and compare it, sample by
+                # sample, against the claimed source readings — in memory, pre-commit.
+                out = decode_chunk(cipher, new_chunk)
+                return out == merged
+
+            if not await asyncio.to_thread(_verify):
+                stats.verify_failures += 1
+                log.error(
+                    "compaction verify failed family=%s member=%s metric=%s day=%s "
+                    "(group rolled back)",
+                    family_id,
+                    group.member_id,
+                    group.metric_type.value,
+                    group.day,
+                )
+                return False  # caller rolls back the group
+
+            for sib in siblings:
+                await session.delete(sib)
+            if rows:
+                ids = [m.id for m in rows]
+                result = await session.execute(delete(Measurement).where(Measurement.id.in_(ids)))
+                if int(result.rowcount or 0) != len(ids):
+                    # A claimed row vanished mid-flight — abort the group, never guess.
+                    log.error("compaction rowcount mismatch family=%s day=%s", family_id, group.day)
+                    stats.verify_failures += 1
+                    return False
+            session.add(new_chunk)
+
+            stats.groups += 1
+            stats.rows_packed += len(rows)
+            stats.chunks_written += 1
+            stats.coalesced += len(siblings)
+            stats.packed_bytes += len(new_chunk.payload_ciphertext)
+            stats.per_metric[group.metric_type.value] = stats.per_metric.get(
+                group.metric_type.value, 0
+            ) + len(rows)
+            return True
+
+
+async def compact_family(
+    session: AsyncSession,
+    family_id: uuid.UUID,
+    *,
+    mode: str,
+    now: datetime.datetime | None = None,
+) -> CompactionStats:
+    """Compact one family with a fresh audited lease per group transaction.
+    ``mode`` is "shadow" (full pipeline, groups rolled back) or "on"."""
+    stats = CompactionStats()
+    settings = get_settings()
+    now = now or datetime.datetime.now(tz=datetime.UTC)
+    watermark, settle = _cutoffs(now)
+    if not await _chunks_available(session):
+        return stats
+    groups = await _candidate_groups(
+        session, family_id, watermark, settle, settings.measurement_compact_max_groups
+    )
+    if not groups:
+        return stats
+
+    # Candidate discovery is read-only; every group obtains its own current lease.
+    await session.commit()
+    try:
+        for group in groups:
+            built = await _compact_group(
+                session,
+                family_id=family_id,
+                group=group,
+                watermark=watermark,
+                settle=settle,
+                stats=stats,
+            )
+            if built and mode == "on":
+                await session.commit()
+            else:
+                await session.rollback()
+    except FamilyBusy:
+        await session.rollback()
+        log.info("compaction: family %s busy (rotation or concurrent run) — skipped", family_id)
+
+    await record_audit(
+        session,
+        actor_type=COMPACTION_PRINCIPAL.actor_type,
+        actor_id=COMPACTION_PRINCIPAL.actor_id,
+        action=AuditAction.measurement_compact,
+        family_id=family_id,
+        reason=(
+            f"{'shadow: would pack' if mode == 'shadow' else 'compacted'} "
+            f"{stats.rows_packed} rows into {stats.chunks_written} chunks "
+            f"({stats.coalesced} coalesced, {stats.skipped_small} small groups skipped, "
+            f"{stats.verify_failures} verify failures, {stats.packed_bytes} packed bytes)"
+        ),
+    )
+    await session.commit()
+    # Tier-0-only stats (no values, no custom_metric free text — log-safety rule).
+    log.info(
+        "compaction family=%s mode=%s groups=%d rows=%d chunks=%d coalesced=%d "
+        "small_skipped=%d verify_failures=%d packed_bytes=%d per_metric=%s",
+        family_id,
+        mode,
+        stats.groups,
+        stats.rows_packed,
+        stats.chunks_written,
+        stats.coalesced,
+        stats.skipped_small,
+        stats.verify_failures,
+        stats.packed_bytes,
+        stats.per_metric,
+    )
+    return stats

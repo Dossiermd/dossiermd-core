@@ -1,0 +1,104 @@
+---
+slug: /
+sidebar_position: 1
+sidebar_label: Welcome
+title: DossierMD documentation
+description: Technical documentation for people who run DossierMD themselves, people who want to check how it protects health data, and people who want to help build it.
+hide_title: true
+hide_table_of_contents: true
+---
+
+import Hero from "@site/src/components/Hero";
+import DiataxisMap from "@site/src/components/DiataxisMap";
+import { RouteIndex, Route } from "@site/src/components/RouteIndex";
+
+<Hero
+  eyebrow="DossierMD documentation"
+  title="Run it yourself."
+  accent="Check every claim."
+  primary={{ label: "Run it on your computer", to: "/tutorials/run-locally" }}
+  secondary={{ label: "Read the security design", to: "/explanation/security" }}
+>
+
+DossierMD keeps a family's medical records and health history in one place, encrypted on a
+server you can run yourself. These pages explain how to run it, how it protects data, and how
+the code is put together.
+
+</Hero>
+
+## Start with what you came to do
+
+<RouteIndex>
+<Route title="Run it yourself" summary="Install DossierMD on your own machine or server, keep it backed up, and keep it up to date.">
+
+- [Run DossierMD on your computer](tutorials/run-locally.md)
+- [Keep your installation private](how-to/self-hosting/keep-your-installation-private.md)
+- [Install on a server](how-to/self-hosting/install-on-a-server.md)
+- [Back up and restore](how-to/self-hosting/back-up-and-restore.md)
+- [Check before real data goes in](how-to/self-hosting/go-to-production-checklist.md)
+- [Configuration settings](reference/configuration.md)
+- [Release notes](/release-notes)
+
+</Route>
+<Route title="Check how it protects data" summary="Read exactly what is encrypted, with which keys, who can read it, and where the limits are.">
+
+- [The encryption model](explanation/security/encryption-model.md)
+- [Data tiers](explanation/security/data-tiers.md)
+- [AI features and where data goes](explanation/security/ai-and-data-egress.md)
+- [Threat model and design limits](explanation/security/threat-model.md)
+- [Check the security claims yourself](tutorials/verify-the-security-claims.md)
+- [Security claims index](reference/security-claims.md)
+
+</Route>
+<Route title="Connect something to it" summary="Read and write your own data from a script, a home-automation system or an AI assistant.">
+
+- [Make your first API call](tutorials/first-api-call.mdx)
+- [Find your API address](how-to/integrating/find-your-api-address.md)
+- [Connect an AI assistant](how-to/integrating/connect-an-ai-assistant.md)
+- [HTTP API reference](/reference/api/dossiermd-api)
+
+</Route>
+<Route title="Help build it" summary="Set up the code, learn the rules every change follows, and find out why things are the way they are.">
+
+- [Make your first contribution](tutorials/first-contribution.md)
+- [Architecture overview](explanation/architecture/overview.md)
+- [Cross-platform parity](explanation/design/cross-platform-parity.md)
+- [Architecture decisions](adr/index.md)
+
+</Route>
+</RouteIndex>
+
+Not sure where to start? [Reading paths](reading-paths.md) gives an ordered route for each kind of reader, with a time budget.
+
+## How these docs are organised
+
+The site follows [Diátaxis](https://diataxis.fr/). Each page does one of four jobs, so you can
+tell from the section what kind of help you will get.
+
+<DiataxisMap />
+
+The [architecture decision records](adr/index.md) sit beside these four. Each one records a
+significant decision, what else was considered, and what it costs. The
+[HTTP API reference](/reference/api/dossiermd-api) is part of Reference.
+
+## Three levels of detail
+
+The DossierMD website gives the high-level picture. These docs go one level down: how each
+part works, exactly what it guarantees, and why it was built that way. Pages link to the
+source code for the level below that. When a page and the code disagree, the code is right,
+and the page has a bug. Please [report it](how-to/contributing/write-docs.md).
+
+## What DossierMD is, in brief
+
+- **One backend, several clients.** A FastAPI service with PostgreSQL and Redis serves a web
+  app, native Android and iOS apps, an operator console and a public API. See the
+  [architecture overview](explanation/architecture/overview.md).
+- **Encrypted per family.** Each family's medical data is encrypted with its own keys. On a
+  default install the family's signed-in apps hold those keys and send them with each request
+  (the zero-standing-key custody mode); a family created under the older mode has its key
+  wrapped by a master key on the server. In both, the server decrypts data to serve it, so
+  DossierMD is not end-to-end encrypted; the
+  [encryption model](explanation/security/encryption-model.md) explains what that means for you.
+- **Your data stays yours.** Restorable backups, readable exports and a portable archive with
+  its own offline viewer are core features. See
+  [backups, restore and erasure](explanation/security/backup-and-erasure-safeguards.md).

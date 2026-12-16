@@ -1,0 +1,9 @@
+################################################################
+# Synthetic Feodo-format blocklist for the parser tests         #
+# Made-up entries, not real feed data                           #
+################################################################
+#
+52.20.30.40
+164.90.10.20
+not-an-address
+#END

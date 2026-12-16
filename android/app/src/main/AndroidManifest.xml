@@ -1,0 +1,318 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Already merged in via WorkManager's manifest; declared explicitly because the
+         "Sync only on Wi-Fi" metered checks (data/NetworkStatus.kt) depend on it. Normal
+         permission, no runtime prompt. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Local reminder/notification posting (Android 13+ asks at runtime). -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Rest-timer-end + PR-moment vibration nudges in the workout logger (normal
+         permission, no runtime prompt — without it Vibrator.vibrate throws and the
+         nudges silently never fire). -->
+    <uses-permission android:name="android.permission.VIBRATE" />
+
+    <!-- Live GPS run/ride recorder (Exercise → Cardio). A foreground-location service keeps
+         recording with the screen off; fine location only. Nothing leaves the device except the
+         finished route the user chooses to save as a workout (encrypted like any route). -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
+
+    <!-- Opt-in live CGM pull (notify/CgmLiveService), OFF by default. "specialUse" because no
+         other foreground-service type fits: it is neither location, media nor dataSync in the
+         platform's sense — it is a user-initiated polling loop against a glucose provider that
+         must beat WorkManager's 15-minute periodic floor. WAKE_LOCK keeps the loop ticking with
+         the screen off. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+
+    <!-- On-device barcode scanning in the food add-dialog (requested at runtime). -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera.any" android:required="false" />
+
+    <!-- On-device voice logging (SpeechRecognizer, offline-preferred — no audio egress;
+         requested at runtime by the top-bar mic). -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+
+    <!-- Biometric app-lock (fingerprint/face). No runtime permission prompt — the
+         BiometricPrompt dialog itself is the consent surface. -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+
+    <!-- Screen time / digital wellbeing (opt-in): read daily device usage via UsageStatsManager.
+         Granted by the user in system Settings ("Usage access"), not a runtime prompt; only the
+         daily minute total is stored. Special permission, so silence the manifest lint. -->
+    <uses-permission
+        android:name="android.permission.PACKAGE_USAGE_STATS"
+        tools:ignore="ProtectedPermissions" />
+
+    <!-- Health Connect: read the vitals we sync to the encrypted record. Only the
+         metrics DossierMD tracks (see app/models/measurement.py MetricType). -->
+    <uses-permission android:name="android.permission.health.READ_STEPS" />
+    <uses-permission android:name="android.permission.health.READ_HEART_RATE" />
+    <uses-permission android:name="android.permission.health.READ_WEIGHT" />
+    <uses-permission android:name="android.permission.health.READ_HEIGHT" />
+    <uses-permission android:name="android.permission.health.READ_BLOOD_PRESSURE" />
+    <uses-permission android:name="android.permission.health.READ_OXYGEN_SATURATION" />
+    <uses-permission android:name="android.permission.health.READ_BODY_TEMPERATURE" />
+    <uses-permission android:name="android.permission.health.READ_RESPIRATORY_RATE" />
+    <uses-permission android:name="android.permission.health.READ_BLOOD_GLUCOSE" />
+    <!-- Broader metrics: any app that writes these to Health Connect flows into the app. -->
+    <uses-permission android:name="android.permission.health.READ_RESTING_HEART_RATE" />
+    <uses-permission android:name="android.permission.health.READ_HEART_RATE_VARIABILITY" />
+    <uses-permission android:name="android.permission.health.READ_BODY_FAT" />
+    <uses-permission android:name="android.permission.health.READ_BASAL_METABOLIC_RATE" />
+    <uses-permission android:name="android.permission.health.READ_VO2_MAX" />
+    <uses-permission android:name="android.permission.health.READ_SLEEP" />
+    <uses-permission android:name="android.permission.health.READ_EXERCISE" />
+    <!-- GPS routes on wearable workouts (Health Connect exercise routes). -->
+    <uses-permission android:name="android.permission.health.READ_EXERCISE_ROUTES" />
+    <uses-permission android:name="android.permission.health.READ_DISTANCE" />
+    <uses-permission android:name="android.permission.health.READ_TOTAL_CALORIES_BURNED" />
+    <uses-permission android:name="android.permission.health.READ_ACTIVE_CALORIES_BURNED" />
+    <uses-permission android:name="android.permission.health.READ_FLOORS_CLIMBED" />
+    <uses-permission android:name="android.permission.health.READ_HYDRATION" />
+    <!-- Reproductive-health records, for the cycle import (own permission set, requested only
+         from the Cycle screen — see HealthConnectManager.cyclePermissions). -->
+    <uses-permission android:name="android.permission.health.READ_MENSTRUATION" />
+    <uses-permission android:name="android.permission.health.READ_BASAL_BODY_TEMPERATURE" />
+    <uses-permission android:name="android.permission.health.READ_OVULATION_TEST" />
+    <uses-permission android:name="android.permission.health.READ_CERVICAL_MUCUS" />
+    <uses-permission android:name="android.permission.health.READ_SEXUAL_ACTIVITY" />
+    <!-- Android 15+/16: without this, reads are capped to the trailing 30 days, so
+         historical readings (e.g. OMRON blood-pressure history) are invisible. -->
+    <uses-permission android:name="android.permission.health.READ_HEALTH_DATA_HISTORY" />
+    <!-- Required for the 6-hourly background HealthSyncWorker to read at all on Android 14+;
+         without it background reads throw SecurityException and background sync silently no-ops. -->
+    <uses-permission android:name="android.permission.health.READ_HEALTH_DATA_IN_BACKGROUND" />
+
+    <!-- So we can detect / deep-link to the Health Connect app + show our rationale, and
+         (last intent) so SpeechRecognizer.isRecognitionAvailable can see the on-device
+         speech service under Android 11+ package visibility. -->
+    <queries>
+        <package android:name="com.google.android.apps.healthdata" />
+        <!-- Samsung Health — so we can detect it + deep-link to it for the Samsung Health
+             integration (its data reaches us through Health Connect). -->
+        <package android:name="com.sec.android.app.shealth" />
+        <!-- The two apps that broadcast `glucodata.Minute` (see notify/GlucoseBroadcastReceiver),
+             so the Integrations card can tell the user whether either is actually installed. -->
+        <package android:name="tk.glucodata" />
+        <package android:name="de.michelinside.glucodatahandler" />
+        <intent>
+            <action android:name="androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE" />
+        </intent>
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
+    </queries>
+
+    <application
+        android:name=".DossierMDApp"
+        android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:fullBackupContent="@xml/backup_rules"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:supportsRtl="true"
+        android:networkSecurityConfig="@xml/network_security_config"
+        android:theme="@style/Theme.DossierMD">
+        <activity
+            android:name="com.dossiermd.licences.OpenSourceLicencesActivity"
+            android:exported="false"
+            android:label="Third-party licences" />
+
+        <!-- Launcher activity: must be exported to receive the MAIN/LAUNCHER intent. -->
+        <!-- nosemgrep: java.android.security.exported_activity.exported_activity -->
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:launchMode="singleTop"
+            android:resizeableActivity="true"
+            android:theme="@style/Theme.DossierMD.NoActionBar"
+            tools:targetApi="24">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+
+            <!-- Health Connect privacy-rationale entry point (Android 13 and below). -->
+            <intent-filter>
+                <action android:name="androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE" />
+            </intent-filter>
+
+            <!-- OAuth wearable connectors (Withings/Oura/Fitbit/Dexcom): the provider redirects
+                 to this custom scheme after consent, and the app finishes the connect. A custom
+                 scheme (not an https App Link) so a self-hoster's arbitrary web domain needs no
+                 assetlinks.json verification. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="dossiermd" android:host="oauth-callback" />
+            </intent-filter>
+        </activity>
+
+        <!-- Serves downloaded document bytes to the system viewer via content:// URIs.
+             Files live in cacheDir/docs (see res/xml/file_paths.xml). -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+
+        <!-- Android 14+ surfaces the rationale via this aliased intent. -->
+        <!-- Exported so the OS can launch it; guarded by android:permission START_VIEW_PERMISSION_USAGE (system only). -->
+        <!-- nosemgrep: java.android.security.exported_activity.exported_activity -->
+        <activity-alias
+            android:name="ViewPermissionUsageActivity"
+            android:exported="true"
+            android:targetActivity=".MainActivity"
+            android:permission="android.permission.START_VIEW_PERMISSION_USAGE">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW_PERMISSION_USAGE" />
+                <category android:name="android.intent.category.HEALTH_PERMISSIONS" />
+            </intent-filter>
+        </activity-alias>
+
+        <!-- "✓ Taken" action on a supplement-reminder notification: logs an intake in the
+             background. Not exported — only our own PendingIntent fires it. -->
+        <receiver
+            android:name=".notify.SupplementActionReceiver"
+            android:exported="false" />
+
+        <!-- Home-screen widgets (Glance): a Calendar widget + a Reminders widget. -->
+        <receiver
+            android:name=".widget.CalendarWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_calendar_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/mm_widget_info" />
+        </receiver>
+        <receiver
+            android:name=".widget.RemindersWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_reminders_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/mm_widget_info" />
+        </receiver>
+        <receiver
+            android:name=".widget.MeasurementsWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_measurements_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/mm_widget_info" />
+        </receiver>
+        <!-- Readiness is score-led, so it gets its own smaller 2x2 provider info rather than
+             sharing the 3x2 list layout the other three use. -->
+        <receiver
+            android:name=".widget.ReadinessWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_readiness_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/mm_widget_readiness_info" />
+        </receiver>
+
+        <!-- The three quick-log surfaces. Water and Meds write in one tap (an ActionCallback that
+             runs back in THIS process and goes through the offline-capable repository wrappers —
+             see widget/WidgetActions.kt); Quick log bundles both plus two deep-links. -->
+        <receiver
+            android:name=".widget.WaterWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_water_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/mm_widget_water_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.MedsWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_meds_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/mm_widget_meds_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.QuickLogWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_quicklog_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/mm_widget_quicklog_info" />
+        </receiver>
+
+        <!-- Live GPS run/ride recorder (Exercise → Cardio). Foreground-location service so the
+             track keeps recording with the screen off; never exported. -->
+        <service
+            android:name=".notify.GpsRecorderService"
+            android:exported="false"
+            android:foregroundServiceType="location" />
+
+        <!-- Opt-in live CGM pull. Never exported; started only from the Integrations toggle.
+             Android 14+ requires the PROPERTY_SPECIAL_USE_FGS_SUBTYPE declaration alongside the
+             specialUse type (and a written justification at Play submission). -->
+        <service
+            android:name=".notify.CgmLiveService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="continuous_glucose_monitoring" />
+        </service>
+
+        <!-- Pushed glucose from GlucoDataHandler / Juggluco (`glucodata.Minute`).
+
+             EXPORTED ON PURPOSE, and this is the security-sensitive part of the app: the sender is
+             a third-party app and the broadcast is implicit, which a non-exported receiver cannot
+             receive. No permission guards the Juggluco standard, so the guards are ours and they
+             are all in code: the feature is OFF until the user opts in, it drops everything unless
+             a family+member target was recorded at opt-in, every payload is range/recency/replay
+             validated by parseGlucodataBroadcast, and nothing happens without a live session. The
+             sending package is recorded as provenance only and is never trusted. Policy lives in
+             data/GlucoseBroadcast.kt (pure + unit-tested); this receiver holds none of it. -->
+        <!-- nosemgrep: java.android.security.exported_receiver.exported_receiver -->
+        <receiver
+            android:name=".notify.GlucoseBroadcastReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="glucodata.Minute" />
+            </intent-filter>
+        </receiver>
+    </application>
+
+</manifest>

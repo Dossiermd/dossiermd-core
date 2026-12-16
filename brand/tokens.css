@@ -1,0 +1,16 @@
+:root {
+  --dm-teal: #117067;
+  --dm-cream: #F3EFE7;
+  --dm-paper: #FDFBF7;
+  --dm-ink: #221F1A;
+  --dm-muted: #6E695D;
+  --dm-border: #E6E0D4;
+  --dm-mint: #A6D9CB;
+  --dm-sage: #5F8A4F;
+  --dm-clay: #BB6A4C;
+  --dm-steel: #547290;
+  --dm-plum: #7E5F7B;
+  --dm-ochre: #B98D3F;
+  --dm-font-display: "Newsreader", Georgia, serif;
+  --dm-font-body: "Hanken Grotesk", system-ui, sans-serif;
+}

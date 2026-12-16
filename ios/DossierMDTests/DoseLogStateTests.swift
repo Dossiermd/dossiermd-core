@@ -1,0 +1,191 @@
+import XCTest
+@testable import DossierMD
+
+// TWIN: Android ui/DoseLogStateTest.kt. Test the shared transaction independently of the UI.
+@MainActor final class DoseLogStateTests: XCTestCase {
+    /// A sender's durable local capture (the queue answered for it).
+    static let captured = FormWriteResult(outcome: .CAPTURED, error: nil)
+
+    private func entry() -> OfflineQueue.PendingWrite {
+        OfflineQueue.PendingWrite(idempotencyKey: "capture-dose", kind: "supplement_intake", familyId: "family",
+            pathSuffix: "supplements/regimen/log", bodyJson: #"{"taken_at":"2026-10-08T09:00:00Z"}"#, capturedAtEpochMs: 0)
+    }
+
+    func testCompletionIsImmediateAndUndoRetractsItWithoutWriting() async {
+        let state = DoseLogState()
+        state.configure("user", "family")
+        var writes = 0
+        state.deferCapture(entry(), regimenId: "regimen", name: "Vitamin D") { _ in writes += 1; return Self.captured }
+        XCTAssertEqual(state.provisional.count, 1)
+        XCTAssertTrue(state.blockedIds.contains("regimen"))
+        XCTAssertEqual(writes, 0)
+        state.undo()
+        state.flush()
+        await Task.yield()
+        XCTAssertTrue(state.provisional.isEmpty)
+        XCTAssertFalse(state.blockedIds.contains("regimen"))
+        XCTAssertEqual(writes, 0)
+    }
+
+    func testReadAfterLocalCaptureReleasesTheOfflineGuard() async throws {
+        let state = DoseLogState()
+        state.configure("user", "family")
+        let committed = expectation(description: "Local capture")
+        state.deferCapture(entry(), regimenId: "regimen", name: "Vitamin D") { _ in committed.fulfill(); return Self.captured }
+        // A read while the Undo window is armed must not release it.
+        _ = try await state.readIntakes { [] as [SupplementIntakeOut] }
+        XCTAssertTrue(state.blockedIds.contains("regimen"))
+        state.flush()
+        await fulfillment(of: [committed], timeout: 1)
+        state.handoff([entry()], [])
+        XCTAssertTrue(state.blockedIds.contains("regimen"))
+        _ = try await state.readIntakes { [] as [SupplementIntakeOut] }
+        XCTAssertFalse(state.blockedIds.contains("regimen"))
+        state.reset()
+    }
+
+    func testOldReceiptAndOldSettleCannotReleaseANewerUndoGuard() async throws {
+        let state = DoseLogState()
+        state.configure("user", "family")
+        let committed = expectation(description: "First capture")
+        state.deferCapture(entry(), regimenId: "regimen", name: "Vitamin D") { _ in committed.fulfill(); return Self.captured }
+        state.flush()
+        await fulfillment(of: [committed], timeout: 1)
+        var oldReceipt = entry(); oldReceipt.confirmedId = "server-dose"
+        state.handoff([oldReceipt], ["server-dose"])
+        let newer = OfflineQueue.PendingWrite(idempotencyKey: "new-dose", kind: "supplement_intake", familyId: "family",
+            pathSuffix: "supplements/regimen/log", bodyJson: entry().bodyJson, capturedAtEpochMs: 1)
+        state.deferCapture(newer, regimenId: "regimen", name: "Vitamin D") { _ in XCTFail("Undo must prevent the write"); return Self.captured }
+        state.handoff([oldReceipt], ["server-dose"])
+        XCTAssertTrue(state.blockedIds.contains("regimen"))
+        _ = try await state.readIntakes { [] as [SupplementIntakeOut] }
+        XCTAssertTrue(state.blockedIds.contains("regimen"))
+        state.undo(); state.reset()
+    }
+
+    func testLateCompletionCannotInstallASettleForANewerUndoGuard() async throws {
+        let state = DoseLogState()
+        state.configure("user", "family")
+        let began = expectation(description: "First writer began")
+        let finished = expectation(description: "Old writer finished")
+        let gate = DoseWriterGate()
+        state.deferCapture(entry(), regimenId: "regimen", name: "Vitamin D") { _ in
+            began.fulfill(); await gate.wait(); finished.fulfill(); return Self.captured
+        }
+        state.flush()
+        await fulfillment(of: [began], timeout: 1)
+        var oldReceipt = entry(); oldReceipt.confirmedId = "server-dose"
+        state.handoff([oldReceipt], ["server-dose"])
+        let newer = OfflineQueue.PendingWrite(idempotencyKey: "new-dose", kind: "supplement_intake", familyId: "family",
+            pathSuffix: "supplements/regimen/log", bodyJson: entry().bodyJson, capturedAtEpochMs: 1)
+        state.deferCapture(newer, regimenId: "regimen", name: "Vitamin D") { _ in XCTFail("Undo must prevent the write"); return Self.captured }
+        await gate.open()
+        await fulfillment(of: [finished], timeout: 1)
+        _ = try await state.readIntakes { [] as [SupplementIntakeOut] }
+        XCTAssertTrue(state.blockedIds.contains("regimen"))
+        state.undo(); state.reset()
+    }
+
+    func testReadForAnotherPersonCannotReleaseAnOfflineDose() async throws {
+        let state = DoseLogState()
+        state.configure("user", "family")
+        let committed = expectation(description: "Local capture")
+        state.deferCapture(entry(), regimenId: "regimen", name: "Vitamin D", memberId: "person-a") { _ in committed.fulfill(); return Self.captured }
+        state.flush()
+        await fulfillment(of: [committed], timeout: 1)
+        _ = try await state.readIntakes(memberId: "person-b") { [] as [SupplementIntakeOut] }
+        XCTAssertTrue(state.blockedIds.contains("regimen"))
+        _ = try await state.readIntakes(memberId: "person-a") { [] as [SupplementIntakeOut] }
+        XCTAssertFalse(state.blockedIds.contains("regimen"))
+        state.reset()
+    }
+
+    func testDuplicateTapAndFlushCannotWriteTwiceAndHandoffKeepsTheGuard() async {
+        let state = DoseLogState()
+        state.configure("user", "family")
+        var writes = 0
+        let committed = expectation(description: "One commit")
+        state.deferCapture(entry(), regimenId: "regimen", name: "Vitamin D") { _ in writes += 1; committed.fulfill(); return Self.captured }
+        state.deferCapture(entry(), regimenId: "regimen", name: "Vitamin D") { _ in writes += 1; return Self.captured }
+        state.flush(); state.flush()
+        await fulfillment(of: [committed], timeout: 1)
+        XCTAssertEqual(writes, 1)
+        var receipt = entry()
+        state.handoff([receipt], [])
+        XCTAssertTrue(state.provisional.isEmpty)
+        XCTAssertTrue(state.blockedIds.contains("regimen"))
+        receipt.confirmedId = "server-dose"
+        state.handoff([receipt], ["server-dose"])
+        XCTAssertFalse(state.blockedIds.contains("regimen"))
+        state.reset()
+    }
+
+    /// A committed dose whose answer was lost is HELD as its own keyed
+    /// attempt — never counted as failed and never re-keyed. Its regimen stays guarded and Retry
+    /// resends the identical key and frozen bytes. TWIN: Android DoseLogStateTest
+    /// aLostAnswerIsHeldAndRetryResendsTheSameKeyAndBytes.
+    func testALostDoseAnswerIsHeldAndRetriedWithItsOwnKey() async throws {
+        let state = DoseLogState()
+        state.configure("user", "family")
+        var sent: [WriteSnapshot] = []
+        var lose = true
+        state.deferCapture(entry(), regimenId: "regimen", name: "Vitamin D") { frozen in
+            sent.append(frozen)
+            if lose { lose = false; return FormWriteResult(outcome: nil, error: URLError(.networkConnectionLost)) }
+            return FormWriteResult(outcome: .SYNCED, error: nil)
+        }
+        state.flush()
+        for _ in 0..<100 where state.held.isEmpty { await Task.yield() }
+        let held = try XCTUnwrap(state.held.first)
+        XCTAssertEqual(held.submit.error, KEYED_WRITE_UNKNOWN)
+        XCTAssertTrue(held.submit.canRetry)
+        XCTAssertTrue(state.blockedIds.contains("regimen"), "held: the same regimen cannot be ticked again")
+        state.retryHeld(held.id)
+        for _ in 0..<100 where !state.held.isEmpty { await Task.yield() }
+        XCTAssertEqual(sent.count, 2)
+        XCTAssertEqual(sent[0], sent[1], "Retry is the same key, owner and bytes")
+        XCTAssertEqual(sent[1].key, "capture-dose")
+        XCTAssertEqual(sent[1].bodyJson, entry().bodyJson)
+        XCTAssertTrue(state.held.isEmpty)
+        XCTAssertTrue(state.blockedIds.contains("regimen"), "settled, then guarded until a read shows it")
+        _ = try await state.readIntakes { [] as [SupplementIntakeOut] }
+        XCTAssertFalse(state.blockedIds.contains("regimen"))
+        state.reset()
+    }
+
+    /// An appliance's non-JSON 403 never reached DossierMD: unreachable, so the dose is HELD, not
+    /// reported as refused. TWIN: Android DoseLogState.ended (FormWriteState classifies it UNKNOWN).
+    func testAnApplianceHtml403IsHeldNotRefused() async {
+        let html = ApiError.http(status: 403, body: "<html>captive portal</html>", contentType: "text/html")
+        XCTAssertTrue(OfflinePolicy.isUnreachable(html))
+        XCTAssertFalse(DoseLogState.definiteRefusal(html))
+        XCTAssertTrue(DoseLogState.definiteRefusal(ApiError.http(status: 422, body: #"{"detail":"x"}"#, contentType: "application/json")))
+    }
+
+    /// A definite refusal filed nothing: the dose is released and reported, never held.
+    func testARefusedDoseIsReleasedNotHeld() async {
+        let state = DoseLogState()
+        state.configure("user", "family")
+        let answered = expectation(description: "Refused")
+        state.deferCapture(entry(), regimenId: "regimen", name: "Vitamin D") { _ in
+            answered.fulfill()
+            return FormWriteResult(outcome: nil, error: ApiError.http(status: 422, body: #"{"detail":"Fictional refusal"}"#))
+        }
+        state.flush()
+        await fulfillment(of: [answered], timeout: 1)
+        for _ in 0..<100 where state.blockedIds.contains("regimen") { await Task.yield() }
+        XCTAssertTrue(state.held.isEmpty)
+        XCTAssertFalse(state.blockedIds.contains("regimen"))
+        state.reset()
+    }
+}
+
+private actor DoseWriterGate {
+    private var continuation: CheckedContinuation<Void, Never>?
+    private var opened = false
+    func wait() async {
+        if opened { return }
+        await withCheckedContinuation { continuation = $0 }
+    }
+    func open() { opened = true; continuation?.resume(); continuation = nil }
+}

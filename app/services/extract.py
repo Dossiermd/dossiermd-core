@@ -1,0 +1,1057 @@
+"""Pull text + candidate measurements out of an uploaded document.
+
+Deliberately heuristic and *review-before-import*: we extract a document's text
+layer (PDF via pdfminer, plain text/CSV directly, .eml via the stdlib email parser)
+and run a handful of robust regexes for common vitals/labs. The caller reviews the
+candidates and chooses what to save — so false positives are harmless. No external/LLM
+calls. **Local OCR** is a best-effort fallback for image-only PDFs and image uploads:
+RapidOCR (PP-OCR detection+recognition on ONNX Runtime, weights bundled in the wheel, no
+network) with tesseract behind it; if neither is present it degrades to "".
+"""
+
+from __future__ import annotations
+
+import datetime as _dt
+import email
+import email.policy
+import io
+import math
+import re
+from array import array
+from bisect import bisect_right
+from collections import deque
+from collections.abc import Iterator
+from dataclasses import dataclass
+from functools import lru_cache
+from typing import Any
+
+from app.services.parser_limits import CANDIDATE_MAX, CONTEXT_BYTES, admit_text, limit
+from parser_runner.contract import TEXT_MAX, ParserFailure
+
+
+@dataclass
+class Candidate:
+    metric_type: str
+    value: float
+    value2: float | None
+    unit: str
+    label: str  # the matched snippet (the exact text the value was read from)
+    context: str = ""  # the surrounding line, so the reviewer sees where it came from
+    measured_at: str | None = None  # ISO datetime read from the context line, if any
+    # Aggregate qualifier ("mean"/"min"/"max"/…) when the line describes a summary
+    # statistic rather than a point-in-time reading (e.g. a sleep study's "Mean SpO2
+    # was 96%"). The review UI shows it and default-EXCLUDES such rows — importing a
+    # nightly mean as a moment reading misrepresents the data.
+    qualifier: str | None = None
+    # --- Provenance of the reading, for the supervised review (see extract_llm.py) ---
+    # Which reader produced it: the deterministic regexes, the optional LLM second reader,
+    # or BOTH agreeing. Defaults keep every existing construction site regex-sourced and
+    # fully confident, so nothing changes unless the second reader actually runs.
+    source: str = "regex"  # "regex" | "llm" | "both"
+    confidence: float = 1.0
+    # Set when the two readers disagreed about this reading (a human-readable note naming
+    # both values). The review UI sorts these first — a disagreement is the single best
+    # signal of where a reviewer's attention is worth spending.
+    conflict: str | None = None
+
+
+@dataclass
+class LabCandidate:
+    """A single lab analyte read from a report line — analyte + value (+ the lab's own
+    reference range when printed), for the supervised lab-panel review. The analyte is a
+    ``lab_catalog`` key (matched server-side); everything is reviewer-editable before import."""
+
+    analyte: str  # a lab_catalog key
+    analyte_label: str  # human label (the catalog label, or the raw name if custom)
+    value: float
+    unit: str
+    ref_low: float | None = None  # the range printed ON the report (preferred over the catalog)
+    ref_high: float | None = None
+    label: str = ""  # the raw analyte name as printed
+    context: str = ""  # the full line, so the reviewer sees where it came from
+    collected_on: str | None = None  # ISO date parsed from the line / document
+    # Same provenance triple as Candidate — see extract_llm.py.
+    source: str = "regex"  # "regex" | "llm" | "both"
+    confidence: float = 1.0
+    conflict: str | None = None
+
+
+@dataclass(frozen=True)
+class CandidateResult:
+    measurements: tuple[Candidate, ...]
+    labs: tuple[LabCandidate, ...]
+    document_date: _dt.date | None
+
+
+class SourceContextIndex:
+    """One admitted text and compact newline index shared by every reader."""
+
+    def __init__(self, text: str) -> None:
+        admit_text(text, TEXT_MAX, line_maximum=CONTEXT_BYTES)
+        self.text = text
+        self.starts = array("I", [0])
+        self.starts.extend(i + 1 for i, c in enumerate(text) if c == "\n")
+        self.cache: dict[tuple[int, int, bool], tuple[str, str | None, str | None]] = {}
+
+    def lines(self) -> Iterator[str]:
+        for i, start in enumerate(self.starts):
+            end = self.starts[i + 1] - 1 if i + 1 < len(self.starts) else len(self.text)
+            # splitlines semantics also cover CR and Unicode separators, within one
+            # already admitted physical line rather than a second document-sized list.
+            yield from self.text[start:end].splitlines()
+
+    def context(self, start: int, end: int, day_first: bool) -> tuple[str, str | None, str | None]:
+        key = (start, end, day_first)
+        if key not in self.cache:
+            if end - start > CONTEXT_BYTES:
+                limit()
+            admit_text(self.text[start:end], CONTEXT_BYTES)
+            text = re.sub(r"\s+", " ", self.text[start:end]).strip()
+            when = _find_datetime(text, day_first)
+            agg = _AGGREGATE_RE.search(text)
+            qualifier = _AGGREGATE_CANON.get(agg[1].lower(), agg[1].lower()) if agg else None
+            self.cache[key] = (text, when, qualifier)
+        return self.cache[key]
+
+    def find_many(self, requests: tuple[tuple[float, str], ...]) -> tuple[str, ...]:
+        """Batched substring matching (including numeric substrings, not just tokens).
+
+        Aho-Corasick scans each line once. A state is expanded at most once per
+        line; repeated occurrences cannot repeat the same query's work.
+        """
+        if len(requests) > CANDIDATE_MAX:
+            limit()
+        by_value: dict[str, set[int]] = {}
+        names: set[str] = set()
+        pending: dict[str, dict[str, list[int]]] = {}
+        for i, (value, name) in enumerate(requests):
+            if not math.isfinite(value):
+                raise ValueError("invalid_candidate")
+            needles = {f"{value:g}"}
+            if value == int(value):
+                needles.add(str(int(value)))
+            name = name.strip().lower()
+            for needle in needles:
+                by_value.setdefault(needle, set()).add(i)
+                if name:
+                    names.add(name)
+                    pending.setdefault(needle, {}).setdefault(name, []).append(i)
+        trie: list[dict[str, int]] = [{}]
+        fail = [0]
+        output: list[list[str]] = [[]]
+        for needle in by_value.keys() | names:
+            state = 0
+            for char in needle:
+                if char not in trie[state]:
+                    trie[state][char] = len(trie)
+                    trie.append({})
+                    fail.append(0)
+                    output.append([])
+                state = trie[state][char]
+            output[state].append(needle)
+        queue = deque(trie[0].values())
+        while queue:
+            state = queue.popleft()
+            for char, child in trie[state].items():
+                queue.append(child)
+                fallback = fail[state]
+                while fallback and char not in trie[fallback]:
+                    fallback = fail[fallback]
+                fail[child] = trie[fallback].get(char, 0)
+        fallback_lines = [""] * len(requests)
+        preferred = [""] * len(requests)
+        for raw in self.lines():
+            line = raw.strip()
+            if not line:
+                continue
+            found: set[str] = set()
+            visited: set[int] = set()
+            state = 0
+            for char in line.lower():
+                while state and char not in trie[state]:
+                    state = fail[state]
+                state = trie[state].get(char, 0)
+                match = state
+                while match and match not in visited:
+                    visited.add(match)
+                    found.update(output[match])
+                    match = fail[match]
+            for needle in found:
+                for i in by_value.pop(needle, ()):
+                    if not fallback_lines[i]:
+                        fallback_lines[i] = line[:300]
+                matches = pending.get(needle)
+                if matches is None:
+                    continue
+                # Join through values actually present, never revisit every unresolved
+                # candidate for a repeated name. Each name/value pair resolves once.
+                for name in found & matches.keys():
+                    for i in matches.pop(name):
+                        if not preferred[i]:
+                            preferred[i] = line[:300]
+                if not matches:
+                    del pending[needle]
+            if not by_value and not pending:
+                break
+        return tuple(p or f for p, f in zip(preferred, fallback_lines, strict=True))
+
+
+_MONTHS = {
+    m: i
+    for i, m in enumerate(
+        ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"], 1
+    )
+}
+
+
+def _find_datetime(context: str, day_first: bool = True) -> str | None:
+    """Best-effort timestamp from a reading's context line, so documents that log many
+    readings at different times (e.g. a monitoring report / CGM export) keep each one's own
+    time rather than all sharing one date. `day_first` is the user's date-format preference
+    (the starting point for ambiguous slash dates like 05/06); a clearly-out-of-range
+    component still overrides it. Always reviewer-editable, so a wrong guess is harmless."""
+    # 27/05/25 or 27-05-2025, optional time "10:46[:00]"
+    m = re.search(
+        r"\b(\d{1,2})[/.\-](\d{1,2})[/.\-](\d{2,4})"
+        r"(?:[ T,]+(\d{1,2}):(\d{2})(?::(\d{2}))?)?",
+        context,
+    )
+    if m:
+        a, b, y = int(m[1]), int(m[2]), int(m[3])
+        # Honour the preference, but let an impossible component force the obvious reading.
+        if a > 12 >= b:
+            day, month = a, b
+        elif b > 12 >= a:
+            day, month = b, a
+        else:
+            day, month = (a, b) if day_first else (b, a)
+        result = _build_iso(y, month, day, m[4], m[5], m[6])
+        if result:
+            return result
+    # ISO 2025-05-27 [10:46[:00]]
+    m = re.search(r"\b(\d{4})-(\d{2})-(\d{2})(?:[ T,]+(\d{1,2}):(\d{2})(?::(\d{2}))?)?", context)
+    if m:
+        result = _build_iso(int(m[1]), int(m[2]), int(m[3]), m[4], m[5], m[6])
+        if result:
+            return result
+    # 27 May 2025 / 27 May 25
+    m = re.search(r"\b(\d{1,2})\s+([A-Za-z]{3,9})\.?\s+(\d{2,4})\b", context)
+    if m and m[2][:3].lower() in _MONTHS:
+        return _build_iso(int(m[3]), _MONTHS[m[2][:3].lower()], int(m[1]), None, None, None)
+    return None
+
+
+_DATE_LABEL_RE = re.compile(
+    r"\b(date|dated|collected|collection|sample|reported|report|visit|seen|drawn|received"
+    r"|effective|recorded|recording|measurement|study|performed)\b",
+    re.I,
+)
+# Lines whose date is about the PERSON, never the document — "Date of Birth: 07/03/1987"
+# contains the word "date" and used to win the labelled-date race, filing a 2024 sleep
+# study under 1987. Skip such lines entirely (not even a fallback candidate).
+_NOT_DOC_DATE_RE = re.compile(r"\b(birth|dob|born|geb(?:oren)?)\b", re.I)
+
+
+def _guess_document_date(index: SourceContextIndex, day_first: bool = True) -> _dt.date | None:
+    """Best-effort single 'document date' (the letter/collection date) from a document's
+    header, for sorting + onboarding backfill. Prefers a date on a line that names one
+    ("Date: …", "Collected …", "Recorded …"); else the first plausible non-future date
+    near the top. Date-of-birth lines are never document dates. Day granularity; always
+    overridable in the review UI, so a wrong guess is harmless."""
+    if not index.text:
+        return None
+    today = _dt.date.today()
+    first_any: _dt.date | None = None
+    # 80 non-blank lines: PDF text layers often emit one field per line, so a report's
+    # own date ("Recorded Time …") can sit well below the letterhead block. For the same
+    # reason a bare date line inherits the PREVIOUS line's label — "Date of Birth:" and
+    # "07/03/1987" usually arrive as separate lines. Only a DATELESS line propagates as
+    # a label; a complete "label: date" line must not leak onto its successor.
+    prev_label = ""
+    count = 0
+    header_cursor = 0
+    for line in index.lines():
+        if not line.strip():
+            continue
+        if count == 80:
+            break
+        count += 1
+        scope = f"{prev_label} {line}"
+        start = index.text.find(line, header_cursor)
+        header_cursor = start + len(line)
+        _, iso, _ = index.context(start, header_cursor, day_first)
+        prev_label = "" if iso else line
+        if _NOT_DOC_DATE_RE.search(scope):
+            continue
+        if not iso:
+            continue
+        try:
+            d = _dt.datetime.fromisoformat(iso).date()
+        except ValueError:
+            continue
+        if d > today:  # a future date on a letter is almost never its issue date
+            continue
+        if _DATE_LABEL_RE.search(scope):
+            return d  # a labelled date is the strongest signal
+        if first_any is None:
+            first_any = d
+    return first_any
+
+
+def _build_iso(
+    year: int, month: int, day: int, hh: str | None, mm: str | None, ss: str | None
+) -> str | None:
+    if year < 100:
+        year += 2000
+    try:
+        d = _dt.datetime(year, month, day, int(hh or 0), int(mm or 0), int(ss or 0))
+    except ValueError:
+        return None
+    # Reject implausible years so a stray number isn't read as a date.
+    if not (1900 <= year <= 2100):
+        return None
+    return d.isoformat()
+
+
+@lru_cache(maxsize=1)
+def _rapidocr_engine() -> object | None:
+    """The RapidOCR engine (PP-OCR detection + recognition via ONNX Runtime), or None when
+    the package isn't installed. Cached because a multi-page PDF OCRs page after page in the
+    same sandbox child and model init costs ~0.6s; the process is short-lived either way.
+
+    The ONNX weights ship INSIDE the wheel (``rapidocr/models/*.onnx``, ~32MB), so this never
+    reaches the network — which is what lets it run in the scrubbed-env sandbox child.
+    """
+    try:
+        from rapidocr import RapidOCR
+
+        # ONNX Runtime reads no thread-count environment variable (the sandbox's ORT_NUM_THREADS
+        # is inert): left at -1 it starts one thread per host core. On a 16-core host that ran
+        # into the parser container's --pids-limit, the child aborted ("Resource temporarily
+        # unavailable") and every scan came back empty. Pin both pools on the session itself.
+        engine = RapidOCR(
+            params={
+                "EngineConfig.onnxruntime.intra_op_num_threads": 1,
+                "EngineConfig.onnxruntime.inter_op_num_threads": 1,
+            }
+        )
+        # RapidOCR configures its own logger at INFO on construction and narrates every model
+        # load; the sandbox parent logs the child's stderr, so quiet it AFTER building.
+        import logging
+
+        logging.getLogger("RapidOCR").setLevel(logging.WARNING)
+    except Exception:  # noqa: BLE001 - optional engine; caller falls back to tesseract
+        return None
+    return engine
+
+
+def _ocr_rows(boxes: object, txts: object) -> str:
+    """Reassemble RapidOCR's per-box detections into reading-order LINES.
+
+    **Essential, not cosmetic.** RapidOCR emits one box per text *run*, so a lab row
+    ("Haemoglobin | 14.2 g/dL | (13.0 - 17.0)") arrives as three separate detections in
+    detection order. Everything downstream — ``extract_measurements`` / ``extract_labs``
+    matching an analyte to a value, and the ``context`` line the reviewer is shown — assumes
+    one physical row is one line, which tesseract gave us for free. Emitting the raw box order
+    would break that association even though the characters are more accurate.
+
+    Boxes whose vertical centres sit within ~0.6 of the median glyph height are one row;
+    within a row, order by left edge.
+    """
+    if boxes is None or txts is None:
+        return ""
+    items: list[dict[str, float | str]] = []
+    for box, txt in zip(boxes, txts, strict=False):  # type: ignore[call-overload]
+        text = str(txt).strip()
+        if not text:
+            continue
+        ys = [float(pt[1]) for pt in box]
+        xs = [float(pt[0]) for pt in box]
+        items.append({"y": sum(ys) / len(ys), "x": min(xs), "h": max(ys) - min(ys), "t": text})
+    if not items:
+        return ""
+    heights = sorted(float(i["h"]) for i in items)
+    tol = max(heights[len(heights) // 2] * 0.6, 1.0)
+    items.sort(key=lambda i: float(i["y"]))
+    rows: list[list[dict[str, float | str]]] = []
+    current = [items[0]]
+    for item in items[1:]:
+        mean_y = sum(float(c["y"]) for c in current) / len(current)
+        if abs(float(item["y"]) - mean_y) <= tol:
+            current.append(item)
+        else:
+            rows.append(current)
+            current = [item]
+    rows.append(current)
+    from parser_runner.contract import TEXT_MAX, TextSink
+
+    sink = TextSink(TEXT_MAX + 4)  # One UTF-8 character of lookahead for the output sink.
+    for index, row in enumerate(rows):
+        if index:
+            sink.write("\n")
+        for column, cell in enumerate(sorted(row, key=lambda c: float(c["x"]))):
+            if column:
+                sink.write(" ")
+            sink.write(str(cell["t"]))
+            if sink.truncated:
+                return sink.getvalue()
+    return sink.getvalue()
+
+
+def _ocr_one(image: object) -> str:
+    """OCR one image (PIL image or raw bytes) — RapidOCR first, tesseract as fallback.
+
+    RapidOCR is markedly more accurate on scans and phone photos (tesseract misreads
+    "14.2 g/dL" as "14.2 9/dL" on a blurred printout), but degrading to tesseract keeps the
+    old behaviour whenever the ONNX engine is missing or errors on a given page.
+    """
+    engine = _rapidocr_engine()
+    if engine is not None:
+        try:
+            result = engine(image)  # type: ignore[operator]
+            text = _ocr_rows(getattr(result, "boxes", None), getattr(result, "txts", None))
+            if text.strip():
+                return text
+        except Exception:  # noqa: BLE001, S110 - fall through to tesseract below
+            pass
+    try:
+        import pytesseract
+        from PIL import Image
+
+        img = Image.open(io.BytesIO(image)) if isinstance(image, bytes) else image
+        return pytesseract.image_to_string(img) or ""
+    except Exception:  # noqa: BLE001 - OCR optional; missing binary/lib degrades to ""
+        return ""
+
+
+def _ocr_image_bytes(data: bytes) -> str:
+    """OCR a single image, best-effort; "" when no engine can read it."""
+    return _ocr_one(data)
+
+
+def has_text_layer(content_type: str, filename: str, data: bytes) -> bool:
+    """True when the document carries its own extractable text (a digital PDF / text file).
+
+    Used to decide whether a VISION model should look at the pages at all. A digital PDF's text
+    layer is EXACT; a VLM transcription of the same page is a re-reading that can drift. So the
+    vision tier is for documents that had to be OCR'd, never for ones that didn't. Mirrors the
+    16-character threshold ``extract_text`` already uses to trigger its own OCR fallback.
+    """
+    name = (filename or "").lower()
+    ct = (content_type or "").lower()
+    if ct.startswith("image/") or name.endswith(
+        (".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp", ".webp")
+    ):
+        return False
+    if ct == "application/pdf" or name.endswith(".pdf"):
+        try:
+            from pdfminer.high_level import extract_text_to_fp
+
+            from parser_runner.contract import TextSink
+
+            sink = TextSink()
+            extract_text_to_fp(io.BytesIO(data), sink, output_type="text", codec=None)
+            return len(sink.getvalue().strip()) >= 16
+        except Exception:  # noqa: BLE001 - unreadable PDF: treat as no text layer
+            return False
+    # Everything else (text/CSV/.eml/CDA) is text by construction.
+    return True
+
+
+def rasterize_pages(
+    content_type: str,
+    filename: str,
+    data: bytes,
+    max_pages: int = 8,
+    max_dim: int = 1600,
+    *,
+    output_bytes: int = 16 * 1024**2,
+) -> list[bytes]:
+    """Render a document's pages to PNG bytes, for a downstream vision model.
+
+    **This is a security boundary, not a convenience.** It runs in the parser sandbox child,
+    where the untrusted upload is already being eaten by poppler/PIL. What leaves is a PNG WE
+    re-encoded, so the model tier (the ai sidecar, or a burst worker on another host) never
+    parses attacker-supplied bytes — it only ever sees our own rasters.
+
+    Bounded on purpose: page count, longest edge, and therefore the pipe payload. Returns []
+    for anything not renderable, which the caller treats as "no vision pass available".
+    """
+    from PIL import Image
+
+    from parser_runner.contract import BinarySink, ParserFailure
+
+    name = (filename or "").lower()
+    ct = (content_type or "").lower()
+    images: list[Image.Image] = []
+    try:
+        if ct == "application/pdf" or name.endswith(".pdf"):
+            from pdf2image import convert_from_bytes
+
+            images = convert_from_bytes(data, dpi=200, fmt="png", last_page=max_pages)[:max_pages]
+        elif ct.startswith("image/") or name.endswith(
+            (".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp", ".webp")
+        ):
+            images = [Image.open(io.BytesIO(data))]
+    except Exception:  # noqa: BLE001 - unrenderable input is an expected outcome
+        return []
+
+    out: list[bytes] = []
+    for img in images:
+        try:
+            page = img.convert("RGB")
+            longest = max(page.size)
+            if longest > max_dim:
+                scale = max_dim / longest
+                page = page.resize((int(page.width * scale), int(page.height * scale)))
+            buf = BinarySink(output_bytes - sum(map(len, out)))
+            page.save(buf, format="PNG", optimize=True)
+            out.append(buf.getvalue())
+        except ParserFailure:
+            raise
+        except Exception:  # noqa: BLE001, S112 - skip an unencodable page, keep the rest
+            continue
+    return out
+
+
+def _strip_html(text: str) -> str:
+    """Replace complete tag spans once; keep an unclosed trailing span verbatim."""
+    admit_text(text, TEXT_MAX)
+    out = []
+    start = 0
+    while start < len(text):
+        opening = text.find("<", start)
+        if opening < 0:
+            out.append(text[start:])
+            break
+        closing = text.find(">", opening + 1)
+        if closing < 0:
+            out.append(text[start:])
+            break
+        if closing == opening + 1:  # old <[^>]+> does not match <>
+            out.append(text[start : closing + 1])
+            start = closing + 1
+            continue
+        out.append(text[start:opening])
+        out.append(" ")
+        start = closing + 1
+    return "".join(out)
+
+
+def _extract_cda(data: bytes) -> str:
+    """Bounded XML target: narrative order without a tree or recursive text walk."""
+    from app.services.parser_limits import BoundedXmlTarget, parse_xml
+    from parser_runner.contract import TextSink
+
+    class Narrative(BoundedXmlTarget):
+        def __init__(self) -> None:
+            super().__init__()
+            self.valid = False
+            self.sections: list[dict[str, str]] = []
+            self.active_sections: list[tuple[int, dict[str, str]]] = []
+            self.titles: list[str] = []
+            self.capture: tuple[int, str, dict[str, str] | None] | None = None
+            self.chunks: list[str] = []
+            self.parts: list[str] = []
+            self.used = 0
+
+        def flush(self) -> None:
+            part = "".join(self.chunks).strip()
+            self.chunks.clear()
+            if part:
+                self.parts.append(part)
+
+        def on_start(self, tag: str, attrs: dict[str, str]) -> None:
+            if len(self.stack) == 1:
+                self.valid = tag == "clinicaldocument"
+            if not self.valid:
+                return
+            if self.capture is not None:
+                self.flush()
+                return
+            if tag == "section":
+                self.sections.append({})
+                self.active_sections.append((len(self.stack), self.sections[-1]))
+            parent = self.stack[-2].tag if len(self.stack) > 1 else None
+            if (tag == "title" and len(self.stack) == 2) or (
+                parent == "section" and tag in ("title", "text")
+            ):
+                self.capture = (
+                    len(self.stack),
+                    tag,
+                    self.active_sections[-1][1] if parent == "section" else None,
+                )
+                self.parts = []
+
+        def data(self, text: str) -> None:
+            super().data(text)
+            if self.capture is not None:
+                self.used += len(text.encode("utf-8"))
+                if self.used > TEXT_MAX:
+                    limit()
+                self.chunks.append(text)
+
+        def on_end(self, tag: str, text: str) -> None:
+            if self.capture is not None:
+                self.flush()
+                depth, field, section = self.capture
+                if depth == len(self.stack):
+                    value = " ".join(self.parts)
+                    if section is None:
+                        self.titles.append(value)
+                    else:
+                        section[field] = value
+                    self.capture = None
+                    self.parts = []
+            if self.active_sections and self.active_sections[-1][0] == len(self.stack):
+                self.active_sections.pop()
+
+    target = Narrative()
+    try:
+        parse_xml(data, target)
+    except ParserFailure:
+        raise
+    except Exception:  # noqa: BLE001 -- malformed CDA remains empty
+        return ""
+    sink = TextSink()
+    blocks = iter(target.titles)
+    for block in blocks:
+        if block:
+            sink.write(block)
+            sink.write("\n\n")
+    for section in target.sections:
+        block = "\n".join(section[k] for k in ("title", "text") if section.get(k))
+        if block:
+            sink.write(block)
+            sink.write("\n\n")
+        if sink.truncated:
+            limit()
+    return sink.getvalue().strip()
+
+
+def extract_with_coverage(
+    content_type: str, filename: str, data: bytes
+) -> tuple[str, dict[str, Any]]:
+    """Parser provenance shared by isolated and explicitly in-process paths.
+
+    Text on one page cannot verify adjacent image-only pages. OCR describes only
+    the supplied image/page, never whether the original report was cropped.
+    The sandbox coverage type imports only the standard library.
+    """
+    from dataclasses import asdict, replace
+
+    from parser_runner.contract import ExtractionCoverage, TextSink
+
+    name = (filename or "").lower()
+    ct = (content_type or "").lower()
+    coverage = ExtractionCoverage()
+    sink = TextSink()
+    if ct == "application/pdf" or name.endswith(".pdf"):
+        text = ""
+        try:
+            from pdfminer.high_level import extract_pages, extract_text_to_fp
+            from pdfminer.layout import LTContainer, LTImage, LTTextContainer
+
+            extract_text_to_fp(io.BytesIO(data), sink, output_type="text", codec=None)
+            text = sink.getvalue()
+            total = read = 0
+            has_images = False
+
+            def contains_image(item: object) -> bool:
+                return isinstance(item, LTImage) or (
+                    isinstance(item, LTContainer) and any(contains_image(child) for child in item)
+                )
+
+            for page in extract_pages(io.BytesIO(data)):
+                total += 1
+                read += any(
+                    isinstance(item, LTTextContainer) and item.get_text().strip() for item in page
+                )
+                has_images |= contains_image(page)
+            if len(text.strip()) >= 16:
+                coverage = ExtractionCoverage(
+                    method="pdf_text",
+                    pages_total=total,
+                    pages_read=read,
+                    completeness="complete"
+                    if total and read == total and not has_images
+                    else "unknown",
+                )
+                if sink.truncated:
+                    coverage = replace(coverage, text_truncated=True, completeness="partial")
+                return text, asdict(coverage)
+            # Bound poppler itself, as in the existing text-only OCR path. Count
+            # actual nonempty OCR outputs, not just pages sent to the engine.
+            from pdf2image import convert_from_bytes
+
+            images = convert_from_bytes(data, dpi=200, fmt="png", last_page=10)[:10]
+            ocr_sink = TextSink()
+            read_pages = 0
+            for image in images:
+                page_text = _ocr_one(image)
+                read_pages += bool(page_text.strip())
+                if ocr_sink.retained_bytes:
+                    ocr_sink.write("\n")
+                ocr_sink.write(page_text)
+                if ocr_sink.truncated:
+                    break
+            ocr_text = ocr_sink.getvalue()
+            coverage = ExtractionCoverage(
+                method="ocr",
+                pages_total=total,
+                pages_read=read_pages,
+                text_truncated=ocr_sink.truncated,
+                completeness="partial" if total > len(images) or ocr_sink.truncated else "unknown",
+            )
+            return ocr_text or text, asdict(coverage)
+        except Exception:  # noqa: BLE001 - unreadable/unsupported input is expected
+            if sink.truncated:
+                coverage = replace(coverage, text_truncated=True, completeness="partial")
+            return text, asdict(coverage)
+    plain = (
+        (ct.startswith("text/") or name.endswith((".txt", ".csv", ".md", ".log")))
+        and ct != "text/xml"
+        and not name.endswith(".xml")
+    )
+    if plain:
+        text, was_truncated = _decode_plain_text(data)
+    else:
+        text, was_truncated = extract_text(content_type, filename, data), False
+    if ct.startswith("image/") or name.endswith(
+        (".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp", ".webp")
+    ):
+        coverage = ExtractionCoverage(method="ocr")
+    elif ct.startswith("text/") or name.endswith((".txt", ".csv", ".md", ".log")):
+        # XML/CDA extraction selects narrative; it does not read the whole input.
+        is_xml = ct == "text/xml" or name.endswith(".xml")
+        coverage = ExtractionCoverage(
+            method="text", completeness="complete" if text and not is_xml else "unknown"
+        )
+    sink.write(text)
+    if sink.truncated or was_truncated:
+        coverage = replace(coverage, text_truncated=True, completeness="partial")
+    return sink.getvalue(), asdict(coverage)
+
+
+def _decode_plain_text(data: bytes) -> tuple[str, bool]:
+    import codecs
+
+    from parser_runner.contract import TextSink
+
+    sink = TextSink()
+    decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
+    for offset in range(0, len(data), 4096):
+        sink.write(decoder.decode(data[offset : offset + 4096], final=offset + 4096 >= len(data)))
+        if sink.truncated:
+            break
+    return sink.getvalue(), sink.truncated
+
+
+def extract_text(content_type: str, filename: str, data: bytes) -> str:
+    """Best-effort plain text from a document. Returns "" when nothing readable."""
+    name = (filename or "").lower()
+    ct = (content_type or "").lower()
+    try:
+        if (
+            ct == "application/x-cdax"
+            or ct in ("application/xml", "text/xml")
+            or name.endswith((".cdax", ".xml"))
+        ):
+            return _extract_cda(data)
+        if ct == "application/pdf" or name.endswith(".pdf"):
+            return extract_with_coverage(content_type, filename, data)[0]
+        image_exts = (".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp", ".webp")
+        if ct.startswith("image/") or name.endswith(image_exts):
+            return _ocr_image_bytes(data)
+        if ct == "message/rfc822" or name.endswith(".eml"):
+            # compat32 has no get_body and leaves quoted-printable bodies encoded.
+            # Multipart/QP regressions are pinned in tests/test_extract.py.
+            msg = email.message_from_bytes(data, policy=email.policy.default)
+            from parser_runner.contract import TEXT_MAX, TextSink
+
+            sink = TextSink(TEXT_MAX + 4)
+            for h in ("From", "To", "Date", "Subject"):
+                try:
+                    value = msg.get(h)
+                except Exception:  # noqa: BLE001 - a hostile header must not erase the body
+                    value = None
+                if value:
+                    sink.write(f"{h}: ")
+                    sink.write(str(value))
+                    sink.write("\n")
+            body = msg.get_body(preferencelist=("plain", "html"))
+            if body is not None:
+                payload = body.get_content()
+                if isinstance(payload, str):
+                    sink.write(_strip_html(payload))
+            return sink.getvalue()
+        if ct.startswith("text/") or name.endswith((".txt", ".csv", ".md", ".log")):
+            return _decode_plain_text(data)[0]
+    except ParserFailure:
+        raise
+    except Exception:  # noqa: BLE001 — extraction is best-effort; never raise to the caller
+        return ""
+    return ""
+
+
+# Each pattern: (metric_type, unit, compiled regex). The regex captures value (and
+# value2 for paired). Anchored to a keyword so stray numbers aren't grabbed.
+_NUM = r"(\d{1,3}(?:\.\d{1,2})?)"
+_PATTERNS: list[tuple[str, str, re.Pattern[str]]] = [
+    (
+        "blood_pressure",
+        "mmHg",
+        # \bbp\b so "bp" doesn't match inside "bpm" (which would read "bpm (27/05" as 27/05).
+        re.compile(r"(?:blood pressure|\bbp\b)\D{0,12}(\d{2,3})\s*/\s*(\d{2,3})", re.I),
+    ),
+    ("weight", "kg", re.compile(rf"weight\D{{0,12}}{_NUM}\s*(?:kg|kilograms?)", re.I)),
+    ("weight", "lb", re.compile(rf"weight\D{{0,12}}{_NUM}\s*(?:lb|lbs|pounds?)", re.I)),
+    ("height", "cm", re.compile(rf"height\D{{0,12}}{_NUM}\s*cm", re.I)),
+    # (?<![/\w])hr\b: no word char before (not inside a word) AND no "/" — otherwise the
+    # per-hour unit of sleep-study indices ("CnAHI = 0.4/hr") reads as a 0.4 bpm pulse.
+    (
+        "heart_rate",
+        "bpm",
+        re.compile(rf"(?:heart rate|pulse|(?<![/\w])hr\b)\D{{0,12}}{_NUM}\s*(?:bpm)?", re.I),
+    ),
+    (
+        "blood_glucose",
+        "mmol/L",
+        re.compile(rf"(?:glucose|hba1c|blood sugar)\D{{0,14}}{_NUM}\s*mmol", re.I),
+    ),
+    ("blood_glucose", "mg/dL", re.compile(rf"(?:glucose|blood sugar)\D{{0,14}}{_NUM}\s*mg", re.I)),
+    ("temperature", "°C", re.compile(rf"temp(?:erature)?\D{{0,12}}{_NUM}\s*(?:°\s*)?c", re.I)),
+    (
+        "oxygen_saturation",
+        "%",
+        re.compile(rf"(?:spo2|oxygen saturation|o2 sat)\D{{0,12}}{_NUM}\s*%?", re.I),
+    ),
+    # Start once per word; a possessive non-digit suffix cannot rescan overlapping
+    # "respirat" prefixes or consume the leading digits of an attached reading.
+    (
+        "respiratory_rate",
+        "/min",
+        re.compile(rf"\brespirat[^\W\d]*+\D{{0,12}}{_NUM}", re.I),
+    ),
+]
+
+
+# Physiologically plausible bounds per (metric, unit) — anything outside is chart-axis /
+# threshold / index junk, not a reading (a 3% SpO2 or 0.4 bpm pulse is never real data).
+_PLAUSIBLE: dict[tuple[str, str], tuple[float, float]] = {
+    ("blood_pressure", "mmHg"): (40, 260),  # systolic; diastolic checked via _BP_DIASTOLIC
+    ("weight", "kg"): (1, 500),
+    ("weight", "lb"): (2, 1100),
+    ("height", "cm"): (30, 250),
+    ("heart_rate", "bpm"): (20, 250),
+    ("blood_glucose", "mmol/L"): (0.5, 50),
+    ("blood_glucose", "mg/dL"): (10, 900),
+    ("temperature", "°C"): (30, 45),
+    ("oxygen_saturation", "%"): (50, 100),
+    ("respiratory_rate", "/min"): (4, 60),
+}
+_BP_DIASTOLIC = (20, 200)
+
+# A comparator between keyword and value means the line states a THRESHOLD or a
+# time-in-band ("SpO2 > 3% ODI", "SpO2 Time < 90%", "% SpO2 below 60%"), not a reading.
+_COMPARATOR_RE = re.compile(r"[<>≤≥]|\b(below|above|under|over|less than|greater than)\b", re.I)
+
+# The value is a per-hour index ("desaturations = 1.8/hr"), not a measurement.
+_PER_HOUR_RE = re.compile(r"^\s*/\s*h(?:r|our)?s?\b", re.I)
+
+# Summary statistics — real data, but NOT a point-in-time reading. Flagged (not dropped)
+# so the reviewer sees "mean" and the row defaults to excluded.
+_AGGREGATE_RE = re.compile(
+    r"\b(mean|average|avg|median|nadir|baseline|min(?:imum)?|max(?:imum)?|lowest|highest|peak)\b",
+    re.I,
+)
+_AGGREGATE_CANON = {
+    "average": "mean",
+    "avg": "mean",
+    "minimum": "min",
+    "lowest": "min",
+    "nadir": "min",
+    "maximum": "max",
+    "highest": "max",
+    "peak": "max",
+}
+
+
+def _extract_measurements(index: SourceContextIndex, day_first: bool = True) -> list[Candidate]:
+    """Heuristic candidate measurements from text. De-duplicated by (metric, value, time).
+    `day_first` is the user's date-format preference for parsing ambiguous dates."""
+    text = index.text
+    out: list[Candidate] = []
+    seen: set[tuple[str, float, float | None, str | None]] = set()
+    for metric, unit, pattern in _PATTERNS:
+        cursor = 0
+        for m in pattern.finditer(text):
+            try:
+                value = float(m.group(1))
+                value2 = float(m.group(2)) if metric == "blood_pressure" else None
+            except (ValueError, IndexError):
+                continue
+            snippet = re.sub(r"\s+", " ", m.group(0)).strip()
+            # Thresholds/time-in-band ("SpO2 > 3%", "Time < 90%") are definitions, not data.
+            if _COMPARATOR_RE.search(snippet):
+                continue
+            # "1.8/hr" after the value = a per-hour index (AHI/ODI/…), never a reading.
+            if _PER_HOUR_RE.match(text[m.end(1) : m.end(1) + 10]):
+                continue
+            # Physiological plausibility — kills chart-axis and stray-number junk.
+            lo, hi = _PLAUSIBLE.get((metric, unit), (float("-inf"), float("inf")))
+            if not (lo <= value <= hi):
+                continue
+            if value2 is not None and not (_BP_DIASTOLIC[0] <= value2 <= _BP_DIASTOLIC[1]):
+                continue
+            # The full line the match sits on — context for the reviewer to verify it.
+            while cursor + 1 < len(index.starts) and index.starts[cursor + 1] <= m.start():
+                cursor += 1
+            end_line = bisect_right(index.starts, m.end())
+            line_end = index.starts[end_line] - 1 if end_line < len(index.starts) else len(text)
+            context, measured_at, qualifier = index.context(
+                index.starts[cursor], line_end, day_first
+            )
+            # Include the timestamp in the dedup key so the same value at different times
+            # (e.g. 84 bpm at 10:46 and at 11:30) is kept as two distinct readings.
+            key = (metric, value, value2, measured_at)
+            if key in seen:
+                continue
+            if len(out) >= CANDIDATE_MAX:
+                limit()
+            seen.add(key)
+            out.append(
+                Candidate(
+                    metric,
+                    value,
+                    value2,
+                    unit,
+                    snippet[:120],
+                    context[:300],
+                    measured_at,
+                    qualifier,
+                )
+            )
+    return out
+
+
+# A standalone number (space-/line-bounded so digits WITHIN a name — B12, T3, HbA1c — aren't
+# read as the value). Allows a trailing % / bracket so "6.1%" and "142(135-145)" split right.
+# A printed reference range: "(135 - 145)", "[3.5-5.1]", "135-145".
+_LAB_REF_RE = re.compile(r"[(\[]?\s*(\d+(?:\.\d+)?)\s*[-–—]\s*(\d+(?:\.\d+)?)\s*[)\]]?")
+# Common lab units — parsed from the report when present, else the catalog's canonical unit.
+_LAB_UNIT_PATTERN = (
+    r"%|mmol/mol|mmol/L|mmol/l|mg/dL|mg/dl|g/L|g/dL|g/l|U/L|IU/L|mIU/L|umol/L|µmol/L|μmol/L|nmol/L"
+    r"|pmol/L|ng/mL|ng/dL|ug/L|µg/L|mg/L|fL|mL/min(?:/1\.73 ?m2)?|x?10\^?\d+/?L?|mm/hr|ratio"
+)
+_LAB_UNIT_RE = re.compile(rf"({_LAB_UNIT_PATTERN})", re.I)
+# A standalone result value. The trailing context may be whitespace/end/%/bracket **or a unit
+# run straight onto the digits** — OCR of a scan routinely drops the thin space in "72 nmol/L",
+# and without that alternative the line matches no value at all and the analyte is silently
+# DROPPED rather than mis-read. A missing reading is worse than a wrong one: nothing signals it.
+_LAB_VALUE_RE = re.compile(
+    rf"(?:^|\s)(-?\d+(?:\.\d+)?)(?=$|[\s%(\[]|(?:{_LAB_UNIT_PATTERN}))", re.I
+)
+
+
+def _extract_lab_results(
+    index: SourceContextIndex,
+    doc_date: _dt.date | None,
+    day_first: bool = True,
+    *,
+    existing: int = 0,
+) -> list[LabCandidate]:
+    """Heuristic lab analytes from a report's text: one analyte per line
+    (``<name> <value> <unit> (<ref range>)``), gated by the ``lab_catalog`` vocabulary so only
+    recognised analytes become candidates. Best-effort + fully reviewer-editable, like
+    ``extract_measurements``. Dedup by (analyte, value)."""
+    from app.services import lab_catalog
+
+    out: list[LabCandidate] = []
+    seen: set[tuple[str, float]] = set()
+    for raw in index.lines():
+        line = re.sub(r"\s+", " ", raw).strip()
+        if not line or len(line) > 200:
+            continue
+        nums = list(_LAB_VALUE_RE.finditer(line))
+        if not nums:
+            continue
+        # The analyte name is the text before the FIRST standalone number.
+        name = line[: nums[0].start(1)].strip(" :\t-.–")
+        key = lab_catalog.match_analyte(name)
+        if key is None:
+            continue
+        # Choose the VALUE as the first standalone number immediately followed by a unit or a
+        # reference range, so an analyte name that itself contains a number ("Vitamin D 25-OH 45
+        # nmol/L") doesn't mistake the in-name number for the result. Fall back to the first.
+        mval = next(
+            (
+                m
+                for m in nums
+                if _LAB_UNIT_RE.match(line[m.end(1) :].lstrip())
+                or _LAB_REF_RE.match(line[m.end(1) :].lstrip())
+            ),
+            nums[0],
+        )
+        value = float(mval.group(1))
+        if not math.isfinite(value):
+            continue
+        rest = line[mval.end(1) :]
+        cat = lab_catalog.CATALOG.get(key, {})
+        munit = _LAB_UNIT_RE.search(rest)
+        unit = munit.group(0) if munit else (cat.get("unit") or "")
+        # A printed reference range wins over the catalog default (labs/assays differ). Search
+        # after the unit so a unit like "10^9/L" isn't mistaken for a range.
+        ref_low = ref_high = None
+        ref_search_from = munit.end() if munit else 0
+        mref = _LAB_REF_RE.search(rest[ref_search_from:])
+        if mref:
+            ref_low, ref_high = float(mref.group(1)), float(mref.group(2))
+        # A lab panel's collected_on is a DATE — slice off any time so it satisfies the
+        # date-only LabPanelCreate.collected_on (a datetime string would 422 on save).
+        found_at = _find_datetime(line, day_first)
+        collected = (found_at[:10] if found_at else None) or (
+            doc_date.isoformat() if doc_date else None
+        )
+        dedup = (key, value)
+        if dedup in seen:
+            continue
+        if len(out) + existing >= CANDIDATE_MAX:
+            limit()
+        seen.add(dedup)
+        out.append(
+            LabCandidate(
+                analyte=key,
+                analyte_label=str(cat.get("label") or name),
+                value=value,
+                unit=unit,
+                ref_low=ref_low,
+                ref_high=ref_high,
+                label=name[:80],
+                context=line[:300],
+                collected_on=collected,
+            )
+        )
+    return out
+
+
+def guess_document_date(text: str, day_first: bool = True) -> _dt.date | None:
+    return _guess_document_date(SourceContextIndex(text), day_first)
+
+
+def extract_candidates(
+    text: str, *, day_first: bool = True, _index: SourceContextIndex | None = None
+) -> CandidateResult:
+    index = _index or SourceContextIndex(text)
+    measurements = _extract_measurements(index, day_first)
+    document_date = _guess_document_date(index, day_first)
+    labs = _extract_lab_results(index, document_date, day_first, existing=len(measurements))
+    return CandidateResult(tuple(measurements), tuple(labs), document_date)
+
+
+def extract_measurements(text: str, day_first: bool = True) -> list[Candidate]:
+    return list(extract_candidates(text, day_first=day_first).measurements)
+
+
+def extract_lab_results(text: str, day_first: bool = True) -> list[LabCandidate]:
+    return list(extract_candidates(text, day_first=day_first).labs)

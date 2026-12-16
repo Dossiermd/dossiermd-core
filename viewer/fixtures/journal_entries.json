@@ -1,0 +1,27 @@
+[
+  {
+    "id": "aa000000-0000-4000-8000-000000000023",
+    "member_id": "11111111-1111-4111-8111-111111111111",
+    "entry_date": "2026-07-14",
+    "text": "Migraine day. Slept badly, skipped lunch, and it hit by mid-morning.",
+    "mood": 2,
+    "tags": [
+      "poor sleep",
+      "skipped meal"
+    ],
+    "record_ids": [
+      "0a0b0101-0000-4000-8000-000000000101"
+    ]
+  },
+  {
+    "id": "aa000000-0000-4000-8000-000000000024",
+    "member_id": "11111111-1111-4111-8111-111111111111",
+    "entry_date": "2026-07-20",
+    "text": "Ran the lakeside loop before breakfast. Best I have felt in weeks.",
+    "mood": 5,
+    "tags": [
+      "exercise"
+    ],
+    "record_ids": []
+  }
+]

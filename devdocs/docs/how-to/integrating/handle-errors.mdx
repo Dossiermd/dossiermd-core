@@ -1,0 +1,196 @@
+---
+title: "Handle errors and status codes"
+sidebar_label: "Handle errors"
+sidebar_position: 2
+description: "Read the public API's error shape, decide per status code whether to fix, skip, wait or retry, and avoid the mistakes that end a script's access."
+---
+
+# Handle errors and status codes
+
+This guide shows how a script should read a refusal from `/api/v1` and what to do for each status
+code. It assumes you can already make a call; if not, start with
+[Make your first API call](../../tutorials/first-api-call.mdx).
+
+## Read the error shape
+
+The public API answers a refusal with one JSON shape:
+
+```json
+{"error": {"code": "forbidden", "message": "this token lacks the 'measurements:write' scope"}}
+```
+
+- `error.code` is stable. Branch on it.
+- `error.message` is for people. Log it, but do not parse it.
+- Some refusals add a `detail` object with more fields, for example `retry_after_seconds` on a
+  `429`. Read it when you need those fields.
+
+Messages never repeat the values you sent, because those values can be health data. A
+validation error names each failing field and the reason only.
+
+A few refusals come from in front of the API's error handler and have only a `detail` field: an
+oversized body (`413`) and errors from your reverse proxy. Handle any non-2xx answer without an
+`error` object by its status code alone.
+
+## Decide what to do for each status
+
+| Status | `error.code` | What it means | What to do |
+| --- | --- | --- | --- |
+| 400 | `error` | The request is inconsistent, for example a repeating event with no repeat unit | Fix the request. Do not retry it unchanged. |
+| 401 | `unauthorized` | The token is missing, wrong, expired or revoked | Stop. Ask the person for a new token. |
+| 403 | `forbidden` | The token is valid but lacks the scope this operation needs | Skip this operation, or ask for a token with that scope. |
+| 404 | `not_found` | The resource does not exist in the token's family, or the operator has switched the public API or that feature off for the family | Stop calling this operation. Retrying does not help. |
+| 409 | `conflict` | A clash, for example a write with the same `Idempotency-Key` still running | Wait a second, then retry the same request with the same key. |
+| 413 | `payload_too_large`, or no `error` object | The body is too large (JSON bodies are capped at 8 MiB) | Send less per request, for example a smaller batch. |
+| 422 | `validation_error` or a specific code | The request failed validation | Fix the request. See [Specific codes](#specific-codes). |
+| 428 | `error` | The family is a [zero-standing-key family](../../explanation/security/encryption-model.md#zero-standing-key-families) and the server could not open it for this request. Either too much data added without a key is waiting (for example by a write-only token or a connected service), or the token's copy of the family key no longer matches | Stop and tell the person. A member opening the app clears waiting data; if the refusal continues, ask for a new token. Do not retry in a loop. |
+| 429 | `rate_limited` | The token's rate limit is spent | Wait for `Retry-After` seconds. See [Work within rate limits](stay-within-rate-limits.mdx). |
+| 503 | `kms_busy`, `restore_replay_pending` or `restore_gate_busy` | The server is busy or recovering | Wait for `Retry-After` seconds, then retry. |
+| Other 5xx | varies | The server or the proxy failed | Retry later with backoff. Use an `Idempotency-Key` on writes. |
+
+Two rules matter more than the rest:
+
+- **Never retry a 401 in a loop.** The token will not start working. Report it and stop.
+- **Treat 403 as "skip", not "fail".** A narrow token is a valid setup. The Home Assistant
+  integration hides the entities a token cannot serve instead of failing.
+
+On a write or a single resource, unknown ids and ids from another family both return `404`, with
+the same body. The API does not tell you which. A list filtered by a `member_id` that is not in
+the family returns an empty list.
+
+## Specific codes
+
+These codes appear in `error.code` in place of the generic one. Each operation's page in the
+[HTTP API reference](/reference/api/dossiermd-api) lists the refusals it can return.
+
+| Code | Status | Meaning |
+| --- | --- | --- |
+| `measurement_unit_unsupported` | 422 | A known metric was sent with a unit it does not accept |
+| `measurement_value_out_of_bounds` | 422 | A value is outside what the metric allows |
+| `server_derived_field` | 422 | The request contains a `canonical_*` field, which only the server writes |
+| `measurement_window_invalid` | 422 | `start`, `end` or `tz` on a measurement read is not valid |
+| `raw_window_too_large` | 422 | The measurement window holds more than 100,000 readings; choose a shorter one |
+| `invalid_history_cursor` | 422 | A lab page cursor does not belong to this list; start again without it |
+| `history_page_too_large` | 422 | One lab panel alone is over the page budget |
+| `measurement_data_unreadable` | 409 | Stored measurement data could not be read |
+| `kms_busy` | 503 | The key service is busy; wait for `Retry-After` seconds |
+
+## Handle errors in code
+
+This example retries only what is worth retrying: `429`, `503` and network failures. It stops on
+`401` and reports `403` as a missing scope.
+
+<Tabs groupId="language">
+<TabItem value="curl" label="curl">
+
+```bash
+# Print the status code with the body, so a script can branch on it.
+curl -s -w '\n%{http_code}\n' \
+  -H "Authorization: Bearer $DOSSIERMD_TOKEN" \
+  "$DOSSIERMD_URL/api/v1/measurements/latest"
+```
+
+The last line is the status code. Use `curl -i` to see headers such as `Retry-After`.
+
+</TabItem>
+<TabItem value="python" label="Python">
+
+```python
+import os
+import time
+
+import requests
+
+BASE = os.environ["DOSSIERMD_URL"] + "/api/v1"
+HEADERS = {"Authorization": "Bearer " + os.environ["DOSSIERMD_TOKEN"]}
+RETRYABLE = {429, 502, 503, 504}
+
+
+class TokenRejected(Exception):
+    """401: the token no longer works. Ask the person for a new one."""
+
+
+class MissingScope(Exception):
+    """403: the token does not hold the scope this call needs."""
+
+
+def call(method, path, attempts=5, **kwargs):
+    for attempt in range(attempts):
+        try:
+            response = requests.request(
+                method, BASE + path, headers=HEADERS, timeout=30, **kwargs
+            )
+        except requests.ConnectionError:
+            time.sleep(2**attempt)
+            continue
+        if response.ok:
+            return response.json()
+        try:
+            code = response.json().get("error", {}).get("code")
+        except ValueError:  # not JSON, for example a proxy's error page
+            code = None
+        if response.status_code == 401:
+            raise TokenRejected(code)
+        if response.status_code == 403:
+            raise MissingScope(code)
+        if response.status_code in RETRYABLE:
+            time.sleep(int(response.headers.get("Retry-After", 2**attempt)))
+            continue
+        response.raise_for_status()
+    raise RuntimeError(f"gave up on {method} {path} after {attempts} attempts")
+
+
+print(call("GET", "/measurements/latest"))
+```
+
+</TabItem>
+<TabItem value="javascript" label="JavaScript">
+
+```js
+const base = `${process.env.DOSSIERMD_URL}/api/v1`;
+const headers = { Authorization: `Bearer ${process.env.DOSSIERMD_TOKEN}` };
+const RETRYABLE = new Set([429, 502, 503, 504]);
+const sleep = (seconds) => new Promise((done) => setTimeout(done, seconds * 1000));
+
+async function call(method, path, { body, attempts = 5 } = {}) {
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    let response;
+    try {
+      response = await fetch(base + path, {
+        method,
+        headers: body ? { ...headers, "Content-Type": "application/json" } : headers,
+        body: body ? JSON.stringify(body) : undefined,
+      });
+    } catch {
+      await sleep(2 ** attempt); // network failure
+      continue;
+    }
+    if (response.ok) return response.json();
+    const code = (await response.json().catch(() => ({}))).error?.code;
+    if (response.status === 401) throw new Error(`token rejected (${code})`);
+    if (response.status === 403) throw new Error(`missing scope (${code})`);
+    if (RETRYABLE.has(response.status)) {
+      await sleep(Number(response.headers.get("Retry-After") ?? 2 ** attempt));
+      continue;
+    }
+    throw new Error(`HTTP ${response.status} ${code}`);
+  }
+  throw new Error(`gave up on ${method} ${path}`);
+}
+
+console.log(await call("GET", "/measurements/latest"));
+```
+
+</TabItem>
+</Tabs>
+
+:::warning[Retrying a write can duplicate it]
+A write that timed out may have been saved. Before you retry a `POST`, send an `Idempotency-Key`
+so the server can tell a retry from a new write. Not every write supports one.
+[Make writes safe to retry](retry-writes-safely.mdx) lists which do.
+:::
+
+## Related
+
+- [Work within rate limits](stay-within-rate-limits.mdx)
+- [Make writes safe to retry](retry-writes-safely.mdx)
+- [The HTTP API reference](/reference/api/dossiermd-api)

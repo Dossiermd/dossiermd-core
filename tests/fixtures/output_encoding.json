@@ -1,0 +1,101 @@
+{
+  "comment": "Markup vectors: Python markup_text (app/services/output_encoding.py) and web escapeMarkupText (web/src/lib/outputEncoding.ts) must both produce `encoded`; parsing `encoded` as XML text yields `decoded`.",
+  "markup": [
+    {
+      "name": "ampersand",
+      "input": "A & B && C",
+      "encoded": "A &amp; B &amp;&amp; C",
+      "decoded": "A & B && C"
+    },
+    {
+      "name": "img onerror",
+      "input": "<img src=x onerror=\"alert(1)\">",
+      "encoded": "&lt;img src=x onerror=&quot;alert(1)&quot;&gt;",
+      "decoded": "<img src=x onerror=\"alert(1)\">"
+    },
+    {
+      "name": "quotes",
+      "input": "It's \"quoted\"",
+      "encoded": "It&#x27;s &quot;quoted&quot;",
+      "decoded": "It's \"quoted\""
+    },
+    {
+      "name": "terminators",
+      "input": "</title></script><!--x-->",
+      "encoded": "&lt;/title&gt;&lt;/script&gt;&lt;!--x--&gt;",
+      "decoded": "</title></script><!--x-->"
+    },
+    {
+      "name": "literal entity",
+      "input": "&lt;literal&gt; &amp;",
+      "encoded": "&amp;lt;literal&amp;gt; &amp;amp;",
+      "decoded": "&lt;literal&gt; &amp;"
+    },
+    {
+      "name": "nfc",
+      "input": "caf\u00e9",
+      "encoded": "caf\u00e9",
+      "decoded": "caf\u00e9"
+    },
+    {
+      "name": "nfd stays nfd",
+      "input": "cafe\u0301",
+      "encoded": "cafe\u0301",
+      "decoded": "cafe\u0301"
+    },
+    {
+      "name": "mixed script",
+      "input": "p\u0430tient-\u60a3\u8005",
+      "encoded": "p\u0430tient-\u60a3\u8005",
+      "decoded": "p\u0430tient-\u60a3\u8005"
+    },
+    {
+      "name": "cr lf tab",
+      "input": "a\r\nb\tc",
+      "encoded": "a&#13;\nb\tc",
+      "decoded": "a\r\nb\tc"
+    },
+    {
+      "name": "lone cr",
+      "input": "x\ry",
+      "encoded": "x&#13;y",
+      "decoded": "x\ry"
+    },
+    {
+      "name": "nul and c0",
+      "input": "x\u0000\u0001\u001fy",
+      "encoded": "x\ufffd\ufffd\ufffdy",
+      "decoded": "x\ufffd\ufffd\ufffdy"
+    },
+    {
+      "name": "lone surrogate",
+      "input": "a\ud800b",
+      "encoded": "a\ufffdb",
+      "decoded": "a\ufffdb"
+    },
+    {
+      "name": "noncharacters",
+      "input": "\ufffe\uffff",
+      "encoded": "\ufffd\ufffd",
+      "decoded": "\ufffd\ufffd"
+    },
+    {
+      "name": "astral",
+      "input": "ok \ud83d\ude00",
+      "encoded": "ok \ud83d\ude00",
+      "decoded": "ok \ud83d\ude00"
+    },
+    {
+      "name": "line separators",
+      "input": "a\u2028b\u2029",
+      "encoded": "a\u2028b\u2029",
+      "decoded": "a\u2028b\u2029"
+    },
+    {
+      "name": "delete stays",
+      "input": "a\u007fb",
+      "encoded": "a\u007fb",
+      "decoded": "a\u007fb"
+    }
+  ]
+}

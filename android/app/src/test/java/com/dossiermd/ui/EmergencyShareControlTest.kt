@@ -1,0 +1,135 @@
+package com.dossiermd.ui
+
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import com.dossiermd.data.MemberDto
+import com.google.gson.Gson
+import java.time.LocalDate
+import org.junit.After
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/**
+ * The Emergency (ICE) card's "Share as text" control, driven through the real screen.
+ *
+ * The emergency card's headline safety claim rests on one expression -- `enabled = summary.anyKnown` --
+ * and an `enabled` flag is exactly the kind of line a unit test over the pure functions cannot
+ * see. `EmergencyCardTest` pins what the payload SAYS; this pins whether a human can get at it.
+ *
+ * The condition is deliberately "any section landed", not "all of them":
+ *   - nothing landed   -> withheld. That document is three "could not be read" lines and a
+ *                         caveat, handed over with no way to tell it apart from a real card.
+ *   - something landed -> offered. The payload names the sections that did not, in place, so a
+ *                         partial card informs rather than misleads -- and withholding it would
+ *                         mean refusing to hand over a verified adrenaline auto-injector because
+ *                         an unrelated read timed out.
+ */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [36], application = android.app.Application::class)
+class EmergencyShareControlTest {
+    @get:Rule val compose = createComposeRule()
+
+    private lateinit var api: FakeApi
+    private val gson = Gson()
+    private val base = "families/$FAMILY_ID"
+    private val today = LocalDate.of(2026, 9, 7)
+    private val member = MemberDto("mem-1", "Leo Whitaker", is_self = true, birth_date = "2018-04-02")
+
+    private val peanuts =
+        """[{"id":"rec-1","member_id":"mem-1","record_type":"allergy","title":"Peanuts",""" +
+            """"body":"Carries adrenaline auto-injector."}]"""
+    // `nutrients` and `reminder_times` are spelled out because Gson ignores Kotlin's defaults and
+    // writes null into their non-null fields when the JSON omits them. The real server always
+    // sends both; a fixture that does not hands the NutrientsCard's evidence reducer
+    // (`nutrientIntake`, over the card's OWN unfiltered `supplements` read) a null map.
+    private val salbutamol =
+        """[{"id":"sup-1","member_id":"mem-1","kind":"medication","name":"Salbutamol",""" +
+            """"active":true,"frequency":"as_needed","nutrients":{},"reminder_times":[]}]"""
+
+    @Before fun setup() {
+        ActivePerson.memberId = null
+        OfflineState.markOnline()
+        api = FakeApi().withEmptyAssessments()
+        api.on("$base/members", gson.toJson(listOf(member)))
+        api.on("$base/members/mem-1", gson.toJson(member))
+        api.on("$base/usage", "{}")
+    }
+
+    @After fun teardown() {
+        api.stop()
+        ActivePerson.memberId = null
+        OfflineState.markOnline()
+    }
+
+    /** Open the person's Profile tab, where the ICE card lives. */
+    private fun openProfile() {
+        val repo = api.repository()
+        compose.renderScreen(heightDp = 892) {
+            PersonScreen(testViewModel(repo), testSession(), "mem-1", {}, today = today)
+        }
+        // The tab row is drawn once the person has loaded: wait for it, and for the reads that
+        // re-lay out the header, before tapping.
+        compose.awaitText("Profile")
+        compose.settleFakeApi()
+        compose.onNodeWithText("Profile").performClick()
+        compose.awaitText("No assessments yet")
+    }
+
+    @Test fun `share is withheld while nothing behind the card has landed`() {
+        api.on("$base/records", "{}", 503)
+        api.on("$base/supplements", "{}", 503)
+        openProfile()
+
+        compose.awaitText("this person's medications")
+        compose.onNodeWithText("Share as text").performScrollTo().assertIsNotEnabled()
+        // ...and the failure is SAID, per section, rather than rendered as an absence.
+        compose.onNodeWithText("this person's allergies", substring = true).assertExists()
+        compose.onNodeWithText("None recorded in DossierMD").assertDoesNotExist()
+    }
+
+    @Test fun `share is offered as soon as one section has landed`() {
+        api.on("$base/records", peanuts)
+        api.on("$base/supplements", "{}", 503)
+        openProfile()
+
+        compose.awaitText("Carries adrenaline auto-injector.")
+        // The verified allergy is on screen even though medications failed -- that is the ruling.
+        compose.onNodeWithText("this person's medications", substring = true).assertExists()
+        compose.onNodeWithText("Share as text").performScrollTo().assertIsEnabled()
+    }
+
+    @Test fun `share is offered when every section has landed`() {
+        api.on("$base/records", peanuts)
+        api.on("$base/supplements", salbutamol)
+        openProfile()
+
+        compose.awaitText("Salbutamol")
+        compose.onNodeWithText("Share as text").performScrollTo().assertIsEnabled()
+    }
+
+    @Test fun `a section that failed recovers on its own retry`() {
+        api.on("$base/records", peanuts)
+        api.on("$base/supplements", "{}", 503)
+        openProfile()
+
+        compose.awaitText("Carries adrenaline auto-injector.")
+        // `on` and not `onQuery`: the status code is keyed on the PATH, so a query route added
+        // over a 503'd path still answers 503.
+        api.on("$base/supplements", salbutamol)
+        // The allergy text lands with the records read; the medications section's retry lands with
+        // ITS failure, which can be later. Clicking before it exists found no node.
+        compose.awaitText("Try again")
+        compose.onNodeWithText("Try again").performScrollTo().performClick()
+        compose.awaitText("Salbutamol")
+    }
+}

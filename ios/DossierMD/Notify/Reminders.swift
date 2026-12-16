@@ -1,0 +1,591 @@
+import Foundation
+import UserNotifications
+import BackgroundTasks
+
+/// Narrow boundaries for deterministic poll tests; nil reads use the raw bounded production path.
+struct ReminderPollReads: Sendable {
+    var authorize: @Sendable () async -> Void
+    var session: @Sendable (_ preferredFamilyId: String?) async throws -> Session
+    var widgets: @Sendable (Session) async -> Void
+    var feed: @Sendable (String) async throws -> [NotificationOut]
+}
+
+// Port of android notify/Reminders.kt (+ notify/SupplementActionReceiver.kt). Platform
+// substitutions (ios/PORTING.md):
+// - WorkManager periodic/one-shot workers → `BGAppRefreshTask` (health + CGM sync) and, for the
+//   reminder poll, an inline foreground fetch (the app calls `pollNow()` on login / resume / an
+//   SSE `notifications` event — the same trigger points as Android, which also polled the feed).
+// - Android system-notification channels + `NotificationCompat` → `UNUserNotificationCenter` with
+//   a `UNNotificationCategory`; the "✓ Taken" supplement action → a `UNNotificationAction`.
+// - Deep-link intent extras (`EXTRA_NAV_ROUTE`) → `userInfo["route"]`, delivered on tap by the
+//   `UNUserNotificationCenterDelegate` into `PendingNav.shared.route` (MainShell validates it
+//   against the strict allowlist for routes emitted below).
+//
+// The repository is injected once at launch via [configure] (the iOS analogue of Android's
+// `DossierMDApp.repository` singleton) so the zero-arg static call sites in MainViewModel/MainShell
+// (`Reminders.pollNow()`, `scheduleHealthSync()`, …) resolve without threading a context.
+
+enum Reminders {
+    // BGTaskScheduler identifiers — MUST match Info.plist `BGTaskSchedulerPermittedIdentifiers`.
+    static let healthTaskId = "com.dossiermd.app.healthsync"
+    static let cgmTaskId = "com.dossiermd.app.cgmsync"
+    // Cadences (parity with Android's WorkManager intervals: 6 h health / 15 min CGM). iOS decides
+    // the ACTUAL run time — `earliestBeginDate` is only the "no sooner than" floor (platform
+    // deviation: BG refresh is best-effort/opportunistic, not a guaranteed fixed schedule).
+    private static let healthInterval: TimeInterval = 6 * 60 * 60
+    private static let cgmInterval: TimeInterval = 15 * 60
+
+    // The supplement "✓ Taken" action (SupplementActionReceiver port).
+    static let supplementCategoryId = "SUPPLEMENT_REMINDER"
+    static let takenActionId = "TAKEN"
+
+    /// The shared repository, set once at launch (see MainViewModel.init → `Reminders.configure`),
+    /// or by [resolveRepository] in a background launch that never built the view model.
+    /// Settable, not `private(set)`, for the reason [authRequested] is internal: a test stands in
+    /// for a launch that nothing configured, then puts back what the test host had.
+    static var repository: DossierMDRepository?
+
+    private static let delegate = NotificationDelegate()
+    private static var registered = false
+    /// Internal, not private, so a unit test can mark the prompt as already asked: the first
+    /// request puts up a system alert that no test can answer, and the poll waits on it.
+    static var authRequested = false
+
+    /// Inject the app's shared repository (used by the poll + background sync handlers). Must be
+    /// called before any `pollNow`/sync fires; MainViewModel does this in its init.
+    static func configure(repository: DossierMDRepository) {
+        self.repository = repository
+    }
+
+    /// The repository a background entry point runs on: the configured one, else the app's shared
+    /// one — built here and configured, as `GlucoseObserver.repository()` does. A "✓ Taken" action
+    /// (registered without `.foreground`) and a BGAppRefreshTask launch the app in the background,
+    /// and a launch that never renders a scene never creates the `@StateObject` MainViewModel that
+    /// calls [configure]. Reading [repository] there, the tap found none: nothing was sent, nothing
+    /// was queued. It is the same instance MainViewModel would take.
+    static func resolveRepository() -> DossierMDRepository {
+        if let repository { return repository }
+        let built = MainViewModel.makeDefaultRepository()
+        configure(repository: built)
+        return built
+    }
+
+    /// Register the BGTaskScheduler handlers + the notification category/delegate. MUST be called
+    /// once at launch, BEFORE the app finishes launching (BGTaskScheduler contract). The handlers
+    /// resolve [repository] lazily at run time, so this may run before [configure].
+    static func registerBackgroundTasks() {
+        guard !registered else { return }
+        registered = true
+
+        let center = UNUserNotificationCenter.current()
+        center.delegate = delegate
+        // Logging a dose from the lock screen needs the device unlocked first (twin: Android
+        // Reminders `setAuthenticationRequired`).
+        let taken = UNNotificationAction(identifier: takenActionId, title: "✓ Taken", options: [.authenticationRequired])
+        let category = UNNotificationCategory(
+            identifier: supplementCategoryId,
+            actions: [taken],
+            intentIdentifiers: [],
+            options: []
+        )
+        center.setNotificationCategories([category])
+
+        BGTaskScheduler.shared.register(forTaskWithIdentifier: healthTaskId, using: nil) { task in
+            handleSync(task, kind: .health)
+        }
+        BGTaskScheduler.shared.register(forTaskWithIdentifier: cgmTaskId, using: nil) { task in
+            handleSync(task, kind: .cgm)
+        }
+    }
+
+    // MARK: - Reminder poll (ReminderWorker port)
+
+    /// One-off poll of the server's notification feed, e.g. right after login / on app resume / an
+    /// SSE `notifications` event. Posts a local notification for each unseen, unread notification
+    /// (deduped via the TokenStore shown-ids set, exactly like Android's ReminderWorker).
+    ///
+    /// Single-flight, with one coalesced rerun ([CoalescedRun]). Every foreground and every
+    /// `notifications` SSE event — which the server publishes on every write — used to start
+    /// another full poll of about a dozen requests, and on a slow link they piled up faster than
+    /// any of them finished. A trigger while a poll is in flight now asks for ONE more poll after
+    /// it, never none: the event may announce a notification the running poll has already read
+    /// past. Android keeps one in flight too: its unique one-off work REPLACEs a running poll.
+    @MainActor static func pollNow() {
+        guard let repo = repository, let lease = repo.tokens.reminderPublication.capture() else { return }
+        let task = poller.request { await poll(repo, lease: lease) }
+        repo.tokens.reminderPublication.registerPoll(task, lease: lease)
+    }
+
+    @MainActor private static let poller = CoalescedRun {}
+
+    @MainActor static func beginTeardown(_ tokens: TokenStore) -> ReminderRetirement {
+        // Main before session/publication, never a blocking Main hop from inside the lock.
+        poller.cancel()
+        return tokens.reminderPublication.retire()
+    }
+
+    static func finishTeardown(_ retirement: ReminderRetirement) async { await retirement.finish() }
+
+    /// Internal, not private, for `ReminderPollTests`.
+    static func poll(_ repo: DossierMDRepository, lease expectedLease: ReminderLease? = nil,
+                     reads: ReminderPollReads? = nil) async {
+        // Biometric/PIN lock armed (memory wiped / cold-killed) → no usable token; no-op until the
+        // next unlock repopulates the session (parity with the Android worker's hasSession guard).
+        let io = reads ?? ReminderPollReads(
+            authorize: { await ensureAuthorization() },
+            session: { preferredFamilyId in
+                try await repo.loadSession(callDeadline: OfflinePolicy.readDeadline, preferredFamilyId: preferredFamilyId)
+            },
+            widgets: { await WidgetRefresh.refresh(repo: repo, session: $0) },
+            feed: { familyId in
+                guard let notes = try await OfflinePolicy.withDeadline(OfflinePolicy.readDeadline, {
+                    [rawApi = repo.rawApi] in try await rawApi.notifications(familyId)
+                }) else { throw URLError(.timedOut) }
+                return notes
+            }
+        )
+        let publication = repo.tokens.reminderPublication
+        guard let lease = expectedLease ?? publication.capture(),
+              !Task.isCancelled, publication.isCurrent(lease) else { return }
+        await io.authorize()
+        guard !Task.isCancelled, publication.isCurrent(lease) else { return }
+        // The session reads are bounded one by one, and the feed read below too: the poll is
+        // single-flight, so one that sat on a trickling connection would hold back every later
+        // trigger with it. URLSession's 10 s timeout does not bound it — it is an inactivity timer,
+        // reset by each byte.
+        guard let session = try? await io.session(lease.scope.familyId) else { return }
+        guard !Task.isCancelled, publication.isCurrent(lease),
+              session.me.id == lease.scope.userId,
+              session.activeFamilyId == lease.scope.familyId else { return }
+        // Refresh the widget snapshot BEFORE the notification early-returns below — a day with no
+        // fresh notifications is exactly the day the widgets still need updating, and hooking it
+        // after the `fresh.isEmpty` guard would leave them stale most of the time.
+        await io.widgets(session)
+        guard !Task.isCancelled, publication.isCurrent(lease) else { return }
+        // The RAW client, never `repo.api`: that one is the screens' offline read-fallback. A 5xx or
+        // a dead link made it answer from the vault snapshot AND mark the whole app offline, and once
+        // the app is known offline it answers from the snapshot without asking at all — so the poll
+        // posted reminders from a stale list (one read on another device since came back as new) and
+        // raised the offline banner from a poll. Twin: Android ReminderWorker (`repo.rawApi`).
+        guard let notes = try? await io.feed(lease.scope.familyId) else { return }
+        guard !Task.isCancelled, publication.isCurrent(lease),
+              let shown = publication.shownNotificationIds(lease: lease) else { return }
+        let fresh = notes.filter { !$0.read && !shown.contains($0.id) }
+        guard !fresh.isEmpty else { return }
+        for n in fresh {
+            guard !Task.isCancelled, publication.isCurrent(lease) else { return }
+            let request = notificationRequest(n, familyId: lease.scope.familyId,
+                                              lockArmed: repo.tokens.biometricEnabled() || repo.tokens.pinLockEnabled(),
+                                              ownerStamp: lease.requestOwnerStamp)
+            _ = await publication.publish(request, lease: lease, recordShown: true)
+            guard !Task.isCancelled, publication.isCurrent(lease) else { return }
+        }
+    }
+
+    /// Request notification authorization lazily the first time we post (ios/PORTING.md: no
+    /// launch-time permission blast). Repeated calls never re-prompt after the first decision.
+    private static func ensureAuthorization() async {
+        if authRequested { return }
+        authRequested = true
+        _ = try? await UNUserNotificationCenter.current()
+            .requestAuthorization(options: [.alert, .sound, .badge])
+    }
+
+    /// Retain actions only for the current owner. A prior process's notice may be made private,
+    /// but its cached action targets must never be adopted by the new publication.
+    static func neutralReminderRequest(_ request: UNNotificationRequest, keepTrigger: Bool,
+                                       currentOwnerStamp: String? = nil) -> UNNotificationRequest? {
+        guard let text = serverNotificationPrivacyReplacement(
+            identifier: request.identifier, kind: request.content.userInfo[serverNotificationKindKey] as? String,
+            title: request.content.title, body: request.content.body, subtitle: request.content.subtitle
+        ) else { return nil }
+        let content = UNMutableNotificationContent()
+        content.title = text.title
+        content.body = text.body
+        content.categoryIdentifier = request.content.categoryIdentifier
+        content.userInfo = request.content.userInfo
+        if let currentOwnerStamp, request.content.userInfo["mm_reminder_owner"] as? String != currentOwnerStamp {
+            content.categoryIdentifier = ""
+            content.userInfo = [serverNotificationKindKey: request.content.userInfo[serverNotificationKindKey] as? String ?? "reminder"]
+        }
+        content.threadIdentifier = request.content.threadIdentifier
+        content.sound = nil
+        content.interruptionLevel = .passive
+        return UNNotificationRequest(identifier: request.identifier, content: content,
+                                     trigger: keepTrigger ? request.trigger : nil)
+    }
+
+    /// Arming a lock must also replace PHI delivered or scheduled while the lock was disarmed.
+    /// Disarming leaves these neutral: restoring cached titles would unnecessarily disclose PHI.
+    @discardableResult
+    static func neutralizeExistingReminders() -> Task<Void, Never>? {
+        guard let publication = repository?.tokens.reminderPublication,
+              let lease = publication.capture() else { return nil }
+        return Task {
+            let delivered = await publication.deliveredRequests()
+            guard publication.isCurrent(lease), !Task.isCancelled else { return }
+            for request in delivered {
+                if let replacement = neutralReminderRequest(request, keepTrigger: false, currentOwnerStamp: lease.requestOwnerStamp) {
+                    _ = await publication.publish(replacement, lease: lease, recordShown: false)
+                }
+            }
+            let requests = await publication.pendingRequests()
+            guard publication.isCurrent(lease), !Task.isCancelled else { return }
+            for request in requests {
+                if let replacement = neutralReminderRequest(request, keepTrigger: true, currentOwnerStamp: lease.requestOwnerStamp) {
+                    _ = await publication.publish(replacement, lease: lease, recordShown: false)
+                }
+            }
+        }
+    }
+
+    /// Build one server notification; only ReminderPublication may submit or mark it shown.
+    /// TWIN: Android notify/Reminders.kt `post`.
+    static func notificationRequest(_ n: NotificationOut, familyId: String, lockArmed: Bool,
+                                    ownerStamp: String) -> UNNotificationRequest {
+        let content = UNMutableNotificationContent()
+        let text = reminderDeliveryText(lockArmed: lockArmed, kind: n.kind, title: title(for: n), body: body(for: n))
+        content.title = text.title
+        content.body = text.body
+        content.sound = .default
+
+        var info = notificationUserInfo(n, familyId: familyId)
+        info[serverNotificationKindKey] = n.kind
+        info["mm_reminder_owner"] = ownerStamp
+        // Supplement/medication reminder → the "✓ Taken" action that logs one intake in the
+        // background (no app open). Gated on event_type so an adherence_drop nudge or a supply alert
+        // (both carry supplement_id) doesn't get a bogus ✓ Taken.
+        if n.supplement_id != nil, n.event_type == "supplement" {
+            content.categoryIdentifier = supplementCategoryId
+        }
+        content.userInfo = info
+
+        // nil trigger = deliver now (the feed already decided these are due), matching Android's
+        // "post the fresh ones immediately" behaviour.
+        return UNNotificationRequest(identifier: n.id, content: content, trigger: nil)
+    }
+
+    /// Internal (not private) for `FileScanGateTests`; twin of Android `notificationDeliveryText`.
+    static func title(for n: NotificationOut) -> String {
+        switch n.kind {
+        case "family_history": return "Family health update"
+        case "file_blocked": return FILE_BLOCKED_TITLE
+        case "support": return "Support replied"
+        case "security": return "New sign-in to your account"
+        case "security_api_token": return API_TOKEN_NOTIFICATION_TITLE
+        case "adherence_drop": return "Doses being missed"
+        case "inbox", "inbox_held": return inboxNotificationTitle(n.kind) ?? n.kind
+        case "share_used": return SHARE_USED_TITLE
+        case "sharing_policy": return SHARING_POLICY_TITLE
+        // A supply alert names no item and no date: nothing about the regimen on a lock screen.
+        case "supply_low", "supply_out": return supplyOsTitle(n.kind)
+        default: return securityNoticeCopy(n.kind)?.title ?? n.title ?? "Reminder"
+        }
+    }
+
+    static func body(for n: NotificationOut) -> String {
+        if n.kind == "support" {
+            return "An operator replied to your support ticket."
+        }
+        // Never the "Alex · date" line: a supply alert is a standing state, not a dated event.
+        if isSupplyAlert(n.kind) { return SUPPLY_COPY.os_body }
+        // Never the "Alex · date" reminder line on the lock screen: say what happened.
+        if n.kind == "file_blocked" {
+            return FILE_BLOCKED_NOTIFICATION
+        }
+        if n.kind == "security" {
+            // No text is stored server-side; compose the copy here (mirrors the web bell).
+            return "Your account was signed in from a device we haven't seen before. " +
+                "If this was you, no action is needed — otherwise change your password " +
+                "and review your devices."
+        }
+        if n.kind == "security_api_token" { return API_TOKEN_NOTIFICATION_DETAIL }
+        if n.kind == "share_used" { return SHARE_USED_NOTICE }
+        if n.kind == "sharing_policy" { return SHARING_POLICY_NOTICE }
+        // Account security notices: fixed copy, never a member name on the lock screen.
+        if let notice = securityNoticeCopy(n.kind) { return notice.body }
+        return [n.member_name, n.scheduled_for ?? n.due_on]
+            .compactMap { $0 }
+            .joined(separator: " · ")
+    }
+
+    // MARK: - "✓ Taken" (SupplementActionReceiver port)
+
+    /// Log the one intake a supplement reminder's "✓ Taken" action stands for. True when the dose
+    /// is RECORDED: DossierMD has it, or DossierMD could not be reached and it sits in the encrypted
+    /// offline queue under the key the attempt carried (`.SAVED_OFFLINE` is durable and replays).
+    /// False when nothing holds it: no usable session (locked with memory wiped, or signed out),
+    /// DossierMD refused it (the supplement was deleted on another device), or there was no queue
+    /// to capture it into.
+    ///
+    /// Headless: the Taken action runs in a launch that may have no MainViewModel, and a capture
+    /// there must not latch `OfflineState.shared` with nothing to clear it — every later `repo.api`
+    /// call in the process would short-circuit. Twin: Android SupplementActionReceiver
+    /// (`headless = true`).
+    ///
+    /// Bounded: `logSupplementIntake` gives up on the network at `OfflinePolicy.writeDeadline` and
+    /// takes the capture path, so the notification's completion handler — which iOS keeps a
+    /// background-launched app awake for, and ends it over — waits that long plus a local queue
+    /// write, never on a stalled connection.
+    static func logTakenAction(
+        _ repo: DossierMDRepository, familyId: String, supplementId: String, idempotencyKey: String = UUID().uuidString
+    ) async -> Bool {
+        guard WidgetSnapshotStore.read().appCanWrite(lockArmed: repo.tokens.biometricEnabled() || repo.tokens.pinLockEnabled(),
+                                                     hasSession: repo.hasSession()) else { return false }
+        do {
+            _ = try await repo.logSupplementIntake(
+                familyId, supplementId, SupplementIntakeCreate(source: "manual"), headless: true,
+                idempotencyKey: idempotencyKey
+            )
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    /// Serve a "✓ Taken" tap on [reminder]: log its dose ([logTakenAction]) and, when nothing holds
+    /// it, hand [putBack] the same reminder — same id, userInfo and category — without its sound.
+    /// iOS removes a notification the moment one of its actions is chosen, and the poll never
+    /// re-posts an id it has shown, so a tap that could not be served took the reminder with it: no
+    /// dose, no trace, nothing left to tap. Put back quietly (the user has just acted on it), the
+    /// body tap still opens the app and the dose can be logged there. Twin: Android
+    /// SupplementActionReceiver, which cancels its notification only once the dose is recorded.
+    /// Put-back uses the same acceptance registry as polling. The delegate's pre-dispatch
+    /// owner is required; a queued action cannot borrow a newer account's lease.
+    @discardableResult
+    static func serveTakenTap(
+        _ reminder: UNNotificationRequest,
+        familyId: String,
+        supplementId: String,
+        repository: DossierMDRepository,
+        owner: ReminderActionOwner
+    ) async -> Bool {
+        let publication = repository.tokens.reminderPublication
+        guard publication.isCurrent(owner) else { return false }
+        // One key per tap, minted before the write: its capture and replay share it.
+        // TWIN: Android SupplementActionReceiver.
+        let idempotencyKey = UUID().uuidString
+        let recorded = await logTakenAction(repository, familyId: familyId, supplementId: supplementId, idempotencyKey: idempotencyKey)
+        if !recorded, publication.isCurrent(owner), case .bound(let lease) = owner {
+            let quiet = reminder.content.mutableCopy() as? UNMutableNotificationContent
+            quiet?.sound = nil
+            quiet?.interruptionLevel = .passive
+            let text = reminderDeliveryText(lockArmed: repository.tokens.biometricEnabled() || repository.tokens.pinLockEnabled(),
+                                            kind: reminder.content.userInfo[serverNotificationKindKey] as? String,
+                                            title: reminder.content.title, body: reminder.content.body)
+            quiet?.title = text.title
+            quiet?.body = text.body
+            let content: UNNotificationContent = quiet ?? reminder.content
+            _ = await publication.publish(UNNotificationRequest(identifier: reminder.identifier, content: content, trigger: nil),
+                                          lease: lease, recordShown: false)
+        }
+        return recorded
+    }
+
+    /// Empty delivered and pending notifications, through ReminderPublication retirement only.
+    /// A var so lifecycle tests can count calls and substitute a synthetic shade.
+    /// Twin: Android MainViewModel's cancelAll sites.
+    static var clearShade: () -> Void = {
+        let c = UNUserNotificationCenter.current()
+        c.removeAllDeliveredNotifications()
+        c.removeAllPendingNotificationRequests()
+    }
+
+    // MARK: - Background health / CGM sync (HealthSyncWorker + CgmSyncWorker ports)
+
+    private enum SyncKind { case health, cgm }
+
+    /// Data & background settings: the background health sync has its own switch. Off ⇒ don't
+    /// submit, and drop any request already queued — the twin of the Kotlin
+    /// `scheduleHealthSync`'s `if (!settings.jobHealth) { cancelHealthSync(context); return }`.
+    /// Before [configure] there is no store to read, which reads as the pref's own default (on).
+    static func scheduleHealthSync() {
+        if let tokens = repository?.tokens, !tokens.bgJobHealthEnabled() {
+            cancelHealthSync()
+            return
+        }
+        submit(healthTaskId, after: healthInterval)
+    }
+
+    static func cancelHealthSync() { BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: healthTaskId) }
+    static func scheduleCgmSync() { submit(cgmTaskId, after: cgmInterval) }
+    static func cancelCgmSync() { BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: cgmTaskId) }
+
+    private static func submit(_ id: String, after: TimeInterval) {
+        let request = BGAppRefreshTaskRequest(identifier: id)
+        request.earliestBeginDate = Date(timeIntervalSinceNow: after)
+        try? BGTaskScheduler.shared.submit(request)
+    }
+
+    private static func handleSync(_ task: BGTask, kind: SyncKind) {
+        // Resolved, not read: a background refresh launch need never build the view model that
+        // configures Reminders, and every such run used to end here as a failure without syncing.
+        // Before the reschedule, so it reads the health job's switch from the real store.
+        let repo = resolveRepository()
+        // Reschedule the next run first (Android's periodic worker re-enqueues itself).
+        switch kind {
+        case .health: scheduleHealthSync()
+        case .cgm: scheduleCgmSync()
+        }
+        let work = Task {
+            // A background run sends its writes with no vault keys (ApiService.backgroundWrite).
+            // TWIN: Android Network.kt BACKGROUND_WRITE_HEADER on the worker's uploads.
+            let ok = await ApiService.$backgroundWrite.withValue(true) {
+                await runSync(repo, kind: kind)
+            }
+            task.setTaskCompleted(success: ok)
+        }
+        // The OS gives limited time; cancel cleanly if it expires (setTaskCompleted then runs from
+        // the Task's own completion path via the cancellation short-circuit below).
+        task.expirationHandler = { work.cancel() }
+    }
+
+    private static func runSync(_ repo: DossierMDRepository, kind: SyncKind) async -> Bool {
+        // Locked (memory wiped) or logged out → nothing to do; a clean success (no retry churn).
+        guard repo.hasSession() else { return true }
+        // Data & background settings — the health job's own switch and "Sync only on Wi-Fi".
+        // Android expresses both declaratively (the switch cancels the work; Wi-Fi-only becomes an
+        // UNMETERED constraint, so the worker never starts); BGAppRefreshTaskRequest carries no
+        // network constraint, so it is a run-time check here — placed BEFORE loadSession (four API
+        // calls) so a refused run spends no mobile data at all. A policy skip is a clean SUCCESS,
+        // never a failure: the handler above already re-submitted the next run, and reporting
+        // failure would only spend the app's BGTask budget on retry churn.
+        if case .health = kind {
+            guard repo.tokens.bgJobHealthEnabled(),
+                  allowBackgroundRun(
+                      wifiOnly: repo.tokens.bgWifiOnly(),
+                      isMetered: NetworkStatus.shared.isExpensive
+                  )
+            else { return true }
+        }
+        guard let session = try? await repo.loadSession() else { return false }
+        if Task.isCancelled { return false }
+        switch kind {
+        case .health:
+            // No HealthKit access (revoked/never granted) → skip quietly.
+            guard await repo.health.hasAllPermissions() else { return true }
+            repo.tokens.setHealthGranted(true)
+            if session.selfMemberId == nil { return true }
+            return (try? await repo.syncHealth(session)) != nil
+        case .cgm:
+            // Deliberately exempt from the gate above — tiny medical payloads, and gating a
+            // glucose pull on Wi-Fi silently loses readings (Kotlin twin: `scheduleCgmSync`).
+            // No CGM connected on this device → nothing to pull. `syncCgm` records provider /
+            // credential problems onto its own status and never throws.
+            guard repo.tokens.cgmConnected() else { return true }
+            _ = await repo.syncCgm(session)
+            return true
+        }
+    }
+}
+
+/// The notification tap / action handler. Delivers deep-links into [PendingNav] and runs the
+/// supplement "✓ Taken" background log (SupplementActionReceiver port).
+final class NotificationDelegate: NSObject, UNUserNotificationCenterDelegate {
+    private let dispatchTaken: (@escaping () async -> Void) -> Void
+
+    init(dispatchTaken: @escaping (@escaping () async -> Void) -> Void = { work in Task { await work() } }) {
+        self.dispatchTaken = dispatchTaken
+        super.init()
+    }
+
+    func handleTakenTap(_ reminder: UNNotificationRequest, familyId: String, supplementId: String,
+                        repository: DossierMDRepository, completionHandler: @escaping () -> Void) {
+        let publication = repository.tokens.reminderPublication
+        let owner = publication.captureActionOwner(familyId: familyId,
+            ownerStamp: reminder.content.userInfo["mm_reminder_owner"] as? String)
+        guard publication.isCurrent(owner) else { completionHandler(); return }
+        dispatchTaken {
+            _ = await Reminders.serveTakenTap(reminder, familyId: familyId, supplementId: supplementId,
+                                              repository: repository, owner: owner)
+            completionHandler()
+        }
+    }
+    /// Fresh notices may alert in foreground; passive privacy replacements only update the list.
+    func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        willPresent notification: UNNotification,
+        withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
+    ) {
+        completionHandler(notification.request.content.interruptionLevel == .passive
+                          ? [.list] : [.banner, .list, .sound])
+    }
+
+    func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        didReceive response: UNNotificationResponse,
+        withCompletionHandler completionHandler: @escaping () -> Void
+    ) {
+        let info = response.notification.request.content.userInfo
+
+        // "✓ Taken" — log one intake for the carried supplement in the BACKGROUND (no app open),
+        // then finish. Mirrors SupplementActionReceiver: handled without a body-tap; the reminder
+        // self-clears server-side once the day is satisfied. Bounded — see [logTakenAction].
+        if response.actionIdentifier == Reminders.takenActionId,
+           let familyId = info["family_id"] as? String,
+           let supplementId = info["supplement_id"] as? String,
+           !familyId.isEmpty, !supplementId.isEmpty {
+            let reminder = response.notification.request
+            // Resolved, not read: this action launches the app in the background, and a launch
+            // that renders no scene never builds the view model that configures Reminders.
+            let repository = Reminders.resolveRepository()
+            handleTakenTap(reminder, familyId: familyId, supplementId: supplementId,
+                           repository: repository, completionHandler: completionHandler)
+            return
+        }
+
+        // Default tap → consume the deep-link (validated against the allowlist in MainShell).
+        if let route = info["route"] as? String {
+            Task { @MainActor in PendingNav.shared.route = route }
+        }
+        completionHandler()
+    }
+}
+
+/// Runs [work] one at a time and coalesces every request made while a run is in flight into ONE
+/// more run after it — `OfflineReplay.schedule`'s single flight, plus the rerun. A request means
+/// "something changed", so a run that STARTS after it answers it and one already running may not;
+/// a request made before its run has started is served by that run. Used by [Reminders.pollNow].
+@MainActor
+final class CoalescedRun {
+    private let work: @Sendable () async -> Void
+    private var running: Task<Void, Never>?
+    private var epoch: UInt64 = 0
+    private var rerun: (@Sendable () async -> Void)?
+
+    init(_ work: @escaping @Sendable () async -> Void) { self.work = work }
+
+    /// Start a run, or ask the one in flight for a rerun. Returns the task that serves this
+    /// request; it ends once no rerun is pending.
+    @discardableResult
+    func request(_ work: (@Sendable () async -> Void)? = nil) -> Task<Void, Never> {
+        if running?.isCancelled == true { cancel() }
+        let requested = work ?? self.work
+        if let running {
+            rerun = requested
+            return running
+        }
+        let owner = epoch
+        let task = Task { @MainActor in
+            var next = requested
+            repeat {
+                guard self.epoch == owner, !Task.isCancelled else { break }
+                self.rerun = nil
+                await next()
+                guard self.epoch == owner, !Task.isCancelled, let again = self.rerun else { break }
+                next = again
+            } while true
+            // An old cancelled read may finish after a new owner's runner has started.
+            if self.epoch == owner { self.running = nil; self.rerun = nil }
+        }
+        running = task
+        return task
+    }
+
+    func cancel() {
+        epoch &+= 1
+        running?.cancel()
+        running = nil
+        rerun = nil
+    }
+}

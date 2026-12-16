@@ -1,0 +1,19 @@
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <!-- Base application theme. -->
+    <style name="Theme.DossierMD" parent="Theme.MaterialComponents.DayNight.DarkActionBar">
+        <!-- Primary brand color (DossierMD teal, dark variant). -->
+        <item name="colorPrimary">@color/mm_primary_dark_mode</item>
+        <item name="colorPrimaryVariant">@color/mm_primary</item>
+        <item name="colorOnPrimary">@color/black</item>
+        <!-- Secondary brand color. -->
+        <item name="colorSecondary">@color/mm_primary_dark_mode</item>
+        <item name="colorSecondaryVariant">@color/mm_primary_dark_mode</item>
+        <item name="colorOnSecondary">@color/black</item>
+        <item name="colorError">@color/mm_error</item>
+        <item name="android:colorBackground">@color/mm_background_night</item>
+        <item name="colorSurface">@color/mm_surface_night</item>
+        <!-- Status bar color. -->
+        <item name="android:statusBarColor">?attr/colorPrimaryVariant</item>
+        <!-- Customize your theme here. -->
+    </style>
+</resources>

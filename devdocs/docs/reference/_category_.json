@@ -1,0 +1,11 @@
+{
+  "label": "Reference",
+  "position": 4,
+  "description": "Settings, commands, formats, gates and terms, described completely.",
+  "link": {
+    "type": "generated-index",
+    "slug": "/reference",
+    "title": "Reference",
+    "description": "Settings, commands, formats, gates and terms, described completely."
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "comment": "The fragment a mailed or copied capability carries. Pinned by tests/test_capability_mail_links.py, web src/lib/invites.test.ts, Android ui/InvitesTest.kt and iOS InvitesTests.swift. Every byte except RFC 3986 unreserved characters is percent-encoded with upper-case hex.",
+  "landings": {
+    "invite": "/accept-invite",
+    "verify_email": "/verify-email",
+    "reset": "/reset",
+    "signin": "/login",
+    "intake": "/intake",
+    "report": "/report",
+    "document": "/share",
+    "support": "/contact/thread",
+    "gift": "/gift",
+    "sender_confirmation": "/confirm-sender"
+  },
+  "fragments": [
+    {"token": "Ab0-_.~", "fragment": "token=Ab0-_.~"},
+    {"token": "synthetic+token/&?=é", "fragment": "token=synthetic%2Btoken%2F%26%3F%3D%C3%A9"},
+    {"token": "a b!'()*#", "fragment": "token=a%20b%21%27%28%29%2A%23"},
+    {"token": "eyJhbGciOiJIUzI1NiJ9.e30.sig_-", "fragment": "token=eyJhbGciOiJIUzI1NiJ9.e30.sig_-"},
+    {"token": "50%off%2F", "fragment": "token=50%25off%252F"}
+  ]
+}

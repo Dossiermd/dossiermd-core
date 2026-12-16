@@ -1,0 +1,452 @@
+---
+title: "Read long lists"
+sidebar_label: "Read long lists"
+sidebar_position: 4
+description: "Page through measurements, records, documents, lab panels and events on the public API, and export a whole history without missing or repeating rows."
+---
+
+import { Diagram } from "@site/src/components/diagram";
+import { Sequence, Lane, Message, Note, Phase } from "@site/src/components/sequence";
+
+# Read long lists
+
+The list operations on `/api/v1` never return a whole history by default. Each one is bounded,
+and each uses one of three ways to get the next part: a time window, an offset or a cursor. This
+guide shows which list uses which, and how to read all of it.
+
+## Know how each list pages
+
+| Operation | Default answer | How to get more |
+| --- | --- | --- |
+| `GET /measurements` | The last 90 days, oldest first | `start` and `end`, then `limit` (up to 10,000) with `offset` |
+| `GET /records` | The newest 500 | `limit` (up to 10,000) with `offset` |
+| `GET /documents` | The newest 500 by document date | `limit` (up to 10,000) with `offset` |
+| `GET /labs` | The newest 100 panels | `cursor` from the `X-Next-Cursor` header, `limit` up to 500 |
+| `GET /events` | Every future event and the last 366 days | `start` and `end` dates, `limit` up to 2,000 |
+| `GET /supplements`, `GET /members` | The whole list | Nothing to page |
+
+The [HTTP API reference](/reference/api/dossiermd-api) lists every filter each operation takes.
+
+## Read measurements by window
+
+`GET /measurements` returns readings oldest first. Without `start`, `end` or `limit`, it returns the
+last 90 days.
+
+- `start` is a date or a timestamp with an offset, and is inclusive.
+- `end` is a date, which is inclusive, or a timestamp with an offset, which is exclusive.
+- `tz` is the IANA time zone that dates are read in. It defaults to UTC.
+- `limit` keeps the newest readings in the window. `offset` skips that many of the newest first,
+  so the second page holds older readings than the first.
+
+Three rules keep an export complete:
+
+1. **Fix the window before you page.** Give every page the same `start` and `end`. A reading
+   added during the export then cannot shift the offsets.
+2. **Keep `offset + limit` at or below 100,000.** A request that needs more than 100,000 of a
+   window's readings is refused with `422` `raw_window_too_large`. Use a shorter window instead of
+   a larger offset.
+3. **Stop when a page is shorter than `limit`.** That page is the oldest in the window.
+
+The diagram pages through one year of heart-rate readings, 23,412 of them, 10,000 at a time.
+Select a message to see the request or response and what the server did, or choose **Show all**.
+
+<Diagram
+  title="Paging by offset"
+  caption="Three requests for one fixed window of GET /api/v1/measurements. Each page is older than the one before; the third is short, so the export is complete."
+>
+
+<Sequence>
+
+<Lane id="script" label="Your script" sub="personal access token" shape="actor" />
+<Lane id="api" label="DossierMD API" sub="api container" shape="service" focus />
+
+<Phase label="First page" />
+
+<Message part="m-first" from="script" to="api" label="GET /api/v1/measurements?…&offset=0" title="The script asks for the newest 10,000 of the year">
+
+The script fixes the window for the whole export: the calendar year 2025, read in the person's
+own time zone. The query is shown decoded and split across lines.
+
+```text
+GET /api/v1/measurements?member_id=8b0f…&metric_type=heart_rate
+    &start=2025-01-01&end=2025-12-31&tz=Europe/London
+    &limit=10000&offset=0 HTTP/1.1
+Authorization: Bearer dmk_…
+```
+
+</Message>
+
+<Note part="m-pick" on="api" label="Newest 10,000, sent oldest first" title="The server picks the newest readings and sorts them back">
+
+The server sorts the window's readings newest first, skips `offset` of them, keeps `limit`, and
+returns those oldest first. It sizes the request from the readings' times and ids first: if the
+window holds more than 100,000 readings and `offset` + `limit` is more than 100,000, it refuses
+with `422` `raw_window_too_large` before any value is decrypted.
+
+</Note>
+
+<Message part="m-page1" from="api" to="script" label="200 · 10,000 readings" response title="The first page holds the newest readings">
+
+```text
+HTTP/1.1 200 OK
+X-Measurement-Time-Zone: Europe/London
+X-Measurement-Time-Zone-Source: explicit
+```
+
+```json
+[{"id": "…", "metric_type": "heart_rate", "unit": "bpm",
+  "measured_at": "2025-08-14T06:12:00Z", "value": 61.0, …},
+ …
+ {"id": "…", "measured_at": "2025-12-31T22:40:00Z", "value": 58.0, …}]
+```
+
+The page is as long as `limit`, so there may be more.
+
+</Message>
+
+<Phase label="Next pages" />
+
+<Message part="m-second" from="script" to="api" label="GET /api/v1/measurements?…&offset=10000" title="The script asks for the next 10,000, same window">
+
+Only `offset` changes. Every other parameter stays the same, so a reading added during the
+export cannot shift the pages.
+
+```text
+GET /api/v1/measurements?member_id=8b0f…&metric_type=heart_rate
+    &start=2025-01-01&end=2025-12-31&tz=Europe/London
+    &limit=10000&offset=10000 HTTP/1.1
+```
+
+</Message>
+
+<Message part="m-page2" from="api" to="script" label="200 · 10,000 readings" response title="The second page holds older readings">
+
+Ten thousand readings again, all older than the first page's. The script puts them in front of
+what it has.
+
+</Message>
+
+<Message part="m-third" from="script" to="api" label="GET /api/v1/measurements?…&offset=20000" title="The script asks for the third page">
+
+```text
+GET /api/v1/measurements?…&limit=10000&offset=20000 HTTP/1.1
+```
+
+This page needs 30,000 of the window's readings, well under the 100,000 limit.
+
+</Message>
+
+<Message part="m-page3" from="api" to="script" label="200 · 3,412 readings" response title="A short page: the export is complete">
+
+The page holds 3,412 readings, fewer than `limit`, so it reaches the start of the window. The
+script stops. If the window had held exactly 20,000 readings, this page would be `[]`, which is
+also shorter than `limit`.
+
+</Message>
+
+</Sequence>
+
+</Diagram>
+
+This example exports one person's weight history, one calendar year at a time.
+
+<Tabs groupId="language">
+<TabItem value="curl" label="curl">
+
+```bash
+# One page: the newest 10,000 weights of 2025, read in the person's own time zone.
+curl -s -H "Authorization: Bearer $DOSSIERMD_TOKEN" \
+  "$DOSSIERMD_URL/api/v1/measurements?member_id=$DOSSIERMD_MEMBER&metric_type=weight&start=2025-01-01&end=2025-12-31&tz=Europe/London&limit=10000&offset=0"
+```
+
+For the next page, repeat the request with `offset=10000`.
+
+</TabItem>
+<TabItem value="python" label="Python">
+
+```python
+import os
+
+import requests
+
+BASE = os.environ["DOSSIERMD_URL"] + "/api/v1"
+HEADERS = {"Authorization": "Bearer " + os.environ["DOSSIERMD_TOKEN"]}
+PAGE = 10_000
+
+
+def readings_in(year, member_id, metric_type, tz="UTC"):
+    rows, offset = [], 0
+    while True:
+        page = requests.get(
+            f"{BASE}/measurements",
+            headers=HEADERS,
+            params={
+                "member_id": member_id,
+                "metric_type": metric_type,
+                "start": f"{year}-01-01",
+                "end": f"{year}-12-31",
+                "tz": tz,
+                "limit": PAGE,
+                "offset": offset,
+            },
+            timeout=60,
+        )
+        page.raise_for_status()
+        batch = page.json()
+        rows = batch + rows  # each page is older than the one before it
+        if len(batch) < PAGE:
+            return rows
+        offset += PAGE
+
+
+history = []
+for year in range(2020, 2027):
+    history += readings_in(year, os.environ["DOSSIERMD_MEMBER"], "weight")
+print(len(history), "readings")
+```
+
+</TabItem>
+<TabItem value="javascript" label="JavaScript">
+
+```js
+const base = `${process.env.DOSSIERMD_URL}/api/v1`;
+const headers = { Authorization: `Bearer ${process.env.DOSSIERMD_TOKEN}` };
+const PAGE = 10000;
+
+async function readingsIn(year, memberId, metricType, tz = "UTC") {
+  let rows = [];
+  for (let offset = 0; ; offset += PAGE) {
+    const query = new URLSearchParams({
+      member_id: memberId,
+      metric_type: metricType,
+      start: `${year}-01-01`,
+      end: `${year}-12-31`,
+      tz,
+      limit: String(PAGE),
+      offset: String(offset),
+    });
+    const response = await fetch(`${base}/measurements?${query}`, { headers });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const batch = await response.json();
+    rows = [...batch, ...rows]; // each page is older than the one before it
+    if (batch.length < PAGE) return rows;
+  }
+}
+
+let history = [];
+for (let year = 2020; year <= 2026; year++) {
+  history = history.concat(await readingsIn(year, process.env.DOSSIERMD_MEMBER, "weight"));
+}
+console.log(history.length, "readings");
+```
+
+</TabItem>
+</Tabs>
+
+If one year holds more than 100,000 readings of a series, as a continuous glucose monitor can,
+use months instead of years.
+
+To show only what is current, such as a dashboard, do not page at all. Call
+`GET /measurements/latest`, which returns the newest reading of every series in one request.
+
+## Read lab panels with a cursor
+
+`GET /labs` returns panels newest first. When more remain, the response has an `X-Next-Cursor`
+header. Send its value as `cursor`, with the same filters, to get the next page. A page can hold
+fewer panels than `limit`, because the server also caps how much data one page carries. Keep
+going until there is no `X-Next-Cursor`.
+
+A cursor belongs to the list and filters it was issued for. With different filters, the server
+refuses it with `422` `invalid_history_cursor`. Start again without a cursor.
+
+The diagram reads one person's 600 lab panels at the largest `limit`, 500. The first page is cut
+short by the size budget, so only the missing header ends the walk.
+
+<Diagram
+  title="Paging by cursor"
+  caption="GET /api/v1/labs, newest first. The client follows X-Next-Cursor until an answer has none, whatever the length of each page."
+>
+
+<Sequence>
+
+<Lane id="script" label="Your script" sub="personal access token" shape="actor" />
+<Lane id="api" label="DossierMD API" sub="api container" shape="service" focus />
+
+<Phase label="First page" />
+
+<Message part="l-first" from="script" to="api" label="GET /api/v1/labs?member_id=…&limit=500" title="The script asks for the newest panels">
+
+```text
+GET /api/v1/labs?member_id=8b0f…&limit=500 HTTP/1.1
+Authorization: Bearer dmk_…
+```
+
+</Message>
+
+<Note part="l-budget" on="api" label="Stops the page at the size budget" title="The server ends the page where the budget runs out">
+
+The server reads the ids and dates of up to 501 panels, newest first by collection date, and the
+number and size of their results. It does this before it reads any ciphertext. The page then ends
+at the last panel that keeps it within 8 MiB and 10,000 results. Here the panels carry many
+results each, so the 10,000-result budget ends the page at 412. The 501st panel only tells the
+server that more remain.
+
+</Note>
+
+<Message part="l-page1" from="api" to="script" label="200 · 412 panels + X-Next-Cursor" response title="A short page, with a cursor">
+
+```text
+HTTP/1.1 200 OK
+X-Next-Cursor: eyJ2IjoxLCJzIjoiOWYyYzRiN2UxYTBkOGUzZjZiNWMyYTFkMGU5ZjhhN2IiLCJkIjoiMjAyMy0wNC0xMSIsImkiOiIxZDZmMGMyZS04YTRiLTRmM2UtOWM3ZC0yYjVhOGUwZjRjMTMifQ
+```
+
+```json
+[{"id": "…", "panel_name": "Lipid panel", "collected_on": "2026-11-02", "results": […], …},
+ …]
+```
+
+The page holds fewer panels than `limit`, but the header is there, so the list goes on. Treat
+the cursor as opaque. It names the list it belongs to and the last panel on this page.
+
+</Message>
+
+<Phase label="Next page" />
+
+<Message part="l-second" from="script" to="api" label="GET /api/v1/labs?…&cursor=eyJ2…" title="The script sends the cursor back with the same filters">
+
+```text
+GET /api/v1/labs?member_id=8b0f…&limit=500&cursor=eyJ2IjoxLCJzIjoi… HTTP/1.1
+```
+
+The server continues strictly after the last panel of the previous page, by collection date and
+id, so no panel comes twice. A panel added during the walk appears only if it sorts after that
+last panel: an older collection date, or the same date and a lower id.
+
+</Message>
+
+<Message part="l-page2" from="api" to="script" label="200 · 188 panels, no cursor" response title="No X-Next-Cursor: the list is complete">
+
+```text
+HTTP/1.1 200 OK
+```
+
+The answer has no `X-Next-Cursor` header. The script has every panel and stops.
+
+</Message>
+
+<Phase label="A cursor from another list" />
+
+<Message part="l-other" from="script" to="api" label="GET /api/v1/labs?member_id=…&cursor=eyJ2…" title="A cursor sent with different filters">
+
+The same cursor, sent with another person's `member_id`.
+
+```text
+GET /api/v1/labs?member_id=31d4…&cursor=eyJ2IjoxLCJzIjoi… HTTP/1.1
+```
+
+</Message>
+
+<Message part="l-refused" from="api" to="script" label="422 invalid_history_cursor" response title="The server refuses it before any work">
+
+```text
+HTTP/1.1 422 Unprocessable Entity
+Cache-Control: no-store
+```
+
+```json
+{"error": {"code": "invalid_history_cursor",
+           "message": "This list changed. Reload it from the start."},
+ "detail": {"code": "invalid_history_cursor",
+            "message": "This list changed. Reload it from the start."}}
+```
+
+Start again without a cursor. The code is
+[`history_pages.py`](gh:app/services/history_pages.py).
+
+</Message>
+
+</Sequence>
+
+</Diagram>
+
+<Tabs groupId="language">
+<TabItem value="curl" label="curl">
+
+```bash
+# First page. The headers go to headers.txt; look for x-next-cursor there.
+curl -s -D headers.txt -H "Authorization: Bearer $DOSSIERMD_TOKEN" \
+  "$DOSSIERMD_URL/api/v1/labs?limit=100"
+grep -i '^x-next-cursor' headers.txt
+
+# Next page: paste the cursor value.
+curl -s -H "Authorization: Bearer $DOSSIERMD_TOKEN" \
+  "$DOSSIERMD_URL/api/v1/labs?limit=100&cursor=PASTE_THE_CURSOR"
+```
+
+</TabItem>
+<TabItem value="python" label="Python">
+
+```python
+def all_lab_panels(member_id=None):
+    panels, cursor = [], None
+    while True:
+        params = {"limit": 100, "member_id": member_id, "cursor": cursor}
+        response = requests.get(
+            f"{BASE}/labs",
+            headers=HEADERS,
+            params={k: v for k, v in params.items() if v is not None},
+            timeout=60,
+        )
+        response.raise_for_status()
+        panels += response.json()
+        cursor = response.headers.get("X-Next-Cursor")
+        if not cursor:
+            return panels
+```
+
+</TabItem>
+<TabItem value="javascript" label="JavaScript">
+
+```js
+async function allLabPanels(memberId) {
+  let panels = [];
+  let cursor = null;
+  do {
+    const query = new URLSearchParams({ limit: "100" });
+    if (memberId) query.set("member_id", memberId);
+    if (cursor) query.set("cursor", cursor);
+    const response = await fetch(`${base}/labs?${query}`, { headers });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    panels = panels.concat(await response.json());
+    cursor = response.headers.get("X-Next-Cursor");
+  } while (cursor);
+  return panels;
+}
+```
+
+</TabItem>
+</Tabs>
+
+## Read records and documents with an offset
+
+`GET /records` and `GET /documents` return the newest first and take `limit` and `offset`. A family
+with fewer than 10,000 of them can read the whole list in one request with `limit=10000`. To page
+instead:
+
+1. Request `limit=500&offset=0`.
+2. Add 500 to `offset` and request again.
+3. Stop when a page holds fewer than 500 rows.
+
+A record or document added while you page can move later rows by one place, so one row can appear
+twice. Remove duplicates by `id`.
+
+## Read events by date
+
+`GET /events` takes `start` and `end` as dates, both inclusive. With `limit`, it keeps the events
+with the latest dates in the window and returns them in date order. It has no offset, so read a
+long calendar one date range at a time, for example one year per request.
+
+## Related
+
+- [Work within rate limits](stay-within-rate-limits.mdx)
+- [Handle errors and status codes](handle-errors.mdx)

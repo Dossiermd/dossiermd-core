@@ -1,0 +1,635 @@
+{
+  "status": "reviewed_staged_extracts",
+  "reference_sha256": "0dff7cf85d50fbc02b9d5e7554c3e9883a6af937488e7d71cdc6ce3289a69998",
+  "icd10_release": "FY2027",
+  "icd10_source_url": "https://www.cms.gov/files/zip/2027-code-descriptions-tabular-order.zip",
+  "icd10_source_sha256": "91c6c9d1117764ce72375a0f3a5493b1725dafbc1ab283b55799076c9e194965",
+  "vectors": [
+    {
+      "label": "Type 2 diabetes mellitus",
+      "category": "Condition",
+      "icd10": "E11",
+      "snomed": "44054006",
+      "loinc": ""
+    },
+    {
+      "label": "Type 1 diabetes mellitus",
+      "category": "Condition",
+      "icd10": "E10",
+      "snomed": "46635009",
+      "loinc": ""
+    },
+    {
+      "label": "Essential hypertension",
+      "category": "Condition",
+      "icd10": "I10",
+      "snomed": "59621000",
+      "loinc": ""
+    },
+    {
+      "label": "Asthma",
+      "category": "Condition",
+      "icd10": "J45",
+      "snomed": "195967001",
+      "loinc": ""
+    },
+    {
+      "label": "COPD",
+      "category": "Condition",
+      "icd10": "J44",
+      "snomed": "13645005",
+      "loinc": ""
+    },
+    {
+      "label": "Coronary artery disease",
+      "category": "Condition",
+      "icd10": "I25",
+      "snomed": "53741008",
+      "loinc": ""
+    },
+    {
+      "label": "Atrial fibrillation",
+      "category": "Condition",
+      "icd10": "I48",
+      "snomed": "49436004",
+      "loinc": ""
+    },
+    {
+      "label": "Heart failure",
+      "category": "Condition",
+      "icd10": "I50",
+      "snomed": "84114007",
+      "loinc": ""
+    },
+    {
+      "label": "Chronic kidney disease",
+      "category": "Condition",
+      "icd10": "N18",
+      "snomed": "709044004",
+      "loinc": ""
+    },
+    {
+      "label": "Hypothyroidism",
+      "category": "Condition",
+      "icd10": "E03",
+      "snomed": "40930008",
+      "loinc": ""
+    },
+    {
+      "label": "Hyperthyroidism",
+      "category": "Condition",
+      "icd10": "E05",
+      "snomed": "34486009",
+      "loinc": ""
+    },
+    {
+      "label": "Hyperlipidaemia",
+      "category": "Condition",
+      "icd10": "E78.5",
+      "snomed": "55822004",
+      "loinc": ""
+    },
+    {
+      "label": "Obesity",
+      "category": "Condition",
+      "icd10": "E66",
+      "snomed": "414916001",
+      "loinc": ""
+    },
+    {
+      "label": "Depression",
+      "category": "Condition",
+      "icd10": "F32",
+      "snomed": "35489007",
+      "loinc": ""
+    },
+    {
+      "label": "Anxiety disorder",
+      "category": "Condition",
+      "icd10": "F41",
+      "snomed": "197480006",
+      "loinc": ""
+    },
+    {
+      "label": "Migraine",
+      "category": "Condition",
+      "icd10": "G43",
+      "snomed": "37796009",
+      "loinc": ""
+    },
+    {
+      "label": "Epilepsy",
+      "category": "Condition",
+      "icd10": "G40",
+      "snomed": "84757009",
+      "loinc": ""
+    },
+    {
+      "label": "Osteoarthritis",
+      "category": "Condition",
+      "icd10": "M19",
+      "snomed": "396275006",
+      "loinc": ""
+    },
+    {
+      "label": "Rheumatoid arthritis",
+      "category": "Condition",
+      "icd10": "M06",
+      "snomed": "69896004",
+      "loinc": ""
+    },
+    {
+      "label": "Osteoporosis",
+      "category": "Condition",
+      "icd10": "",
+      "snomed": "64859006",
+      "loinc": ""
+    },
+    {
+      "label": "Gastro-oesophageal reflux disease",
+      "category": "Condition",
+      "icd10": "K21",
+      "snomed": "235595009",
+      "loinc": ""
+    },
+    {
+      "label": "Coeliac disease",
+      "category": "Condition",
+      "icd10": "K90.0",
+      "snomed": "396331005",
+      "loinc": ""
+    },
+    {
+      "label": "Crohn's disease",
+      "category": "Condition",
+      "icd10": "K50",
+      "snomed": "34000006",
+      "loinc": ""
+    },
+    {
+      "label": "Ulcerative colitis",
+      "category": "Condition",
+      "icd10": "K51",
+      "snomed": "64766004",
+      "loinc": ""
+    },
+    {
+      "label": "Anaemia",
+      "category": "Condition",
+      "icd10": "D64",
+      "snomed": "271737000",
+      "loinc": ""
+    },
+    {
+      "label": "Breast cancer",
+      "category": "Condition",
+      "icd10": "C50",
+      "snomed": "254837009",
+      "loinc": ""
+    },
+    {
+      "label": "Colorectal cancer",
+      "category": "Condition",
+      "icd10": "",
+      "snomed": "",
+      "loinc": ""
+    },
+    {
+      "label": "Prostate cancer",
+      "category": "Condition",
+      "icd10": "C61",
+      "snomed": "399068003",
+      "loinc": ""
+    },
+    {
+      "label": "Stroke",
+      "category": "Condition",
+      "icd10": "",
+      "snomed": "230690007",
+      "loinc": ""
+    },
+    {
+      "label": "Eczema (atopic dermatitis)",
+      "category": "Condition",
+      "icd10": "L20",
+      "snomed": "24079001",
+      "loinc": ""
+    },
+    {
+      "label": "Psoriasis",
+      "category": "Condition",
+      "icd10": "L40",
+      "snomed": "9014002",
+      "loinc": ""
+    },
+    {
+      "label": "Penicillin allergy",
+      "category": "Allergy",
+      "icd10": "Z88.0",
+      "snomed": "",
+      "loinc": ""
+    },
+    {
+      "label": "Peanut allergy",
+      "category": "Allergy",
+      "icd10": "Z91.010",
+      "snomed": "91935009",
+      "loinc": ""
+    },
+    {
+      "label": "Tree nut allergy",
+      "category": "Allergy",
+      "icd10": "Z91.018",
+      "snomed": "",
+      "loinc": ""
+    },
+    {
+      "label": "Shellfish allergy",
+      "category": "Allergy",
+      "icd10": "Z91.013",
+      "snomed": "",
+      "loinc": ""
+    },
+    {
+      "label": "Egg allergy",
+      "category": "Allergy",
+      "icd10": "Z91.012",
+      "snomed": "",
+      "loinc": ""
+    },
+    {
+      "label": "Milk allergy",
+      "category": "Allergy",
+      "icd10": "Z91.011",
+      "snomed": "",
+      "loinc": ""
+    },
+    {
+      "label": "Pollen allergy (hay fever)",
+      "category": "Allergy",
+      "icd10": "J30.1",
+      "snomed": "21719001",
+      "loinc": ""
+    },
+    {
+      "label": "Latex allergy",
+      "category": "Allergy",
+      "icd10": "Z91.040",
+      "snomed": "",
+      "loinc": ""
+    },
+    {
+      "label": "Aspirin allergy",
+      "category": "Allergy",
+      "icd10": "Z88.6",
+      "snomed": "293586001",
+      "loinc": ""
+    },
+    {
+      "label": "Bee sting allergy",
+      "category": "Allergy",
+      "icd10": "Z91.030",
+      "snomed": "",
+      "loinc": ""
+    },
+    {
+      "label": "Myocardial infarction",
+      "category": "Condition",
+      "icd10": "",
+      "snomed": "",
+      "loinc": ""
+    },
+    {
+      "label": "Acute myocardial infarction",
+      "category": "Condition",
+      "icd10": "I21.9",
+      "snomed": "",
+      "loinc": ""
+    },
+    {
+      "label": "Previous myocardial infarction",
+      "category": "Condition",
+      "icd10": "I25.2",
+      "snomed": "",
+      "loinc": ""
+    }
+  ],
+  "provenance": {
+    "Type 2 diabetes mellitus": {
+      "loinc": "Empty: curated conditions/allergies are not LOINC observations.",
+      "icd10": "condition_catalog_reference.json#/mappings/Type 2 diabetes mellitus/icd10",
+      "snomed": "condition_catalog_reference.json#/mappings/Type 2 diabetes mellitus/snomed"
+    },
+    "Type 1 diabetes mellitus": {
+      "loinc": "Empty: curated conditions/allergies are not LOINC observations.",
+      "icd10": "condition_catalog_reference.json#/mappings/Type 1 diabetes mellitus/icd10",
+      "snomed": "condition_catalog_reference.json#/mappings/Type 1 diabetes mellitus/snomed"
+    },
+    "Essential hypertension": {
+      "loinc": "Empty: curated conditions/allergies are not LOINC observations.",
+      "icd10": "condition_catalog_reference.json#/mappings/Essential hypertension/icd10",
+      "snomed": "condition_catalog_reference.json#/mappings/Essential hypertension/snomed"
+    },
+    "Asthma": {
+      "loinc": "Empty: curated conditions/allergies are not LOINC observations.",
+      "icd10": "condition_catalog_reference.json#/mappings/Asthma/icd10",
+      "snomed": "condition_catalog_reference.json#/mappings/Asthma/snomed"
+    },
+    "COPD": {
+      "loinc": "Empty: curated conditions/allergies are not LOINC observations.",
+      "icd10": "condition_catalog_reference.json#/mappings/COPD/icd10",
+      "snomed": "condition_catalog_reference.json#/mappings/COPD/snomed"
+    },
+    "Coronary artery disease": {
+      "loinc": "Empty: curated conditions/allergies are not LOINC observations.",
+      "icd10": "condition_catalog_reference.json#/mappings/Coronary artery disease/icd10",
+      "snomed": "condition_catalog_reference.json#/mappings/Coronary artery disease/snomed"
+    },
+    "Atrial fibrillation": {
+      "loinc": "Empty: curated conditions/allergies are not LOINC observations.",
+      "icd10": "condition_catalog_reference.json#/mappings/Atrial fibrillation/icd10",
+      "snomed": "condition_catalog_reference.json#/mappings/Atrial fibrillation/snomed"
+    },
+    "Heart failure": {
+      "loinc": "Empty: curated conditions/allergies are not LOINC observations.",
+      "icd10": "condition_catalog_reference.json#/mappings/Heart failure/icd10",
+      "snomed": "condition_catalog_reference.json#/mappings/Heart failure/snomed"
+    },
+    "Chronic kidney disease": {
+      "loinc": "Empty: curated conditions/allergies are not LOINC observations.",
+      "icd10": "condition_catalog_reference.json#/mappings/Chronic kidney disease/icd10",
+      "snomed": "condition_catalog_reference.json#/mappings/Chronic kidney disease/snomed"
+    },
+    "Hypothyroidism": {
+      "loinc": "Empty: curated conditions/allergies are not LOINC observations.",
+      "icd10": "condition_catalog_reference.json#/mappings/Hypothyroidism/icd10",
+      "snomed": "condition_catalog_reference.json#/mappings/Hypothyroidism/snomed"
+    },
+    "Hyperthyroidism": {
+      "loinc": "Empty: curated conditions/allergies are not LOINC observations.",
+      "icd10": "condition_catalog_reference.json#/mappings/Hyperthyroidism/icd10",
+      "snomed": "condition_catalog_reference.json#/mappings/Hyperthyroidism/snomed"
+    },
+    "Hyperlipidaemia": {
+      "loinc": "Empty: curated conditions/allergies are not LOINC observations.",
+      "icd10": "condition_catalog_reference.json#/mappings/Hyperlipidaemia/icd10",
+      "snomed": "condition_catalog_reference.json#/mappings/Hyperlipidaemia/snomed"
+    },
+    "Obesity": {
+      "loinc": "Empty: curated conditions/allergies are not LOINC observations.",
+      "icd10": "condition_catalog_reference.json#/mappings/Obesity/icd10",
+      "snomed": "condition_catalog_reference.json#/mappings/Obesity/snomed"
+    },
+    "Depression": {
+      "loinc": "Empty: curated conditions/allergies are not LOINC observations.",
+      "icd10": "condition_catalog_reference.json#/mappings/Depression/icd10",
+      "snomed": "condition_catalog_reference.json#/mappings/Depression/snomed"
+    },
+    "Anxiety disorder": {
+      "loinc": "Empty: curated conditions/allergies are not LOINC observations.",
+      "icd10": "condition_catalog_reference.json#/mappings/Anxiety disorder/icd10",
+      "snomed": "condition_catalog_reference.json#/mappings/Anxiety disorder/snomed"
+    },
+    "Migraine": {
+      "loinc": "Empty: curated conditions/allergies are not LOINC observations.",
+      "icd10": "condition_catalog_reference.json#/mappings/Migraine/icd10",
+      "snomed": "condition_catalog_reference.json#/mappings/Migraine/snomed"
+    },
+    "Epilepsy": {
+      "loinc": "Empty: curated conditions/allergies are not LOINC observations.",
+      "icd10": "condition_catalog_reference.json#/mappings/Epilepsy/icd10",
+      "snomed": "condition_catalog_reference.json#/mappings/Epilepsy/snomed"
+    },
+    "Osteoarthritis": {
+      "loinc": "Empty: curated conditions/allergies are not LOINC observations.",
+      "icd10": "condition_catalog_reference.json#/mappings/Osteoarthritis/icd10",
+      "snomed": "condition_catalog_reference.json#/mappings/Osteoarthritis/snomed"
+    },
+    "Rheumatoid arthritis": {
+      "loinc": "Empty: curated conditions/allergies are not LOINC observations.",
+      "icd10": "condition_catalog_reference.json#/mappings/Rheumatoid arthritis/icd10",
+      "snomed": "condition_catalog_reference.json#/mappings/Rheumatoid arthritis/snomed"
+    },
+    "Osteoporosis": {
+      "loinc": "Empty: curated conditions/allergies are not LOINC observations.",
+      "icd10": "Empty: M81 specifies without current pathological fracture; M80 separately covers with current pathological fracture. The generic label supplies no fracture status.",
+      "snomed": "condition_catalog_reference.json#/mappings/Osteoporosis/snomed"
+    },
+    "Gastro-oesophageal reflux disease": {
+      "loinc": "Empty: curated conditions/allergies are not LOINC observations.",
+      "icd10": "condition_catalog_reference.json#/mappings/Gastro-oesophageal reflux disease/icd10",
+      "snomed": "condition_catalog_reference.json#/mappings/Gastro-oesophageal reflux disease/snomed"
+    },
+    "Coeliac disease": {
+      "loinc": "Empty: curated conditions/allergies are not LOINC observations.",
+      "icd10": "condition_catalog_reference.json#/mappings/Coeliac disease/icd10",
+      "snomed": "condition_catalog_reference.json#/mappings/Coeliac disease/snomed"
+    },
+    "Crohn's disease": {
+      "loinc": "Empty: curated conditions/allergies are not LOINC observations.",
+      "icd10": "condition_catalog_reference.json#/mappings/Crohn's disease/icd10",
+      "snomed": "condition_catalog_reference.json#/mappings/Crohn's disease/snomed"
+    },
+    "Ulcerative colitis": {
+      "loinc": "Empty: curated conditions/allergies are not LOINC observations.",
+      "icd10": "condition_catalog_reference.json#/mappings/Ulcerative colitis/icd10",
+      "snomed": "condition_catalog_reference.json#/mappings/Ulcerative colitis/snomed"
+    },
+    "Anaemia": {
+      "loinc": "Empty: curated conditions/allergies are not LOINC observations.",
+      "icd10": "condition_catalog_reference.json#/mappings/Anaemia/icd10",
+      "snomed": "condition_catalog_reference.json#/mappings/Anaemia/snomed"
+    },
+    "Breast cancer": {
+      "loinc": "Empty: curated conditions/allergies are not LOINC observations.",
+      "icd10": "condition_catalog_reference.json#/mappings/Breast cancer/icd10",
+      "snomed": "condition_catalog_reference.json#/mappings/Breast cancer/snomed"
+    },
+    "Colorectal cancer": {
+      "loinc": "Empty: curated conditions/allergies are not LOINC observations.",
+      "icd10": "Empty: C18 covers colon only; C19/C20 separately cover rectosigmoid junction/rectum. The generic label supplies no site. No single evidenced equivalent is selected.",
+      "snomed": "Empty: the reviewed candidate was a colon-only concept, narrower than colorectal cancer, and outside the Global Patient Set. No replacement concept was reviewed."
+    },
+    "Prostate cancer": {
+      "loinc": "Empty: curated conditions/allergies are not LOINC observations.",
+      "icd10": "condition_catalog_reference.json#/mappings/Prostate cancer/icd10",
+      "snomed": "condition_catalog_reference.json#/mappings/Prostate cancer/snomed"
+    },
+    "Stroke": {
+      "loinc": "Empty: curated conditions/allergies are not LOINC observations.",
+      "icd10": "Empty: I63 is Cerebral infarction. Stroke alone does not establish infarction rather than haemorrhage; no replacement is selected.",
+      "snomed": "condition_catalog_reference.json#/mappings/Stroke/snomed"
+    },
+    "Eczema (atopic dermatitis)": {
+      "loinc": "Empty: curated conditions/allergies are not LOINC observations.",
+      "icd10": "condition_catalog_reference.json#/mappings/Eczema (atopic dermatitis)/icd10",
+      "snomed": "condition_catalog_reference.json#/mappings/Eczema (atopic dermatitis)/snomed"
+    },
+    "Psoriasis": {
+      "loinc": "Empty: curated conditions/allergies are not LOINC observations.",
+      "icd10": "condition_catalog_reference.json#/mappings/Psoriasis/icd10",
+      "snomed": "condition_catalog_reference.json#/mappings/Psoriasis/snomed"
+    },
+    "Penicillin allergy": {
+      "loinc": "Empty: curated conditions/allergies are not LOINC observations.",
+      "icd10": "condition_catalog_reference.json#/mappings/Penicillin allergy/icd10",
+      "snomed": "Empty: the reviewed candidate was an allergy to one specific penicillin, not generic penicillin allergy, and outside the Global Patient Set. No replacement concept was reviewed."
+    },
+    "Peanut allergy": {
+      "loinc": "Empty: curated conditions/allergies are not LOINC observations.",
+      "icd10": "condition_catalog_reference.json#/mappings/Peanut allergy/icd10",
+      "snomed": "condition_catalog_reference.json#/mappings/Peanut allergy/snomed"
+    },
+    "Tree nut allergy": {
+      "loinc": "Empty: curated conditions/allergies are not LOINC observations.",
+      "icd10": "condition_catalog_reference.json#/mappings/Tree nut allergy/icd10",
+      "snomed": "Empty: not in the SNOMED CT Global Patient Set, so no SNOMED CT code is shipped."
+    },
+    "Shellfish allergy": {
+      "loinc": "Empty: curated conditions/allergies are not LOINC observations.",
+      "icd10": "condition_catalog_reference.json#/mappings/Shellfish allergy/icd10",
+      "snomed": "Empty: not in the SNOMED CT Global Patient Set, so no SNOMED CT code is shipped."
+    },
+    "Egg allergy": {
+      "loinc": "Empty: curated conditions/allergies are not LOINC observations.",
+      "icd10": "condition_catalog_reference.json#/mappings/Egg allergy/icd10",
+      "snomed": "Empty: not in the SNOMED CT Global Patient Set, so no SNOMED CT code is shipped."
+    },
+    "Milk allergy": {
+      "loinc": "Empty: curated conditions/allergies are not LOINC observations.",
+      "icd10": "condition_catalog_reference.json#/mappings/Milk allergy/icd10",
+      "snomed": "Empty: not in the SNOMED CT Global Patient Set, so no SNOMED CT code is shipped."
+    },
+    "Pollen allergy (hay fever)": {
+      "loinc": "Empty: curated conditions/allergies are not LOINC observations.",
+      "icd10": "condition_catalog_reference.json#/mappings/Pollen allergy (hay fever)/icd10",
+      "snomed": "condition_catalog_reference.json#/mappings/Pollen allergy (hay fever)/snomed"
+    },
+    "Latex allergy": {
+      "loinc": "Empty: curated conditions/allergies are not LOINC observations.",
+      "icd10": "condition_catalog_reference.json#/mappings/Latex allergy/icd10",
+      "snomed": "Empty: the candidate concept is inactive in the captured edition. No active replacement concept lookup was staged."
+    },
+    "Aspirin allergy": {
+      "loinc": "Empty: curated conditions/allergies are not LOINC observations.",
+      "icd10": "condition_catalog_reference.json#/mappings/Aspirin allergy/icd10",
+      "snomed": "condition_catalog_reference.json#/mappings/Aspirin allergy/snomed"
+    },
+    "Bee sting allergy": {
+      "loinc": "Empty: curated conditions/allergies are not LOINC observations.",
+      "icd10": "condition_catalog_reference.json#/mappings/Bee sting allergy/icd10",
+      "snomed": "Empty: 300909009 returned HTTP 404 Unknown code in the captured edition. The row intends bee-sting allergy (ICD Z91.030); no replacement concept lookup was staged."
+    },
+    "Myocardial infarction": {
+      "loinc": "Empty: curated conditions/allergies are not LOINC observations.",
+      "icd10": "Empty: generic heart attack does not establish ICD acuity.",
+      "snomed": "Empty: 22298006 has no staged lookup status evidence, and unsupported identifiers stay empty. Retain the canonical label and heart attack alias without inventing coding."
+    },
+    "Acute myocardial infarction": {
+      "loinc": "Empty: curated conditions/allergies are not LOINC observations.",
+      "icd10": "condition_catalog_reference.json#/mappings/Acute myocardial infarction/icd10",
+      "snomed": "Empty: no independently evidenced SNOMED counterpart; do not infer an ICD/SNOMED crosswalk."
+    },
+    "Previous myocardial infarction": {
+      "loinc": "Empty: curated conditions/allergies are not LOINC observations.",
+      "icd10": "condition_catalog_reference.json#/mappings/Previous myocardial infarction/icd10",
+      "snomed": "Empty: no independently evidenced SNOMED counterpart; do not infer an ICD/SNOMED crosswalk."
+    }
+  },
+  "search_vectors": [
+    {
+      "name": "alias-substring-normalised",
+      "inputs": {
+        "preferred_system": "none",
+        "q": " heart   att ",
+        "category": "Condition"
+      },
+      "labels": [
+        "Myocardial infarction",
+        "Acute myocardial infarction",
+        "Previous myocardial infarction"
+      ]
+    },
+    {
+      "name": "alias-category",
+      "inputs": {
+        "preferred_system": "none",
+        "q": "heart attack",
+        "category": "Allergy"
+      },
+      "labels": []
+    },
+    {
+      "name": "alias-limit-one",
+      "inputs": {
+        "preferred_system": "none",
+        "q": "heart attack",
+        "category": "Condition",
+        "limit": 1
+      },
+      "labels": [
+        "Myocardial infarction"
+      ]
+    },
+    {
+      "name": "alias-limit-two",
+      "inputs": {
+        "preferred_system": "none",
+        "q": "heart attack",
+        "category": "Condition",
+        "limit": 2
+      },
+      "labels": [
+        "Myocardial infarction",
+        "Acute myocardial infarction"
+      ]
+    },
+    {
+      "name": "unknown-category",
+      "inputs": {
+        "preferred_system": "none",
+        "q": "heart attack",
+        "category": "Fictional grouping"
+      },
+      "labels": [
+        "Myocardial infarction",
+        "Acute myocardial infarction",
+        "Previous myocardial infarction"
+      ]
+    },
+    {
+      "name": "case-and-space-label",
+      "inputs": {
+        "preferred_system": "none",
+        "q": "  MYOCARDIAL   infarction ",
+        "category": "Condition"
+      },
+      "labels": [
+        "Myocardial infarction",
+        "Acute myocardial infarction",
+        "Previous myocardial infarction"
+      ]
+    },
+    {
+      "name": "unknown-free-text",
+      "inputs": {
+        "preferred_system": "icd10",
+        "q": "Fictional unlisted diagnosis",
+        "category": null
+      },
+      "labels": []
+    },
+    {
+      "name": "substring-label",
+      "inputs": {
+        "preferred_system": "none",
+        "q": "nut allergy",
+        "category": "Allergy"
+      },
+      "labels": [
+        "Peanut allergy",
+        "Tree nut allergy"
+      ]
+    }
+  ]
+}

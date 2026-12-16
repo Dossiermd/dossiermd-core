@@ -1,0 +1,103 @@
+/* Values from the marketing site's landing hero. */
+.hero {
+  margin: 0.5rem 0 3.5rem;
+  padding: clamp(2.5rem, 5vw, 4.5rem) clamp(1.5rem, 4.5vw, 4rem) clamp(2.25rem, 4.5vw, 3.75rem);
+  color: #f5f0e5;
+  background: #102f2d;
+  border-radius: 20px;
+}
+.eyebrow {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0;
+  font-size: 13px;
+  font-weight: 500;
+  color: #b8cbb9;
+}
+.eyebrow > span {
+  width: 25px;
+  height: 1px;
+  background: #b8cbb9;
+}
+.title {
+  max-width: 13ch;
+  margin: 1.6rem 0 1.4rem;
+  font: 400 clamp(2.9rem, 6vw, 5.2rem) / 1.01 var(--ifm-heading-font-family);
+  letter-spacing: -0.045em;
+  color: #f5f0e5;
+}
+.accent {
+  display: block;
+  color: #e1ceaa;
+}
+.lead {
+  max-width: 38ch;
+  margin: 0 0 2rem;
+  font-size: 17px;
+  line-height: 1.8;
+  color: #c5d1c7;
+}
+.lead p {
+  margin: 0;
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 28px;
+}
+.button {
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 50px;
+  padding: 14px 22px;
+  border-radius: 6px;
+  font-size: 14px;
+  font-weight: 600;
+  color: #183d35;
+  background: #e8d6ae;
+  text-decoration: none;
+  transition: background 180ms;
+}
+.button:hover {
+  color: #183d35;
+  background: #f3e5c9;
+  text-decoration: none;
+}
+.textLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  font-size: 14px;
+  font-weight: 600;
+  color: #e9eadd;
+  text-decoration: none;
+}
+.textLink:hover {
+  color: #ffffff;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.button:focus-visible,
+.textLink:focus-visible {
+  outline: 2px solid #e9eadd;
+  outline-offset: 4px;
+}
+@media (max-width: 600px) {
+  .title {
+    max-width: none;
+    font-size: 2.6rem;
+  }
+}
+[data-theme="dark"] .hero {
+  background: #0d2624;
+  box-shadow: inset 0 0 0 1px #173a35;
+}
+@media (prefers-reduced-motion: reduce) {
+  .button {
+    transition: none;
+  }
+}

@@ -1,0 +1,519 @@
+"""Operator-only streamed admission. No sandbox.py or in-process fallback.
+
+Container identity, cgroup accounting, userns and cleanup reuse the document runner's
+ContainerRuntime primitives. The document upload/result limits do not apply.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import ctypes
+import hashlib
+import io
+import json
+import os
+import stat
+import struct
+import sys
+import tempfile
+import time
+import uuid
+from collections.abc import Awaitable, Callable, Iterator, Mapping
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, BinaryIO
+
+from app.backup.inventory import canonical_name, read_bounded_json
+from app.backup.limits import BackupLimits, BackupValidationError, DecodeBudget
+from app.backup.validation import ValidatedBackup, normalize_backup, restore_descriptor
+from parser_runner.contract import ParserFailure
+from parser_runner.runtime import _ENV, DOCKER, ContainerRuntime
+from restore_runner.graph import check_graph
+from restore_runner.protocol import OPERATION, frame
+
+
+@dataclass(frozen=True)
+class RestoreProfile:
+    wall_seconds: int = 600
+    cpu_seconds: int = 300
+    memory_bytes: int = 2_147_483_648
+    temporary_bytes: int = 268_435_456
+    frame_bytes: int = 1_048_576
+    manifest_bytes: int = 67_108_864
+    spool_bytes: int = 10_737_418_240
+    pids: int = 32
+    native_threads: int = 1
+
+
+class RestoreSpool:
+    def __init__(self, handle: BinaryIO, path: Path, capacity: int):
+        self.handle, self.path, self.capacity = handle, path, capacity
+        self.used = 0
+        self.sealed = False
+
+    @classmethod
+    def reserve(cls, max_bytes: int, *, directory: Path | None = None) -> RestoreSpool:
+        path = directory or Path(
+            os.environ.get("DM_RESTORE_SPOOL_DIR", "/var/lib/dossiermd/restore")
+        )
+        handle = None
+        name = None
+        try:
+            if not 0 < max_bytes <= RestoreProfile().spool_bytes:
+                raise BackupValidationError("input_limit_exceeded")
+            path.mkdir(mode=0o700, parents=True, exist_ok=True)
+            info = path.lstat()
+            if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
+                raise BackupValidationError("runner_unavailable")
+            fd, name = tempfile.mkstemp(prefix="restore-", dir=path)
+            handle = os.fdopen(fd, "w+b", buffering=0)
+            os.posix_fallocate(fd, 0, max_bytes)
+            return cls(handle, Path(name), max_bytes)
+        except BaseException as exc:
+            if handle is not None:
+                handle.close()
+            if name is not None:
+                Path(name).unlink(missing_ok=True)
+            if isinstance(exc, (OSError, AttributeError)):
+                raise BackupValidationError("runner_unavailable") from None
+            raise
+
+    def write(self, raw: bytes) -> tuple[int, int]:
+        if self.sealed or len(raw) > self.capacity - self.used:
+            raise BackupValidationError("input_limit_exceeded")
+        start = self.used
+        if self.handle.write(raw) != len(raw):
+            raise BackupValidationError("runner_unavailable")
+        self.used += len(raw)
+        return start, len(raw)
+
+    def seal(self) -> None:
+        self.handle.flush()
+        fd = os.open(self.path, os.O_RDONLY | os.O_NOFOLLOW)
+        if os.fstat(fd).st_ino != os.fstat(self.handle.fileno()).st_ino:
+            os.close(fd)
+            raise BackupValidationError()
+        self.handle.close()
+        self.handle = os.fdopen(fd, "rb", buffering=0)
+        self.sealed = True
+
+    def close(self) -> None:
+        self.handle.close()
+        self.path.unlink(missing_ok=True)
+
+    def __enter__(self) -> RestoreSpool:
+        return self
+
+    def __exit__(self, *args: Any) -> None:
+        self.close()
+
+
+class _Extent(io.RawIOBase):
+    def __init__(self, spool: RestoreSpool, offset: int, size: int):
+        self.spool, self.offset, self.size, self.position = spool, offset, size, 0
+
+    def read(self, size: int = -1) -> bytes:
+        amount = self.size - self.position if size < 0 else min(size, self.size - self.position)
+        raw = os.pread(self.spool.handle.fileno(), amount, self.offset + self.position)
+        if len(raw) != amount:
+            raise BackupValidationError()
+        self.position += amount
+        return raw
+
+
+class _Blobs(Mapping[str, BinaryIO]):
+    def __init__(self, spool: RestoreSpool, extents: dict[str, tuple[int, int]]):
+        self.spool, self.extents = spool, extents
+
+    def __getitem__(self, key: str) -> BinaryIO:
+        return _Extent(self.spool, *self.extents[key])  # type: ignore[return-value]
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(self.extents)
+
+    def __len__(self) -> int:
+        return len(self.extents)
+
+
+@dataclass(frozen=True)
+class ValidatedInventoryResult:
+    backup: ValidatedBackup
+    extents: dict[str, tuple[int, int]]
+
+
+@dataclass
+class PreparedRestore:
+    backup: ValidatedBackup
+    spool: RestoreSpool
+    extents: dict[str, tuple[int, int]]
+    runner: OperatorRestoreRunner
+
+    @property
+    def blobs(self) -> Mapping[str, BinaryIO]:
+        return _Blobs(self.spool, self.extents)
+
+    async def __aenter__(self) -> PreparedRestore:
+        return self
+
+    async def __aexit__(self, *args: Any) -> None:
+        try:
+            self.spool.close()
+        finally:
+            await self.runner.close()
+
+
+def _identity(source: BinaryIO) -> tuple[Any, ...]:
+    try:
+        info = os.fstat(source.fileno())
+        if not stat.S_ISREG(info.st_mode):
+            raise BackupValidationError()
+        return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+    except (io.UnsupportedOperation, AttributeError):
+        source.seek(0, 2)
+        return id(source), source.tell()
+
+
+async def receive_inventory(
+    source: BinaryIO,
+    sink: RestoreSpool,
+    receive: Callable[[], Awaitable[tuple[bytes, bytes]]],
+    send: Callable[[bytes, bytes], Awaitable[None]],
+    *,
+    descriptor: dict[str, Any],
+) -> ValidatedInventoryResult:
+    limits = BackupLimits()
+    identity = _identity(source)
+    source.seek(0, 2)
+    size = source.tell()
+    manifest = DecodeBudget(limits.max_manifest_bytes)
+    aggregate = DecodeBudget(limits.max_decoded_bytes)
+    digest = hashlib.sha256()
+    extents: dict[str, tuple[int, int]] = {}
+    current: tuple[str, int, int, DecodeBudget, Any] | None = None
+    admitted: ValidatedBackup | None = None
+    manifest_done = False
+    expected_paths: frozenset[str] = frozenset()
+    while True:
+        kind, raw = await receive()
+        if len(raw) + 1 > limits.max_frame_bytes:
+            raise BackupValidationError("input_limit_exceeded")
+        if kind == b"R":
+            if len(raw) != 16:
+                raise BackupValidationError()
+            offset, count = struct.unpack("!QQ", raw)
+            if not 0 < count <= 65536 or offset > size or count > size - offset:
+                raise BackupValidationError()
+            source.seek(offset)
+            chunk = source.read(count)
+            if len(chunk) != count:
+                raise BackupValidationError()
+            await send(b"D", chunk)
+        elif kind == b"M":
+            if manifest_done or not raw:
+                raise BackupValidationError()
+            manifest.consume(len(raw))
+            aggregate.consume(len(raw))
+            sink.write(raw)
+            digest.update(raw)
+        elif kind in {b"B", b"F"}:
+            if not manifest.used or current is not None:
+                raise BackupValidationError()
+            if not manifest_done:
+
+                def chunks() -> Iterator[bytes]:
+                    for at in range(0, manifest.used, 65536):
+                        yield os.pread(sink.handle.fileno(), min(65536, manifest.used - at), at)
+
+                data = read_bounded_json(
+                    chunks(), max_bytes=limits.max_manifest_bytes, max_depth=64
+                )
+                try:
+                    tables = data.get("tables", {})
+                    names = {
+                        row["content_path"]
+                        for row in tables.get("documents", [])
+                        if "content_path" in row
+                    }
+                except (AttributeError, KeyError, TypeError):
+                    raise BackupValidationError() from None
+                check_graph(data, names, descriptor)
+                admitted = normalize_backup(data, member_names=frozenset(names))
+                expected_paths = frozenset(admitted.document_paths.values())
+                manifest_done = True
+            if admitted is None:
+                raise BackupValidationError()
+            control = read_bounded_json([raw], max_bytes=4096, max_depth=4)
+            if kind == b"F":
+                if (
+                    set(control) != {"sha256", "members"}
+                    or control["sha256"] != digest.hexdigest()
+                    or type(control["members"]) is not int
+                    or control["members"] != len(extents)
+                    or set(extents) != set(admitted.document_paths.values())
+                ):
+                    raise BackupValidationError()
+                if _identity(source) != identity:
+                    raise BackupValidationError()
+                await send(b"A", b"")
+                return ValidatedInventoryResult(admitted, extents)
+            if set(control) != {"name", "size"}:
+                raise BackupValidationError()
+            name, declared = control["name"], control["size"]
+            if (
+                not isinstance(name, str)
+                or not canonical_name(name)
+                or name == "manifest.json"
+                or name in extents
+                or name not in expected_paths
+                or type(declared) is not int
+                or declared < 0
+            ):
+                raise BackupValidationError()
+            if len(extents) + 2 > limits.max_members or declared > limits.max_member_bytes:
+                raise BackupValidationError("input_limit_exceeded")
+            current = (
+                name,
+                declared,
+                sink.used,
+                DecodeBudget(limits.max_member_bytes),
+                hashlib.sha256(),
+            )
+        elif kind == b"D":
+            if current is None or not raw:
+                raise BackupValidationError()
+            aggregate.consume(len(raw))
+            current[3].consume(len(raw))
+            sink.write(raw)
+            current[4].update(raw)
+            digest.update(raw)
+        elif kind == b"E":
+            if (
+                current is None
+                or len(raw) != 32
+                or current[4].digest() != raw
+                or current[3].used != current[1]
+            ):
+                raise BackupValidationError()
+            extents[current[0]] = current[2], current[1]
+            current = None
+        elif kind == b"X":
+            raise BackupValidationError(
+                raw.decode("ascii")
+                if raw in {b"invalid_backup", b"input_limit_exceeded"}
+                else "runner_unavailable"
+            )
+        else:
+            raise BackupValidationError()
+
+
+class _RestoreRuntime(ContainerRuntime):
+    """Same parser-runner isolation implementation, fixed operator profile and namespace."""
+
+    def __init__(self, image: str, lock_path: str):
+        super().__init__(image, lock_path=lock_path)
+        self.cpu_limit_usec = 299_000_000
+        # Per docker command. Cleanup as a whole stays bounded by run()'s 5 s timeout; 1 s per
+        # command turned a correct refusal into runner_unavailable when one cleanup command of a
+        # spool-heavy case ran long on a busy CI runner (runtime.py:133).
+        self.command_timeout_seconds = 5
+        self.owner = "dossiermd-restore-v1"
+        self.prefix = "dm-restore-"
+
+    def create_arguments(self, job_id: uuid.UUID) -> tuple[str, ...]:
+        # Docker has no `as` ulimit type (`docker create` refuses it). The 2 GiB address-space
+        # bound is the worker's own setrlimit(RLIMIT_AS) in restore_runner/worker.py main(),
+        # beside the cgroup's --memory=2g/--memory-swap=2g from the shared profile.
+        return (*super().create_arguments(job_id)[:-1], "--ulimit=cpu=300", self.image)
+
+
+class OperatorRestoreRunner:
+    profile = RestoreProfile()
+
+    def __init__(self, *, image: str | None = None, directory: Path | None = None):
+        self.directory = directory or Path(
+            os.environ.get("DM_RESTORE_SPOOL_DIR", "/var/lib/dossiermd/restore")
+        )
+        try:
+            self.runtime = _RestoreRuntime(
+                image if image is not None else os.environ.get("DM_RESTORE_RUNNER_IMAGE", ""),
+                "/run/dossiermd-restore/controller.lock",
+            )
+        except ParserFailure:
+            raise BackupValidationError("runner_unavailable") from None
+        self.job_id = uuid.uuid4()
+        self._closed = False
+        self._cleanup_deadline: float | None = None
+
+    async def acquire(self) -> None:
+        self.directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+        info = self.directory.lstat()
+        if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
+            raise BackupValidationError("runner_unavailable")
+        if ctypes.CDLL(None, use_errno=True).prctl(4, 0, 0, 0, 0) != 0:
+            raise BackupValidationError("runner_unavailable")
+        try:
+            await self.runtime.recover()
+        except ParserFailure as exc:
+            raise BackupValidationError(
+                "runner_busy" if exc.code == "parser_busy" else "runner_unavailable"
+            ) from None
+
+    async def run(self, source: BinaryIO, sink: RestoreSpool) -> ValidatedInventoryResult:
+        state = self.runtime._job_state(self.job_id)
+        tasks = []
+        try:
+            # Linux PR_SET_DUMPABLE: the operator retains keys, the child never does.
+            if ctypes.CDLL(None, use_errno=True).prctl(4, 0, 0, 0, 0) != 0:
+                raise BackupValidationError("runner_unavailable")
+            if not self.runtime.ready:
+                raise BackupValidationError("runner_unavailable")
+            state.used = True
+            creation = asyncio.create_task(
+                self.runtime._command(*self.runtime.create_arguments(self.job_id))
+            )
+            try:
+                cid = await asyncio.shield(creation)
+            except asyncio.CancelledError:
+                cid = await creation
+                state.container_id = cid.decode().strip()
+                raise
+            state.container_id = cid.decode().strip()
+            if len(state.container_id) != 64 or any(
+                c not in "0123456789abcdef" for c in state.container_id
+            ):
+                raise BackupValidationError("runner_unavailable")
+            state.process = await asyncio.create_subprocess_exec(
+                DOCKER,
+                "start",
+                "--attach",
+                "--interactive",
+                state.container_id,
+                stdin=asyncio.subprocess.PIPE,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.DEVNULL,
+                env=_ENV,
+                close_fds=True,
+            )
+            proc = state.process
+            await self.runtime._verify_started(state)
+
+            if proc.stdin is None or proc.stdout is None:
+                raise BackupValidationError("runner_unavailable")
+            stdin, stdout = proc.stdin, proc.stdout
+
+            async def receive() -> tuple[bytes, bytes]:
+                raw = await stdout.readexactly(4)
+                length = struct.unpack("!I", raw)[0]
+                if not 1 <= length <= self.profile.frame_bytes:
+                    raise BackupValidationError("input_limit_exceeded")
+                data = await stdout.readexactly(length)
+                return data[:1], data[1:]
+
+            async def send(kind: bytes, raw: bytes) -> None:
+                stdin.write(frame(kind, raw))
+                await stdin.drain()
+
+            source.seek(0, 2)
+            descriptor = restore_descriptor()
+            await send(
+                b"J",
+                json.dumps(
+                    {"operation": OPERATION, "size": source.tell(), "descriptor": descriptor},
+                    separators=(",", ":"),
+                ).encode(),
+            )
+            transport = asyncio.create_task(
+                receive_inventory(source, sink, receive, send, descriptor=descriptor)
+            )
+            watch = asyncio.create_task(self.runtime._watch(state))
+            tasks = [transport, watch]
+            done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+            if watch in done:
+                await watch
+                raise BackupValidationError("runner_unavailable")
+            result = await transport
+            stdin.close()
+            if await stdout.read(1) or await proc.wait():
+                raise BackupValidationError("runner_unavailable")
+            return result
+        except BackupValidationError:
+            raise
+        except (ParserFailure, OSError, ValueError, TimeoutError, asyncio.IncompleteReadError):
+            raise BackupValidationError("runner_unavailable") from None
+        finally:
+            original_failure = sys.exception()
+            self._cleanup_deadline = time.monotonic() + 5
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+
+            async def cancel() -> None:
+                async with asyncio.timeout(5):
+                    await self.runtime.cancel(self.job_id)
+
+            cleanup = asyncio.create_task(cancel())
+            try:
+                await asyncio.shield(cleanup)
+            except asyncio.CancelledError:
+                try:
+                    await cleanup
+                except (ParserFailure, OSError, TimeoutError):
+                    pass
+                raise
+            except (ParserFailure, OSError, TimeoutError):
+                if isinstance(original_failure, asyncio.CancelledError):
+                    raise original_failure from None
+                raise BackupValidationError("runner_unavailable") from None
+
+    async def close(self) -> None:
+        if self._closed:
+            return
+        try:
+            # Child cleanup finishes before PreparedRestore is returned. A long
+            # successful apply keeps the controller lock, not a live child; its
+            # later descriptor release must not expire on the old kill budget.
+            cleaned = all(state.cleanup_confirmed for state in self.runtime.jobs.values())
+            remaining = (
+                5
+                if cleaned or self._cleanup_deadline is None
+                else self._cleanup_deadline - time.monotonic()
+            )
+            if remaining <= 0:
+                raise BackupValidationError("runner_unavailable")
+            async with asyncio.timeout(remaining):
+                await self.runtime.close()
+        except (ParserFailure, OSError, TimeoutError):
+            raise BackupValidationError("runner_unavailable") from None
+        finally:
+            self.runtime.ready = False
+            if self.runtime._controller is not None:
+                self.runtime._controller.close()
+                self.runtime._controller = None
+            self._closed = True
+
+
+async def prepare_backup_restore(
+    src: BinaryIO, *, runner: OperatorRestoreRunner | None = None
+) -> PreparedRestore:
+    runner = runner or OperatorRestoreRunner()
+    spool = None
+    try:
+        async with asyncio.timeout(runner.profile.wall_seconds):
+            if hasattr(runner, "acquire"):
+                await runner.acquire()
+            spool = RestoreSpool.reserve(runner.profile.spool_bytes, directory=runner.directory)
+            result = await runner.run(src, spool)
+            spool.seal()
+            return PreparedRestore(result.backup, spool, result.extents, runner)
+    except BaseException as failure:
+        try:
+            if spool is not None:
+                spool.close()
+        finally:
+            try:
+                await runner.close()
+            except BackupValidationError:
+                if isinstance(failure, asyncio.CancelledError):
+                    raise failure from None
+                raise
+        raise

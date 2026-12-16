@@ -1,0 +1,333 @@
+# ios/ — iOS app (CLAUDE.md)
+
+SwiftUI patient app, a 1:1 port of the Android app. **`ios/PORTING.md` is binding**
+(naming-parity conventions + App Store compliance notes; see also
+`APP_STORE_COMPLIANCE.md`); buildable via XcodeGen on a Mac (`project.yml`). The root
+CLAUDE.md's binding rules (cross-platform parity, the twins list, the a11y /
+axis-label / date-input conventions) apply here. The patient-UI feature map is
+`web/CLAUDE.md`'s "Web UI" section; domain architecture is `app/CLAUDE.md` — read the
+relevant "Architecture:" section before feature work.
+Offline vault: the offline-vault design is binding (overview: `devdocs/docs/explanation/security/devices-and-offline-data.md`, ADR-0031) — quick-log writes go through the
+repository wrappers so they queue offline, and a new vaulted dataset is added to
+`VaultSync` on BOTH mobile clients (full detail in `app/CLAUDE.md` → "Architecture:
+login security (devices) & offline vault").
+
+**Tests.** CI builds the iOS app but does not run its unit tests (XCTest) yet.
+
+**Screens for optional server services.** The store app serves every server, so this code also
+holds plan status, referral, promotion, support and feedback screens. Each stays behind its gate:
+`showsBillingEntryPoints` for every plan, payment, referral and promotion surface, and the
+`support` / `feedback` flags for the rest. A server that does not report them gets neither the
+screens nor a call to their routes. Keep any new surface of this kind behind the same gates.
+
+## iOS widgets (WidgetKit)
+
+**iOS widgets (`ios/DossierMDWidgets/`, WidgetKit) are the twin of the Android widgets (`android/CLAUDE.md` → "Architecture: glanceable surfaces").** Same architecture for the same
+reason — the extension has no session, no Keychain access to the token and no way to prompt for
+Face ID, so the APP writes one snapshot blob into the **App Group** (`group.com.dossiermd.app`) and
+the extension only reads it. `ios/DossierMDWidgetsShared/` holds the schema + chart maths compiled
+into both targets (and the test target). Two structural differences from Android: SwiftUI **can**
+draw, so charts are real vector `Canvas` paths rather than bitmaps; and WidgetKit's **accessory
+families** (`.accessoryCircular`/`.accessoryRectangular`/`.accessoryInline`) cover the lock screen
+*and* Apple Watch complications, so there is no separate watchOS target. Interactive taps are
+`AppIntent`s that run in the EXTENSION, which cannot reach the repository — so they queue into
+`WidgetActionQueue` and the app sends them through the same wrappers on its next run (a tap is
+optimistic; the widget shows the bump immediately). `WidgetRefresh.clear()` fires on logout and
+duress, the twin of Android's `clearWidgets`.
+
+The snapshot lives in a backup-excluded `widget-cache/snapshot.json` file in the App Group;
+the old UserDefaults blob is migrated once and removed. It carries the app-lock state and the
+background wall/continuous-clock deadlines, both recorded background readings, and the boot identity.
+Either clock expiring or moving backwards, an incomplete record, or an unreadable/changed boot locks
+that policy. Armed extensions require a record: foreground unlock publishes a separate timeout lease,
+so a crash/jetsam expires disclosure without a background callback. Instant's foreground lease is
+already due: its widgets stay LOCKED while the app is in use. All widget families schedule a neutral
+LOCKED entry at the background/lease deadline. App-side drains and Taken actions consult the real
+background deadline and live token only, never the foreground lease. A no-lock process launch can
+publish its Keychain session proof, including a background-only launch. Content refreshes preserve
+the latest lock policy. The persisted `widget-cache/session.json`
+generation fences app refreshes, extension intents, glucose patches and queued actions; teardown
+retires it before another writer can publish. Pre-generation queued taps are dropped because their
+session ownership cannot be recovered. PHI views are `privacySensitive`.
+Cold start, lock, unlock and background publish policy and reload timelines. Keep-private regimen
+names keep the "Medication reminder" / "Supplement reminder" rule.
+
+Degraded-network rules (twin: Android `widget/WidgetRefresh.kt`, same rules):
+
+- **Freshness.** The snapshot carries freshness stamps (`syncedAt`, `readingsSyncedAt`,
+  `latestReadingAt`) and the `zone` its day was built in. Stale day, water and reading figures are
+  withheld (`widgetFreshness`/`latestReadingFresh`), and the timeline re-renders at each deadline
+  (`widgetTimelineDeadlines`).
+- **Reads.** Refreshes read `repo.rawApi`, never `repo.api`, each read bounded at
+  `OfflinePolicy.readDeadline`. A failed day read (events or medications) publishes nothing: the
+  last good snapshot, stamps and all, stands. A failed readings read keeps this person's cached
+  readings, their stamps and today's readiness.
+- **Tap settle.** A tap leaves the App Group (`WidgetActionQueue.remove`) only on `.SYNCED` /
+  `.SAVED_OFFLINE`, on DossierMD's own JSON 4xx (`isRefused`: not 401/408/429, not an appliance's
+  non-JSON page), or on an undecodable 2xx; the last two toast (`WATER_NOT_LOGGED` /
+  `DOSE_NOT_LOGGED`). Anything else stays queued for the next run. A captured tap keeps its
+  tap-time `measured_at`/`taken_at`. Widget writes are headless (`headless: true`, no known-offline
+  latch). A dose tap is guarded against repeats (`WidgetActionQueue.enqueueDoseIfNotRepeat`,
+  10 s) and bumps the tile only by `withDoseLogged` (`dosesToday`/`perDay`, counted as the rebuild
+  counts it).
+- **Where things live.** `PendingWidgetAction`/`WidgetActionQueue` live in
+  `DossierMDWidgetsShared/WidgetActionQueue.swift` and `withDoseLogged` in
+  `DossierMDWidgetsShared/WidgetSnapshot.swift` (both compiled into the app, the extension and the
+  tests); `DossierMDWidgets/WidgetIntents.swift` is extension-only. The next-item clock is the
+  account zone's wall clock (`WidgetRefresh.clock`).
+
+## App lock and session end
+
+The frozen auth contract of the degraded-network repair (twin: Android, same names and rules).
+
+Non-active scenes always have an opaque window cover, installed at scene connection by
+`ScenePrivacyCoverController` (Android's unconditional recents twin). It covers sheets and Quick Look
+too; iOS cannot block screenshots. Instant calls `lockNow` on background. With a lock armed,
+backgrounding and `lockNow` remove the condition-named Home Screen quick actions, and
+`launcherShortcutsAllowed` (twin: Android) keeps them unpublished until unlocked and in front. `LocalPHI` sweeps
+`Caches/docs`, `tmp/exports`, `tmp/reports`, `tmp/picked-photos` and the workout draft on every
+session end, including duress. Decrypted files use complete file protection; share temps are
+removed on completion. Draft/file publication shares the LocalPHI teardown generation and lock.
+Every lock retires older unlock attempts; setup and timeout changes reconcile the original
+background instant. Reminder delivery is neutral whenever a lock is configured, and arming replaces
+changed delivered and pending server notices passively, with no sound/banner. Item/reminder kinds
+use neutral copy; fixed notices retain their titles, and support/security/API-token/file-blocked
+bodies stay fixed. Family-history/adherence/inbox member-name bodies become "Open DossierMD to see it."
+Requests already matching armed copy and local notifications are untouched. Disarming leaves
+neutral copy neutral.
+
+- **Refusal codes.** `Data/SessionEnd.swift` `RefreshRefusal` ↔ Android `data/SessionEnd.kt`: the
+  `detail.code` of `/auth/refresh`'s JSON 401/403 (`refresh_expired`, `revoked`,
+  `device_revoked`, `invalid`, else `.unknown`, treated as a revocation). `keepsOfflineData` is
+  true only for `refresh_expired`.
+- **Held vault.** On `refresh_expired` the repository's `retainOfflineVault()` calls
+  `OfflineVault.hold()`: the snapshot and unsent queue stay on disk under a `held.json` marker
+  (no active marker, so nothing reads, replays or sweeps them) and the Keychain vault key is kept.
+  On the next sign-in `reconcileHeldVault` releases it (`release`) for the SAME user and schedules
+  the replay, or silently wipes it for a different user. Every other refusal wipes, as do logout,
+  duress, account close and an environment switch (`wipeOfflineVault` → `wipeAll`);
+  `discardSessionData` wipes only when nothing is held.
+- **Durable native refresh.** `native_credentials_v1` holds the full record (server identity,
+  refresh generation/deadlines, pending request id and superseded flag). Lock-mode records omit
+  access. The real unlock's biometric key or PIN seals `prepareRefresh` BEFORE the native POST;
+  `saveRefreshed` commits the sealed successor BEFORE publishing access or resolving waiters.
+  Crypto preparation runs off the mutation lock, followed by owner/canonical-item revalidation.
+  Storage/seal failure preserves the predecessor and offers Retry. Disarm preserves refresh-only
+  pending state; startup resolves it before `/me` or queued writes.
+- **One flight.** `ApiService.refreshSession` binds its URL to the captured API base and joins
+  `TokenStore.refreshSingleFlight`, keyed by local generation and exact refresh identity. The
+  independent worker is bounded at 20 s; repository waiters leave at 4 s without cancelling it.
+  The 429/503 auth cooldown remains owner-keyed, carries retry metadata and keeps the same pending id.
+- **Superseded recovery.** Fixed JSON 409 `refresh_superseded` rereads a newer durable same-login
+  owner once, or persists sign-in-required. The explicit `beginReauthentication` action calls
+  checked `retainForReauthentication`: write held marker, remove active marker, then invalidate
+  queues and clear auth. Marker failure keeps credentials, ciphertext, key and usable queue
+  instances for Retry; it never falls back to destructive `hold()`. Existing same-/different-user
+  `/me` reconciliation and cancelled-sign-in retention stay binding.
+- **Reserved refusal cleanup.** Verified expiry holds before credential removal; other verified
+  refusals retain the existing wipe policy. Vault IO runs outside the token monitor. Detach old
+  publication guards under the owner fence, cancel off-lock, and require scoped cleanup success
+  before clearing. Final worker/widget invalidation shares that fence, including headless calls.
+- **Credential-change fence.** `DossierMDRepository.changePassword` opens
+  `TokenStore.beginCredentialChange` before the call: a `revoked` refusal from a request still in
+  flight under the old token is held (the request fails as unreachable) until the new pair is
+  published. `endCredentialChange` applies it only if nothing was published.
+- **Copy.** `MainViewModel.sessionExpiredKeepsEntries` ↔ Android `SESSION_EXPIRED_KEEPS_ENTRIES` and
+  `MainViewModel.sessionExpired` ↔ Android `SESSION_EXPIRED` (`ui/MainViewModel.kt`), chosen by
+  `expiredSessionCopy()` over `holdsOfflineDataForSignIn()` on both. Keep the strings identical.
+- **One form-write primitive.** Every create/edit sheet goes through `UI/WriteSubmit.swift`
+  `runFormWrite` (bounded at `OfflinePolicy.formWriteDeadline`) with its idempotency key and busy
+  guard in `CreateSubmit` (`Screens/WriteDialogs.swift`); twin Android `ui/FormWriteState.kt`.
+
+## Password-never-sent sign-in and key custody (TNO) — iOS specifics
+
+Twin: Android `data/DossierMDRepository.kt` / `security/VaultCustody.kt`, web `lib/vaultCustody.ts`.
+
+- **Pin check on every sign-in round.** `MainViewModel.serverKeysVerified` runs before login,
+  sign-up, the TOTP step and the passkey step send anything: an unpinned server asks for first-use
+  confirmation (the alert in `App/AppRoot.swift`), a mismatch is a hard refusal with no way to
+  accept it, and a check that fails refuses. Without a verified pin `VaultCustody` caches no epoch
+  and seals no grant. Pins come from the bundled `shared/tno-pins.json` (primary OR any
+  `*_backup_*` entry) or a confirmed first-use pin; a pinned host with no recovery hash seals no
+  escrow.
+- **A vault that stays locked fails the sign-in.** `DossierMDRepository.VaultUnlockError` (key
+  bundle unreadable, failed verification, or a second factor that outlived its 5-minute pending
+  key) is handled by `MainViewModel.vaultUnlockFailed`: the saved session is abandoned and the form
+  says why. Never `try?` around an unlock.
+- **Accounts opened by OPAQUE never send the account password.** A session opened by OPAQUE sets
+  `VaultCustody.markZeroKnowledgeSession()` (cleared by `clearAll`). `ApiService.encodeBody` refuses
+  any `AccountPasswordBody` carrying a password from such a session, `ReauthPasskeyState.send`
+  refuses the eight password-confirmed forms up front, and the remaining password forms check
+  `zeroKnowledgePasswordRefusal()`; all show `ZERO_KNOWLEDGE_UNAVAILABLE`. A new password-bearing
+  DTO must conform to `AccountPasswordBody`.
+- **No in-app sign-up yet.** The server's sign-up finishes with an emailed code the app cannot
+  enter, so "Create account" refuses on the first tap with `MainViewModel.signUpUnavailable`
+  (`refuseSignup`, twin of Android `SIGNUP_UNAVAILABLE`): no form, no `GET /auth/account-policy`,
+  nothing sent. `repo.opaqueRegister` and `accountAcceptance` (`UI/AccountAcceptance.swift`: the
+  live policy's versions, never constants) stay for when the code step is built.
+- **Background writes carry no keys.** Inside `ApiService.$backgroundWrite.withValue(true)` (the
+  BGTask syncs in `Notify/Reminders.swift`, HealthKit delivery in `Health/GlucoseObserver.swift`)
+  every non-GET request goes out with no `X-Vault-Grant` and no keyed 428 re-send.
+  `X-DossierMD-Background-Write: 1` (`backgroundWriteHeader`) is SENT ON THE WIRE for
+  `POST …/measurements` and `POST …/measurements/batch` (`takesBackgroundWriteMarker`; `batch` /
+  `batchDevice` always pass it): the server takes a keyless write only from a request that carries
+  it. Any other background write (sleep entries, health sources) goes keyless without the marker,
+  is refused, and waits for a foreground sync.
+- **Journal prose.** `journalSealAuthor` is the one rule for which journal is sealed;
+  `DossierMDRepository.sealedJournalBody` binds the family and entry id like the screen does; a
+  dictated note for a sealed journal leaves as the day's WHOLE sealed prose
+  (`sealDictatedNotes`, UI/VoiceCard.swift: a live `rawApi` read of the day, opened, the note
+  added after a blank line), because the server replaces sealed prose; with no key it is refused
+  with `JOURNAL_KEY_LOCKED`, with an unreadable day with `VOICE_JOURNAL_DAY_UNREAD`.
+- **Copy.** No "zero-knowledge" / "end-to-end encrypted" wording anywhere under `ios/DossierMD`
+  (comments included): `tests/test_client_encryption_claims.py`. The custody card's strings are
+  the web card's (`SecurityCards.tsx` "Key custody").
+- **72-hour recovery.** `UI/RecoveryEscrow.swift` (twin of web `lib/recoveryEscrow.ts`, fixture
+  `tests/fixtures/recovery_escrow_v1.json`), `Data/RecoveryEscrowDevice.swift` (Keychain item
+  `recovery_escrow_v1`: seed, email, user id, hold id, release time; deliberately NOT in
+  `TokenStore.clear()`'s list, so it survives sign-out; a start's unconfirmed key waits in the
+  separate item `recovery_escrow_draft_v1`; both written by `KeychainStore.putData`, update then
+  add, never delete first), `Data/OpaqueReset.swift` (the OPAQUE reset
+  the finish runs with `recovery_grant`), `Screens/RecoveryEscrowScreen.swift` (opened from the
+  sign-in screen's `RecoveryWaitingNotice`). The release is asked for only by Finish or Check again.
+  The start (`RecoveryEscrowStartSection`, under the sign-in screen's "I don't have my recovery
+  phrase") needs the pasted reset link (`resetTokenFromLink`): iOS has no native reset-link screen.
+- **Emergency keys only against approved settings** (twin web/Android by name).
+  `OutwardSeal.checkEmergencyApproval` runs before any emergency key is made: a human save passes
+  `submitted` to `OutwardShares.rekeyEmergencyGrant` (or edits through `editEmergencyGrant`, settings
+  and keys in one update) and seals a fresh approval; the automatic `/outward/pending` pass passes
+  none and must open the grant's `sealed_approval`, else no keys and the row reads
+  `EMERGENCY_REVIEW_REQUIRED` with Review (`Screens/BreakGlassPanel.swift`). The contact family is
+  always `ConnectionOut.other_family_id`, never this family. The own safety code comes only from the
+  vault seed this device holds (`OutwardShares.ownSafetyCode`). The save is bound to
+  the contact key `GrantDialog` showed (`shownContactKeySha256`, never refetched); approvals carry a
+  `seq`, and `Data/EmergencyApprovalSeqs.swift` remembers the highest per user and grant (cleared in
+  `LocalPHI.clearAll`), so the automatic pass refuses an older one; it also remembers the highest key
+  epoch (after a save lands, or on an accepted snapshot prepare), so keys go above it and an older
+  snapshot prepare seals nothing; only `can_set_keys` (the
+  creator) gets Review, the keyed edit and the automatic rekey.
+- **Tests** sign in through `DossierMDTests/OpaqueLoginStub.swift` (fixed client randomness in
+  DEBUG builds + the recorded KE2 of `tests/fixtures/tno_crypto_vectors_v1.json`).
+
+## Client signal and "Update required" (ADR-0062)
+
+Twin: `app/services/client_signal.py` ↔ web `lib/clientSignal.ts` ↔ Android `data/ClientSignal.kt`
+↔ `Data/ClientSignal.swift` (pure, Foundation only); fixture `tests/fixtures/client_signal_v1.json`,
+a test-bundle resource read by `ClientSignalTests.swift`.
+
+- **Every DossierMD request carries the signal.** `stampClientSignal` (`Data/ApiService.swift`) sets
+  `X-Client: ios`, `X-Client-Version` (the bundle's `CFBundleShortVersionString`, `CLIENT_VERSION`)
+  and `X-Client-Capabilities`. It is called from `ApiService.makeRequest` (every typed call, upload,
+  download, stream, refresh and queued replay) and the realtime stream in `Data/RealtimeClient.swift`.
+  Build constants only. A new request path to DossierMD goes through `makeRequest`; a third-party
+  request (LibreLinkUp) never gets these headers. The widget extension has no network client.
+- **The 426.** DossierMD's own JSON 426 `client_upgrade_required` is detected in ONE helper,
+  `ApiService.throwIfUpgradeRequired` (called by `dataResponse` and `streamRequest`): it raises
+  `ClientUpgradeState` and fails the call as `ClientUpgradeRequiredError`, which
+  `OfflinePolicy.isTransportFailure` counts as "could not ask". So a read falls back to the vault, a
+  quick-log is queued, a replay drain stops with every entry live, and a refresh is `.unreachable`.
+  It never ends a session and clears nothing. Any other 426 stays an ordinary `ApiError`.
+  Twin: Android `ClientSignalInterceptor` / `ClientUpgradeRequiredException`.
+- **The state.** `Data/ClientUpgradeState.swift` (`required`, `raise`, `clear`; twin Android
+  `ClientUpgradeState`) is memory only: a relaunch asks the server again. Also raised by the start
+  check (`AppRoot`'s `.task`, at launch and on each return to the foreground, through
+  `DossierMDRepository.checkClientPolicy`: public `GET /client-policy`, no Authorization, bounded by
+  `OfflinePolicy.sessionDeadline`, any failure does nothing) and by `requireKnownTnoMode`
+  (`checkServerKeyPin`: a `tno_mode` other than "compat" / "enforce" refuses the sign-in round with
+  `SERVER_NEEDS_NEWER_APP` before a credential is sent).
+- **The screen.** `Screens/UpdateRequiredScreen.swift` is the one canonical view; `AppRoot` shows it
+  INSTEAD of everything else (lock screen included) while the state is set. "Check again" re-reads
+  the policy (`ClientUpgradeState.checkAgain`). `APP_STORE_URL` is nil until the app has a store
+  listing, and the store button is hidden while it is (tracked as an issue).
+- **View offline copy.** `ClientUpgradeState.viewingOffline` (memory only; `viewOffline()` sets
+  it, `leaveOffline()` and `clear()` reset it, `raise()` leaves it) lets a signed-in person read
+  the copy saved on this device. Root rule: `blocksApp` (`required && !viewingOffline`), or
+  required and signed out, shows the screen; otherwise the normal tree, so the lock screen and
+  session checks still come first. The button (`update.offline`) shows only when
+  `DossierMDRepository.canViewOfflineCopy()` is true: credentials present, refresh-only or
+  locked, AND an `ME` snapshot in the active vault scope. While viewing, `OfflineState` is marked
+  offline (the existing known-offline mode) and `ApiService.refuseWhileViewingOffline` throws
+  `KnownOfflineError` before dispatch for EVERY request except `/client-policy` (called first by
+  `execute`, `streamRequest`, `replayQuickLogReceipt`; `refreshSession` returns `.unreachable`
+  before preparing anything). Reads come from the vault, quick-logs queue, nothing else is sent.
+  `MainShell` shows `UpdateRequiredOfflineBanner` (`update.offline.banner`, action
+  `update.offline.back`) INSTEAD of `OfflineBanner`. A new request path must call
+  `refuseWhileViewingOffline` too.
+- **Family key epoch (428 `vault_key_epoch_mismatch`).** `isVaultKeyEpochMismatch` /
+  `VAULT_KEYS_CHANGED` live in `Data/ClientSignal.swift` (same fixture). `ApiService`'s one keyed
+  re-send (`resendWithVaultKeys`, and the stream path) handles the code through
+  `familyKeysRefreshed`: at most ONE `GET /auth/vault-keys`, taken through
+  `VaultCustody.refreshFamilyBundle` (the unlock function `unlockFromVaultKeys` with `onlyFamily`:
+  same pin, epoch, signature and AAD checks; only that family; never a lower key epoch), then ONE
+  re-send with a fresh grant. No fetch when another request already brought the newer bundle. If no
+  newer bundle is held afterwards, or the re-send gets the same code, `execute` throws
+  `VaultKeysChangedError` (`VAULT_KEYS_CHANGED`): never a session end, nothing wiped. The replay
+  path keeps its 428 (`replayAwaitsVaultKeys`). **Limit:** the user's private keys are not kept after
+  sign-in, and the app has no demo session (`VaultCustody.acceptDemoBundles` stays false), so a
+  member family's rotated wrap needs a sign-in (tracked as an issue). Every unlock, a full sign-in
+  included, refuses a bundle below the held epoch or below the per-login floor
+  (`keyEpochFloorKey` in `UserDefaults`, kept across sign-out).
+
+## Offline write queue: "cannot open" is never "empty"
+
+Twin: Android `data/offline/OfflineQueue.kt` / `VaultKey.kt` (same names).
+
+- **Key.** `VaultKey.get()` creates a key ONLY when the Keychain answers `errSecItemNotFound`
+  (`VaultKeyRead`: `.key` / `.absent` / `.cannotOpen`, decided by the pure `keyRead(status:data:)`
+  and `resolve(_:create:)`). Any other status, or an item that is not 32 bytes, is cannot-open:
+  `get()` returns nil, nothing is created, and `createKey` no longer deletes first.
+- **Queue file.** The sealed plaintext is `{"schema_version": 1, "entries": [...]}`
+  (`QUEUE_SCHEMA_VERSION`); a bare array is the pre-version layout and is read, then written back
+  versioned by the next mutation. `QueueOpen`: file absent is `.empty`; present but not decryptable,
+  not parseable, at a newer schema version, or with an unreadable key is `.cannotOpen`. Then the
+  file stays byte for byte, every mutation throws `QueueCannotOpenError`
+  (`QUEUE_CANNOT_OPEN_MESSAGE`), nothing is held in memory, and every access tries the read again.
+  One undecodable ENTRY is kept raw and written back after the readable ones on each rewrite; the
+  readable entries load and replay.
+- **Wipes** go through `OfflineVault.wipe` / `wipeAll`, which delete the file whatever its state.
+- **Surface.** `MainShell`'s banner area shows `QUEUE_CANNOT_OPEN_MESSAGE`
+  (`OfflineQueue.cannotOpenNow()`, memory only), and `SignOutConfirm` asks with
+  `QUEUE_CANNOT_OPEN_SIGN_OUT` instead of signing out as if nothing waited
+  (`MainViewModel.queuedEntriesCannotOpen`).
+
+## Email in (Inbox) — iOS specifics
+
+A port of the Android Inbox wiring; names follow `ios/PORTING.md`. Architecture:
+`app/CLAUDE.md` → "Architecture: email in (forwarded mail → Inbox)".
+
+- **Screens:** `Screens/InboxScreen.swift` is routed by `App/RouteBuilder.swift` (`inbox`,
+  `inbox/<id>`) inside `RequireFlag("email_in", …)`, with the canonical manage-features
+  callback. `email_in` fails closed in `operatorFlagValue`.
+- **Notifications:** `App/NotificationRoutes.swift` maps `inbox` and `inbox_held`;
+  `inbox/<id>` stays accepted by `isAllowedPendingRoute` for OS-notification taps.
+- **Attention count:** ready + held + failed shows in `App/MainShell.swift`'s menu badge
+  (accessible "{n} waiting") and a `Screens/DocumentsScreen.swift` banner. Failed reads
+  remain unavailable, never an empty Inbox.
+- **Filed emails:** `DocumentPreviewCard` in `Screens/DocumentsScreen.swift` uses
+  `emailPreviewText(bytes:)` → `UI/EmailPreview.swift` `parseEmail`; `Screens/EmailViewer.swift`
+  uses the same helper. Private `.ics` parts are fileable opaque attachments with no preview.
+- **Proposals:** edited through `AddEventDialog(draft:)`, in their own zone without
+  conversion; `proposalZoneNote` labels a zone different from the account zone. Held items
+  alone show `trustNote`.
+- **Records:** the "Add to your records" section in `Screens/InboxScreen.swift` (twins in
+  `UI/Inbox.swift`) renders from `can_add` AND the composed `insurance`/`medications` flags, and
+  stays while drafts exist even when nothing is left to offer (no Add button then).
+  Records are confirmed in their canonical editors in draft mode (person picker hidden, no API
+  call): `AddEventDialog(draft:)`, `ClaimDialog`/`ExpenseDialog` (`Screens/InsuranceDialogs.swift`)
+  and `AddSupplementDialog`/`EditSupplementDialog` (`Screens/SupplementDialogs.swift`). An update
+  draft holds `changedFields(target, body)` as `[String: JSONValue]` (only what changed, `.null`
+  for a clear, encoded explicitly — synthesized Codable would drop it). In draft mode the
+  medication editors hide Keep private; the Change picker leaves private medications out
+  (`PRIVATE_MEDICATIONS_NOTE`). Update pickers load only once opened. Insurance rows with a `document_id` show "Attached file", which
+  opens the document detail.
+- **Settings:** `Screens/EmailInSettings.swift` is embedded in `Screens/SettingsScreen.swift`
+  only with `email_in` and write access, and in the empty `Screens/InboxScreen.swift` so the
+  user turns Email in on in place (twin: Android/web). Address/sender state is scoped to the signed-in
+  session generation; late mutation effects are dropped after session changes. Reads use
+  `LoadState`, writes use the bounded house form-write flow. "How to forward" invokes the
+  Help-root callback from `App/RouteBuilder.swift`.
+
+
+### File safety
+
+File previews/saves use `UI/FileSafety.swift`, paired with TS/Kotlin goldens. `DocumentDownloadButton` binds one prepared byte value, classified UTType and opaque filename. PDF previews use bounded CoreGraphics page rasterization, not interactive PDFKit. Unknown/active originals get an explicit `.bin` ShareLink; pending uploader bytes cannot leave the app.

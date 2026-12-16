@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "hosts": {
+    "app.eu.dossiermd.com": {
+      "issuer_ed25519_b64u": null,
+      "recovery_xwing_sha256_hex": null,
+      "issuer_ed25519_backup_b64u": [],
+      "recovery_xwing_sha256_backup_hex": []
+    },
+    "app.us.dossiermd.com": {
+      "issuer_ed25519_b64u": null,
+      "recovery_xwing_sha256_hex": null,
+      "issuer_ed25519_backup_b64u": [],
+      "recovery_xwing_sha256_backup_hex": []
+    }
+  }
+}

@@ -1,0 +1,55 @@
+package com.dossiermd.ui
+
+import com.dossiermd.data.MemberDto
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * `else -> ScreeningState.DUE` manufactured a clinical recall from no evidence at all: a persona
+ * was told a dental check-up and an eye test were DUE, for appointments she had never entered.
+ * TWIN: web `src/lib/screening.ts`, iOS `UI/Screening.swift`, and the offline viewer
+ * through `screeningPlan`.
+ *
+ * The distinction: OVERDUE and DUE are derived from a recorded date. With nothing completed and
+ * nothing scheduled there is no date, so the honest answer is that we have nothing recorded --
+ * and the "Schedule it" action stays available, because this removes a claim, not an affordance.
+ */
+class ScreeningStateTest {
+
+    private val today = "2026-09-22"
+
+    /** Forty: inside the dental and eye recall bands, outside every male-only programme. */
+    private fun adult() = MemberDto(
+        id = "m1", display_name = "Sam", sex = "female", birth_date = "1986-01-01",
+    )
+
+    /** Seventy: the one age band the one-off AAA scan applies to. */
+    private fun man70() = MemberDto(
+        id = "m2", display_name = "Ray", sex = "male", birth_date = "1956-01-01",
+    )
+
+    private fun statuses(member: MemberDto = adult()) =
+        screeningPlan(member, events = emptyList(), hereditary = emptyList(), today = today)
+
+    private fun state(key: String) = statuses().first { it.def.key == key }.state
+
+    @Test fun `nothing completed and nothing booked is not a recall`() {
+        assertEquals(ScreeningState.NO_RECORD, state("dental_check"))
+        assertEquals(ScreeningState.NO_RECORD, state("eye_test"))
+    }
+
+    @Test fun `the one-off screenings do not manufacture one either`() {
+        // intervalYears == 0 has its OWN `else -> DUE` at Screening.kt:178. Planned for a man of
+        // 70 so the AAA scan is genuinely applicable -- for anyone else it is NOT_APPLICABLE and
+        // the assertion would hold without that branch ever running.
+        val plan = statuses(man70())
+        assertEquals(ScreeningState.NO_RECORD, plan.first { it.def.key == "aaa_screen" }.state)
+        assertTrue(plan.none { it.def.intervalYears == 0 && it.state == ScreeningState.DUE })
+    }
+
+    @Test fun `a screening that does not apply is still not applicable`() {
+        // The sex/age gate is correct and is the precedent NO_RECORD copies. Do not regress it.
+        assertEquals(ScreeningState.NOT_APPLICABLE, state("psa_discussion"))
+    }
+}

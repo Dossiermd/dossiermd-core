@@ -1,0 +1,705 @@
+package com.dossiermd.health
+
+import android.content.Context
+import androidx.health.connect.client.HealthConnectClient
+import androidx.health.connect.client.HealthConnectFeatures
+import androidx.health.connect.client.aggregate.AggregateMetric
+import androidx.health.connect.client.aggregate.AggregationResult
+import androidx.health.connect.client.permission.HealthPermission
+import androidx.health.connect.client.records.ActiveCaloriesBurnedRecord
+import androidx.health.connect.client.records.BasalBodyTemperatureRecord
+import androidx.health.connect.client.records.BasalMetabolicRateRecord
+import androidx.health.connect.client.records.BloodGlucoseRecord
+import androidx.health.connect.client.records.BloodPressureRecord
+import androidx.health.connect.client.records.BodyFatRecord
+import androidx.health.connect.client.records.BodyTemperatureRecord
+import androidx.health.connect.client.records.CervicalMucusRecord
+import androidx.health.connect.client.records.DistanceRecord
+import androidx.health.connect.client.records.ExerciseSessionRecord
+import androidx.health.connect.client.records.FloorsClimbedRecord
+import androidx.health.connect.client.records.HeartRateRecord
+import androidx.health.connect.client.records.HeartRateVariabilityRmssdRecord
+import androidx.health.connect.client.records.HeightRecord
+import androidx.health.connect.client.records.HydrationRecord
+import androidx.health.connect.client.records.MenstruationFlowRecord
+import androidx.health.connect.client.records.MenstruationPeriodRecord
+import androidx.health.connect.client.records.OvulationTestRecord
+import androidx.health.connect.client.records.OxygenSaturationRecord
+import androidx.health.connect.client.records.Record
+import androidx.health.connect.client.records.RespiratoryRateRecord
+import androidx.health.connect.client.records.RestingHeartRateRecord
+import androidx.health.connect.client.records.SexualActivityRecord
+import androidx.health.connect.client.records.SleepSessionRecord
+import androidx.health.connect.client.records.StepsRecord
+import androidx.health.connect.client.records.TotalCaloriesBurnedRecord
+import androidx.health.connect.client.records.Vo2MaxRecord
+import androidx.health.connect.client.records.WeightRecord
+import androidx.health.connect.client.request.AggregateGroupByPeriodRequest
+import androidx.health.connect.client.request.ReadRecordsRequest
+import androidx.health.connect.client.time.TimeRangeFilter
+import com.dossiermd.DevLog
+import java.time.Duration
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.Period
+import java.time.ZoneId
+import java.time.temporal.ChronoUnit
+import kotlinx.coroutines.CancellationException
+import kotlin.reflect.KClass
+
+/**
+ * On-device Health Connect access — the half of the integration the web app
+ * fundamentally cannot do. Health Connect is the *hub*: Google Fit, Samsung Health,
+ * Fitbit, OMRON, Garmin, Oura, Withings, … all write into it, so reading it pulls
+ * data from every connected app at once. We normalize each supported record to an
+ * [HcSample]; the repository turns those into encrypted measurements via the batch
+ * endpoint. Nothing leaves the device except as those readings.
+ *
+ * Metrics the backend has a first-class type for use that type; everything else is
+ * sent as `other` + a stable [HcSample.customMetric] name (no backend migration).
+ *
+ * Note: Health Connect record/unit accessors are version-sensitive — if a method is
+ * flagged on build, check the connect-client version in libs.versions.toml.
+ */
+data class HcSample(
+    val metricType: String,
+    val value: Double,
+    val value2: Double? = null,
+    val unit: String?,
+    val measuredAt: Instant,
+    // When metricType == "other", the canonical name the backend groups the series by.
+    val customMetric: String? = null,
+    // The originating app that wrote this reading (friendly-mapped, e.g. "Fitbit") — the
+    // sub-provider under Health Connect. Null for aggregated daily totals (HC merges those
+    // across apps, so they have no single origin). Sent to the backend as source_app.
+    val originApp: String? = null,
+    // Keep CGM identity through mapping; friendly source labels are not origin identifiers.
+    val isCgm: Boolean = false,
+)
+
+/** A capped or failed type read leaves the sync window open for a retry. */
+data class HcSampleRead(val samples: List<HcSample>, val complete: Boolean)
+
+/** Samsung Health's package. Its data reaches us THROUGH Health Connect (Samsung Health is a
+ *  Health Connect writer), so the "Samsung Health integration" is that supported bridge —
+ *  detect it + guide the one-time HC sharing toggle + attribute readings to it. */
+const val SAMSUNG_HEALTH_PACKAGE = "com.sec.android.app.shealth"
+
+/** Did Samsung Health contribute data on the last Health Connect read? Pure over the set of
+ *  contributing origin packages (HealthConnectManager.lastSources). */
+fun samsungHealthContributing(sources: Set<String>): Boolean = SAMSUNG_HEALTH_PACKAGE in sources
+
+/** Exact Health Connect writer packages → friendly names. Shared by display and identity. */
+private val KNOWN_APP_LABELS = mapOf(
+    "com.google.android.apps.fitness" to "Google Fit",
+    "com.google.android.apps.healthdata" to "Health Connect",
+    "com.sec.android.app.shealth" to "Samsung Health",
+    "com.omronhealthcare.omronconnect" to "OMRON connect",
+    "com.fitbit.FitbitMobile" to "Fitbit",
+    "com.garmin.android.apps.connectmobile" to "Garmin Connect",
+    "com.ouraring.oura" to "Oura",
+    "com.withings.wiscale2" to "Withings",
+    "com.myfitnesspal.android" to "MyFitnessPal",
+    "de.michelinside.glucodatahandler" to "GlucoDataHandler",
+    "tk.glucodata" to "Juggluco",
+    "fi.polar.polarflow" to "Polar",
+    "com.strava" to "Strava",
+)
+
+/** The provider labels the backend registry knows (IntegrationDef.device_origins). Twin: iOS
+ *  Health/HealthKitManager.swift CLOUD_ORIGIN_LABELS; pinned by tests/test_device_precedence.py. */
+val CLOUD_ORIGIN_LABELS = setOf("Withings", "Dexcom", "Oura", "Fitbit", "Strava", "Polar")
+
+/** DISPLAY name for a writer package — Settings source lists, the Health screen, chart rows and
+ *  the glucose-broadcast label. Unknown packages read as their capitalised last segment. Never
+ *  provider identity: use [healthConnectOriginLabel] for an upload's `source_app`. Callers cap
+ *  the result at the server's 120-char `source_app` limit. Twin: iOS healthConnectAppLabel. */
+fun healthConnectAppLabel(pkg: String): String = KNOWN_APP_LABELS[pkg]
+    ?: if (pkg.startsWith("com.dexcom.")) "Dexcom"
+    else pkg.substringAfterLast('.').replaceFirstChar { it.uppercase() }
+
+/** IDENTITY label an upload stamps as `source_app`: the server's cloud precedence matches it
+ *  exactly. A cloud label comes only from a known package or the documented `com.dexcom.` prefix
+ *  (every DexCom, Inc. app); a fallback that happens to spell one (`com.example.oura` → "Oura")
+ *  stays the raw package. Twin: iOS healthConnectOriginLabel. */
+fun healthConnectOriginLabel(pkg: String): String {
+    val label = healthConnectAppLabel(pkg)
+    val vouched = pkg in KNOWN_APP_LABELS || pkg.startsWith("com.dexcom.")
+    return if (label in CLOUD_ORIGIN_LABELS && !vouched) pkg else label
+}
+
+/** Known CGM writers. Twin: iOS Health/HealthKitManager.swift isCgmGlucoseOrigin. */
+fun isCgmGlucoseOrigin(pkg: String): Boolean =
+    pkg.startsWith("com.dexcom.") || pkg == "tk.glucodata" ||
+        pkg == "de.michelinside.glucodatahandler" || pkg == "com.eveningoutpost.dexdrip"
+
+/** A Health Connect sleep session + its stage segments (for the hypnogram). */
+data class HcSleepStage(val stage: String, val start: Instant, val end: Instant)
+
+data class HcSleepSession(
+    val start: Instant,
+    val end: Instant,
+    val stages: List<HcSleepStage>,
+    val originApp: String? = null,
+)
+
+/** One GPS fix from a Health Connect exercise route. */
+data class HcRoutePoint(val lat: Double, val lng: Double, val ele: Double?, val t: Instant)
+
+/** A Health Connect exercise session normalised to our workout vocabulary — the wearable
+ *  workout (type/window/title/origin) plus its GPS route when the route permission is
+ *  granted, and per-session distance/calorie aggregates.
+ *  [originApp] is the upload identity (`source_app`); [originLabel] the display name for the title. */
+data class HcWorkout(
+    val start: Instant,
+    val end: Instant,
+    val activityType: String,
+    val title: String?,
+    val originApp: String?,
+    val route: List<HcRoutePoint>,
+    val distanceM: Double?,
+    val calories: Double?,
+    val originLabel: String? = null,
+)
+
+/** One merged cycle-log day assembled from Health Connect's reproductive-health records.
+ *  Each field maps 1:1 to our cycle-log payload; all optional (a day may have only one). */
+data class HcCycleDay(
+    val date: LocalDate,
+    val flow: String? = null, // "light"|"medium"|"heavy" (HC has no "spotting")
+    val bbt: Double? = null, // basal body temperature, °C
+    val lhTest: String? = null, // "positive"|"negative"
+    val cervicalMucus: String? = null, // "dry"|"sticky"|"creamy"|"watery"|"eggwhite"
+    val sexualActivity: String? = null, // "protected"|"unprotected"
+)
+
+/** Read-only UI snapshot over the same records and permissions used by sync. */
+data class HealthConnectAccess(
+    val available: Boolean,
+    val needsUpdate: Boolean,
+    val allPermissions: Boolean,
+    val types: List<Pair<String, Boolean>>,
+)
+
+class HealthConnectManager(private val context: Context) {
+
+    /** Every Health Connect type we read. Adding one here + its manifest
+     *  `<uses-permission>` is all it takes to widen coverage. */
+    private val readableRecords: List<KClass<out Record>> = listOf(
+        StepsRecord::class,
+        HeartRateRecord::class,
+        RestingHeartRateRecord::class,
+        HeartRateVariabilityRmssdRecord::class,
+        WeightRecord::class,
+        HeightRecord::class,
+        BodyFatRecord::class,
+        BasalMetabolicRateRecord::class,
+        BloodPressureRecord::class,
+        OxygenSaturationRecord::class,
+        BodyTemperatureRecord::class,
+        RespiratoryRateRecord::class,
+        BloodGlucoseRecord::class,
+        Vo2MaxRecord::class,
+        SleepSessionRecord::class,
+        ExerciseSessionRecord::class,
+        DistanceRecord::class,
+        TotalCaloriesBurnedRecord::class,
+        ActiveCaloriesBurnedRecord::class,
+        FloorsClimbedRecord::class,
+        HydrationRecord::class,
+    )
+
+    val permissions: Set<String> =
+        readableRecords.map { HealthPermission.getReadPermission(it) }.toSet() +
+            // Lets us read data older than 30 days (Android 15+/16 restriction). Surfaces
+            // as "access past data" in the Health Connect permission dialog.
+            HealthPermission.PERMISSION_READ_HEALTH_DATA_HISTORY +
+            // Without this, the 6-hourly background HealthSyncWorker's reads throw SecurityException
+            // on Android 14+ (leaving readSamples' window incomplete) — so background
+            // sync would be a no-op until the app is next foregrounded.
+            HealthPermission.PERMISSION_READ_HEALTH_DATA_IN_BACKGROUND +
+            // GPS routes on wearable workouts (ExerciseRouteResult.Data). Without it sessions
+            // still import — just route-less (the result reads ConsentRequired/NoData).
+            "android.permission.health.READ_EXERCISE_ROUTES"
+
+    /** Reproductive-health record types, for the cycle import (separate from [readableRecords]
+     *  so the cycle import requests only these — and the vitals sync isn't forced to ask for
+     *  menstrual/sexual-activity access, nor vice-versa). */
+    private val cycleRecords: List<KClass<out Record>> = listOf(
+        MenstruationFlowRecord::class,
+        MenstruationPeriodRecord::class,
+        BasalBodyTemperatureRecord::class,
+        OvulationTestRecord::class,
+        CervicalMucusRecord::class,
+        SexualActivityRecord::class,
+    )
+
+    /** The read permissions the cycle import needs (its own set; the Cycle screen's launcher
+     *  requests just these + history so old cycles import). */
+    val cyclePermissions: Set<String> =
+        cycleRecords.map { HealthPermission.getReadPermission(it) }.toSet() +
+            HealthPermission.PERMISSION_READ_HEALTH_DATA_HISTORY
+
+    /** Package names that contributed data on the last read (e.g. Google Fit, Samsung
+     *  Health, OMRON). Surfaced in the UI so the user sees which apps are connected. */
+    @Volatile
+    var lastSources: Set<String> = emptySet()
+        private set
+
+    fun sdkStatus(): Int = HealthConnectClient.getSdkStatus(context)
+
+    fun isAvailable(): Boolean = sdkStatus() == HealthConnectClient.SDK_AVAILABLE
+
+    /** Health Connect is installed but too old to use — the user must update it (distinct from
+     *  it not being installed at all), so we can prompt "update" vs "install". */
+    fun needsProviderUpdate(): Boolean =
+        sdkStatus() == HealthConnectClient.SDK_UNAVAILABLE_PROVIDER_UPDATE_REQUIRED
+
+    /** Intent action that opens Health Connect's settings (manage connected apps). */
+    val settingsAction: String = HealthConnectClient.ACTION_HEALTH_CONNECT_SETTINGS
+
+    private val client: HealthConnectClient by lazy { HealthConnectClient.getOrCreate(context) }
+
+    suspend fun presentationAccess(): HealthConnectAccess {
+        val available = isAvailable()
+        val granted = if (available) client.permissionController.getGrantedPermissions() else emptySet()
+        val types = readableRecords.map { type ->
+            val label = type.simpleName.orEmpty().removeSuffix("Record")
+                .replace(Regex("([a-z])([A-Z])"), "$1 $2")
+                .replace("Rmssd", "RMSSD").replace("Vo2", "VO₂")
+            label to (HealthPermission.getReadPermission(type) in granted)
+        }
+        return HealthConnectAccess(available, needsProviderUpdate(), available && granted.containsAll(permissions), types)
+    }
+
+    suspend fun hasAllPermissions(): Boolean =
+        client.permissionController.getGrantedPermissions().containsAll(permissions)
+
+    /** One permission snapshot shared by every phase of a sync. */
+    suspend fun getGrantedPermissions(): Set<String> = client.permissionController.getGrantedPermissions()
+
+    suspend fun hasReadablePermissions(): Boolean {
+        val granted = client.permissionController.getGrantedPermissions()
+        return readableRecords.any { HealthPermission.getReadPermission(it) in granted }
+    }
+
+    suspend fun canReadInBackground(): Boolean =
+        client.features.getFeatureStatus(HealthConnectFeatures.FEATURE_READ_HEALTH_DATA_IN_BACKGROUND) ==
+            HealthConnectFeatures.FEATURE_STATUS_AVAILABLE &&
+            HealthPermission.PERMISSION_READ_HEALTH_DATA_IN_BACKGROUND in
+            client.permissionController.getGrantedPermissions()
+
+    suspend fun hasCyclePermissions(): Boolean =
+        client.permissionController.getGrantedPermissions().containsAll(cyclePermissions)
+
+    /** Read every supported metric in [since, until] and normalize. Each record type
+     *  is isolated so a single missing permission/type can't sink the whole sync. */
+    suspend fun readSamples(since: Instant, until: Instant, grantedPermissions: Set<String>? = null): HcSampleRead {
+        val granted = grantedPermissions ?: getGrantedPermissions()
+        val range = TimeRangeFilter.between(since, until)
+        val out = mutableListOf<HcSample>()
+        val sources = mutableSetOf<String>()
+        var complete = true
+        DevLog.i(TAG) { "readSamples window $since .. $until" }
+
+        // Local function (not inline — Kotlin forbids local inline funcs); the record
+        // type is passed as a KClass since ReadRecordsRequest takes one directly.
+        suspend fun <T : Record> read(type: KClass<T>, map: (T) -> Unit) {
+            if (HealthPermission.getReadPermission(type) !in granted) return
+            val before = out.size
+            try {
+                readAllRecords(type, range).forEach { rec ->
+                    val origin = rec.metadata.dataOrigin.packageName
+                    sources += origin
+                    // Stamp this record's originating app onto every sample it produced (a
+                    // HeartRateRecord can emit many) — without threading it through each of the
+                    // per-type map closures below. Aggregated daily totals set it themselves (null).
+                    val recStart = out.size
+                    map(rec)
+                    val app = healthConnectOriginLabel(origin)
+                    for (i in recStart until out.size) {
+                        if (out[i].originApp == null) out[i] = out[i].copy(originApp = app)
+                    }
+                }
+                DevLog.i(TAG) { "${type.simpleName}: +${out.size - before}" }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Ungranted types were skipped. Permission revocation during an attempted read
+                // leaves unread pages, so only an unsupported type can still close this window.
+                if (e !is UnsupportedOperationException) complete = false
+                DevLog.w(TAG) { "${type.simpleName} read failed: ${e.message}" }
+            }
+        }
+
+        // --- cumulative/interval metrics → de-duplicated DAILY TOTALS ---
+        // Steps, distance, calories, floors, hydration are interval records that MANY apps
+        // (Google Fit, Samsung Health, the phone sensor) all write — reading the raw records
+        // and summing them double/triple-counts. Health Connect's aggregation API
+        // de-duplicates across data origins, so we emit one correct total per day instead.
+        if (!aggregateDailyTotals(since, until, out, granted)) complete = false
+
+        // --- vitals with first-class backend metric types ---
+        read(HeartRateRecord::class) { rec ->
+            rec.samples.forEach {
+                out += HcSample("heart_rate", it.beatsPerMinute.toDouble(), null, "bpm", it.time)
+            }
+        }
+        read(WeightRecord::class) { out += HcSample("weight", it.weight.inKilograms, null, "kg", it.time) }
+        read(HeightRecord::class) {
+            out += HcSample("height", it.height.inMeters * 100.0, null, "cm", it.time)
+        }
+        read(BloodPressureRecord::class) {
+            out += HcSample(
+                "blood_pressure",
+                it.systolic.inMillimetersOfMercury,
+                it.diastolic.inMillimetersOfMercury,
+                "mmHg",
+                it.time,
+            )
+        }
+        read(OxygenSaturationRecord::class) {
+            out += HcSample("oxygen_saturation", it.percentage.value, null, "%", it.time)
+        }
+        read(BodyTemperatureRecord::class) {
+            out += HcSample("temperature", it.temperature.inCelsius, null, "°C", it.time)
+        }
+        read(RespiratoryRateRecord::class) {
+            out += HcSample("respiratory_rate", it.rate, null, "/min", it.time)
+        }
+        read(BloodGlucoseRecord::class) {
+            val cgm = it.specimenSource == BloodGlucoseRecord.SPECIMEN_SOURCE_INTERSTITIAL_FLUID ||
+                isCgmGlucoseOrigin(it.metadata.dataOrigin.packageName)
+            out += HcSample("blood_glucose", it.level.inMillimolesPerLiter, null, "mmol/L",
+                if (cgm) it.time.truncatedTo(ChronoUnit.MINUTES) else it.time, isCgm = cgm)
+        }
+
+        // --- broader metrics, sent as custom (`other`) series ---
+        read(RestingHeartRateRecord::class) {
+            out += custom("resting_heart_rate", it.beatsPerMinute.toDouble(), "bpm", it.time)
+        }
+        read(HeartRateVariabilityRmssdRecord::class) {
+            // Health Connect (and the apps writing into it) report HRV as RMSSD — so `hrv` is the
+            // RMSSD series. Apple Health reports SDNN, which the file importer keeps SEPARATE as
+            // `hrv_sdnn` so the two methods (~2× different) never mix in one chart.
+            out += custom("hrv", it.heartRateVariabilityMillis, "ms", it.time)
+        }
+        read(BodyFatRecord::class) {
+            out += custom("body_fat", it.percentage.value, "%", it.time)
+        }
+        read(BasalMetabolicRateRecord::class) {
+            out += custom("bmr", it.basalMetabolicRate.inKilocaloriesPerDay, "kcal/day", it.time)
+        }
+        read(Vo2MaxRecord::class) {
+            out += custom("vo2max", it.vo2MillilitersPerMinuteKilogram, "mL/kg/min", it.time)
+        }
+        read(SleepSessionRecord::class) {
+            val hours = Duration.between(it.startTime, it.endTime).toMinutes() / 60.0
+            out += custom("sleep", hours, "h", it.endTime)
+        }
+        read(ExerciseSessionRecord::class) {
+            val minutes = Duration.between(it.startTime, it.endTime).toMinutes().toDouble()
+            out += custom("exercise", minutes, "min", it.endTime)
+        }
+        // distance / calories / floors / hydration are aggregated above (de-duplicated).
+
+        lastSources = sources
+        DevLog.i(TAG) { "readSamples total = ${out.size}; sources = $sources" }
+        return HcSampleRead(out, complete)
+    }
+
+    private suspend fun <T : Record> readAllRecords(type: KClass<T>, range: TimeRangeFilter): List<T> {
+        val records = mutableListOf<T>()
+        var token: String? = null
+        repeat(MAX_READ_PAGES) {
+            val page = client.readRecords(ReadRecordsRequest(type, range, pageToken = token))
+            records += page.records
+            token = page.pageToken
+            if (token == null) return records
+        }
+        error("${type.simpleName} read exceeded the page safety cap; window remains incomplete")
+    }
+
+    private fun custom(name: String, value: Double, unit: String, at: Instant) =
+        HcSample(metricType = "other", value = value, unit = unit, measuredAt = at, customMetric = name)
+
+    /** Health Connect exercise-type int → our activity_type vocabulary (twin of the web
+     *  ACTIVITY_TYPES ids). Unmapped sport-ish types land on "other" (the Sport & other view). */
+    private fun mapExerciseType(t: Int): String = when (t) {
+        ExerciseSessionRecord.EXERCISE_TYPE_RUNNING,
+        ExerciseSessionRecord.EXERCISE_TYPE_RUNNING_TREADMILL,
+        -> "running"
+        ExerciseSessionRecord.EXERCISE_TYPE_BIKING,
+        ExerciseSessionRecord.EXERCISE_TYPE_BIKING_STATIONARY,
+        -> "cycling"
+        ExerciseSessionRecord.EXERCISE_TYPE_WALKING,
+        ExerciseSessionRecord.EXERCISE_TYPE_HIKING,
+        -> "walking"
+        ExerciseSessionRecord.EXERCISE_TYPE_SWIMMING_POOL,
+        ExerciseSessionRecord.EXERCISE_TYPE_SWIMMING_OPEN_WATER,
+        -> "swimming"
+        ExerciseSessionRecord.EXERCISE_TYPE_ROWING,
+        ExerciseSessionRecord.EXERCISE_TYPE_ROWING_MACHINE,
+        -> "rowing"
+        ExerciseSessionRecord.EXERCISE_TYPE_STRENGTH_TRAINING,
+        ExerciseSessionRecord.EXERCISE_TYPE_WEIGHTLIFTING,
+        -> "strength_training"
+        ExerciseSessionRecord.EXERCISE_TYPE_CALISTHENICS -> "bodyweight"
+        ExerciseSessionRecord.EXERCISE_TYPE_HIGH_INTENSITY_INTERVAL_TRAINING -> "hiit"
+        ExerciseSessionRecord.EXERCISE_TYPE_YOGA -> "yoga"
+        ExerciseSessionRecord.EXERCISE_TYPE_PILATES -> "pilates"
+        ExerciseSessionRecord.EXERCISE_TYPE_STRETCHING -> "stretching"
+        ExerciseSessionRecord.EXERCISE_TYPE_ELLIPTICAL,
+        ExerciseSessionRecord.EXERCISE_TYPE_STAIR_CLIMBING,
+        -> "cardio"
+        else -> "other"
+    }
+
+    /** Wearable workouts in [since, until] as [HcWorkout]s: exercise sessions with their GPS
+     *  route (when the route permission is granted — [ExerciseRouteResult.Data]) and
+     *  per-session distance/calorie aggregates. Ungranted or unsupported types are skipped;
+     *  failures from attempted reads reach the caller so the sync window stays open. */
+    suspend fun readExerciseSessions(since: Instant, until: Instant, grantedPermissions: Set<String>? = null): List<HcWorkout> {
+        val granted = grantedPermissions ?: getGrantedPermissions()
+        if (HealthPermission.getReadPermission(ExerciseSessionRecord::class) !in granted) return emptyList()
+        val range = TimeRangeFilter.between(since, until)
+        val recs = try {
+            readAllRecords(ExerciseSessionRecord::class, range)
+        } catch (e: Exception) {
+            if (e !is UnsupportedOperationException) throw e
+            DevLog.w(TAG, e) { "readExerciseSessions failed" }
+            return emptyList()
+        }
+        return recs.map { rec ->
+            val route = when (val rr = rec.exerciseRouteResult) {
+                is androidx.health.connect.client.records.ExerciseRouteResult.Data ->
+                    rr.exerciseRoute.route.map {
+                        HcRoutePoint(it.latitude, it.longitude, it.altitude?.inMeters, it.time)
+                    }
+                else -> emptyList()
+            }
+            val window = TimeRangeFilter.between(rec.startTime, rec.endTime)
+            val distance = if (HealthPermission.getReadPermission(DistanceRecord::class) !in granted) null else try {
+                client.aggregate(
+                    androidx.health.connect.client.request.AggregateRequest(
+                        setOf(DistanceRecord.DISTANCE_TOTAL), window,
+                    ),
+                )[DistanceRecord.DISTANCE_TOTAL]?.inMeters
+            } catch (e: Exception) {
+                if (e !is UnsupportedOperationException) throw e
+                null
+            }
+            val calories = if (HealthPermission.getReadPermission(TotalCaloriesBurnedRecord::class) !in granted) null else try {
+                client.aggregate(
+                    androidx.health.connect.client.request.AggregateRequest(
+                        setOf(TotalCaloriesBurnedRecord.ENERGY_TOTAL), window,
+                    ),
+                )[TotalCaloriesBurnedRecord.ENERGY_TOTAL]?.inKilocalories
+            } catch (e: Exception) {
+                if (e !is UnsupportedOperationException) throw e
+                null
+            }
+            HcWorkout(
+                start = rec.startTime,
+                end = rec.endTime,
+                activityType = mapExerciseType(rec.exerciseType),
+                title = rec.title?.takeIf { it.isNotBlank() },
+                originApp = healthConnectOriginLabel(rec.metadata.dataOrigin.packageName),
+                originLabel = healthConnectAppLabel(rec.metadata.dataOrigin.packageName),
+                route = route,
+                distanceM = distance,
+                calories = calories,
+            )
+        }
+    }
+
+    /** Sleep sessions with per-stage segments in [since, until], for the hypnogram. */
+    suspend fun readSleepSessions(since: Instant, until: Instant, grantedPermissions: Set<String>? = null): List<HcSleepSession> {
+        val granted = grantedPermissions ?: getGrantedPermissions()
+        if (HealthPermission.getReadPermission(SleepSessionRecord::class) !in granted) return emptyList()
+        val range = TimeRangeFilter.between(since, until)
+        return try {
+            readAllRecords(SleepSessionRecord::class, range).map { rec ->
+                HcSleepSession(
+                    start = rec.startTime,
+                    end = rec.endTime,
+                    stages = rec.stages.map { HcSleepStage(stageLabel(it.stage), it.startTime, it.endTime) },
+                    originApp = healthConnectOriginLabel(rec.metadata.dataOrigin.packageName).take(120),
+                )
+            }
+        } catch (e: Exception) {
+            if (e !is UnsupportedOperationException) throw e
+            DevLog.w(TAG) { "sleep sessions read failed: ${e.message}" }
+            emptyList()
+        }
+    }
+
+    private fun stageLabel(stage: Int): String = when (stage) {
+        SleepSessionRecord.STAGE_TYPE_DEEP -> "deep"
+        SleepSessionRecord.STAGE_TYPE_REM -> "rem"
+        SleepSessionRecord.STAGE_TYPE_LIGHT, SleepSessionRecord.STAGE_TYPE_SLEEPING -> "light"
+        SleepSessionRecord.STAGE_TYPE_OUT_OF_BED -> "out_of_bed"
+        else -> "awake"
+    }
+
+    /** Read the five reproductive-health record streams in [since, until] and merge them into
+     *  one [HcCycleDay] per local date — the cycle log maps almost 1:1. Each record type is
+     *  read in its own try/catch (like [readSamples]'s `read`), so one missing permission can't
+     *  sink the import. Single-value fields are last-write-wins within a day. */
+    suspend fun readCycleDays(since: Instant, until: Instant): List<HcCycleDay> {
+        val range = TimeRangeFilter.between(since, until)
+        val zone = ZoneId.systemDefault()
+        fun day(t: Instant): LocalDate = t.atZone(zone).toLocalDate()
+
+        val flow = mutableMapOf<LocalDate, String>()
+        val bbt = mutableMapOf<LocalDate, Double>()
+        val lh = mutableMapOf<LocalDate, String>()
+        val mucus = mutableMapOf<LocalDate, String>()
+        val activity = mutableMapOf<LocalDate, String>()
+
+        suspend fun <T : Record> read(type: KClass<T>, map: (T) -> Unit) {
+            try {
+                client.readRecords(ReadRecordsRequest(type, range)).records.forEach(map)
+            } catch (e: Exception) {
+                DevLog.w(TAG) { "${type.simpleName} read failed: ${e.message}" }
+            }
+        }
+
+        read(MenstruationFlowRecord::class) { rec ->
+            flowLabel(rec.flow)?.let { flow[day(rec.time)] = it }
+        }
+        // Some trackers (e.g. Apple Health via a bridge) record a period only as an interval
+        // (MenstruationPeriod), not per-day flow. Mark each day in the interval as a period day
+        // ("medium" default) WITHOUT overwriting an explicit per-day flow above. Capped so a
+        // malformed record with a far end date can't loop unbounded (a period is < ~10 days).
+        read(MenstruationPeriodRecord::class) { rec ->
+            var d = day(rec.startTime)
+            val end = day(rec.endTime)
+            var guard = 0
+            while (!d.isAfter(end) && guard < 40) {
+                flow.putIfAbsent(d, "medium")
+                d = d.plusDays(1)
+                guard++
+            }
+        }
+        read(BasalBodyTemperatureRecord::class) { rec ->
+            bbt[day(rec.time)] = rec.temperature.inCelsius
+        }
+        read(OvulationTestRecord::class) { rec ->
+            lhLabel(rec.result)?.let { lh[day(rec.time)] = it }
+        }
+        read(CervicalMucusRecord::class) { rec ->
+            mucusLabel(rec.appearance)?.let { mucus[day(rec.time)] = it }
+        }
+        read(SexualActivityRecord::class) { rec ->
+            activityLabel(rec.protectionUsed)?.let { activity[day(rec.time)] = it }
+        }
+
+        val days = (flow.keys + bbt.keys + lh.keys + mucus.keys + activity.keys).toSortedSet()
+        return days.map { d ->
+            HcCycleDay(d, flow[d], bbt[d], lh[d], mucus[d], activity[d])
+        }
+    }
+
+    // Health Connect enum → our string label. connect-client 1.1.0 has no FLOW_SPOTTING.
+    private fun flowLabel(flow: Int): String? = when (flow) {
+        MenstruationFlowRecord.FLOW_LIGHT -> "light"
+        MenstruationFlowRecord.FLOW_MEDIUM -> "medium"
+        MenstruationFlowRecord.FLOW_HEAVY -> "heavy"
+        else -> null // FLOW_UNKNOWN
+    }
+
+    private fun lhLabel(result: Int): String? = when (result) {
+        OvulationTestRecord.RESULT_POSITIVE, OvulationTestRecord.RESULT_HIGH -> "positive"
+        OvulationTestRecord.RESULT_NEGATIVE -> "negative"
+        else -> null // RESULT_INCONCLUSIVE
+    }
+
+    private fun mucusLabel(appearance: Int): String? = when (appearance) {
+        CervicalMucusRecord.APPEARANCE_DRY -> "dry"
+        CervicalMucusRecord.APPEARANCE_STICKY -> "sticky"
+        CervicalMucusRecord.APPEARANCE_CREAMY -> "creamy"
+        CervicalMucusRecord.APPEARANCE_WATERY -> "watery"
+        CervicalMucusRecord.APPEARANCE_EGG_WHITE -> "eggwhite"
+        else -> null // UNKNOWN / UNUSUAL
+    }
+
+    private fun activityLabel(protection: Int): String? = when (protection) {
+        SexualActivityRecord.PROTECTION_USED_PROTECTED -> "protected"
+        SexualActivityRecord.PROTECTION_USED_UNPROTECTED -> "unprotected"
+        else -> null // PROTECTION_USED_UNKNOWN
+    }
+
+    /** De-duplicated daily totals for cumulative/interval metrics, via Health Connect's
+     *  aggregation API (which merges overlapping data from every source). One [HcSample] per
+     *  day, stamped at local noon. Incremental windows are disjoint, so the per-day chart sum
+     *  across syncs still equals the true daily total — and no source is counted twice. */
+    private suspend fun aggregateDailyTotals(since: Instant, until: Instant, out: MutableList<HcSample>, granted: Set<String>): Boolean {
+        var complete = true
+        val zone = ZoneId.systemDefault()
+        val filter = TimeRangeFilter.between(
+            LocalDateTime.ofInstant(since, zone),
+            LocalDateTime.ofInstant(until, zone),
+        )
+
+        suspend fun agg(
+            type: KClass<out Record>,
+            metric: AggregateMetric<*>,
+            name: String,
+            custom: String?,
+            unit: String,
+            extract: (AggregationResult) -> Double?,
+        ) {
+            if (HealthPermission.getReadPermission(type) !in granted) return
+            try {
+                client.aggregateGroupByPeriod(
+                    AggregateGroupByPeriodRequest(setOf(metric), filter, Period.ofDays(1)),
+                ).forEach { bucket ->
+                    val v = extract(bucket.result) ?: return@forEach
+                    if (v <= 0.0) return@forEach
+                    // Stamp at local noon of the bucket day — EXCEPT today's (still partial)
+                    // total, whose noon is in the future when we sync before midday. The backend
+                    // rejects a future measured_at (clock-skew guard), silently dropping the
+                    // reading, and disjoint incremental windows never re-send it. Cap to the sync
+                    // end (≈ now) so today's steps/distance/calories always import.
+                    val noon = bucket.startTime.toLocalDate().atTime(12, 0).atZone(zone).toInstant()
+                    val at = if (noon.isAfter(until)) until else noon
+                    out += HcSample(name, v, null, unit, at, custom)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (e !is UnsupportedOperationException) complete = false
+                DevLog.w(TAG) { "aggregate $name failed: ${e.message}" }
+            }
+        }
+
+        agg(StepsRecord::class, StepsRecord.COUNT_TOTAL, "steps", null, "steps") {
+            it[StepsRecord.COUNT_TOTAL]?.toDouble()
+        }
+        agg(DistanceRecord::class, DistanceRecord.DISTANCE_TOTAL, "other", "distance", "km") {
+            it[DistanceRecord.DISTANCE_TOTAL]?.inKilometers
+        }
+        // "Total" energy includes resting/BMR (~2000 kcal/day even with no activity), so name
+        // it clearly — otherwise a "calories" series reads like a bug on rest days.
+        agg(TotalCaloriesBurnedRecord::class, TotalCaloriesBurnedRecord.ENERGY_TOTAL, "other", "calories_burned", "kcal") {
+            it[TotalCaloriesBurnedRecord.ENERGY_TOTAL]?.inKilocalories
+        }
+        agg(ActiveCaloriesBurnedRecord::class, ActiveCaloriesBurnedRecord.ACTIVE_CALORIES_TOTAL, "other", "active_calories", "kcal") {
+            it[ActiveCaloriesBurnedRecord.ACTIVE_CALORIES_TOTAL]?.inKilocalories
+        }
+        agg(FloorsClimbedRecord::class, FloorsClimbedRecord.FLOORS_CLIMBED_TOTAL, "other", "floors", "floors") {
+            it[FloorsClimbedRecord.FLOORS_CLIMBED_TOTAL]
+        }
+        agg(HydrationRecord::class, HydrationRecord.VOLUME_TOTAL, "other", "hydration", "L") {
+            it[HydrationRecord.VOLUME_TOTAL]?.inLiters
+        }
+        return complete
+    }
+
+    private companion object {
+        const val TAG = "MMHealth"
+        const val MAX_READ_PAGES = 1000
+    }
+}

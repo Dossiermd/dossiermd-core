@@ -1,0 +1,280 @@
+---
+title: "Tests and CI gates"
+sidebar_label: "CI gates"
+sidebar_position: 7
+description: "Every automated check in the repository: what it runs, when it runs, whether it blocks a merge, and how to run it locally."
+---
+
+# Tests and CI gates
+
+This page lists the automated checks defined in [.github/workflows/](gh:.github/workflows/) and the
+git hooks in [.githooks/](gh:.githooks/). For each one it gives what it runs, its trigger, whether
+it can block a merge, and the local command. The commands themselves are explained in
+[Run the tests](../how-to/contributing/run-the-tests.md).
+
+Release and deployment workflows are not checks on contributions and are not listed.
+
+## How the gates fit together
+
+There are two kinds of workflow:
+
+- **Pre-merge gates** trigger on `pull_request` (opened, synchronised, reopened, and marked
+  ready for review). They are the only checks that can block a merge, because a required status
+  check is satisfied only by a run in the pull request's own status rollup.
+- **Scheduled and manual workflows** run on a timer or by hand. They report problems that no
+  single pull request introduces, such as a newly published vulnerability.
+
+Two rules apply to every pre-merge gate:
+
+- **Draft pull requests skip them.** The skip is a job-level condition. Marking the pull request
+  ready (`gh pr ready <number>`) triggers `ready_for_review`, which runs every gate on the head
+  commit; every later push runs them again.
+- **Path scoping happens inside the job, never at job level.** A gate whose scope step finds no
+  relevant files finishes in seconds and still reports a check, so a required check never waits
+  forever.
+
+Each pre-merge gate can also be started by hand on any branch (`workflow_dispatch`), by someone
+with write access to the repository.
+
+The project's rule is that every pre-merge gate that runs must pass before merge.
+
+## Summary
+
+| Check (as shown on the pull request) | Workflow | Trigger | Path-scoped | Blocks merge |
+| --- | --- | --- | --- | --- |
+| Offline archive viewer (lint + build + dist freshness + tests + e2e) | `viewer-gate.yml` | pull request | yes | yes |
+| Pre-merge / Backend (lint + types + tests + coverage) | `backend-gate.yml` → `backend.yml` | pull request | yes | yes |
+| Pre-merge PostgreSQL / Security races and foundation admission | `backend-gate.yml` → `backend-pg-security.yml` | pull request | no | yes |
+| Pre-merge / Android (lint + unit tests + coverage + assemble) | `android-gate.yml` → `android.yml` | pull request | yes | yes |
+| Pre-merge / Web SPA (lint + build + coverage + storybook) | `web-gate.yml` → `web.yml` | pull request | yes | yes |
+| Pre-merge / Web built browser | `web-browser-gate.yml` → `web-browser.yml` | pull request | no | yes |
+| Clinical correctness (mixed units across outputs) | `clinical-correctness-gate.yml` | pull request | no | yes |
+| browser-session-policy | `browser-session-policy.yml` | pull request | no | yes |
+| sharing-portability-browser | `sharing-portability-browser-gate.yml` | pull request | yes | yes |
+| Secret scan (pull request commits) | `secret-scan.yml` | pull request | no | yes |
+| OpenAPI compatibility (released clients) | `api-compat-gate.yml` | pull request | no | yes |
+| Docs site (links + prose + types + lab tests + build) | `docs-gate.yml` | pull request | yes | yes |
+| Security scans | `security.yml` | weekly, manual | no | no |
+| Semgrep | `sast.yml` | manual | no | no |
+| iOS build (compile shakeout, manual) | `ios-build.yml` | manual | no | no |
+| Clinical correctness (real-stack browser) | `clinical-browser-gate.yml` | manual | no | no |
+| Catalog releases | `catalog-releases.yml` | monthly, manual | no | no |
+
+## Pre-merge gates
+
+### Viewer gate
+
+Workflow: [viewer-gate.yml](gh:.github/workflows/viewer-gate.yml).
+
+- **Always runs:** the decimal-input boundary check
+  ([scripts/check_decimal_inputs.py](gh:scripts/check_decimal_inputs.py)) and the patient date and
+  clock formatting check ([scripts/check_patient_formatting.py](gh:scripts/check_patient_formatting.py)).
+- **Scope:** the rest runs when the pull request changes `viewer/`, `web/`, `shared/`, the
+  committed dist, the Android or iOS app sources, the country format data, the root
+  `package.json` or lockfile, or the workflow itself.
+- **Runs:** builds `shared`, installs `web` and `viewer`, runs `npm run lint:css` and
+  `npm run build` in `viewer/`, then the step **Committed viewer dist is fresh
+  (rebuild-and-diff)**, which fails if `app/export/viewer_assets/` differs from the fresh build
+  or gained untracked files. Then `npm test` in `viewer/`, and the Playwright test that opens an
+  assembled sample archive from `file://` in Chromium.
+- **Run locally:** `npm run build:viewer`, then `git status --short app/export/viewer_assets/`;
+  then `npm test` and `npm run e2e:run` in `viewer/`. See
+  [Rebuild the offline viewer](../how-to/contributing/rebuild-the-offline-viewer.md).
+
+### Backend
+
+Workflow: [backend-gate.yml](gh:.github/workflows/backend-gate.yml), which calls
+[backend.yml](gh:.github/workflows/backend.yml).
+
+- **Scope:** runs for changes to backend code, tests, migrations, scripts, dependency inputs,
+  workflows and a set of documents that tests read. A change only to client folders (`web/`,
+  `admin/`, `viewer/`, `shared/`, `android/`, `ios/`) runs only the test files that read
+  client sources, chosen by [scripts/select_backend_tests.py](gh:scripts/select_backend_tests.py).
+- **Runs:**
+  - the decimal-input and formatting boundary checks
+  - `ruff check .` and `ruff format --check .` (blocking)
+  - `mypy app` (advisory: reported, never fails the job)
+  - the `timing` tests, with 4 workers
+  - `python scripts/lock_python.py --check` and the `network` lock tests, when a dependency input
+    changed
+  - the rest of `pytest` over SQLite, split into shards that run side by side, with coverage
+  - a final job that fails unless every job above succeeded, combines coverage and holds the
+    global floor (`fail_under = 55`, blocking)
+  - patch coverage with `diff-cover` at 80% (advisory, pull requests only)
+- **Run locally:** `ruff check . && ruff format --check . && mypy app`, then
+  `pytest -n auto --cov=app`.
+
+### Backend, PostgreSQL security lane
+
+Workflow: [backend-pg-security.yml](gh:.github/workflows/backend-pg-security.yml), called by the
+backend gate.
+
+- **Runs:** on a real PostgreSQL 16 (the pgvector image) and a real Redis, after `python -m app.cli migrate`:
+  the tests marked `pg_race`, `foundation_redis`, `security_foundation` and `parser_runtime`. They
+  cover synchronised PostgreSQL race interleavings, Redis admission scripts, route-policy
+  evidence, migration proofs and the isolated document parser runtime. The selection is split
+  over four shards; a final job merges their evidence and checks the selection as a whole.
+- **Needs:** Docker, root, a dedicated Docker engine for the parser, and the parser and restore
+  images built from the checkout.
+- **Run locally:** the full lane is not practical on a workstation. Single files run against a
+  disposable PostgreSQL in the same way as the `pg` lane in
+  [Run the tests](../how-to/contributing/run-the-tests.md#the-postgresql-lane); many
+  `tests/*_pg.py` files give their command in the module docstring.
+
+### Android
+
+Workflow: [android-gate.yml](gh:.github/workflows/android-gate.yml), which calls
+[android.yml](gh:.github/workflows/android.yml).
+
+- **Scope:** runs when the pull request changes `android/`, `scripts/`, `web/src/`,
+  `viewer/src/`, `shared/src/`, the iOS app sources, `openapi.json`, the country format data or
+  the Android workflows. The decimal-input and formatting checks always run.
+- **Runs:** [scripts/check_kotlin_sources.py](gh:scripts/check_kotlin_sources.py) (package matches folder,
+  no binary bytes, no logcat in shipped code),
+  [scripts/check_android_dtos.py](gh:scripts/check_android_dtos.py) (no hand-written DTO field the
+  contract dropped), then one Gradle command on JDK 17:
+  `./gradlew --no-daemon lintDebug createDebugUnitTestCoverageReport assembleDebug verifyRoborazziDebug`.
+  That is lint, the JVM unit tests with coverage (including `TwinLogicTest`), the debug build of
+  the phone and watch apps, and the screenshot tests against the committed goldens.
+- **Run locally:** the same Gradle command in `android/`, and the two Python scripts from the
+  repository root.
+
+### Web SPA
+
+Workflow: [web-gate.yml](gh:.github/workflows/web-gate.yml), which calls
+[web.yml](gh:.github/workflows/web.yml).
+
+- **Always runs:** the decimal-input and patient formatting checks.
+- **Scope:** the rest runs when the pull request changes `web/`, `shared/`, `viewer/`, `brand/`,
+  `scripts/`, the shared test fixtures in `tests/fixtures/`, `app/data/`, the committed viewer
+  dist, `openapi.json`, the root `package.json` or lockfile, or the web workflows.
+- **Runs:** brand asset tests, `lint:css`, `build` (contrast check, type check and Vite build),
+  the vitest suite with its coverage floors (`test:coverage`), the page stories (`test:pages`)
+  and the Storybook build.
+- **Run locally:** the web section of [Run the tests](../how-to/contributing/run-the-tests.md#web-app).
+
+### Web built browser
+
+Workflow: [web-browser-gate.yml](gh:.github/workflows/web-browser-gate.yml), which calls
+[web-browser.yml](gh:.github/workflows/web-browser.yml).
+
+- **Runs:** [.github/scripts/web-browser-gate.sh](gh:.github/scripts/web-browser-gate.sh). It
+  starts a disposable Compose project (PostgreSQL, Redis, API, worker) with fresh random secrets,
+  builds the web app and the operator console as production bundles, serves them, and runs
+  Playwright checks for keyboard focus, touch target size, navigation and scrollbars. The script
+  removes the project and its volumes when it exits.
+- **Run locally:** from a clean clone with no `.env`. The script is written for CI and refuses to
+  start if a `.env` exists.
+
+### Clinical correctness
+
+Workflow: [clinical-correctness-gate.yml](gh:.github/workflows/clinical-correctness-gate.yml).
+
+- **Runs:** one fixture (`tests/fixtures/clinical_correctness.json`: mixed-unit glucose readings,
+  a condition, one timezone) through every output that summarises it: the summary endpoint, live
+  and public reports, the hub tile, CSV, the portable archive and its exported policies, and the
+  offline viewer's reducers. A second check reconciles every summary or policy consumer found on
+  all five surfaces against a reviewed inventory (`tests/fixtures/clinical_output_inventory_v1.json`),
+  so a new, unlisted consumer fails.
+- **Run locally:** `python scripts/clinical_consumer_inventory.py`, then
+  `pytest tests/test_clinical_consumer_inventory.py tests/test_clinical_correctness.py tests/test_measurement_policy_export.py tests/test_measurement_summary_contract.py tests/test_measurement_summary_policy.py tests/test_clinical_gate.py`,
+  then in `viewer/`:
+  `npx vitest run src/data/measurementSummary.test.ts src/data/report.test.ts src/sections/Measurements.test.tsx src/sections/Hubs.test.tsx`.
+
+### Browser session policy
+
+Workflow: [browser-session-policy.yml](gh:.github/workflows/browser-session-policy.yml).
+
+- **Runs:** against a disposable PostgreSQL and Redis: the harness's own Node tests
+  (`scripts/browser_session_harness.test.mjs`), the harness, route-policy and workflow-scope tests
+  (`tests/test_browser_session_harness.py`, `tests/test_browser_route_policy.py`,
+  `tests/test_workflow_scope_checks.py`), the operator
+  console's unit tests (`vitest.operator.config.ts` in `web/`), and Playwright tests of browser
+  sign-in and session behaviour (cookies, refresh, sign-out, origin checks), run twice: once as
+  configured and once with `DM_SESSION_E2E_LOOPBACK=1`.
+- **Run locally:** `node scripts/run_browser_sessions.mjs`, with no arguments. It refuses to
+  start without `DM_TEST_DATABASE_URL`, `DM_TEST_REDIS_URL` and `DM_SESSION_E2E_DISPOSABLE=1`;
+  the workflow also sets `DM_SESSION_E2E_PROFILE=adapter`. Point it only at stores you can throw
+  away.
+
+### Sharing portability browser
+
+Workflow: [sharing-portability-browser-gate.yml](gh:.github/workflows/sharing-portability-browser-gate.yml).
+
+- **Scope:** runs when the pull request changes `app/`, `migrations/`, `shared/`, `web/`, the
+  Python dependency files, the root `package.json` or lockfile, or the workflow.
+- **Runs:** against a disposable stack (PostgreSQL, Redis, API, worker and the web dev server),
+  the Playwright tests for the "Your data" plan page and sharing with a doctor, from
+  `web/e2e`.
+- **Run locally:** `npx playwright test --project=sharing-portability-browser` in `web/e2e`,
+  against a running disposable stack.
+
+### Secret scan
+
+Workflow: [secret-scan.yml](gh:.github/workflows/secret-scan.yml).
+
+- **Runs:** gitleaks over each commit the pull request adds, one commit at a time, so a
+  credential that one commit adds and a later one removes is still reported. The rules are in
+  [.gitleaks.toml](gh:.gitleaks.toml): the scanner's own rules, without `generic-api-key`. A
+  match fails the check without being tried against the provider. The log names the file, the
+  line, the rule and the commit, and redacts the match.
+- **A false positive:** add an allowlist entry to `.gitleaks.toml`, with the reason. The
+  check reads the rules from the base branch, never from the pull request, so the entry goes
+  in its own pull request and applies once that has merged. A `gitleaks:allow` comment does
+  not switch a finding off, and the check refuses to run when the repository holds a
+  `.gitleaksignore` file.
+- **Not read:** a secret in a UTF-16 file, in an archive or in another binary format.
+- **Run locally:** with gitleaks 8.30.1,
+  `gitleaks git . --config .gitleaks.toml --log-opts="--text --remerge-diff origin/main..HEAD" --ignore-gitleaks-allow --redact`.
+
+The weekly TruffleHog scan in [security.yml](gh:.github/workflows/security.yml) is a separate
+check. It reads the whole history and reports only credentials it has verified as live.
+
+### OpenAPI compatibility
+
+Workflow: [api-compat-gate.yml](gh:.github/workflows/api-compat-gate.yml).
+
+- **Runs:** [scripts/check_openapi_compat.py](gh:scripts/check_openapi_compat.py), which compares
+  `openapi.json` at the pull request's merge base with the one on its head, including the public
+  `/api/v1` contract. It fails on every change that would break a released client (a removed
+  operation or field, a narrowed type, a new required request field) unless
+  [openapi-compat-allowlist.json](gh:openapi-compat-allowlist.json) lists it with a reason.
+- **Scope:** none. The check takes under a second, so it runs on every ready pull request.
+- **Run locally:**
+  `python3 scripts/check_openapi_compat.py --base origin/main:openapi.json --head openapi.json`;
+  see [Change an API endpoint or model](../how-to/contributing/change-the-api.md) for
+  regenerating the contract.
+
+### Docs site
+
+Workflow: [docs-gate.yml](gh:.github/workflows/docs-gate.yml).
+
+- **Scope:** runs when the pull request changes `devdocs/` or any source tree the docs cite or
+  read (the server, the clients, tests, scripts, migrations, the Compose files, `openapi.json`,
+  `.env.example`, `SECURITY.md`), or adds a top-level directory the architecture model does not
+  place.
+- **Runs:** `npm run check` in `devdocs/` (source links, prose and public-safety patterns, the
+  architecture model, type check and the playground tests), then the site build.
+- **Run locally:** `npm ci`, `npm run check` and `npm run build` in `devdocs/`.
+
+## Scheduled and manual workflows
+
+| Workflow | Trigger | Runs |
+| --- | --- | --- |
+| [security.yml](gh:.github/workflows/security.yml) | Mondays 05:00 UTC, manual | `pip-audit --strict --require-hashes` over the Python locks (the app, the AI and key-service sidecars, and the build, SAST, audit and catalogue tools); `npm audit --omit=dev --audit-level=high` in `web`, `admin`, `viewer` and `shared`; a Trivy filesystem scan for vulnerabilities, misconfigurations and secrets (HIGH and CRITICAL fail); a TruffleHog secret scan |
+| [image-scan.yml](gh:.github/workflows/image-scan.yml) | Mondays 05:30 UTC, manual | a Trivy scan, by digest, of every image the newest recorded release lists and of every image `docker-compose.yml` pins, and of each image the repository's own Dockerfiles build, built fresh on its own runner; a CRITICAL finding that has a fix, or a base system past its end of support, fails |
+| [sast.yml](gh:.github/workflows/sast.yml) | manual | Semgrep (`semgrep ci`) with the `p/default` and `p/secrets` rulesets; it uploads nothing |
+| [ios-build.yml](gh:.github/workflows/ios-build.yml) | manual, on macOS | `xcodegen generate`, then `xcodebuild build` for the iOS Simulator with signing off; optionally a named subset of XCTests |
+| [clinical-browser-gate.yml](gh:.github/workflows/clinical-browser-gate.yml) | manual | the clinical correctness fixture through the built web app against a real stack, and the viewer over archives the server produced |
+| [catalog-releases.yml](gh:.github/workflows/catalog-releases.yml) | the 3rd of each month, manual | checks that the default catalogue download URLs in `app/config.py` are the newest releases, and opens or updates an issue if not |
+
+iOS tests are not part of any pull-request gate.
+
+## Git hooks
+
+Activate them once per clone with `git config core.hooksPath .githooks`.
+
+| Hook | Runs | Skips or degrades |
+| --- | --- | --- |
+| [pre-commit](gh:.githooks/pre-commit) | `ruff check` and `ruff format --check` in a Docker image with the pinned ruff; the Kotlin source check on staged `.kt` files; stylelint on staged CSS in `web/`, `admin/` and `viewer/`; a reminder when viewer inputs are staged without the dist | skips ruff when no Python is staged, and fails if Python is staged and Docker is missing; skips the Kotlin check without `python3`; skips stylelint for a project without `node_modules`; the viewer reminder never blocks |
+| [pre-push](gh:.githooks/pre-push) | [scripts/check_migrations.sh](gh:scripts/check_migrations.sh): `python -m app.cli migrate` on a fresh PostgreSQL, then the downgrade round-trip of up to 10 migrations | runs only when the pushed commits change `migrations/`; fails if Docker is missing; `SKIP_MIGRATION_CHECK=1` skips it for one push |

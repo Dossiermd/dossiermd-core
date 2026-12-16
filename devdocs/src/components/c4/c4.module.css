@@ -1,0 +1,615 @@
+/* The C4 explorer. It draws with the diagram language's tokens (../diagram/tokens.module.css),
+   so its colours keep their fixed meanings: ochre for a key service, a dashed box for a
+   boundary, a teal ring for the selected part. */
+
+.plate {
+  container-type: inline-size;
+  margin: 1.75rem 0 2rem;
+  padding: 16px 20px 14px;
+  color: var(--dg-body);
+  background: var(--dg-plate);
+  border: 1px solid var(--dm-border);
+  border-radius: 18px;
+}
+
+/* ---------- Level switch and tools ---------- */
+
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  margin-bottom: 14px;
+}
+.levels {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 3px;
+  background: var(--dg-panel);
+  border: 1px solid var(--dg-stroke);
+  border-radius: 999px;
+}
+.level {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 13px 5px 6px;
+  font: 600 13.5px/1.3 var(--dg-font);
+  color: var(--dg-muted);
+  background: none;
+  border: 0;
+  border-radius: 999px;
+  cursor: pointer;
+  transition:
+    background-color 140ms ease,
+    color 140ms ease;
+}
+.level:hover {
+  color: var(--dg-ink);
+}
+.levelOn,
+.levelOn:hover {
+  color: var(--dg-ink);
+  background: var(--dg-plate);
+  box-shadow: 0 0 0 1px var(--dg-stroke);
+}
+.levelNumber {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  font: 700 11.5px/1 var(--dg-font);
+  font-variant-numeric: tabular-nums;
+  color: var(--dg-muted);
+  border: 1px solid var(--dg-stroke-strong);
+  border-radius: 50%;
+}
+.levelOn .levelNumber {
+  color: var(--dg-plate);
+  background: var(--dg-accent);
+  border-color: var(--dg-accent);
+}
+.tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  font: 500 13px/1.4 var(--dg-font);
+  color: var(--dg-muted);
+}
+.find {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+}
+.find input {
+  width: 13.5rem;
+  max-width: 100%;
+  padding: 5px 10px;
+  font: inherit;
+  color: var(--dg-ink);
+  background: var(--dg-plate);
+  border: 1px solid var(--dg-stroke);
+  border-radius: 8px;
+}
+.check {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  cursor: pointer;
+}
+.check input {
+  accent-color: var(--dg-accent);
+}
+.level:focus-visible,
+.find input:focus-visible,
+.check input:focus-visible,
+.node:focus-visible,
+.openButton:focus-visible,
+.relationOther:focus-visible,
+.textModel summary:focus-visible {
+  outline: 2px solid var(--dg-accent);
+  outline-offset: 2px;
+}
+
+.title {
+  margin: 0;
+  font: 400 1.32rem/1.2 var(--dg-serif);
+  letter-spacing: -0.015em;
+  color: var(--dg-ink);
+}
+.about {
+  margin: 4px 0 0;
+  max-width: 44rem;
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--dg-muted);
+}
+
+/* ---------- Stage: the drawing and the details beside it ---------- */
+
+.stage {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  margin-top: 16px;
+}
+@container (min-width: 900px) {
+  .stage {
+    grid-template-columns: minmax(0, 1fr) 19rem;
+    align-items: start;
+  }
+  .panel {
+    position: sticky;
+    top: calc(var(--ifm-navbar-height) + 12px);
+    max-height: calc(100vh - var(--ifm-navbar-height) - 24px);
+    overflow-y: auto;
+  }
+}
+.scroll {
+  min-width: 0;
+  overflow-x: auto;
+  padding: 4px;
+  margin: -4px;
+}
+.canvas {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 46px;
+  min-width: min-content;
+  padding: 10px 4px 6px;
+  transform-origin: 50% 30%;
+}
+.zoomIn {
+  animation: c4-in 300ms cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+.zoomOut {
+  animation: c4-out 300ms cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+@keyframes c4-in {
+  from {
+    opacity: 0;
+    transform: scale(0.94);
+  }
+}
+@keyframes c4-out {
+  from {
+    opacity: 0;
+    transform: scale(1.05);
+  }
+}
+
+/* ---------- Rows, groups, boundaries ---------- */
+
+.row {
+  position: relative;
+}
+.rowLabel,
+.groupLabel {
+  font: 650 11px/1.2 var(--dg-font);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--dg-muted);
+}
+.rowLabel {
+  display: block;
+  margin: 0 0 8px 2px;
+}
+.groups {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 30px 18px;
+}
+.row-server {
+  padding: 22px 16px 16px;
+  border: 1.25px dashed var(--dg-boundary);
+  border-radius: 16px;
+}
+.row-server > .rowLabel {
+  position: absolute;
+  top: -0.62em;
+  left: 14px;
+  margin: 0;
+  padding: 0 6px;
+  background: var(--dg-plate);
+}
+/* Layers of one code base stack; networks sit side by side. */
+.row-server > .groups:not(:has(.boundary)) {
+  flex-direction: column;
+  gap: 40px;
+}
+.group {
+  position: relative;
+  min-width: 0;
+}
+.boundary {
+  padding: 18px 12px 12px;
+  border: 1.25px dashed var(--dg-boundary);
+  border-radius: 12px;
+}
+.groupLabel {
+  position: absolute;
+  top: -0.62em;
+  left: 10px;
+  max-width: calc(100% - 20px);
+  padding: 0 6px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-transform: none;
+  letter-spacing: 0.01em;
+  font-family: var(--dg-mono);
+  font-weight: 500;
+  background: var(--dg-plate);
+}
+.nodes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px 12px;
+}
+
+/* ---------- Nodes ---------- */
+
+.node {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 14.5rem;
+  margin: 0;
+  padding: 9px 13px 10px 11px;
+  font: inherit;
+  text-align: left;
+  color: var(--dg-ink);
+  background: var(--dg-fill);
+  border: 1.25px solid var(--dg-stroke);
+  border-radius: 12px;
+  cursor: pointer;
+  transition:
+    border-color 140ms ease,
+    box-shadow 140ms ease,
+    opacity 180ms ease;
+}
+.node:hover {
+  border-color: var(--dg-stroke-strong);
+}
+.glyph {
+  display: flex;
+  flex: none;
+  color: var(--dg-muted);
+}
+.text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.name {
+  font: 600 14px/1.3 var(--dg-font);
+  letter-spacing: -0.005em;
+  overflow-wrap: break-word;
+}
+.sub {
+  font: 500 12px/1.35 var(--dg-font);
+  color: var(--dg-muted);
+  overflow-wrap: break-word;
+}
+.kind-person,
+.kind-external {
+  background: var(--dg-panel);
+  border-radius: 22px;
+  padding-inline: 14px 16px;
+}
+.kind-system {
+  max-width: none;
+  padding: 18px 26px 19px 20px;
+  background: var(--dg-accent-tint);
+  border-color: var(--dg-accent);
+  border-radius: 16px;
+}
+.kind-system .name {
+  font: 400 1.3rem/1.2 var(--dg-serif);
+}
+.kind-system .glyph,
+.current .glyph {
+  color: var(--dg-accent);
+}
+.kind-component {
+  border-radius: 8px;
+}
+.current,
+.current:hover {
+  border-color: var(--dg-accent);
+  box-shadow: 0 0 0 1.5px var(--dg-accent);
+}
+/* The children fade, not the box: a see-through box would show the lines behind it. */
+.dim > * {
+  opacity: 0.45;
+}
+.dim:hover > *,
+.dim:focus-visible > * {
+  opacity: 1;
+}
+.opens {
+  display: flex;
+  flex: none;
+  margin-left: 2px;
+  color: var(--dg-accent);
+}
+.tag {
+  position: absolute;
+  top: -0.7em;
+  right: 10px;
+  padding: 0 6px;
+  font: 600 10.5px/1.4 var(--dg-font);
+  color: var(--dg-muted);
+  background: var(--dg-plate);
+  border: 1px solid var(--dg-stroke);
+  border-radius: 999px;
+}
+
+/* ---------- Relations ---------- */
+
+.wires {
+  position: absolute;
+  inset: 0 auto auto 0;
+  overflow: visible;
+  pointer-events: none;
+}
+.wire {
+  fill: none;
+  stroke: var(--dg-line);
+  stroke-width: 1.1;
+  opacity: 0.5;
+  transition:
+    opacity 160ms ease,
+    stroke 160ms ease;
+}
+.wireOptional {
+  stroke-dasharray: 4 4;
+}
+.wireOff {
+  opacity: 0.16;
+}
+.wireOn {
+  stroke: var(--dg-accent);
+  stroke-width: 1.7;
+  opacity: 1;
+}
+.head {
+  fill: none;
+  stroke: var(--dg-line);
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.headOn {
+  stroke: var(--dg-accent);
+}
+.wireLabel {
+  position: absolute;
+  z-index: 2;
+  transform: translate(-50%, -50%);
+  padding: 1px 7px;
+  font: 500 11.5px/1.4 var(--dg-font);
+  white-space: nowrap;
+  color: var(--dg-ink);
+  background: var(--dg-plate);
+  border: 1px solid var(--dg-accent);
+  border-radius: 999px;
+  pointer-events: none;
+  animation: c4-label 160ms ease;
+}
+@keyframes c4-label {
+  from {
+    opacity: 0;
+  }
+}
+
+/* ---------- Details ---------- */
+
+.panel {
+  padding: 14px 16px 16px;
+  background: var(--dg-panel);
+  border: 1px solid var(--dg-stroke);
+  border-radius: 14px;
+  font-size: 14px;
+  line-height: 1.55;
+}
+.panel p {
+  margin: 0;
+}
+.eyebrow,
+.panelHeading {
+  font: 650 11px/1.3 var(--dg-font);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--dg-muted);
+}
+.panelTitle {
+  margin-top: 2px !important;
+  font: 400 1.28rem/1.2 var(--dg-serif);
+  letter-spacing: -0.015em;
+  color: var(--dg-ink);
+}
+.panelTech {
+  font: 500 12.5px/1.4 var(--dg-mono);
+  color: var(--dg-muted);
+}
+.panelBody {
+  margin-top: 8px !important;
+}
+.panelHeading {
+  margin-top: 16px !important;
+  padding-top: 12px;
+  border-top: 1px solid var(--dg-stroke);
+}
+.openButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 12px;
+  padding: 6px 13px;
+  font: 600 13.5px/1.4 var(--dg-font);
+  color: var(--dg-plate);
+  background: var(--dg-accent);
+  border: 0;
+  border-radius: 999px;
+  cursor: pointer;
+}
+.openButton:hover {
+  filter: brightness(1.08);
+}
+.facts {
+  margin: 8px 0 0;
+}
+.facts > div + div {
+  margin-top: 7px;
+}
+.facts dt {
+  font: 600 12px/1.4 var(--dg-font);
+  color: var(--dg-muted);
+}
+.facts dd {
+  margin: 0;
+  font: 500 12.5px/1.5 var(--dg-mono);
+  color: var(--dg-ink);
+  overflow-wrap: anywhere;
+}
+.relations,
+.links {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.relations li {
+  display: grid;
+  grid-template-columns: 1.1rem minmax(0, 1fr);
+  column-gap: 4px;
+  align-items: baseline;
+}
+.relations li + li,
+.links li + li {
+  margin-top: 6px;
+}
+.relationGlyph {
+  color: var(--dg-accent);
+  font-weight: 700;
+}
+.relationOther {
+  justify-self: start;
+  padding: 0;
+  font: 600 13.5px/1.4 var(--dg-font);
+  text-align: left;
+  color: var(--dg-ink);
+  background: none;
+  border: 0;
+  border-bottom: 1px solid var(--dg-stroke-strong);
+  cursor: pointer;
+}
+.relationOther:hover {
+  color: var(--dg-accent);
+  border-color: var(--dg-accent);
+}
+.relationLabel {
+  grid-column: 2;
+  font-size: 12.5px;
+  color: var(--dg-muted);
+}
+.links code {
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+}
+
+/* ---------- Legend and the text form ---------- */
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 20px;
+  margin: 16px 0 0;
+  padding: 12px 0 0;
+  list-style: none;
+  font-size: 12.5px;
+  color: var(--dg-muted);
+  border-top: 1px solid var(--dg-stroke);
+}
+.legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.keyBoundary {
+  width: 18px;
+  height: 12px;
+  border: 1.25px dashed var(--dg-boundary);
+  border-radius: 3px;
+}
+.keyWire {
+  width: 20px;
+  border-top: 1.5px solid var(--dg-line);
+}
+.keyWireOptional {
+  border-top-style: dashed;
+}
+.keyLevel {
+  display: flex;
+  color: var(--dg-accent);
+}
+.textModel {
+  margin-top: 12px;
+  font-size: 14px;
+}
+.textModel summary {
+  font: 600 13.5px/1.5 var(--dg-font);
+  color: var(--dg-accent);
+  cursor: pointer;
+}
+.textView {
+  margin-top: 14px;
+}
+.textTitle {
+  margin: 0 0 2px;
+  font: 400 1.15rem/1.3 var(--dg-serif);
+  color: var(--dg-ink);
+}
+.textGroup {
+  margin: 12px 0 4px;
+  font: 650 11px/1.3 var(--dg-font);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--dg-muted);
+}
+.textView p {
+  margin-bottom: 4px;
+}
+.textView ul {
+  margin-bottom: 0;
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .zoomIn,
+  .zoomOut,
+  .wireLabel {
+    animation: none;
+  }
+  .node,
+  .wire,
+  .level {
+    transition: none;
+  }
+}

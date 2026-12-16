@@ -1,0 +1,200 @@
+name: Android
+
+# The Android lint/test/screenshot/assemble job, in ONE definition, called by:
+#
+#   * android-gate.yml — the pre-merge gate on every pull request
+#   * any post-merge run on the default branch that must cover Android
+#
+# Reusable rather than copied for the reason backend.yml gives: a drifted copy is worse than no
+# second gate, because the pre-merge check would attest something the post-merge alarm no longer
+# runs.
+#
+# `scope_to_changes` keeps the gate affordable (~7 min, nearly all Gradle). The skip is a
+# STEP-level condition, never a job-level one: a job that does not run produces no check run, and
+# a required check that never appears leaves the pull request waiting on a status forever — the
+# trap viewer-gate.yml documents for workflow_dispatch.
+
+on:
+  workflow_call:
+    inputs:
+      scope_to_changes:
+        description: >-
+          Do the work only when the pull request touches Android files. Ignored outside
+          pull_request (a push to the default branch always runs in full).
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    name: Android (lint + unit tests + coverage + assemble)
+    # This job reads no secrets — keep it that way.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # Full history so the scope check can compare against the base.
+          fetch-depth: 0
+      # The extension tree this checkout holds, if any: the public repository runs the core.
+      - name: Load the extension tree
+        run: python3 scripts/load_extension_env.py
+
+      - name: Check decimal input boundary
+        run: python3 scripts/check_decimal_inputs.py
+      - name: Patient date and clock formatting boundary
+        run: python3 scripts/check_patient_formatting.py
+
+      # Always runs, so the check run always exists and can be a required check.
+      - name: Decide whether this change can affect Android
+        id: scope
+        env:
+          SCOPED: ${{ inputs.scope_to_changes }}
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.base_ref }}
+        run: |
+          set -euo pipefail
+          if [ "$SCOPED" != "true" ] || [ "$EVENT" != "pull_request" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            echo "not scoped to changed paths — running in full."
+            exit 0
+          fi
+          # Three-dot: what THIS branch changed, not what the base gained meanwhile. If the base
+          # is somehow unavailable, run in FULL rather than skipping — an unnecessary run costs
+          # minutes, a wrongly-skipped one lets an untested Android change merge.
+          if ! changed=$(git diff --name-only "origin/${BASE}...HEAD" 2>&1); then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            echo "::warning::could not diff against origin/${BASE} — running in full."
+            exit 0
+          fi
+          # Deliberately generous. `scripts/` is in because check_kotlin_sources.py and
+          # check_android_dtos.py are gates here; `openapi.json` is in because the DTO guard
+          # diffs the hand-written models against it, so a contract change can turn this red
+          # without a single .kt file moving.
+          # A here-string, NOT `printf | grep -q`: under `pipefail` that pipeline reports
+          # FAILURE whenever grep matches early enough to close the pipe while printf is
+          # still writing, so a long file list — the Android pull requests this gate exists
+          # for — took the else branch and skipped. Exactly the inversion the comment above
+          # warns about, and it reported success while testing nothing.
+          if grep -qE '^(android/|scripts/|web/src/|viewer/src/|shared/src/|ios/(DossierMD|DossierMDWidgets|DossierMDWidgetsShared)/|tests/(fixtures/account_format_v1\.json|test_patient_formatting_gate\.py)$|app/data/country_formats\.v1\.json$|openapi\.json|\.github/workflows/android)' <<<"$changed" \
+            || { [ -n "${DM_EXTENSION_DIR:-}" ] && grep -qxF "$DM_EXTENSION_DIR/openapi.json" <<<"$changed"; }; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            echo "Android-relevant files changed:"
+            printf '%s\n' "$changed" | grep -E '^(android/|scripts/|web/src/|viewer/src/|shared/src/|ios/(DossierMD|DossierMDWidgets|DossierMDWidgetsShared)/|tests/(fixtures/account_format_v1\.json|test_patient_formatting_gate\.py)$|app/data/country_formats\.v1\.json$|openapi\.json|\.github/workflows/android)'
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "no Android-relevant files in this pull request — skipping the ~7 min run."
+            echo "### Android gate: nothing to build" >> "$GITHUB_STEP_SUMMARY"
+            echo "This pull request touches no Android files, so lint/tests/screenshots were skipped." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      # Fail in seconds (before the ~7-min Gradle build) on a stale package decl, a
+      # binary/NUL byte in a .kt file — both compile/grep cleanly but break the build — or
+      # platform logging from a tree that SHIPS (src/main, src/release, any flavour; only
+      # src/test* and src/debug are exempt). The last one is a privacy check, not a build
+      # one: release logcat used to carry a reading value and a readiness score, and it is
+      # readable by adb, a shared bug report and a device-management agent.
+      - name: Kotlin source sanity (package matches dir, no binary bytes, no shipped logcat)
+        if: steps.scope.outputs.run == 'true'
+        run: python3 scripts/check_kotlin_sources.py
+      # Guard the shipped hand-written DTOs against silent contract drift: a field the API
+      # renamed/removed but the Kotlin DTO still declares would deserialize to null on-device.
+      - name: Hand-written Android DTOs match the API contract
+        if: steps.scope.outputs.run == 'true'
+        run: python3 scripts/check_android_dtos.py
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        if: steps.scope.outputs.run == 'true'
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+        if: steps.scope.outputs.run == 'true'
+        with:
+          # The action's `packages` default is `tools platform-tools`, and Google RETIRED the
+          # `tools` package — sdkmanager answers "Failed to find package 'tools'" and exits 1,
+          # which killed the job before a single Gradle task ran. Name the packages ourselves
+          # and drop the retired one; AGP fetches the platform and build-tools it needs, under
+          # the licences this action has already accepted.
+          packages: platform-tools
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1.6.4.1.6.4.1
+        if: steps.scope.outputs.run == 'true'
+      # Robolectric's android-all runtimes are Gradle dependencies used offline (app/wear
+      # build.gradle.kts), so setup-gradle's cache above covers them; its own Maven fetch is off.
+      # Evidence for the load-sensitive Compose timeouts: what the machine was doing when a
+      # 20 s wait ran out. A sample every 15 s (load, memory, top CPU users) beside the test JVM's GC
+      # log (app/build.gradle.kts), both uploaded with the failure reports.
+      - name: Sample machine load
+        if: steps.scope.outputs.run == 'true'
+        run: |
+          mkdir -p android/load-samples
+          setsid nohup sh -c 'while :; do date -u +%T; uptime; free -m | sed -n 2p; ps -eo pid,pcpu,rss,args --sort=-pcpu | head -6 | cut -c1-150; sleep 15; done' > android/load-samples/samples.log 2>&1 < /dev/null &
+          # A test JVM that stops using CPU gets one thread dump (the step's timeout below ends the run).
+          setsid nohup sh .github/scripts/android-test-watchdog.sh "$PWD/android/load-samples/thread-dumps.txt" > /dev/null 2>&1 < /dev/null &
+      - name: Lint, unit test + coverage, screenshot verify, assemble (debug)
+        if: steps.scope.outputs.run == 'true'
+        # About 90 min on a 4-vCPU runner with one fork. Without a
+        # bound a deadlocked test JVM held the job for the 6 h default (2026-11-13); this fails it and
+        # still runs the failure-report upload, which carries the watchdog's thread dumps.
+        timeout-minutes: 150
+        working-directory: android
+        env:
+          # Parallel test JVMs, set by the ANDROID_TEST_FORKS repository variable (unset = 1). Four
+          # forks need about 12 CPUs and 17-20 GB at once, so raise it only on a machine that has them.
+          DM_TEST_FORKS: ${{ vars.ANDROID_TEST_FORKS || '1' }}
+        run: |
+          chmod +x ./gradlew
+          # createDebugUnitTestCoverageReport runs testDebugUnitTest, then emits the JaCoCo
+          # report (build/reports/coverage/test/debug) — coverage for the Kotlin logic twins
+          # (workouts/metrics/percentiles/analytics), the Android side of the web src/lib twins.
+          # It is UNQUALIFIED, so it covers :wear too (wear/build.gradle.kts enables unit-test
+          # coverage on debug). verifyRoborazziDebug additionally compares the checked-in goldens
+          # against a fresh render — a plain test run captures nothing, so this task is what makes
+          # the screenshots a gate rather than decoration. It is unqualified too, so it covers BOTH
+          # the Wear surfaces (wear/src/test/snapshots) and the redesigned phone screens
+          # (app/src/test/snapshots).
+          #
+          # THREE Gradle runs, one after another, never one. Asked for together, Gradle (configuration
+          # cache on) overlaps them: lint analysis and dexing inside the 4 GB Gradle JVM, the 4 GB
+          # Kotlin daemon compiling the test sources, and the 4 GB test JVM with Robolectric's native
+          # graphics on top. That is more than a 16 GB runner has: three runs
+          # ended "runner has received a shutdown signal" / "lost communication with the server"
+          # part-way through :app:testDebugUnitTest, with no test result. In sequence each phase has
+          # the machine to itself, and every `--no-daemon` run takes its Kotlin daemon down with it.
+          # Same tasks, same failure behaviour (the first failing phase ends the step).
+          # Measured on a 4-vCPU runner with one fork: 22 min, 5 min, 74 min.
+          ./gradlew --no-daemon lintDebug assembleDebug
+          ./gradlew --no-daemon compileDebugUnitTestKotlin
+          ./gradlew --no-daemon createDebugUnitTestCoverageReport verifyRoborazziDebug
+      # The build reruns a failed test once on CI (org.gradle.test-retry in app/ and wear/). List what
+      # passed on retry (flaky) and what failed twice as annotations and in the job summary.
+      - name: Report flaky tests (passed on retry)
+        if: ${{ always() && steps.scope.outputs.run == 'true' }}
+        run: python3 scripts/report_junit_flakes.py android/app/build/test-results android/wear/build/test-results
+      - name: Upload Android unit-test coverage report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-coverage
+          path: |
+            android/app/build/reports/coverage/test/debug/
+            android/wear/build/reports/coverage/test/debug/
+          if-no-files-found: ignore
+      - name: Upload Android reports on failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-reports
+          # NB: every line under `path: |` is a literal pattern — a `#` line there is treated as a
+          # path, not a comment. The roborazzi entry below holds the actual render + side-by-side
+          # diff, the only way to see WHY a screenshot gate failed on a machine you don't have.
+          path: |
+            android/load-samples/
+            android/app/build/reports/
+            android/app/build/test-results/
+            android/app/build/outputs/roborazzi/
+            android/wear/build/reports/
+            android/wear/build/test-results/
+            android/wear/build/outputs/roborazzi/
+          if-no-files-found: ignore

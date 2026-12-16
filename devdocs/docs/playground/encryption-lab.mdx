@@ -1,0 +1,56 @@
+---
+title: "Encryption lab"
+sidebar_label: "Encryption lab"
+sidebar_position: 1
+description: "Build DossierMD's key hierarchy with Web Crypto in your browser, then try to break it: move a ciphertext, change a byte, rotate the keys."
+---
+
+import EncryptionLab from "@site/src/components/playground/encryption";
+
+# Encryption lab
+
+This lab rebuilds DossierMD's field encryption in your browser, with the same algorithms, context strings and byte layout as the server. It is for security reviewers who want to test the claims in [The encryption model](../explanation/security/encryption-model.md) rather than take them on trust.
+
+:::warning[The server holds the keys]
+DossierMD encrypts data on the server, with keys the operator controls. It is not end-to-end encrypted. The lab shows what a copy of the database holds and what happens when a ciphertext is moved or changed. The lab models a family whose key the server holds: the server can unwrap that key, because it must read the data to work ([ADR-0005](/adr/0005-server-held-keys-not-end-to-end)). A family created under `DM_TNO_MODE=enforce` has no family key wrapped under the master key, and the server reads its content only while a request or a worker ticket carries the key; the lab does not model that mode (see [zero-standing-key families](../explanation/security/encryption-model.md#zero-standing-key-families)).
+:::
+
+Make the keys and encrypt a record in the three steps, then run the experiments. Each experiment asks for a prediction first. A run shows the verdict, the read as [`FamilyCipher.decrypt`](gh:app/security/envelope.py#L121-L149) makes it, and the bytes. A failed read is a failed authentication tag: AES-GCM checks the tag before it returns any plaintext, so a moved or changed ciphertext never decrypts to wrong text.
+
+<EncryptionLab />
+
+## What the experiments show
+
+These are the results the lab produces, for readers who cannot run it.
+
+- **Read in place.** The title decrypts.
+- **Move to another family.** The read fails. Family B's data key alone stops it, and so does Family B's id in the associated data alone.
+- **Move to another record.** The read fails. The record id is part of the context, so the subkey and the associated data both change.
+- **Change one byte.** The read fails, whichever byte changes. Changing the version byte from 2 to 1 makes the reader use the data key instead of the subkey, so it fails too: flipping the version cannot downgrade a blob.
+- **Swap two fields of one record.** The read fails. Each encrypted column has its own context, `record:<id>|<column>` ([`field_aad`](gh:app/security/field_aad.py), [ADR-0067](/adr/0067-column-bound-field-context)), so the notes sealed for the body column do not open as the title.
+- **Rotate the master key.** The wrapped data keys change. The field ciphertext stays byte for byte the same and still decrypts. The old master key no longer opens the new wraps.
+- **Rotate a family's data key.** Every field of that family is re-encrypted and the key version goes up by one. The old ciphertext no longer opens with the new key, but a copy of it still opens with the old key. That is why the real rotation deletes the superseded copies in the file store after it commits, and why an older backup still opens with the recovery phrase that was current when it was made.
+
+## What is the same as the server
+
+| Part | In the lab and on the server | Server code |
+| --- | --- | --- |
+| Data key | 32 random bytes per family | [`generate_dek`](gh:app/security/envelope.py#L62-L64) |
+| Wrapped data key | AES-256-GCM under the 32-byte master key, 12-byte random nonce, associated data `family:<family-id>`, stored as nonce, ciphertext and 16-byte tag (60 bytes) | [`LocalKMS`](gh:app/security/kms.py#L130-L144) |
+| Record subkey | HKDF-SHA256 of the data key, no salt, 32 bytes, info `dossiermd/envelope/v2\|` followed by the associated data | [`FamilyCipher._subkey`](gh:app/security/envelope.py#L170-L177) |
+| Field associated data | `<family-id>\|record:<record-id>` | [`FamilyCipher._aad`](gh:app/security/envelope.py#L167-L168) |
+| Field envelope | version byte `02`, 12-byte random nonce, ciphertext, 16-byte tag | [`FamilyCipher.encrypt`](gh:app/security/envelope.py#L111-L119) |
+| Reading a field | a leading 1 or 2 is tried as a version first (2 with the subkey, 1 with the data key), then the whole blob as the legacy framing under the data key | [`FamilyCipher.decrypt`](gh:app/security/envelope.py#L121-L149) |
+
+The lab's bytes are the server's bytes. [`tests/test_devdocs_playground_envelope.py`](gh:tests/test_devdocs_playground_envelope.py) takes fixed vectors made by the lab's own code ([`envelope.ts`](gh:devdocs/src/components/playground/encryption/envelope.ts)) and checks them with the real `LocalKMS` and `FamilyCipher`. They unwrap and decrypt, the server code given the same nonce produces the same bytes, and every read the lab shows failing raises `InvalidTag` there. The last panel of the lab prints a short Python script that runs the same check on the keys and ciphertext of your own run.
+
+## What the lab leaves out
+
+- **Where the master key lives.** The lab keeps it in the page. On a server it is in the key service container, or in `DM_MASTER_KEY` with the `local` backend. The key service wraps in the same format byte for byte. The lab does not model the Vault backend, which has its own format.
+- **The plaintext boundary.** The lab has no database, crypto lock or audit log. On the server, family data is decrypted only through [`open_family_cipher`](gh:app/security/boundary.py#L1344-L1372), which takes the family's crypto lock and writes a `key_unwrap` audit row naming who unwrapped the key.
+- **The recovery wrap.** On the server each data key is wrapped a second time, under a key derived from the family's recovery phrase with Argon2id. Web Crypto has no Argon2id, so the lab leaves this wrap out.
+- **Other contexts.** The lab encrypts medical-record fields only. Other models bind their fields to their own context, such as `measurement:<id>`.
+- **The scope of a rotation.** The lab's master-key rotation re-wraps two data keys. The real `rewrap-master` command also re-wraps every TOTP secret and Email-in address token, and leaves the recovery wraps as they are. The lab's data-key rotation re-encrypts two fields. The real `rotate-dek` command re-encrypts every Tier 1 and Tier 2 field and file of the family, re-wraps its share keys, drops its assistant search chunks and issues a new recovery phrase, in one transaction. See [`app/security/rotation.py`](gh:app/security/rotation.py).
+- **Keys on display.** The lab shows the data keys and the record subkey so that you can check the arithmetic. The server stores a data key only in wrapped form and never stores a subkey.
+
+The decisions behind this design are [ADR-0004](/adr/0004-per-family-envelope-encryption) (per-family keys), [ADR-0007](/adr/0007-aes-gcm-with-context-binding) (AES-GCM with context binding), [ADR-0008](/adr/0008-one-audited-plaintext-boundary) (one audited boundary) and [ADR-0025](/adr/0025-envelope-v2-and-encrypted-vectors) (envelope version 2).

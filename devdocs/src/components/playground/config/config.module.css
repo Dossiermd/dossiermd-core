@@ -1,0 +1,208 @@
+/* The Config lab. Everything else comes from the playground kit; colours are --dm-* tokens. */
+
+.stack {
+  display: grid;
+  gap: 1.1rem;
+  min-width: 0;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+  gap: 0.9rem 1.1rem;
+  align-items: start;
+  min-width: 0;
+}
+
+.group {
+  display: grid;
+  gap: 0.8rem;
+  min-width: 0;
+  margin: 0;
+  padding: 0.9rem 1rem 1rem;
+  border: 1px solid var(--dm-border);
+  border-radius: 10px;
+}
+.group legend {
+  padding: 0 0.35rem;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--dm-muted);
+}
+
+.groupTitle {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--dm-ink);
+}
+
+.note,
+.lead,
+.errorLine {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--dm-body);
+}
+.note {
+  color: var(--dm-muted);
+}
+.lead {
+  display: block;
+}
+.lead > span:first-child,
+.errorLine > span:first-child {
+  margin-right: 0.35rem;
+  vertical-align: 1px;
+}
+
+.warning {
+  display: grid;
+  gap: 0.4rem;
+  padding: 0.8rem 1rem;
+  border-left: 3px solid var(--dm-ochre);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--dm-ochre) 9%, transparent);
+}
+.warning p {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--dm-body);
+}
+
+.subhead {
+  margin: 0 0 0.35rem;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--dm-ink);
+}
+.steps {
+  margin: 0;
+  padding-left: 1.3rem;
+  font-size: 14px;
+  line-height: 1.55;
+}
+.steps li + li {
+  margin-top: 0.3rem;
+}
+
+.details {
+  border-top: 1px solid var(--dm-border);
+  padding-top: 0.8rem;
+}
+.details summary {
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 650;
+  color: var(--dm-ink);
+}
+.details summary:focus-visible {
+  outline: 2px solid var(--ifm-color-primary);
+  outline-offset: 2px;
+}
+.details[open] summary {
+  margin-bottom: 0.7rem;
+}
+.details > p {
+  margin-bottom: 0.7rem;
+}
+
+.editor {
+  width: 100%;
+  min-width: 0;
+  min-height: 14rem;
+  padding: 10px 12px;
+  border: 1px solid var(--dm-border);
+  border-radius: 9px;
+  background: var(--dm-paper);
+  color: var(--dm-ink);
+  font: 400 13px/1.6 var(--ifm-font-family-monospace);
+  resize: vertical;
+  white-space: pre;
+  overflow: auto;
+}
+.editor:focus-visible {
+  outline: 2px solid var(--ifm-color-primary);
+  outline-offset: 2px;
+}
+
+.results {
+  display: grid;
+  gap: 0.9rem;
+  min-width: 0;
+}
+.summary {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--dm-ink);
+}
+.summary > span:first-child {
+  margin-right: 0.4rem;
+  vertical-align: 1px;
+}
+
+.findings,
+.plain {
+  display: grid;
+  gap: 0.7rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.plain li {
+  font-size: 14px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.plain li > span:first-child {
+  margin-right: 0.3rem;
+  vertical-align: 1px;
+}
+.finding {
+  display: grid;
+  gap: 0.3rem;
+  padding: 0.7rem 0.85rem;
+  border: 1px solid var(--dm-border);
+  border-radius: 9px;
+  background: var(--dm-paper);
+  font-size: 14px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.finding p {
+  margin: 0;
+}
+.findingHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+}
+.findingHead code {
+  font-weight: 650;
+}
+.muted {
+  color: var(--dm-muted);
+  font-size: 13px;
+}
+.fix {
+  color: var(--dm-body);
+}
+.fixLabel {
+  font-weight: 700;
+  color: var(--dm-ink);
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}

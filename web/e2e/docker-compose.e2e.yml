@@ -1,0 +1,5 @@
+services:
+  api:
+    environment:
+      # Email verification: live e2e signup helpers expect tokens back.
+      DM_EMAIL_VERIFICATION: "false"

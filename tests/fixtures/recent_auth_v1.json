@@ -1,0 +1,14 @@
+{
+  "RECENT_AUTH_TITLE": "Confirm it's you",
+  "RECENT_AUTH_DESCRIPTION": "Enter your password or use a passkey to download your data.",
+  "RECENT_AUTH_FACTOR": "Enter the code from your authenticator app.",
+  "RECENT_AUTH_FAILED": "Could not confirm it's you. Try again.",
+  "RECENT_AUTH_CANCELLED": "Passkey check was cancelled. Try again, or use your password.",
+  "RECENT_AUTH_ACTION_CANCELLED": "Download cancelled.",
+  "RECENT_AUTH_UNAVAILABLE": "Update your server before downloading your data.",
+  "RECENT_AUTH_REQUIRED": "Confirm it's you before downloading your data.",
+  "RECENT_AUTH_PASSKEY_UNAVAILABLE": "Passkeys are unavailable on this device. Use your password.",
+  "RECENT_AUTH_SHARING_DESCRIPTION": "Enter your password or use a passkey to share your records.",
+  "RECENT_AUTH_SHARING_REQUIRED": "Confirm it's you before sharing your records.",
+  "RECENT_AUTH_SHARING_CANCELLED": "Sharing cancelled."
+}

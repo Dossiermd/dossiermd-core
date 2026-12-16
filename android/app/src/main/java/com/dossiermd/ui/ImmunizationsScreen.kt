@@ -1,0 +1,675 @@
+package com.dossiermd.ui
+
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import com.dossiermd.ui.design.DossierScreen
+import com.dossiermd.ui.design.ScreenHeader
+import com.dossiermd.ui.design.LocalScreenTrailing
+import com.dossiermd.ui.design.LocalScreenBelow
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.key
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.layout.onGloballyPositioned
+import com.dossiermd.ui.design.WriteError
+import com.dossiermd.ui.design.recordSectionItems
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.dossiermd.data.DossierMDRepository
+import com.dossiermd.data.ImmunizationCreate
+import com.dossiermd.data.ImmunizationOut
+import com.dossiermd.data.Session
+import com.dossiermd.ui.design.ListReadError
+import com.dossiermd.ui.design.ListReadLoading
+import com.dossiermd.ui.design.StatusTag
+import com.dossiermd.ui.theme.ControlShape
+import com.dossiermd.ui.theme.Tone
+import com.dossiermd.ui.theme.tabular
+import com.dossiermd.ui.theme.toneTint
+import com.dossiermd.ui.design.RecordRow
+import com.dossiermd.ui.design.RowTrail
+
+// ===========================================================================
+// Vaccine catalog + recommended schedule + due/overdue logic.
+//
+// TWIN: this ports web/src/lib/immunizations.ts byte-for-byte — the curated CDC/childhood
+// + adolescent + adult schedule and the "given / due / overdue / upcoming" math are derived
+// CLIENT-SIDE from the member's DOB + recorded doses (the server stores only Tier-0 doses).
+// Change both files together. Curated for tracking convenience, NOT medical advice.
+// ===========================================================================
+
+private fun yrs(n: Int): Int = n * 12
+
+data class VaccineDose(val dose: Int, val months: Int, val label: String)
+
+data class Vaccine(
+    val code: String,
+    val name: String,
+    val category: String, // "childhood" | "adolescent" | "adult"
+    val recurring: Boolean = false,
+    /** Age in months past which the ROUTINE schedule no longer applies. null = open-ended.
+     *  Without this, `ageMonths >= dose.months + 1` stays true forever and a 47-year-old is told
+     *  he is overdue for rotavirus. Catch-up schedules are deliberately out of scope —
+     *  this catalog is a tracking convenience, not medical advice.
+     *
+     *  CLINICAL REFERENCE DATA: a routine-schedule default pending clinical review
+     *  (tracked as an issue). The tests assert behaviour, never these numbers, so any one of them
+     *  can be corrected without breaking the suite. Keep them identical across the web/iOS twins. */
+    val maxMonths: Int? = null,
+    val doses: List<VaccineDose>,
+)
+
+val VACCINES: List<Vaccine> = listOf(
+    Vaccine(
+        "hepb", "Hepatitis B", "childhood",
+        maxMonths = yrs(19), // routine childhood series, catch-up through 18
+        doses = listOf(
+            VaccineDose(1, 0, "Birth"),
+            VaccineDose(2, 1, "1–2 months"),
+            VaccineDose(3, 6, "6–18 months"),
+        ),
+    ),
+    Vaccine(
+        "rv", "Rotavirus", "childhood",
+        maxMonths = 8, // never started after 15 weeks; the series is never given past 8 months
+        doses = listOf(
+            VaccineDose(1, 2, "2 months"),
+            VaccineDose(2, 4, "4 months"),
+            VaccineDose(3, 6, "6 months"),
+        ),
+    ),
+    Vaccine(
+        "dtap", "DTaP (diphtheria, tetanus, pertussis)", "childhood",
+        maxMonths = yrs(7), // DTaP is for under-7s; Tdap covers older
+        doses = listOf(
+            VaccineDose(1, 2, "2 months"),
+            VaccineDose(2, 4, "4 months"),
+            VaccineDose(3, 6, "6 months"),
+            VaccineDose(4, 15, "15–18 months"),
+            VaccineDose(5, yrs(4), "4–6 years"),
+        ),
+    ),
+    Vaccine(
+        "hib", "Hib (Haemophilus influenzae b)", "childhood",
+        maxMonths = 60, // routine series ends at 59 months
+        doses = listOf(
+            VaccineDose(1, 2, "2 months"),
+            VaccineDose(2, 4, "4 months"),
+            VaccineDose(3, 12, "12–15 months"),
+        ),
+    ),
+    Vaccine(
+        "pcv", "Pneumococcal (PCV)", "childhood",
+        maxMonths = 60, // routine PCV series ends at 59 months
+        doses = listOf(
+            VaccineDose(1, 2, "2 months"),
+            VaccineDose(2, 4, "4 months"),
+            VaccineDose(3, 6, "6 months"),
+            VaccineDose(4, 12, "12–15 months"),
+        ),
+    ),
+    Vaccine(
+        "ipv", "Polio (IPV)", "childhood",
+        maxMonths = yrs(19), // routine childhood series, catch-up through 18
+        doses = listOf(
+            VaccineDose(1, 2, "2 months"),
+            VaccineDose(2, 4, "4 months"),
+            VaccineDose(3, 6, "6–18 months"),
+            VaccineDose(4, yrs(4), "4–6 years"),
+        ),
+    ),
+    Vaccine(
+        "mmr", "MMR (measles, mumps, rubella)", "childhood",
+        doses = listOf(
+            VaccineDose(1, 12, "12–15 months"),
+            VaccineDose(2, yrs(4), "4–6 years"),
+        ),
+    ),
+    Vaccine(
+        "varicella", "Varicella (chickenpox)", "childhood",
+        doses = listOf(
+            VaccineDose(1, 12, "12–15 months"),
+            VaccineDose(2, yrs(4), "4–6 years"),
+        ),
+    ),
+    Vaccine(
+        "hepa", "Hepatitis A", "childhood",
+        maxMonths = yrs(19), // routine childhood series, catch-up through 18
+        doses = listOf(
+            VaccineDose(1, 12, "12–23 months"),
+            VaccineDose(2, 18, "+6 months later"),
+        ),
+    ),
+    Vaccine(
+        "influenza", "Influenza (flu)", "childhood", recurring = true,
+        doses = listOf(VaccineDose(1, 6, "Yearly from 6 months")),
+    ),
+    Vaccine(
+        "tdap", "Tdap booster", "adolescent",
+        doses = listOf(VaccineDose(1, yrs(11), "11–12 years")),
+    ),
+    Vaccine(
+        "hpv", "HPV", "adolescent",
+        maxMonths = yrs(27), // routine catch-up through 26
+        doses = listOf(
+            VaccineDose(1, yrs(11), "11–12 years"),
+            VaccineDose(2, yrs(11) + 6, "+6–12 months"),
+        ),
+    ),
+    Vaccine(
+        "menacwy", "Meningococcal (MenACWY)", "adolescent",
+        maxMonths = yrs(24), // routine series ends at 23
+        doses = listOf(
+            VaccineDose(1, yrs(11), "11–12 years"),
+            VaccineDose(2, yrs(16), "16 years"),
+        ),
+    ),
+    Vaccine(
+        "covid", "COVID-19", "adult", recurring = true,
+        doses = listOf(VaccineDose(1, 6, "Per current guidance")),
+    ),
+    Vaccine(
+        "td", "Td booster (tetanus/diphtheria)", "adult", recurring = true,
+        doses = listOf(VaccineDose(1, yrs(19), "Every 10 years")),
+    ),
+)
+
+val VACCINE_BY_CODE: Map<String, Vaccine> = VACCINES.associateBy { it.code }
+
+fun vaccineName(code: String): String = VACCINE_BY_CODE[code]?.name ?: code
+
+/** Age in whole months on [todayIso], or null if no DOB. */
+fun ageInMonths(birthDate: String?, todayIso: String): Int? {
+    if (birthDate.isNullOrBlank()) return null
+    return runCatching {
+        val b = java.time.LocalDate.parse(birthDate)
+        val t = java.time.LocalDate.parse(todayIso)
+        var months = (t.year - b.year) * 12 + (t.monthValue - b.monthValue)
+        if (t.dayOfMonth < b.dayOfMonth) months -= 1
+        maxOf(0, months)
+    }.getOrNull()
+}
+
+enum class DoseStatus {
+    GIVEN, DUE, OVERDUE, UPCOMING,
+
+    /** No date of birth, so nothing about timing can be derived. */
+    UNKNOWN,
+
+    /** The routine window for this vaccine has closed for this person. Spelled like the sibling
+     *  `ScreeningState` so the two schedule-style features share one vocabulary. */
+    NOT_APPLICABLE,
+}
+
+data class ScheduleDose(
+    val vaccine: Vaccine,
+    val dose: VaccineDose,
+    val status: DoseStatus,
+    val givenOn: String?,
+)
+
+private const val OVERDUE_GRACE_MONTHS = 1
+
+/** Resolve every catalog dose to a status for one member, given their age (months) + the doses
+ *  already recorded. Every catalog dose gets a row, always — an aged-out one carries
+ *  NOT_APPLICABLE and the SCREEN drops it, so the maths stays total and only the rendering
+ *  is filtered. */
+fun scheduleStatus(records: List<ImmunizationOut>, ageMonths: Int?): List<ScheduleDose> {
+    val givenByCode = records.groupBy { it.vaccine_code }
+    val out = mutableListOf<ScheduleDose>()
+    for (vaccine in VACCINES) {
+        val given = (givenByCode[vaccine.code] ?: emptyList())
+            .sortedBy { it.given_on ?: "" }
+        // A dose_number the recorder supplied is EVIDENCE; positional order is a fallback for
+        // imported rows that carry none. Matching purely by position credited dose 1 for a
+        // record explicitly labelled dose 3. First writer wins on a duplicated number.
+        val byNumber = LinkedHashMap<Int, ImmunizationOut>()
+        val unnumbered = mutableListOf<ImmunizationOut>()
+        for (r in given) {
+            val n = r.dose_number
+            if (n != null && !byNumber.containsKey(n)) byNumber[n] = r else unnumbered.add(r)
+        }
+        var nextUnnumbered = 0
+        val agedOut = ageMonths != null && vaccine.maxMonths != null && ageMonths > vaccine.maxMonths
+        for (dose in vaccine.doses) {
+            val rec = byNumber[dose.dose]
+                ?: unnumbered.getOrNull(nextUnnumbered)?.also { nextUnnumbered++ }
+            val status = when {
+                // A dose that was actually given is a fact, and it outranks any catalog window.
+                rec != null -> DoseStatus.GIVEN
+                ageMonths == null -> DoseStatus.UNKNOWN
+                agedOut -> DoseStatus.NOT_APPLICABLE
+                ageMonths >= dose.months + OVERDUE_GRACE_MONTHS -> DoseStatus.OVERDUE
+                ageMonths >= dose.months -> DoseStatus.DUE
+                else -> DoseStatus.UPCOMING
+            }
+            out.add(ScheduleDose(vaccine, dose, status, rec?.given_on))
+        }
+    }
+    return out
+}
+
+data class ImmunizationSummary(
+    /** Records the person actually HAS — what the "Recorded" tile shows. */
+    val recorded: Int,
+    /** Catalog doses the schedule credited. A different, smaller number by design. */
+    val given: Int,
+    val due: Int,
+    val overdue: Int,
+)
+
+/** [records] is passed as well as the schedule because the "Recorded" tile is a count of what
+ *  the person actually HAS, not of what the curated catalog managed to credit. Counting credited
+ *  schedule rows put "0 Recorded" above four recorded doses. */
+fun summarize(schedule: List<ScheduleDose>, records: List<ImmunizationOut>): ImmunizationSummary =
+    ImmunizationSummary(
+        recorded = records.size,
+        given = schedule.count { it.status == DoseStatus.GIVEN },
+        due = schedule.count { it.status == DoseStatus.DUE },
+        overdue = schedule.count { it.status == DoseStatus.OVERDUE },
+    )
+
+val STATUS_LABEL = mapOf(
+    DoseStatus.GIVEN to "Given",
+    DoseStatus.DUE to "Due now",
+    DoseStatus.OVERDUE to "Overdue",
+    DoseStatus.UPCOMING to "Upcoming",
+    DoseStatus.UNKNOWN to "Age not recorded",
+    DoseStatus.NOT_APPLICABLE to "Not in the routine schedule",
+)
+
+/** The app-wide tone assignment, not a per-screen palette: sage means done, ochre means due,
+ *  clay means overdue, and muted means scheduled and carrying no urgency at all. These were four
+ *  hard-coded hexes that neither moved with the theme nor agreed with the rest of the app. */
+private fun doseTone(s: DoseStatus): Tone = when (s) {
+    DoseStatus.GIVEN -> Tone.SAGE
+    DoseStatus.DUE -> Tone.OCHRE
+    DoseStatus.OVERDUE -> Tone.CLAY
+    DoseStatus.UPCOMING -> Tone.MUTED
+    // Neither carries urgency: an unrecorded age is a gap, a closed window is not a claim.
+    DoseStatus.UNKNOWN -> Tone.MUTED
+    DoseStatus.NOT_APPLICABLE -> Tone.MUTED
+}
+
+// ===========================================================================
+// Screen
+// ===========================================================================
+
+@Composable
+fun ImmunizationsScreen(
+    repo: DossierMDRepository,
+    session: Session,
+    preselectMemberId: String? = null,
+    currentDay: java.time.LocalDate = todayDate(),
+    readClock: () -> Long = System::currentTimeMillis,
+) {
+    val fid = session.activeFamilyId
+    val editable = canEdit(session)
+    val accountScope = session.me.id to fid
+    var refresh by remember(accountScope) { mutableStateOf(0) }
+    val membersState = scopedRead(accountScope, refresh, now = readClock) { repo.api.members(fid) }
+    val members = membersState.data.orEmpty()
+    val memberId = preselectMemberId ?: ActivePerson.memberId ?: session.selfMemberId ?: members.firstOrNull()?.id
+    val member = members.firstOrNull { it.id == memberId }
+    val immsState = scopedRead(accountScope to memberId, refresh, now = readClock) {
+        if (memberId == null) emptyList() else repo.immunizations(fid, memberId)
+    }
+    val records = immsState.data.orEmpty()
+    val failed = if (membersState.error != null) membersState else if (immsState.error != null) immsState else null
+    val reading = membersState.loading || immsState.loading
+    val ageMonths = ageInMonths(member?.birth_date, currentDay.toString())
+    // Never group/sort a potentially large record set during composition. Reset on every
+    // identity/read revision; the initial header/skeleton gets a frame before projection starts.
+    val schedule = if (!reading && failed == null && member != null) {
+        key(accountScope, memberId, refresh, immsState.succeededAt, ageMonths) {
+            val projected by androidx.compose.runtime.produceState<List<ScheduleDose>?>(null) {
+                androidx.compose.runtime.withFrameNanos { }
+                value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                    scheduleStatus(records, ageMonths)
+                }
+            }
+            projected
+        }
+    } else null
+    val loading = reading || (failed == null && member != null && schedule == null)
+    var showDetails by remember(accountScope, memberId) { mutableStateOf(false) }
+    // System back returned to the previous SCREEN from the dose editor, which is the one place a
+    // user has unsaved context. Back now closes the editor and leaves the summary standing.
+    androidx.activity.compose.BackHandler(enabled = showDetails) { showDetails = false }
+    var confirmRemove by remember(accountScope, memberId) { mutableStateOf<ImmunizationOut?>(null) }
+    val doseWrite = rememberFormWrite(listOf(accountScope, memberId))
+    val branch = when {
+        failed != null -> "error"
+        loading -> "loading"
+        member == null -> "no-person"
+        showDetails -> "details"
+        else -> "summary"
+    }
+    ImmunizationsBranchTrace(branch)
+    // "Mark given" is a one-tap create keyed on its tap target — this vaccine's dose — and takes a
+    // fresh key once it lands: a tap retried after a lost answer replays the dose instead of
+    // filing two. Held here, not in the row: a lazy row scrolled away forgets its state.
+    val createMemory = rememberCreateFormMemory(repo, fid, listOf(accountScope, memberId))
+    val recordWrite = rememberCreateFormWrite(repo, fid, listOf(memberId, "record-dose"), memory = createMemory)
+    var markTargets by createMemory.state("mark-targets") { emptySet<String>() }
+    // Landed deletes: a delete may remove the very dose a lost create filed under a held key, and
+    // a replay of a deleted dose's receipt answers 404 for good — so a landed delete retires every
+    // create key on this screen (markKeys, and the Record card's key below).
+    fun markGiven(s: ScheduleDose) {
+        if (memberId == null) return
+        val target = "${s.vaccine.code}/${s.dose.dose}"
+        val write = createMemory.write("mark/$target")
+        markTargets = markTargets + target
+        write.runKeyed(repo, fid, memberId, "immunizations", ImmunizationCreate(member_id = memberId,
+            vaccine_code = s.vaccine.code, dose_number = s.dose.dose, given_on = currentDay.toString()),
+            write = { frozen -> repo.api.createImmunization(frozen.owner.familyId, frozen.requestBody(), frozen.key) },
+            onSuccess = { refresh++ })
+    }
+    // Error layout keeps the title and retry in a bounded viewport, also at enlarged text.
+    if (failed?.error != null) {
+        DossierScreen(scrollable = false, header = {
+            ScreenHeader(title = "Immunisations", eyebrow = "Records",
+                modifier = immunizationsLayoutTrace(branch),
+                intro = "The schedule for each person, and what has actually been given.",
+                trailing = LocalScreenTrailing.current, below = LocalScreenBelow.current)
+        }) {
+            BoxWithConstraints(Modifier.fillMaxSize()) {
+                ListReadError("Could not load immunisations", "The record could not be read. Try again to see the doses recorded for this person.", failed.error!!, failed.attemptedAt,
+                    modifier = Modifier.verticalScroll(rememberScrollState()).heightIn(min = maxHeight)) { refresh++ }
+            }
+        }
+        return
+    }
+    key(accountScope, memberId, showDetails) {
+    LazyScreenColumn("Immunisations", eyebrow = "Records",
+        intro = "The schedule for each person, and what has actually been given.",
+        itemSpacing = 0.dp,
+        footer = if (!loading && member != null) ({
+            Column(Modifier.fillMaxWidth()) {
+                doseWrite.error?.let { WriteError(it) }
+                markTargets.forEach { target ->
+                    val write = createMemory.write("mark/$target")
+                    FormActionMessage(error = write.error, blockedReason = networkFormBlockReason(OfflineState.offline),
+                        onRetry = if (write.canRetry) write::retry else null, retryEnabled = !write.busy, failureRevision = write.failureRevision,
+                        onStartNewAfterReview = if (write.phase == WritePhase.PARKED) write::startNewAfterReview else null)
+                }
+                TextButton(onClick = { showDetails = !showDetails }, modifier = Modifier.fillMaxWidth()) {
+                    Text(if (showDetails) "Hide dose details" else "Schedule details & record a dose")
+                }
+            }
+        }) else null,
+    ) {
+        item("layout-trace") { androidx.compose.foundation.layout.Spacer(immunizationsLayoutTrace(branch)) }
+        if (loading) {
+            item("loading") { ListReadLoading("Loading immunisations") }
+        } else if (memberId == null || member == null || schedule == null) {
+            item("no-person") { MutedText("Add a person to start tracking.") }
+        } else {
+        if (member.birth_date.isNullOrBlank()) {
+            item("birth-date") {
+                Column(Modifier.padding(bottom = com.dossiermd.ui.theme.Space.cardGap)) {
+                    AttentionNote("Add this person's date of birth (on their profile) to see which vaccines are due or overdue by age.")
+                }
+            }
+        }
+        if (!showDetails) {
+            // The tag word and its tone come from the two shared maps, not a second copy of the
+            // mapping: `NOT_APPLICABLE.name` would read "Not_applicable" on this row alone.
+            fun scheduleRow(s: ScheduleDose) = RecordRow(s.vaccine.name,
+                "Dose ${s.dose.dose}" + (s.givenOn?.let { " · ${fmtDate(it)}" } ?: ""),
+                RowTrail.Tag(STATUS_LABEL[s.status] ?: "", doseTone(s.status)),
+                onClick = { showDetails = true })
+            val attention = schedule.filter { it.status == DoseStatus.OVERDUE || it.status == DoseStatus.DUE }
+                .sortedBy { if (it.status == DoseStatus.OVERDUE) 0 else 1 }
+            // A dose whose routine window has closed for this person is not a gap and is not
+            // actionable — an adult was shown a wall of greyed infant rows. UNKNOWN rows
+            // stay: the date-of-birth note above them is the action that resolves them.
+            val rest = schedule.filter { it !in attention && it.status != DoseStatus.NOT_APPLICABLE }
+            if (attention.isNotEmpty()) recordSectionItems("attention", "Needs attention", attention.size) { scheduleRow(attention[it]) }
+            recordSectionItems("schedule", "Full schedule", rest.size) { scheduleRow(rest[it]) }
+            if (records.isNotEmpty()) recordSectionItems("recorded", "Recorded doses", records.size) { index ->
+                val im = records[index]
+                RecordRow(vaccineName(im.vaccine_code), im.dose_number?.let { "Dose $it" },
+                    RowTrail.Plain(im.given_on?.let { fmtDate(it) } ?: "Date unknown"), onClick = { showDetails = true })
+            }
+        } else {
+            val summary = summarize(schedule, records)
+            item("summary") {
+                Row(Modifier.fillMaxWidth().padding(bottom = com.dossiermd.ui.theme.Space.cardGap), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    // "Recorded" counts RECORDS, not credited schedule rows — this tile and the
+                    // list of recorded doses under it must not disagree inside one viewport.
+                    SummaryTile("Recorded", "${summary.recorded}", null, Modifier.weight(1f))
+                    SummaryTile("Due now", "${summary.due}", Tone.OCHRE, Modifier.weight(1f))
+                    SummaryTile("Overdue", "${summary.overdue}", Tone.CLAY, Modifier.weight(1f))
+                }
+            }
+            if (editable) item("record-form") {
+                key(accountScope, memberId) {
+                    RecordDoseCard(write = recordWrite, memory = createMemory, defaultDate = currentDay.toString(),
+                        onSave = { create -> recordWrite.runKeyed(repo, fid, memberId.orEmpty(), "immunizations", create.copy(member_id = memberId.orEmpty()),
+                            write = { frozen -> repo.api.createImmunization(frozen.owner.familyId, frozen.requestBody(), frozen.key) },
+                            onSuccess = { refresh++ }) })
+                }
+            }
+            item("recorded-label") { Text("Recorded doses", modifier = Modifier.padding(vertical = 12.dp), style = MaterialTheme.typography.titleSmall) }
+            if (records.isEmpty()) item("no-records") { MutedText("No doses recorded yet.") }
+            else items(records.size, key = { "recorded-detail/$it" }) { index ->
+                val im = records[index]
+                Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(Modifier.weight(1f)) {
+                        Text(vaccineName(im.vaccine_code) + (im.dose_number?.let { " · dose $it" } ?: ""), style = MaterialTheme.typography.bodyMedium)
+                        MutedText(im.given_on?.let { fmtDate(it) } ?: "—")
+                    }
+                    // A recorded dose is a medical fact; deleting one asks first (android/CLAUDE.md (UI conventions)
+                    // "Delete asks with ConfirmDialog"). This was an immediate, unconfirmed write.
+                    if (editable) IconButton(enabled = !doseWrite.busy, onClick = { confirmRemove = im }) {
+                        Icon(
+                            Icons.Outlined.Delete,
+                            contentDescription = "Delete ${vaccineName(im.vaccine_code)} dose",
+                        )
+                    }
+                }
+            }
+            item("schedule-label") { Text("Full schedule", modifier = Modifier.padding(vertical = 12.dp), style = MaterialTheme.typography.titleSmall) }
+            listOf("childhood" to "Childhood", "adolescent" to "Adolescent", "adult" to "Adult").forEach { (category, label) ->
+                // Same rule as the summary list: a closed window is not a gap to show.
+                val categoryDoses = schedule.filter {
+                    it.vaccine.category == category && it.status != DoseStatus.NOT_APPLICABLE
+                }
+                item("category/$category") { Text(label, modifier = Modifier.padding(vertical = 8.dp), style = MaterialTheme.typography.titleSmall) }
+                items(categoryDoses.size, key = { "schedule-detail/$category/$it" }) { index ->
+                    val dose = categoryDoses[index]
+                    ScheduleRow(dose, onMark = if (editable && !createMemory.write("mark/${dose.vaccine.code}/${dose.dose.dose}").editsLocked) ({ markGiven(dose) }) else null)
+                }
+            }
+        }
+        item("guidance") {
+            MutedText("The schedule shown is a general routine guide, not medical advice — vaccine timing varies by country and individual circumstances. Follow your clinician and national immunisation schedule.")
+        }
+        }
+    }
+    }
+    confirmRemove?.let { dose ->
+        com.dossiermd.ui.design.ConfirmDialog(
+            title = "Delete this dose?",
+            body = listOfNotNull(
+                vaccineName(dose.vaccine_code),
+                dose.dose_number?.let { "dose $it" },
+                dose.given_on?.takeIf { it.isNotBlank() }?.let { "given ${fmtDate(it)}" },
+            ).joinToString(" · ") + " will be removed from this person's record.",
+            confirmLabel = "Delete",
+            destructive = true,
+            busy = doseWrite.busy,
+            error = doseWrite.error,
+            onDismiss = { if (!doseWrite.busy) confirmRemove = null },
+            onConfirm = {
+                doseWrite.run(
+                    "Could not remove this dose. Try again.",
+                    write = { repo.deleteImmunization(fid, dose.id) },
+                    onSuccess = { confirmRemove = null; refresh++ },
+                )
+            },
+        )
+    }
+}
+
+/** Debug builds only: fixed state words, never identities, counts, dates or medical content. */
+@Composable
+private fun ImmunizationsBranchTrace(branch: String) {
+    if (com.dossiermd.BuildConfig.DEBUG) androidx.compose.runtime.LaunchedEffect(branch) {
+        com.dossiermd.DevLog.d("ImmunizationsUi") { "branch:$branch" }
+        androidx.compose.runtime.withFrameNanos { }
+        com.dossiermd.DevLog.d("ImmunizationsUi") { "frame:$branch" }
+    }
+}
+
+private fun immunizationsLayoutTrace(branch: String): Modifier = if (com.dossiermd.BuildConfig.DEBUG) {
+    Modifier.onGloballyPositioned { com.dossiermd.DevLog.d("ImmunizationsUi") { "layout:$branch" } }
+} else Modifier
+
+@Composable
+private fun SummaryTile(label: String, value: String, tone: Tone?, modifier: Modifier = Modifier) {
+    // The tone rides the tile's fill, never the figure. A count drawn in ochre or clay is both
+    // below AA and the wrong emphasis — the number is the thing being read, and it stays in
+    // foreground while the surface behind it carries the urgency.
+    Column(
+        modifier
+            .clip(ControlShape)
+            .let { if (tone != null) it.background(toneTint(tone)) else it }
+            .border(
+                1.dp,
+                if (tone != null) Color.Transparent else MaterialTheme.colorScheme.outlineVariant,
+                ControlShape,
+            )
+            .padding(12.dp),
+    ) {
+        Text(
+            value,
+            style = MaterialTheme.typography.titleLarge.tabular(),
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Text(
+            label,
+            style = MaterialTheme.typography.bodySmall,
+            // Text on a tinted fill is foreground at reduced alpha, not muted-foreground.
+            color = if (tone != null) {
+                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f)
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            },
+        )
+    }
+}
+
+@Composable
+// Null onMark = read-only (viewer): the row renders without the mark-given action.
+private fun ScheduleRow(s: ScheduleDose, onMark: (() -> Unit)?) {
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(s.vaccine.name, style = MaterialTheme.typography.bodyMedium)
+            MutedText(s.dose.label)
+        }
+        val badge = if (s.status == DoseStatus.GIVEN && s.givenOn != null) {
+            fmtDate(s.givenOn)
+        } else {
+            STATUS_LABEL[s.status] ?: ""
+        }
+        // A tinted tag rather than tone-coloured text. The tone tokens are mid-lightness fills;
+        // as type they measure 2.5-3.3:1, and this row is where a missed booster is read.
+        StatusTag(badge, doseTone(s.status))
+        if (s.status != DoseStatus.GIVEN && onMark != null) {
+            IconButton(onClick = onMark) {
+                Icon(Icons.Outlined.Check, contentDescription = "Mark given today")
+            }
+        }
+    }
+}
+
+@Composable
+private fun RecordDoseCard(write: FormWriteState, memory: CreateFormMemory, defaultDate: String, onSave: (ImmunizationCreate) -> Unit) {
+    var code by memory.state("record/code") { VACCINES.first().code }
+    var dose by memory.state("record/dose") { "1" }
+    var givenOn by memory.state("record/givenOn") { defaultDate }
+    var provider by memory.state("record/provider") { "" }
+    var lot by memory.state("record/lot") { "" }
+
+    SectionCard(title = "Record a dose") {
+        FormActionMessage(error = write.error, blockedReason = networkFormBlockReason(OfflineState.offline),
+            onRetry = if (write.canRetry) write::retry else null, retryEnabled = !write.busy, failureRevision = write.failureRevision,
+            onStartNewAfterReview = if (write.phase == WritePhase.PARKED) write::startNewAfterReview else null)
+        MutedText("Vaccine")
+        ChipRow(VACCINES.map { it.code to it.name }, code, enabled = !write.editsLocked) { if (!write.editsLocked) code = it }
+        field(dose, "Dose #", enabled = !write.editsLocked) { if (!write.editsLocked) dose = it.filter { c -> c.isDigit() } }
+        DateField("Date given", givenOn, enabled = !write.editsLocked) { if (!write.editsLocked) givenOn = it }
+        field(provider, "Provider (optional)", enabled = !write.editsLocked) { if (!write.editsLocked) provider = it }
+        ClinicalTextError(provider)
+        field(lot, "Lot # (optional)", enabled = !write.editsLocked) { if (!write.editsLocked) lot = it }
+        ClinicalTextError(lot)
+        Button(
+            enabled = !write.editsLocked,
+            onClick = {
+                val body = ImmunizationCreate(
+                    member_id = "", // filled by caller
+                    vaccine_code = code,
+                    dose_number = dose.trim().toIntOrNull(),
+                    given_on = givenOn.ifBlank { null },
+                    provider = provider.trim().ifBlank { null },
+                    lot = lot.trim().ifBlank { null },
+                )
+                // Refused here, draft kept, nothing sent (the inline errors say why).
+                if (!immunizationTextTooLarge(body)) onSave(body)
+            },
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text("Record dose") }
+    }
+}
+
+@Composable
+private fun AttentionNote(text: String) {
+    // An ochre-tinted fill with foreground text, and no border: a tinted surface carries its own
+    // edge, and a hairline on top of it reads as a second one. Replaces a hard-coded amber-50 /
+    // amber-300 / amber-700 trio that stayed pale yellow in dark mode.
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(ControlShape)
+            .background(toneTint(Tone.OCHRE))
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+    ) {
+        Text(
+            text,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+    }
+}

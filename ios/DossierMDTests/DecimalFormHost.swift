@@ -1,0 +1,131 @@
+import XCTest
+import SwiftUI
+import UIKit
+
+/// Test-only UI discovery and interaction; real forms retain their save logic.
+@MainActor final class DecimalFormHost<Content: View> {
+    private let window: UIWindow
+    private let controller: UIHostingController<Content>
+    private let clipboard = UIPasteboard.general.items
+    private var closed = false
+    private weak var previousWindow: UIWindow?
+
+    init(_ content: Content, inScene: Bool = false) {
+        previousWindow = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .flatMap(\.windows).first { $0.isKeyWindow }
+        controller = UIHostingController(rootView: content)
+        if inScene, let scene = previousWindow?.windowScene {
+            window = UIWindow(windowScene: scene)
+            window.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
+        } else {
+            window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+        }
+        window.rootViewController = controller
+        window.makeKeyAndVisible()
+    }
+
+    var accessibleObjects: [NSObject] {
+        var visited = Set<ObjectIdentifier>()
+        func walk(_ object: NSObject) -> [NSObject] {
+            guard visited.insert(ObjectIdentifier(object)).inserted else { return [] }
+            var result = [object]
+            if let view = object as? UIView { result += view.subviews.flatMap { walk($0) } }
+            let count = object.accessibilityElementCount()
+            if count > 0 && count != NSNotFound {
+                for i in 0..<count {
+                    if let child = object.accessibilityElement(at: i) as? NSObject { result += walk(child) }
+                }
+            }
+            return result
+        }
+        return walk(window)
+    }
+
+    var fields: [UITextField] { accessibleObjects.compactMap { $0 as? UITextField } }
+    var presentedController: UIViewController? { controller.presentedViewController }
+    var hasWindowScene: Bool { window.windowScene != nil }
+
+    /// Discover lazily published SwiftUI controls and bring their full frame into view.
+    func reveal(_ label: String) async throws {
+        var initialized = Set<ObjectIdentifier>()
+        for _ in 0..<100 {
+            window.layoutIfNeeded()
+            let scrolls = accessibleObjects.compactMap { $0 as? UIScrollView }
+            for scroll in scrolls where initialized.insert(ObjectIdentifier(scroll)).inserted {
+                scroll.setContentOffset(CGPoint(x: 0, y: -scroll.adjustedContentInset.top), animated: false)
+            }
+            if let element = accessibleObjects.first(where: { $0.accessibilityLabel == label }) {
+                let frame = window.screen.coordinateSpace.convert(element.accessibilityFrame, to: window)
+                for scroll in scrolls { scroll.scrollRectToVisible(scroll.convert(frame, from: window), animated: false) }
+                try await Task.sleep(nanoseconds: 20_000_000)
+                return
+            }
+            for scroll in scrolls {
+                let bottom = max(-scroll.adjustedContentInset.top, scroll.contentSize.height - scroll.bounds.height + scroll.adjustedContentInset.bottom)
+                let next = scroll.contentOffset.y + scroll.bounds.height / 2
+                scroll.setContentOffset(CGPoint(x: 0, y: next > bottom ? -scroll.adjustedContentInset.top : next), animated: false)
+            }
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+        XCTFail("Control did not render: \(label)")
+        throw NSError(domain: "DecimalFormHost.reveal", code: 1)
+    }
+
+    func toggle(_ label: String) async throws {
+        try await reveal(label)
+        let element = try XCTUnwrap(accessibleObjects.first { $0.accessibilityLabel == label && ($0 is UISwitch || $0.accessibilityValue != nil) })
+        if let control = element as? UISwitch {
+            control.setOn(!control.isOn, animated: false)
+            control.sendActions(for: .valueChanged)
+        } else { XCTAssertTrue(element.accessibilityActivate()) }
+    }
+
+    func field(_ label: String) throws -> UITextField {
+        let matches = fields.filter { $0.accessibilityLabel == label || $0.placeholder == label }
+        XCTAssertEqual(matches.count, 1, "Expected one field labelled \(label)")
+        guard matches.count == 1 else { throw NSError(domain: "DecimalFormHost.field", code: 1) }
+        return matches[0]
+    }
+
+    func paste(_ text: String, into field: UITextField) async throws {
+        XCTAssertTrue(field.becomeFirstResponder())
+        field.selectedTextRange = field.textRange(from: field.beginningOfDocument, to: field.endOfDocument)
+        if text.isEmpty {
+            field.deleteBackward()
+        } else {
+            UIPasteboard.general.string = text
+            field.paste(nil)
+        }
+        try await waitFor { field.text == text }
+        field.resignFirstResponder()
+        XCTAssertEqual(field.text, text)
+    }
+
+    func activate(_ label: String) async throws {
+        try await waitFor { self.accessibleObjects.contains { $0.accessibilityLabel == label && $0.accessibilityTraits.contains(.button) && !$0.accessibilityTraits.contains(.notEnabled) } }
+        let matches = accessibleObjects.filter { $0.accessibilityLabel == label && $0.accessibilityTraits.contains(.button) }
+        XCTAssertEqual(matches.count, 1, "Expected one button labelled \(label)")
+        guard matches.count == 1 else { throw NSError(domain: "DecimalFormHost.activate", code: 1) }
+        let button = matches[0]
+        XCTAssertFalse(button.accessibilityTraits.contains(.notEnabled))
+        if let control = button as? UIButton { control.sendActions(for: .touchUpInside) }
+        else { XCTAssertTrue(button.accessibilityActivate()) }
+    }
+
+    func waitFor(_ predicate: () -> Bool) async throws {
+        for _ in 0..<100 {
+            if predicate() { return }
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+        XCTFail("Decimal form did not settle within two seconds")
+        throw NSError(domain: "DecimalFormHost.waitFor", code: 1)
+    }
+
+    func close() {
+        guard !closed else { return }
+        closed = true
+        UIPasteboard.general.items = clipboard
+        window.isHidden = true
+        previousWindow?.makeKeyAndVisible()
+    }
+}

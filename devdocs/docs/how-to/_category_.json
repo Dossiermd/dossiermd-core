@@ -1,0 +1,11 @@
+{
+  "label": "How-to guides",
+  "position": 3,
+  "description": "Steps for a specific task, for when you already know what you want to do.",
+  "link": {
+    "type": "generated-index",
+    "slug": "/how-to",
+    "title": "How-to guides",
+    "description": "Steps for a specific task, for when you already know what you want to do."
+  }
+}

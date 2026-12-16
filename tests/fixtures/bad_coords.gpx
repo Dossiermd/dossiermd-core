@@ -1,0 +1,14 @@
+<?xml version="1.0"?>
+<!-- A GPS export with sentinel/garbage fixes mixed into a real track: two trackpoints have
+     coordinates outside the RoutePoint bounds (unusable — dropped), and three are genuine
+     ~100m apart, the last of which carries an impossible heart rate (kept, hr cleared). -->
+<gpx version="1.1" xmlns="http://www.topografix.com/GPX/1/1">
+ <trk><name>Junk export</name><type>running</type><trkseg>
+  <trkpt lat="9999.5" lon="-88888.25"><ele>999999</ele><time>2024-02-01T08:00:00Z</time></trkpt>
+  <trkpt lat="91.0" lon="181.0"><ele>-99999</ele><time>2024-02-01T08:00:30Z</time></trkpt>
+  <trkpt lat="51.5000" lon="-0.1000"><ele>10</ele><time>2024-02-01T08:01:00Z</time></trkpt>
+  <trkpt lat="51.5009" lon="-0.1000"><ele>15</ele><time>2024-02-01T08:02:00Z</time></trkpt>
+  <trkpt lat="51.5018" lon="-0.1000"><ele>12</ele><time>2024-02-01T08:03:00Z</time>
+   <extensions><hr>900</hr></extensions></trkpt>
+ </trkseg></trk>
+</gpx>

@@ -1,0 +1,201 @@
+name: Security
+
+# Supply-chain + dependency + secret scanning across all platforms.
+#
+# Weekly on the default branch (Monday 05:00 UTC), so a new advisory against a locked dependency fails
+# a run within a week instead of waiting for someone to start one.
+# Run it by hand from the Actions tab against any branch/PR you want scanned. The jobs read
+# no secret and get a read-only token.
+on:
+  schedule:
+    - cron: "0 5 * * 1"
+  workflow_dispatch: {}
+
+concurrency:
+  group: security-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  # NOTE: dependency-review-action and SARIF "code scanning" uploads are intentionally
+  # omitted, so the workflow runs the same wherever GitHub Advanced Security is not
+  # enabled. Dependency CVEs are covered by pip-audit + npm audit below; the
+  # scanners here fail the build directly instead of feeding the (unavailable) Security tab.
+  python-deps:
+    name: Python dependency audit (pip-audit)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - run: |
+          pip install --require-hashes --no-deps -r requirements-audit.txt
+      # Audits the shipped hash lock (the app's third-party + transitive deps). Exits
+      # non-zero on a known vulnerability; --desc prints the advisory details.
+      - name: pip-audit
+        run: pip-audit --desc --strict --disable-pip --require-hashes -r requirements.txt
+      # The ai/ sidecar ships its own dependency tree (sentence-transformers etc.);
+      # audit its lock too so a sidecar CVE cannot hide behind the API audit.
+      - name: pip-audit (ai sidecar requirements)
+        run: |
+          # Audit the public Torch release underlying the CPU build. This temporary
+          # copy is only for advisory lookup; installations still use the CPU hash lock.
+          sed 's/^torch==\([^ ;]*\)+cpu/torch==\1/' ai/requirements.lock.txt > "$RUNNER_TEMP/ai-audit.txt"
+          # PYSEC-2026-139: pt2 loading; sidecar loads only models fetched at build time.
+          # PYSEC-2025-194: JIT scripting; sidecar runs model graphs fetched at build time.
+          # PYSEC-2025-195: lstm_cell corruption; sidecar runs model graphs fetched at build time.
+          # PYSEC-2026-2286: checkpoint unpickling; sidecar loads only models fetched at build time.
+          # PYSEC-2026-1856: the same advisory as PYSEC-2026-2286 under its GHSA record.
+          pip-audit --desc --strict --disable-pip --require-hashes -r "$RUNNER_TEMP/ai-audit.txt" \
+            --ignore-vuln PYSEC-2026-139 \
+            --ignore-vuln PYSEC-2025-194 \
+            --ignore-vuln PYSEC-2025-195 \
+            --ignore-vuln PYSEC-2026-2286 \
+            --ignore-vuln PYSEC-2026-1856
+
+      - name: pip-audit (kms sidecar requirements)
+        run: pip-audit --desc --strict --disable-pip --require-hashes -r kms/requirements.lock.txt
+
+      - name: pip-audit (build requirements)
+        run: pip-audit --desc --strict --disable-pip --require-hashes -r requirements-build.txt
+
+      - name: pip-audit (SAST requirements)
+        run: |
+          # PYSEC-2026-3481: scanner-only MCP dependency; this CLI enables no task server.
+          # PYSEC-2026-3482: scanner-only MCP dependency; this CLI serves no HTTP/SSE sessions.
+          # PYSEC-2026-3483: scanner-only MCP dependency; this CLI opens no WebSocket listener.
+          # PYSEC-2026-4140: JWKS request amplification; scanner CLI exposes no JWT verifier.
+          # PYSEC-2026-4141: pre-verification payload parsing; scanner CLI exposes no JWT verifier.
+          # PYSEC-2026-4142: recursive JWT headers; scanner CLI exposes no JWT verifier.
+          # PYSEC-2026-4143: empty JWK HMAC keys; scanner CLI exposes no JWT verifier.
+          # PYSEC-2026-4144: JWKS redirect trust; scanner CLI exposes no JWT verifier.
+          # PYSEC-2026-4145: mixed-algorithm confusion; scanner CLI exposes no JWT verifier.
+          # PYSEC-2026-4146: verification options mutation; scanner CLI exposes no JWT verifier.
+          # PYSEC-2026-4147: signature encoding malleability; scanner CLI exposes no JWT verifier.
+          # PYSEC-2026-4148: PEM regex denial of service; scanner CLI exposes no JWT verifier.
+          # PYSEC-2026-4149: DER key confusion; scanner CLI exposes no JWT verifier.
+          # PYSEC-2026-4150: encoded JWK confusion; scanner CLI exposes no JWT verifier.
+          # PYSEC-2026-4151: wrapped JWK confusion; scanner CLI exposes no JWT verifier.
+          # PYSEC-2026-4152: malformed JWKS handling; scanner CLI exposes no JWT verifier.
+          # PYSEC-2026-4183: mismatched private JWK keys; scanner CLI exposes no JWT verifier.
+          # semgrep pins mcp==1.29.0 and opentelemetry ~=1.37.0 exactly, so these wait for semgrep:
+          # CVE-2026-59951: MCP HTTP server sessions; this CLI serves no MCP sessions.
+          # CVE-2026-116684: MCP bearer audience; this CLI exposes no MCP server auth.
+          # CVE-2026-116685: MCP client redirects; this CLI connects to no MCP server.
+          # CVE-2026-116686: MCP client $ref fetches; this CLI connects to no MCP server.
+          # CVE-2026-114603: tracestate header parsing; this CLI parses no inbound HTTP headers.
+          pip-audit --desc --strict --disable-pip --require-hashes -r requirements-sast.txt \
+            --ignore-vuln PYSEC-2026-3481 \
+            --ignore-vuln PYSEC-2026-3482 \
+            --ignore-vuln PYSEC-2026-3483 \
+            --ignore-vuln PYSEC-2026-4140 \
+            --ignore-vuln PYSEC-2026-4141 \
+            --ignore-vuln PYSEC-2026-4142 \
+            --ignore-vuln PYSEC-2026-4143 \
+            --ignore-vuln PYSEC-2026-4144 \
+            --ignore-vuln PYSEC-2026-4145 \
+            --ignore-vuln PYSEC-2026-4146 \
+            --ignore-vuln PYSEC-2026-4147 \
+            --ignore-vuln PYSEC-2026-4148 \
+            --ignore-vuln PYSEC-2026-4149 \
+            --ignore-vuln PYSEC-2026-4150 \
+            --ignore-vuln PYSEC-2026-4151 \
+            --ignore-vuln PYSEC-2026-4152 \
+            --ignore-vuln PYSEC-2026-4183 \
+            --ignore-vuln CVE-2026-59951 \
+            --ignore-vuln CVE-2026-116684 \
+            --ignore-vuln CVE-2026-116685 \
+            --ignore-vuln CVE-2026-116686 \
+            --ignore-vuln CVE-2026-114603
+      - name: pip-audit (audit tool requirements)
+        run: pip-audit --desc --strict --disable-pip --require-hashes -r requirements-audit.txt
+
+      - name: pip-audit (catalog tool requirements)
+        run: pip-audit --desc --strict --disable-pip --require-hashes -r requirements-catalog.txt
+      # An extension tree's additions to the API lock (ADR-0063), when this checkout has one.
+      - name: Load the extension tree
+        run: python3 scripts/load_extension_env.py
+      - name: pip-audit (extension requirements)
+        if: env.DM_EXTENSION_DIR != ''
+        run: pip-audit --desc --strict --disable-pip --require-hashes -r "$DM_EXTENSION_DIR/backend/requirements-extension.txt"
+
+  node-deps:
+    name: Node dependency audit (npm audit)
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # viewer/ ships inside every exported archive (its bundle is committed at
+        # app/export/viewer_assets/), so its production deps reach users' browsers too.
+        # shared is bundled into all of them.
+        dir: [web, admin, viewer, shared]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: ${{ matrix.dir }}/package-lock.json
+      - working-directory: ${{ matrix.dir }}
+        run: npm ci --ignore-scripts
+      # Production deps ship to users' browsers — gate those at high+. Dev-only
+      # tooling vulns (build chain) are excluded to avoid un-actionable noise.
+      - name: npm audit (production deps)
+        working-directory: ${{ matrix.dir }}
+        run: npm audit --omit=dev --audit-level=high
+      # An extension tree's own client folders (scripts/load_extension_env.py), when this
+      # checkout has one: audited once, in the first matrix leg.
+      - name: Load the extension tree
+        if: matrix.dir == 'web'
+        run: python3 scripts/load_extension_env.py
+      - name: npm audit (extension client folders, production deps)
+        if: matrix.dir == 'web' && env.DM_EXTENSION_CLIENT_ROOTS != ''
+        run: |
+          for dir in ${DM_EXTENSION_CLIENT_ROOTS//,/ }; do
+            npm --prefix "$dir" ci --ignore-scripts
+            npm --prefix "$dir" audit --omit=dev --audit-level=high
+          done
+
+  trivy:
+    name: Trivy (vuln + misconfig + secret)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Trivy filesystem scan
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: fs
+          scanners: "vuln,misconfig,secret"
+          severity: "HIGH,CRITICAL"
+          format: table
+          # No GHAS, so we can't upload SARIF to the Security tab — fail the job
+          # directly on a HIGH/CRITICAL finding and print it in the run log instead.
+          exit-code: "1"
+          ignore-unfixed: true
+
+  secrets:
+    name: Secret scan (TruffleHog)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: TruffleHog
+        uses: trufflesecurity/trufflehog@4ef51f69ca6347aaa76a5e64a87eac9c0c909f71 # v3.100.1
+        with:
+          # Scan the whole working tree; only fail on credentials verified as live
+          # (avoids false positives on .env.example placeholders and test keys).
+          path: ./
+          extra_args: --results=verified

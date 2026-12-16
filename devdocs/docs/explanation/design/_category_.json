@@ -1,0 +1,11 @@
+{
+  "label": "Design",
+  "position": 3,
+  "description": "The principles and models that shape every feature.",
+  "link": {
+    "type": "generated-index",
+    "slug": "/explanation/design",
+    "title": "Design",
+    "description": "The principles and models that shape every feature."
+  }
+}

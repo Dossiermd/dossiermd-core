@@ -1,0 +1,734 @@
+package com.dossiermd.ui
+
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.HorizontalDivider
+import com.dossiermd.ui.design.ConfirmDialog
+import com.dossiermd.ui.design.FormDialog
+import com.dossiermd.ui.design.SectionReadError
+import kotlinx.coroutines.CancellationException
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.HourglassTop
+import androidx.compose.material.icons.outlined.Link
+import androidx.compose.material.icons.outlined.NotificationsActive
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import com.dossiermd.data.ConnectionCodeStatus
+import com.dossiermd.data.offline.OfflinePolicy
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.delay
+import java.time.Instant
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.dossiermd.ui.theme.Tone
+import com.dossiermd.ui.theme.toneColor
+import com.dossiermd.data.ConnectionCreate
+import com.dossiermd.data.ConnectionOut
+import com.dossiermd.data.MemberLinkConfirm
+import com.dossiermd.data.MemberLinkPropose
+import com.dossiermd.data.DossierMDRepository
+import com.dossiermd.data.Session
+import kotlinx.coroutines.launch
+
+// TWIN: web ConnectionsPage.tsx ↔ iOS Screens/ConnectionsScreen.swift.
+// Inspect a peek: friendlyWriteError still needs the original response body for its message.
+private fun connectionAdmissionRefused(error: Throwable): Boolean {
+    if (!OfflinePolicy.isApiRejection(error, setOf(503))) return false
+    val http = error as? retrofit2.HttpException ?: return false
+    return runCatching {
+        val raw = http.response()?.errorBody()?.source()?.peek()?.readUtf8() ?: return false
+        val detail = org.json.JSONObject(raw).optJSONObject("detail") ?: return false
+        detail.opt("message") is String && detail.optString("code") in setOf("security_store_unavailable", "resource_busy", "kdf_busy")
+    }.getOrDefault(false)
+}
+
+// ↔ web ConnectionLinks.tsx / iOS Screens/ConnectionsScreen.swift.
+internal fun bridgeLinkStatus(status: String, bFamilyId: String, familyId: String): String =
+    if (status == "confirmed") "Linked" else if (bFamilyId == familyId) "Needs your confirmation" else "Waiting to confirm"
+
+/**
+ * Cross-unit connections + member linking. Two separate families connect by sharing
+ * an expiring connection code; neither shares keys. Once accepted, you link
+ * people across the two units ("my Brother is your self") to build a shared tree.
+ */
+@Composable
+fun ConnectionsScreen(repo: DossierMDRepository, session: Session, onBack: (() -> Unit)? = null) {
+    val boundary by repo.tokens.sessionBoundary.collectAsState()
+    androidx.compose.runtime.key(repo, boundary, session.me.id, session.activeFamilyId, session.role) { ConnectionsContent(repo, session, onBack) }
+}
+
+@Composable
+private fun ConnectionsContent(repo: DossierMDRepository, session: Session, onBack: (() -> Unit)?) {
+    val fid = session.activeFamilyId
+    // Connections are family management (server: admin) — members/viewers browse only.
+    val manageable = canManage(session)
+    val scope = rememberCoroutineScope()
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var refresh by remember { mutableStateOf(0) }
+    val entryFocus = remember { FocusRequester() }
+    var requestCode by remember { mutableStateOf("") }
+    var showQr by remember { mutableStateOf(false) }
+    var scanning by remember { mutableStateOf(false) }
+    val owner = "${repo.tokens.refreshOwner()?.generation}|${session.me.id}|$fid|${session.role}"
+    val tokenGeneration = repo.tokens.refreshOwner()?.generation
+    val issue = remember { ConnectionCodeState() }
+    val sharing = rememberSharingAuth(repo, fid)
+    var metadata by remember { mutableStateOf<Result<ConnectionCodeStatus>?>(null) }
+    var metadataRefresh by remember { mutableStateOf(0) }
+    var codeBusy by remember { mutableStateOf(false) }
+    var codeError by remember { mutableStateOf<String?>(null) }
+    var unknownMint by remember { mutableStateOf(false) }
+    var needsStatus by remember { mutableStateOf(false) }
+    var codeConfirm by remember { mutableStateOf<String?>(null) }
+    var visible by remember { mutableStateOf(true) }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(owner, lifecycle) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_START && manageable) metadataRefresh++
+            if (event == Lifecycle.Event.ON_STOP) {
+                issue.clear(); showQr = false; scanning = false; requestCode = ""; codeConfirm = null
+                unknownMint = codeBusy
+            }
+        }
+        lifecycle.addObserver(observer)
+        onDispose { visible = false; issue.clear(); lifecycle.removeObserver(observer) }
+    }
+    LaunchedEffect(owner, metadataRefresh) {
+        if (manageable) {
+            val result = boundedRead { repo.api.connectionCodeStatus(fid) }
+            metadata = result
+            if (result.isSuccess) needsStatus = false
+        }
+    }
+    LaunchedEffect(issue.issued) {
+        issue.issued?.let {
+            delay((Instant.parse(it.expires_at).toEpochMilli() - System.currentTimeMillis()).coerceAtLeast(0))
+            issue.expire(); showQr = false
+        }
+    }
+    fun current(op: Int): Boolean = visible && issue.isCurrent(owner, op) && repo.tokens.refreshOwner()?.generation == tokenGeneration
+    fun codeAction(stop: Boolean = false) {
+        if (codeBusy || needsStatus || !manageable || !visible || repo.tokens.refreshOwner()?.generation != tokenGeneration) return
+        if (OfflineState.shortCircuit) { codeError = OFFLINE_WRITE_MESSAGE; return }
+        val op = issue.begin(owner)
+        codeBusy = true; codeError = null
+        scope.launch {
+            try {
+                if (stop) {
+                    withTimeout(OfflinePolicy.FORM_WRITE_DEADLINE_MS) { repo.api.deleteConnectionCode(fid) }
+                    if (current(op)) { issue.expire(); showQr = false; unknownMint = false; codeConfirm = null; metadataRefresh++ }
+                } else {
+                    val issued = sharing.runSharing { stepUp -> repo.api.createConnectionCode(fid, stepUp) }
+                    if (current(op)) { issue.publish(owner, op, issued); showQr = false; unknownMint = false; codeConfirm = null; metadataRefresh++ }
+                }
+            } catch (e: Exception) {
+                if (e is CancellationException && e !is TimeoutCancellationException) throw e
+                if (current(op)) {
+                    val status = (e as? retrofit2.HttpException)?.code()
+                    if (passwordWriteOutcomeUnknown(e) && !connectionAdmissionRefused(e)) {
+                        issue.expire(); showQr = false; unknownMint = !stop; codeConfirm = null
+                        codeError = UNCONFIRMED_WRITE_MESSAGE; needsStatus = true; metadataRefresh++
+                    } else codeError = if (status == 410) CONNECTION_COPY.getValue("upgrade") else friendlyWriteError(e, "Couldn't save this change.")
+                }
+            } finally {
+                if (visible && repo.tokens.refreshOwner()?.generation == tokenGeneration) codeBusy = false
+            }
+        }
+    }
+    val conns by load(fid to refresh) { repo.api.connections(fid) }
+
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    fun act(onSuccess: () -> Unit = {}, block: suspend () -> Unit) {
+        if (busy) return
+        busy = true
+        error = null
+        scope.launch {
+            try { block(); onSuccess(); refresh++ }
+            catch (e: TimeoutCancellationException) { error = UNCONFIRMED_WRITE_MESSAGE }
+            catch (e: CancellationException) { throw e }
+            catch (e: Exception) { error = friendlyWriteError(e, "Couldn't save this change. Try again.") }
+            finally { busy = false }
+        }
+    }
+
+    fun sendCode(raw: String) {
+        if (!visible || !manageable || repo.tokens.refreshOwner()?.generation != tokenGeneration) return
+        val target = parsePairingCode(raw)
+        if (target == null) { error = CONNECTION_COPY.getValue("invalid"); return }
+        if (OfflineState.shortCircuit) { error = OFFLINE_WRITE_MESSAGE; return }
+        act(onSuccess = { requestCode = "" }) {
+            try { sharing.runSharing { stepUp -> repo.api.requestConnection(fid, ConnectionCreate(target), stepUp) } }
+            catch (e: Exception) {
+                if (e is CancellationException) throw e
+                val status = (e as? retrofit2.HttpException)?.code()
+                if (status == 410) throw IllegalStateException(CONNECTION_COPY.getValue("upgrade"))
+                if (status == 404) throw IllegalStateException(CONNECTION_COPY.getValue("invalid"))
+                if (passwordWriteOutcomeUnknown(e) && !connectionAdmissionRefused(e)) throw IllegalStateException(UNCONFIRMED_WRITE_MESSAGE, e)
+                throw e
+            }
+        }
+    }
+
+    val rows = conns?.getOrNull().orEmpty()
+    val incomingCount = rows.count { it.status == "pending" && it.direction == "incoming" }
+    val acceptedCount = rows.count { it.status == "accepted" }
+    ScreenColumn("Connections", eyebrow = "More · Sharing", onBack = onBack, intro = conns?.getOrNull()?.let { "$incomingCount waiting on you · $acceptedCount in place" }) {
+        error?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Assertive }) }
+        if (conns?.isFailure == true) TextButton(onClick = { refresh++ }) { Text("Retry connections") }
+        ListState(conns, empty = "No connections yet.") { list ->
+            val incoming = list.filter { it.status == "pending" && it.direction == "incoming" }
+            val accepted = list.filter { it.status == "accepted" }
+            val sent = list.filter { it.status == "pending" && it.direction == "outgoing" }
+
+            if (incoming.isNotEmpty()) {
+                SectionLabel("Waiting on you")
+                incoming.forEach { c ->
+                    SectionCard(tone = Tone.TEAL) {
+                        ConnHeader(c)
+                        if (manageable) {
+                            var confirmReject by remember(c.id) { mutableStateOf(false) }
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(enabled = !busy, modifier = Modifier.weight(1f), onClick = { act { sharing.runSharing { stepUp -> repo.api.acceptConnection(c.id, stepUp) } } }) { Text("Accept") }
+                                OutlinedButton(enabled = !busy, modifier = Modifier.weight(1f), onClick = { confirmReject = true }) {
+                                    Text("Reject", color = MaterialTheme.colorScheme.error)
+                                }
+                            }
+                            if (confirmReject) {
+                                ConfirmDialog(
+                                    title = "Reject this request?",
+                                    body = "${c.other_family_name} will not be told why, and can send a new request later.",
+                                    confirmLabel = "Reject request",
+                                    destructive = true,
+                                    busy = busy,
+                                    error = error,
+                                    onConfirm = { act(onSuccess = { confirmReject = false }) { repo.api.rejectConnection(c.id) } },
+                                    onDismiss = { if (!busy) confirmReject = false },
+                                )
+                            }
+                        } else {
+                            MutedText("A family admin can accept or reject this request.")
+                        }
+                    }
+                }
+            }
+            if (accepted.isNotEmpty()) {
+                SectionLabel("In place")
+                accepted.forEach { c ->
+                    SectionCard {
+                        ConnHeader(c)
+                        if (manageable) {
+                            // Accepted: full disconnect dialog (preserve-vs-remove + revoke shares).
+                            var showDisconnect by remember(c.id) { mutableStateOf(false) }
+                            OutlinedButton(enabled = !busy, onClick = { showDisconnect = true }) {
+                                Text("Disconnect", color = MaterialTheme.colorScheme.error)
+                            }
+                            if (showDisconnect) {
+                                DisconnectDialog(
+                                    connection = c,
+                                    onDismiss = { if (!busy) showDisconnect = false },
+                                    busy = busy, error = error,
+                                    onConfirm = { mode, revokeShares ->
+                                        act(onSuccess = { showDisconnect = false }) { repo.api.revokeConnection(c.id, mode, revokeShares) }
+                                    },
+                                )
+                            }
+                        }
+                        var details by remember(c.id) { mutableStateOf(false) }
+                        TextButton(onClick = { details = !details }) { Text(if (details) "Hide people and access" else "People and access") }
+                        if (details) {
+                            ConnectionLinksPanel(repo, session, c.id, manageable = manageable)
+                            if (session.flag("break_glass")) BreakGlassPanel(repo, session, c)
+                        }
+                    }
+                }
+            }
+            if (sent.isNotEmpty()) {
+                // Pending/outgoing: nothing to preserve — a plain confirm cancels cleanly.
+                SectionCard("Sent requests") {
+                    sent.forEach { c ->
+                        ConnHeader(c)
+                        if (manageable) {
+                            var confirmCancel by remember(c.id) { mutableStateOf(false) }
+                            OutlinedButton(onClick = { confirmCancel = true }) {
+                                Text("Cancel", color = MaterialTheme.colorScheme.error)
+                            }
+                            if (confirmCancel) {
+                                ConfirmDialog(
+                                    title = "Cancel this request?",
+                                    body = "${c.other_family_name} will no longer see it waiting.",
+                                    confirmLabel = "Cancel request",
+                                    destructive = true,
+                                    busy = busy,
+                                    error = error,
+                                    onConfirm = { act(onSuccess = { confirmCancel = false }) { repo.api.revokeConnection(c.id) } },
+                                    onDismiss = { if (!busy) confirmCancel = false },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        var setupOpen by remember { mutableStateOf(false) }
+        TextButton(onClick = {
+            setupOpen = !setupOpen
+            if (setupOpen) metadataRefresh++
+            else {
+                issue.clear(); showQr = false; scanning = false; requestCode = ""; codeConfirm = null
+                // A hidden response may still commit. Reopening never reuses that raw authority.
+                unknownMint = codeBusy; codeError = null
+            }
+        }) { Text(if (setupOpen) "Hide connection tools" else "Connect with a relative") }
+        if (setupOpen) {
+        if (manageable) SectionCard("Your connection code") {
+            MutedText(CONNECTION_COPY.getValue("share"))
+            codeError?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Assertive }) }
+            if (metadata?.isFailure == true) SectionReadError("Couldn't check your connection code.", onRetry = { metadataRefresh++ })
+            val issued = issue.issued
+            if (issued != null) {
+                SelectionContainer { Text(issued.code, fontFamily = FontFamily.Monospace) }
+                MutedText(CONNECTION_COPY.getValue("expires").replace("{date/time}", fmtDateTime(issued.expires_at)))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { copyShareText(context, "Connection code", issued.code, sensitive = true) }) { Text("Copy code") }
+                    OutlinedButton(onClick = { showQr = !showQr }) { Text(if (showQr) "Hide QR" else "Show QR") }
+                }
+                if (showQr) qrBitmap(pairingQrValue(issued.code))?.let { bmp ->
+                    Image(bmp.asImageBitmap(), contentDescription = "Your family's pairing QR code", modifier = Modifier.size(200.dp))
+                }
+            } else if (unknownMint || metadata?.getOrNull()?.exists == true) {
+                androidx.compose.foundation.layout.Box(Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
+                    MutedText(CONNECTION_COPY.getValue(if (unknownMint) "unknownMint" else "revisit"))
+                }
+            }
+            val replace = issued != null || metadata?.getOrNull()?.exists == true || unknownMint
+            Button(enabled = !codeBusy && !needsStatus && !OfflineState.shortCircuit && (metadata?.isSuccess == true || unknownMint || issued != null), onClick = { if (replace) codeConfirm = "replace" else codeAction() }) {
+                Text(CONNECTION_COPY.getValue(if (replace) "replace" else "create"))
+            }
+            if (replace) OutlinedButton(enabled = !codeBusy && !needsStatus && !OfflineState.shortCircuit, onClick = { codeConfirm = "stop" }) { Text(CONNECTION_COPY.getValue("stop")) }
+            codeConfirm?.let { action ->
+                ConfirmDialog(title = CONNECTION_COPY.getValue(action), body = CONNECTION_COPY.getValue(action + "Effect"),
+                    confirmLabel = CONNECTION_COPY.getValue(action), busy = codeBusy, error = codeError,
+                    onConfirm = { codeAction(stop = action == "stop") }, onDismiss = { if (!codeBusy) codeConfirm = null })
+            }
+        }
+
+        if (manageable) {
+            SectionCard("Connect with a relative") {
+                MutedText(CONNECTION_COPY.getValue("scanAlternative"))
+                OutlinedTextField(
+                    value = requestCode,
+                    onValueChange = { requestCode = it },
+                    label = { Text("Their connection code") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().focusRequester(entryFocus),
+                )
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        enabled = requestCode.isNotBlank() && !busy && !OfflineState.shortCircuit,
+                        onClick = {
+                            sendCode(requestCode)
+                        },
+                        modifier = Modifier.weight(1f),
+                    ) { Text("Send request") }
+                    OutlinedButton(enabled = !OfflineState.shortCircuit && !busy, onClick = { scanning = true }) { Text("Scan QR") }
+                }
+            }
+        }
+
+        if (scanning) {
+            BarcodeScannerDialog(
+                connectionCode = true,
+                onDetected = detected@ { raw ->
+                    if (!scanning || !visible || repo.tokens.refreshOwner()?.generation != tokenGeneration) return@detected
+                    scanning = false
+                    sendCode(raw)
+                },
+                onDismiss = { scanning = false; entryFocus.requestFocus() },
+            )
+        }
+
+        }
+        // Pending break-glass requests (page-level). Admins see all; anyone else sees the requests
+        // about their own person (the server filters). Every role sees the list, as on
+        // web; only a writer gets Decline (a viewer's veto is refused).
+        if (session.flag("break_glass")) {
+            IncomingBreakGlassCard(repo, session)
+        }
+    }
+}
+
+/** Per-connection people-linking: confirm what the other side proposed, propose your
+ *  own, and remove links. Mirrors the web ConnectionLinks. */
+@Composable
+private fun ConnectionLinksPanel(
+    repo: DossierMDRepository,
+    session: Session,
+    connectionId: String,
+    // Propose/confirm/remove are family management (server: admin); false = summary only.
+    manageable: Boolean,
+) {
+    val fid = session.activeFamilyId
+    val scope = rememberCoroutineScope()
+    var refresh by remember { mutableStateOf(0) }
+    val links by load(connectionId to refresh) { repo.api.connectionLinks(connectionId) }
+    val candidates by load(connectionId to refresh) { repo.api.candidateMembers(connectionId) }
+    val members by load(fid) { repo.api.members(fid) }
+    var mine by remember { mutableStateOf<String?>(null) }
+    var theirs by remember { mutableStateOf<String?>(null) }
+
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    fun act(onSuccess: () -> Unit = {}, block: suspend () -> Unit) {
+        if (busy) return
+        busy = true
+        error = null
+        scope.launch {
+            try { block(); onSuccess(); refresh++ }
+            catch (e: CancellationException) { throw e }
+            catch (e: Exception) { error = if ((e as? retrofit2.HttpException)?.code()?.let { it >= 500 } == true) "Couldn't save this change. Try again." else friendlyWriteError(e, "Couldn't save this change. Try again.") }
+            finally { busy = false }
+        }
+    }
+
+    val active = links?.getOrNull()?.filter { it.status != "removed" }.orEmpty()
+
+    // Compact, always-visible summary (matches the redesign): each linked person reads as
+    // "Mine ↔ Theirs · Linked", "Name · Waiting to confirm", or "Name · Needs your
+    // confirmation". The full propose/confirm/remove controls live behind "Manage links".
+    error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+    SectionLabel("Linked people")
+    if (active.isEmpty()) {
+        // A link that exists but could not be read must not read as a link that was never made
+        // — the next thing this panel offers is proposing one over the top of it.
+        if (links?.isFailure == true) {
+            SectionReadError("The people linked on this connection could not be loaded.", onRetry = { refresh++ })
+        } else {
+            MutedText("No people linked yet.")
+        }
+    } else {
+        active.forEach { link ->
+            val iAmProposer = link.a_family_id == fid
+            when {
+                link.status == "confirmed" -> {
+                    val mineName = if (iAmProposer) link.a_member_name else link.b_member_name
+                    val theirsName = if (iAmProposer) link.b_member_name else link.a_member_name
+                    LinkSummaryRow(
+                        Icons.Outlined.Link,
+                        toneColor(Tone.SAGE),
+                        "${mineName} ↔ ${theirsName ?: "?"}",
+                        bridgeLinkStatus(link.status, link.b_family_id, fid),
+                    )
+                }
+                // They proposed; my side needs to confirm.
+                link.b_family_id == fid ->
+                    LinkSummaryRow(
+                        Icons.Outlined.NotificationsActive,
+                        MaterialTheme.colorScheme.primary,
+                        link.a_member_name,
+                        bridgeLinkStatus(link.status, link.b_family_id, fid),
+                    )
+                // I proposed; waiting for them.
+                else ->
+                    LinkSummaryRow(
+                        Icons.Outlined.HourglassTop,
+                        toneColor(Tone.OCHRE),
+                        link.a_member_name,
+                        bridgeLinkStatus(link.status, link.b_family_id, fid),
+                    )
+            }
+        }
+    }
+
+    // "Manage links" — the propose/confirm/remove controls, collapsed by default so the card
+    // leads with the summary (the web app puts these on a focused review page instead).
+    // Admin-only: members/viewers keep the read-only summary above.
+    var managing by remember { mutableStateOf(false) }
+    if (manageable) {
+        TextButton(onClick = { managing = !managing }) {
+            Text(if (managing) "Hide management" else "Manage links")
+        }
+    }
+    if (manageable && managing) {
+        active.forEachIndexed { index, link ->
+            val isLast = index == active.lastIndex
+            when {
+                link.status == "confirmed" -> {
+                    var confirmRemove by remember(link.id) { mutableStateOf(false) }
+                    RowItem(
+                        title = "${link.a_member_name} ↔ ${link.b_member_name ?: "?"}",
+                        subtitle = "Linked",
+                        trailing = {
+                            OutlinedButton(enabled = !busy, onClick = { confirmRemove = true }) {
+                                Text("Remove", color = MaterialTheme.colorScheme.error)
+                            }
+                        },
+                        showDivider = !isLast,
+                    )
+                    if (confirmRemove) {
+                        ConfirmDialog(
+                            title = "Remove this link?",
+                            body = "“${link.a_member_name} ↔ ${link.b_member_name ?: "?"}” will no longer be linked across the two families.",
+                            confirmLabel = "Remove link",
+                            destructive = true,
+                            busy = busy,
+                            error = error,
+                            onConfirm = { act(onSuccess = { confirmRemove = false }) { repo.api.removeLink(link.id) } },
+                            onDismiss = { if (!busy) confirmRemove = false },
+                        )
+                    }
+                }
+                // They proposed; my side confirms by picking one of my people.
+                link.b_family_id == fid -> {
+                    var confirmDismiss by remember(link.id) { mutableStateOf(false) }
+                    Column(Modifier.fillMaxWidth()) {
+                        MutedText("They want to link “${link.a_member_name}” to one of your people:")
+                        val myList = members?.getOrNull().orEmpty()
+                        ChipRow(myList.map { it.id to it.display_name }, link.suggested_member_id ?: "") { chosen ->
+                            act { repo.api.confirmLink(link.id, MemberLinkConfirm(chosen)) }
+                        }
+                        OutlinedButton(enabled = !busy, onClick = { confirmDismiss = true }) {
+                            Text("Dismiss", color = MaterialTheme.colorScheme.error)
+                        }
+                    }
+                    if (confirmDismiss) {
+                        ConfirmDialog(
+                            title = "Dismiss this link request?",
+                            body = "“${link.a_member_name}” will no longer be waiting for your confirmation.",
+                            confirmLabel = "Dismiss request",
+                            destructive = true,
+                            busy = busy,
+                            error = error,
+                            onConfirm = { act(onSuccess = { confirmDismiss = false }) { repo.api.removeLink(link.id) } },
+                            onDismiss = { if (!busy) confirmDismiss = false },
+                        )
+                    }
+                }
+                // I proposed; waiting for them.
+                else -> {
+                    var confirmCancelLink by remember(link.id) { mutableStateOf(false) }
+                    RowItem(
+                        title = link.a_member_name,
+                        subtitle = "Waiting for them to confirm",
+                        trailing = {
+                            OutlinedButton(enabled = !busy, onClick = { confirmCancelLink = true }) {
+                                Text("Cancel", color = MaterialTheme.colorScheme.error)
+                            }
+                        },
+                        showDivider = !isLast,
+                    )
+                    if (confirmCancelLink) {
+                        ConfirmDialog(
+                            title = "Cancel this link?",
+                            body = "“${link.a_member_name}” will no longer be waiting for the other family to confirm.",
+                            confirmLabel = "Cancel link",
+                            destructive = true,
+                            busy = busy,
+                            error = error,
+                            onConfirm = { act(onSuccess = { confirmCancelLink = false }) { repo.api.removeLink(link.id) } },
+                            onDismiss = { if (!busy) confirmCancelLink = false },
+                        )
+                    }
+                }
+            }
+        }
+
+        // Propose a new link: my person ↔ their person.
+        val myList = members?.getOrNull().orEmpty()
+        val theirList = candidates?.getOrNull().orEmpty()
+        if (myList.isNotEmpty() && theirList.isNotEmpty()) {
+            MutedText("Link a person")
+            MutedText("Your person")
+            ChipRow(myList.map { it.id to it.display_name }, mine ?: "") { mine = it }
+            MutedText("Their person")
+            ChipRow(theirList.map { it.id to it.display_name }, theirs ?: "") { theirs = it }
+            Button(
+                enabled = mine != null && theirs != null && !busy,
+                onClick = {
+                    val request = MemberLinkPropose(mine!!, theirs)
+                    act(onSuccess = { mine = null; theirs = null }) { repo.api.proposeLink(connectionId, request) }
+                },
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text("Propose link") }
+        }
+    }
+}
+
+/** Compact read-only "linked person" summary row: tone icon + name + status. */
+@Composable
+private fun LinkSummaryRow(icon: ImageVector, tint: Color, title: String, status: String) {
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(18.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+            MutedText(status)
+        }
+    }
+}
+
+@Composable
+private fun ConnHeader(c: ConnectionOut) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        GeneratedCircle(c.other_family_name, 32.dp)
+        Text(c.other_family_name, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+    }
+    MutedText(
+        listOfNotNull(
+            c.relationship_label,
+            c.status.replaceFirstChar { it.uppercase() },
+            // Provenance the DTO already carries — when was this connection accepted.
+            c.created_at?.takeIf { c.status == "accepted" }?.let { "Since ${fmtDate(it)}" },
+        ).joinToString(" · "),
+    )
+}
+
+/**
+ * Disconnect from an accepted connection, with a choice — PRESERVE (copy their
+ * people into your tree as managed members so the family history survives) or
+ * REMOVE (sever cleanly). On REMOVE, optionally also revoke records you shared
+ * with them. Mirrors the web DisconnectDialog; calls
+ * POST /connections/{id}/revoke?mode=&revoke_shares=.
+ */
+@Composable
+internal fun DisconnectDialog(
+    connection: ConnectionOut,
+    onDismiss: () -> Unit,
+    onConfirm: (mode: String, revokeShares: Boolean) -> Unit,
+    busy: Boolean = false,
+    error: String? = null,
+) {
+    var mode by remember { mutableStateOf("preserve") }
+    var revokeShares by remember { mutableStateOf(false) }
+    FormDialog(
+        onDismissRequest = { if (!busy) onDismiss() },
+        title = { Text("Disconnect from ${connection.other_family_name}?") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                MutedText(
+                    "You'll no longer share a live tree. Choose what happens to their people " +
+                        "that currently appear in yours.",
+                )
+                DisconnectOption(
+                    selected = mode == "preserve",
+                    title = "Keep their people in my tree",
+                    body = "Copy ${connection.other_family_name}'s relatives into your tree as " +
+                        "managed people, so your family history survives.",
+                    enabled = !busy,
+                    onClick = { mode = "preserve" },
+                )
+                DisconnectOption(
+                    selected = mode == "remove",
+                    title = "Remove from my tree",
+                    body = "Disconnect cleanly. Their people disappear from your tree; nothing is copied.",
+                    enabled = !busy,
+                    onClick = { mode = "remove" },
+                )
+                if (mode == "remove") {
+                    ToggleRow(
+                        "Also revoke records you shared with them",
+                        revokeShares,
+                        enabled = !busy,
+                        onChange = { revokeShares = it },
+                    )
+                    if (revokeShares) {
+                        Text(
+                            "This is permanent: their access is destroyed and can't be restored, " +
+                                "even if you reconnect later. Leave this off to sever the connection " +
+                                "but let them keep what you already shared.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                }
+                // Reconnecting is a fresh start — surface it so "we reconnected but the tree is
+                // empty" doesn't happen silently.
+                MutedText(
+                    "Reconnecting later starts a new connection: you'll re-link people, and " +
+                        "records logged while disconnected aren't shared retroactively.",
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = !busy, onClick = { onConfirm(mode, mode == "remove" && revokeShares) }) {
+                Text(
+                    if (mode == "preserve") "Keep & disconnect" else "Disconnect",
+                    color = if (mode == "remove") MaterialTheme.colorScheme.error
+                    else MaterialTheme.colorScheme.primary,
+                )
+            }
+        },
+        dismissButton = { TextButton(enabled = !busy, onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+/** A selectable disconnect-mode card (preserve / remove). */
+@Composable
+private fun DisconnectOption(
+    selected: Boolean,
+    title: String,
+    body: String,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+) {
+    androidx.compose.material3.OutlinedCard(
+        enabled = enabled,
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
+        border = androidx.compose.foundation.BorderStroke(
+            1.dp,
+            if (selected) MaterialTheme.colorScheme.primary
+            else MaterialTheme.colorScheme.outlineVariant,
+        ),
+    ) {
+        Column(Modifier.padding(12.dp)) {
+            Text(title, fontWeight = FontWeight.Medium)
+            MutedText(body)
+        }
+    }
+}

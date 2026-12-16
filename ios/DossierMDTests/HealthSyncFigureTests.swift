@@ -1,0 +1,44 @@
+import XCTest
+@testable import DossierMD
+
+/// The health-sync receipt names the sleep sessions that did not upload.
+/// Sleep goes up one night at a time; a receipt that counted the readings alone reported an import
+/// that lost nights as complete. Twin of Android `healthSyncFigure` / `healthSyncHasFigure`
+/// (`ui/HealthSyncPresentation.kt`), for the fields the iOS sync reports.
+final class HealthSyncFigureTests: XCTestCase {
+    func testTheFigureCountsTheReadingsTheServerTook() {
+        XCTAssertEqual(healthSyncFigure(HealthSyncResult(count: 1, incremental: true)), "1 reading")
+        XCTAssertEqual(healthSyncFigure(HealthSyncResult(count: 42, incremental: true)), "42 readings")
+    }
+
+    func testTheFigureNamesTheSleepSessionsThatDidNotUpload() {
+        XCTAssertEqual(
+            healthSyncFigure(HealthSyncResult(count: 42, incremental: true, sleepImported: 3, sleepFailed: 1)),
+            "42 readings (1 sleep session did not upload)"
+        )
+        XCTAssertEqual(
+            healthSyncFigure(HealthSyncResult(count: 0, incremental: true, sleepFailed: 30)),
+            "0 readings (30 sleep sessions did not upload)"
+        )
+    }
+
+    /// A sync that stored nothing but lost a night has something to say — it is not "Up to date".
+    func testALostNightIsAFigureEvenWithNoReadings() {
+        XCTAssertFalse(healthSyncHasFigure(HealthSyncResult(count: 0, incremental: true)))
+        XCTAssertTrue(healthSyncHasFigure(HealthSyncResult(count: 0, incremental: true, sleepFailed: 1)))
+        XCTAssertTrue(healthSyncHasFigure(HealthSyncResult(count: 3, incremental: false)))
+    }
+
+    func testCloudSkipsAreNamedNotCountedAsMissing() {
+        XCTAssertEqual(
+            healthSyncFigure(HealthSyncResult(count: 42, incremental: true, skippedCloud: 258)),
+            "42 readings (258 skipped — a cloud connection supplies them)"
+        )
+        XCTAssertEqual(
+            healthSyncFigure(HealthSyncResult(count: 0, incremental: true, sleepFailed: 1, skippedCloud: 3)),
+            "0 readings (1 sleep session did not upload; 3 skipped — a cloud connection supplies them)"
+        )
+        XCTAssertTrue(healthSyncHasFigure(HealthSyncResult(count: 0, incremental: true, skippedCloud: 5)))
+        XCTAssertFalse(healthSyncHasFigure(HealthSyncResult(count: 0, incremental: true)))
+    }
+}

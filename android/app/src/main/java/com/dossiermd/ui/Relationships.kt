@@ -1,0 +1,78 @@
+package com.dossiermd.ui
+
+import com.dossiermd.data.NewMemberRelationship
+
+// Relationship choice/copy contract.
+// Twins: web `web/src/lib/relationships.ts` ↔ iOS `ios/DossierMD/UI/Relationships.swift` (same names,
+// same values, same copy). All three suites read ONE fixture, `tests/fixtures/family_relationships_v1.json`
+// (Android: RelationshipsTest.kt; iOS: RelationshipsTests.swift; web: relationships.test.ts).
+
+/** A direct relationship you can record while adding a person, relative to a chosen member. Only
+ *  parent / sibling / partner are edges; [newIsParent] says, for a parent edge, whether the NEW person
+ *  is the parent (true) or the child (false), and is null otherwise. Gendered terms pre-fill sex. */
+data class RelationOption(val label: String, val relation: String, val newIsParent: Boolean?, val sex: String?)
+
+val RELATION_OPTIONS = listOf(
+    RelationOption("Father", "parent", true, "male"),
+    RelationOption("Mother", "parent", true, "female"),
+    RelationOption("Parent", "parent", true, null),
+    RelationOption("Son", "parent", false, "male"),
+    RelationOption("Daughter", "parent", false, "female"),
+    RelationOption("Child", "parent", false, null),
+    RelationOption("Brother", "sibling", null, "male"),
+    RelationOption("Sister", "sibling", null, "female"),
+    RelationOption("Sibling", "sibling", null, null),
+    RelationOption("Husband", "partner", null, "male"),
+    RelationOption("Wife", "partner", null, "female"),
+    RelationOption("Partner", "partner", null, null),
+)
+
+/** Nothing chosen yet: the form never falls back to the first option. */
+const val UNSELECTED_RELATIONSHIP = ""
+/** A deliberate "No relationship recorded": the person is saved with no edge. */
+const val NO_RELATIONSHIP = "none"
+
+const val RELATIONSHIP_PLACEHOLDER = "Choose relationship"
+/** Shown while no anchor ("of whom") is chosen; a direct relationship is not savable until one is. */
+const val RELATIONSHIP_ANCHOR_PLACEHOLDER = "Choose person"
+const val NO_RELATIONSHIP_LABEL = "No relationship recorded"
+const val RELATIONSHIP_EMPTY_NAME = "This person"
+
+fun relationOption(choice: String): RelationOption? = RELATION_OPTIONS.firstOrNull { it.label == choice }
+
+/** The `relationship` of a POST /members body, or null for no edge (none, unselected or unknown). */
+fun memberRelationship(choice: String, targetId: String, shareParents: Boolean, biological: Boolean): NewMemberRelationship? {
+    val opt = relationOption(choice) ?: return null
+    return NewMemberRelationship(
+        other_member_id = targetId,
+        relation_type = opt.relation,
+        new_is_parent = opt.newIsParent ?: true,
+        link_shared_parents = shareParents,
+        // A sibling added without sharing parents is a half-sibling, so parents added later skip them.
+        half = opt.relation == "sibling" && !shareParents,
+        // A partner link is non-genetic already; parent/sibling links can be adoptive or step.
+        biological = if (opt.relation == "partner") true else biological,
+    )
+}
+
+/** "Tom will be added as your father" / "… as Alex's father" / "… with no relationship recorded".
+ *  Shown only after a direct choice or the explicit no-edge choice. */
+fun relationshipPreview(name: String, term: String, anchorName: String, anchorIsYou: Boolean): String {
+    val person = name.trim().ifEmpty { RELATIONSHIP_EMPTY_NAME }
+    if (term == NO_RELATIONSHIP) return "$person will be added with no relationship recorded"
+    val possessive = if (anchorIsYou) "your" else "$anchorName's"
+    return "$person will be added as $possessive ${term.lowercase()}"
+}
+
+/** True for the explicit no-edge choice, or a known direct choice anchored on someone in this roster. */
+fun relationshipChoiceReady(choice: String, anchorId: String, memberIds: List<String>): Boolean = when {
+    choice == NO_RELATIONSHIP -> true
+    relationOption(choice) == null -> false
+    else -> anchorId.isNotEmpty() && anchorId in memberIds
+}
+
+/** The add-person form's starting anchor: the caller's (e.g. the family-history subject) only when it
+ *  is in this roster, otherwise EMPTY — never self or the first member. Twins: web AddMemberDialog,
+ *  iOS `initialRelationshipAnchor`. */
+fun initialRelationshipAnchor(defaultAnchorId: String?, memberIds: List<String>): String =
+    defaultAnchorId?.takeIf { it in memberIds } ?: UNSELECTED_RELATIONSHIP

@@ -1,0 +1,104 @@
+"""Family-scoped person resolution for live API requests."""
+
+from __future__ import annotations
+
+import uuid
+from typing import Literal, overload
+
+from fastapi import HTTPException, status
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models.family import FamilyMember
+
+
+@overload
+async def get_member(
+    session: AsyncSession,
+    family_id: uuid.UUID,
+    member_id: uuid.UUID,
+    *,
+    detail: str = "family member not found",
+    named: bool = True,
+    allow_missing: Literal[False] = False,
+) -> FamilyMember: ...
+
+
+@overload
+async def get_member(
+    session: AsyncSession,
+    family_id: uuid.UUID,
+    member_id: uuid.UUID,
+    *,
+    detail: str = "family member not found",
+    named: bool = True,
+    allow_missing: Literal[True],
+) -> FamilyMember | None: ...
+
+
+async def get_member(
+    session: AsyncSession,
+    family_id: uuid.UUID,
+    member_id: uuid.UUID,
+    *,
+    detail: str = "family member not found",
+    named: bool = True,
+    allow_missing: bool = False,
+) -> FamilyMember | None:
+    """Resolve an active person in the addressed family; pending erasure is absent.
+
+    ``named`` puts a self-keyed family's name back in memory, which opens the family key. A
+    write that takes its family locks later passes False: the key's audit row would otherwise
+    be pending ahead of the locks, which refuse to start over pending work."""
+    member = (
+        await session.execute(
+            select(FamilyMember)
+            .where(
+                FamilyMember.id == member_id,
+                FamilyMember.family_id == family_id,
+            )
+            .execution_options(populate_existing=True)
+        )
+    ).scalar_one_or_none()
+    if member is None and allow_missing:
+        return None  # List/archive filters retain their existing empty-result semantics.
+    if member is None or member.erasure_requested_at is not None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail)
+    if named and member.display_name_ciphertext:
+        from app.security.tno_metadata import hydrate_member_display_names
+
+        await hydrate_member_display_names(session, family_id, [member])
+    return member
+
+
+async def require_member_present(
+    session: AsyncSession,
+    family_id: uuid.UUID,
+    member_id: uuid.UUID,
+    *,
+    detail: str = "family member not found",
+) -> None:
+    """``get_member``'s existence rule (in the addressed family, not pending erasure) from
+    Tier-0 columns only. For a caller acting on ANOTHER family's person, whose names this
+    caller can't decrypt (a device-held family holds that key on its own devices)."""
+    found = await session.scalar(
+        select(FamilyMember.id).where(
+            FamilyMember.id == member_id,
+            FamilyMember.family_id == family_id,
+            FamilyMember.erasure_requested_at.is_(None),
+        )
+    )
+    if found is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail)
+
+
+def require_person_departure_authority(member: FamilyMember, actor_user_id: uuid.UUID) -> None:
+    if member.user_id is not None and member.user_id != actor_user_id:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            {
+                "code": "person_has_login",
+                "message": "This person has their own login. They can leave this family from "
+                "Settings → Families and choose what stays.",
+            },
+        )

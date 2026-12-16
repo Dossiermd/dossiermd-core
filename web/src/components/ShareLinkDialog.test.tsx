@@ -1,0 +1,66 @@
+/** ADR-0061: a sealed collection link carries exactly the files the dialog showed. If the
+ *  study's files change between render and Create, nothing is prepared, sealed or uploaded
+ *  until the person sees the new list and presses Create again. */
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, expect, it, vi } from "vitest";
+import { api } from "@/lib/api";
+import { COLLECTION_CHANGED, filesHeading } from "@/lib/outwardSharing";
+import type { DocumentCollection, DocumentMeta } from "@/lib/types";
+
+const seal = vi.hoisted(() => ({ fn: null as null | ((args: { target: unknown }) => Promise<unknown>) }));
+vi.mock("@/lib/useOutwardRefresh", () => ({ useSealsOutward: () => true }));
+vi.mock("@/lib/outwardFlows", async (original) => {
+  const real = await original<typeof import("@/lib/outwardFlows")>();
+  return { ...real, sealDocumentLink: (args: { target: unknown }) => seal.fn!(args) };
+});
+
+import { ShareLinkDialog } from "./ShareLinkDialog";
+
+const doc = (id: string, filename: string) =>
+  ({ id, filename, display_name: null, content_type: "application/dicom", scan_status: "clean", file_available: true }) as unknown as DocumentMeta;
+const D1 = doc("11111111-1111-4111-8111-111111111111", "slice-1.dcm");
+const D2 = doc("22222222-2222-4222-8222-222222222222", "slice-2.dcm");
+const D3 = doc("33333333-3333-4333-8333-333333333333", "slice-3.dcm");
+const collection = { id: "c0c0c0c0-c0c0-4c0c-8c0c-c0c0c0c0c0c0", name: "Head CT" } as unknown as DocumentCollection;
+
+afterEach(() => {
+  cleanup();
+  seal.fn = null;
+  vi.restoreAllMocks();
+});
+
+it("prepares nothing when the list changed after it was shown, then seals the newly confirmed list", async () => {
+  const getCollection = vi
+    .spyOn(api, "getCollection")
+    .mockResolvedValueOnce({ documents: [D1, D2] } as never) // what the dialog renders
+    .mockResolvedValue({ documents: [D1, D2, D3] } as never); // a file was added meanwhile
+  vi.spyOn(api, "listCollectionShareLinks").mockResolvedValue([]);
+  const sealDocumentLink = vi.fn(async () => ({
+    linkId: "l",
+    url: "https://app.example/share#token=t&k=k",
+    password: null,
+    expiresAt: "2026-12-19T00:00:00Z",
+    asOf: "2026-12-05T00:00:00Z",
+  }));
+  seal.fn = sealDocumentLink;
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <ShareLinkDialog familyId="family" collection={collection} scanStatus="clean" />
+    </QueryClientProvider>,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Share Head CT" }));
+  expect(await screen.findByText(filesHeading(2))).toBeTruthy();
+
+  fireEvent.click(screen.getByRole("button", { name: "Create link" }));
+  expect(await screen.findByText(COLLECTION_CHANGED)).toBeTruthy();
+  expect(await screen.findByText(filesHeading(3))).toBeTruthy();
+  expect(sealDocumentLink).not.toHaveBeenCalled();
+
+  fireEvent.click(screen.getByRole("button", { name: "Create link" }));
+  await waitFor(() => expect(sealDocumentLink).toHaveBeenCalledTimes(1));
+  const target = (sealDocumentLink.mock.calls[0] as unknown as [{ target: { documentIds: string[] } }])[0].target;
+  expect(target.documentIds).toEqual([D1.id, D2.id, D3.id]);
+  expect(getCollection).toHaveBeenCalledTimes(3);
+});

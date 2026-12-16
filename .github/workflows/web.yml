@@ -1,0 +1,141 @@
+name: Web SPA
+
+# The patient web SPA's lint/build/unit-test/storybook job, in ONE definition, called by:
+#
+#   * web-gate.yml — the pre-merge gate on every pull request
+#   * any post-merge run on the default branch that must cover the web app
+#
+# Reusable rather than copied for the reason backend.yml and android.yml give: a drifted copy
+# would let the pre-merge check attest something the post-merge alarm no longer runs.
+#
+# Until the gate existed the web unit tests (vitest) ran only after merge, so a web dependency
+# bump could pass every pull-request check and turn the default branch red (jsdom 31, 2026-12-08).
+#
+# `scope_to_changes` keeps the gate affordable (~45 min on a loaded runner). The skip is a
+# STEP-level condition, never a job-level one: a job that does not run produces no check run,
+# and a required check that never appears leaves the pull request waiting forever — the trap
+# viewer-gate.yml documents.
+
+on:
+  workflow_call:
+    inputs:
+      scope_to_changes:
+        description: >-
+          Do the work only when the pull request touches files the web suite reads. Ignored
+          outside pull_request (a push to the default branch always runs in full).
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  web:
+    name: Web SPA (lint + build + coverage + storybook)
+    # This job reads no secrets — keep it that way.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # Full history so the scope check can compare against the base.
+          fetch-depth: 0
+      # The extension tree this checkout holds, if any: the web clients build and test with it.
+      - name: Load the extension tree
+        run: python3 scripts/load_extension_env.py
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      # The boundary checks run unconditionally, before any dependency install, as in
+      # android.yml and viewer-gate.yml (tests/test_workflow_scope_checks.py).
+      - name: Check decimal input boundary
+        working-directory: web
+        run: npm run lint:decimal
+      - name: Patient date and clock formatting boundary
+        working-directory: web
+        run: npm run check:formatting
+      # Always runs, so the check run always exists and can be a required check.
+      - name: Decide whether this change can affect the web suite
+        id: scope
+        env:
+          SCOPED: ${{ inputs.scope_to_changes }}
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.base_ref }}
+        run: |
+          set -euo pipefail
+          if [ "$SCOPED" != "true" ] || [ "$EVENT" != "pull_request" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            echo "not scoped to changed paths — running in full."
+            exit 0
+          fi
+          # Three-dot: what THIS branch changed. If the base is unavailable, run in FULL — an
+          # unnecessary run costs minutes, a wrongly-skipped one lets a broken change merge.
+          if ! changed=$(git diff --name-only "origin/${BASE}...HEAD" 2>&1); then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            echo "::warning::could not diff against origin/${BASE} — running in full."
+            exit 0
+          fi
+          # Deliberately generous: the suite reads the shared twin fixtures (tests/fixtures/),
+          # the country policy (app/data/), the viewer's Tailwind config and committed dist,
+          # the brand sources, and the boundary scripts. A here-string, not `printf | grep -q`
+          # (under pipefail that pipeline can fail on an early match; android.yml explains).
+          pattern='^(web/|shared/|viewer/|brand/|scripts/|tests/fixtures/|app/data/|app/export/viewer_assets/|openapi\.json$|package(-lock)?\.json$|\.github/workflows/(web|web-gate|ci)\.yml$)'
+          if grep -qE "$pattern" <<<"$changed"; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            echo "web-relevant files changed:"
+            grep -E "$pattern" <<<"$changed"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "no web-relevant files in this pull request — skipping."
+            echo "### Web gate: nothing to test" >> "$GITHUB_STEP_SUMMARY"
+            echo "This pull request touches no file the web suite reads, so it was skipped." >> "$GITHUB_STEP_SUMMARY"
+          fi
+      # web type-checks @dossiermd/shared against its compiled declarations, so emit them
+      # first (shared/dist/*.d.ts). Vite bundles shared source directly; only tsc needs dist.
+      - name: Build the shared package
+        if: steps.scope.outputs.run == 'true'
+        run: npm --prefix shared ci --ignore-scripts && npm --prefix shared run build
+      - name: Install web dependencies
+        if: steps.scope.outputs.run == 'true'
+        working-directory: web
+        run: npm ci --ignore-scripts
+      - name: Brand assets and platform icon contracts
+        if: steps.scope.outputs.run == 'true'
+        run: npm run test:brand
+      # Stylelint the hand-written design-token CSS — catches broken CSS (invalid hex,
+      # duplicate/unknown properties, malformed at-rules), not formatting.
+      - name: Stylelint
+        if: steps.scope.outputs.run == 'true'
+        working-directory: web
+        run: npm run lint:css
+      # `build` runs the WCAG contrast check (scripts/check-contrast.mjs) + tsc + vite,
+      # so a low-contrast palette change fails CI.
+      - name: Build
+        if: steps.scope.outputs.run == 'true'
+        working-directory: web
+        run: npm run build
+      # Vitest component + lib tests (jsdom) WITH coverage. The src/lib thresholds
+      # (vitest.config.ts) are BLOCKING, so the drift-prone client-logic twins can't
+      # regress below their floor. Excludes the page-story file (run separately below).
+      - name: Unit tests with coverage
+        if: steps.scope.outputs.run == 'true'
+        working-directory: web
+        run: npm run test:coverage
+      # Page-story smoke + a11y: every patient PAGE renders in jsdom via composeStories
+      # (withApp supplies mock Query/Router/Auth/Unit context + a seeded offline cache).
+      # Full-page trees are memory-heavy, so this runs as its own high-memory process,
+      # isolated from the coverage run. This is what caught the addDays timezone hang.
+      - name: Page-story smoke + a11y
+        if: steps.scope.outputs.run == 'true'
+        working-directory: web
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
+        run: npm run test:pages
+      # Build Storybook — compiles every *.stories.tsx, so a broken story (bad import,
+      # renamed prop) fails CI even though stories never ship in the app bundle.
+      - name: Build Storybook
+        if: steps.scope.outputs.run == 'true'
+        working-directory: web
+        run: npm run build-storybook

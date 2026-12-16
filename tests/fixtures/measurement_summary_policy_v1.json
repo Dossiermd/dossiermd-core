@@ -1,0 +1,734 @@
+{
+  "fixture_version": 1,
+  "policy_version": 1,
+  "canonical_version": 1,
+  "counterparts": ["app/services/measurement_policy.py", "web/src/components/glucoseSummary.ts", "android/app/src/main/java/com/dossiermd/ui/GlucoseAnalytics.kt", "ios/DossierMD/UI/GlucoseAnalytics.swift"],
+  "max_gap_seconds": 1800,
+  "sparse_readings": 5,
+  "copy": {
+    "time_weighted": "Time-weighted between readings; each gap contributes at most 30 minutes.",
+    "per_reading": "Share of readings",
+    "per_account_day": "Share of logged days",
+    "sparse": "More readings are needed. GMI, variability and range shares appear from 5 readings in this window.",
+    "estimate": "Estimate from logged readings"
+  },
+  "condition_context": {
+    "rule": [
+      "Only condition records with no ended_on and no future occurred_on are eligible.",
+      "When supplied, clinical_status must be active and verification_status must be confirmed (trimmed, case-insensitive); any other supplied value excludes the record. None means absent, not active or confirmed.",
+      "A nonblank code owns identity: match the declared ICD-10 category or exact curated SNOMED membership; an unsupported/nonmatching code never falls back to the title. Structured gates always override the code.",
+      "Only when code is absent, normalise title case/whitespace and require the ENTIRE title to match an affirmative diagnosis grammar. Never infer a current diagnosis from a mention, clause or arbitrary suffix. Nonmatching titles safely retain general targets.",
+      "Diabetes title grammar: diabetes or diabetes mellitus, optional type 1/2 before or after, insulin-dependent/non-insulin-dependent before, or T1D/T2D/T1DM/T2DM; optional exact without complications, then optional dash (hyphen/en/em) plus on metformin or on insulin; optional final period. Hypertension: hypertension optionally prefixed essential/primary/secondary, or high blood pressure, optionally without complications and a final period.",
+      "Status is read from decrypted details clinical_status/verification_status by the job-2 loader; occurred_on/ended_on are the record onset/abatement fields. This internal input is not a new DTO or persistence schema.",
+      "The server alone resolves condition policy. Web/Android/iOS/viewer consume resolved policy; all cases run through the Python policy and complete-summary reducer."
+    ],
+    "as_of": "2026-10-16",
+    "record_type": "condition",
+    "occurred_on": "2026-01-01",
+    "ended_on": null,
+    "glucose_readings": [
+      {"at": "2026-10-16T08:00:00+00:00", "value": 9},
+      {"at": "2026-10-16T08:15:00+00:00", "value": 9},
+      {"at": "2026-10-16T08:30:00+00:00", "value": 9},
+      {"at": "2026-10-16T08:45:00+00:00", "value": 9},
+      {"at": "2026-10-16T09:00:00+00:00", "value": 9}
+    ],
+    "cases": [
+      {
+        "id": "pre_diabetes_hyphen", "title": "Pre-diabetes", "code_system": null, "code": null,
+        "diabetes": false, "hypertension": false,
+        "glucose_range": [3.9, 7.8], "range_source": "general",
+        "within_count": 0, "within_percent": 0, "range_verdict": "high_range",
+        "why": "The entire uncoded title is not an affirmative current diagnosis; no clause or substring may establish one."
+      },
+      {
+        "id": "prediabetes_joined", "title": "prediabetes", "code_system": null, "code": null,
+        "diabetes": false, "hypertension": false,
+        "glucose_range": [3.9, 7.8], "range_source": "general",
+        "within_count": 0, "within_percent": 0, "range_verdict": "high_range",
+        "why": "The entire uncoded title is not an affirmative current diagnosis; no clause or substring may establish one."
+      },
+      {
+        "id": "pre_diabetes_space", "title": "pre diabetes", "code_system": null, "code": null,
+        "diabetes": false, "hypertension": false,
+        "glucose_range": [3.9, 7.8], "range_source": "general",
+        "within_count": 0, "within_percent": 0, "range_verdict": "high_range",
+        "why": "The entire uncoded title is not an affirmative current diagnosis; no clause or substring may establish one."
+      },
+      {
+        "id": "prediabetic_adjective", "title": "Prediabetic", "code_system": null, "code": null,
+        "diabetes": false, "hypertension": false,
+        "glucose_range": [3.9, 7.8], "range_source": "general",
+        "within_count": 0, "within_percent": 0, "range_verdict": "high_range",
+        "why": "The entire uncoded title is not an affirmative current diagnosis; no clause or substring may establish one."
+      },
+      {
+        "id": "pre_diabetes_coded", "title": "Pre-diabetes", "code_system": "icd10", "code": "E11.9",
+        "diabetes": true, "hypertension": false,
+        "glucose_range": [3.9, 10], "range_source": "condition",
+        "within_count": 5, "within_percent": 100, "range_verdict": "normal_range",
+        "why": "Supplied ICD code owns identity; no structured status or date disqualifies it. The title is not used."
+      },
+      {
+        "id": "prediabetic_coded", "title": "Prediabetic", "code_system": "icd10", "code": "E11.9",
+        "diabetes": true, "hypertension": false,
+        "glucose_range": [3.9, 10], "range_source": "condition",
+        "within_count": 5, "within_percent": 100, "range_verdict": "normal_range",
+        "why": "Supplied ICD code owns identity; no structured status or date disqualifies it. The title is not used."
+      },
+      {
+        "id": "diabetes_without_complications_coded", "title": "Type 2 diabetes mellitus without complications", "code_system": "icd10", "code": "E11.9",
+        "diabetes": true, "hypertension": false,
+        "glucose_range": [3.9, 10], "range_source": "condition",
+        "within_count": 5, "within_percent": 100, "range_verdict": "normal_range",
+        "why": "Supplied ICD code owns identity; no structured status or date disqualifies it. The title is not used."
+      },
+      {
+        "id": "diabetes_without_complications_alias", "title": "Type 2 diabetes mellitus without complications", "code_system": null, "code": null,
+        "diabetes": true, "hypertension": false,
+        "glucose_range": [3.9, 10], "range_source": "condition",
+        "within_count": 5, "within_percent": 100, "range_verdict": "normal_range",
+        "why": "The entire uncoded title is an affirmative diagnosis; without complications qualifies the diagnosis, not its existence."
+      },
+      {
+        "id": "no_history_diabetes", "title": "No history of diabetes", "code_system": "icd10", "code": "E11.9",
+        "diabetes": true, "hypertension": false,
+        "glucose_range": [3.9, 10], "range_source": "condition",
+        "within_count": 5, "within_percent": 100, "range_verdict": "normal_range",
+        "why": "Supplied ICD code owns identity; no structured status or date disqualifies it. The title is not used."
+      },
+      {
+        "id": "diabetes_ruled_out", "title": "Diabetes ruled out", "code_system": "icd10", "code": "E11.9",
+        "diabetes": true, "hypertension": false,
+        "glucose_range": [3.9, 10], "range_source": "condition",
+        "within_count": 5, "within_percent": 100, "range_verdict": "normal_range",
+        "why": "Supplied ICD code owns identity; no structured status or date disqualifies it. The title is not used."
+      },
+      {
+        "id": "gestational_diabetes_resolved", "title": "Gestational diabetes (resolved)", "code_system": null, "code": null,
+        "diabetes": false, "hypertension": false,
+        "glucose_range": [3.9, 7.8], "range_source": "general",
+        "within_count": 0, "within_percent": 0, "range_verdict": "high_range",
+        "why": "The entire uncoded title is not an affirmative current diagnosis; no clause or substring may establish one."
+      },
+      {
+        "id": "no_evidence_type2", "title": "No evidence of type 2 diabetes mellitus", "code_system": "icd10", "code": "E11.9",
+        "diabetes": true, "hypertension": false,
+        "glucose_range": [3.9, 10], "range_source": "condition",
+        "within_count": 5, "within_percent": 100, "range_verdict": "normal_range",
+        "why": "Supplied ICD code owns identity; no structured status or date disqualifies it. The title is not used."
+      },
+      {
+        "id": "no_diagnosis_type2", "title": "No diagnosis of type 2 diabetes mellitus", "code_system": "icd10", "code": "E11.9",
+        "diabetes": true, "hypertension": false,
+        "glucose_range": [3.9, 10], "range_source": "condition",
+        "within_count": 5, "within_percent": 100, "range_verdict": "normal_range",
+        "why": "Supplied ICD code owns identity; no structured status or date disqualifies it. The title is not used."
+      },
+      {
+        "id": "diabetes_not_confirmed", "title": "Diabetes not confirmed", "code_system": "icd10", "code": "E11.9",
+        "diabetes": true, "hypertension": false,
+        "glucose_range": [3.9, 10], "range_source": "condition",
+        "within_count": 5, "within_percent": 100, "range_verdict": "normal_range",
+        "why": "Supplied ICD code owns identity; no structured status or date disqualifies it. The title is not used."
+      },
+      {
+        "id": "resolved_type2", "title": "Resolved type 2 diabetes mellitus", "code_system": "icd10", "code": "E11.9",
+        "diabetes": true, "hypertension": false,
+        "glucose_range": [3.9, 10], "range_source": "condition",
+        "within_count": 5, "within_percent": 100, "range_verdict": "normal_range",
+        "why": "Supplied ICD code owns identity; no structured status or date disqualifies it. The title is not used."
+      },
+      {
+        "id": "family_history_type2", "title": "Family history of type 2 diabetes mellitus", "code_system": null, "code": null,
+        "diabetes": false, "hypertension": false,
+        "glucose_range": [3.9, 7.8], "range_source": "general",
+        "within_count": 0, "within_percent": 0, "range_verdict": "high_range",
+        "why": "The entire uncoded title is not an affirmative current diagnosis; no clause or substring may establish one."
+      },
+      {
+        "id": "diabetes_mellitus_resolved", "title": "Diabetes mellitus is resolved", "code_system": "icd10", "code": "E11.9",
+        "diabetes": true, "hypertension": false,
+        "glucose_range": [3.9, 10], "range_source": "condition",
+        "within_count": 5, "within_percent": 100, "range_verdict": "normal_range",
+        "why": "Supplied ICD code owns identity; no structured status or date disqualifies it. The title is not used."
+      },
+      {
+        "id": "negation_before_other_clause", "title": "No headaches; type 2 diabetes mellitus", "code_system": null, "code": null,
+        "diabetes": false, "hypertension": false,
+        "glucose_range": [3.9, 7.8], "range_source": "general",
+        "within_count": 0, "within_percent": 0, "range_verdict": "high_range",
+        "why": "The entire uncoded title is not an affirmative current diagnosis; no clause or substring may establish one."
+      },
+      {
+        "id": "negation_after_other_clause", "title": "Type 2 diabetes mellitus; no headaches", "code_system": "icd10", "code": "E11.9",
+        "diabetes": true, "hypertension": false,
+        "glucose_range": [3.9, 10], "range_source": "condition",
+        "within_count": 5, "within_percent": 100, "range_verdict": "normal_range",
+        "why": "Supplied ICD code owns identity; no structured status or date disqualifies it. The title is not used."
+      },
+      {
+        "id": "negated_hypertension_current_diabetes", "title": "No hypertension; type 2 diabetes mellitus", "code_system": "icd10", "code": "E11.9",
+        "diabetes": true, "hypertension": false,
+        "glucose_range": [3.9, 10], "range_source": "condition",
+        "within_count": 5, "within_percent": 100, "range_verdict": "normal_range",
+        "why": "Supplied ICD code owns identity; no structured status or date disqualifies it. The title is not used."
+      },
+      {
+        "id": "negated_diabetes_current_hypertension", "title": "No diabetes; hypertension", "code_system": "icd10", "code": "I10",
+        "diabetes": false, "hypertension": true,
+        "glucose_range": [3.9, 7.8], "range_source": "general",
+        "within_count": 0, "within_percent": 0, "range_verdict": "high_range",
+        "why": "Supplied ICD code owns identity; no structured status or date disqualifies it. The title is not used."
+      },
+      {
+        "id": "resolved_hypertension_current_diabetes", "title": "Hypertension resolved; type 2 diabetes mellitus", "code_system": "icd10", "code": "E11.9",
+        "diabetes": true, "hypertension": false,
+        "glucose_range": [3.9, 10], "range_source": "condition",
+        "within_count": 5, "within_percent": 100, "range_verdict": "normal_range",
+        "why": "Supplied ICD code owns identity; no structured status or date disqualifies it. The title is not used."
+      },
+      {
+        "id": "hypertension_without_complications", "title": "Hypertension without complications", "code_system": "icd10", "code": "I10",
+        "diabetes": false, "hypertension": true,
+        "glucose_range": [3.9, 7.8], "range_source": "general",
+        "within_count": 0, "within_percent": 0, "range_verdict": "high_range",
+        "why": "Supplied ICD code owns identity; no structured status or date disqualifies it. The title is not used."
+      },
+      {
+        "id": "high_blood_pressure_ruled_out", "title": "High blood pressure ruled out", "code_system": "icd10", "code": "I10",
+        "diabetes": false, "hypertension": true,
+        "glucose_range": [3.9, 7.8], "range_source": "general",
+        "within_count": 0, "within_percent": 0, "range_verdict": "high_range",
+        "why": "Supplied ICD code owns identity; no structured status or date disqualifies it. The title is not used."
+      },
+      {
+        "id": "coordinated_negation", "title": "No hypertension or diabetes", "code_system": null, "code": null,
+        "diabetes": false, "hypertension": false,
+        "glucose_range": [3.9, 7.8], "range_source": "general",
+        "within_count": 0, "within_percent": 0, "range_verdict": "high_range",
+        "why": "Negation scopes over the coordinated diagnoses; no affirmative whole title."
+      },
+      {
+        "id": "coordinated_family_history", "title": "Family history of hypertension and diabetes", "code_system": null, "code": null,
+        "diabetes": false, "hypertension": false,
+        "glucose_range": [3.9, 7.8], "range_source": "general",
+        "within_count": 0, "within_percent": 0, "range_verdict": "high_range",
+        "why": "Family history is not the person’s current diagnosis."
+      },
+      {
+        "id": "mother_diabetes", "title": "Mother: type 2 diabetes", "code_system": null, "code": null,
+        "diabetes": false, "hypertension": false,
+        "glucose_range": [3.9, 7.8], "range_source": "general",
+        "within_count": 0, "within_percent": 0, "range_verdict": "high_range",
+        "why": "The subject is a relative, not the person."
+      },
+      {
+        "id": "diabetes_comma_resolved", "title": "Diabetes, resolved", "code_system": null, "code": null,
+        "diabetes": false, "hypertension": false,
+        "glucose_range": [3.9, 7.8], "range_source": "general",
+        "within_count": 0, "within_percent": 0, "range_verdict": "high_range",
+        "why": "Resolved status in the title is not current diabetes."
+      },
+      {
+        "id": "diabetes_resolved_year", "title": "Diabetes (resolved 2019)", "code_system": null, "code": null,
+        "diabetes": false, "hypertension": false,
+        "glucose_range": [3.9, 7.8], "range_source": "general",
+        "within_count": 0, "within_percent": 0, "range_verdict": "high_range",
+        "why": "A dated resolution does not affirm a current condition."
+      },
+      {
+        "id": "gestational_history", "title": "History of gestational diabetes", "code_system": null, "code": null,
+        "diabetes": false, "hypertension": false,
+        "glucose_range": [3.9, 7.8], "range_source": "general",
+        "within_count": 0, "within_percent": 0, "range_verdict": "high_range",
+        "why": "Historical gestational diabetes is not a current diagnosis."
+      },
+      {
+        "id": "diabetes_ruled_out_uncoded", "title": "Diabetes ruled out", "code_system": null, "code": null,
+        "diabetes": false, "hypertension": false,
+        "glucose_range": [3.9, 7.8], "range_source": "general",
+        "within_count": 0, "within_percent": 0, "range_verdict": "high_range",
+        "why": "A ruled-out diagnosis cannot select a condition target."
+      },
+      {
+        "id": "diabetes_question", "title": "?Diabetes", "code_system": null, "code": null,
+        "diabetes": false, "hypertension": false,
+        "glucose_range": [3.9, 7.8], "range_source": "general",
+        "within_count": 0, "within_percent": 0, "range_verdict": "high_range",
+        "why": "A question is not an affirmative diagnosis."
+      },
+      {
+        "id": "diabetes_suspected", "title": "Suspected diabetes", "code_system": null, "code": null,
+        "diabetes": false, "hypertension": false,
+        "glucose_range": [3.9, 7.8], "range_source": "general",
+        "within_count": 0, "within_percent": 0, "range_verdict": "high_range",
+        "why": "Suspected diabetes is not confirmed current diabetes."
+      },
+      {
+        "id": "pre_diabetes_capital_space", "title": "Pre diabetes", "code_system": null, "code": null,
+        "diabetes": false, "hypertension": false,
+        "glucose_range": [3.9, 7.8], "range_source": "general",
+        "within_count": 0, "within_percent": 0, "range_verdict": "high_range",
+        "why": "Pre-diabetes is not diabetes, regardless of spacing or case."
+      },
+      {
+        "id": "diabetes_risk", "title": "At risk of diabetes", "code_system": null, "code": null,
+        "diabetes": false, "hypertension": false,
+        "glucose_range": [3.9, 7.8], "range_source": "general",
+        "within_count": 0, "within_percent": 0, "range_verdict": "high_range",
+        "why": "Risk is not a current diagnosis."
+      },
+      {
+        "id": "diabetes_screening", "title": "Diabetes screening", "code_system": null, "code": null,
+        "diabetes": false, "hypertension": false,
+        "glucose_range": [3.9, 7.8], "range_source": "general",
+        "within_count": 0, "within_percent": 0, "range_verdict": "high_range",
+        "why": "Screening is not a current diagnosis."
+      },
+      {
+        "id": "diabetes_inactive_title", "title": "Diabetes inactive", "code_system": null, "code": null,
+        "diabetes": false, "hypertension": false,
+        "glucose_range": [3.9, 7.8], "range_source": "general",
+        "within_count": 0, "within_percent": 0, "range_verdict": "high_range",
+        "why": "An inactive condition is not current."
+      },
+      {
+        "id": "diabetes_insipidus", "title": "Diabetes insipidus", "code_system": null, "code": null,
+        "diabetes": false, "hypertension": false,
+        "glucose_range": [3.9, 7.8], "range_source": "general",
+        "within_count": 0, "within_percent": 0, "range_verdict": "high_range",
+        "why": "Diabetes insipidus is not diabetes mellitus."
+      },
+      {
+        "id": "diabetes_unknown_suffix", "title": "Diabetes follow-up to rule out disease", "code_system": null, "code": null,
+        "diabetes": false, "hypertension": false,
+        "glucose_range": [3.9, 7.8], "range_source": "general",
+        "within_count": 0, "within_percent": 0, "range_verdict": "high_range",
+        "why": "Unrecognised suffixes cannot establish an affirmative diagnosis."
+      },
+      {
+        "id": "diabetes_negated_treatment", "title": "Diabetes – on metformin? No", "code_system": null, "code": null,
+        "diabetes": false, "hypertension": false,
+        "glucose_range": [3.9, 7.8], "range_source": "general",
+        "within_count": 0, "within_percent": 0, "range_verdict": "high_range",
+        "why": "The treatment suffix must be exact; trailing negation cannot be ignored."
+      },
+      {
+        "id": "hypertension_negated", "title": "No hypertension", "code_system": null, "code": null,
+        "diabetes": false, "hypertension": false,
+        "glucose_range": [3.9, 7.8], "range_source": "general",
+        "within_count": 0, "within_percent": 0, "range_verdict": "high_range",
+        "why": "Negated uncoded hypertension cannot add a BP prompt."
+      },
+      {
+        "id": "hypertension_family", "title": "Mother: hypertension", "code_system": null, "code": null,
+        "diabetes": false, "hypertension": false,
+        "glucose_range": [3.9, 7.8], "range_source": "general",
+        "within_count": 0, "within_percent": 0, "range_verdict": "high_range",
+        "why": "Familial hypertension cannot add a personal BP prompt."
+      },
+      {
+        "id": "hypertension_resolved_title", "title": "Hypertension, resolved", "code_system": null, "code": null,
+        "diabetes": false, "hypertension": false,
+        "glucose_range": [3.9, 7.8], "range_source": "general",
+        "within_count": 0, "within_percent": 0, "range_verdict": "high_range",
+        "why": "Resolved hypertension cannot add a BP prompt."
+      },
+      {
+        "id": "diabetes_type1_suffix", "title": "Diabetes mellitus type 1", "code_system": null, "code": null,
+        "diabetes": true, "hypertension": false,
+        "glucose_range": [3.9, 10], "range_source": "condition",
+        "within_count": 5, "within_percent": 100, "range_verdict": "normal_range",
+        "why": "The entire uncoded title is an allowed affirmative current diagnosis."
+      },
+      {
+        "id": "diabetes_t2dm", "title": "T2DM", "code_system": null, "code": null,
+        "diabetes": true, "hypertension": false,
+        "glucose_range": [3.9, 10], "range_source": "condition",
+        "within_count": 5, "within_percent": 100, "range_verdict": "normal_range",
+        "why": "The entire uncoded title is an allowed affirmative current diagnosis."
+      },
+      {
+        "id": "diabetes_t1dm", "title": "T1DM", "code_system": null, "code": null,
+        "diabetes": true, "hypertension": false,
+        "glucose_range": [3.9, 10], "range_source": "condition",
+        "within_count": 5, "within_percent": 100, "range_verdict": "normal_range",
+        "why": "The entire uncoded title is an allowed affirmative current diagnosis."
+      },
+      {
+        "id": "diabetes_insulin_dependent", "title": "Insulin-dependent diabetes", "code_system": null, "code": null,
+        "diabetes": true, "hypertension": false,
+        "glucose_range": [3.9, 10], "range_source": "condition",
+        "within_count": 5, "within_percent": 100, "range_verdict": "normal_range",
+        "why": "The entire uncoded title is an allowed affirmative current diagnosis."
+      },
+      {
+        "id": "diabetes_metformin", "title": "Diabetes – on metformin", "code_system": null, "code": null,
+        "diabetes": true, "hypertension": false,
+        "glucose_range": [3.9, 10], "range_source": "condition",
+        "within_count": 5, "within_percent": 100, "range_verdict": "normal_range",
+        "why": "The entire uncoded title is an allowed affirmative current diagnosis."
+      },
+      {
+        "id": "diabetes_simple", "title": "Diabetes", "code_system": null, "code": null,
+        "diabetes": true, "hypertension": false,
+        "glucose_range": [3.9, 10], "range_source": "condition",
+        "within_count": 5, "within_percent": 100, "range_verdict": "normal_range",
+        "why": "The entire uncoded title is an allowed affirmative current diagnosis."
+      },
+      {
+        "id": "diabetes_case_whitespace", "title": "  TYPE  2 Diabetes Mellitus  ", "code_system": null, "code": null,
+        "diabetes": true, "hypertension": false,
+        "glucose_range": [3.9, 10], "range_source": "condition",
+        "within_count": 5, "within_percent": 100, "range_verdict": "normal_range",
+        "why": "The entire uncoded title is an allowed affirmative current diagnosis."
+      },
+      {
+        "id": "hypertension_affirmative", "title": "Essential hypertension", "code_system": null, "code": null,
+        "diabetes": false, "hypertension": true,
+        "glucose_range": [3.9, 7.8], "range_source": "general",
+        "within_count": 0, "within_percent": 0, "range_verdict": "high_range",
+        "why": "The entire uncoded title affirms hypertension."
+      },
+      {
+        "id": "diabetes_coded_active", "title": "Type 2 diabetes mellitus without complications", "code_system": "icd10", "code": "E11.9",
+        "clinical_status": "active",
+        "diabetes": true, "hypertension": false,
+        "glucose_range": [3.9, 10], "range_source": "condition",
+        "within_count": 5, "within_percent": 100, "range_verdict": "normal_range",
+        "why": "Active E11.9 is structured evidence of current diabetes."
+      },
+      {
+        "id": "diabetes_uncoded_active", "title": "Diabetes", "code_system": null, "code": null,
+        "clinical_status": "active",
+        "diabetes": true, "hypertension": false,
+        "glucose_range": [3.9, 10], "range_source": "condition",
+        "within_count": 5, "within_percent": 100, "range_verdict": "normal_range",
+        "why": "Active status passes the current-condition gate; the uncoded title supplies identity."
+      },
+      {
+        "id": "diabetes_coded_confirmed", "title": "Condition", "code_system": "icd10", "code": "E11.9",
+        "clinical_status": "active", "verification_status": "confirmed",
+        "diabetes": true, "hypertension": false,
+        "glucose_range": [3.9, 10], "range_source": "condition",
+        "within_count": 5, "within_percent": 100, "range_verdict": "normal_range",
+        "why": "Active and confirmed with a recognised code; no title inference is needed."
+      },
+      {
+        "id": "diabetes_coded_conflicting_title_active", "title": "No diabetes", "code_system": "icd10", "code": "E11.9",
+        "clinical_status": "active", "verification_status": "confirmed",
+        "diabetes": true, "hypertension": false,
+        "glucose_range": [3.9, 10], "range_source": "condition",
+        "within_count": 5, "within_percent": 100, "range_verdict": "normal_range",
+        "why": "Structured active confirmed E11.9 overrides the title."
+      },
+      {
+        "id": "diabetes_status_resolved", "title": "Diabetes", "code_system": "icd10", "code": "E11.9",
+        "clinical_status": "resolved",
+        "diabetes": false, "hypertension": false,
+        "glucose_range": [3.9, 7.8], "range_source": "general",
+        "within_count": 0, "within_percent": 0, "range_verdict": "high_range",
+        "why": "A supplied clinical status must be active; absent and unrecognised statuses are distinct."
+      },
+      {
+        "id": "diabetes_status_inactive", "title": "Diabetes", "code_system": "icd10", "code": "E11.9",
+        "clinical_status": "inactive",
+        "diabetes": false, "hypertension": false,
+        "glucose_range": [3.9, 7.8], "range_source": "general",
+        "within_count": 0, "within_percent": 0, "range_verdict": "high_range",
+        "why": "A supplied clinical status must be active; absent and unrecognised statuses are distinct."
+      },
+      {
+        "id": "diabetes_status_remission", "title": "Diabetes", "code_system": "icd10", "code": "E11.9",
+        "clinical_status": "remission",
+        "diabetes": false, "hypertension": false,
+        "glucose_range": [3.9, 7.8], "range_source": "general",
+        "within_count": 0, "within_percent": 0, "range_verdict": "high_range",
+        "why": "A supplied clinical status must be active; absent and unrecognised statuses are distinct."
+      },
+      {
+        "id": "diabetes_status_unknown", "title": "Diabetes", "code_system": "icd10", "code": "E11.9",
+        "clinical_status": "unknown",
+        "diabetes": false, "hypertension": false,
+        "glucose_range": [3.9, 7.8], "range_source": "general",
+        "within_count": 0, "within_percent": 0, "range_verdict": "high_range",
+        "why": "A supplied clinical status must be active; absent and unrecognised statuses are distinct."
+      },
+      {
+        "id": "diabetes_status_empty", "title": "Diabetes", "code_system": "icd10", "code": "E11.9",
+        "clinical_status": "",
+        "diabetes": false, "hypertension": false,
+        "glucose_range": [3.9, 7.8], "range_source": "general",
+        "within_count": 0, "within_percent": 0, "range_verdict": "high_range",
+        "why": "A supplied clinical status must be active; absent and unrecognised statuses are distinct."
+      },
+      {
+        "id": "diabetes_verification_refuted", "title": "Diabetes", "code_system": "icd10", "code": "E11.9",
+        "clinical_status": "active", "verification_status": "refuted",
+        "diabetes": false, "hypertension": false,
+        "glucose_range": [3.9, 7.8], "range_source": "general",
+        "within_count": 0, "within_percent": 0, "range_verdict": "high_range",
+        "why": "A supplied verification must be confirmed; active/code/title cannot override this refusal."
+      },
+      {
+        "id": "diabetes_verification_unconfirmed", "title": "Diabetes", "code_system": "icd10", "code": "E11.9",
+        "clinical_status": "active", "verification_status": "unconfirmed",
+        "diabetes": false, "hypertension": false,
+        "glucose_range": [3.9, 7.8], "range_source": "general",
+        "within_count": 0, "within_percent": 0, "range_verdict": "high_range",
+        "why": "A supplied verification must be confirmed; active/code/title cannot override this refusal."
+      },
+      {
+        "id": "diabetes_verification_provisional", "title": "Diabetes", "code_system": "icd10", "code": "E11.9",
+        "clinical_status": "active", "verification_status": "provisional",
+        "diabetes": false, "hypertension": false,
+        "glucose_range": [3.9, 7.8], "range_source": "general",
+        "within_count": 0, "within_percent": 0, "range_verdict": "high_range",
+        "why": "A supplied verification must be confirmed; active/code/title cannot override this refusal."
+      },
+      {
+        "id": "diabetes_verification_differential", "title": "Diabetes", "code_system": "icd10", "code": "E11.9",
+        "clinical_status": "active", "verification_status": "differential",
+        "diabetes": false, "hypertension": false,
+        "glucose_range": [3.9, 7.8], "range_source": "general",
+        "within_count": 0, "within_percent": 0, "range_verdict": "high_range",
+        "why": "A supplied verification must be confirmed; active/code/title cannot override this refusal."
+      },
+      {
+        "id": "diabetes_verification_entered-in-error", "title": "Diabetes", "code_system": "icd10", "code": "E11.9",
+        "clinical_status": "active", "verification_status": "entered-in-error",
+        "diabetes": false, "hypertension": false,
+        "glucose_range": [3.9, 7.8], "range_source": "general",
+        "within_count": 0, "within_percent": 0, "range_verdict": "high_range",
+        "why": "A supplied verification must be confirmed; active/code/title cannot override this refusal."
+      },
+      {
+        "id": "diabetes_verification_unknown", "title": "Diabetes", "code_system": "icd10", "code": "E11.9",
+        "clinical_status": "active", "verification_status": "unknown",
+        "diabetes": false, "hypertension": false,
+        "glucose_range": [3.9, 7.8], "range_source": "general",
+        "within_count": 0, "within_percent": 0, "range_verdict": "high_range",
+        "why": "A supplied verification must be confirmed; active/code/title cannot override this refusal."
+      },
+      {
+        "id": "diabetes_verification_empty", "title": "Diabetes", "code_system": "icd10", "code": "E11.9",
+        "clinical_status": "active", "verification_status": "",
+        "diabetes": false, "hypertension": false,
+        "glucose_range": [3.9, 7.8], "range_source": "general",
+        "within_count": 0, "within_percent": 0, "range_verdict": "high_range",
+        "why": "A supplied verification must be confirmed; active/code/title cannot override this refusal."
+      },
+      {
+        "id": "diabetes_uncoded_resolved", "title": "Diabetes", "code_system": null, "code": null,
+        "clinical_status": "resolved",
+        "diabetes": false, "hypertension": false,
+        "glucose_range": [3.9, 7.8], "range_source": "general",
+        "within_count": 0, "within_percent": 0, "range_verdict": "high_range",
+        "why": "Structured resolution overrides an affirmative uncoded title."
+      },
+      {
+        "id": "diabetes_uncoded_refuted", "title": "Diabetes", "code_system": null, "code": null,
+        "verification_status": "refuted",
+        "diabetes": false, "hypertension": false,
+        "glucose_range": [3.9, 7.8], "range_source": "general",
+        "within_count": 0, "within_percent": 0, "range_verdict": "high_range",
+        "why": "Structured refutation overrides an affirmative uncoded title."
+      },
+      {
+        "id": "diabetes_status_normalisation", "title": "Condition", "code_system": " ICD10 ", "code": " e11.9 ",
+        "clinical_status": " ACTIVE ", "verification_status": " CONFIRMED ",
+        "diabetes": true, "hypertension": false,
+        "glucose_range": [3.9, 10], "range_source": "condition",
+        "within_count": 5, "within_percent": 100, "range_verdict": "normal_range",
+        "why": "Whitespace and case do not change structured code/status identity."
+      },
+      {
+        "id": "diabetes_snomed", "title": "Condition", "code_system": "snomed", "code": "44054006",
+        "diabetes": true, "hypertension": false,
+        "glucose_range": [3.9, 10], "range_source": "condition",
+        "within_count": 5, "within_percent": 100, "range_verdict": "normal_range",
+        "why": "Exact curated SNOMED diabetes code establishes identity."
+      },
+      {
+        "id": "diabetes_snomed_resolved", "title": "Diabetes", "code_system": "snomed", "code": "44054006",
+        "clinical_status": "resolved",
+        "diabetes": false, "hypertension": false,
+        "glucose_range": [3.9, 7.8], "range_source": "general",
+        "within_count": 0, "within_percent": 0, "range_verdict": "high_range",
+        "why": "Resolution overrides even an exact SNOMED code."
+      },
+      {
+        "id": "diabetes_snomed_prefix", "title": "Diabetes", "code_system": "snomed", "code": "440540060",
+        "diabetes": false, "hypertension": false,
+        "glucose_range": [3.9, 7.8], "range_source": "general",
+        "within_count": 0, "within_percent": 0, "range_verdict": "high_range",
+        "why": "A numeric prefix is not SNOMED ancestry; a supplied nonmatching code blocks title fallback."
+      },
+      {
+        "id": "diabetes_other_code", "title": "Diabetes", "code_system": "icd10", "code": "J45",
+        "diabetes": false, "hypertension": false,
+        "glucose_range": [3.9, 7.8], "range_source": "general",
+        "within_count": 0, "within_percent": 0, "range_verdict": "high_range",
+        "why": "A supplied asthma code does not establish diabetes; title fallback is disabled."
+      },
+      {
+        "id": "diabetes_prediabetes_code", "title": "Diabetes", "code_system": "icd10", "code": "R73.03",
+        "diabetes": false, "hypertension": false,
+        "glucose_range": [3.9, 7.8], "range_source": "general",
+        "within_count": 0, "within_percent": 0, "range_verdict": "high_range",
+        "why": "A supplied prediabetes code does not establish diabetes."
+      },
+      {
+        "id": "diabetes_unknown_system", "title": "Diabetes", "code_system": "custom", "code": "E11.9",
+        "diabetes": false, "hypertension": false,
+        "glucose_range": [3.9, 7.8], "range_source": "general",
+        "within_count": 0, "within_percent": 0, "range_verdict": "high_range",
+        "why": "An unsupported supplied coding system cannot be guessed from its title."
+      },
+      {
+        "id": "diabetes_missing_system", "title": "Diabetes", "code_system": null, "code": "E11.9",
+        "diabetes": false, "hypertension": false,
+        "glucose_range": [3.9, 7.8], "range_source": "general",
+        "within_count": 0, "within_percent": 0, "range_verdict": "high_range",
+        "why": "A supplied code without a system is not a verified diabetes identity."
+      },
+      {
+        "id": "diabetes_missing_code", "title": "Diabetes", "code_system": "icd10", "code": null,
+        "diabetes": true, "hypertension": false,
+        "glucose_range": [3.9, 10], "range_source": "condition",
+        "within_count": 5, "within_percent": 100, "range_verdict": "normal_range",
+        "why": "No code is supplied, so the affirmative title supplies identity."
+      },
+      {
+        "id": "diabetes_active_ambiguous_title", "title": "Suspected diabetes", "code_system": null, "code": null,
+        "clinical_status": "active",
+        "diabetes": false, "hypertension": false,
+        "glucose_range": [3.9, 7.8], "range_source": "general",
+        "within_count": 0, "within_percent": 0, "range_verdict": "high_range",
+        "why": "Active alone supplies no identity; the uncoded nonaffirmative title fails the whole-title rule."
+      },
+      {
+        "id": "diabetes_family_record", "title": "Diabetes", "code_system": "icd10", "code": "E11.9",
+        "record_type": "family_history", "clinical_status": "active",
+        "diabetes": false, "hypertension": false,
+        "glucose_range": [3.9, 7.8], "range_source": "general",
+        "within_count": 0, "within_percent": 0, "range_verdict": "high_range",
+        "why": "Record type excludes family history before any coding or status."
+      },
+      {
+        "id": "diabetes_future_onset", "title": "Diabetes", "code_system": "icd10", "code": "E11.9",
+        "occurred_on": "2026-10-17", "clinical_status": "active",
+        "diabetes": false, "hypertension": false,
+        "glucose_range": [3.9, 7.8], "range_source": "general",
+        "within_count": 0, "within_percent": 0, "range_verdict": "high_range",
+        "why": "A future onset is not current at as_of."
+      },
+      {
+        "id": "diabetes_onset_today", "title": "Diabetes", "code_system": "icd10", "code": "E11.9",
+        "occurred_on": "2026-10-16", "clinical_status": "active",
+        "diabetes": true, "hypertension": false,
+        "glucose_range": [3.9, 10], "range_source": "condition",
+        "within_count": 5, "within_percent": 100, "range_verdict": "normal_range",
+        "why": "Onset on as_of is current."
+      },
+      {
+        "id": "diabetes_missing_onset", "title": "Diabetes", "code_system": "icd10", "code": "E11.9",
+        "occurred_on": null, "clinical_status": "active",
+        "diabetes": true, "hypertension": false,
+        "glucose_range": [3.9, 10], "range_source": "condition",
+        "within_count": 5, "within_percent": 100, "range_verdict": "normal_range",
+        "why": "Absent onset does not negate an otherwise eligible coded condition."
+      },
+      {
+        "id": "diabetes_abated", "title": "Diabetes", "code_system": "icd10", "code": "E11.9",
+        "ended_on": "2026-10-15", "clinical_status": "active",
+        "diabetes": false, "hypertension": false,
+        "glucose_range": [3.9, 7.8], "range_source": "general",
+        "within_count": 0, "within_percent": 0, "range_verdict": "high_range",
+        "why": "An abatement/end date excludes the record even with active status."
+      },
+      {
+        "id": "diabetes_abated_today", "title": "Diabetes", "code_system": "icd10", "code": "E11.9",
+        "ended_on": "2026-10-16", "clinical_status": "active",
+        "diabetes": false, "hypertension": false,
+        "glucose_range": [3.9, 7.8], "range_source": "general",
+        "within_count": 0, "within_percent": 0, "range_verdict": "high_range",
+        "why": "An end date on as_of excludes the record."
+      },
+      {
+        "id": "diabetes_future_end", "title": "Diabetes", "code_system": "icd10", "code": "E11.9",
+        "ended_on": "2026-10-17", "clinical_status": "active",
+        "diabetes": false, "hypertension": false,
+        "glucose_range": [3.9, 7.8], "range_source": "general",
+        "within_count": 0, "within_percent": 0, "range_verdict": "high_range",
+        "why": "Conservatively retain the existing ongoing-only contract: any supplied end date excludes the record."
+      },
+      {
+        "id": "hypertension_resolved", "title": "Hypertension", "code_system": "icd10", "code": "I10",
+        "clinical_status": "resolved",
+        "diabetes": false, "hypertension": false,
+        "glucose_range": [3.9, 7.8], "range_source": "general",
+        "within_count": 0, "within_percent": 0, "range_verdict": "high_range",
+        "why": "The same structured status gate excludes hypertension."
+      },
+      {
+        "id": "hypertension_refuted", "title": "Hypertension", "code_system": "snomed", "code": "59621000",
+        "verification_status": "refuted",
+        "diabetes": false, "hypertension": false,
+        "glucose_range": [3.9, 7.8], "range_source": "general",
+        "within_count": 0, "within_percent": 0, "range_verdict": "high_range",
+        "why": "The same verification gate excludes hypertension."
+      }
+    ]
+  },
+  "consensus": [
+    {
+      "unit": "mmol/L", "edges": [3, 3.9, 10, 13.9],
+      "keys": ["very_low", "low", "target", "high", "very_high"],
+      "lo_inclusive": [false, true, true, false, false],
+      "hi_inclusive": [false, false, true, true, false],
+      "values": [2.999, 3, 3.899, 3.9, 10, 10.001, 13.9, 13.901],
+      "indices": [0, 1, 1, 2, 2, 3, 3, 4]
+    },
+    {
+      "unit": "mg/dL", "edges": [54, 70, 180, 250],
+      "keys": ["very_low", "low", "target", "high", "very_high"],
+      "lo_inclusive": [false, true, true, false, false],
+      "hi_inclusive": [false, false, true, true, false],
+      "values": [53.999, 54, 69.999, 70, 180, 180.001, 250, 250.001],
+      "indices": [0, 1, 1, 2, 2, 3, 3, 4]
+    }
+  ],
+  "personal": {"unit": "mmol/L", "low": 5, "high": 7, "values": [3.9, 5, 7, 10, 12], "within_count": 2, "within_seconds": 900},
+  "custom_cumulative": [
+    {"name": "Water intake", "expected": true},
+    {"name": "Mood", "expected": false},
+    {"name": null, "expected": false}
+  ],
+  "general_references": [
+    {"metric": "blood_glucose", "unit": "mmol/L", "range": [3.9, 7.8]},
+    {"metric": "blood_glucose", "unit": null, "range": [3.9, 7.8]},
+    {"metric": "blood_glucose", "unit": "mg/dL", "range": [70.27098, 140.54196]},
+    {"metric": "blood_glucose", "unit": "mg / dl", "range": [70.27098, 140.54196]},
+    {"metric": "blood_glucose", "unit": "cups", "range": null},
+    {"metric": "temperature", "unit": "°C", "range": [36.1, 37.2]},
+    {"metric": "temperature", "unit": "°F", "range": [96.98, 98.96]},
+    {"metric": "temperature", "unit": null, "range": [36.1, 37.2]},
+    {"metric": "temperature", "unit": "cups", "range": null}
+  ],
+  "agp": {
+    "note": "AGP slot and quantile vectors for web AgpChart, Android ui/AgpChart.kt, iOS UI/AgpChart.swift and the server _agp_profile.",
+    "quantiles": [
+      {"values": [0, 10], "q": [0.05, 0.25, 0.5, 0.75, 0.95], "expected": [0.5, 2.5, 5, 7.5, 9.5]},
+      {"values": [7], "q": [0.05, 0.25, 0.5, 0.75, 0.95], "expected": [7, 7, 7, 7, 7]},
+      {"values": [], "q": [0.05, 0.5, 0.95], "expected": [null, null, null]}
+    ],
+    "slots": [
+      {"at": "2026-10-16T00:15:00Z", "tz": "Asia/Kathmandu", "slots": 48, "slot": 12},
+      {"at": "2026-10-25T01:30:00+01:00", "tz": "Europe/London", "slots": 48, "slot": 3},
+      {"at": "2026-10-25T01:30:00+00:00", "tz": "Europe/London", "slots": 48, "slot": 3}
+    ],
+    "clinical": {"case": "complete", "tz": "Europe/London", "slots": [18, 19, 20], "n": [2, 2, 1], "p50": [4.45, 8.5, 12]}
+  }
+}

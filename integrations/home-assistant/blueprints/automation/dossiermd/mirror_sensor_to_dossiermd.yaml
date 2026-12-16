@@ -1,0 +1,107 @@
+# SPDX-License-Identifier: LicenseRef-PolyForm-Shield-1.0.0
+# Licensed under the PolyForm Shield License 1.0.0: https://polyformproject.org/licenses/shield/1.0.0
+# Required Notice: Copyright 2026 DossierMD (https://github.com/Dossiermd/dossiermd-core)
+blueprint:
+  name: Mirror a Home Assistant sensor into DossierMD
+  description: >-
+    Forward readings from any Home Assistant sensor — a smart scale, a blood-pressure
+    cuff, a thermometer, a wearable's step count — into a person's DossierMD record.
+
+
+    The automation fires when the sensor reports a new value and logs it as a
+    measurement. Re-sends of the same reading are ignored server-side (the service sends
+    an idempotency key derived from the reading), so a restart or a flapping sensor will
+    not create duplicates.
+
+
+    Requires a DossierMD API key with write access. Create one under Settings → Advanced →
+    Developer on the web, or Settings → Advanced → API keys on Android or iOS, and choose
+    "Read & write".
+  domain: automation
+  source_url: https://github.com/Dossiermd/dossiermd-core/blob/main/integrations/home-assistant/blueprints/automation/dossiermd/mirror_sensor_to_dossiermd.yaml
+  input:
+    source_sensor:
+      name: Source sensor
+      description: The Home Assistant sensor to mirror.
+      selector:
+        entity:
+          domain: sensor
+    person_device:
+      name: Person
+      description: The DossierMD person to record the reading against.
+      selector:
+        device:
+          integration: dossiermd
+    metric:
+      name: Metric
+      description: >-
+        Which DossierMD vital this sensor represents. Choose "other" to create your own
+        named series, and fill in the custom metric name below.
+      selector:
+        select:
+          options:
+            - alcohol_units
+            - blood_glucose
+            - bmi
+            - cigarettes
+            - head_circumference
+            - heart_rate
+            - height
+            - hip
+            - inr
+            - other
+            - oxygen_saturation
+            - peak_flow
+            - respiratory_rate
+            - steps
+            - temperature
+            - waist
+            - weight
+    unit:
+      name: Unit
+      description: >-
+        The unit to record, such as kg, mmol/L or °C. Leave empty to use whatever unit
+        the source sensor reports.
+      default: ""
+      selector:
+        text:
+    custom_metric:
+      name: Custom metric name
+      description: Only used when the metric above is "other". Reusing the same name keeps readings in one series.
+      default: ""
+      selector:
+        text:
+
+mode: queued
+max: 10
+
+triggers:
+  - trigger: state
+    entity_id: !input source_sensor
+
+conditions:
+  # Ignore the non-numeric states every sensor passes through (startup, a device going
+  # offline) — they are not readings and would be rejected by the API anyway.
+  - condition: template
+    value_template: >-
+      {{ trigger.to_state is not none
+         and trigger.to_state.state not in ['unknown', 'unavailable', 'none', '']
+         and is_number(trigger.to_state.state) }}
+
+actions:
+  - action: dossiermd.log_measurement
+    target:
+      device_id: !input person_device
+    data:
+      metric: !input metric
+      value: "{{ trigger.to_state.state | float }}"
+      measured_at: "{{ trigger.to_state.last_changed.isoformat() }}"
+      # Falls back to the source sensor's own unit. An empty result is treated as
+      # "not supplied" by the service, so no branching is needed here.
+      unit: >-
+        {{ configured_unit if configured_unit
+           else trigger.to_state.attributes.get('unit_of_measurement', '') }}
+      custom_metric: !input custom_metric
+
+variables:
+  configured_unit: !input unit

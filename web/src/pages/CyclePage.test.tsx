@@ -1,0 +1,213 @@
+import { FeatureFlagProvider } from "@/lib/featureFlags";
+import { RouteFocusProvider, RouteFocusFallback, useRouteFocus } from "@/components/RouteFocus";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { MemoryRouter, Route, Routes, useLocation, type RouteObject } from "react-router-dom";
+import { APP_ROUTES } from "@/App";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { api, sessionEpoch } from "@/lib/api";
+import { clearUserFormatPreferences, setUserFormatPreferences, setUserTempUnit } from "@/lib/utils";
+import { CyclePage } from "./CyclePage";
+import { completeHistoryOf } from "@/lib/historyPage";
+
+const hidden = vi.hoisted(() => ({ keys: ["cycle"] }));
+vi.mock("@/providers/AuthProvider", () => ({ useAuth: () => ({ user: { id: "u1", hidden_features: hidden.keys } }) }));
+vi.mock("@/providers/UnitProvider", () => ({ useUnit: () => ({ activeUnit: { id: "f1" } }) }));
+vi.mock("@/lib/memberRoute", () => ({ useMemberRoute: () => ({ activeMember: "m1" }) }));
+vi.mock("@/lib/roles", () => ({ useUnitRole: () => ({ canEdit: true }) }));
+vi.mock("@/lib/api", async (original) => {
+  const actual = await original<typeof import("@/lib/api")>();
+  return { ...actual, api: { ...actual.api,
+    listMembers: vi.fn(), listCycle: vi.fn(), listPregnancies: vi.fn(),
+    getCyclePreference: vi.fn(), unitUsage: vi.fn(), featureFlags: vi.fn(),
+  } };
+});
+// The real App.tsx wiring, not a copy: the leaf elements of the two routes, found in APP_ROUTES.
+const realRoute = (routes: RouteObject[], path: string): RouteObject | undefined => {
+  for (const r of routes) {
+    if (r.path === path) return r;
+    const hit = r.children && realRoute(r.children, path);
+    if (hit) return hit;
+  }
+};
+const intimacyRoutes = (
+  <Routes>
+    <Route path="/intimacy/:memberId?" element={realRoute(APP_ROUTES, "intimacy/:memberId?")!.element} />
+    <Route path="/cycle/:memberId?" element={realRoute(APP_ROUTES, "cycle/:memberId?")!.element} />
+    <Route path="/" element={<h1>Home</h1>} />
+  </Routes>
+);
+beforeEach(() => {
+  hidden.keys = ["cycle"];
+  vi.mocked(api.listMembers).mockResolvedValue([{ id: "m1", user_id: "u1", sex: "male", display_name: "Robert" }] as never);
+  vi.mocked(api.listCycle).mockResolvedValue([{ id: "c1", member_id: "m1", logged_on: "2026-10-01", sexual_activity: "protected", symptoms: [] }] as never);
+  vi.mocked(api.featureFlags).mockResolvedValue({ cycle: false, intimacy_log: true });
+});
+
+it("respects the person's hidden intimacy feature", async () => {
+  hidden.keys = ["cycle", "intimacy_log"];
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  client.setQueryData(["feature-flags", "u1", sessionEpoch(), "f1"], { cycle: false, intimacy_log: true });
+  render(<QueryClientProvider client={client}><FeatureFlagProvider><MemoryRouter initialEntries={["/intimacy/m1"]}>
+    {intimacyRoutes}
+  </MemoryRouter></FeatureFlagProvider></QueryClientProvider>);
+  expect(await screen.findByText("Intimacy quick-log is switched off")).toBeTruthy();
+  expect(api.listCycle).not.toHaveBeenCalled();
+});
+
+it("redirects when the intimacy feature is disabled", async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  client.setQueryData(["feature-flags", "u1", sessionEpoch(), "f1"], { cycle: false, intimacy_log: false });
+  render(<QueryClientProvider client={client}><FeatureFlagProvider><MemoryRouter initialEntries={["/intimacy/m1"]}>
+    {intimacyRoutes}
+  </MemoryRouter></FeatureFlagProvider></QueryClientProvider>);
+  expect(await screen.findByRole("heading", { name: "Home" })).toBeTruthy();
+  expect(api.listCycle).not.toHaveBeenCalled();
+});
+afterEach(() => { cleanup(); vi.clearAllMocks(); setUserTempUnit(null); });
+
+it("shows intimacy days for a man with no period data while Cycle is disabled and hidden", async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(<QueryClientProvider client={client}><FeatureFlagProvider><MemoryRouter initialEntries={["/intimacy/m1"]}>
+    {intimacyRoutes}
+  </MemoryRouter></FeatureFlagProvider></QueryClientProvider>);
+  expect(await screen.findByText("Protected")).toBeTruthy();
+  expect(screen.getByRole("heading", { level: 1, name: "Intimacy" })).toBeTruthy();
+  expect(document.body.textContent).not.toMatch(/cycle|period/i);
+  expect(screen.queryByText(/Log your most recent period/)).toBeNull();
+  expect(screen.queryByRole("button", { name: "Log today" })).toBeNull();
+  expect(api.listCycle).toHaveBeenCalledWith("f1", "m1", true);
+  expect(api.listPregnancies).not.toHaveBeenCalled();
+  expect(api.getCyclePreference).not.toHaveBeenCalled();
+});
+
+it("sends the old Cycle intimacy bookmark to the Intimacy page, keeping the person", async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(<QueryClientProvider client={client}><FeatureFlagProvider><MemoryRouter initialEntries={["/cycle/m1?view=intimacy"]}>
+    {intimacyRoutes}
+    <LocationProbe />
+  </MemoryRouter></FeatureFlagProvider></QueryClientProvider>);
+  expect(await screen.findByRole("heading", { level: 1, name: "Intimacy" })).toBeTruthy();
+  expect(screen.getByTestId("loc").textContent).toBe("/intimacy/m1");
+});
+
+it("offers Log intimacy on the page itself, opening the existing dialog, with Cycle off", async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(<QueryClientProvider client={client}><FeatureFlagProvider><MemoryRouter initialEntries={["/intimacy/m1"]}>
+    {intimacyRoutes}
+  </MemoryRouter></FeatureFlagProvider></QueryClientProvider>);
+  fireEvent.click(await screen.findByRole("button", { name: /Log intimacy/ }));
+  const dialog = await screen.findByRole("dialog");
+  expect(within(dialog).getByRole("button", { name: "Protected" })).toBeTruthy();
+  expect(within(dialog).getByRole("button", { name: "Unprotected" })).toBeTruthy();
+});
+
+it("says plainly, without naming Cycle, where entries are kept when there are none", async () => {
+  vi.mocked(api.listCycle).mockResolvedValue([] as never);
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(<QueryClientProvider client={client}><FeatureFlagProvider><MemoryRouter initialEntries={["/intimacy/m1"]}>
+    {intimacyRoutes}
+  </MemoryRouter></FeatureFlagProvider></QueryClientProvider>);
+  expect(await screen.findByText(/Entries are saved here, and never included in reports or shares\./)).toBeTruthy();
+});
+
+describe("CyclePage account reminder clocks", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-06-22T12:00:00Z"));
+    setUserFormatPreferences({ country: "GB", timezone: "UTC" }, { locale: "en-US", timezone: "America/New_York" });
+  });
+  afterEach(() => { clearUserFormatPreferences(); vi.useRealTimers(); });
+
+  it.each([["08:05", "Daily at 08:05 — “Log your cycle”", "Daily at 8:05 AM — “Log your cycle”"], [null, "Daily — “Log your cycle”", "Daily — “Log your cycle”"], ["bad-clock", "Daily at Time unavailable — “Log your cycle”", "Daily at Time unavailable — “Log your cycle”"]])(
+    "formats reminders and updates them in place: %s", (clock, gb, us) => {
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+      client.setQueryData(["members", "f1"], [{ id: "m1", user_id: "u1", sex: "female", display_name: "Alice" }]);
+      client.setQueryData(["cycle", "f1", "m1"], [{ id: "log", member_id: "m1", logged_on: "2026-06-21", flow: "light", symptoms: [] }]);
+      client.setQueryData(["pregnancies", "f1", "m1"], completeHistoryOf([]));
+      client.setQueryData(["cycle-preference", "f1", "m1"], {});
+      client.setQueryData(["usage", "f1"], {});
+      client.setQueryData(["events", "f1", "m1"], [{ id: "clock-event", member_id: "m1", event_type: "cycle", status: "scheduled", scheduled_for: "2026-06-22", scheduled_time: clock }]);
+      render(<QueryClientProvider client={client}><FeatureFlagProvider><MemoryRouter><CyclePage /></MemoryRouter></FeatureFlagProvider></QueryClientProvider>);
+      expect(screen.getByText(gb!)).toBeTruthy();
+      act(() => setUserFormatPreferences({ country: "US", timezone: "UTC" }, { locale: "en-GB", timezone: "Asia/Kathmandu" }));
+      expect(screen.getByText(us!)).toBeTruthy();
+    },
+  );
+});
+
+// DECIMAL_FORM_CASE D21.bbt
+it.each([["c", "36,2", 36.2], ["f", "97,2", (97.2 - 32) * 5 / 9]] as const)("BBT %s commaAndDotReachTheRealSave and malformedNonblankBlocksTheRealSave", async (unit, raw, expected) => {
+  setUserTempUnit(unit);
+  const save = vi.spyOn(api, "logCycle").mockResolvedValue({} as never);
+  const client = new QueryClient({defaultOptions:{queries:{retry:false,staleTime:Infinity}}});
+  vi.spyOn(client, "invalidateQueries").mockResolvedValue();
+  for (const [key, value] of [["members", [{id:"m1",is_self:true,sex:"female",display_name:"Maya"}]], ["cycle", []], ["pregnancies", []], ["cycle-preference", {}], ["usage", {}], ["events", []]] as const) client.setQueryData(key === "members" || key === "usage" ? [key,"f1"] : [key,"f1","m1"],value);
+  render(<QueryClientProvider client={client}><FeatureFlagProvider><MemoryRouter><CyclePage /></MemoryRouter></FeatureFlagProvider></QueryClientProvider>);
+  fireEvent.click(screen.getByRole("button",{name:"Log today"}));
+  fireEvent.click(screen.getByText("Fertility & temperature (optional)"));
+  const field = screen.getByLabelText(`Basal temp (${unit === "c" ? "°C" : "°F"})`) as HTMLInputElement;
+  fireEvent.change(field,{target:{value:"1e3"}}); fireEvent.click(screen.getByRole("button", {name:"Save entry"}));
+  expect(field.value).toBe("1e3"); expect(save).not.toHaveBeenCalled();
+  fireEvent.change(field,{target:{value:raw}}); fireEvent.click(screen.getByRole("button", {name:"Save entry"}));
+  await waitFor(() => expect(save).toHaveBeenCalledOnce());
+  expect(save.mock.calls[0][1].member_id).toBe("m1");
+  expect(save.mock.calls[0][1].bbt).toBeCloseTo(expected, 10);
+  save.mockRestore();
+});
+
+
+function LocationProbe() {
+  return <span data-testid="loc">{useLocation().pathname}</span>;
+}
+function FocusPageHeading() {
+  const { requestHeadingFocus } = useRouteFocus();
+  return <button onClick={requestHeadingFocus}>Focus page heading</button>;
+}
+it.each([false, true])("registers its real h1 for route focus instead of the shell fallback (intimacy=%s)", async intimacy => {
+  hidden.keys = [];
+  const client = new QueryClient({defaultOptions: {queries: {retry: false, staleTime: Infinity}}});
+  client.setQueryData(["feature-flags", "u1", sessionEpoch(), "f1"], { cycle: true, intimacy_log: true });
+  for (const [key, value] of [["members", [{id: "m1", is_self: true, sex: "female", display_name: "Maya"}]], ["cycle", []], ["pregnancies", []], ["cycle-preference", {}], ["usage", {}], ["events", []]] as const)
+    client.setQueryData(key === "members" || key === "usage" ? [key,"f1"] : [key,"f1","m1"], value);
+  render(<QueryClientProvider client={client}><FeatureFlagProvider><MemoryRouter initialEntries={[intimacy ? "/intimacy/m1" : "/cycle/m1"]}>
+    <RouteFocusProvider><RouteFocusFallback /><FocusPageHeading /><CyclePage intimacy={intimacy} /></RouteFocusProvider>
+  </MemoryRouter></FeatureFlagProvider></QueryClientProvider>);
+  await waitFor(() => expect(screen.queryByRole("heading", {name: "Health record"})).toBeNull());
+  const heading = screen.getByRole("heading", {level: 1, name: intimacy ? "Intimacy" : "Cycle"});
+  fireEvent.click(screen.getByRole("button", {name: "Focus page heading"}));
+  await waitFor(() => expect(document.activeElement).toBe(heading));
+});
+
+// The cycle logger freezes its whole-day body (mood, notes, privacy) once.
+// After a committed save whose answer was lost, Retry sends the original key and bytes to
+// logCycle even when the committed day lands in a background read.
+it("retries a lost whole-day cycle save with its original key and body", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-10-16T12:00:00Z"));
+  const save = vi.spyOn(api, "logCycle")
+    .mockRejectedValueOnce(new TypeError("Fictional response lost after commit"))
+    .mockResolvedValue({ id: "c-saved", idempotent_replay: true } as never);
+  try {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+    vi.spyOn(client, "invalidateQueries").mockResolvedValue();
+    for (const [key, value] of [["members", [{ id: "m1", is_self: true, sex: "female", display_name: "Maya" }]], ["cycle", []], ["pregnancies", []], ["cycle-preference", {}], ["usage", {}], ["events", []]] as const) client.setQueryData(key === "members" || key === "usage" ? [key, "f1"] : [key, "f1", "m1"], value);
+    render(<QueryClientProvider client={client}><MemoryRouter><CyclePage /></MemoryRouter></QueryClientProvider>);
+    fireEvent.click(screen.getByRole("button", { name: "Log today" }));
+    fireEvent.click(within(screen.getByRole("radiogroup", { name: "Mood" })).getByRole("radio", { name: "calm" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: /Keep this day private/ }));
+    fireEvent.change(screen.getByLabelText("Notes"), { target: { value: "Fictional cycle note café 🌱" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save entry" }));
+    await waitFor(() => expect(save).toHaveBeenCalledOnce());
+    expect((await screen.findByRole("alert")).textContent).toContain("We couldn't confirm whether this was saved. Your details are still here.");
+    expect(screen.getByLabelText("Notes").matches(":disabled")).toBe(true);
+    act(() => client.setQueryData(["cycle", "f1", "m1"], [{ id: "c-saved", member_id: "m1", logged_on: "2026-10-16", flow: null, mood: "calm", notes: "Fictional cycle note café 🌱", symptoms: [], exclude_from_processing: true }]));
+    expect((screen.getByLabelText("Notes") as HTMLTextAreaElement).value).toBe("Fictional cycle note café 🌱");
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
+    const [first, second] = save.mock.calls;
+    expect(second).toEqual(first);
+    expect(first[1]).toMatchObject({ member_id: "m1", logged_on: "2026-10-16", mood: "calm", notes: "Fictional cycle note café 🌱", exclude_from_processing: true });
+    expect((first[2] as { idempotencyKey?: string } | undefined)?.idempotencyKey).toMatch(/^[A-Za-z0-9_-]{8,64}$/);
+  } finally { save.mockRestore(); vi.useRealTimers(); }
+});

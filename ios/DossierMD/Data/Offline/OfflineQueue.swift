@@ -1,0 +1,518 @@
+import CryptoKit
+import Foundation
+
+/// Durable FIFO of quick-log writes captured offline, stored as ONE
+/// encrypted file per user (`<baseDir>/<userId>/queue.bin`) sealed via [VaultCodec] with the
+/// user-scoped AAD `"offline:<userId>::queue"` — a queued write is evidence of the entry it
+/// describes, so it's encrypted exactly like the snapshot and wiped with it.
+///
+/// Thread-safe: one lock serializes the in-memory list, durable persistence and synchronous
+/// owner invalidation; [OfflineVault.queue] hands out one shared instance per user so
+/// app-task enqueues and the replay drain never race. Every mutation persists atomically
+/// (Foundation `.atomic` = temp + rename); an empty queue deletes the file.
+/// [baseDir]/[key] are injected so `OfflineQueueTests` runs with a temp dir + software key.
+///
+/// The persisted plaintext is `{"schema_version": 1, "entries": [...]}` ([QUEUE_SCHEMA_VERSION]).
+/// A bare JSON array is the pre-version layout (schema 0) and is read as such, then written back
+/// versioned by the next mutation. "Cannot open" is never "empty" ([QueueOpen]): a file that is
+/// present but cannot be decrypted or parsed, was written at a NEWER schema version, or whose key
+/// cannot be read stays byte for byte where it is; nothing is written over it, new captures are
+/// refused ([QueueCannotOpenError]) and every access tries the read again. One entry that does
+/// not decode does not cost the others: the readable entries load, and the raw one is kept and
+/// written back after them on every rewrite. Deliberate wipes go through [OfflineVault], which
+/// deletes the file whatever its state.
+///
+/// Port of data/offline/OfflineQueue.kt.
+
+/// The queue file's schema version. TWIN: Android data/offline/OfflineQueue.kt.
+let QUEUE_SCHEMA_VERSION = 1
+
+/// The one line shown wherever the queue's count is read while it cannot be opened.
+/// TWIN: Android `QUEUE_CANNOT_OPEN_MESSAGE` (identical text).
+let QUEUE_CANNOT_OPEN_MESSAGE = "Entries waiting to be sent can't be opened on this device right now. They are kept."
+
+/// The sign-out confirmation's line for the same state: signing out deletes the queue file.
+let QUEUE_CANNOT_OPEN_SIGN_OUT = "Entries waiting to be sent can't be opened on this device right now. Signing out deletes them."
+
+/// What opening the queue found. TWIN: Android `QueueOpen`.
+enum QueueOpen {
+    case entries([OfflineQueue.PendingWrite])
+    case empty
+    case cannotOpen
+}
+
+/// A mutation refused because the queue file is present but cannot be opened. Nothing was written.
+struct QueueCannotOpenError: LocalizedError {
+    var errorDescription: String? { QUEUE_CANNOT_OPEN_MESSAGE }
+}
+
+final class OfflineQueue {
+    static let didChange = Notification.Name("DossierMD.OfflineQueue.changed")
+    let sender = CaptureSender()
+    let retryClock: RetryClock
+    /// One captured write, replayed verbatim: [method] `families/<familyId>/<pathSuffix>` with
+    /// header `Idempotency-Key: <idempotencyKey>` and [bodyJson] as the JSON body. The body
+    /// already carries its capture-time timestamps (measured_at/taken_at/night_of), so a dose
+    /// logged offline at 09:00 replays as 09:00, not at replay time.
+    struct PendingWrite: Codable {
+        let idempotencyKey: String // fresh UUID; matches the backend's ^[A-Za-z0-9_-]{8,64}$
+        let kind: String // measurement | dose | sleep | supplement_intake | workout
+        let familyId: String
+        let pathSuffix: String // measurements | doses | sleep-entries | supplements/<id>/log | workout-sessions
+        let bodyJson: String
+        let capturedAtEpochMs: Int64
+        var failureStatus: Int? = nil
+        var retryBlockedReason: String? = nil
+        var lastObservedAtEpochMs: Int64? = nil
+        // POST for every create; PUT for the per-day journal upsert (`replayIsPut`). Entries
+        // persisted before the field existed are read back as POST (the decoder below). Twin of
+        // Android `PendingWrite.method`.
+        var method: String = "POST"
+        // How many drains this entry got a 5xx while DossierMD accepted another write — a server
+        // error its own body causes, not an outage ([recordServerFailure]). Reset by a retry. An
+        // entry persisted before the field existed reads back as 0 (the decoder below). Twin of
+        // Android `PendingWrite.serverFailures`.
+        var serverFailures: Int = 0
+        var confirmedId: String? = nil
+        var acknowledgedAtEpochMs: Int64? = nil
+        var failureBody: String? = nil
+        var notificationId: String? = nil
+        var sourceDocumentId: String? = nil // encrypted local review routing; never sent to the API
+
+        /// Whether this row is still in the drain and WILL be sent — the queue's own definition,
+        /// so a reader never has to infer it from [failureStatus]. Twin of Android `willReplay`.
+        /// Refusals, acknowledgements and clock/age parks all stop replay. Projections must keep
+        /// this decision; Android ui/EntryFeedState.kt copies it into QueuedWrite.willReplay.
+        var willReplay: Bool { failureStatus == nil && confirmedId == nil && retryBlockedReason == nil }
+    }
+
+    /// One persisted entry: a write this build can read, or the raw JSON of one it cannot.
+    private struct Slot: Codable {
+        let write: PendingWrite?
+        let raw: JSONValue
+
+        init(_ write: PendingWrite) { self.write = write; raw = .null }
+        init(raw: JSONValue) { write = nil; self.raw = raw }
+
+        init(from decoder: Decoder) throws {
+            write = try? PendingWrite(from: decoder)
+            raw = try write == nil ? JSONValue(from: decoder) : .null
+        }
+
+        func encode(to encoder: Encoder) throws {
+            if let write { try write.encode(to: encoder) } else { try raw.encode(to: encoder) }
+        }
+    }
+
+    private struct QueueFile: Codable {
+        var schema_version: Int
+        var entries: [Slot]
+    }
+
+    private let baseDir: URL
+    private let key: () -> SymmetricKey?
+    private let userId: String
+    /// The file is present and could not be opened at the last attempt. Guarded by [lock].
+    private var cannotOpen = false
+    /// Entries of the opened file this build could not decode, kept verbatim for every rewrite.
+    private var kept: [JSONValue] = []
+    private var openedCannotOpen = false
+
+    private let encoder = JSONEncoder()
+    private let decoder = JSONDecoder()
+    private var loaded = false
+    private var entries: [PendingWrite] = []
+    private struct AgeAnchor { let age: Int64; let wall: Int64; let mono: Int64 }
+    private var ageAnchors: [String: AgeAnchor] = [:]
+    private var receipts: [String: PendingWrite] = [:]
+    private let lock = NSLock()
+    // This lock protects only a reference copy, never file/key work.
+    private let memoryLock = NSLock()
+    private var unreconciledKeys: Set<String> = []
+    private var opened: [PendingWrite]?
+    private var valid = true
+
+    private func locked<T>(_ block: () throws -> T) rethrows -> T {
+        lock.lock(); defer { lock.unlock() }
+        return try block()
+    }
+
+    func invalidate() {
+        locked { valid = false; entries = []; kept = []; cannotOpen = false; receipts = [:]; ageAnchors = [:]; loaded = true; publishMemory() }
+        DispatchQueue.main.async { NotificationCenter.default.post(name: Self.didChange, object: nil) }
+    }
+
+    init(baseDir: URL, key: @escaping () -> SymmetricKey?, userId: String, retryClock: RetryClock = .system) {
+        self.retryClock = retryClock
+        self.baseDir = baseDir
+        self.key = key
+        self.userId = userId
+    }
+
+    private var file: URL {
+        baseDir.appendingPathComponent(safeSegment(userId), isDirectory: true)
+            .appendingPathComponent("queue.bin")
+    }
+
+    private func aad() -> Data {
+        VaultCodec.aad(userId, "", "queue")
+    }
+
+    /// Read the file. Absent is empty; present but unreadable is cannot-open, never empty.
+    private func load() -> QueueOpen {
+        guard FileManager.default.fileExists(atPath: file.path) else { return .empty }
+        guard let key = key(),
+              let blob = try? Data(contentsOf: file),
+              let plain = VaultCodec.open(key, blob, aad()) else { return .cannotOpen }
+        let slots: [Slot]
+        if let current = try? decoder.decode(QueueFile.self, from: plain) {
+            // A version this build does not know (a newer build wrote it) is not ours to rewrite.
+            guard (1 ... QUEUE_SCHEMA_VERSION).contains(current.schema_version) else { return .cannotOpen }
+            slots = current.entries
+        } else if let legacy = try? decoder.decode([Slot].self, from: plain) {
+            slots = legacy // schema 0: the bare array written before the version field
+        } else {
+            return .cannotOpen
+        }
+        kept = slots.filter { $0.write == nil }.map(\.raw)
+        let list = slots.compactMap(\.write)
+        return list.isEmpty && kept.isEmpty ? .empty : .entries(list)
+    }
+
+    // Load once under the lock. While the file cannot be opened every access tries again (the key
+    // may only be unreadable until the device is first unlocked), and nothing is written.
+    private func ensureLoaded() {
+        if loaded && !cannotOpen { retireAcknowledged(); return }
+        guard valid else { return }
+        loaded = true
+        defer { publishMemory() }
+        switch load() {
+        case .cannotOpen:
+            cannotOpen = true
+        case .empty:
+            cannotOpen = false
+        case .entries(let list):
+            cannotOpen = false
+            entries.append(contentsOf: list)
+            entries.forEach(observeAge)
+            retireAcknowledged()
+        }
+    }
+
+    // TWIN: Android retireAcknowledged. Expire accepted payloads on disk access/open only.
+    private func retireAcknowledged() {
+        let cutoff = retryClock.wallMs() - 30 * 86_400_000
+        func expired(_ write: PendingWrite) -> Bool {
+            write.confirmedId != nil && (write.acknowledgedAtEpochMs ?? write.capturedAtEpochMs) <= cutoff
+        }
+        let next = entries.filter { !expired($0) }
+        if next.count != entries.count {
+            // Failed deletion keeps the prior durable model for the next access to retry.
+            guard (try? publish(next)) != nil else { return }
+        }
+        receipts = receipts.filter { !expired($0.value) }
+        publishMemory()
+    }
+
+    private func persist(_ next: [PendingWrite]) throws {
+        guard valid else { throw CocoaError(.fileWriteNoPermission) }
+        // Never write over, or delete, a file this build could not open.
+        guard !cannotOpen else { throw QueueCannotOpenError() }
+        if next.isEmpty && kept.isEmpty {
+            if FileManager.default.fileExists(atPath: file.path) { try FileManager.default.removeItem(at: file) }
+            return
+        }
+        guard let key = key() else { throw CocoaError(.fileWriteNoPermission) }
+        let json = try encoder.encode(QueueFile(
+            schema_version: QUEUE_SCHEMA_VERSION,
+            entries: next.map { Slot($0) } + kept.map { Slot(raw: $0) }
+        ))
+        let blob = VaultCodec.seal(key, json, aad())
+        try FileManager.default.createDirectory(
+            at: file.deletingLastPathComponent(), withIntermediateDirectories: true
+        )
+        try blob.write(to: file, options: .atomic)
+    }
+
+    private func publishMemory() {
+        var all = receipts
+        for item in entries { all[item.idempotencyKey] = item }
+        let snapshot = Array(all.values)
+        memoryLock.lock(); unreconciledKeys = Set(entries.map(\.idempotencyKey)); opened = snapshot; openedCannotOpen = cannotOpen; memoryLock.unlock()
+    }
+
+    private func publish(_ next: [PendingWrite], confirmed: [PendingWrite] = []) throws {
+        try persist(next)
+        entries = next
+        for item in confirmed { receipts[item.idempotencyKey] = item }
+        publishMemory()
+        DispatchQueue.main.async { NotificationCenter.default.post(name: Self.didChange, object: nil) }
+    }
+
+    func enqueue(_ entry: PendingWrite) async throws { try enqueueNow(entry) }
+
+    // TWIN: Android enqueueNow; the repository holds the vault publication boundary throughout.
+    /// `replaceRefused`: a keyed form runner corrects a capture the server REFUSED under the same
+    /// key. A refusal commits no server receipt for the key (the reservation rolls back with the
+    /// refused request), so the corrected body replaces the parked one and sends once. Only an
+    /// unconfirmed, unblocked refusal of the same route is replaced; anything else still throws.
+    func enqueueNow(_ entry: PendingWrite, replaceRefused: Bool = false) throws {
+        try locked {
+            guard valid else { throw CocoaError(.fileWriteNoPermission) }
+            ensureLoaded()
+            if replaceRefused, let refused = entries.first(where: { $0.idempotencyKey == entry.idempotencyKey }),
+               refused.failureStatus != nil, refused.confirmedId == nil, refused.retryBlockedReason == nil,
+               refused.familyId == entry.familyId, refused.kind == entry.kind,
+               refused.pathSuffix == entry.pathSuffix, refused.method == entry.method,
+               refused.bodyJson != entry.bodyJson {
+                try publish(entries.map { $0.idempotencyKey == entry.idempotencyKey ? entry : $0 })
+                ageAnchors[entry.idempotencyKey] = nil
+                observeAge(entry)
+                return
+            }
+            if let existing = entries.first(where: { $0.idempotencyKey == entry.idempotencyKey }) ?? receipts[entry.idempotencyKey] {
+                // JSONEncoder property order can differ on an unchanged review. The captured
+                // body remains immutable; identity compares its JSON values, never key order.
+                let oldBody = try? JSONSerialization.jsonObject(with: Data(existing.bodyJson.utf8)) as? NSDictionary
+                let newBody = try? JSONSerialization.jsonObject(with: Data(entry.bodyJson.utf8)) as? NSDictionary
+                let sameBody = existing.bodyJson == entry.bodyJson || (oldBody != nil && oldBody!.isEqual(newBody))
+                guard sameBody && existing.sourceDocumentId == entry.sourceDocumentId && existing.familyId == entry.familyId &&
+                    existing.kind == entry.kind && existing.pathSuffix == entry.pathSuffix &&
+                    existing.method == entry.method else {
+                    throw CocoaError(.fileWriteUnknown)
+                }
+                // Re-capturing a write the server REFUSED clears its failure status. Since
+                // [applyReplayResponse] retains a refused entry, the flag that marks it also makes
+                // [peek] step over it — so without this the editor would re-save the same draft
+                // (the workout editor keeps its submission key), say "Saved on this device" and
+                // park the entry behind the very flag the user was trying to clear. Written out
+                // rather than delegated to [setFailure]: this is already inside the lock, and
+                // NSLock is not recursive.
+                if existing.failureStatus != nil && existing.retryBlockedReason == nil && existing.confirmedId == nil {
+                    try publish(entries.map { item in
+                        var next = item
+                        if item.idempotencyKey == entry.idempotencyKey { next.failureStatus = nil; next.failureBody = nil; next.serverFailures = 0 }
+                        return next
+                    })
+                }
+            } else {
+                try publish(entries + [entry])
+                observeAge(entry)
+            }
+        }
+    }
+
+    // TWIN: Android observeAge. Count the first lease/offline wait, never renew an existing origin.
+    private func observeAge(_ entry: PendingWrite) {
+        guard ageAnchors[entry.idempotencyKey] == nil, entry.confirmedId == nil, entry.retryBlockedReason == nil else { return }
+        let now = retryClock.wallMs()
+        ageAnchors[entry.idempotencyKey] = OfflinePolicy.retryBlockReason(entry.capturedAtEpochMs, entry.lastObservedAtEpochMs, now) == "clock"
+            ? AgeAnchor(age: 0, wall: now, mono: -1) : AgeAnchor(age: now - entry.capturedAtEpochMs, wall: now, mono: retryClock.monotonicMs())
+    }
+
+    /// TWIN: Android prepareForSend. Persist the age verdict before the sender can dispatch.
+    func prepareForSend(_ id: String, _ nowEpochMs: Int64) async throws -> PendingWrite? {
+        try locked {
+            guard valid else { throw CocoaError(.fileWriteNoPermission) }
+            ensureLoaded()
+            guard let entry = entries.first(where: { $0.idempotencyKey == id && $0.willReplay }) else { return nil }
+            let mono = retryClock.monotonicMs(), anchor = ageAnchors[id]
+            var elapsed: Int64?
+            if mono < 0 { elapsed = -1 }
+            else if let anchor {
+                if anchor.mono < 0 || mono < anchor.mono || nowEpochMs < anchor.wall { elapsed = -1 }
+                else {
+                    let sum = anchor.age.addingReportingOverflow(mono - anchor.mono)
+                    elapsed = sum.overflow ? -1 : sum.partialValue
+                }
+            }
+            let reason = OfflinePolicy.retryBlockReason(entry.capturedAtEpochMs, entry.lastObservedAtEpochMs, nowEpochMs, elapsed)
+            var next = entry
+            next.retryBlockedReason = reason
+            next.lastObservedAtEpochMs = max(entry.lastObservedAtEpochMs ?? entry.capturedAtEpochMs, nowEpochMs)
+            if next.retryBlockedReason != entry.retryBlockedReason || next.lastObservedAtEpochMs != entry.lastObservedAtEpochMs {
+                try publish(entries.map { $0.idempotencyKey == id ? next : $0 })
+            }
+            guard reason == nil else { return nil }
+            ageAnchors[id] = AgeAnchor(age: max(nowEpochMs - entry.capturedAtEpochMs, elapsed ?? 0), wall: nowEpochMs, mono: mono)
+            return next
+        }
+    }
+
+    func peek(_ familyId: String? = nil) async -> PendingWrite? {
+        locked { ensureLoaded(); return entries.first { $0.willReplay && (familyId == nil || $0.familyId == familyId) } }
+    }
+
+    func removeFirst() async throws -> PendingWrite? {
+        try locked {
+            ensureLoaded()
+            guard let first = entries.first else { return nil }
+            try publish(Array(entries.dropFirst()))
+            return first
+        }
+    }
+
+    func remove(_ id: String) async throws {
+        try locked { ensureLoaded(); try publish(entries.filter { $0.idempotencyKey != id }) }
+    }
+
+    /// Park ([status]) or release (nil — "Retry sync") an entry. Either way its 5xx count starts
+    /// again: a retried entry earns a fresh set of strikes before [recordServerFailure] parks it.
+    func setFailure(_ id: String, _ status: Int?, failureBody: String? = nil) async throws {
+        try locked {
+            ensureLoaded()
+            let next = entries.map { item in
+                var next = item
+                if item.idempotencyKey == id { next.failureStatus = status; next.failureBody = failureBody; next.serverFailures = 0 }
+                return next
+            }
+            do { try publish(next) } catch {
+                // TWIN: Android setFailure: a known refusal cannot automatically replay while
+                // receipt publication is unavailable; the durable original body stays intact.
+                if status != nil {
+                    entries = next; publishMemory()
+                    DispatchQueue.main.async { NotificationCenter.default.post(name: Self.didChange, object: nil) }
+                }
+                throw error
+            }
+        }
+    }
+
+    /// Count one 5xx this entry got in a drain where DossierMD then accepted another write — so the
+    /// server was up, and failing THIS body. At [limit] the entry is parked for review with that
+    /// [status], through [PendingWrite.failureStatus] like a refusal: kept, shown, retryable, and no
+    /// longer sent. Until then it stays in the drain. Returns true when this strike parked it; an
+    /// entry that is gone or already parked collects no strike. Twin of Android
+    /// `OfflineQueue.recordServerFailure`.
+    func recordServerFailure(_ id: String, _ status: Int, limit: Int) async throws -> Bool {
+        try locked {
+            ensureLoaded()
+            guard let current = entries.first(where: { $0.idempotencyKey == id && $0.willReplay }) else { return false }
+            let strikes = current.serverFailures + 1
+            let parked = strikes >= limit
+            try publish(entries.map { item in
+                var next = item
+                if item.idempotencyKey == id { next.serverFailures = strikes; next.failureStatus = parked ? status : nil }
+                return next
+            })
+            return parked
+        }
+    }
+
+    func snapshot() async -> [PendingWrite] { locked { ensureLoaded(); return entries.filter { $0.confirmedId == nil } } }
+
+    // TWIN: Android openedProjection. Read already-open memory during a render, never files/crypto.
+    // TWIN: Android awaitingHistory. No disk access during shell rendering.
+    func awaitingHistory(_ key: String) -> Bool {
+        memoryLock.lock(); defer { memoryLock.unlock() }
+        return unreconciledKeys.contains(key)
+    }
+
+    func openedProjection() -> [PendingWrite]? {
+        memoryLock.lock(); defer { memoryLock.unlock() }
+        return opened
+    }
+
+    func projectionSnapshot() async -> [PendingWrite] {
+        locked {
+            ensureLoaded()
+            var all = receipts
+            for item in entries { all[item.idempotencyKey] = item }
+            return Array(all.values)
+        }
+    }
+
+    func acknowledge(_ id: String, _ confirmedId: String) async throws {
+        try locked {
+            ensureLoaded()
+            if var confirmed = entries.first(where: { $0.idempotencyKey == id }),
+               !VAULTED_CAPTURE_KINDS.contains(confirmed.kind) {
+                confirmed.confirmedId = confirmedId
+                confirmed.acknowledgedAtEpochMs = retryClock.wallMs()
+                // TWIN: Android acknowledge. Only non-vaulted kinds use a memory handoff;
+                // vaulted accepted contents survive failed refresh and restart.
+                try publish(entries.filter { $0.idempotencyKey != id }, confirmed: [confirmed])
+                return
+            }
+            try publish(entries.map { item in
+                var next = item
+                if item.idempotencyKey == id {
+                    next.confirmedId = confirmedId
+                    next.acknowledgedAtEpochMs = item.acknowledgedAtEpochMs ?? retryClock.wallMs()
+                }
+                return next
+            })
+        }
+    }
+
+    func reconcile(_ kind: String, _ familyId: String, _ savedIds: Set<String>, matchesRead: (PendingWrite) -> Bool = { _ in true }) async throws {
+        try locked {
+            ensureLoaded()
+            let next = entries.filter { !($0.kind == kind && $0.familyId == familyId && savedIds.contains($0.confirmedId ?? "") && matchesRead($0)) }
+            if next.count != entries.count {
+                let confirmed = entries.filter { item in !next.contains { $0.idempotencyKey == item.idempotencyKey } }
+                try publish(next, confirmed: confirmed)
+            }
+        }
+    }
+
+    // TWIN: Android reconcileSnapshot. The publisher verifies the durable dataset first.
+    func reconcileSnapshot(_ kind: String, _ familyId: String, _ json: String) async throws {
+        let data = kind == "supplement_intake" ? try intakeRowsData(json) : Data(json.utf8)
+        guard let rows = try JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { return }
+        let ids = Set(rows.compactMap { $0["id"] as? String })
+        let writes = await projectionSnapshot()
+        let journal = kind == "journal_entry" ? try JSONDecoder().decode([JournalEntryOut].self, from: data) : []
+        try await reconcile(kind, familyId, ids, matchesRead: {
+            kind != "journal_entry" || journalCaptureMatchesRead($0, journal, writes)
+        })
+    }
+
+    /// What opening the queue finds now: entries, empty, or cannot-open (never reported as empty).
+    func open() async -> QueueOpen {
+        locked {
+            ensureLoaded()
+            if cannotOpen { return .cannotOpen }
+            let live = entries.filter { $0.confirmedId == nil }
+            return live.isEmpty ? .empty : .entries(live)
+        }
+    }
+
+    /// The cannot-open state as last read, for a render: memory only, never files or crypto.
+    func cannotOpenNow() -> Bool {
+        memoryLock.lock(); defer { memoryLock.unlock() }
+        return openedCannotOpen
+    }
+
+    func size() async -> Int {
+        locked { ensureLoaded(); return entries.filter { $0.confirmedId == nil }.count }
+    }
+}
+
+extension OfflineQueue.PendingWrite {
+    /// Written out (in an extension, so the memberwise initializer survives) for the keys added
+    /// later, `method` and `serverFailures`: the synthesized decoder requires every non-optional
+    /// key, and entries already on a device predate them. an entry that fails to decode is kept raw but no longer sent
+    /// (`Slot`), so the first launch after the field was added would have parked every unsent entry.
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        idempotencyKey = try container.decode(String.self, forKey: .idempotencyKey)
+        kind = try container.decode(String.self, forKey: .kind)
+        familyId = try container.decode(String.self, forKey: .familyId)
+        pathSuffix = try container.decode(String.self, forKey: .pathSuffix)
+        bodyJson = try container.decode(String.self, forKey: .bodyJson)
+        capturedAtEpochMs = (try? container.decode(Int64.self, forKey: .capturedAtEpochMs)) ?? 0
+        retryBlockedReason = try container.decodeIfPresent(String.self, forKey: .retryBlockedReason)
+        if container.contains(.lastObservedAtEpochMs), (try? container.decodeNil(forKey: .lastObservedAtEpochMs)) != true {
+            lastObservedAtEpochMs = (try? container.decode(Int64.self, forKey: .lastObservedAtEpochMs)) ?? 0
+        } else { lastObservedAtEpochMs = nil }
+        failureStatus = try container.decodeIfPresent(Int.self, forKey: .failureStatus)
+        method = try container.decodeIfPresent(String.self, forKey: .method) ?? "POST"
+        serverFailures = try container.decodeIfPresent(Int.self, forKey: .serverFailures) ?? 0
+        confirmedId = try container.decodeIfPresent(String.self, forKey: .confirmedId)
+        acknowledgedAtEpochMs = try container.decodeIfPresent(Int64.self, forKey: .acknowledgedAtEpochMs)
+        failureBody = try container.decodeIfPresent(String.self, forKey: .failureBody)
+        notificationId = try container.decodeIfPresent(String.self, forKey: .notificationId)
+        sourceDocumentId = try container.decodeIfPresent(String.self, forKey: .sourceDocumentId)
+    }
+}

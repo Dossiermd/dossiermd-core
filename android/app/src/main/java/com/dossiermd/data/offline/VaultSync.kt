@@ -1,0 +1,406 @@
+package com.dossiermd.data.offline
+
+import com.dossiermd.data.ApiService
+import com.dossiermd.data.MemberDto
+import com.dossiermd.data.PregnancyOut
+import com.dossiermd.data.Session
+import com.dossiermd.data.episodeHistory
+import com.dossiermd.data.newbornLogHistory
+import com.dossiermd.data.pregnancyHistory
+import com.dossiermd.data.pregnancyLogHistory
+import com.dossiermd.ui.canReadJournal
+import com.google.gson.Gson
+import java.time.LocalDate
+import java.time.ZoneOffset
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withTimeoutOrNull
+import retrofit2.HttpException
+
+/**
+ * Refreshes the offline vault: re-GETs each dataset in the table
+ * for the active family and rewrites its file. Per-dataset failures are swallowed — a failed
+ * fetch leaves the previous file untouched, so the snapshot only ever moves forward.
+ *
+ * MUST be fed the RAW Retrofit client ([com.dossiermd.data.DossierMDRepository.rawApi]), never
+ * the [OfflineFallbackApi] wrapper — otherwise an offline "fetch" would be served from the vault
+ * and re-written as freshly synced, silently re-stamping stale data.
+ */
+object VaultSync {
+    private val gson = Gson()
+
+    /** Stall backstop for ONE dataset fetch in the sweep — [OfflinePolicy.LONG_REQUEST_DEADLINE_MS],
+     *  not a latency target: a big measurements dataset on a slow link that keeps moving must still
+     *  finish. Expiry is a per-dataset failure like any other: that file keeps its previous copy and
+     *  the sweep goes on. A var only as a test seam. */
+    internal var fetchDeadlineMs: Long = OfflinePolicy.LONG_REQUEST_DEADLINE_MS
+
+    /** Windows mirroring the design table: intakes 30d; the rest use the server's default
+     *  windows (measurements 90d + LTTB downsample to 1000 points). */
+    private const val INTAKE_LOOKBACK_DAYS = 30L
+    private const val MEASUREMENT_MAX_POINTS = 1000
+
+    /** Visible hub layouts vaulted per person — each GET is a server decrypt on every refresh. */
+    const val HUB_LAYOUT_VAULT_CAP = 20
+
+    // Daily-tracker windows: the recent history a logging screen
+    // needs to open offline and merge its queued rows into — not an archive.
+    private const val JOURNAL_LOOKBACK_DAYS = 30L
+    private const val CYCLE_LOOKBACK_DAYS = 365L
+    private const val NEWBORN_LOOKBACK_DAYS = 30L
+    private const val EPISODE_LOOKBACK_DAYS = 90L
+    private const val PREGNANCY_LOG_LOOKBACK_DAYS = 90L
+    private const val CHECKIN_LOOKBACK_DAYS = 30L
+    private const val STAND_TEST_LOOKBACK_DAYS = 30L
+
+    /** Datasets whose confirmed change retires every saved measurement summary. */
+    private val SUMMARY_DEPENDENCIES = setOf(VaultDatasets.MEASUREMENTS, VaultDatasets.RECORDS, VaultDatasets.MEMBERS)
+
+    /** One sweep request shape: all series at the label options, glucose also with its profile. */
+    internal data class SummarySweepOption(val metric: String?, val histBins: Int, val agpSlots: Int)
+
+    // TWIN: iOS VaultSync.summarySweepOptions. These are the options the screens actually request.
+    internal val SUMMARY_SWEEP_OPTIONS = listOf(
+        SummarySweepOption(null, com.dossiermd.ui.SUMMARY_HIST_BINS, 0),
+        SummarySweepOption("blood_glucose", com.dossiermd.ui.SUMMARY_HIST_BINS, com.dossiermd.ui.SUMMARY_AGP_SLOTS),
+    )
+
+    /** The current and previous 14 account days, in the account's zone (half-open windows). */
+    internal fun summarySweepWindows(
+        today: LocalDate = LocalDate.now(com.dossiermd.ui.displayZone()),
+        zone: java.time.ZoneId = com.dossiermd.ui.displayZone(),
+    ): List<com.dossiermd.ui.MeasurementWindow> = listOf(
+        com.dossiermd.ui.measurementFetchBounds(com.dossiermd.ui.TimeRangeSel("custom", today.minusDays(13).toString(), today.toString()), zone),
+        com.dossiermd.ui.measurementFetchBounds(com.dossiermd.ui.TimeRangeSel("custom", today.minusDays(27).toString(), today.minusDays(14).toString()), zone),
+    )
+
+    /** One bounded fetch whose failure is "no answer" — the sweep's own cancellation still ends it. */
+    private suspend fun <T> attemptOrNull(fetch: suspend () -> T): T? = try {
+        withTimeoutOrNull(fetchDeadlineMs) { fetch() }
+    } catch (cancelled: CancellationException) { throw cancelled
+    } catch (_: Exception) { null }
+
+    /** Lower bound for instant-stamped rows, compared lexicographically like the read fallback. */
+    private fun sinceInstantUtc(days: Long): String =
+        LocalDate.now().minusDays(days).atStartOfDay(ZoneOffset.UTC).toInstant().toString()
+
+    /**
+     * The whole-family fetch for ONE dataset — the single definition [refresh] and
+     * [refreshDataset] both use, so a window can never be right in the full sweep and wrong in
+     * the after-a-write top-up.
+     *
+     * Returns null for the datasets that need more than (api, family): the roster-shaped ones
+     * (journal, check-ins, stand tests — one request per person, journal permission-gated) and
+     * pregnancy logs (which need the pregnancy list first). Those ride the full [refresh]; the
+     * journal additionally has a single-dataset path of its own, [fetchRosterDataset].
+     */
+    private suspend fun fetchFamilyDataset(api: ApiService, fid: String, dataset: String): Any? =
+        when (dataset) {
+            VaultDatasets.RECORDS -> api.records(fid)
+            VaultDatasets.CONDITION_PACK_CATALOG -> api.conditionPackCatalog(fid)
+            // Full stack incl. inactive; the fallback re-applies each caller's filters.
+            VaultDatasets.SUPPLEMENTS -> api.supplements(fid, includeInactive = true)
+            VaultDatasets.SUPPLEMENT_INTAKES ->
+                fetchIntakeSnapshot(api, fid)
+            VaultDatasets.MEASUREMENTS -> api.measurements(fid, maxPoints = MEASUREMENT_MAX_POINTS)
+            VaultDatasets.EVENTS -> api.events(fid)
+            VaultDatasets.DOSES -> api.doses(fid)
+            VaultDatasets.SLEEP_ENTRIES -> api.sleepEntries(fid)
+            VaultDatasets.NOTIFICATIONS -> api.notifications(fid)
+            VaultDatasets.CYCLE_LOGS ->
+                api.cycleLogs(fid, since = LocalDate.now().minusDays(CYCLE_LOOKBACK_DAYS).toString())
+            // History pages: the server-side window, every page, and a dataset is
+            // published ONLY when it was read to its end — `completeOrThrow` keeps the previous
+            // snapshot untouched otherwise (a prefix must never stand in for the history).
+            VaultDatasets.NEWBORN_LOGS ->
+                api.newbornLogHistory(fid, start = sinceInstantUtc(NEWBORN_LOOKBACK_DAYS)).completeOrThrow()
+            VaultDatasets.EPISODES ->
+                api.episodeHistory(fid, start = sinceInstantUtc(EPISODE_LOOKBACK_DAYS)).completeOrThrow()
+            else -> null
+        }
+
+    // TWIN: iOS VaultSync.fetchIntakeSnapshot. Capture the calendar before the request starts.
+    internal suspend fun fetchIntakeSnapshot(api: ApiService, fid: String, day: LocalDate = LocalDate.now()): IntakeSnapshot {
+        val start = day.minusDays(INTAKE_LOOKBACK_DAYS).toString()
+        val rows = api.supplementIntakes(fid, start = start, end = day.toString())
+        // Explicitly taken_on: this snapshot never certifies an account-day (zoned) read.
+        return IntakeSnapshot(rows, IntakeCoverage(start, day.minusDays(1).toString(), INTAKE_BASIS_TAKEN_ON))
+    }
+
+    /**
+     * The roster-shaped datasets, which need the member list before they can be fetched at all —
+     * the half [fetchFamilyDataset] returns null for. Only the journal is wired: it is the one
+     * whose staleness DESTROYS data (a whole-day PUT built on a snapshot taken at sign-in replaces
+     * an entry written since), so it may not wait for the next throttled sweep.
+     *
+     * The full sweep pre-filters the roster with [canReadJournal] to save requests. A single-dataset
+     * top-up has no role in scope, so it lets the server's 403 be the authority instead — the same
+     * snapshot, one wasted request per journal that isn't ours to read. The linked-in exclusion is
+     * the full sweep's, verbatim: another unit's person is never fetched.
+     */
+    private suspend fun fetchRosterDataset(api: ApiService, fid: String, dataset: String): Any? =
+        when (dataset) {
+            VaultDatasets.JOURNAL_ENTRIES -> {
+                val today = LocalDate.now()
+                api.members(fid).filter { it.linked_unit_name == null }.flatMap { m ->
+                    try {
+                        api.journalEntries(
+                            fid,
+                            m.id,
+                            start = today.minusDays(JOURNAL_LOOKBACK_DAYS).toString(),
+                            end = today.toString(),
+                        )
+                    } catch (denied: HttpException) {
+                        if (denied.code() == 403) emptyList() else throw denied
+                    }
+                }
+            }
+            else -> null
+        }
+
+    /**
+     * The vault dataset a successful quick-log has just invalidated, or null when that kind has no
+     * snapshot to keep fresh (intimacy, food, meal presets and workouts are not vaulted) or when
+     * its dataset is roster-shaped and unwired (see [fetchRosterDataset]).
+     *
+     * The offline vault design lists "after any successful mutation of a vaulted dataset" as a
+     * refresh trigger, and it was the one trigger nothing implemented: a reading typed a minute
+     * before losing signal was absent from the snapshot, so Home and Track went offline showing a
+     * copy older than what the user had just entered.
+     */
+    fun datasetForQuickLog(kind: String): String? = when (kind) {
+        "measurement" -> VaultDatasets.MEASUREMENTS
+        "dose" -> VaultDatasets.DOSES
+        "sleep" -> VaultDatasets.SLEEP_ENTRIES
+        "supplement_intake" -> VaultDatasets.SUPPLEMENT_INTAKES
+        "journal_entry" -> VaultDatasets.JOURNAL_ENTRIES
+        "cycle_log" -> VaultDatasets.CYCLE_LOGS
+        "newborn_log" -> VaultDatasets.NEWBORN_LOGS
+        "episode" -> VaultDatasets.EPISODES
+        "checkin" -> VaultDatasets.DAILY_CHECKINS
+        "stand_test" -> VaultDatasets.STAND_TESTS
+        "pregnancy_log" -> VaultDatasets.PREGNANCY_LOGS
+        else -> null
+    }
+
+    /**
+     * Re-snapshot ONE dataset, bypassing the whole-vault throttle.
+     *
+     * MUST be fed the RAW client for the same reason [refresh] must. A failure leaves the previous
+     * file untouched — the snapshot only ever moves forward.
+     */
+    suspend fun refreshDataset(
+        api: ApiService, vault: OfflineVault, uid: String, fid: String, dataset: String,
+        publication: VaultRefreshGuard? = null,
+    ) {
+        if (publication?.active == false || vault.activeScope() != (uid to fid)) return
+        // A confirmed measurement (or record/roster) change makes every saved summary of
+        // this family stale. Retired BEFORE the refetch, so a failed refetch cannot leave them.
+        if (dataset in SUMMARY_DEPENDENCIES) {
+            val retire = { if (vault.activeScope() == (uid to fid)) MeasurementSummaryVault.invalidate(vault, uid, fid) }
+            runCatching { if (publication == null) synchronized(vault) { retire() } else publication.publish { synchronized(vault) { retire() } } }
+        }
+        // A fetch past [fetchDeadlineMs] leaves the previous file, like any other failure.
+        val fetched = withTimeoutOrNull(fetchDeadlineMs) {
+            fetchFamilyDataset(api, fid, dataset) ?: fetchRosterDataset(api, fid, dataset)
+        } ?: return
+        val json = gson.toJson(fetched)
+        currentCoroutineContext().ensureActive()
+        // Under [publication], so a wipe waits for a write already sealing rather than being undone
+        // by it (see [refresh]).
+        val write = { if (vault.activeScope() == (uid to fid)) vault.write(uid, fid, dataset, json) }
+        if (publication == null) write() else publication.publish(write)
+        reconcileCaptures(vault, uid, fid, dataset, json)
+    }
+
+    /**
+     * The whole-vault sweep. Returns how many datasets it wrote — none means nothing was refreshed,
+     * which the repository's throttle must not count as a refresh.
+     *
+     * [publication] is the caller's own guard (the recovery loop's); [epoch] is the repository's
+     * guard for the current sign-in, which every write also goes through. `OfflineVault.write` seals
+     * BEFORE it creates the file, so a scope check made first cannot see a wipe that lands during
+     * the seal: holding the epoch across the write is what makes the wipe (which retires it) wait
+     * for that write instead of being undone by it.
+     */
+    suspend fun refresh(
+        api: ApiService, vault: OfflineVault, session: Session, publication: VaultRefreshGuard? = null,
+        queueOwner: OfflineQueue? = null, epoch: VaultRefreshGuard? = null, mePublication: VaultRefreshGuard? = null,
+    ): Int {
+        val uid = session.me.id
+        val fid = session.activeFamilyId
+        var written = 0
+        // Point the offline cold-start path at this (user, family) before any fetch.
+        fun publish(write: () -> Unit) {
+            val guarded = {
+                if (queueOwner != null) vault.publishForQueue(queueOwner, uid, fid, write)
+                else if (publication == null) write() else publication.publish(write)
+                Unit
+            }
+            if (epoch == null) guarded() else epoch.publish(guarded)
+        }
+        currentCoroutineContext().ensureActive()
+        runCatching { publish { vault.setActiveScope(uid, fid) } }
+
+        suspend fun put(dataset: String, fetch: suspend () -> Any) {
+            currentCoroutineContext().ensureActive()
+            if (publication?.active == false || epoch?.active == false) return
+            if (queueOwner != null && !vault.publishForQueue(queueOwner, uid, fid) {}) return
+            try {
+                // withTimeoutOrNull + a throw, never withTimeout: its TimeoutCancellationException
+                // would be taken for the sweep's own cancellation below and end the whole sweep.
+                val fetched = withTimeoutOrNull(fetchDeadlineMs) { fetch() }
+                    ?: throw java.io.InterruptedIOException("$dataset fetch timed out after $fetchDeadlineMs ms")
+                val json = gson.toJson(fetched)
+                currentCoroutineContext().ensureActive()
+                // A wipe that finished while this fetch was on the wire leaves no scope. Writing now
+                // would re-create a dataset file — and mint a fresh Keystore key to seal it — for an
+                // account that has signed out.
+                publish {
+                    val write = { if (vault.activeScope() == (uid to fid)) { vault.write(uid, fid, dataset, json); written++ }; Unit }
+                    // TWIN: iOS VaultSync.put. A profile save supersedes only this sweep's ME.
+                    if (dataset == VaultDatasets.ME && mePublication != null) mePublication.publish(write) else write()
+                }
+                reconcileCaptures(vault, uid, fid, dataset, json)
+            } catch (cancelled: CancellationException) { throw cancelled
+            } catch (_: Exception) { /* keep the last successful dataset */ }
+        }
+        // The roster this refresh synced, for the per-person endpoints below. If it failed,
+        // those datasets keep their previous files too (a stale roster must not shape them).
+        var roster: List<MemberDto>? = null
+        suspend fun <T> perPerson(fetch: suspend (MemberDto) -> List<T>): List<T> {
+            val people = roster ?: throw IllegalStateException("roster unavailable")
+            return people.filter { it.linked_unit_name == null }.flatMap { m ->
+                // A 403 is the server's authoritative "not yours to read" (a private journal);
+                // any other failure keeps the previous snapshot rather than a partial one.
+                try { fetch(m) } catch (denied: HttpException) { if (denied.code() == 403) emptyList() else throw denied }
+            }
+        }
+        val today = LocalDate.now()
+        fun since(days: Long) = today.minusDays(days).toString()
+        // Lower bound for instant-stamped rows, compared lexicographically like the read fallback.
+        fun sinceInstant(days: Long) = today.minusDays(days).atStartOfDay(ZoneOffset.UTC).toInstant().toString()
+
+        // One definition per dataset (fetchFamilyDataset), shared with the single-dataset top-up.
+        suspend fun putFamily(dataset: String) =
+            put(dataset) { fetchFamilyDataset(api, fid, dataset) ?: error("no fetch for $dataset") }
+
+        put(VaultDatasets.ME) { api.me() }
+        put(VaultDatasets.FEATURE_FLAGS) { api.featureFlags(fid) }
+        put(VaultDatasets.MEMBERS) { api.members(fid).also { roster = it } }
+        putFamily(VaultDatasets.RECORDS)
+        putFamily(VaultDatasets.SUPPLEMENTS)
+        putFamily(VaultDatasets.SUPPLEMENT_INTAKES)
+        putFamily(VaultDatasets.MEASUREMENTS)
+        putFamily(VaultDatasets.EVENTS)
+        putFamily(VaultDatasets.DOSES)
+        putFamily(VaultDatasets.SLEEP_ENTRIES)
+        putFamily(VaultDatasets.NOTIFICATIONS)
+
+        // Daily-tracker lists. The per-person endpoints (journal, check-ins, stand tests) cost one
+        // request per person; the refresh is throttled (DossierMDRepository) so that stays bounded.
+        put(VaultDatasets.JOURNAL_ENTRIES) {
+            perPerson { m ->
+                if (!canReadJournal(m, uid, session.canEdit)) emptyList()
+                else api.journalEntries(fid, m.id, start = since(JOURNAL_LOOKBACK_DAYS), end = today.toString())
+            }
+        }
+        putFamily(VaultDatasets.CYCLE_LOGS)
+        putFamily(VaultDatasets.NEWBORN_LOGS)
+        putFamily(VaultDatasets.EPISODES)
+        var pregnancies: List<PregnancyOut>? = null
+        put(VaultDatasets.PREGNANCIES) { api.pregnancyHistory(fid).completeOrThrow().also { pregnancies = it } }
+        put(VaultDatasets.PREGNANCY_LOGS) {
+            // Only the active pregnancy's kick/contraction logs — the screen reads no other.
+            val active = pregnancies?.filter { it.active == true } ?: throw IllegalStateException("pregnancies unavailable")
+            val cutoff = sinceInstant(PREGNANCY_LOG_LOOKBACK_DAYS)
+            active.flatMap { p -> api.pregnancyLogHistory(fid, p.id, start = cutoff).completeOrThrow() }
+        }
+        put(VaultDatasets.DAILY_CHECKINS) {
+            val cutoff = since(CHECKIN_LOOKBACK_DAYS)
+            perPerson { m -> api.dailyCheckins(fid, m.id).filter { it.logged_on >= cutoff } }
+        }
+        put(VaultDatasets.STAND_TESTS) {
+            val cutoff = sinceInstant(STAND_TEST_LOOKBACK_DAYS)
+            perPerson { m -> api.standTests(fid, m.id).filter { it.taken_at >= cutoff } }
+        }
+        // Hub lists and visible layouts share the sweep's deadline and publication guards.
+        if (session.flag("condition_hubs")) {
+            if (session.flag("trigger_finder")) putFamily(VaultDatasets.CONDITION_PACK_CATALOG)
+            for (m in roster.orEmpty().filter { it.linked_unit_name == null }) {
+                var hubs: List<com.dossiermd.data.HubSummaryOut>? = null
+                put(VaultDatasets.hubList(m.id)) { api.memberHubs(fid, m.id).also { hubs = it } }
+                for (h in hubs.orEmpty().filter { !it.hidden }.take(HUB_LAYOUT_VAULT_CAP)) {
+                    put(VaultDatasets.hubLayout(h.id)) { api.hub(fid, h.id) }
+                }
+            }
+        }
+        // Complete summaries for every readable person's current and previous 14
+        // account days, so a cold offline Home/metric/person read needs no earlier visit. After a
+        // replay drain the old ones are retired first: a queued reading just became a real one.
+        if (queueOwner != null) runCatching { publish { synchronized(vault) { MeasurementSummaryVault.invalidate(vault, uid, fid) } } }
+        // Captured before any summary request: an invalidation during the sweep (a target write,
+        // a quick-log acknowledgement, a record refresh) moves it, and nothing below is saved.
+        val summaryEpoch = vault.summaryEpoch(uid, fid)
+        val sweepWindows = summarySweepWindows()
+        // Envelopes by priority. Saved in ONE call, lowest priority first, so the cap evicts the
+        // lowest first: the current window outranks the previous, the label options (0 slots) the
+        // glucose profile, and an earlier roster member a later one.
+        val ranked = mutableListOf<Pair<Int, List<Pair<com.dossiermd.ui.SummaryScope, MeasurementSummarySnapshot>>>>()
+        for ((memberIndex, m) in roster.orEmpty().filter { it.linked_unit_name == null }.withIndex()) {
+            for ((optionIndex, option) in SUMMARY_SWEEP_OPTIONS.withIndex()) {
+                if (publication?.active == false || epoch?.active == false) break
+                val answered = sweepWindows.map { window ->
+                    window to attemptOrNull {
+                        api.measurementsSummary(
+                            fid, m.id, option.metric, start = window.start, end = window.end, tz = window.tz,
+                            histBins = option.histBins, agpSlots = option.agpSlots,
+                        )
+                    }
+                }
+                // Only a successful, fully valid same-option response names series (and so proves
+                // the other window's absence); a failed or invalid batch saves and proves nothing.
+                val valid = answered.mapNotNull { (window, rows) ->
+                    rows?.takeIf { it.isEmpty() || summaryEnvelopes(fid, m.id, window, option.histBins, option.agpSlots, it).isNotEmpty() }
+                        ?.let { window to it }
+                }
+                val seen = valid.flatMap { (_, rows) -> rows.map { it.seriesId() } }.toSet()
+                for ((window, rows) in valid) {
+                    val envelopes = summaryEnvelopes(fid, m.id, window, option.histBins, option.agpSlots, rows, absent = seen)
+                    if (envelopes.isEmpty()) continue
+                    // Higher rank = higher priority: window (current 0 beats previous 1) first,
+                    // then option, then roster position.
+                    val windowIndex = sweepWindows.indexOf(window)
+                    ranked += -((windowIndex * 1_000_000) + (optionIndex * 10_000) + memberIndex) to envelopes
+                }
+            }
+        }
+        val ordered = ranked.sortedBy { it.first }.flatMap { it.second }
+        if (ordered.isNotEmpty()) runCatching {
+            publish {
+                synchronized(vault) {
+                    if (vault.activeScope() == (uid to fid) &&
+                        MeasurementSummaryVault.save(vault, uid, fid, ordered, summaryEpoch)) written++
+                }
+            }
+        }
+        // Only revalidate ids already read by this user; never prefetch explanation content. Bounded
+        // like each dataset above. Its failure or expiry (a scope change included) never fails the
+        // sweep, but the sweep's own cancellation still ends it.
+        runCatching {
+            withTimeoutOrNull(fetchDeadlineMs) { com.dossiermd.data.RecordExplanationAccess(api, vault).revalidate() }
+        }
+        currentCoroutineContext().ensureActive()
+        return written
+    }
+
+    /** A receipt leaves the queue only once the vault holds its confirmed row. */
+    private suspend fun reconcileCaptures(vault: OfflineVault, uid: String, fid: String, dataset: String, json: String) {
+        if (vault.activeScope() != (uid to fid)) return
+        val kind = VAULTED_CAPTURE_KINDS.firstOrNull { datasetForQuickLog(it) == dataset } ?: return
+        // Re-read the written copy: a retired publication guard must never retire receipts.
+        val stored = vault.read(uid, fid, dataset)?.first ?: return
+        if (stored == json) vault.queue(uid).reconcileSnapshot(kind, fid, json)
+    }
+}

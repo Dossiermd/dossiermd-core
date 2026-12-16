@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+   Android 12+ (API 31+) backup rules. See
+   https://developer.android.com/about/versions/12/backup-restore#xml-changes
+
+   NOTHING in this app's private storage may leave the device through the OS — neither cloud
+   backup NOR device-to-device transfer. allowBackup="false" stops cloud backup, but on API 31+
+   it does NOT stop a device-to-device migration (the "copy apps and data" step of new-phone
+   setup), which these rules alone govern. What would otherwise travel:
+     - files/datastore/mm_session.preferences_pb (data/TokenStore.kt) — the PLAINTEXT refresh
+       token, the plaintext widget health snapshot, CGM credentials, the device id and the
+       lock settings;
+     - files/datastore/mm_workout.preferences_pb (ui/WorkoutDraft.kt) — a workout draft and an
+       unsent GPS route;
+     - files/offline_vault (data/offline/OfflineVault.kt) — bound to THIS device's Keystore
+       key, so a copied vault is unreadable junk anyway;
+     - shared_prefs (UI preferences).
+   The portable archive and the encrypted backup are the sanctioned ways to move a record; a new
+   device signs in afresh. Every domain is therefore excluded as a whole (path "." = the domain
+   root), so a new file can never quietly become transferable. Pinned by BackupExclusionTest.kt.
+-->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="root" path="." />
+        <exclude domain="file" path="." />
+        <exclude domain="database" path="." />
+        <exclude domain="sharedpref" path="." />
+        <exclude domain="external" path="." />
+        <exclude domain="device_root" path="." />
+        <exclude domain="device_file" path="." />
+        <exclude domain="device_database" path="." />
+        <exclude domain="device_sharedpref" path="." />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="root" path="." />
+        <exclude domain="file" path="." />
+        <exclude domain="database" path="." />
+        <exclude domain="sharedpref" path="." />
+        <exclude domain="external" path="." />
+        <exclude domain="device_root" path="." />
+        <exclude domain="device_file" path="." />
+        <exclude domain="device_database" path="." />
+        <exclude domain="device_sharedpref" path="." />
+    </device-transfer>
+</data-extraction-rules>

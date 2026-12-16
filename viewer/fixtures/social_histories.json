@@ -1,0 +1,12 @@
+[
+  {
+    "member_id": "11111111-1111-4111-8111-111111111111",
+    "smoking_status": "former",
+    "smoking_quit_date": "2020-01-15",
+    "cigarettes_per_day": 10,
+    "smoking_years": 6,
+    "alcohol_units_per_week": 4,
+    "alcohol_notes": "Wine with dinner at weekends.",
+    "drug_use_notes": "Occasional cannabis in her twenties."
+  }
+]

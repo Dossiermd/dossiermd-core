@@ -1,0 +1,25 @@
+import {QueryClient, QueryClientProvider} from "@tanstack/react-query";
+import {cleanup, render, waitFor} from "@testing-library/react";
+import {MemoryRouter} from "react-router-dom";
+import {afterEach, expect, it, vi} from "vitest";
+import {api} from "@/lib/api";
+import {setUserTimeZone} from "@/lib/utils";
+import {NutritionTrendsPage} from "./NutritionTrendsPage";
+import { historyPageOf } from "@/lib/historyPage";
+vi.mock("@/providers/UnitProvider", () => ({useUnit: () => ({activeUnit: {id: "f1"}})}));
+vi.mock("@/providers/AuthProvider", () => ({useAuth: () => ({user: {id: "u1"}})}));
+vi.mock("@/lib/memberRoute", () => ({useMemberRoute: () => ({activeMember: "m1"})}));
+afterEach(() => {cleanup(); setUserTimeZone(undefined); vi.useRealTimers(); vi.restoreAllMocks();});
+it("keeps food dates civil and resolves water dates in the account zone", async () => {
+  vi.useFakeTimers({toFake: ["Date"]}); vi.setSystemTime(new Date("2026-10-16T12:00:00Z"));
+  setUserTimeZone("Asia/Kathmandu");
+  vi.spyOn(api, "listMembers").mockResolvedValue([]);
+  vi.spyOn(api, "unitUsage").mockResolvedValue({} as never);
+  vi.spyOn(api, "getNutritionGoal").mockResolvedValue({calorie_target: 2000, carbs_g: 250, dri_preset: "custom", fat_g: 70, member_id: "m1", protein_g: 100, water_target_ml: 2000});
+  const food = vi.spyOn(api, "listFoodEntries").mockResolvedValue(historyPageOf([]));
+  const water = vi.spyOn(api, "listMeasurements").mockResolvedValue([]);
+  const qc = new QueryClient({defaultOptions: {queries: {retry: false}}});
+  render(<QueryClientProvider client={qc}><MemoryRouter><NutritionTrendsPage /></MemoryRouter></QueryClientProvider>);
+  await waitFor(() => expect(water).toHaveBeenCalledWith("f1", expect.objectContaining({start: "2026-10-09T18:15:00.000Z", end: "2026-10-16T18:15:00.000Z", tz: "Asia/Kathmandu"})));
+  expect(food).toHaveBeenCalledWith("f1", "m1", "2026-10-10", "2026-10-16", expect.objectContaining({ cursor: null }));
+});

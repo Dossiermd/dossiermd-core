@@ -1,0 +1,486 @@
+{
+  "version": 1,
+  "about": "72-hour recovery escrow client contract. Read by web/src/lib/recoveryEscrow.test.ts, Android RecoveryEscrowTest.kt, iOS RecoveryEscrowTests.swift and tests/test_recovery_escrow_contract.py. Every table must be consumed.",
+  "constants": {
+    "hold_hours": 72,
+    "grant_minutes": 60,
+    "device_seed_bytes": 32
+  },
+  "copy": {
+    "page_title": "72-hour recovery",
+    "entry_body": "If you've lost your recovery phrase, this device can ask for your family's keys back. The request waits 72 hours before anything is released, so the account's owner has time to stop it.",
+    "start_title": "Start a 72-hour recovery",
+    "start_points": [
+      "The wait is 72 hours and can't be shortened.",
+      "We send a notice with a cancel link to the account's email address. Anyone who opens that link, or who signs in to this account, can cancel the request.",
+      "Finish on this device, in the same browser or app. No other device can finish it.",
+      "Until you finish, nothing changes: your current password and passkeys keep working.",
+      "When you finish, every device is signed out and your passkeys are removed.",
+      "Private items and sealed journal entries can't be recovered this way.",
+      "This uses your reset link. Once the recovery starts, the same link can't also reset your password."
+    ],
+    "start_button": "Start the 72-hour recovery",
+    "start_unavailable": "72-hour recovery isn't switched on for your family, so it can't be used here.",
+    "waiting_title": "Recovery requested",
+    "waiting_body": "Your family's keys can be released to this device from {release}.",
+    "waiting_keep_browser": "Keep this browser or app. Clearing its data, closing a private window or removing the app can lose the request on this device, and you would have to start again.",
+    "waiting_cancel_note": "Didn't ask for this? Sign in and cancel it in Settings → Security, or use the cancel link in the notice we email to the account's address.",
+    "check_button": "Check again",
+    "forget_button": "Forget this request on this device",
+    "forget_confirm": "This device will no longer be able to finish the recovery. Forgetting it doesn't cancel the request: use the cancel link in the notice, or sign in and cancel it.",
+    "ready_title": "Set your new password",
+    "ready_body": "The 72 hours have passed. Choose a new password to finish the recovery on this device.",
+    "ready_retry_note": "If finishing fails, try again within an hour. After that you would need to start a new recovery.",
+    "finish_button": "Finish recovery",
+    "ready_effect": "When you finish, every device is signed out and your passkeys are removed.",
+    "forget_confirm_button": "Forget it here",
+    "help_link": "Recovery help",
+    "none_title": "No recovery is waiting on this device",
+    "none_body": "To start one, open the reset link from your email on the device you'll finish on, then choose \"I don't have my recovery phrase\".",
+    "closed_title": "This recovery request has ended",
+    "closed_body": "It was cancelled, replaced by a newer request, or it ran out of time. Nothing was released to this device. To try again, request a new reset link.",
+    "signin_waiting": "A 72-hour recovery is waiting on this device.",
+    "signin_continue": "Continue the recovery",
+    "banner_reset": "A password reset is waiting. It takes effect on {release}. If this wasn't you, cancel it.",
+    "banner_recovery": "A 72-hour account recovery was requested. On {release}, your family's keys will be released to the device that asked, and it can then set a new password. If this wasn't you, cancel it.",
+    "banner_recovery_ready": "A 72-hour account recovery has finished waiting. The device that asked can set a new password now. If this wasn't you, cancel it now.",
+    "banner_cancel_reset": "Cancel reset",
+    "banner_cancel_recovery": "Cancel recovery",
+    "cancelled_reset": "Password reset cancelled",
+    "cancelled_recovery": "Recovery cancelled",
+    "error_disabled": "72-hour recovery isn't available on this server.",
+    "error_refused": "A 72-hour recovery can't be started with this link. The link may already be used or expired, or recovery isn't switched on for your family. Request a new reset link to try again.",
+    "error_unavailable": "The recovery service isn't answering right now. Nothing has changed. Try again in a few minutes.",
+    "error_pending": "The recovery isn't ready yet. Try again after the time shown.",
+    "error_key_required": "The recovery didn't return the key for every family only you can open, so your password wasn't changed.",
+    "error_stale": "Your sign-in settings changed while the recovery was finishing. Try again.",
+    "error_key_mismatch": "The released key didn't match your family, so nothing was changed.",
+    "error_device_key": "This device's copy of the request can't be read, so it can't finish the recovery. Start a new recovery from a fresh reset link.",
+    "error_storage": "This device can't keep the request here (private browsing, or storage is blocked), so nothing was started. Use a normal browser window or the app, on the device you'll finish on.",
+    "ready_now": "Ready now",
+    "start_unconfirmed": "We couldn't confirm that the 72-hour recovery started. Try again. If the reset link no longer works, request a new one and start again on this device: a new request replaces any earlier one, and its 72 hours start again."
+  },
+  "time_remaining": [
+    {
+      "seconds": 0,
+      "label": "Ready now"
+    },
+    {
+      "seconds": -5,
+      "label": "Ready now"
+    },
+    {
+      "seconds": 1,
+      "label": "1 minute left"
+    },
+    {
+      "seconds": 60,
+      "label": "1 minute left"
+    },
+    {
+      "seconds": 61,
+      "label": "2 minutes left"
+    },
+    {
+      "seconds": 3599,
+      "label": "1 hour left"
+    },
+    {
+      "seconds": 3600,
+      "label": "1 hour left"
+    },
+    {
+      "seconds": 3601,
+      "label": "1 hour 1 minute left"
+    },
+    {
+      "seconds": 7260,
+      "label": "2 hours 1 minute left"
+    },
+    {
+      "seconds": 18720,
+      "label": "5 hours 12 minutes left"
+    },
+    {
+      "seconds": 86340,
+      "label": "23 hours 59 minutes left"
+    },
+    {
+      "seconds": 86399,
+      "label": "24 hours left"
+    },
+    {
+      "seconds": 86400,
+      "label": "1 day left"
+    },
+    {
+      "seconds": 86401,
+      "label": "1 day 1 hour left"
+    },
+    {
+      "seconds": 90000,
+      "label": "1 day 1 hour left"
+    },
+    {
+      "seconds": 190800,
+      "label": "2 days 5 hours left"
+    },
+    {
+      "seconds": 259199,
+      "label": "3 days left"
+    },
+    {
+      "seconds": 259200,
+      "label": "3 days left"
+    }
+  ],
+  "phase": [
+    {
+      "release_at": 1750259200,
+      "now_ms": 1750000000000,
+      "phase": "waiting",
+      "remaining_seconds": 259200
+    },
+    {
+      "release_at": 1750259200,
+      "now_ms": 1750259199001,
+      "phase": "waiting",
+      "remaining_seconds": 1
+    },
+    {
+      "release_at": 1750259200,
+      "now_ms": 1750259200000,
+      "phase": "ready",
+      "remaining_seconds": 0
+    },
+    {
+      "release_at": 1750259200,
+      "now_ms": 1750400000000,
+      "phase": "ready",
+      "remaining_seconds": 0
+    }
+  ],
+  "refusals": [
+    {
+      "status": 404,
+      "detail": {
+        "code": "recovery_escrow_disabled",
+        "message": "x"
+      },
+      "copy": "error_disabled",
+      "outcome": "unavailable"
+    },
+    {
+      "status": 400,
+      "detail": {
+        "code": "recovery_escrow_refused"
+      },
+      "copy": "error_refused",
+      "outcome": "new_link"
+    },
+    {
+      "status": 503,
+      "detail": {
+        "code": "recovery_escrow_unavailable"
+      },
+      "copy": "error_unavailable",
+      "outcome": "retry"
+    },
+    {
+      "status": 425,
+      "detail": {
+        "code": "recovery_hold_pending",
+        "release_at": 1750259200,
+        "remaining_seconds": 10
+      },
+      "copy": "error_pending",
+      "outcome": "wait"
+    },
+    {
+      "status": 404,
+      "detail": {
+        "code": "recovery_hold_not_found"
+      },
+      "copy": "closed_body",
+      "outcome": "closed"
+    },
+    {
+      "status": 409,
+      "detail": {
+        "code": "recovery_hold_closed"
+      },
+      "copy": "closed_body",
+      "outcome": "closed"
+    },
+    {
+      "status": 409,
+      "detail": {
+        "code": "recovery_hold_superseded"
+      },
+      "copy": "closed_body",
+      "outcome": "closed"
+    },
+    {
+      "status": 400,
+      "detail": {
+        "code": "reset_unavailable"
+      },
+      "copy": "closed_body",
+      "outcome": "closed"
+    },
+    {
+      "status": 409,
+      "detail": {
+        "code": "recovery_key_required"
+      },
+      "copy": "error_key_required",
+      "outcome": "failed"
+    },
+    {
+      "status": 409,
+      "detail": {
+        "code": "stale_credential_version"
+      },
+      "copy": "error_stale",
+      "outcome": "retry"
+    },
+    {
+      "status": 400,
+      "detail": {
+        "code": "possession_proof_invalid"
+      },
+      "copy": "error_key_mismatch",
+      "outcome": "failed"
+    },
+    {
+      "status": 400,
+      "detail": "recovery escrow unavailable",
+      "copy": null,
+      "outcome": null
+    },
+    {
+      "status": 400,
+      "detail": {
+        "message": "recovery_escrow_refused"
+      },
+      "copy": null,
+      "outcome": null
+    },
+    {
+      "status": 400,
+      "detail": {
+        "code": 7
+      },
+      "copy": null,
+      "outcome": null
+    },
+    {
+      "status": 400,
+      "detail": null,
+      "copy": null,
+      "outcome": null
+    },
+    {
+      "status": 500,
+      "detail": {
+        "code": "recovery_escrow_refused"
+      },
+      "copy": null,
+      "outcome": null
+    },
+    {
+      "status": 409,
+      "detail": {
+        "code": "recovery_hold_pending"
+      },
+      "copy": null,
+      "outcome": null
+    },
+    {
+      "status": 400,
+      "detail": {
+        "code": "something_new"
+      },
+      "copy": null,
+      "outcome": null
+    },
+    {
+      "status": 400,
+      "detail": [
+        {
+          "loc": [
+            "body",
+            "email"
+          ],
+          "msg": "x"
+        }
+      ],
+      "copy": null,
+      "outcome": null
+    }
+  ],
+  "pending_release_at": [
+    {
+      "detail": {
+        "code": "recovery_hold_pending",
+        "release_at": 1750259200,
+        "remaining_seconds": 10
+      },
+      "release_at": 1750259200
+    },
+    {
+      "detail": {
+        "code": "recovery_hold_pending",
+        "release_at": null,
+        "remaining_seconds": null
+      },
+      "release_at": null
+    },
+    {
+      "detail": {
+        "code": "recovery_hold_pending",
+        "release_at": "1750259200"
+      },
+      "release_at": null
+    },
+    {
+      "detail": {
+        "code": "recovery_hold_pending",
+        "release_at": 1.5
+      },
+      "release_at": null
+    },
+    {
+      "detail": {
+        "code": "recovery_hold_closed",
+        "release_at": 1750259200
+      },
+      "release_at": null
+    }
+  ],
+  "start_offered": [
+    {
+      "server_enabled": true,
+      "families": [
+        {
+          "recovery_escrow": true
+        }
+      ],
+      "offered": true
+    },
+    {
+      "server_enabled": true,
+      "families": [
+        {
+          "recovery_escrow": false
+        },
+        {
+          "recovery_escrow": true
+        }
+      ],
+      "offered": true
+    },
+    {
+      "server_enabled": true,
+      "families": [
+        {
+          "recovery_escrow": false
+        }
+      ],
+      "offered": false
+    },
+    {
+      "server_enabled": true,
+      "families": [
+        {}
+      ],
+      "offered": false
+    },
+    {
+      "server_enabled": true,
+      "families": [],
+      "offered": false
+    },
+    {
+      "server_enabled": false,
+      "families": [
+        {
+          "recovery_escrow": true
+        }
+      ],
+      "offered": false
+    }
+  ],
+  "banner": [
+    {
+      "kind": "reset",
+      "release": "5 Jan 2026 09:00",
+      "text": "A password reset is waiting. It takes effect on 5 Jan 2026 09:00. If this wasn't you, cancel it.",
+      "button": "Cancel reset"
+    },
+    {
+      "kind": "recovery",
+      "release": "5 Jan 2026 09:00",
+      "text": "A 72-hour account recovery was requested. On 5 Jan 2026 09:00, your family's keys will be released to the device that asked, and it can then set a new password. If this wasn't you, cancel it.",
+      "button": "Cancel recovery"
+    },
+    {
+      "kind": "recovery_ready",
+      "release": null,
+      "text": "A 72-hour account recovery has finished waiting. The device that asked can set a new password now. If this wasn't you, cancel it now.",
+      "button": "Cancel recovery"
+    },
+    {
+      "kind": null,
+      "release": null,
+      "text": null,
+      "button": null
+    },
+    {
+      "kind": "reset",
+      "release": null,
+      "text": null,
+      "button": null
+    },
+    {
+      "kind": "recovery",
+      "release": null,
+      "text": null,
+      "button": null
+    },
+    {
+      "kind": "something_new",
+      "release": "5 Jan 2026 09:00",
+      "text": null,
+      "button": null
+    }
+  ],
+  "grant_unseal": [
+    {
+      "device_seed": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+      "device_public_key": "b1QJigoOZBFGYUtpYLpg2GA9YvRH-atJm0e9aQbMQLBh2GNKPoiQbyhJWOdEHKbHJcu5cJW3ZxpGK2aByeZYC7yNYLFJ-mAmEEOvu6UvIFpgKDhIUVlq3zcavqmNM0c4PSu2c0OPZ4NhK_hwFPe5Gol0AmU0XfZ5NARz0cTBdohuXim48Fi7fHNTFmhs_1w764wmHLAJcKacGvzFS5TLhuHOY7pjbjlcpFEB4hx70EwxPqGa8kFB79KtREFqJbpPZZEO99iAnDCT8EqvAOPNluNcSqPIAsGK1vOdpLS42YyL15Atg6B7pFOWZ0pgJDyrk-gP2bHId3N2qcwNb6EV4mOTgLnGvnhIvRNYjGRwOgU10ZoPgWM6l2oKEFtm7ihdD9JV6CwDMZJfQ4O278dh72CZI1oLmHJjWKqdAbi4llGfkhR0u3wUuyIlK1wvENQSRsmyPnZEhJNn9UGhX2O8koo5u3vHPwe2ZcSWu2VYyPRUiacuxLrNNOnFlMM4cbcj8DSV6ItDkasm5DBD3rYRezkZ5FxMGxarKOR93XI2Y4VHZhkvwYBspwq7eGy9swky5oyKNwvPsHmDoBLDJmuT76YmV_S4ODdMsLuV4OwGVBsHZdmc8VO8a5YTXKeApVs2R3ieMZFeRig8-ce7boRT-2aCEFFB8dwNANhe7XA7bGyWH3nIRSdrQkiUnAZ4LlE-spkbldlgQuOMvto1JEmytQhOvaUiamIGQAeJEwowlkSYSLYp_upKLCp0PEoN3Jyz89Z2_FY3MbJsShpm3IRZFwBW1XaX8UQ7gamjRBK7e_BfMydXWlkR3TAdYFOGfzwwgHEfG_EVh7C7KYQnayaF53ViEOSz-JVThCMeVYxvUQyR4PxWtdGIX_KUnpWka8G-4fpx9QJ-EMRDsOkdD9dED0Z6JyISEuiPXGumQpbK4NIHv8YPiMfPtcRaoYOdGMs3xFhD5UJqSpDIArZCj5U8NZxKwGA0UvrAtzYeL9NdzIhakhRdT8oBWPG31wtLzRGOSipBVEON8xDESpobmepBWQcmeoiwYkJBV5wXIvRu1hwuPspUXJlwUXF1OZuADbJdo5WT0GSQ1xQsAOiNLbBH6YmL23rLftkH9uMEFswN5UokLAohJjAvXVTIW8Zqwvg8eXlFtQZ8qkK9LgwZypdQblB6sKXJ9WM3CEmcGfJK7FE705A6XXO27EmR98cuuZHBw3iJgFyx6jigzAIXayfFjWOM5aMmaEV8-bm-AnygIUBXlxcl1UEC6JlnFusq2CNFO2BbhVNwsbIbOTLN7UFgqplzx-uuWsR2TZTPfMlQbwd7rXMBLbtKyBQKOHRkEuszyVFFliBfcHY1hiIX2bYJGMYmjZNEkVuEeiR2waJw8VSlyEI0FlrPyGk5hwLOqemgfnsOmeqb3LeEH-nA-iXIM4CSVho-3dxwAfR4rWV4GmAkqtFl2baXmtrESKRGL1ZGhVJ_diQ0_ppCWoRDe0VzkuyoDJE1BhUeOhMjnzQvynZVtuquhFoiHOs-Z_VjnGGT9v3u9X45m4CLfzqitXQKre2QFj3F13XJ-vfx-9B12rNE6dfRRmRygfu6ezxWyv1YM7epMOxCBufDptd2T-gdeg",
+      "user_id": "0b6f3c1e-2d4a-4f5b-9c8d-7e6f5a4b3c2d",
+      "hold_id": "5f1e2d3c-4b5a-4968-8776-a5b4c3d2e1f0",
+      "grant": "Q2xhdWRlUmVjb3ZlcnlHcmFudFRlc3RWZWN0b3IwMDE",
+      "sealed_grant": "-WfzhggFk2HJXPjruTA6GA2rWxRF0RMqbjrmzGjc5GfpCiR5lBvNz-kVrPJTJfJ4aP1LvCpTN_quHDyz5JKCOLqL7gVs14h2uypx4pMpZBL9eey9ORY6Z5kyOq8KRFwPec_zLij9ObL-qU4y4yNfny1LK_kySZZil5jLy_cwe8HTPvHqVz_VdDKEmrUrGbzFppgdEWr3_vna-4HPynfkBP4f93ZhR-LPtFlRba0v99N7IHlO732xc8K_RRb5HyaOk8_sXcH3ghp1FGRGTsNME8t5ZVb6jiW8X80Mh5uWfMVbKg9tG-gLylAW6xpUaejHgLzNDwp5_QPzL8eeH36bB-KOm-tlR5-v8avPa4KFGIuf6tH6ipKMuh16w5-msSKFKFbVECWHHGa45bEc0DYKcVuNRKJ8InvK0nkWZBsjLutYpJLsv6tVKkVsPdejOYEYxvzCLfirTfJ-h1JvVlbZJXmTib3caoMRxDIairZJLDpDqK4kUJGm-odTYK_ixKs6JlUKf9OED3jn21lruxqOlaW9QqRrGcGD7mVVrj7hH2GMQZzz2n-wKOD4hYH8aojTWhkmDzTa7GGmAhhT0Fie3qYZuSGxK0Ecek__h5_ViCeBiQy4QYUjzg2WqKrqQSLj5SWyl9VwgtWNTv5ot_8sRx-joJ1u5V6XABZWO3-T1Ol3Rd3B-ODBv0X2-IECQa4y26yvqkjAuug6eG8xfciCZG5kHfnWFgHJQx6tRfhmkxBtQ83pJMcWxDa3qaJM3xFQVApMetx_VNUVqWzYL_PdCeRF9j4XUUOCIbzOxXvouAMiRSm-jXDHrvGXd8Dpxe28Tw2HJDVBiqoUuh9kVuGFmCTu3Th_pfjqRkZ_p-9Tk3e_dThjmuXiuGkSIbZJxtpPHiz8NN2rZqMyxuWjzX9FZSXmAzQMmK7At9USsewQVUtJRSG_oGWKbIS3EagPwvDdsu_bS1LCPLMzndqcSE8S9Rd607oBMLn1ZEYKFjxY06CvzlDPqSuc81iCE9OIv80a_mX-OvG6VVVkpn95oaa95NOELIarFTTQqw3WjYw-Jeza7MbKvVgIMeSNbvuCcxNIbkS9c5NfSdRN9WCpwEFrO3EFVJbyGSP6OBbdGG3FewBuqrYyLKsLjhkw829cJqk54dnAk_7HfOrws7cL837C6u0W2W0-2QQTWDlgmdmJGdb7pn-rImSEJ2OTFgnBAX-pejezbKsWb6uejJekBxAKKcor87ej_jraZ_OauGtWpGMvUTlTvcSRH5ahd8NGoxch_vmw64iFaFHRJ7SakiYsh5Jhw5KnUe9zAG0HGd78A8MBC1_n3ixyGkl-wTN2hR_bmMGf9G1b2TOeo3WwH76V5esNsUH8xHIvg4xdOrc7wb9Jnp28DySfa65fYVUfDZ05QW8tb13BVIJL-vyzDLkmRufo82z4wSeKuMEOWAO8dGAi6Tw3WaZPXnMgAbKSiHJk4Wv6F_mdTjq35DUM3XUILV48gYhJgLM4TclFGT619EZRJr7yxJuP6lCDRnYta1y1maHkBtyj6WwTQEtpYBpAy4s1eXJIXtWkYg9vBpshtgqxfsIZ_Mj5"
+    },
+    {
+      "device_seed": "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc",
+      "device_public_key": "DhJ2C5UmalClK8a6PfaXwSYdO6UQmHopmoPMC5E0wupN3EeIm3LG3qZbSeBmsaKCLyaejqkEpmfP5vcDWqg82cBB78ONIwU-ptdUxVDNXRk21OdOoEfE3PdX3pVQlyyCq8utg8MoOMGEUSQMCQelc0Udx0a8SRwUPRSDevg8T0sfWqpZvVorA8FEumzLRFvOLThKtAgjJxNCEoorfraGJOulmzsrV9mkrHtjDQY0AKJ1rXG2sIqM_pOmTTaM72ZqTSCLjznEQkAMGnxGd2WFdkF7WwJtmcuA4BQovgDHIOIgonBZNqYtbnN5AL2MPQtGTtdlDdfITCUN1zx1Nqu7QBOAmSfM_6U5G7JUKUx74Flt0pqjdEWVeyqojfxURHiUdzo06Oh7BVIMnCq039ac3ZpSx-k1Kjq5TAeibUaPELJjKmpSTgYjT7sgCPF87mpZ78UbTEg_pSZMn7Ml6de5tmxqrpG6n5opdDloxVM6N1C7lVQiO2DIuWTPpzRpSMrBAA2EBIjD0hG059Rj3bFVUYYvAdd-h7YImeJRZMzMgUyqXAVV9UE_-9y1EBRYomBhVgRjqzPMIXTGH1hhmGtV1iBmEvOGyZZWG1G2OhG-llofrkWyUUdulsOGSSVka2JGk1u_qfS7OUNxlca5jPgaBxpw8msOphYo_byR7SmbYybOfyIKq2llvmRf98USSORWrbND8QmQJDQB2OBevEi1jSp3shNB71E-ZhV7g1lvH0R2lejIInmSLhWYerFCWRV-5uB7XuKNxBxo28FMORMfx6TM9kIPZUeXAUE9DqtIS9VdwWaeTjo-68sRjImbLMpsstus9vWnF6sLuvAhQSmdMsiEJqpIZhc8wSMT8sUmJABeb-F2rAK_RamWRlkCC9A7nduKmTIrBFKi7dxup1JHPxwcmrBR3Blz6BsejXRkBhSKhiFXX3xxzSh5NQopcHQBVsacn_TP6Xo_8KkPFukDNvaCW9uLoKPMsvGB0mzIhgVJO0QqnVqfeIiVtyBRbIZdV1x1J2yTfiJSpIbJDmSxwRUGDayszDNy0UdcM4EJgnW9ojpSCDxuZxgl5XtAYGImJHQyITmIp2ctgMoyojVuFhtaPVohjPDGeIxit4YAMVTJAxIAHnO8_dMxJXNQSgxAJmZiCzFgaINYDqCfaQwM3ZSFILGbqysw_aYN2QPItPAagyOOvaFjbJEYlUgKjlQw2lhGJFVIi3GnNcpiwZKHItV8PYbOZnYEM8FTV-ulVttnrbFvigLNmVwlJdIbSaBgINqq6upQ0zKVLzmb3IWVdMnJxgVnZdHCV-WmVcmmxhkWeWOvyFACegBzDWCzPiuJfnG1ZGa-D8mKHDFLZ7O654CmIsWOsFVwAkyYmyhnY7pCDvI0R3wt2LyGucmt_tWox7lItnNbrXWMBPCAJesB0herlAeIGHhGaQSy5JZbInUVX9G4AAx7KYOp6PhyQ1UdwxuISGez6UGMHVGW-DsuftylXLIdzuQwlpNm_QKoXeu9dZdjAQy5GLE0YMM72ktDwqrsK00ZgA60W2XJFfi5ae_56eNW-uocnPaWWVmbIvV7gYSgzi5AkfG0sDt3Y1zxSbZJLPddKF4Cild0TEJGcw",
+      "user_id": "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
+      "hold_id": "11111111-2222-4333-8444-555555555555",
+      "grant": "-_-_abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLM",
+      "sealed_grant": "6ksit8g79USnQ7oZ12U_EbH3SFJZ6DhCi4beK1VNSgIfU0Y5K_sm_R_9rMoxWScvet6gcHbOGyBnVQuu04l_fLqlIJkkvXYNo0IdASfNTrhhAJQbWSoYzM8UVrhqduMo-nsyjQFugAwtag8MLoFT421CstHNb8gfYiEZVeGW09bw4YQ4FAty_4IKKz9c7JqW6HTIKpgKhYl_dVl9aK8MgzRTHYyhy5TEmxqjNmFPQ_zHqqYWgl-D_DHkgOTn0sPiODdaCqQrVfhbzjF8u6PpwTw1ca4Z0ktrNbMu7DoH3vw6vRTefH_aZ3XSRDSpr8qZZEeTkk87NcPIFkaEOgdglmJWLjD7uL4-naXMzOHkybw2t3q81aYqnMV_HohriCNjo3g7DYDov4_aFHwlbhgVEURB--UtwAICkwEM5bkxdQ1rD3PMa8ANRFxsOrziRTD38Uih3sT3qltYGoyON1kTMZFyYm3Y03Ip_Te3Iklg08lY5rA76QS7UOozkFf4lSMoLjLVyE24tCOwAA_gc5M9cCbAyKgT4W5ddq69djcbRvY6Uv_6gxLA4Hlbn6xhgrYqAc8xnhK1feSfA5k8fvj_45YC-pqtm_3jbFL_eSeuxei6jL7nXRsyXv3W9PGVJed82HmRqN1Me2bxpipSBasLFkWwdqBT_2M6glBqU6WwSuF7rgFK8OfUN7mW1AqpWOdMLjfr91bTkWzAxRILH5F9zKedm_LRqZRI9dcnxh2H3wNCeigQjCNvOrIeBYKlY3-6TljkDjb_ox1eq2-oXyz0VGjZ9KyQqHHaZEL_bNi2oMZRM9teS3FXLr4OfhssC-bavL4TqQKge719Tysxqxbcb0Vddm3wE4ht93P9B73n5jSo_cy05Y6-BTP8A-lywAqFu5vpTkw0_aR4vqzArblIZWryUQNDyBWqiUEF0qDbN8XGXBs08Yty3uh_LdHYaNIuLWnJob6h1Xc9QXqi8RS8fXoB6yW2AVnfJVsDxhfLrLvPNYNj0plBzHkbPpSfFJviQcL30cR40gHC833O0ubXw7XE_g21r6kISBdnX1yW_bdXAoxj2219GfaRDMqJnTd2SzwJiH0_XbeCEWoNKJYsk3ZgALD-83Rx1TyzPXIjqUhWoGY3KdpSA61xk2c--GZBqvyParyUC3YDBmLzu8IffYICUL4fejCHZZwICQY__11spJ0HafnLH1FBPSaocODP_ARsTO1OixoLLq8PfAOuY_Ddye1QzI9UJE7ZpcLOfIVbyAuuXySCDxHldNOYv0DM-lUG6rZfX5PQeGHSAupTWm3K--HgWnLvtOgafOvrGWilEdhZxoxLqeZHMmO9gRADnN-Yc8kYalPYOLOVznJQOY_HEAF2qK55LlBqIPiu_y28GpcsvHcnEJNdBroScsgDrh6UtuWnsRx7z0a8xn4Svb7gMHy5Ozo0h7-AsHddohwgOc0cqO7bNfINoNem_baCaS4GpksswnZl1Yye1bdJcOXJkd8uAG_iLu-CaexKNkQ5XlKHbXi56inMoGV6v-uFGrKC0eEJrfnJyL1xBZ9cMiS63TzgtvGpkz8WAzY8QBbqp30B2qbP"
+    }
+  ],
+  "bundle_unseal": [
+    {
+      "device_seed": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+      "family_id": "3c2d1e0f-9a8b-4c7d-8e6f-5a4b3c2d1e0f",
+      "hold_id": "5f1e2d3c-4b5a-4968-8776-a5b4c3d2e1f0",
+      "sealed_bundle": "ap9HSzfjHM2jtgLcqmTa5NYt74_CYhKBxLq97JHIYiNSDL_4lcbQzCaxAuVNQXv-mFslYC771HC8dQ3I1ABb1cZmdNP20vTZIoieo4pxz-KENXVc_mB9vJLNgAUqN-PtzfNKBXnab1sLHL4VNSn1U2wcwT8llwDj9wZ6HVKuocfXC-bm63DgCc1LVTej01UAhTXtARNmEhBXeWwBHbpKnn4lj8zYaSoVHhPqka3BTPx-xWUv22bkKOKhhEtCcu4HKS9HBv_LMnuP3le1EMRhxVpHFdREGJBfh27LaLsLPU0mBulH391FM2JPYxN_SAEqx7I3PajElegi-JazSRpuRfQNGDUAt4VhGIu_0JebK_N29MptL7wl4q97CCwuWqwtc3M1nMQoud4e6Y1LL_adzAgydgFNCChXzT2F838XrKo1E6-0sdkTz_ZNtKUyrNTMhSwra9qTB6jFIAzvQJBgb9AB6B38ZcqCHzJ0ELe5ILQCQe8SyiP8yprBjjATo_nsqTX1Kbc_9EXfWtuwwWrIq7vSe_jMbxMWg-R6HbqwsYeNdiIRuutOopE7Nt6bgR6HAqpPQD9JTU5VIDPfD2N7MWzBpcuwPrTejB4e7zmd4o5hmOhyzlpD1l-l471lnfn0FHg6RB4Ugsjf9QjJyNJjvzZvhvkEa6t8qwPRxhzpgDm7WATSTV2CJokDatrr8fOoQdvQnPJS1JnPeoRAKbVUSd5aUhIk8d8Ru0tsGaGGymmVCn3HhKksW1Qxd-FLswOGeJUGjH3Wc-3LgiiQjSpW2OL21xhmAkkif6xDFupUEFFaCN-YeKx8xGxlWm4ZZYPj5A0as3Zaq4e1zU0hXdFkZOaK3aCfbL2liNSahPTLm0AvNaBVpsr99H0QEJB04BdtVMi_fiNC3d6niOqd85NVv6SXcE-fyJXtQBn1Jusx4NHaSfR6bnwuk8dW24-yNSq65wTSefQjYq5hgzgrLfDzEkOco7rKn2zUuAhcqk2pyyV4jUIrMlRWBFbpwqnYsFIrJt1ndLPLt5RgbWc0pkoUXV47ZemBafItU-jZrOmygNF4B7Rm6DwFZ3iqRpPiayEPT57KHHXJuvfNry2prd8FQy5PXY641ILsA6h55yYXK20WjlxKjK-vj5H7U6FO1BDIkOCpPZ9-9dc119xNfpXH6DlPObHXkhvf8Krr1nKj_XjqiBYbjX0FuBzBwV_YuoFOo-92ObXZaSqDsVlpWXwFor9orES1mMz-2TtLGVIjidePY6gse2hmwF89kSvso4BoKtRuhMjUuCeUf1MY0MnTfr1G0o1tFqoGVCdyQH8jgxX-fncAFN1U5aoQYlfniprwCouqloshGtC8L7bVMVGGlWUbsjiL2oJfL25tRNERcLDCYeTmWPmiasRCPjtNv6W5WPs_C6Ysggd12i9onjhtJvtwZHXdOc-lRUI4mUPIMB1XvzybJ4nDq3OWamaI02i-8LewPMSw_2QzzKIRldi8D5fosf986BbCsX2TZga2J7uOxe3mxNWPgJ569ol2i-xTdy8j2IV5lASB2tFowYYJJU8vdhk19o0BiRL1aH6GqmgdyDdTdG_ssZclLRPn2C0U1ZRogLjBfTOOe0ty",
+      "dk_standard": "ZGVmZ2hpamtsbW5vcHFyc3R1dnd4eXp7fH1-f4CBgoM",
+      "priv_vault_seed": "hIWGh4iJiouMjY6PkJGSk5SVlpeYmZqbnJ2en6ChoqM"
+    }
+  ]
+}

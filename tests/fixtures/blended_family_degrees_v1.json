@@ -1,0 +1,135 @@
+{
+  "_comment": "Blood-degree vectors for blended families. Read by tests/test_tree_service.py (app/services/tree.py compute_tree) AND viewer/src/data/tree.test.ts (the offline viewer's port in viewer/src/data/tree.ts): both must give exactly these degrees. Each case lists people, edges (type parent: from = parent, to = child; sibling and partner are symmetric; half and biological default to false and true) and the root. `degrees` names EVERY person: a number is the blood degree from the root, null means no blood degree. Rule pinned: a half sibling (an explicit half edge, or an implicit sibling through one shared parent) is degree 1, but the walk never continues from them into their OTHER parent.",
+  "cases": [
+    {
+      "name": "half-siblings through the mother: the half-sibling's father and his line have no degree",
+      "root": "A",
+      "people": ["A", "M", "B", "F", "C", "FM", "BK"],
+      "edges": [
+        { "from": "M", "to": "A", "type": "parent" },
+        { "from": "M", "to": "B", "type": "parent" },
+        { "from": "F", "to": "B", "type": "parent" },
+        { "from": "F", "to": "C", "type": "parent" },
+        { "from": "FM", "to": "F", "type": "parent" },
+        { "from": "B", "to": "BK", "type": "parent" }
+      ],
+      "degrees": { "A": 0, "M": 1, "B": 1, "BK": 2, "F": null, "C": null, "FM": null }
+    },
+    {
+      "name": "a grandparent's second partner and his parents have no degree; the half-uncle does",
+      "root": "A",
+      "people": ["A", "P", "GP1", "GM", "U", "UK", "GP2", "GP2M"],
+      "edges": [
+        { "from": "P", "to": "A", "type": "parent" },
+        { "from": "GP1", "to": "P", "type": "parent" },
+        { "from": "GM", "to": "P", "type": "parent" },
+        { "from": "GM", "to": "U", "type": "parent" },
+        { "from": "GP2", "to": "U", "type": "parent" },
+        { "from": "GP2M", "to": "GP2", "type": "parent" },
+        { "from": "GM", "to": "GP2", "type": "partner" },
+        { "from": "U", "to": "UK", "type": "parent" }
+      ],
+      "degrees": { "A": 0, "P": 1, "GP1": 2, "GM": 2, "U": 2, "UK": 3, "GP2": null, "GP2M": null }
+    },
+    {
+      "name": "an explicit half edge does not reach the half-sibling's other parent",
+      "root": "A",
+      "people": ["A", "B", "F", "FM"],
+      "edges": [
+        { "from": "A", "to": "B", "type": "sibling", "half": true },
+        { "from": "F", "to": "B", "type": "parent" },
+        { "from": "FM", "to": "F", "type": "parent" }
+      ],
+      "degrees": { "A": 0, "B": 1, "F": null, "FM": null }
+    },
+    {
+      "name": "a child's half-sibling through the spouse (a stepchild) has no degree",
+      "root": "R",
+      "people": ["R", "S", "K", "H", "X"],
+      "edges": [
+        { "from": "R", "to": "S", "type": "partner" },
+        { "from": "R", "to": "K", "type": "parent" },
+        { "from": "S", "to": "K", "type": "parent" },
+        { "from": "S", "to": "H", "type": "parent" },
+        { "from": "X", "to": "H", "type": "parent" }
+      ],
+      "degrees": { "R": 0, "K": 1, "S": null, "H": null, "X": null }
+    },
+    {
+      "name": "an explicit half edge reached from a descending state is not taken",
+      "root": "R",
+      "people": ["R", "K", "H", "X"],
+      "edges": [
+        { "from": "R", "to": "K", "type": "parent" },
+        { "from": "K", "to": "H", "type": "sibling", "half": true },
+        { "from": "X", "to": "H", "type": "parent" }
+      ],
+      "degrees": { "R": 0, "K": 1, "H": null, "X": null }
+    },
+    {
+      "name": "step-siblings recorded as non-biological siblings carry no blood",
+      "root": "ME",
+      "people": ["ME", "MUM", "STEPDAD", "STEPSIS", "STEPGRAN"],
+      "edges": [
+        { "from": "MUM", "to": "ME", "type": "parent" },
+        { "from": "STEPDAD", "to": "ME", "type": "parent", "biological": false },
+        { "from": "STEPDAD", "to": "STEPSIS", "type": "parent" },
+        { "from": "STEPGRAN", "to": "STEPDAD", "type": "parent" },
+        { "from": "ME", "to": "STEPSIS", "type": "sibling", "biological": false },
+        { "from": "MUM", "to": "STEPDAD", "type": "partner" }
+      ],
+      "degrees": { "ME": 0, "MUM": 1, "STEPDAD": null, "STEPSIS": null, "STEPGRAN": null }
+    },
+    {
+      "name": "full siblings through both shared parents keep their clinical degrees",
+      "root": "ME",
+      "people": ["ME", "DAD", "MOM", "GPA", "BRO", "AUNT", "COUSIN", "NIECE"],
+      "edges": [
+        { "from": "DAD", "to": "ME", "type": "parent" },
+        { "from": "MOM", "to": "ME", "type": "parent" },
+        { "from": "GPA", "to": "DAD", "type": "parent" },
+        { "from": "DAD", "to": "BRO", "type": "parent" },
+        { "from": "MOM", "to": "BRO", "type": "parent" },
+        { "from": "GPA", "to": "AUNT", "type": "parent" },
+        { "from": "AUNT", "to": "COUSIN", "type": "parent" },
+        { "from": "BRO", "to": "NIECE", "type": "parent" }
+      ],
+      "degrees": { "ME": 0, "DAD": 1, "MOM": 1, "BRO": 1, "GPA": 2, "AUNT": 2, "NIECE": 2, "COUSIN": 3 }
+    },
+    {
+      "name": "an explicit full sibling edge still reaches parents recorded only on the sibling",
+      "root": "A",
+      "people": ["A", "B", "F", "GF"],
+      "edges": [
+        { "from": "A", "to": "B", "type": "sibling" },
+        { "from": "F", "to": "B", "type": "parent" },
+        { "from": "GF", "to": "F", "type": "parent" }
+      ],
+      "degrees": { "A": 0, "B": 1, "F": 2, "GF": 3 }
+    },
+    {
+      "name": "an explicit full edge wins over an implicit one-parent pairing",
+      "root": "A",
+      "people": ["A", "B", "M", "F"],
+      "edges": [
+        { "from": "M", "to": "A", "type": "parent" },
+        { "from": "M", "to": "B", "type": "parent" },
+        { "from": "A", "to": "B", "type": "sibling" },
+        { "from": "F", "to": "B", "type": "parent" }
+      ],
+      "degrees": { "A": 0, "M": 1, "B": 1, "F": 2 }
+    },
+    {
+      "name": "an explicit full edge reached while descending keeps the descending state",
+      "root": "R",
+      "people": ["R", "K", "S", "SK", "SP"],
+      "edges": [
+        { "from": "R", "to": "K", "type": "parent" },
+        { "from": "K", "to": "S", "type": "sibling" },
+        { "from": "S", "to": "SK", "type": "parent" },
+        { "from": "SP", "to": "S", "type": "parent" }
+      ],
+      "degrees": { "R": 0, "K": 1, "S": 2, "SK": 3, "SP": null }
+    }
+  ]
+}

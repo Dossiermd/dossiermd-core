@@ -1,0 +1,212 @@
+{
+  "operations": [
+    {
+      "absence_reasons": [
+        [
+          "capability",
+          "Job UUID is not an authentication capability."
+        ],
+        [
+          "feature",
+          "Private service has no patient feature flag."
+        ]
+      ],
+      "authentication": [
+        {
+          "arguments": [],
+          "call_chain": [],
+          "callable": "parser_runner.main.authenticate",
+          "kind": "dependency",
+          "phase": "pre-lookup",
+          "regression_node": ""
+        }
+      ],
+      "authority": {
+        "enforcement": [],
+        "reason": "Dedicated constant-time service credential; execution consumes a live once-only reservation.",
+        "role": null,
+        "scope": null,
+        "subject_rule": "Authenticated application service, server UUID and stored family/operation binding."
+      },
+      "capability": null,
+      "cost": [
+        "parser"
+      ],
+      "endpoint": "parser_runner.main.reserve",
+      "exposure": "private-service",
+      "family_source": "stored-binding",
+      "feature_actions": [],
+      "key": {
+        "method": "POST",
+        "path": "/parser/v1/reservations"
+      },
+      "legacy_cost_debt": null,
+      "limiter_ids": [
+        "parser.runner",
+        "parser.family",
+        "parser.pending",
+        "parser.family_pending"
+      ],
+      "overlap_reasons": [],
+      "payload_bounds": [
+        {
+          "enforcement": {
+            "arguments": [],
+            "call_chain": [
+              "parser_runner.main.reserve",
+              "parser_runner.main.bounded_metadata"
+            ],
+            "callable": "parser_runner.main.bounded_metadata",
+            "kind": "service-call",
+            "phase": "post-proof",
+            "regression_node": "tests/test_parser_runner.py::test_broker_reservation_admission_evidence"
+          },
+          "maximum": 65536,
+          "requirement": "body-limit",
+          "unit": "bytes"
+        }
+      ],
+      "realm": "service",
+      "session_adapter": null,
+      "terminal_refusal": null
+    },
+    {
+      "absence_reasons": [
+        [
+          "capability",
+          "Job UUID is not an authentication capability."
+        ],
+        [
+          "feature",
+          "Private service has no patient feature flag."
+        ]
+      ],
+      "authentication": [
+        {
+          "arguments": [],
+          "call_chain": [],
+          "callable": "parser_runner.main.authenticate",
+          "kind": "dependency",
+          "phase": "pre-lookup",
+          "regression_node": ""
+        }
+      ],
+      "authority": {
+        "enforcement": [],
+        "reason": "Dedicated constant-time service credential; execution consumes a live once-only reservation.",
+        "role": null,
+        "scope": null,
+        "subject_rule": "Authenticated application service, server UUID and stored family/operation binding."
+      },
+      "capability": null,
+      "cost": [
+        "parser"
+      ],
+      "endpoint": "parser_runner.main.execute",
+      "exposure": "private-service",
+      "family_source": "stored-binding",
+      "feature_actions": [],
+      "key": {
+        "method": "POST",
+        "path": "/parser/v1/jobs/{job_id}"
+      },
+      "legacy_cost_debt": null,
+      "limiter_ids": [
+        "parser.execute"
+      ],
+      "overlap_reasons": [],
+      "payload_bounds": [
+        {
+          "enforcement": {
+            "arguments": [],
+            "call_chain": [
+              "parser_runner.main.execute",
+              "parser_runner.main.read_payload"
+            ],
+            "callable": "parser_runner.main.read_payload",
+            "kind": "service-call",
+            "phase": "post-proof",
+            "regression_node": "tests/test_parser_runner.py::test_broker_execute_admission_evidence[upload_prepare]"
+          },
+          "maximum": 105056208,
+          "requirement": "body-limit",
+          "unit": "bytes"
+        },
+        {
+          "enforcement": {
+            "arguments": [],
+            "call_chain": [
+              "parser_runner.main.execute",
+              "parser_runner.main.collect_result"
+            ],
+            "callable": "parser_runner.main.collect_result",
+            "kind": "service-call",
+            "phase": "post-proof",
+            "regression_node": "tests/test_parser_runner.py::test_broker_execute_admission_evidence[upload_prepare]"
+          },
+          "maximum": 118489088,
+          "requirement": "decoded-limit",
+          "unit": "bytes"
+        }
+      ],
+      "realm": "service",
+      "session_adapter": null,
+      "terminal_refusal": null
+    },
+    {
+      "absence_reasons": [
+        [
+          "capability",
+          "Job UUID is not an authentication capability."
+        ],
+        [
+          "feature",
+          "Private service has no patient feature flag."
+        ]
+      ],
+      "authentication": [
+        {
+          "arguments": [],
+          "call_chain": [],
+          "callable": "parser_runner.main.authenticate",
+          "kind": "dependency",
+          "phase": "pre-lookup",
+          "regression_node": ""
+        }
+      ],
+      "authority": {
+        "enforcement": [],
+        "reason": "Dedicated constant-time service credential; execution consumes a live once-only reservation.",
+        "role": null,
+        "scope": null,
+        "subject_rule": "Authenticated application service, server UUID and stored family/operation binding."
+      },
+      "capability": null,
+      "cost": [
+        "cheap"
+      ],
+      "endpoint": "parser_runner.main.cancel",
+      "exposure": "private-service",
+      "family_source": "stored-binding",
+      "feature_actions": [],
+      "key": {
+        "method": "DELETE",
+        "path": "/parser/v1/jobs/{job_id}"
+      },
+      "legacy_cost_debt": null,
+      "limiter_ids": [
+        "parser.cancel"
+      ],
+      "overlap_reasons": [],
+      "payload_bounds": [],
+      "realm": "service",
+      "session_adapter": null,
+      "terminal_refusal": null
+    }
+  ],
+  "review_notes": [
+    "The second runner job enables document_extract, protection_probe and upload_prepare together. No historical debt."
+  ],
+  "review_status": "reviewed",
+  "schema_version": 1
+}

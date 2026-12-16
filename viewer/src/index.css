@@ -1,0 +1,35 @@
+/* The viewer wears the patient SPA's skin. web/src/index.css is IMPORTED whole (not copied)
+   so the design tokens — light/dark/high-contrast, the accent themes, the base layer — can
+   never drift from the app; it also carries the @tailwind layers this pipeline compiles.
+   Vite inlines this @import (postcss-import) BEFORE Tailwind runs, so the directives inside
+   are processed against viewer/tailwind.config.js. Do NOT re-declare @tailwind here. */
+@import "../../web/src/index.css";
+
+@layer base {
+  /* The app self-hosts its brand fonts, but from absolute /fonts/… URLs that only a server
+     can answer (web/src/fonts.css — imported by web's main.tsx, deliberately NOT by the
+     index.css this file pulls in). An archive is opened offline from file://, so the viewer
+     falls straight through to the system stack, as it always has. */
+  html {
+    font-family:
+      "Hanken Grotesk", Newsreader, ui-sans-serif, system-ui, -apple-system,
+      "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  }
+
+  /* Explicit, not @apply-ed: this is the first paint of a file:// page with no theme
+     provider, and an unpainted body would flash white before the app mounts. */
+  body {
+    background-color: hsl(var(--background));
+    color: hsl(var(--foreground));
+  }
+
+  /* Pre-hydration dark fallback. main.tsx sets the .dark class (which swaps the whole
+     token set) as soon as it runs; until then these two values keep the page readable.
+     Mirrors --background / --foreground in web/src/index.css's `.dark` block. */
+  @media (prefers-color-scheme: dark) {
+    body {
+      background-color: hsl(30deg 21% 7%);
+      color: hsl(40deg 41% 93%);
+    }
+  }
+}

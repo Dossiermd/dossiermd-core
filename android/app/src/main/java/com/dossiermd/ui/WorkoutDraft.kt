@@ -1,0 +1,260 @@
+package com.dossiermd.ui
+
+import android.content.Context
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import com.dossiermd.data.RoutePoint
+import com.google.gson.Gson
+import com.google.gson.reflect.TypeToken
+import kotlinx.coroutines.flow.first
+
+/**
+ * Device-local workout-logger persistence (the [com.dossiermd.data.TokenStore] DataStore
+ * pattern, but UI-side): the in-progress **workout draft** (so a live session survives
+ * rotation / process death and can be resumed — twin of web localStorage `dm.workout.draft`)
+ * and the **exercise-picker favourites** (twin of web `dm.exercise.favs`). Both are
+ * app-private device state, never synced; the draft is cleared on successful save, on an
+ * explicit discard, and — with the recorded track — whenever the session ends (see [LocalPhi]).
+ */
+private val Context.workoutStore by preferencesDataStore("mm_workout")
+
+// Key NAMES as constants so the PHI registry below can be asserted by a plain JVM unit test
+// (the store itself needs a Context, which those tests don't have).
+private const val DRAFT_KEY_NAME = "workout_draft"
+private const val TRACK_KEY_NAME = "pending_track"
+
+private val DRAFT_KEY = stringPreferencesKey(DRAFT_KEY_NAME)
+private val TRACK_KEY = stringPreferencesKey(TRACK_KEY_NAME)
+private val FAVS_KEY = stringPreferencesKey("exercise_favs")
+
+/**
+ * Every device-local store entry holding DECRYPTED user content — as opposed to display
+ * preferences. Cleared as one whenever a session ends ([com.dossiermd.data.TokenStore.clear]),
+ * so signing out on a shared phone leaves no medical data behind. Twin of the web registry
+ * `LOCAL_PHI_KEYS` / `LOCAL_PHI_PREFIXES` in `web/src/lib/api.ts`.
+ *
+ * ADD A KEY HERE whenever a feature persists user content on the device — that is the whole
+ * point of one list instead of a `remove` per feature. `exercise_favs` is deliberately absent:
+ * a starred exercise name is a picker preference, and the web twin `dm.exercise.favs` is out of
+ * the registry for the same reason.
+ */
+object LocalPhi {
+    // TWIN: iOS Data/LocalPHI.swift. Never hold this monitor across body reads.
+    private val publicationLock = Any()
+    @Volatile var generation: Long = 0L
+        private set
+    fun withGeneration(expected: Long, publish: () -> Unit): Boolean = synchronized(publicationLock) {
+        if (generation != expected) false else { publish(); true }
+    }
+
+    /** The registry, by key name — what a unit test can see without a Context. */
+    val KEY_NAMES = listOf(DRAFT_KEY_NAME, TRACK_KEY_NAME)
+
+    /**
+     * Cache subdirectories holding DECRYPTED bytes, by name.
+     *
+     * `docs/` and `exports/` are the two roots `res/xml/file_paths.xml` exposes to the
+     * FileProvider — opened documents, camera captures, meal photos, archive/backup ZIPs and the
+     * audit JSON; `previews/` holds the PDF preview temp files. NOTHING prunes any of them, so
+     * before this list they survived sign-out, session rejection AND the duress decoy. That is the
+     * on-device half of the rule `SECURITY.md` states for HTTP caches: a copy of decrypted content
+     * outliving its session is the exact failure the encryption model exists to prevent. The
+     * `exports/` case is the sharpest — it holds the whole portable archive of a family record.
+     *
+     * Anything the FileProvider can serve MUST be named here.
+     */
+    val CACHE_DIR_NAMES = listOf("docs", "exports", "previews")
+
+    /** The PDF-preview directory. Named so the one caller cannot spell it differently. */
+    const val PREVIEWS_DIR = "previews"
+
+    /** A registered cache subdirectory, created if absent. The ONE way to reach one, so a new
+     *  writer cannot land somewhere [clearAll] does not sweep. */
+    fun cacheDir(context: Context, name: String): java.io.File {
+        require(name in CACHE_DIR_NAMES) { "$name is not a registered PHI cache directory" }
+        return java.io.File(context.cacheDir, name).apply { mkdirs() }
+    }
+
+    /** Drop every entry in [KEY_NAMES]. Never throws: a session must end even if the store is
+     *  unreadable (a failed clear is reported by nothing and must not block the sign-out).
+     *
+     *  **Stops the recorder first**. `pending_track` is written by
+     *  [com.dossiermd.notify.GpsRecorderService], so clearing the key while the service is still
+     *  running deletes a file that is refilled a second later — and the foreground notification
+     *  ("Recording your route") stays in the shade above the login screen, still collecting fixes.
+     *  Stopping the writer before the wipe is what makes this one call a complete teardown, which
+     *  is the whole reason there is one list instead of a `remove` per feature. */
+    suspend fun clearAll(context: Context) {
+        synchronized(publicationLock) { generation++ }
+        runCatching { HubShortcutFavorites.clear() }
+        runCatching { HubLauncherShortcuts.clear(context) }
+        SharingReceipts.clear()
+        // In-memory only (never persisted), but it holds decrypted, human-readable titles
+        // describing health data (VoiceAssistant.kt's "Captured this session" reassurance) — the
+        // same class of content this whole registry exists to sweep. Cleared here, for free, on
+        // all three existing callers (`clear()`, `rejectRefresh()`, the duress branch).
+        runCatching { VoiceCaptureLog.clear() }
+        // In-memory copies of files the user just uploaded, held until they are virus-checked.
+        runCatching { com.dossiermd.data.PendingUploads.clear() }
+        // The emergency-approval seqs this login has seen: not secret, but per user.
+        runCatching { com.dossiermd.data.EmergencyApprovalSeqs.clear(context) }
+        // A minted AI-assistant token shown once on its screen (ui/AiAssistantsScreen.kt). The screen
+        // also drops it on the session boundary; this is the backstop. TWIN: iOS onSessionEnding.
+        runCatching { McpTokenState.clearAll() }
+        runCatching { com.dossiermd.notify.GpsRecorderService.stop(context) }
+        // `stop()` only unbinds the location listener. [com.dossiermd.notify.RouteRecorder] is a
+        // PROCESS-global point list and `recording` stayed true, so a sign-out mid-run left both
+        // behind — and `ExerciseScreen` draws the recorder card on exactly that flag, its Finish
+        // button posting `RouteRecorder.points` against whichever member is selected NOW. The next
+        // person to sign in on this phone was offered the previous person's route, home to home,
+        // to save under their own name.
+        runCatching { com.dossiermd.notify.RouteRecorder.discard() }
+        runCatching {
+            context.workoutStore.edit { prefs ->
+                prefs.remove(DRAFT_KEY)
+                prefs.remove(TRACK_KEY)
+            }
+        }
+        // CONTENTS only, per directory. Per-directory `runCatching` so an unreadable `docs/` cannot
+        // skip `exports/` — which is the one holding the whole portable archive. The directories
+        // themselves stay: `DocumentPreviewFile` uses `createTempFile`, which throws if its
+        // directory has vanished, and a FileProvider path bound to a missing cache dir has already
+        // cost this app one shipped-dead feature.
+        //
+        // NO `withContext(Dispatchers.IO)` here, deliberately. This runs inside
+        // `TokenStore.clearValue()`, i.e. inside `synchronized(sessionMutationLock) { runBlocking
+        // { … } }`, and is reached from OkHttp's AuthInterceptor thread on the session-rejection
+        // path — wanting an IO thread while that monitor is held is the deadlock
+        // `TokenStore.announceRejection` documents. These are a handful of unlink(2) calls on the
+        // caller's thread; the one caller that IS on the main thread (the duress branch in
+        // `MainViewModel`) hops for itself.
+        synchronized(publicationLock) {
+        for (name in CACHE_DIR_NAMES) {
+            runCatching {
+                java.io.File(context.cacheDir, name).listFiles()?.forEach { it.deleteRecursively() }
+            }
+        }
+        }
+    }
+}
+
+private val gson = Gson()
+
+/** One set's editor state, serialised exactly as typed (display-unit strings, not kg). */
+data class WorkoutDraftSet(
+    val setType: String = "working",
+    val completed: Boolean = false,
+    val weight: String = "",
+    val reps: String = "",
+    val distanceKm: String = "",
+    val duration: String = "",
+    val rpe: String = "",
+    val rir: String = "",
+)
+
+data class WorkoutDraftExercise(
+    val catalogItemId: String? = null,
+    val name: String,
+    val measurementType: String = "weight_reps",
+    val restSeconds: String = "",
+    val supersetGroup: Int? = null,
+    val sets: List<WorkoutDraftSet> = emptyList(),
+)
+
+/** The whole in-progress editor, incl. startedAt + member. */
+data class WorkoutDraftData(
+    val familyId: String,
+    val memberId: String,
+    val day: String,
+    val live: Boolean = false,
+    val startedAtMs: Long = 0L,
+    val title: String = "",
+    val activity: String = "strength_training",
+    val notes: String = "",
+    val studio: String = "",
+    val instructor: String = "",
+    val durationInput: String = "",
+    val exercises: List<WorkoutDraftExercise> = emptyList(),
+    val submissionKey: String? = null,
+    val submissionBody: String? = null,
+    val ownerUserId: String? = null,
+)
+
+object WorkoutDraftStore {
+    fun toJson(draft: WorkoutDraftData): String = gson.toJson(draft)
+
+    fun fromJson(json: String?): WorkoutDraftData? =
+        json?.let { runCatching { gson.fromJson(it, WorkoutDraftData::class.java) }.getOrNull() }
+
+    suspend fun save(context: Context, json: String) {
+        context.workoutStore.edit { it[DRAFT_KEY] = json }
+    }
+
+    suspend fun load(context: Context): WorkoutDraftData? =
+        fromJson(context.workoutStore.data.first()[DRAFT_KEY])
+
+    suspend fun clear(context: Context) {
+        context.workoutStore.edit { it.remove(DRAFT_KEY) }
+    }
+
+    /** A delayed acknowledgement may clear only its own capture, never a newer draft. */
+    suspend fun clearCapture(context: Context, submissionKey: String) {
+        context.workoutStore.edit {
+            if (fromJson(it[DRAFT_KEY])?.submissionKey == submissionKey) it.remove(DRAFT_KEY)
+        }
+    }
+}
+
+/** A finished-but-unsaved GPS track (a failed save never discards a recording).
+ *  Persisted on Finish BEFORE the upload attempt and cleared only on a 2xx or an explicit
+ *  user discard, so rotation / process death can't destroy a recorded route. */
+data class PendingTrackData(
+    val points: List<RoutePoint> = emptyList(),
+    val startMs: Long = 0L,
+    val endedAt: String = "",
+    val activity: String = "running",
+)
+
+object PendingTrackStore {
+    suspend fun save(context: Context, t: PendingTrackData) {
+        context.workoutStore.edit { it[TRACK_KEY] = gson.toJson(t) }
+    }
+
+    suspend fun load(context: Context): PendingTrackData? =
+        runCatching { gson.fromJson(context.workoutStore.data.first()[TRACK_KEY], PendingTrackData::class.java) }
+            .getOrNull()?.takeIf { it.points.isNotEmpty() }
+
+    suspend fun clear(context: Context) {
+        context.workoutStore.edit { it.remove(TRACK_KEY) }
+    }
+}
+
+/** A favourited exercise — enough to add it to a workout without a catalog round-trip. */
+data class FavouriteExercise(
+    val name: String,
+    val measurementType: String = "weight_reps",
+    val catalogItemId: String? = null,
+)
+
+object ExerciseFavourites {
+    private val listType = object : TypeToken<List<FavouriteExercise>>() {}.type
+
+    suspend fun load(context: Context): List<FavouriteExercise> =
+        runCatching {
+            gson.fromJson<List<FavouriteExercise>>(context.workoutStore.data.first()[FAVS_KEY], listType)
+        }.getOrNull().orEmpty()
+
+    /** Star/unstar by name (case-insensitive) — returns the new list. */
+    suspend fun toggle(context: Context, fav: FavouriteExercise): List<FavouriteExercise> {
+        val current = load(context)
+        val next =
+            if (current.any { it.name.equals(fav.name, ignoreCase = true) }) {
+                current.filterNot { it.name.equals(fav.name, ignoreCase = true) }
+            } else {
+                current + fav
+            }
+        context.workoutStore.edit { it[FAVS_KEY] = gson.toJson(next) }
+        return next
+    }
+}

@@ -1,0 +1,40 @@
+{
+  "compilerOptions": {
+    "target": "ES2021",
+    "useDefineForClassFields": true,
+    "lib": ["ES2021", "DOM", "DOM.Iterable"],
+    "module": "ESNext",
+    "skipLibCheck": true,
+    "moduleResolution": "bundler",
+    "esModuleInterop": true,
+    "allowImportingTsExtensions": true,
+    "resolveJsonModule": true,
+    "isolatedModules": true,
+    "moduleDetection": "force",
+    "noEmit": true,
+    "jsx": "react-jsx",
+    "strict": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noFallthroughCasesInSwitch": true,
+    "baseUrl": ".",
+    "paths": {
+      "@/*": ["./src/*"],
+      "#extension/web": ["./src/ee-stub/index.ts"],
+      // An extension is compiled from source: its packages are this app's (as in viewer/tsconfig.json).
+      "react": ["./node_modules/@types/react"],
+      "react/jsx-runtime": ["./node_modules/@types/react/jsx-runtime"],
+      "react-router-dom": ["./node_modules/react-router-dom"],
+      "lucide-react": ["./node_modules/lucide-react"],
+      "@tanstack/react-query": ["./node_modules/@tanstack/react-query"],
+      "sonner": ["./node_modules/sonner"],
+      "vitest": ["./node_modules/vitest"],
+      "axe-core": ["./node_modules/axe-core"],
+      "@testing-library/react": ["./node_modules/@testing-library/react"],
+      "@storybook/react": ["./node_modules/@storybook/react/dist/index.d.ts"],
+      "storybook/test": ["./node_modules/storybook/dist/test/index.d.ts"],
+      "@dossiermd/shared/*": ["../shared/dist/*"]
+    }
+  },
+  "include": ["src"]
+}

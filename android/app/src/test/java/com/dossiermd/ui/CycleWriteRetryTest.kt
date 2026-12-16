@@ -1,0 +1,269 @@
+package com.dossiermd.ui
+
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createComposeRule
+import com.dossiermd.ui.theme.ThemeMode
+import com.google.gson.JsonParser
+import org.junit.*
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36], application = android.app.Application::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class CycleWriteRetryTest {
+    @get:Rule val compose = createComposeRule()
+    private lateinit var api: FakeApi
+    private val base = "families/$FAMILY_ID"
+    private val day = mutableStateOf("2026-08-30")
+    private val entry = """{"id":"c1","member_id":"mem-1","logged_on":"2026-08-30","flow":"light","symptoms":[],"notes":"Retained note","bbt":36.6,"exclude_from_processing":true}"""
+    private val event = """{"id":"e1","member_id":"mem-1","event_type":"cycle","scheduled_for":"2026-08-30","scheduled_time":"20:00","title":"Log your cycle","status":"scheduled","recurrence_interval":1,"recurrence_unit":"day"}"""
+    @Before fun setup() {
+        ActivePerson.memberId = null
+        api = FakeApi()
+        api.on("$base/members", """[{"id":"mem-1","display_name":"Maya","is_self":true}]""")
+        api.on("$base/usage", """{"default_private":true}""")
+        api.on("$base/cycle-logs", "[]")
+        api.on("$base/events", "[]")
+        api.on("$base/pregnancies", "[]")
+        api.on("$base/cycle-preference", """{"member_id":"mem-1","expected_cycle_length":28,"expected_period_length":5,"suppresses_ovulation":false}""")
+    }
+    @After fun cleanup() { api.stop(); ActivePerson.memberId = null; DateFormatPrefs.clear() }
+    private fun open(scale: Float = 1f): MainViewModel {
+        val session = testSession(format = AccountFormatPreferences(country = "US", timezone = "UTC"))
+        val vm = compose.loggedInTestViewModel(api.repository(), session)
+        compose.renderScreen(fontScale = scale, theme = if (scale > 1f) ThemeMode.DARK else ThemeMode.LIGHT) {
+            CycleScreen(vm, session, currentDay = day.value)
+        }
+        compose.awaitText("Cycle tools")
+        return vm
+    }
+    private fun writes(method: String, endpoint: String) = api.requestBodies.filter { it.first == method && it.second == "$base/$endpoint" }
+    private fun assertSame(method: String, endpoint: String) {
+        val rows = writes(method, endpoint)
+        Assert.assertEquals(2, rows.size)
+        Assert.assertEquals(rows[0].third, rows[1].third)
+    }
+
+    @Test fun recentEntryTagsArePresentationNotDisabledControls() {
+        api.on("$base/cycle-logs", "[$entry]")
+        open()
+        compose.awaitText("Private")
+        compose.onNode(hasText("Light", substring = false) and isNotEnabled(), useUnmergedTree = true).assertDoesNotExist()
+        compose.onNode(hasText("Private", substring = false) and isNotEnabled(), useUnmergedTree = true).assertDoesNotExist()
+        compose.onNodeWithText("Light", substring = false, useUnmergedTree = true).assertHasNoClickAction()
+        compose.onNodeWithText("Private", substring = false, useUnmergedTree = true).assertHasNoClickAction()
+    }
+
+    @Test fun failedPrivateDayUpdateRetainsClinicalValuesAndClosesOnlyOnReceipt() {
+        api.on("$base/cycle-logs", "[$entry]")
+        api.onMethod("$base/cycle-logs", "POST", "{}", 503)
+        open()
+        compose.awaitText("Private")
+        // "Symptoms" is the one chip that preselects nothing (cycleChipPrefill), so the editor
+        // opens on the stored day exactly as it did before the chips gained their own fields.
+        compose.onNodeWithText("Symptoms", substring = false).performScrollTo().performClick()
+        compose.onNodeWithText("Notes", substring = false).performScrollTo().performTextReplacement("Changed private note")
+        compose.onNodeWithText("Update day").performScrollTo().performClick()
+        // The day is a keyed write, so a 503 is unconfirmed (its old "Couldn't save
+        // this day." copy is gone); the edited values stay, locked for Retry of the same day.
+        compose.awaitText(KEYED_WRITE_UNKNOWN)
+        compose.onNodeWithText("Changed private note").assertExists()
+        compose.onNodeWithText(KEYED_WRITE_UNKNOWN, substring = true).performScrollTo()
+        compose.capture("cycle-day-save-failed")
+        api.onMethod("$base/cycle-logs", "POST", entry, 200, 1200)
+        // The unknown attempt is locked: Retry (not Update day) resends the same frozen day.
+        compose.onNodeWithText("Retry", substring = false).performScrollTo().performClick()
+        compose.awaitText("Saving…")
+        compose.onNodeWithText("Saving…").assertIsNotEnabled().performClick()
+        compose.onNodeWithText("Close day editor").assertIsNotEnabled()
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Close day editor").fetchSemanticsNodes().isEmpty() }
+        assertSame("POST", "cycle-logs")
+        val json = JsonParser.parseString(writes("POST", "cycle-logs").last().third).asJsonObject
+        Assert.assertEquals("2026-08-30", json["logged_on"].asString)
+        Assert.assertEquals("mem-1", json["member_id"].asString)
+        Assert.assertEquals("Changed private note", json["notes"].asString)
+        Assert.assertEquals(36.6, json["bbt"].asDouble, 0.001)
+        Assert.assertTrue(json["exclude_from_processing"].asBoolean)
+        val keys = api.createKeys("$base/cycle-logs")
+        Assert.assertEquals(2, keys.size)
+        Assert.assertEquals("Retry resends the same key", keys.first(), keys.last())
+    }
+
+    /**
+     * The day editor re-seeded its fields from the stored day on EVERY
+     * composition entry and on any refetch of that day, so a rotation (CreateFormMemory survives a
+     * configuration change by design) or a re-read wiped an unsent draft. It now re-seeds only
+     * when the day / review draft / chip changes, or when the stored day first arrives while the
+     * fields are untouched. Here the draft survives a rotation whose fresh composition also
+     * re-reads the day — with different server content — and the same chip reopening the editor.
+     */
+    @Test fun anUnsentDayDraftSurvivesRotationAndARefetchOfTheStoredDay() {
+        api.on("$base/cycle-logs", "[$entry]")
+        val session = testSession(format = AccountFormatPreferences(country = "US", timezone = "UTC"))
+        val vm = compose.loggedInTestViewModel(api.repository(), session)
+        val restoration = androidx.compose.ui.test.junit4.StateRestorationTester(compose)
+        var activity: android.app.Activity? = null
+        restoration.setContent {
+            val context = androidx.compose.ui.platform.LocalContext.current
+            activity = generateSequence(context) { (it as? android.content.ContextWrapper)?.baseContext }
+                .filterIsInstance<android.app.Activity>().firstOrNull()
+            com.dossiermd.ui.theme.DossierMDTheme { CycleScreen(vm, session, currentDay = day.value) }
+        }
+        compose.awaitText("Private")
+        compose.onNodeWithText("Symptoms", substring = false).performScrollTo().performClick()
+        compose.onNodeWithText("Notes", substring = false).performScrollTo().performTextReplacement("Unsent draft")
+        // Another device changed the stored day; the recreated screen re-reads it.
+        api.on("$base/cycle-logs", "[${entry.replace("Retained note", "Server note")}]")
+        val reads = api.requests.count { it == "GET $base/cycle-logs" }
+        org.robolectric.util.ReflectionHelpers.setField(requireNotNull(activity), "mChangingConfigurations", true)
+        try { restoration.emulateSavedInstanceStateRestore() }
+        finally { org.robolectric.util.ReflectionHelpers.setField(requireNotNull(activity), "mChangingConfigurations", false) }
+        compose.waitUntil(10_000) { api.requests.count { it == "GET $base/cycle-logs" } > reads }
+        compose.waitForIdle()
+        compose.onNodeWithText("Symptoms", substring = false).performScrollTo().performClick()
+        compose.awaitText("Unsent draft")
+        compose.onNodeWithText("Server note", substring = false).assertDoesNotExist()
+        Assert.assertTrue("nothing was sent", writes("POST", "cycle-logs").isEmpty())
+    }
+
+    /**
+     * An UNTOUCHED editor re-seeds when the stored day comes back with
+     * another device's newer content — Save upserts the whole day, so keeping the stale seed would
+     * clobber the newer day. (Round 1 skipped every re-seed once a log had been seen.)
+     */
+    @Test fun anUntouchedDayEditorReseedsFromAnotherDevicesNewerDay() {
+        api.on("$base/cycle-logs", "[$entry]")
+        val session = testSession(format = AccountFormatPreferences(country = "US", timezone = "UTC"))
+        val vm = compose.loggedInTestViewModel(api.repository(), session)
+        val restoration = androidx.compose.ui.test.junit4.StateRestorationTester(compose)
+        var activity: android.app.Activity? = null
+        restoration.setContent {
+            val context = androidx.compose.ui.platform.LocalContext.current
+            activity = generateSequence(context) { (it as? android.content.ContextWrapper)?.baseContext }
+                .filterIsInstance<android.app.Activity>().firstOrNull()
+            com.dossiermd.ui.theme.DossierMDTheme { CycleScreen(vm, session, currentDay = day.value) }
+        }
+        compose.awaitText("Private")
+        compose.onNodeWithText("Symptoms", substring = false).performScrollTo().performClick()
+        compose.onNode(hasText("Notes", substring = false) and hasSetTextAction()).assertTextContains("Retained note")
+        api.on("$base/cycle-logs", "[${entry.replace("Retained note", "Server note")}]")
+        val reads = api.requests.count { it == "GET $base/cycle-logs" }
+        org.robolectric.util.ReflectionHelpers.setField(requireNotNull(activity), "mChangingConfigurations", true)
+        try { restoration.emulateSavedInstanceStateRestore() }
+        finally { org.robolectric.util.ReflectionHelpers.setField(requireNotNull(activity), "mChangingConfigurations", false) }
+        compose.waitUntil(10_000) { api.requests.count { it == "GET $base/cycle-logs" } > reads }
+        compose.waitForIdle()
+        compose.onNodeWithText("Symptoms", substring = false).performScrollTo().performClick()
+        compose.awaitText("Server note")
+        compose.onNode(hasText("Notes", substring = false) and hasSetTextAction()).assertTextContains("Server note")
+    }
+
+    @Test fun failedDayClearRetainsConfirmation() = deleteDay(fromEditor = true)
+    @Test fun failedRecentDeleteRetainsConfirmationAtEnlargedText() = deleteDay(fromEditor = false)
+    private fun deleteDay(fromEditor: Boolean) {
+        api.on("$base/cycle-logs", "[$entry]")
+        api.onMethod("$base/cycle-logs/c1", "DELETE", "{}", 503)
+        open(if (fromEditor) 1f else 2f)
+        compose.awaitText("Private")
+        if (fromEditor) {
+            compose.onNodeWithText("Symptoms", substring = false).performScrollTo().performClick()
+            compose.onNodeWithText("Clear this day").performScrollTo().performClick()
+        } else compose.onNodeWithContentDescription("Delete entry").performScrollTo().performClick()
+        compose.awaitText("Delete this day?")
+        compose.onNodeWithText("Delete day", substring = false).performClick()
+        compose.awaitText(if (fromEditor) "Couldn't clear this day." else "Couldn't delete this day.")
+        compose.onNodeWithText("Delete this day?").assertExists()
+        if (!fromEditor) compose.captureDialog("cycle-history-delete-failed-large")
+        api.onMethod("$base/cycle-logs/c1", "DELETE", "", 204)
+        api.on("$base/cycle-logs", "[]")
+        compose.onNodeWithText("Delete day", substring = false).performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Delete this day?").fetchSemanticsNodes().isEmpty() }
+        compose.awaitText("No entries yet — log a day above to get started.")
+        assertSame("DELETE", "cycle-logs/c1")
+    }
+
+    @Test fun reminderRetryKeepsOriginalDayAndTimeAndFailedClearKeepsRow() {
+        api.onMethod("$base/events", "POST", "{}", 503)
+        open()
+        compose.onNodeWithText("Cycle tools").performScrollTo().performClick()
+        compose.onNodeWithText("Remind me daily").performScrollTo().performClick()
+        // A 5xx may hide a committed reminder, so the keyed create reports UNKNOWN, locks
+        // the schedule and offers Retry of the frozen create (same key and day) — never a re-tap.
+        compose.awaitText(KEYED_WRITE_UNKNOWN)
+        compose.onNodeWithText("Remind me daily").assertIsNotEnabled()
+        compose.runOnIdle { day.value = "2026-08-31" }
+        api.onMethod("$base/events", "POST", event, 200, 1200)
+        api.on("$base/events", "[$event]")
+        compose.onNodeWithText("Retry").performScrollTo().performClick()
+        compose.awaitText("Saving…")
+        compose.onNodeWithText("Saving…").assertIsNotEnabled().performClick()
+        compose.onNodeWithText("Hide cycle tools").assertIsNotEnabled()
+        compose.awaitText("Daily at ${fmtTime("20:00")}")
+        assertSame("POST", "events")
+        val json = JsonParser.parseString(writes("POST", "events").last().third).asJsonObject
+        Assert.assertEquals("2026-08-30", json["scheduled_for"].asString)
+        Assert.assertEquals("20:00", json["scheduled_time"].asString)
+        api.onMethod("$base/events/e1", "DELETE", "{}", 503)
+        compose.onNodeWithText("Clear", substring = false).performScrollTo().performClick()
+        compose.awaitText("Couldn't remove this reminder.")
+        compose.onNodeWithText("Daily at ${fmtTime("20:00")}", substring = true).assertExists()
+        api.onMethod("$base/events/e1", "DELETE", "", 204)
+        api.on("$base/events", "[]")
+        compose.onNodeWithText("Clear", substring = false).performScrollTo().performClick()
+        compose.awaitText("Remind me daily")
+        assertSame("DELETE", "events/e1")
+        // The create's retry re-sent its Idempotency-Key; the card outlived the landed write, so
+        // the next reminder it sets is a new create with a new key.
+        val first = api.assertOneCreateKey("$base/events")
+        compose.onNodeWithText("Remind me daily").performScrollTo().performClick()
+        compose.waitUntil(10_000) { api.createKeys("$base/events").size == 3 }
+        Assert.assertNotEquals(first, api.createKeys("$base/events").last())
+    }
+
+    @Test fun busyReminderUsesTheAccountClockAndKeepsTheCapturedWallClock() {
+        val release = java.util.concurrent.CountDownLatch(1)
+        api.onMethodResponse("$base/events", "POST") {
+            check(release.await(10, java.util.concurrent.TimeUnit.SECONDS)) { "Cycle reminder response was not released" }
+            okhttp3.mockwebserver.MockResponse().setHeader("Content-Type", "application/json").setBody(event)
+        }
+        try {
+            val vm = open()
+            compose.onNodeWithText("Cycle tools").performScrollTo().performClick()
+            compose.onNodeWithText("Remind me daily").performScrollTo().performClick()
+            // While the keyed create is in flight the (locked) time field shows the captured wall
+            // clock in the ACCOUNT's clock style, and follows a style change without changing it.
+            val timeIs = { shown: String -> hasContentDescription("Time picker") and hasStateDescription(shown) }
+            compose.waitUntil(10_000) { compose.onAllNodes(timeIs("8:00 PM")).fetchSemanticsNodes().isNotEmpty() }
+            compose.onAllNodes(timeIs("20:00")).assertCountEquals(0)
+            compose.publishTestSession(vm, testSession(format = AccountFormatPreferences(country = "GB", timezone = "UTC")))
+            compose.waitUntil(10_000) { compose.onAllNodes(timeIs("20:00")).fetchSemanticsNodes().isNotEmpty() }
+            compose.waitUntil(10_000) { writes("POST", "events").isNotEmpty() }
+            val json = JsonParser.parseString(writes("POST", "events").single().third).asJsonObject
+            Assert.assertEquals("20:00", json["scheduled_time"].asString)
+        } finally { release.countDown() }
+    }
+
+    @Test fun preferenceFailureKeepsEnteredLengthAndRetriesSameSettings() {
+        api.onMethod("$base/cycle-preference", "PUT", "{}", 503)
+        open()
+        compose.onNodeWithText("Cycle tools").performScrollTo().performClick()
+        compose.waitUntil(10_000) {
+            compose.onAllNodes(hasText("Cycle (days)") and hasSetTextAction() and hasText("28", substring = false))
+                .fetchSemanticsNodes().size == 1
+        }
+        compose.onNodeWithText("Cycle (days)").performScrollTo().performTextReplacement("31")
+        compose.onNodeWithText("Save", substring = false).performScrollTo().performClick()
+        compose.awaitText("Couldn't save cycle settings.")
+        compose.onNode(hasText("Cycle (days)") and hasSetTextAction()).assert(hasText("31", substring = false))
+        api.onMethod("$base/cycle-preference", "PUT", """{"member_id":"mem-1","expected_cycle_length":31,"expected_period_length":5,"suppresses_ovulation":false}""", 200, 1200)
+        compose.onNodeWithText("Save", substring = false).performScrollTo().performClick()
+        compose.awaitText("Saving…")
+        compose.onNodeWithText("Saving…").assertIsNotEnabled().performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Saving…").fetchSemanticsNodes().isEmpty() }
+        assertSame("PUT", "cycle-preference")
+    }
+}

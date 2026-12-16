@@ -1,0 +1,112 @@
+/* The file-type widget: the drop zone over a real file input, and the list of checks. Everything
+   else comes from the kit and logic.module.css. Colours are the --dm-* tokens. */
+
+.drop {
+  display: grid;
+  justify-items: center;
+  gap: 0.5rem;
+  padding: 1.4rem 1.1rem;
+  border: 1.5px dashed var(--dm-border);
+  border-radius: 12px;
+  background: var(--dm-cream);
+  text-align: center;
+  transition: border-color 0.15s, background-color 0.15s;
+}
+.dropActive {
+  border-color: var(--ifm-color-primary);
+  background: var(--dm-tint);
+}
+.dropLabel {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem 0.7rem;
+  cursor: pointer;
+}
+/* Hidden from sight, never from the keyboard: Tab reaches it and Space or Enter opens the picker. */
+.fileInput {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  overflow: hidden;
+}
+.dropButton {
+  display: inline-flex;
+  align-items: center;
+  min-height: 38px;
+  padding: 7px 16px;
+  border: 1.5px solid var(--ifm-color-primary);
+  border-radius: 999px;
+  font: 600 14px/1.2 var(--ifm-font-family-base);
+  color: var(--ifm-color-primary);
+  transition: background-color 0.15s;
+}
+.dropLabel:hover .dropButton {
+  background: var(--dm-tint);
+}
+.dropLabel:has(.fileInput:focus-visible) .dropButton {
+  outline: 2px solid var(--ifm-color-primary);
+  outline-offset: 2px;
+  background: var(--dm-steel);
+}
+.dropOr {
+  font-size: 14px;
+  color: var(--dm-body);
+}
+.dropNote {
+  max-width: 34rem;
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--dm-muted);
+}
+
+.fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: 0.9rem 1rem;
+}
+
+.checks {
+  display: grid;
+  gap: 0.35rem;
+  margin: 0 0 0.2rem;
+  font-size: 14px;
+}
+.check {
+  display: grid;
+  grid-template-columns: 9.5rem minmax(0, 1fr);
+  gap: 0.6rem;
+}
+.checks dt {
+  font-weight: 650;
+  color: var(--dm-ink);
+}
+.checks dd {
+  margin: 0;
+  color: var(--dm-body);
+  overflow-wrap: anywhere;
+}
+
+.name {
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 480px) {
+  .check {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+  .check + .check {
+    margin-top: 0.35rem;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .drop,
+  .dropButton {
+    transition: none;
+  }
+}

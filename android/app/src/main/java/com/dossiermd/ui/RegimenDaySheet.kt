@@ -1,0 +1,79 @@
+package com.dossiermd.ui
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import com.dossiermd.data.SupplementIntakeOut
+import com.dossiermd.data.SupplementOut
+import com.dossiermd.ui.design.ConfirmDialog
+import com.dossiermd.ui.design.FormDialog
+
+// TWIN: web components/RegimenDaySheet.tsx ↔ iOS UI/RegimenDaySheet.swift.
+// Empty future windows have no picker. TWIN: iOS regimenHistoryDates; web IntakeHistory.
+internal fun regimenHistoryDates(start: String, today: String): ClosedRange<String>? =
+    if (start <= today) start..today else null
+
+internal fun regimenInspectionTime(at: String?): String = at?.let { runCatching { fmtTime(java.time.Instant.parse(it).atZone(displayZone()).toLocalTime()) }.getOrNull() } ?: "Time not recorded"
+internal fun regimenRemovalDescription(time: String, person: String, item: String, date: String, amount: String?, position: Int, count: Int, duplicate: Boolean): String =
+    (if (time == "Time not recorded") "Remove the dose with time not recorded" else "Remove the $time dose") +
+        " · $person · $item · ${fmtDate(date)}" +
+        (if (duplicate) " · ${amount ?: "Amount not recorded"} · entry $position of $count" else "")
+
+/** Selection has no write callback; only the separate confirmation emits a concrete id. */
+@Composable
+internal fun RegimenDaySheet(
+    date: String, personName: String, supplement: SupplementOut,
+    history: Result<List<SupplementIntakeOut>>?, editable: Boolean,
+    busy: Boolean, error: String?, onDismiss: () -> Unit, onRemove: (String) -> Unit, onRetry: (() -> Unit)? = null,
+) {
+    var removalId by remember(date, supplement.id, personName) { mutableStateOf<String?>(null) }
+    val rows = history?.getOrNull()?.filter { it.taken_on == date }.orEmpty()
+    val expected = expectedDoses(scheduleOf(supplement, date), date)
+    val first = supplement.started_on ?: history?.getOrNull()?.minOfOrNull { it.taken_on } ?: date
+    val outside = date < first || supplement.ended_on?.let { date > it } == true
+    fun description(entry: SupplementIntakeOut): String = regimenRemovalDescription(
+        regimenInspectionTime(entry.taken_at), personName, supplement.name, date, entry.dose,
+        rows.indexOf(entry) + 1, rows.size, rows.count { regimenInspectionTime(it.taken_at) == regimenInspectionTime(entry.taken_at) } > 1,
+    )
+    FormDialog(
+        onDismissRequest = onDismiss,
+        modifier = Modifier.testTag("regimen-day-sheet"),
+        title = { Text("Dose history") },
+        confirmButton = { TextButton(modifier = Modifier.heightIn(min = 44.dp), onClick = onDismiss) { Text("Go back") } },
+        text = { Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("$personName · ${supplement.name} · ${fmtDayHeading(date, includeYear = true)}")
+            when {
+                history == null -> Text("Loading dose history…")
+                history.isFailure -> {
+                    Text("Dose history is unavailable. Try again.")
+                    onRetry?.let { TextButton(onClick = it, modifier = Modifier.heightIn(min = 44.dp)) { Text("Try again") } }
+                }
+                else -> {
+                    Text("${rows.size} taken · " + if (outside) "outside active period" else if (expected == null) "as needed" else if (expected == 0) "not scheduled" else "$expected expected")
+                    rows.forEach { entry ->
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(regimenInspectionTime(entry.taken_at))
+                            entry.dose?.let { Text(it) }
+                            if (editable) OutlinedButton(
+                                enabled = !busy, onClick = { removalId = entry.id },
+                                modifier = Modifier.heightIn(min = 44.dp).semantics { contentDescription = description(entry) },
+                            ) { Text("Remove this entry") }
+                        }
+                    }
+                }
+            }
+        } },
+    )
+    rows.find { it.id == removalId }?.takeIf { editable || busy }?.let { entry ->
+        ConfirmDialog(title = "Remove this entry?", body = description(entry), confirmLabel = "Remove this entry", dismissLabel = "Go back",
+            destructive = true, busy = busy, error = error,
+            onDismiss = { removalId = null }, onConfirm = { if (editable && !busy) onRemove(entry.id) })
+    }
+}

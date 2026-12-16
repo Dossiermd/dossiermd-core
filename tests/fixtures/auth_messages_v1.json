@@ -1,0 +1,554 @@
+{
+  "version": 1,
+  "now": 1767225600,
+  "constants": {
+    "INVALID_SIGNIN": "We couldn't sign you in. Check your email and password, or reset your password.",
+    "EMAIL_ALTERNATIVE": "For your security, open a fresh sign-in link from your email, or enter its sign-in code here.",
+    "EMAIL_LINK_REQUESTED": "If this address can receive a sign-in link, we'll email one. You can also use a passkey or reset your password.",
+    "PASSKEY_CANCELLED": "Passkey sign-in was cancelled or no passkey was available. Try again, or use your password.",
+    "SECURITY_STORE_UNAVAILABLE": "Sign-in checks are temporarily unavailable. Try again in 5 seconds.",
+    "RESET_INVALID": "This reset link is no longer valid. Request a new one.",
+    "TOTP_USED": "That code was already used. Wait for a new code and try again.",
+    "SESSION_REUSE_TITLE": "A DossierMD session was signed out",
+    "SESSION_REUSE_NOTICE": "We signed out this session because its sign-in credential was used again. Sign in again and review Settings → Security if this wasn't you.",
+    "TWOFA_ENABLED_TITLE": "Two-factor authentication turned on",
+    "TWOFA_ENABLED_NOTICE": "Two-factor authentication was turned on for your DossierMD account. If this wasn't you, change your password and review your signed-in devices.",
+    "TWOFA_DISABLED_TITLE": "Two-factor authentication turned off",
+    "TWOFA_DISABLED_NOTICE": "Two-factor authentication was turned off for your DossierMD account. If this wasn't you, change your password and review your signed-in devices.",
+    "TWOFA_REISSUE_TITLE": "New recovery codes created",
+    "TWOFA_RECOVERY_REISSUE": "New recovery codes were created for your DossierMD account. All earlier recovery codes were replaced. If this wasn't you, change your password and review your signed-in devices.",
+    "REFRESH_SUPERSEDED": "Sign in again to continue. Your saved records are safe.",
+    "RECOVERY_SAVED_LABEL": "I saved these recovery codes somewhere safe.",
+    "RECOVERY_FINISH": "Finish",
+    "RECOVERY_REPLACED": "These recovery codes were replaced. Get new recovery codes to see the ones that work.",
+    "RECOVERY_ACK_RETRY": "We couldn't record that you saved these codes. They still work. Press Finish again.",
+    "RECOVERY_REISSUE_WARNING": "New codes replace all earlier recovery codes.",
+    "RECOVERY_GET_NEW": "Get new recovery codes",
+    "LINK_CHECKS_UNAVAILABLE": "Link checks are temporarily unavailable. Try again in 5 seconds.",
+    "LEGACY_LINK_RETIRED": "This link format has expired. Ask for a new link.",
+    "PASSKEY_FACTOR_UNAVAILABLE": "This device can't use passkeys. Sign in on a device that can, reset your password, or add an authenticator app.",
+    "PASSKEY_FACTOR_CANCELLED": "Passkey check was cancelled. Try again.",
+    "PASSKEY_REQUIRED": "Use your passkey to confirm it's you.",
+    "RESET_HOLD_PROOF_REQUIRED": "Enter your password or use a passkey to cancel the reset.",
+    "RESET_HOLD_PASSKEY_TOO_NEW": "That passkey was added after the reset was requested. Use your password or an older passkey.",
+    "REAUTH_WRONG_PASSWORD": "That password didn't match.",
+    "DEVICE_CLOCK_WRONG": "Check your device's date and time, then try again. Sign-in needs them to be set correctly."
+  },
+  "cases": [
+    {
+      "header": "1",
+      "date": null,
+      "seconds": 1,
+      "copy": "Too many attempts. Try again in 1 second."
+    },
+    {
+      "header": "59",
+      "date": null,
+      "seconds": 59,
+      "copy": "Too many attempts. Try again in 59 seconds."
+    },
+    {
+      "header": "60",
+      "date": null,
+      "seconds": 60,
+      "copy": "Too many attempts. Try again in 1 minute."
+    },
+    {
+      "header": "61",
+      "date": null,
+      "seconds": 61,
+      "copy": "Too many attempts. Try again in 2 minutes."
+    },
+    {
+      "header": "120",
+      "date": null,
+      "seconds": 120,
+      "copy": "Too many attempts. Try again in 2 minutes."
+    },
+    {
+      "header": "Thu, 01 Jan 2026 00:02:00 GMT",
+      "date": "Thu, 01 Jan 2026 00:00:00 GMT",
+      "seconds": 120,
+      "copy": "Too many attempts. Try again in 2 minutes."
+    },
+    {
+      "header": "garbage",
+      "date": null,
+      "seconds": 60,
+      "copy": "Too many attempts. Try again in 1 minute."
+    },
+    {
+      "header": null,
+      "date": null,
+      "seconds": 60,
+      "copy": "Too many attempts. Try again in 1 minute."
+    },
+    {
+      "header": "-1",
+      "date": null,
+      "seconds": 60,
+      "copy": "Too many attempts. Try again in 1 minute."
+    },
+    {
+      "header": "0",
+      "date": null,
+      "seconds": 60,
+      "copy": "Too many attempts. Try again in 1 minute."
+    },
+    {
+      "header": "1.1",
+      "date": null,
+      "seconds": 60,
+      "copy": "Too many attempts. Try again in 1 minute."
+    },
+    {
+      "header": "86401",
+      "date": null,
+      "seconds": 86401,
+      "copy": "Try again after FORMATTED_DEADLINE."
+    },
+    {
+      "header": "Fri, 02 Jan 2026 00:00:01 GMT",
+      "date": "Thu, 01 Jan 2026 00:00:00 GMT",
+      "seconds": 86401,
+      "copy": "Try again after FORMATTED_DEADLINE."
+    },
+    {
+      "header": "Wed, 31 Dec 2025 23:59:59 GMT",
+      "date": null,
+      "seconds": 1,
+      "copy": "Too many attempts. Try again in 1 second."
+    },
+    {
+      "header": "Thu, 01 Jan 2026 00:02:00 GMT",
+      "date": "invalid",
+      "seconds": 120,
+      "copy": "Too many attempts. Try again in 2 minutes."
+    },
+    {
+      "header": "Thu, 01 Jan 2026 01:02:00 GMT",
+      "date": "Thu, 01 Jan 2026 01:00:00 GMT",
+      "seconds": 120,
+      "copy": "Too many attempts. Try again in 2 minutes."
+    },
+    {
+      "header": "Thursday, 01-Jan-26 00:02:00 GMT",
+      "date": "Thursday, 01-Jan-26 00:00:00 GMT",
+      "seconds": 120,
+      "copy": "Too many attempts. Try again in 2 minutes."
+    },
+    {
+      "header": "Thu Jan  1 00:02:00 2026",
+      "date": "Thu Jan  1 00:00:00 2026",
+      "seconds": 120,
+      "copy": "Too many attempts. Try again in 2 minutes."
+    },
+    {
+      "header": "Thu, 01 Jan 2026 00:02:00 UTC",
+      "date": null,
+      "seconds": 120,
+      "copy": "Too many attempts. Try again in 2 minutes."
+    },
+    {
+      "header": " 120 \t",
+      "date": null,
+      "seconds": 120,
+      "copy": "Too many attempts. Try again in 2 minutes."
+    },
+    {
+      "header": "86400",
+      "date": null,
+      "seconds": 86400,
+      "copy": "Too many attempts. Try again in 1440 minutes."
+    },
+    {
+      "header": "+120",
+      "date": null,
+      "seconds": 60,
+      "copy": "Too many attempts. Try again in 1 minute."
+    },
+    {
+      "header": "1e2",
+      "date": null,
+      "seconds": 60,
+      "copy": "Too many attempts. Try again in 1 minute."
+    },
+    {
+      "header": "0x10",
+      "date": null,
+      "seconds": 60,
+      "copy": "Too many attempts. Try again in 1 minute."
+    },
+    {
+      "header": "１２",
+      "date": null,
+      "seconds": 60,
+      "copy": "Too many attempts. Try again in 1 minute."
+    },
+    {
+      "header": "١٢",
+      "date": null,
+      "seconds": 60,
+      "copy": "Too many attempts. Try again in 1 minute."
+    },
+    {
+      "header": "120 ",
+      "date": null,
+      "seconds": 60,
+      "copy": "Too many attempts. Try again in 1 minute."
+    },
+    {
+      "header": "999999999999999999999999",
+      "date": null,
+      "seconds": 60,
+      "copy": "Too many attempts. Try again in 1 minute."
+    },
+    {
+      "header": "253402300800",
+      "date": null,
+      "seconds": 60,
+      "copy": "Too many attempts. Try again in 1 minute."
+    },
+    {
+      "header": "Thu, 32 Jan 2026 00:02:00 GMT",
+      "date": null,
+      "seconds": 60,
+      "copy": "Too many attempts. Try again in 1 minute."
+    },
+    {
+      "header": "Thu, 01 Jan 2026 24:02:00 GMT",
+      "date": null,
+      "seconds": 60,
+      "copy": "Too many attempts. Try again in 1 minute."
+    },
+    {
+      "header": "Thu, 01 Jan 2026 00:02:00 PST",
+      "date": null,
+      "seconds": 60,
+      "copy": "Too many attempts. Try again in 1 minute."
+    },
+    {
+      "header": "Thursday, 01-Jan-70 00:00:00 GMT",
+      "date": null,
+      "seconds": 1388534400,
+      "copy": "Try again after FORMATTED_DEADLINE."
+    },
+    {
+      "header": "Thursday, 01-Jan-77 00:00:00 GMT",
+      "date": null,
+      "seconds": 1,
+      "copy": "Too many attempts. Try again in 1 second."
+    }
+  ],
+  "remainingCases": [
+    {
+      "remaining": 0.01,
+      "seconds": 1
+    },
+    {
+      "remaining": 59.01,
+      "seconds": 60
+    },
+    {
+      "remaining": 60.01,
+      "seconds": 61
+    }
+  ],
+  "dateCases": [
+    {
+      "epoch": 1774744200,
+      "zone": "Europe/London",
+      "dateFormat": "dmy",
+      "timeFormat": "24h",
+      "formatted": "29/03/2026 00:30"
+    },
+    {
+      "epoch": 1774747800,
+      "zone": "Europe/London",
+      "dateFormat": "dmy",
+      "timeFormat": "24h",
+      "formatted": "29/03/2026 02:30"
+    },
+    {
+      "epoch": 1774747800,
+      "zone": "Asia/Kathmandu",
+      "dateFormat": "dmy",
+      "timeFormat": "24h",
+      "formatted": "29/03/2026 07:15"
+    }
+  ],
+  "reauthFactorCases": [
+    {
+      "status": 400,
+      "detail": "two-factor code is required",
+      "copy": "Enter the 6-digit code from your app or a recovery code."
+    },
+    {
+      "status": 400,
+      "detail": "invalid two-factor code",
+      "copy": "Invalid code. Try again."
+    },
+    {
+      "status": 400,
+      "detail": {
+        "message": "two-factor code is required"
+      },
+      "copy": "Enter the 6-digit code from your app or a recovery code."
+    },
+    {
+      "status": 400,
+      "detail": {
+        "message": "invalid two-factor code"
+      },
+      "copy": "Invalid code. Try again."
+    },
+    {
+      "status": 400,
+      "detail": "current password is incorrect",
+      "copy": "That password didn't match."
+    },
+    {
+      "status": 400,
+      "detail": "current password incorrect",
+      "copy": "That password didn't match."
+    },
+    {
+      "status": 400,
+      "detail": {
+        "message": "current password is incorrect"
+      },
+      "copy": "That password didn't match."
+    },
+    {
+      "status": 403,
+      "detail": "current password is incorrect",
+      "copy": null
+    },
+    {
+      "status": 400,
+      "detail": "code delivery is pending",
+      "copy": null
+    },
+    {
+      "status": 429,
+      "detail": "two-factor code is required",
+      "copy": null
+    },
+    {
+      "status": 400,
+      "detail": null,
+      "copy": null
+    }
+ ,
+    {
+      "status": 400,
+      "detail": {
+        "code": "totp_used",
+        "message": "That code was already used. Wait for a new code and try again."
+      },
+      "copy": "That code was already used. Wait for a new code and try again."
+    },
+    {
+      "status": 400,
+      "detail": {
+        "code": "passkey_required",
+        "message": "Server copy is not trusted"
+      },
+      "copy": "Use your passkey to confirm it's you."
+    },
+    {
+      "status": 400,
+      "detail": {
+        "code": "reauth_required",
+        "message": "Server copy is not trusted"
+      },
+      "copy": "Enter your password or use a passkey to cancel the reset."
+    },
+    {
+      "status": 400,
+      "detail": {
+        "code": "passkey_too_new",
+        "message": "Server copy is not trusted"
+      },
+      "copy": "That passkey was added after the reset was requested. Use your password or an older passkey."
+    },
+    {
+      "status": 400,
+      "detail": {
+        "code": "reauth_failed",
+        "message": "Server copy is not trusted"
+      },
+      "copy": "Could not confirm it's you. Try again."
+    },
+    {
+      "status": 409,
+      "detail": {
+        "code": "passkey_required",
+        "message": "Use your passkey to confirm it's you."
+      },
+      "copy": null
+    }
+  ],
+  "resetHoldNoticeCases": [
+    {
+      "kind": null,
+      "banner": null,
+      "title": "A password reset is waiting",
+      "body": "It takes effect after a waiting period. If this wasn't you, cancel it in Settings → Security."
+    },
+    {
+      "kind": "reset",
+      "banner": "A password reset is waiting. It takes effect on 9 Nov 2026, 14:00. If this wasn't you, cancel it.",
+      "title": "A password reset is waiting",
+      "body": "A password reset is waiting. It takes effect on 9 Nov 2026, 14:00. If this wasn't you, cancel it."
+    },
+    {
+      "kind": "recovery",
+      "banner": "A 72-hour account recovery was requested. On 9 Nov 2026, 14:00, your family's keys will be released to the device that asked, and it can then set a new password. If this wasn't you, cancel it.",
+      "title": "An account recovery is waiting",
+      "body": "A 72-hour account recovery was requested. On 9 Nov 2026, 14:00, your family's keys will be released to the device that asked, and it can then set a new password. If this wasn't you, cancel it."
+    },
+    {
+      "kind": "recovery_ready",
+      "banner": "A 72-hour account recovery has finished waiting. The device that asked can set a new password now. If this wasn't you, cancel it now.",
+      "title": "An account recovery is waiting",
+      "body": "A 72-hour account recovery has finished waiting. The device that asked can set a new password now. If this wasn't you, cancel it now."
+    },
+    {
+      "kind": "recovery",
+      "banner": null,
+      "title": "An account recovery is waiting",
+      "body": "It takes effect after a waiting period. If this wasn't you, cancel it in Settings → Security."
+    },
+    {
+      "kind": "unknown_future_kind",
+      "banner": null,
+      "title": "A password reset is waiting",
+      "body": "It takes effect after a waiting period. If this wasn't you, cancel it in Settings → Security."
+    }
+  ],
+  "deviceClockCases": [
+    { "now": 1767225600, "issued_at": 1767225300, "expires_at": 1767228900, "outside": false },
+    { "now": 1767225000, "issued_at": 1767225300, "expires_at": 1767228900, "outside": false },
+    { "now": 1767224999, "issued_at": 1767225300, "expires_at": 1767228900, "outside": true },
+    { "now": 1767229200, "issued_at": 1767225300, "expires_at": 1767228900, "outside": false },
+    { "now": 1767229201, "issued_at": 1767225300, "expires_at": 1767228900, "outside": true },
+    { "now": 1767312000, "issued_at": 1767225300, "expires_at": 1767228900, "outside": true },
+    { "now": 1767139200, "issued_at": 1767225300, "expires_at": 1767228900, "outside": true }
+  ],
+  "signinCodeCases": [
+    {
+      "input": "00000-00000-00000-00000-000001",
+      "code": "00000000000000000000000001"
+    },
+    {
+      "input": " 00000 00000 00000 00000 00000a ",
+      "code": "0000000000000000000000000A"
+    },
+    {
+      "input": "O0000-00000-00000-00000-000001",
+      "code": null
+    },
+    {
+      "input": "00000-00000-00000-00000-00000U",
+      "code": null
+    },
+    {
+      "input": "80000-00000-00000-00000-000001",
+      "code": null
+    },
+    {
+      "input": "00000 00000-00000-00000-000001",
+      "code": null
+    },
+    {
+      "input": "prefix 00000-00000-00000-00000-000001",
+      "code": null
+    },
+    {
+      "input": "00000\t00000-00000-00000-000001",
+      "code": null
+    },
+    {
+      "input": "00000-00000-00000-00000-00000ı",
+      "code": null
+    },
+    {
+      "input": "00000000000000000000000001\n",
+      "code": null
+    }
+  ],
+  "twoFactorRecoveryCases": {
+    "canFinish": [
+      {
+        "generation": "g2",
+        "saved": false,
+        "phase": "show",
+        "canFinish": false
+      },
+      {
+        "generation": "g2",
+        "saved": true,
+        "phase": "show",
+        "canFinish": true
+      },
+      {
+        "generation": null,
+        "saved": true,
+        "phase": "show",
+        "canFinish": false
+      },
+      {
+        "generation": "g2",
+        "saved": true,
+        "phase": "sending",
+        "canFinish": false
+      },
+      {
+        "generation": "g2",
+        "saved": true,
+        "phase": "retry",
+        "canFinish": true
+      },
+      {
+        "generation": "g2",
+        "saved": true,
+        "phase": "replaced",
+        "canFinish": false
+      },
+      {
+        "generation": "g2",
+        "saved": true,
+        "phase": "done",
+        "canFinish": false
+      }
+    ],
+    "afterAcknowledge": [
+      {
+        "status": 204,
+        "phase": "done",
+        "keepsCodes": false
+      },
+      {
+        "status": 409,
+        "phase": "replaced",
+        "keepsCodes": false
+      },
+      {
+        "status": 429,
+        "phase": "retry",
+        "keepsCodes": true
+      },
+      {
+        "status": 503,
+        "phase": "retry",
+        "keepsCodes": true
+      },
+      {
+        "status": 0,
+        "phase": "retry",
+        "keepsCodes": true
+      }
+    ]
+  }
+}

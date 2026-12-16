@@ -1,0 +1,6 @@
+; Synthetic DROP-format list for the parser tests (made-up entries, not real feed data)
+; Last-Modified: Fri, 06 Nov 2026 00:00:00 GMT
+; Expires: Fri, 06 Nov 2026 01:00:00 GMT
+41.0.16.0/20 ; X1
+45.56.192.0/22 ; X2
+77.134.128.0/19

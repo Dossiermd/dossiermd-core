@@ -1,0 +1,3 @@
+# DossierMD — the public help center may be crawled; every app page needs a sign-in.
+User-agent: *
+Allow: /

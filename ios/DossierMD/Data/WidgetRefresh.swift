@@ -1,0 +1,787 @@
+import Foundation
+import WidgetKit
+
+// Builds the widgets' cached snapshot and hands it to the extension through the App Group.
+// Port of android `app/…/widget/WidgetRefresh.kt`; keep the two producing the same shape.
+//
+// Runs in the APP, which is the whole point: the widget extension has no session, no Keychain
+// access to the token and no way to prompt for Face ID, so everything authenticated happens here
+// and the extension only reads one blob. Same split as Android.
+//
+// The fetches degrade independently wherever a slice can stand alone. A widget showing four of its
+// five slices because the sleep call timed out is useful; one that renders empty because a single
+// call failed is a bug report — and so is one that renders a failed read as "nothing due today",
+// which is why the day's two lists (events, medications) keep the last good snapshot instead
+// ([refresh]).
+//
+// **Every read goes to the server over `repo.rawApi`, never `repo.api`** (twin: Android, same rule).
+// `repo.api` is the screens' read fallback: it answers an unreachable server from the offline vault
+// AND marks the app offline. A widget rebuild answered from the vault stamped the vault's copy —
+// possibly days old — with the time of the rebuild, which is exactly the lie the stamps exist to
+// stop. So the snapshot only ever holds what the server said, stamped when it said it, and a read
+// that fails leaves the cached figures, and their stamps, as they stand.
+
+enum WidgetRefresh {
+    /// Retire the cached snapshot's policy-derived vital fields for [familyId]
+    /// (`WidgetSnapshot.withoutPolicyStatus`). Returns whether anything changed; another family's
+    /// snapshot, or one already retired, is left as it stands. TWIN: Android
+    /// DossierMDRepository.retireWidgetPolicyStatus (TokenStore.updateWidgetSnapshot).
+    @discardableResult
+    static func retirePolicyStatus(familyId: String) -> Bool {
+        let cached = WidgetSnapshotStore.read()
+        guard cached.familyId == familyId else { return false }
+        let retired = cached.withoutPolicyStatus()
+        guard retired != cached, WidgetSnapshotStore.write(retired) else { return false }
+        WidgetCenter.shared.reloadAllTimelines()
+        return true
+    }
+
+    static func setLockState(lockArmed: Bool, hasSession: Bool, lockDueAtMs: Int64? = nil, lockDeadline: AppLockDeadline? = nil, foregroundLease: AppLockDeadline? = nil) {
+        WidgetSnapshotStore.setLockState(lockArmed: lockArmed, hasSession: hasSession, lockDueAtMs: lockDueAtMs, lockDeadline: lockDeadline, foregroundLease: foregroundLease)
+        WidgetCenter.shared.reloadAllTimelines()
+    }
+    /// How many rows a list widget draws, and how many points each sparkline gets.
+    private static let rows = 6
+    private static let vitalSeries = 4
+    private static let sparkPointsMax = 24
+
+    // Self-log reminder types feed the Reminders slice; everything else (appointments, tests,
+    // vaccinations, visits…) feeds the Calendar slice. The day plan interleaves both.
+    private static let reminderTypes: Set<String> = ["measurement", "supplement", "sleep", "cycle"]
+
+    /// Category colour for an event, matching the app's own event-type tones.
+    private static func eventTone(_ type: String) -> String {
+        switch type {
+        case "supplement", "medication": return "plum"
+        case "measurement": return "ochre"
+        case "sleep": return "steel"
+        case "exercise", "class": return "sage"
+        default: return "primary"
+        }
+    }
+
+    /// Category colour for a metric — the design's semantic set, resolved once at build time.
+    private static func metricTone(_ metric: String, _ custom: String?) -> String {
+        switch metric {
+        case "blood_pressure", "temperature": return "ochre"
+        case "blood_glucose": return "steel"
+        case "steps", "active_calories", "calories_burned", "vo2max": return "sage"
+        case "heart_rate", "resting_heart_rate", "hrv", "hrv_sdnn": return "primary"
+        case "other": return (custom ?? "").lowercased() == "hydration" ? "steel" : "primary"
+        default: return "primary"
+        }
+    }
+
+    /// Rebuild the snapshot and reload the widget timelines. Returns whether it published.
+    ///
+    /// Drains any quick-logs the widget queued first, so a tap made ten minutes ago is written
+    /// before we read the totals back — otherwise the refresh would overwrite the optimistic bump
+    /// with a server total that doesn't yet include it, and the tap would appear to have failed.
+    ///
+    /// The day's figures — agenda, reminders, the next item, the medication checklist and its tally
+    /// — share one stamp ([WidgetSnapshot.syncedAt]), so they stand or fall together: when the
+    /// events or the medications cannot be read, nothing is published and the last good snapshot,
+    /// stamps and all, stands. Publishing the failed read's empty list under a fresh stamp told the
+    /// widget "nothing scheduled" and vouched for it. A readings read that fails keeps this person's
+    /// cached readings and their stamps instead — the 400-point read is the one a slow link times
+    /// out, and its placeholder blanked the reading widgets. What the rest is built from — a sleep
+    /// log, a check-in, a range override, the water goal — still degrades on its own.
+    ///
+    /// Twin: Kotlin `refreshWidget` (android/…/widget/WidgetRefresh.kt).
+    @discardableResult
+    static func refresh(repo: DossierMDRepository, session: Session, nowMs: Int64? = nil) async -> Bool {
+        let generation = LocalPHI.generation
+        let widgetGeneration = WidgetSnapshotStore.read().sessionGeneration
+        // TWIN: Android refreshAfterWrite. A local capture must release without another GET.
+        guard await drainPendingActions(repo: repo, session: session) else { return false }
+
+        // Taken BEFORE `today`, so the stamp can never fall on a later day than the one every
+        // figure below is computed for.
+        let startedAt = nowMs ?? widgetEpochMs(Date())
+        // `today` in a zone held on to: the snapshot records it, so the extension — which cannot
+        // read the account zone — ends this day at the midnight the figures were computed against.
+        let formatContext = resolveFormatContext(accountFormatPreferences(session.me), deviceDisplayRuntime())
+        let zone = displayZone(formatContext)
+        let snapshotDate = Date(timeIntervalSince1970: Double(startedAt) / 1000)
+        let today = isoDate(snapshotDate, in: zone)
+        let waterWindow = measurementFetchBounds(TimeRangeSel(preset: "custom", start: today, end: today), zone: zone)
+        let api = repo.rawApi
+        let familyId = session.activeFamilyId
+        let selfId = session.selfMemberId
+        // The day's two reads: either failing publishes nothing (see above). Both come before the
+        // readings read, so a rebuild that publishes nothing has not spent the 400-point read either.
+        // doses_today / target_per_day are derived server-side.
+        let supplements: [SupplementOut]
+        if let selfId {
+            guard let read = await bounded({ try await api.supplements(familyId, memberId: selfId) }) else { return false }
+            supplements = read
+        } else {
+            supplements = []
+        }
+        guard let events = await bounded({ try await api.events(familyId) }) else { return false }
+        let cached = WidgetSnapshotStore.read()
+        let samePerson = cached.familyId == familyId && cached.memberId == (selfId ?? "")
+
+        var snap = WidgetSnapshot()
+        snap.familyId = familyId
+        snap.memberId = selfId ?? ""
+        snap.accent = ThemeSettings.currentAccent.rawValue
+        snap.highContrast = ThemeSettings.currentHighContrast
+        snap.syncedAt = startedAt
+        snap.zone = zone.identifier
+
+        let upcoming = events
+            .filter { $0.status == "scheduled" && $0.scheduled_for >= today }
+            .sorted { ($0.scheduled_for, $0.scheduled_time ?? "") < ($1.scheduled_for, $1.scheduled_time ?? "") }
+
+        func toItems(_ list: [EventOut]) -> [WidgetItem] {
+            list.prefix(rows).map { e in
+                let sub = [fmtDate(e.scheduled_for, context: formatContext), e.scheduled_time.flatMap { $0.isEmpty ? nil : fmtTime($0, context: formatContext) }, e.event_type.replacingOccurrences(of: "_", with: " ")]
+                    .compactMap { $0 }
+                    .joined(separator: " · ")
+                return WidgetItem(
+                    title: widgetEventTitle(e),
+                    sub: sub,
+                    time: e.scheduled_time.map { fmtTime($0, context: formatContext) } ?? "",
+                    tone: eventTone(e.event_type)
+                )
+            }
+        }
+
+        let reminderEvents = upcoming.filter { reminderTypes.contains($0.event_type) }
+        let calendarEvents = upcoming.filter { !reminderTypes.contains($0.event_type) }
+        snap.events = toItems(calendarEvents)
+        snap.reminders = toItems(reminderEvents)
+        snap.eventsTotal = calendarEvents.count
+        snap.remindersTotal = reminderEvents.count
+        // The next thing still ahead of us today — stored so a FAST refresh can reproduce the
+        // next-item surfaces without refetching the event list.
+        // In the zone `today` is, as `scheduled_time` is: a GMT clock skipped a whole day's items
+        // east of UTC. Twin: Kotlin `nowClock()`.
+        let nowHm = clock(snapshotDate, in: zone)
+        if let next = upcoming.first(where: {
+            $0.scheduled_for == today && ($0.scheduled_time?.prefix(5) ?? "") >= nowHm && $0.scheduled_time != nil
+        }) {
+            snap.nextTime = next.scheduled_time.map { fmtTime($0, context: formatContext) } ?? ""
+            // Neutral before it crosses to the watch complications.
+            snap.nextTitle = widgetEventTitle(next)
+        }
+        // The day plan is TODAY only — an agenda that quietly includes next Tuesday is not one.
+        snap.agenda = upcoming.filter { $0.scheduled_for == today }.prefix(rows).map { e in
+            WidgetItem(
+                title: widgetEventTitle(e),
+                sub: e.event_type.replacingOccurrences(of: "_", with: " "),
+                time: e.scheduled_time.map { fmtTime($0, context: formatContext) } ?? "",
+                tone: eventTone(e.event_type)
+            )
+        }
+
+        if let selfId {
+            let fetched = await bounded { try await api.measurements(familyId, memberId: selfId, maxPoints: 400, tz: waterWindow.tz) }
+            let readings = fetched ?? []
+
+            let bySeries = Dictionary(grouping: readings, by: { measurementComputationKey($0) })
+            let latestPerSeries = bySeries
+                .compactMap { $0.value.max(by: { $0.measured_at < $1.measured_at }) }
+                .sorted { $0.measured_at > $1.measured_at }
+            snap.measurementsTotal = latestPerSeries.count
+            snap.measurements = latestPerSeries.prefix(rows).map { m in
+                WidgetItem(
+                    title: prettyMetric(m.metric_type, m.custom_metric),
+                    sub: [measurementForAccount(m, session.me)?.display() ?? "Unit needs review — excluded from calculations", fmtDate(m.measured_at, context: formatContext)]
+                        .filter { !$0.isEmpty }
+                        .joined(separator: " · "),
+                    tone: metricTone(m.metric_type, m.custom_metric)
+                )
+            }
+
+            // Vitals: shared with the fast path so the two can't disagree about what a
+            // reading means. Each vital's status/band/delta from its delivered policy.
+            let policies = await widgetPolicies(api, familyId, latestPerSeries, zone)
+            snap.vitals = vitalsFrom(latestPerSeries, bySeries: bySeries, policies: policies, me: session.me)
+
+            // Hydration: today's total against the nutrition goal, in the family's own units. The
+            // goal changes about once a year, so a failed read keeps the cached one rather than
+            // dropping the ring's target.
+            let imperial = (session.usage?.nutrition_units ?? "metric") == "imperial"
+            let targetMl = (await bounded { try await api.nutritionGoal(familyId, memberId: selfId) })?.water_target_ml
+                ?? (samePerson ? cached.water?.targetMl : nil) ?? 0
+            snap.water = waterSnap(readings, window: waterWindow, targetMl: targetMl, imperial: imperial)
+            if fetched != nil {
+                // Unstamped when the readings read failed: `water` is then a 0 ml placeholder.
+                snap.readingsSyncedAt = startedAt
+                let stamp = latestReadingStamp(latestPerSeries)
+                snap.latestReadingAt = stamp.at
+                snap.latestReadingMetric = stamp.metric
+            }
+
+            // Readiness reuses the pure twin in UI/Readiness.swift — the same score the Me screen
+            // shows. computeReadiness needs only ONE objective signal, so a failed sleep call still
+            // yields a score from HRV/resting HR.
+            let sleep = await bounded { try await api.sleepEntries(familyId, memberId: selfId, limit: 40) } ?? []
+            let subjective = (await bounded {
+                try await api.assessments(familyId, memberId: selfId, questionnaireKey: "readiness_checkin", limit: 10)
+            })?.first(where: { $0.taken_on == today })?.score
+            if let r = computeReadiness(
+                ReadinessInput(
+                    hrv: readings, restingHr: readings, sleep: sleep,
+                    subjective: subjective.map(Double.init), on: today
+                )
+            ) {
+                snap.readiness = ReadinessSnap(score: r.score, band: r.band, headline: r.headline)
+            }
+
+            let active = supplements.filter { $0.active && !$0.course_complete }
+            let medsNow = medsSlices(active, today: today, context: formatContext)
+            snap.doses = medsNow.doses
+            snap.meds = medsNow.meds
+            let adherences = active.compactMap(\.adherence_30d)
+            if !adherences.isEmpty {
+                let mean = adherences.reduce(0, +) / Double(adherences.count)
+                snap.adherencePct = min(100, max(0, Int((mean * 100).rounded())))
+            }
+
+            // A readings read that FAILED has nothing to put in: this person's cached readings, and
+            // their stamps, stand. Only with nothing of theirs cached does the unstamped placeholder
+            // go in.
+            if fetched == nil, samePerson {
+                snap.measurements = cached.measurements
+                snap.measurementsTotal = cached.measurementsTotal
+                snap.vitals = cached.vitals
+                snap.water = cached.water
+                snap.readingsSyncedAt = cached.readingsSyncedAt
+                snap.latestReadingAt = cached.latestReadingAt
+                snap.latestReadingMetric = cached.latestReadingMetric
+                // Readiness too, while the cached score is TODAY's: recomputed without the readings,
+                // one that needed HRV or a resting heart rate went to nil under the fresh stamp, and
+                // the widget said "Not enough signal yet." as today's answer. Yesterday's score is
+                // not today's, so past its day it is recomputed from what there is.
+                if let kept = cached.readiness, widgetFreshness(cached, nowMs: startedAt, zone: zone).day {
+                    snap.readiness = kept
+                }
+            }
+        }
+
+        // Every fetch above swallows its own failure — a cancellation included — and hands on what
+        // it had. Degrading because one call FAILED is the design; publishing because the refresh
+        // was CANCELLED would overwrite a good snapshot with a half-built one. So it publishes nothing.
+        guard !Task.isCancelled else { return false }
+        snap.sessionGeneration = widgetGeneration
+        guard WidgetSnapshotStore.write(snap, ifCurrent: { LocalPHI.generation == generation }) else { return false }
+        WidgetCenter.shared.reloadAllTimelines()
+        return true
+    }
+
+    /// The Meds slices from a person's ACTIVE regimen items. Only items due today count toward
+    /// "n of target" — a Monday-only medication is not owed on a Tuesday — and a scheduled item
+    /// that isn't due today has nothing to tick, so it leaves the checklist too; as-needed items
+    /// stay, because a tap is how a dose gets logged whenever one is taken. `isDueToday`
+    /// (UI/DoseSchedule.swift) decides from the schedule on the schedule's own day — never the
+    /// server's `due_today`, so a cached snapshot still answers for today. Pure, so
+    /// TwinLogicTests.swift covers it.
+    /// The one title a glanceable surface shows for a "Keep private" event.
+    /// TWIN: android `widget/WidgetRefresh.kt` `PRIVATE_EVENT_TITLE` — byte-identical.
+    static let privateEventTitle = "Reminder"
+
+    /// An event's title on the widgets and the watch complications: neutral when the server says the
+    /// event or anything it links to is private (`effective_private`), or it carries its own marker.
+    /// TWIN: android `widget/WidgetRefresh.kt` `widgetEventTitle`.
+    static func widgetEventTitle(_ e: EventOut) -> String {
+        e.effective_private || e.exclude_from_processing ? privateEventTitle : e.title
+    }
+
+    /// Port twin: android `widget/WidgetRefresh.kt` `medsSlices`.
+    static func medsSlices(_ active: [SupplementOut], today: String, context: FormatContext = DateFormatPrefs.context) -> (doses: DosesSnap?, meds: [MedSnap]) {
+        let due = active.filter { isDueToday($0, today) }
+        let dueIds = Set(due.map(\.id))
+        let target = due.reduce(0) { $0 + ($1.target_per_day ?? 0) }
+        var doses: DosesSnap?
+        if target > 0 {
+            let taken = due.reduce(0) { $0 + min($1.doses_today, $1.target_per_day ?? 0) }
+            doses = DosesSnap(taken: taken, target: target)
+        }
+        // Ordered so what's still due floats to the top — a checklist whose outstanding item
+        // is below the fold has failed at its one job.
+        let meds = active
+            .filter { dueIds.contains($0.id) || scheduleOf($0, today).pattern == "as_needed" }
+            .sorted {
+                let aDone = $0.doses_today >= ($0.target_per_day ?? 1)
+                let bDone = $1.doses_today >= ($1.target_per_day ?? 1)
+                return aDone == bDone ? $0.name < $1.name : (!aDone && bDone)
+            }
+            .prefix(4)
+            .map { s -> MedSnap in
+                // The first timed dose slot — the schedule's, or the legacy reminder times'.
+                let firstTime = scheduleOf(s, today).slots.first(where: { slot in slot.time != nil })?.time
+                return MedSnap(
+                    id: s.id,
+                    time: firstTime.map { fmtTime($0, context: context) } ?? "",
+                    name: s.exclude_from_processing
+                        ? (s.kind == "supplement" ? "Supplement reminder" : "Medication reminder")
+                        : s.name,
+                    taken: s.doses_today >= (s.target_per_day ?? 1),
+                    // So a widget tap can be counted in as this counts it (`withDoseLogged`).
+                    dosesToday: s.doses_today,
+                    perDay: s.target_per_day
+                )
+            }
+        return (doses, meds)
+    }
+
+    /// The FAST path: patch ONLY the reading-derived slices into the cached snapshot.
+    ///
+    /// Two API calls against the seven a full refresh makes, so it is affordable at CGM cadence.
+    /// Called when a realtime `measurements` event lands and when the app comes to the foreground
+    /// — the two moments a fresh glucose value can reach a glanceable surface promptly. iOS
+    /// background execution is opportunistic (`BGAppRefreshTask` gives no cadence guarantee at
+    /// all), so on this platform these two triggers matter even more than on Android.
+    ///
+    /// With no cached snapshot the full refresh has never run, so there is nothing to patch: it
+    /// runs the full refresh instead. Likewise when the day's figures it holds have expired (a new
+    /// day, or a cache older than the stamps): the widgets say "Not synced today" over those, and
+    /// this path only patches readings in, so it could never put that right — not even on the
+    /// refresh that runs when the app is opened. A rebuild that could not read the day publishes
+    /// nothing; over a cached snapshot the readings are then still patched in below, under their
+    /// own stamps. Twin: Kotlin `refreshMeasurements`.
+    static func refreshMeasurements(repo: DossierMDRepository, session: Session) async {
+        let formatContext = resolveFormatContext(accountFormatPreferences(session.me), deviceDisplayRuntime())
+        let zone = displayZone(formatContext)
+        let generation = LocalPHI.generation
+        let widgetGeneration = WidgetSnapshotStore.read().sessionGeneration
+        // The full rebuild can fall back to patching old-day readings; stop BEFORE either path
+        // when a widget tap was just handed to the encrypted queue.
+        guard await drainPendingActions(repo: repo, session: session) else { return }
+        guard let memberId = session.selfMemberId else { return }
+        let cached = WidgetSnapshotStore.read()
+        if cached.familyId.isEmpty || !widgetFreshness(cached, nowMs: widgetEpochMs(Date()), zone: zone).day {
+            if await refresh(repo: repo, session: session) || cached.familyId.isEmpty { return }
+        }
+        var snap = cached
+        let familyId = session.activeFamilyId
+        // Taken BEFORE `today`, so the stamp can never fall on a later day than the water total's.
+        let startedAt = widgetEpochMs(Date())
+        let today = isoDate(Date(), in: zone)
+        let waterWindow = measurementFetchBounds(TimeRangeSel(preset: "custom", start: today, end: today), zone: zone)
+        // A readings read that FAILED has nothing to patch in: written over the cache, its empty
+        // placeholder blanked the widgets' readings and set hydration to 0 ml. The last good
+        // snapshot, and its stamps, stand. (An empty SUCCESSFUL read is patched in: those are the
+        // readings.)
+        let api = repo.rawApi
+        guard let readings = await bounded({ try await api.measurements(familyId, memberId: memberId, maxPoints: 400, tz: waterWindow.tz) }) else {
+            return
+        }
+        let bySeries = Dictionary(grouping: readings, by: { measurementComputationKey($0) })
+        let latestPerSeries = bySeries
+            .compactMap { $0.value.max(by: { $0.measured_at < $1.measured_at }) }
+            .sorted { $0.measured_at > $1.measured_at }
+        snap.measurementsTotal = latestPerSeries.count
+        snap.measurements = latestPerSeries.prefix(rows).map { m in
+            WidgetItem(
+                title: prettyMetric(m.metric_type, m.custom_metric),
+                sub: [measurementForAccount(m, session.me)?.display() ?? "Unit needs review — excluded from calculations", fmtDate(m.measured_at, context: formatContext)]
+                    .filter { !$0.isEmpty }
+                    .joined(separator: " · "),
+                tone: metricTone(m.metric_type, m.custom_metric)
+            )
+        }
+        let policies = await widgetPolicies(api, familyId, latestPerSeries, zone)
+        snap.vitals = vitalsFrom(latestPerSeries, bySeries: bySeries, policies: policies, me: session.me)
+        // Hydration rides the same response — free. The target changes about once a year, so the
+        // cached one is reused rather than costing a third call on every fast refresh.
+        let imperial = (session.usage?.nutrition_units ?? "metric") == "imperial"
+        snap.water = waterSnap(readings, window: waterWindow, targetMl: snap.water?.targetMl ?? 0, imperial: imperial)
+        snap.zone = zone.identifier
+        snap.readingsSyncedAt = startedAt
+        let stamp = latestReadingStamp(latestPerSeries)
+        snap.latestReadingAt = stamp.at
+        snap.latestReadingMetric = stamp.metric
+
+        // Same rule as `refresh`: a refresh cancelled mid-flight publishes nothing.
+        guard !Task.isCancelled else { return }
+        snap.sessionGeneration = widgetGeneration
+        guard WidgetSnapshotStore.write(snap, ifCurrent: { LocalPHI.generation == generation }) else { return }
+        WidgetCenter.shared.reloadAllTimelines()
+    }
+
+    /// One widget read, bounded: nil when it failed OR did not finish in time — both a failed read.
+    ///
+    /// URLSession's 10 s timeout is an inactivity timer, reset by every byte, so on a link that
+    /// trickles the 400-point readings read ran for minutes; and the reminder poll awaits this
+    /// rebuild inline, single-flight, so every later poll waited behind it. Through `repo.api` the
+    /// vault fallback's attempt deadline used to bound each read; the raw client has none of its own.
+    private static func bounded<T: Sendable>(_ read: @escaping @Sendable () async throws -> T) async -> T? {
+        try? await OfflinePolicy.withDeadline(OfflinePolicy.readDeadline, read)
+    }
+
+    /// Today's hydration total against [targetMl], in the family's own units. Shared by the full and
+    /// fast paths so the two can't disagree about it.
+    static func waterSnap(_ readings: [MeasurementOut], window: MeasurementWindow, targetMl: Int, imperial: Bool) -> WaterSnap {
+        let loggedMl = readings
+            .filter {
+                $0.metric_type == "other"
+                    && ($0.custom_metric ?? "").trimmingCharacters(in: .whitespaces).lowercased() == "hydration"
+                    && measurementContains($0.measured_at, window)
+            }
+            .compactMap { hydrationMl($0) }.reduce(0.0,+)
+        let originals=readings.filter { isHydration($0) && measurementContains($0.measured_at, window) }
+        let unavailable = !originals.isEmpty && originals.allSatisfy { hydrationMl($0) == nil }
+        let quick = waterQuickAdds(imperial).first ?? ("+200 ml", 200)
+        return WaterSnap(
+            loggedMl: Int(loggedMl.rounded()),
+            targetMl: targetMl,
+            display: unavailable ? "Unavailable" : formatWater(loggedMl, imperial),
+            unit: targetMl > 0 ? formatWater(Double(targetMl), imperial) : "",
+            quickAddMl: Int(quick.1.rounded()),
+            quickAddLabel: quick.0
+        )
+    }
+
+    /// When the reading the accessory families show was TAKEN, and its metric: the head of the
+    /// vitals — the newest series other than hydration (see `vitalsFrom`). nil / nil with none, or
+    /// with an unreadable `measured_at`: an unknown age is never "now".
+    private static func latestReadingStamp(_ latestPerSeries: [MeasurementOut]) -> (at: Int64?, metric: String?) {
+        guard let head = latestPerSeries.first(where: { !isHydration($0) }),
+              let at = isoMillis(head.measured_at) else { return (nil, nil) }
+        return (at, head.metric_type)
+    }
+
+    /// The one hydration predicate for the vitals and their stamp, which must agree. (`waterSnap`
+    /// also trims whitespace: widening the vitals' test to match is a behaviour change, not made here.)
+    private static func isHydration(_ m: MeasurementOut) -> Bool {
+        m.metric_type == "other" && (m.custom_metric ?? "").lowercased() == "hydration"
+    }
+
+    /// The glucose series' key — `seriesKeyOf` yields the bare metric type for a non-custom metric.
+    private static let glucoseKey = "blood_glucose"
+
+    /// What the health-store mapping posts, and so the unit to assume before any series exists.
+    private static let glucoseFallbackUnit = "mmol/L"
+
+    /// Patch pushed glucose readings into the cached snapshot LOCALLY — no network at all.
+    ///
+    /// This is the point of the background-delivery path. [refreshMeasurements] is already the
+    /// "fast" refresh, but it still costs two API round trips, and a CGM delivers roughly every
+    /// minute — re-fetching the series each time would be absurd. So a pushed reading moves the
+    /// glanceable surfaces immediately, in milliseconds, while the actual POST is batched behind
+    /// the observer's debounce. A later [refreshMeasurements] reconciles against the server and
+    /// overwrites whatever we patched here, so a dropped or rejected reading self-corrects rather
+    /// than sticking on the widget forever.
+    ///
+    /// (Android pushes to the watch separately here; on iOS WidgetKit's accessory families ARE the
+    /// complications, so reloading the timelines covers the wrist too.)
+    ///
+    /// No-ops with no cached snapshot: the full refresh has never run, so there is no agenda/meds
+    /// to preserve and writing one now would leave a half-empty snapshot over nothing — the same
+    /// rule [refreshMeasurements] applies.
+    ///
+    /// Twin: Kotlin `applyGlucoseReading` (android/…/widget/WidgetRefresh.kt).
+    static func applyGlucoseReadings(_ drafts: [MeasurementCreate], context: FormatContext = DateFormatPrefs.context) {
+        let ordered = drafts.sorted { ($0.measured_at ?? "") < ($1.measured_at ?? "") }
+        guard let newest = ordered.last else { return }
+        var snap = WidgetSnapshotStore.read()
+        guard !snap.familyId.isEmpty else { return }
+
+        let vital = snap.vitals.first { $0.key == glucoseKey }
+        // The unit the user actually SEES: the existing series' unit where there is one, else what
+        // the drafts carry. Never hardcoded — a mg/dL user's widget must not silently switch units
+        // the moment a background reading lands.
+        let seriesUnit = vital?.unit ?? ""
+        let unit = seriesUnit.isEmpty ? (newest.unit ?? glucoseFallbackUnit) : seriesUnit
+        guard let value = metricValueOrNull("blood_glucose",newest.value,newest.unit,unit) else { return }
+        // The canonical reading figure (web `formatReading`), the same text a full refresh writes.
+        let shown = fmtReadingValue(value)
+        let date = fmtDate(newest.measured_at, context: context)
+
+        // Only touch the head row when it is ALREADY the glucose row. Promoting it here would
+        // invent an ordering the next full refresh disagrees with (that orders by measured_at
+        // across every series).
+        let glucoseTitle = prettyMetric(glucoseKey, nil)
+        if let first = snap.measurements.first, first.title == glucoseTitle {
+            snap.measurements[0].sub = ["\(shown) \(unit)", date]
+                .filter { !$0.isEmpty }
+                .joined(separator: " · ")
+        }
+
+        let appended = ordered.compactMap { metricValueOrNull("blood_glucose",$0.value,$0.unit,unit) }
+        snap.vitals = snap.vitals.map { v in
+            guard v.key == glucoseKey else { return v }
+            var out = v
+            out.value = shown
+            out.unit = unit
+            out.latest = value
+            out.series = Array((v.series + appended).suffix(sparkPointsMax))
+            out.status = status(value, v.bandLow, v.bandHigh)
+            return out
+        }
+        // The accessory families show `vitals.first`: when that is the glucose just patched, they
+        // age it from THIS reading's time, or a fresh reading would blank on the last one's deadline
+        // and a stale one would outlive its own. (Kotlin re-stamps when it patched its head row.)
+        if snap.vitals.first?.key == glucoseKey, let at = newest.measured_at.flatMap(isoMillis) {
+            snap.latestReadingAt = at
+            snap.latestReadingMetric = glucoseKey
+        }
+
+        WidgetSnapshotStore.write(snap)
+        WidgetCenter.shared.reloadAllTimelines()
+    }
+
+    /// Derive the vitals slice. Shared by the full and fast paths so the two can't disagree about
+    /// what a reading means. Shown in the account's display unit (`measurementForAccount`);
+    /// TWIN: Android `widgetApiVitals`.
+    static func vitalsFrom(
+        _ latestPerSeries: [MeasurementOut],
+        bySeries: [String: [MeasurementOut]],
+        policies: [String: SummaryState],
+        me: Me? = nil
+    ) -> [VitalSnap] {
+        latestPerSeries
+            .filter { !isHydration($0) }
+            .prefix(vitalSeries)
+            .map { original in
+                let key=measurementComputationKey(original)
+                guard let latest=measurementForAccount(original, me) else {
+                    return VitalSnap(key:key,label:prettyMetric(original.metric_type,original.custom_metric).uppercased(),value:"—",unit:original.unit ?? "",delta:"",deltaTone:"muted",status:"unavailable",tone:metricTone(original.metric_type,original.custom_metric),series:[])
+                }
+                let series = (bySeries[key] ?? [])
+                    .sorted { $0.measured_at < $1.measured_at }
+                    .suffix(sparkPointsMax)
+                    .compactMap { measurementForAccount($0, me)?.value }
+                let policy = policies[original.id] ?? .unavailable(SUMMARY_UNAVAILABLE)
+                var delivered: ResolvedRangeOut? = nil
+                if case .ready(let summary) = policy { delivered = summary.resolved_range }
+                let range = drawableBand(effectiveRange(delivered, latest.metric_type, latest.unit))
+                let (delta, deltaTone) = summaryDeltaPill(policy, latest.metric_type, latest.custom_metric, latest.unit)
+                return VitalSnap(
+                    key: key,
+                    label: prettyMetric(latest.metric_type, latest.custom_metric).uppercased(),
+                    value: latest.display().components(separatedBy: " ").first ?? latest.display(),
+                    unit: latest.unit ?? "",
+                    delta: delta,
+                    deltaTone: deltaTone,
+                    status: vitalStatus(original, policy),
+                    tone: metricTone(latest.metric_type, latest.custom_metric),
+                    series: Array(series),
+                    bandLow: range.low,
+                    bandHigh: range.high,
+                    target: range.target,
+                    latest: latest.value
+                )
+            }
+    }
+
+    /// What a widget tap says when DossierMD refused its write. Twin: Kotlin `WATER_NOT_LOGGED` /
+    /// `DOSE_NOT_LOGGED` (android/…/widget/WidgetActions.kt).
+    static let WATER_NOT_LOGGED = "Couldn't log water — open DossierMD to try again"
+    static let DOSE_NOT_LOGGED = "Couldn't log that dose — open DossierMD to try again"
+
+    /// Perform the quick-logs the widget queued, through the SAME offline-capable repository
+    /// wrappers the in-app editors use — one definition of a quick-log, and the write still queues
+    /// for idempotent replay if the phone is offline.
+    ///
+    /// **A tap leaves the App Group only once its write is settled** (`WidgetActionQueue.remove`):
+    /// `.SYNCED`, `.SAVED_OFFLINE` (the repository's offline queue owns it from there), refused by
+    /// DossierMD (`isRefused`), or answered with a 2xx body that did not decode. The queue used to
+    /// be emptied before any write was tried, and each write sat behind `try?` — so a write the
+    /// repository threw instead of capturing (no offline queue while signed out or locked, a
+    /// timeout, a cancelled task) was lost, as was every tap behind it when the app was killed
+    /// mid-drain. Now such a write stays queued for the next drain. The last two are dropped AND
+    /// said so (`WATER_NOT_LOGGED` / `DOSE_NOT_LOGGED`): a refusal is the same answer every time,
+    /// and kept, it would be re-sent on every refresh and — 32 of them — block every later tap.
+    ///
+    /// Single-flight: the foreground can start two refreshes at once (the reminder poll and the
+    /// fast path, which rebuilds on a new day), and both would send the same queued taps.
+    private static func drainPendingActions(repo: DossierMDRepository, session: Session) async -> Bool {
+        guard WidgetSnapshotStore.read().appCanWrite(lockArmed: repo.tokens.biometricEnabled() || repo.tokens.pinLockEnabled(),
+                                                     hasSession: repo.hasSession()) else { return false }
+        // Before the queue is touched: with no person to write for, every tap stays where it is.
+        guard let memberId = session.selfMemberId else { return true }
+        guard beginDrain() else { return false }
+        defer { endDrain() }
+        let familyId = session.activeFamilyId
+        let zone = displayZone(resolveFormatContext(accountFormatPreferences(session.me), deviceDisplayRuntime()))
+        var mayRefresh = true
+        for action in WidgetActionQueue.pending() {
+            guard widgetGenerationIsCurrent(action.sessionGeneration, WidgetSnapshotStore.read().sessionGeneration ?? "") else { return false }
+            guard WidgetSnapshotStore.read().appCanWrite(lockArmed: repo.tokens.biometricEnabled() || repo.tokens.pinLockEnabled(),
+                                                     hasSession: repo.hasSession()) else { return false }
+            do {
+                let outcome = try await CaptureIdentity.$idempotencyKey.withValue(action.idempotencyKey) {
+                    switch action.kind {
+                    case .water:
+                        return try await repo.logMeasurement(
+                            familyId,
+                            MeasurementCreate(
+                                member_id: memberId,
+                                metric_type: "other",
+                                value: Double(action.amountMl),
+                                unit: "ml",
+                                // The tap's OWN time, not now — a glass logged at breakfast belongs to
+                                // breakfast even if the app only ran at lunch.
+                                measured_at: hydrationMeasuredAt(isoDate(action.at, in: zone)),
+                                source: "manual",
+                                custom_metric: "hydration"
+                            ),
+                            // Headless, as Android's widget writes are: this drain also runs in background
+                            // launches with no recovery loop to clear a known-offline latch. The tap's
+                            // own key, so a re-drain replays this glass rather than adding one.
+                            headless: true,
+                            idempotencyKey: action.idempotencyKey
+                        )
+                    case .dose:
+                        return try await repo.logSupplementIntake(
+                            familyId,
+                            action.supplementId,
+                            // The tap's own instant too: left empty, the repository stamps the DRAIN
+                            // time, and a dose ticked at 08:00 was recorded at whenever the app next ran.
+                            SupplementIntakeCreate(source: "manual", taken_at: isoInstant(action.at)),
+                            headless: true,
+                            idempotencyKey: action.idempotencyKey
+                        )
+                    }
+                }
+                if outcome != .SYNCED { mayRefresh = false }
+                WidgetActionQueue.remove(action)
+            } catch {
+                mayRefresh = false
+                // A 2xx whose body did not decode is EITHER a page answering instead of DossierMD —
+                // a self-hosted auth gate's sign-in page, reached by a followed redirect: not written,
+                // and not captured either, since it is not "could not reach" — OR an answer of
+                // DossierMD's this build cannot read, which WAS written. Nothing here tells them
+                // apart. Dropped silently, the first was lost with nobody told; kept, the second
+                // would be re-sent under a fresh key on every drain, one more glass or dose each
+                // time. So it goes, and says so: at worst the user logs it once more.
+                guard isRefused(error) || error is DecodingError else { continue }
+                WidgetActionQueue.remove(action)
+                let message = action.kind == .water ? WATER_NOT_LOGGED : DOSE_NOT_LOGGED
+                Task { @MainActor in OfflineState.shared.toast = message }
+            }
+        }
+        return mayRefresh
+    }
+
+    /// DossierMD itself refused the write — its own JSON 4xx: the supplement was deleted on another
+    /// device (404), a validation error (422), this role may not log (403). The same tap gets the
+    /// same answer every time, so it is not kept.
+    ///
+    /// Nothing else is a refusal, and everything else stays queued: a write the repository could
+    /// neither send nor capture (no offline queue while signed out or locked, a capture that could
+    /// not be sealed or whose queue a sign-out retired), a cancellation, a JSON 401 (the session is
+    /// being renewed or ended — an ended one clears this queue with it), a 408 or 429 asking for
+    /// later, and an appliance's non-JSON 4xx page, which says nothing about the tap — the offline
+    /// replay's rule (`replayUnreachable`). Treating "anything else" as refused dropped taps that
+    /// reached neither DossierMD nor the offline queue.
+    private static func isRefused(_ error: Error) -> Bool {
+        guard let api = error as? ApiError, (400 ..< 500).contains(api.status),
+              ![401, 408, 429].contains(api.status) else { return false }
+        return !replayUnreachable(api.status, api.contentType)
+    }
+
+    private static let drainLock = NSLock()
+    private static var draining = false
+
+    /// Claim the drain; false when one is already running in this process.
+    private static func beginDrain() -> Bool {
+        drainLock.lock()
+        defer { drainLock.unlock() }
+        if draining { return false }
+        draining = true
+        return true
+    }
+
+    private static func endDrain() {
+        drainLock.lock()
+        draining = false
+        drainLock.unlock()
+    }
+
+    /// [date]'s wall-clock "HH:mm" in [zone] — the clock the next item is picked against.
+    static func clock(_ date: Date, in zone: TimeZone) -> String {
+        let fmt = DateFormatter()
+        fmt.locale = Locale(identifier: "en_US_POSIX")
+        fmt.timeZone = zone
+        fmt.dateFormat = "HH:mm"
+        return fmt.string(from: date)
+    }
+
+    /// An instant as the API's ISO-8601 (UTC, whole seconds) — what `taken_at` carries.
+    private static func isoInstant(_ date: Date) -> String {
+        let fmt = ISO8601DateFormatter()
+        fmt.formatOptions = [.withInternetDateTime]
+        return fmt.string(from: date)
+    }
+
+    /// Wipe every widget surface — logout and duress. Twin: Kotlin `clearWidgets`.
+    static func clear() {
+        WidgetSnapshotStore.clear()
+        WidgetActionQueue.clear()
+        WidgetCenter.shared.reloadAllTimelines()
+    }
+
+    // MARK: - Derivations
+
+    /// Newer-half vs older-half mean, rendered as the design's "▼ 4" pill and toned by SEMANTICS —
+    /// a falling resting heart rate is sage-good, a rising one ochre-concerning. Same rule as
+    /// `metricGoodDirection` drives in the app, so the widget and the chart never disagree.
+    private static func pill(_ diff: Double, _ metric: String, _ custom: String?) -> (String, String) {
+        if abs(diff) < 0.01 { return ("—", "muted") }
+        let arrow = diff > 0 ? "▲" : "▼"
+        let magnitude = abs(diff) >= 10
+            ? String(Int(abs(diff).rounded()))
+            : String(format: "%.1f", abs(diff))
+        let good = metricGoodDirection(metric, custom)
+        let tone: String
+        switch good {
+        case "higher": tone = diff > 0 ? "sage" : "ochre"
+        case "lower": tone = diff < 0 ? "sage" : "ochre"
+        default: tone = "steel"
+        }
+        return ("\(arrow) \(magnitude)", tone)
+    }
+
+    /// A vital's widget status: a formatter over the one per-reading classifier — the
+    /// latest reading's OWN canonical values against the delivered server policy (`readingStatus`;
+    /// BP on both values, high winning a split). No policy → blank. Twin: android `vitalStatus`.
+    static func vitalStatus(_ original: MeasurementOut, _ policy: SummaryState) -> String {
+        switch readingStatus(original, policy) {
+        case "high": return "HIGH"
+        case "low": return "LOW"
+        case "normal": return "IN RANGE"
+        default: return ""
+        }
+    }
+
+    /// The vital's delta pill from the SERVER summary trend of its exact scope, in the
+    /// shown unit; no summary trend → no figure ("", muted) — never a sampled half-mean.
+    /// Twin: android `summaryDeltaPill`.
+    static func summaryDeltaPill(_ policy: SummaryState, _ metric: String, _ custom: String?, _ unit: String?) -> (String, String) {
+        guard case .ready(let summary) = policy else { return ("", "muted") }
+        let shown: SeriesSummaryOut?
+        if let unit, !unit.isEmpty { shown = summaryForDisplay(summary, unit) } else { shown = summary }
+        guard let diff = shown?.trend?.delta else { return ("", "muted") }
+        return pill(diff, metric, custom)
+    }
+
+    /// The label-only policy for each vital's latest reading (its own account day), live only.
+    private static func widgetPolicies(_ api: ApiService, _ familyId: String, _ latest: [MeasurementOut],
+                                       _ zone: TimeZone) async -> [String: SummaryState] {
+        var out: [String: SummaryState] = [:]
+        for original in latest.filter({ !isHydration($0) }).prefix(vitalSeries) {
+            guard let scope = visibleSpanScope([original], zone) else { continue }
+            let rows = await bounded {
+                try await api.measurementsSummary(familyId, memberId: scope.memberId, metricType: scope.metric,
+                    customMetric: scope.customMetric, start: scope.window.start, end: scope.window.end,
+                    tz: scope.window.tz, histBins: scope.histBins, agpSlots: scope.agpSlots)
+            }
+            out[original.id] = rows.map { summaryForScope(selectScopeSummary($0, scope), scope) } ?? .unavailable(SUMMARY_UNAVAILABLE)
+        }
+        return out
+    }
+
+    /// IN RANGE / HIGH / LOW against the effective band, or blank for a metric we don't band. B3 (user-owned
+    /// ranges): IN RANGE needs BOTH edges; with one edge only HIGH / LOW is reported, otherwise blank.
+    private static func status(_ value: Double, _ low: Double?, _ high: Double?) -> String {
+        if let high, value > high { return "HIGH" }
+        if let low, value < low { return "LOW" }
+        return low != nil && high != nil ? "IN RANGE" : ""
+    }
+}

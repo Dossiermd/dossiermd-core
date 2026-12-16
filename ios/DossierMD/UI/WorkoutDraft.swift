@@ -1,0 +1,133 @@
+import Foundation
+
+// Port of android ui/WorkoutDraft.kt — device-local workout-logger persistence (the Android
+// DataStore pattern, atomic protected file here with legacy UserDefaults read): the in-progress **workout draft** (so a live session
+// survives being backgrounded / killed and can be resumed — twin of web localStorage
+// `dm.workout.draft`) and the **exercise-picker favourites** (twin of web `dm.exercise.favs`).
+// Both are app-private device state, never synced; the draft is cleared on successful save, on
+// an explicit discard, and whenever the session ends (see `LocalPHI`).
+//
+// Parity note: Android's `PendingTrackStore` (the finished-but-unsaved GPS track stash) is NOT
+// ported — iOS has no on-device GPS recorder (import + viewer only, like web; recorded parity
+// exception).
+
+/// One set's editor state, serialised exactly as typed (display-unit strings, not kg).
+struct WorkoutDraftSet: Codable, Hashable {
+    var setType: String = "working"
+    var completed: Bool = false
+    var weight: String = ""
+    var reps: String = ""
+    var distanceKm: String = ""
+    var duration: String = ""
+    var rpe: String = ""
+    var rir: String = ""
+}
+
+struct WorkoutDraftExercise: Codable, Hashable {
+    var catalogItemId: String? = nil
+    var name: String
+    var measurementType: String = "weight_reps"
+    var restSeconds: String = ""
+    var supersetGroup: Int? = nil
+    var sets: [WorkoutDraftSet] = []
+}
+
+/// The whole in-progress editor, incl. startedAt + member.
+struct WorkoutDraftData: Codable, Hashable {
+    var familyId: String
+    var memberId: String
+    var day: String
+    var live: Bool = false
+    var startedAtMs: Int64 = 0
+    var title: String = ""
+    var activity: String = "strength_training"
+    var notes: String = ""
+    var studio: String = ""
+    var instructor: String = ""
+    var durationInput: String = ""
+    var exercises: [WorkoutDraftExercise] = []
+    var submissionKey: String? = nil
+    var submissionBody: String? = nil
+    var ownerUserId: String? = nil
+}
+
+enum WorkoutDraftStore {
+    private static let lock = NSRecursiveLock()
+    // Not private: `LocalPHI` below enrols this key, so the registry and the store can't drift.
+    static let key = "dm.workout.draft" // same key the web twin uses in localStorage
+
+    static func toJson(_ draft: WorkoutDraftData) -> String? {
+        // Deterministic output — the editor keys its debounced persist task on this string,
+        // so identical drafts must serialise identically.
+        let enc = JSONEncoder()
+        enc.outputFormatting = [.sortedKeys]
+        return (try? enc.encode(draft)).flatMap { String(data: $0, encoding: .utf8) }
+    }
+
+    private static var file: URL {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("workout-draft.json")
+    }
+
+    /// Atomic completion is required before handing the retry key/body to the encrypted queue.
+    static func save(_ json: String, generation: UInt64) throws {
+        try LocalPHI.withGeneration(generation) {
+            lock.lock(); defer { lock.unlock() }
+            try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data(json.utf8).write(to: file, options: [.atomic, .completeFileProtection])
+            var protected = file
+            var values = URLResourceValues(); values.isExcludedFromBackup = true
+            try protected.setResourceValues(values)
+            UserDefaults.standard.removeObject(forKey: key)
+        }
+    }
+
+    static func load() -> WorkoutDraftData? {
+        lock.lock(); defer { lock.unlock() }
+        let data = (try? Data(contentsOf: file)) ?? UserDefaults.standard.string(forKey: key)?.data(using: .utf8)
+        return data.flatMap { try? JSONDecoder().decode(WorkoutDraftData.self, from: $0) }
+    }
+
+    static func clear() {
+        lock.lock(); defer { lock.unlock() }
+        try? FileManager.default.removeItem(at: file)
+        UserDefaults.standard.removeObject(forKey: key)
+    }
+
+    static func clearCapture(_ submissionKey: String) {
+        lock.lock(); defer { lock.unlock() }
+        if load()?.submissionKey == submissionKey { clear() }
+    }
+}
+
+/// A favourited exercise — enough to add it to a workout without a catalog round-trip.
+struct FavouriteExercise: Codable, Hashable {
+    var name: String
+    var measurementType: String = "weight_reps"
+    var catalogItemId: String? = nil
+}
+
+enum ExerciseFavourites {
+    private static let key = "dm.exercise.favs" // same key as the web twin
+
+    static func load() -> [FavouriteExercise] {
+        UserDefaults.standard.string(forKey: key)
+            .flatMap { $0.data(using: .utf8) }
+            .flatMap { try? JSONDecoder().decode([FavouriteExercise].self, from: $0) } ?? []
+    }
+
+    /// Star/unstar by name (case-insensitive) — returns the new list.
+    static func toggle(_ fav: FavouriteExercise) -> [FavouriteExercise] {
+        let current = load()
+        let next: [FavouriteExercise]
+        if current.contains(where: { $0.name.lowercased() == fav.name.lowercased() }) {
+            next = current.filter { $0.name.lowercased() != fav.name.lowercased() }
+        } else {
+            next = current + [fav]
+        }
+        if let data = try? JSONEncoder().encode(next), let json = String(data: data, encoding: .utf8) {
+            UserDefaults.standard.set(json, forKey: key)
+        }
+        return next
+    }
+}

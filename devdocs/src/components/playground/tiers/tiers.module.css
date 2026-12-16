@@ -1,0 +1,442 @@
+/* The Tier lab. Colours come from the --dm-* tokens (light and dark); the kit supplies the frame. */
+
+.top {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 1.25rem;
+}
+@media (max-width: 860px) {
+  .top {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  /* On one column, the controls come first so the answers sit right under them. */
+  .top > :first-child {
+    order: 2;
+  }
+}
+
+/* ---------- Sample record card ---------- */
+
+.record {
+  margin: 0;
+  border: 1px solid var(--dm-border);
+  border-radius: 12px;
+  background: var(--dm-paper);
+  overflow: hidden;
+}
+.recordHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.3rem 1rem;
+  padding: 0.75rem 1rem;
+  border-bottom: 1px solid var(--dm-border);
+  background: var(--dm-band);
+}
+.recordTitle {
+  font: 400 1.25rem/1.2 var(--ifm-heading-font-family);
+  color: var(--dm-ink);
+}
+.recordWho {
+  font-size: 13px;
+  color: var(--dm-muted);
+}
+.fieldGroup {
+  margin: 0;
+  padding: 0.6rem 1rem 0.75rem;
+  border-left: 4px solid transparent;
+  transition: background-color 0.2s, border-color 0.2s;
+}
+.fieldGroup + .fieldGroup {
+  border-top: 1px solid var(--dm-border);
+}
+.fieldGroup dl {
+  margin: 0;
+}
+.fieldGroupOn {
+  border-left-color: var(--ifm-color-primary);
+  background: var(--dm-tint);
+}
+.groupLabel {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0 0 0.35rem;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--dm-muted);
+}
+.fieldRow {
+  display: grid;
+  grid-template-columns: 6.5rem minmax(0, 1fr);
+  gap: 0.75rem;
+  padding: 0.2rem 0;
+  font-size: 15px;
+}
+.fieldRow dt {
+  margin: 0;
+  font-weight: 400;
+  color: var(--dm-muted);
+}
+.fieldRow dd {
+  margin: 0;
+  color: var(--dm-ink);
+  overflow-wrap: anywhere;
+}
+.tierChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 1px 8px;
+  border: 1px solid var(--dm-border);
+  border-radius: 999px;
+  background: var(--dm-paper);
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-transform: none;
+  color: var(--dm-body);
+}
+.tierChip2 {
+  border-color: var(--dm-ochre);
+  color: color-mix(in srgb, var(--dm-ochre) 78%, var(--dm-ink));
+}
+.lockNote {
+  margin: 0;
+  padding: 0.6rem 1rem 0.75rem;
+  border-top: 1px solid var(--dm-border);
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--dm-muted);
+}
+
+/* ---------- Controls and result ---------- */
+
+.controls {
+  display: grid;
+  gap: 1rem;
+  align-content: start;
+}
+.result {
+  display: grid;
+  gap: 0.35rem;
+  padding: 0.9rem 1rem;
+  border: 1px solid var(--dm-border);
+  border-radius: 12px;
+  background: var(--dm-cream);
+}
+.resultTier {
+  margin: 0;
+  font: 400 1.6rem/1.1 var(--ifm-heading-font-family);
+  letter-spacing: -0.02em;
+  color: var(--dm-ink);
+}
+.resultText {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--dm-body);
+}
+.resultCount {
+  margin: 0.25rem 0 0;
+  font-size: 14px;
+  font-weight: 650;
+  color: var(--dm-ink);
+}
+
+/* At-a-glance strip: one mark per way out. Shape carries the meaning, not only colour. */
+.strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 0.2rem;
+}
+.mark {
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  box-sizing: border-box;
+}
+.mark_carries {
+  background: var(--dm-steel);
+}
+.mark_leaves {
+  border: 1.5px dashed var(--dm-muted);
+  background: transparent;
+}
+.mark_optIn {
+  border: 1.5px solid var(--dm-ochre);
+  background: linear-gradient(135deg, var(--dm-ochre) 50%, transparent 50%);
+}
+
+/* ---------- Verdict badge ---------- */
+
+.verdict {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 3px 11px 3px 5px;
+  border: 1.5px solid transparent;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+.vglyph {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1;
+}
+.verdict_carries {
+  background: color-mix(in srgb, var(--dm-steel) 15%, transparent);
+  color: var(--dm-steel);
+}
+.verdict_carries .vglyph {
+  font-size: 13px;
+  background: var(--dm-steel);
+  color: var(--dm-paper);
+}
+.verdict_leaves {
+  border-style: dashed;
+  border-color: var(--dm-border);
+  color: var(--dm-muted);
+}
+.verdict_leaves .vglyph {
+  border: 1.5px solid var(--dm-muted);
+  width: 16px;
+  height: 16px;
+}
+.verdict_optIn {
+  background: color-mix(in srgb, var(--dm-ochre) 15%, transparent);
+  color: color-mix(in srgb, var(--dm-ochre) 78%, var(--dm-ink));
+}
+.verdict_optIn .vglyph {
+  background: var(--dm-ochre);
+  color: var(--dm-paper);
+}
+.verdict_operator {
+  background: color-mix(in srgb, var(--dm-clay) 13%, transparent);
+  color: var(--dm-clay);
+}
+.verdict_operator .vglyph {
+  background: var(--dm-clay);
+  color: var(--dm-paper);
+}
+
+/* ---------- Ways out ---------- */
+
+.group {
+  display: grid;
+  gap: 0.6rem;
+}
+/* Doubled class selectors outrank the site's `.markdown h3/h4/table` rules. */
+.group .groupHead {
+  margin: 0;
+  font: 650 1rem/1.3 var(--ifm-font-family-base);
+  color: var(--dm-ink);
+}
+.groupHint {
+  margin: -0.35rem 0 0;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--dm-muted);
+}
+.exits {
+  display: grid;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--dm-border);
+  border-radius: 12px;
+  background: var(--dm-paper);
+  overflow: hidden;
+}
+.exit {
+  display: grid;
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.3fr);
+  gap: 0.5rem 1.5rem;
+  margin: 0;
+  padding: 0.85rem 1rem;
+}
+.exit + .exit {
+  border-top: 1px solid var(--dm-border);
+}
+@media (max-width: 720px) {
+  .exit {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.exit .exitName {
+  margin: 0;
+  font: 650 15px/1.35 var(--ifm-font-family-base);
+  color: var(--dm-ink);
+}
+.exitWhen {
+  margin: 0.2rem 0 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--dm-muted);
+}
+.exitResult {
+  display: grid;
+  gap: 0.35rem;
+  justify-items: start;
+  min-width: 0;
+}
+.reason {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--dm-body);
+}
+.cites {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2rem 0.75rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12.5px;
+}
+.cites li {
+  margin: 0;
+}
+.cites a,
+.cell a {
+  font-family: var(--ifm-font-family-monospace);
+  overflow-wrap: anywhere;
+}
+.cites a:focus-visible,
+.cell a:focus-visible,
+.scroller:focus-visible {
+  outline: 2px solid var(--ifm-color-primary);
+  outline-offset: 2px;
+}
+.citesLabel {
+  color: var(--dm-muted);
+}
+
+.changed {
+  animation: dmTierFlash 0.9s ease-out;
+}
+@keyframes dmTierFlash {
+  from {
+    box-shadow: inset 4px 0 0 var(--ifm-color-primary);
+    background-color: var(--dm-tint);
+  }
+  to {
+    box-shadow: inset 4px 0 0 transparent;
+    background-color: transparent;
+  }
+}
+
+.operatorBody {
+  display: grid;
+  gap: 0.45rem;
+  justify-items: start;
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+/* ---------- The whole matrix (static table) ---------- */
+
+.scroller {
+  margin: 1rem 0 1.5rem;
+  max-width: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--dm-border);
+  border-radius: 12px;
+  background: var(--dm-paper);
+}
+.scroller .table {
+  display: table;
+  width: 100%;
+  min-width: 50rem;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+.scroller .table caption {
+  padding: 0.75rem 1rem;
+  text-align: left;
+  font-size: 13px;
+  color: var(--dm-muted);
+  caption-side: top;
+}
+.scroller .table th,
+.scroller .table td {
+  padding: 0.55rem 0.75rem;
+  border: 0;
+  border-top: 1px solid var(--dm-border);
+  text-align: left;
+  vertical-align: top;
+}
+.scroller .table tr {
+  background: transparent;
+  border: 0;
+}
+.scroller .table thead th {
+  white-space: normal;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--dm-ink);
+  background: var(--dm-band);
+}
+.scroller .table tbody th[scope="row"] {
+  min-width: 11rem;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: normal;
+  text-transform: none;
+  white-space: normal;
+  color: var(--dm-ink);
+}
+.scroller .table .groupRow th {
+  background: var(--dm-cream);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--dm-muted);
+}
+.cell {
+  white-space: nowrap;
+}
+.scroller .table .citeCell {
+  min-width: 10rem;
+  font-size: 12px;
+  line-height: 1.6;
+}
+.citeCell a {
+  display: block;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .changed {
+    animation: none;
+  }
+  .fieldGroup {
+    transition: none;
+  }
+}

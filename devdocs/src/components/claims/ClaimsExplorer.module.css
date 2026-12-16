@@ -1,0 +1,577 @@
+/* The security claims explorer (ClaimsExplorer.tsx). Colours come from the brand tokens in
+   src/css/custom.css; the two status colours are the site's teal (pinned) and clay (not yet
+   pinned), always paired with an icon and a word. */
+
+.explorer {
+  --claims-pinned: var(--ifm-color-primary);
+  --claims-pinned-bg: var(--dm-tint);
+  --claims-open: var(--dm-clay);
+  --claims-open-bg: #f8ebe4;
+  --claims-open-border: #ebcfc2;
+  --claims-target-bg: #f1f6f4;
+  --claims-badge-ink: var(--dm-paper);
+  container: claims / inline-size;
+  margin-top: 1.5rem;
+}
+:global([data-theme="dark"]) .explorer {
+  --claims-open-bg: #2b1d17;
+  --claims-open-border: #4a2e22;
+  --claims-target-bg: #16302c;
+}
+
+/* ---------- Summary, filters, result line ---------- */
+
+.panel {
+  margin-bottom: 0.5rem;
+  background: var(--dm-paper);
+  border: 1px solid var(--dm-border);
+  border-radius: 18px;
+  box-shadow:
+    0 1px 2px rgb(45 38 22 / 4%),
+    0 6px 16px -14px rgb(45 38 22 / 12%);
+}
+
+.summary {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1rem 1.75rem;
+  padding: 1.35rem 1.5rem 1.25rem;
+  border-bottom: 1px solid var(--dm-border);
+}
+.stat,
+.statText {
+  margin: 0;
+}
+.stat {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  align-items: flex-start;
+}
+.statText {
+  display: contents;
+}
+.statNumber {
+  display: block;
+  font: 400 2.6rem/1 var(--ifm-heading-font-family);
+  letter-spacing: -0.03em;
+  font-variant-numeric: lining-nums tabular-nums;
+  color: var(--dm-ink);
+}
+.statLabel {
+  display: block;
+  max-width: 17rem;
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--dm-muted);
+}
+.stat_pinned .statNumber {
+  color: var(--claims-pinned);
+}
+.stat_unpinned .statNumber {
+  color: var(--claims-open);
+}
+.statAction {
+  margin-top: auto;
+  padding: 5px 12px;
+  font: 600 13px var(--ifm-font-family-base);
+  color: var(--claims-open);
+  background: transparent;
+  border: 1.5px solid var(--claims-open);
+  border-radius: 999px;
+  cursor: pointer;
+}
+.statAction:hover,
+.statAction[aria-pressed="true"] {
+  background: var(--claims-open-bg);
+}
+.statAction[aria-pressed="true"]::before {
+  content: "✓ ";
+}
+/* A proportion bar of the two figures above it; the numbers carry the meaning. */
+.meter {
+  grid-column: 1 / -1;
+  display: flex;
+  gap: 3px;
+  height: 6px;
+}
+.meterPinned,
+.meterUnpinned {
+  flex-basis: 0;
+  border-radius: 999px;
+}
+.meterPinned {
+  background: var(--claims-pinned);
+}
+.meterUnpinned {
+  min-width: 6px;
+  background: repeating-linear-gradient(
+    135deg,
+    var(--claims-open) 0 3px,
+    transparent 3px 5px
+  );
+  box-shadow: inset 0 0 0 1px var(--claims-open);
+}
+
+.controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 1rem 1.5rem;
+  padding: 1.1rem 1.5rem 1.2rem;
+}
+.areas {
+  grid-column: 1 / -1;
+}
+.controlLabel {
+  display: block;
+  margin-bottom: 0.4rem;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--dm-muted);
+}
+.group {
+  min-width: 0;
+}
+
+.searchBox {
+  position: relative;
+}
+.searchIcon {
+  position: absolute;
+  top: 50%;
+  left: 12px;
+  width: 16px;
+  height: 16px;
+  color: var(--dm-muted);
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+.searchInput {
+  width: 100%;
+  height: 40px;
+  padding: 0 14px 0 36px;
+  font: 400 15px var(--ifm-font-family-base);
+  color: var(--dm-ink);
+  background: var(--dm-cream);
+  border: 1px solid var(--dm-border);
+  border-radius: 10px;
+  appearance: none;
+}
+.searchInput::placeholder {
+  color: var(--dm-muted);
+  opacity: 1;
+}
+.searchInput:hover {
+  border-color: var(--dm-diagram-stroke);
+}
+.searchInput:focus-visible {
+  border-color: var(--ifm-color-primary);
+  outline: 2px solid var(--ifm-color-primary);
+  outline-offset: 1px;
+}
+
+.segmented {
+  display: inline-flex;
+  flex-wrap: wrap;
+  padding: 3px;
+  gap: 2px;
+  background: var(--dm-cream);
+  border: 1px solid var(--dm-border);
+  border-radius: 11px;
+}
+.segment,
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  font: 600 13.5px/1.2 var(--ifm-font-family-base);
+  color: var(--dm-body);
+  cursor: pointer;
+}
+.segment {
+  height: 32px;
+  padding: 0 11px;
+  background: transparent;
+  border: none;
+  border-radius: 8px;
+}
+.segment:hover {
+  background: var(--dm-hover);
+}
+.segment[aria-pressed="true"] {
+  color: var(--dm-ink);
+  background: var(--dm-paper);
+  box-shadow:
+    0 0 0 1px var(--dm-border),
+    0 1px 2px rgb(45 38 22 / 10%);
+}
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+.chip {
+  padding: 6px 11px;
+  background: transparent;
+  border: 1px solid var(--dm-border);
+  border-radius: 999px;
+}
+.chip:hover {
+  border-color: var(--dm-diagram-stroke);
+  background: var(--dm-hover);
+}
+.chip[aria-pressed="true"] {
+  color: var(--claims-pinned);
+  background: var(--claims-pinned-bg);
+  border-color: var(--claims-pinned);
+}
+.chipEmpty:not([aria-pressed="true"]) {
+  color: var(--dm-muted);
+}
+.count {
+  min-width: 1.5em;
+  padding: 1px 6px;
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  color: var(--dm-muted);
+  background: var(--dm-band);
+  border-radius: 999px;
+}
+.segment[aria-pressed="true"] > .count {
+  color: var(--dm-paper);
+  background: var(--dm-ink);
+}
+.chip[aria-pressed="true"] > .count {
+  color: var(--dm-paper);
+  background: var(--claims-pinned);
+}
+
+.result {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  min-height: 3rem;
+  padding: 0.55rem 1.5rem;
+  background: var(--dm-band);
+  border-top: 1px solid var(--dm-border);
+  border-radius: 0 0 17px 17px;
+}
+.resultText {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--dm-ink);
+}
+.clear {
+  padding: 4px 2px;
+  font: 600 14px var(--ifm-font-family-base);
+  color: var(--ifm-color-primary);
+  background: none;
+  border: none;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.segment:focus-visible,
+.chip:focus-visible,
+.statAction:focus-visible,
+.clear:focus-visible,
+.permalink:focus-visible {
+  outline: 2px solid var(--ifm-color-primary);
+  outline-offset: 2px;
+}
+
+.empty {
+  margin: 2rem 0;
+  padding: 2rem 1.5rem;
+  text-align: center;
+  color: var(--dm-muted);
+  border: 1px dashed var(--dm-diagram-stroke);
+  border-radius: 14px;
+}
+.empty p {
+  margin: 0 0 0.5rem;
+}
+
+/* ---------- Areas and the claim tables ---------- */
+
+.area[hidden],
+.explorer .row[hidden] {
+  display: none !important;
+}
+.areaMeta {
+  margin: -0.35rem 0 0.85rem;
+  font-size: 14px;
+  color: var(--dm-muted);
+}
+
+/* Each claim is one row of a real table (the roles are set explicitly, so a screen reader
+   keeps the table even where CSS changes how rows are drawn). Visually a row is a record:
+   the claim on top, then its evidence, each value labelled with its column name. This works
+   without JavaScript too: it is CSS on the page's own table. */
+.tableWrap {
+  max-width: 100%;
+}
+.explorer .table {
+  display: block;
+  width: 100%;
+  /* Clips a tinted row to the rounded corners. */
+  overflow: hidden;
+  font-size: 14px;
+  background: var(--dm-paper);
+  border: 1px solid var(--dm-border);
+  border-radius: 14px;
+}
+.explorer .table thead {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.explorer .table tbody {
+  display: block;
+}
+.explorer .row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 0.45rem 1.5rem;
+  padding: 1rem 1.25rem 1.05rem;
+  border-bottom: 1px solid var(--dm-band);
+  scroll-margin-top: calc(var(--ifm-navbar-height) + 1.25rem);
+}
+:global([data-theme="dark"]) .explorer .row {
+  border-bottom-color: var(--dm-border);
+}
+.explorer .row:last-child {
+  border-bottom: none;
+}
+.explorer .table .row > td {
+  display: grid;
+  grid-template-columns: 6.75rem minmax(0, 1fr);
+  align-items: baseline;
+  min-width: 0;
+  padding: 0;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+  background: none;
+  border: none;
+}
+.explorer .table .row > td::before {
+  content: attr(data-label);
+  padding-right: 0.75rem;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--dm-muted);
+}
+/* The claim itself: full width, no label, with its status and permalink on the right. */
+.explorer .table .row > td:first-child {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.4rem 1.25rem;
+  margin-bottom: 0.3rem;
+  font-size: 15.5px;
+  font-weight: 500;
+  line-height: 1.5;
+  color: var(--dm-ink);
+}
+.explorer .table .row > td:first-child::before {
+  content: none;
+}
+.explorer .table .row > td:nth-child(3) {
+  grid-template-columns: auto minmax(0, 1fr);
+}
+.explorer .table .row > td:nth-child(n + 4) {
+  grid-column: 1 / -1;
+}
+.explorer .table td code {
+  overflow-wrap: anywhere;
+  font-size: 12.5px;
+}
+.value {
+  min-width: 0;
+}
+.claimText {
+  flex: 1 1 22rem;
+  max-width: 44rem;
+}
+.meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.6rem;
+  margin-top: 0.1rem;
+}
+
+.explorer .row:focus {
+  outline: none;
+}
+.explorer .row:focus-visible {
+  outline: 2px solid var(--ifm-color-primary);
+  outline-offset: -2px;
+}
+.explorer .row_unpinned {
+  background: var(--claims-open-bg);
+  box-shadow: inset 3px 0 0 var(--claims-open);
+}
+.explorer .row_target {
+  background: var(--claims-target-bg);
+  box-shadow: inset 3px 0 0 var(--claims-pinned);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .explorer .row_target {
+    animation: claimArrive 1.6s ease-out;
+  }
+}
+@keyframes claimArrive {
+  from {
+    background: var(--claims-pinned-bg);
+  }
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 2px 9px 2px 6px;
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 1.5;
+  white-space: nowrap;
+  border-radius: 999px;
+}
+.badgeIcon {
+  flex-shrink: 0;
+  width: 13px;
+  height: 13px;
+}
+.badge_pinned {
+  color: var(--claims-pinned);
+}
+.badge_unpinned {
+  color: var(--claims-open);
+  background: var(--dm-paper);
+  box-shadow: inset 0 0 0 1px var(--claims-open-border);
+}
+.explorer .permalink {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 1px 3px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--dm-muted);
+  border-radius: 4px;
+}
+.explorer .permalink:hover {
+  color: var(--ifm-color-primary);
+  text-decoration: none;
+}
+.permalink svg {
+  width: 13px;
+  height: 13px;
+}
+
+/* ---------- Narrow columns ---------- */
+
+@container claims (max-width: 680px) {
+  .summary {
+    grid-template-columns: 1fr;
+    gap: 0.9rem;
+  }
+  .stat {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.25rem 0.75rem;
+  }
+  .statNumber {
+    min-width: 2.4ch;
+    font-size: 2.1rem;
+  }
+  .statLabel {
+    flex: 1 1 12rem;
+    max-width: none;
+  }
+  .statAction {
+    margin: 0.1rem 0 0;
+  }
+  .controls {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .summary,
+  .controls,
+  .result {
+    padding-left: 1.1rem;
+    padding-right: 1.1rem;
+  }
+}
+
+/* A phone: one card per claim, every value under its label. */
+@container claims (max-width: 560px) {
+  .explorer .table {
+    overflow: visible;
+    background: none;
+    border: none;
+    border-radius: 0;
+  }
+  .explorer .row,
+  .explorer .row:last-child {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.6rem;
+    margin-bottom: 0.75rem;
+    padding: 0.9rem 1rem 1rem;
+    background: var(--dm-paper);
+    border: 1px solid var(--dm-border);
+    border-radius: 12px;
+  }
+  .explorer .row_unpinned,
+  .explorer .row_unpinned:last-child {
+    background: var(--claims-open-bg);
+    border-color: var(--claims-open-border);
+  }
+  .explorer .row_target,
+  .explorer .row_target:last-child {
+    background: var(--claims-target-bg);
+    border-color: var(--claims-pinned);
+  }
+  .explorer .table .row > td,
+  .explorer .table .row > td:nth-child(3) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .explorer .table .row > td:first-child {
+    margin-bottom: 0.1rem;
+    padding-bottom: 0.7rem;
+    font-size: 15px;
+    border-bottom: 1px solid var(--dm-border);
+  }
+  .claimText {
+    flex-basis: 100%;
+  }
+  /* The area chips scroll sideways inside their own row instead of stacking eight deep. */
+  .chips {
+    flex-wrap: nowrap;
+    margin: 0 -1.1rem;
+    padding: 2px 1.1rem 6px;
+    overflow-x: auto;
+    scroll-padding-inline: 1.1rem;
+    scrollbar-width: thin;
+  }
+  .chip {
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+}

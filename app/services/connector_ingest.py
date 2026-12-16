@@ -1,0 +1,869 @@
+"""Source-scoped exact-point ingestion for direct cloud connectors."""
+
+from __future__ import annotations
+
+import datetime
+import logging
+import uuid
+from dataclasses import dataclass, replace
+from typing import Any
+
+from sqlalchemy import and_, or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import undefer
+from sqlalchemy.sql.elements import ColumnElement
+
+from app.models.family import FamilyMember
+from app.models.integration import Integration
+from app.models.measurement import (
+    HealthDataSource,
+    Measurement,
+    MeasurementChunk,
+    MetricType,
+    ObservationSource,
+    SourceKind,
+)
+from app.schemas import ImportRejection
+from app.security.boundary import open_family_cipher, validate_family_cipher
+from app.security.envelope import FamilyCipher
+from app.security.principal import Principal
+from app.security.tno_metadata import candidate_index_tokens, is_blinded
+from app.services.health_import import ImportedSample
+from app.services.integration_authority import lock_integration_actor
+from app.services.measurement import (
+    MeasurementDraft,
+    MeasurementValue,
+    RollupKey,
+    _chunks_available,
+    create_measurements_bulk,
+    decrypt_measurement,
+    explode_chunk,
+    recompute_rollups,
+    rollup_key,
+)
+from app.services.measurement_import import normalise_and_validate_sample
+from app.services.measurement_units import normalise_storage_unit
+from app.services.oauth_health import PROVIDER_LABELS
+from app.services.profile_sync import (
+    lock_measurement_families,
+    mirror_measurements_bulk,
+    require_replaceable_mirrors,
+)
+
+logger = logging.getLogger("dossiermd.connector_ingest")
+
+# A strict lookup may fail, but it may never silently truncate and call unseen history
+# absent. The source/time/series predicates normally keep this far below the ceiling.
+STRICT_HISTORY_CAP = 30_000
+# One savepoint per batch: each strict ``IN (...)`` lookup stays far below asyncpg's 32,767
+# bind parameters, and one refused correction cannot discard a whole 90-day pull.
+PERSIST_BATCH = 5000
+
+PulledSampleKey = tuple[uuid.UUID, MetricType, str | None, datetime.datetime]
+
+
+@dataclass(frozen=True, slots=True)
+class _StoredPulledSample:
+    reading: MeasurementValue
+    unit: str | None
+
+
+class IncompleteDedupRead(RuntimeError):
+    """Source-scoped history could not be read completely enough to deduplicate."""
+
+    code = "incomplete_dedup_read"
+
+    def __init__(self) -> None:
+        super().__init__(self.code)
+
+
+class PullCorrectionConflict(RuntimeError):
+    """Stored data makes automatic provider correction unsafe."""
+
+    code = "internal_error"
+
+    def __init__(self) -> None:
+        super().__init__(self.code)
+
+
+def _utc(value: datetime.datetime) -> datetime.datetime:
+    if value.tzinfo is None:
+        return value.replace(tzinfo=datetime.UTC)
+    return value.astimezone(datetime.UTC)
+
+
+def _key(source_id: uuid.UUID, sample: ImportedSample) -> PulledSampleKey:
+    return (source_id, sample.metric_type, sample.custom_metric, _utc(sample.measured_at))
+
+
+def _same_value(left: _StoredPulledSample, right: ImportedSample) -> bool:
+    return (
+        left.reading.value == right.value
+        and left.reading.value2 == right.value2
+        and left.unit == normalise_storage_unit(right.metric_type, right.unit)
+    )
+
+
+def _series_predicate(
+    model: type[Measurement] | type[MeasurementChunk],
+    samples: list[ImportedSample],
+    cipher: FamilyCipher | None = None,
+) -> ColumnElement[bool]:
+    identities = {(sample.metric_type, sample.custom_metric) for sample in samples}
+    clauses: list[ColumnElement[bool]] = []
+    for metric, custom in identities:
+        if custom is None:
+            clauses.append(and_(model.metric_type == metric, model.custom_metric.is_(None)))
+        elif cipher is not None and cipher.strict_versioned:
+            tokens = candidate_index_tokens(cipher, "custom_metric", custom)
+            if model is Measurement and "h1:v3blind" not in tokens:
+                tokens.append("h1:v3blind")
+            clauses.append(and_(model.metric_type == metric, model.custom_metric.in_(tokens)))
+        else:
+            clauses.append(and_(model.metric_type == metric, model.custom_metric == custom))
+    return or_(*clauses)
+
+
+async def _strict_existing(
+    session: AsyncSession,
+    *,
+    family_id: uuid.UUID,
+    member_id: uuid.UUID,
+    source_id: uuid.UUID,
+    source_app: str,
+    samples: list[ImportedSample],
+    cipher: FamilyCipher,
+) -> tuple[
+    dict[PulledSampleKey, _StoredPulledSample],
+    dict[PulledSampleKey, Measurement],
+]:
+    validate_family_cipher(session, family_id, cipher)
+    if not samples:
+        return {}, {}
+    timestamps = {_utc(sample.measured_at) for sample in samples}
+    predicate = _series_predicate(Measurement, samples, cipher)
+    raw = list(
+        (
+            await session.execute(
+                select(Measurement)
+                .where(
+                    Measurement.family_id == family_id,
+                    Measurement.member_id == member_id,
+                    Measurement.source == ObservationSource.device,
+                    Measurement.source_id == source_id,
+                    Measurement.source_app == source_app,
+                    Measurement.origin_id.is_(None),
+                    Measurement.measured_at.in_(timestamps),
+                    predicate,
+                )
+                .order_by(Measurement.id)
+                .with_for_update()
+                .execution_options(populate_existing=True)
+                .limit(STRICT_HISTORY_CAP + 1)
+            )
+        ).scalars()
+    )
+    if len(raw) > STRICT_HISTORY_CAP:
+        raise IncompleteDedupRead
+
+    chunks: list[MeasurementChunk] = []
+    if await _chunks_available(session):
+        chunk_predicate = _series_predicate(MeasurementChunk, samples, cipher)
+        chunks = list(
+            (
+                await session.execute(
+                    select(MeasurementChunk)
+                    .where(
+                        MeasurementChunk.family_id == family_id,
+                        MeasurementChunk.member_id == member_id,
+                        MeasurementChunk.source == ObservationSource.device,
+                        MeasurementChunk.source_id == source_id,
+                        MeasurementChunk.source_app == source_app,
+                        MeasurementChunk.end_at >= min(timestamps),
+                        MeasurementChunk.start_at <= max(timestamps),
+                        chunk_predicate,
+                    )
+                    .limit(STRICT_HISTORY_CAP + 1)
+                    .options(undefer(MeasurementChunk.payload_ciphertext))
+                    .execution_options(populate_existing=True)
+                )
+            ).scalars()
+        )
+        if len(chunks) > STRICT_HISTORY_CAP or sum(chunk.count for chunk in chunks) > (
+            STRICT_HISTORY_CAP
+        ):
+            raise IncompleteDedupRead
+
+    requested_units = {
+        _key(source_id, sample): normalise_storage_unit(sample.metric_type, sample.unit)
+        for sample in samples
+    }
+    values: dict[PulledSampleKey, _StoredPulledSample] = {}
+    for chunk in chunks:
+        for reading, value in explode_chunk(cipher, chunk):
+            key = (
+                source_id,
+                reading.metric_type,
+                reading.custom_metric,
+                _utc(reading.measured_at),
+            )
+            if key not in requested_units:
+                continue
+            stored = _StoredPulledSample(value, reading.unit)
+            if reading.unit != requested_units[key]:
+                raise PullCorrectionConflict
+            if key in values and values[key] != stored:
+                raise IncompleteDedupRead
+            values[key] = stored
+
+    raw_by_key: dict[PulledSampleKey, Measurement] = {}
+    for row in raw:
+        decrypted = decrypt_measurement(cipher, row)
+        effective_cm = getattr(row, "_raw_custom_metric", None) or row.custom_metric
+        key = (source_id, row.metric_type, effective_cm, _utc(row.measured_at))
+        if key not in requested_units:
+            continue
+        if row.unit != requested_units[key]:
+            raise PullCorrectionConflict
+        if key in raw_by_key:
+            raise IncompleteDedupRead
+        raw_by_key[key] = row
+        # A raw row wins over an exact chunk atom only when the chunk has the same unit;
+        # incompatible packed units are refused above because unit is part of read identity.
+        values[key] = _StoredPulledSample(decrypted, row.unit)
+    return values, raw_by_key
+
+
+async def _replaceable_mirror_keys(
+    session: AsyncSession,
+    *,
+    source_id: uuid.UUID,
+    primaries: list[Measurement],
+    old_values: dict[PulledSampleKey, _StoredPulledSample],
+    principal: Principal,
+    acting_user_id: uuid.UUID | None,
+    feature: str,
+) -> dict[uuid.UUID, set[RollupKey]]:
+    """Lock mirrors and reject any destination-local edit before primary deletion."""
+    if not primaries:
+        return {}
+    from fastapi import HTTPException
+
+    try:
+        await require_replaceable_mirrors(
+            session, primaries=primaries, acting_user_id=acting_user_id, feature=feature
+        )
+    except HTTPException:
+        raise PullCorrectionConflict from None
+    primary_by_id = {row.id: row for row in primaries}
+    mirrors = list(
+        (
+            await session.execute(
+                select(Measurement)
+                .where(Measurement.origin_id.in_(sorted(primary_by_id)))
+                .order_by(Measurement.id)
+                .with_for_update()
+                .execution_options(populate_existing=True)
+            )
+        ).scalars()
+    )
+    by_family: dict[uuid.UUID, list[tuple[Measurement, MeasurementValue]]] = {}
+    affected: dict[uuid.UUID, set[RollupKey]] = {}
+    for mirror in mirrors:
+        primary = primary_by_id.get(mirror.origin_id) if mirror.origin_id is not None else None
+        if primary is None:
+            raise PullCorrectionConflict
+        old = old_values[
+            (
+                source_id,
+                primary.metric_type,
+                getattr(primary, "_raw_custom_metric", None) or primary.custom_metric,
+                _utc(primary.measured_at),
+            )
+        ].reading
+        if (
+            mirror.metric_type != primary.metric_type
+            or (
+                mirror.custom_metric != primary.custom_metric
+                and not (is_blinded(mirror.custom_metric) and is_blinded(primary.custom_metric))
+            )
+            or mirror.unit != primary.unit
+            or mirror.source != primary.source
+            or mirror.source_id is not None
+            or mirror.source_app != primary.source_app
+            or _utc(mirror.measured_at) != _utc(primary.measured_at)
+            or mirror.notes_ciphertext is not None
+        ):
+            raise PullCorrectionConflict
+        by_family.setdefault(mirror.family_id, []).append((mirror, old))
+        affected.setdefault(mirror.family_id, set()).add(rollup_key(mirror))
+
+    for family_id in sorted(by_family):
+        try:
+            async with open_family_cipher(
+                session,
+                family_id,
+                principal,
+                reason="verify connector correction mirrors",
+            ) as cipher:
+                for mirror, old in by_family[family_id]:
+                    mirrored = decrypt_measurement(cipher, mirror)
+                    if mirrored.value != old.value or mirrored.value2 != old.value2:
+                        raise PullCorrectionConflict
+        except PullCorrectionConflict:
+            raise
+        except Exception:
+            raise PullCorrectionConflict from None
+    return affected
+
+
+@dataclass
+class PulledCounts:
+    created: int = 0
+    updated: int = 0
+    unchanged: int = 0
+    skipped: int = 0
+    # Samples in batches a dedup/correction guard refused. The caller reports a non-zero
+    # value as a cursor-holding failure (declared additive contract deviation).
+    refused: int = 0
+
+
+async def ensure_pull_source(
+    session: AsyncSession,
+    *,
+    family_id: uuid.UUID,
+    member_id: uuid.UUID,
+    provider: str,
+) -> HealthDataSource:
+    external_id = f"server_pull:{provider}"
+    # Reuse the OLDEST sidecar-era row, deterministically.
+    source = (
+        (
+            await session.execute(
+                select(HealthDataSource)
+                .where(
+                    HealthDataSource.family_id == family_id,
+                    HealthDataSource.member_id == member_id,
+                    HealthDataSource.kind == SourceKind.device,
+                    HealthDataSource.external_id == external_id,
+                )
+                .order_by(HealthDataSource.created_at, HealthDataSource.id)
+                .limit(1)
+            )
+        )
+        .scalars()
+        .first()
+    )
+    if source is None:
+        source = HealthDataSource(
+            family_id=family_id,
+            member_id=member_id,
+            kind=SourceKind.device,
+            label=PROVIDER_LABELS[provider],
+            external_id=external_id,
+            reading_count=0,
+        )
+        session.add(source)
+        await session.flush()
+    return source
+
+
+def _series_order(sample: ImportedSample) -> tuple[str, str, datetime.datetime]:
+    return (sample.metric_type.value, sample.custom_metric or "", sample.measured_at)
+
+
+# --- The Tier-0 dedup ledger (tno_v3) ---------------------------------------------------------
+# One row per pulled sample: HMAC(sample identity), under a key held in the KMS-wrapped
+# connector credentials. It is what lets a pull with NO family keys recognise a sample it
+# already stored, so BOTH paths keep it: a keyed pull that did not would have every sample of
+# the overlap window re-inserted by the next keyless one.
+#
+# Nothing persisted is derived from a sample's VALUE. The server can always
+# unwrap the dedup key, and readings have tiny value ranges, so a stored HMAC of the value (or a
+# row id derived from one) let whoever runs the API recover every value by dictionary search
+# with no member grant. The ledger's ``value_hmac`` column now always holds ``LEDGER_NO_VALUE``
+# and a reading's id is derived from its identity alone. A keyless pull therefore cannot tell a
+# vendor correction from a re-pull: a known identity is "unchanged" keyless, and only a keyed
+# pull (which decrypts the stored value) applies the correction.
+
+#: What ``IntegrationDedupLedger.value_hmac`` holds for every row (an earlier migration scrubbed the
+#: value tags written before).
+LEDGER_NO_VALUE = ""
+
+
+async def _ledger_key(
+    session: AsyncSession, integration: Integration, principal: Principal
+) -> bytes:
+    from app.security.opaque import b64u_decode, b64u_encode
+    from app.services import oauth_health
+
+    bundle = await oauth_health._load_bundle(session, integration, principal)
+    raw_key_b64 = bundle.get("_dedup_hmac_key")
+    if raw_key_b64:
+        return b64u_decode(str(raw_key_b64))
+    import os
+
+    dedup_key = os.urandom(32)
+    bundle = {**bundle, "_dedup_hmac_key": b64u_encode(dedup_key)}
+    await oauth_health.store_bundle(session, integration, bundle, principal)
+    return dedup_key
+
+
+def _ledger_sample_key(dedup_key: bytes, source_id: uuid.UUID, sample: ImportedSample) -> str:
+    """The sample's identity tag (source, series, instant) — the same bytes on both paths and
+    the same as when values were still recorded, so existing ledger rows keep matching."""
+    import hashlib
+    import hmac
+
+    ts_iso = _utc(sample.measured_at).isoformat()
+    sk_msg = (
+        f"{source_id}|{sample.metric_type.value}|{sample.custom_metric or ''}|{ts_iso}".encode()
+    )
+    return hmac.new(dedup_key, sk_msg, hashlib.sha256).hexdigest()
+
+
+def _ledger_row_id(dedup_key: bytes, key_hmac: str) -> uuid.UUID:
+    """The stored reading's id, derived from its sample identity only (never its value), so a
+    keyed pull can recognise a reading the person moved to another time."""
+    import hashlib
+    import hmac
+
+    message = f"dm-blind-row-v3|{key_hmac}".encode("ascii")
+    digest = bytearray(hmac.new(dedup_key, message, hashlib.sha256).digest()[:16])
+    digest[6] = (digest[6] & 0x0F) | 0x40
+    digest[8] = (digest[8] & 0x3F) | 0x80
+    return uuid.UUID(bytes=bytes(digest))
+
+
+def _pre_fix_row_ids(
+    dedup_key: bytes, key_hmac: str, sample: ImportedSample
+) -> tuple[uuid.UUID, uuid.UUID]:
+    """The value-derived ids of readings stored under the older derivation (bound and legacy tag).
+
+    Computed in memory by a KEYED pull only, to recognise such a reading after the person
+    moved it; nothing value-derived is written any more."""
+    import hashlib
+    import hmac
+
+    unit = normalise_storage_unit(sample.metric_type, sample.unit)
+    tags = (
+        f"dm-ledger-v2|{key_hmac}|{sample.value}|{sample.value2}|{unit}",
+        f"{sample.value}|{sample.value2}|{unit}",
+    )
+    ids = []
+    for tag in tags:
+        val_hmac = hmac.new(dedup_key, tag.encode(), hashlib.sha256).hexdigest()
+        digest = bytearray(
+            hmac.new(
+                dedup_key, f"dm-blind-row|{key_hmac}|{val_hmac}".encode("ascii"), hashlib.sha256
+            ).digest()[:16]
+        )
+        digest[6] = (digest[6] & 0x0F) | 0x40
+        digest[8] = (digest[8] & 0x3F) | 0x80
+        ids.append(uuid.UUID(bytes=bytes(digest)))
+    return ids[0], ids[1]
+
+
+async def _load_ledger(
+    session: AsyncSession, integration: Integration, key_hmacs: list[str]
+) -> dict[str, Any]:
+    from app.models.integration import IntegrationDedupLedger
+
+    existing: dict[str, Any] = {}
+    for offset in range(0, len(key_hmacs), 500):
+        rows = (
+            await session.execute(
+                select(IntegrationDedupLedger).where(
+                    IntegrationDedupLedger.integration_id == integration.id,
+                    IntegrationDedupLedger.sample_key_hmac.in_(key_hmacs[offset : offset + 500]),
+                )
+            )
+        ).scalars()
+        for r in rows:
+            existing[r.sample_key_hmac] = r
+    return existing
+
+
+async def _record_ledger(
+    session: AsyncSession,
+    integration: Integration,
+    dedup_key: bytes,
+    source_id: uuid.UUID,
+    samples: list[ImportedSample],
+) -> None:
+    """Record the identities of samples that are now stored (no value is ever recorded)."""
+    from app.models.integration import IntegrationDedupLedger
+
+    keys = [_ledger_sample_key(dedup_key, source_id, s) for s in samples]
+    existing = await _load_ledger(session, integration, keys)
+    for sk in dict.fromkeys(keys):
+        prev = existing.get(sk)
+        if prev is None:
+            session.add(
+                IntegrationDedupLedger(
+                    family_id=integration.family_id,
+                    integration_id=integration.id,
+                    sample_key_hmac=sk,
+                    value_hmac=LEDGER_NO_VALUE,
+                )
+            )
+        elif prev.value_hmac != LEDGER_NO_VALUE:
+            prev.value_hmac = LEDGER_NO_VALUE
+    await session.flush()
+
+
+async def _persist_batch(
+    session: AsyncSession,
+    *,
+    integration: Integration,
+    principal: Principal,
+    provider: str,
+    source: HealthDataSource,
+    member: FamilyMember | None,
+    cipher: FamilyCipher,
+    batch: list[ImportedSample],
+    ledger_key: bytes | None = None,
+) -> tuple[int, int, int]:
+    """Write one bounded batch; the caller owns its savepoint. Returns created/updated/unchanged.
+
+    ``ledger_key`` (a ``tno_v3`` family) keeps the dedup ledger in step: every sample identity
+    of the batch is recorded (never its value) when the batch returns, created, corrected or
+    unchanged.
+    """
+    label = PROVIDER_LABELS[provider]
+    existing, raw_by_key = await _strict_existing(
+        session,
+        family_id=integration.family_id,
+        member_id=integration.member_id,
+        source_id=source.id,
+        source_app=label,
+        samples=batch,
+        cipher=cipher,
+    )
+    created = updated = unchanged = 0
+    desired: dict[PulledSampleKey, ImportedSample] = {}
+    for sample in batch:
+        key = _key(source.id, sample)
+        old = existing.get(key)
+        if old is None:
+            created += 1
+        elif _same_value(old, sample):
+            unchanged += 1
+            continue
+        else:
+            updated += 1
+        desired[key] = sample
+    row_ids: dict[PulledSampleKey, uuid.UUID | None] = {}
+    if ledger_key is not None:
+        sample_keys = {
+            key: _ledger_sample_key(ledger_key, source.id, sample)
+            for key, sample in desired.items()
+        }
+        row_ids = {key: _ledger_row_id(ledger_key, sk) for key, sk in sample_keys.items()}
+        # A derived id names one sample identity. It can already be taken when the person
+        # moved that reading to another time: the reading is no longer at this key, so it
+        # looks new here, but re-inserting it would collide on the primary key and fail the
+        # whole pull. A reading stored under the older derivation carries a value-derived id.
+        pre_fix_ids = {
+            key: _pre_fix_row_ids(ledger_key, sample_keys[key], sample)
+            for key, sample in desired.items()
+            if key not in existing
+        }
+        replaced_ids = {raw_by_key[key].id for key in desired if key in raw_by_key}
+        candidates = {rid for rid in row_ids.values() if rid is not None} | {
+            rid for ids in pre_fix_ids.values() for rid in ids
+        }
+        taken = (
+            set(
+                (
+                    await session.scalars(
+                        select(Measurement.id).where(Measurement.id.in_(sorted(candidates)))
+                    )
+                ).all()
+            )
+            - replaced_ids
+        )
+        for key in list(desired):
+            if row_ids[key] not in taken and not taken.intersection(pre_fix_ids.get(key, ())):
+                continue
+            if key in existing:
+                # A correction: the new row cannot reuse the taken id; give it a fresh one.
+                row_ids[key] = None
+            else:
+                # The person moved this sample's reading: keep their edit, as the keyless path
+                # does through the ledger.
+                del desired[key]
+                created -= 1
+                unchanged += 1
+    replacing = [raw_by_key[key] for key in desired if key in raw_by_key]
+    destination_keys = await _replaceable_mirror_keys(
+        session,
+        source_id=source.id,
+        primaries=replacing,
+        old_values=existing,
+        principal=principal,
+        acting_user_id=integration.connected_by_user_id,
+        feature=f"integration_{provider}",
+    )
+    for row in replacing:
+        await session.delete(row)
+    await session.flush()
+    drafts = [
+        MeasurementDraft(
+            member_id=integration.member_id,
+            metric_type=sample.metric_type,
+            unit=sample.unit,
+            measured_at=sample.measured_at,
+            # A provider correction replaces the primary atom; the patient's note on it survives.
+            reading=MeasurementValue(
+                sample.value,
+                sample.value2,
+                existing[key].reading.notes if key in existing else None,
+            ),
+            source=ObservationSource.device,
+            source_id=source.id,
+            source_app=label,
+            custom_metric=sample.custom_metric,
+            row_id=row_ids.get(key),
+        )
+        for key, sample in desired.items()
+    ]
+    rows = await create_measurements_bulk(
+        session,
+        family_id=integration.family_id,
+        drafts=drafts,
+        write_mode="ingest",
+        principal=principal,
+        reason=f"sync {provider} readings",
+        cipher=cipher,
+    )
+    if member is not None and member.user_id is not None:
+        await mirror_measurements_bulk(
+            session,
+            # Primary annotations stay local: a correction never newly propagates a note.
+            primaries=[
+                (row, member, MeasurementValue(draft.reading.value, draft.reading.value2, None))
+                for row, draft in zip(rows, drafts, strict=True)
+            ],
+            principal=principal,
+            acting_user_id=integration.connected_by_user_id,
+            feature=f"integration_{provider}",
+        )
+    for family_id, keys in destination_keys.items():
+        await recompute_rollups(session, family_id=family_id, keys=keys, principal=principal)
+    if ledger_key is not None:
+        await _record_ledger(session, integration, ledger_key, source.id, batch)
+    return created, updated, unchanged
+
+
+async def _persist_blind_tno_samples(
+    session: AsyncSession,
+    *,
+    integration: Integration,
+    principal: Principal,
+    provider: str,
+    source: HealthDataSource,
+    ordered: list[ImportedSample],
+    counts: PulledCounts,
+) -> PulledCounts:
+    """Zero-vault-decrypt overlap deduplication + ``Envelope v3`` append for offline TNO syncs.
+
+    A sample whose identity the ledger already holds is "unchanged": without keys a vendor
+    correction cannot be told from a re-pull (no value is recorded), so it waits for a keyed
+    pull, which compares the decrypted stored value. Nothing stored is ever replaced here."""
+    from typing import cast
+
+    from app.audit.log import AuditDetails, record_audit
+    from app.models.audit import AuditAction
+    from app.models.integration import IntegrationDedupLedger
+    from app.security.boundary import open_public_family_cipher
+    from app.services.measurement import mark_rollups_stale, write_measurement_value
+
+    dedup_key = await _ledger_key(session, integration, principal)
+
+    sample_keys = [(s, _ledger_sample_key(dedup_key, source.id, s)) for s in ordered]
+    existing_ledger = await _load_ledger(session, integration, [sk for _, sk in sample_keys])
+    fresh: list[tuple[ImportedSample, str]] = []
+    for s, sk in sample_keys:
+        if sk in existing_ledger:
+            counts.unchanged += 1
+        else:
+            fresh.append((s, sk))
+    if fresh:
+        # A row already holding a derived id is a reading this integration stored without a
+        # ledger entry; never collide with it.
+        taken = set(
+            (
+                await session.scalars(
+                    select(Measurement.id).where(
+                        Measurement.id.in_(sorted(_ledger_row_id(dedup_key, sk) for _, sk in fresh))
+                    )
+                )
+            ).all()
+        )
+        counts.unchanged += sum(1 for _, sk in fresh if _ledger_row_id(dedup_key, sk) in taken)
+        fresh = [(s, sk) for s, sk in fresh if _ledger_row_id(dedup_key, sk) not in taken]
+    if not fresh:
+        return counts
+
+    label = PROVIDER_LABELS[provider]
+    new_measurements: list[Measurement] = []
+    async with open_public_family_cipher(
+        session, integration.family_id, member_id=integration.member_id
+    ) as pub_cipher:
+        for s, sk in fresh:
+            m = Measurement(
+                id=_ledger_row_id(dedup_key, sk),
+                family_id=integration.family_id,
+                member_id=integration.member_id,
+                metric_type=s.metric_type,
+                custom_metric=s.custom_metric if s.metric_type == MetricType.other else None,
+                unit=s.unit,
+                measured_at=s.measured_at,
+                source=ObservationSource.device,
+                source_id=source.id,
+                source_app=label,
+                value_ciphertext=b"",
+            )
+            write_measurement_value(
+                cast(FamilyCipher, pub_cipher),
+                m,
+                reading=MeasurementValue(s.value, s.value2, None),
+                mode="ingest",
+            )
+            new_measurements.append(m)
+            counts.created += 1
+            session.add(
+                IntegrationDedupLedger(
+                    family_id=integration.family_id,
+                    integration_id=integration.id,
+                    sample_key_hmac=sk,
+                    value_hmac=LEDGER_NO_VALUE,
+                )
+            )
+        session.add_all(new_measurements)
+        await session.flush()
+
+    await mark_rollups_stale(session, integration.family_id)
+    await record_audit(
+        session,
+        actor_type=principal.actor_type,
+        actor_id=principal.actor_id,
+        action=AuditAction.measurement_create,
+        family_id=integration.family_id,
+        details=AuditDetails(count=len(new_measurements)),
+    )
+    integration.reading_count += counts.created
+    source.reading_count += counts.created
+    await session.flush()
+    return counts
+
+
+async def persist_pulled_samples(
+    session: AsyncSession,
+    *,
+    integration: Integration,
+    principal: Principal,
+    provider: str,
+    samples: list[ImportedSample],
+) -> PulledCounts:
+    counts = PulledCounts()
+    if await lock_integration_actor(session, integration) is None:
+        counts.refused = len(samples)
+        return counts
+    incoming: dict[tuple[MetricType, str | None, datetime.datetime], ImportedSample] = {}
+    # The same no-future rule as ``MeasurementCreate._not_in_future``,
+    # so a vendor clock ahead of real time never poses as the latest reading.
+    latest_allowed = datetime.datetime.now(tz=datetime.UTC) + datetime.timedelta(minutes=5)
+    for sample in samples:
+        checked = normalise_and_validate_sample(sample)
+        if isinstance(checked, ImportRejection):
+            counts.skipped += 1
+            continue
+        admitted = replace(checked, measured_at=_utc(checked.measured_at))
+        if admitted.measured_at > latest_allowed:
+            counts.skipped += 1
+            continue
+        # The same instant twice in one pull: the later value wins, across batch boundaries too.
+        incoming[(admitted.metric_type, admitted.custom_metric, admitted.measured_at)] = admitted
+    if not incoming:
+        return counts
+    ordered = sorted(incoming.values(), key=_series_order)
+    source = await ensure_pull_source(
+        session,
+        family_id=integration.family_id,
+        member_id=integration.member_id,
+        provider=provider,
+    )
+    member = await session.get(FamilyMember, integration.member_id)
+    # Corrections also refresh old mirrors after membership ends. Freeze the whole
+    # pull's destination set before any per-batch row locks or rollup refreshes.
+    primary_ids = select(Measurement.id).where(
+        Measurement.family_id == integration.family_id,
+        Measurement.source_id == source.id,
+        Measurement.origin_id.is_(None),
+    )
+    mirror_families = (
+        await session.scalars(
+            select(Measurement.family_id).where(Measurement.origin_id.in_(primary_ids)).distinct()
+        )
+    ).all()
+    await lock_measurement_families(
+        session,
+        family_id=integration.family_id,
+        user_id=member.user_id if member else None,
+        extra_family_ids=mirror_families,
+    )
+    from app.models.family_key import FamilyKey
+    from app.security.boundary import CUSTODY_TNO_V3
+    from app.security.grant_context import has_active_vault_bundle_or_grant
+
+    custody = await session.scalar(
+        select(FamilyKey.custody_mode).where(FamilyKey.family_id == integration.family_id)
+    )
+    if custody == CUSTODY_TNO_V3 and not has_active_vault_bundle_or_grant(integration.family_id):
+        return await _persist_blind_tno_samples(
+            session,
+            integration=integration,
+            principal=principal,
+            provider=provider,
+            source=source,
+            ordered=ordered,
+            counts=counts,
+        )
+    # A keyed pull on a tno_v3 family keeps the same dedup ledger the keyless path reads.
+    ledger_key = (
+        await _ledger_key(session, integration, principal) if custody == CUSTODY_TNO_V3 else None
+    )
+    # One boundary open (one key_unwrap audit row, outside every savepoint) for the whole pull.
+    async with open_family_cipher(
+        session, integration.family_id, principal, reason=f"sync {provider} readings"
+    ) as cipher:
+        for offset in range(0, len(ordered), PERSIST_BATCH):
+            batch = ordered[offset : offset + PERSIST_BATCH]
+            try:
+                async with session.begin_nested():
+                    created, updated, unchanged = await _persist_batch(
+                        session,
+                        integration=integration,
+                        principal=principal,
+                        provider=provider,
+                        source=source,
+                        member=member,
+                        cipher=cipher,
+                        batch=batch,
+                        ledger_key=ledger_key,
+                    )
+            except (IncompleteDedupRead, PullCorrectionConflict) as exc:
+                counts.refused += len(batch)
+                logger.warning(
+                    "connector batch refused (%s, %s): %s", provider, integration.id, exc.code
+                )
+                continue
+            counts.created += created
+            counts.updated += updated
+            counts.unchanged += unchanged
+    integration.reading_count += counts.created
+    source.reading_count += counts.created
+    await session.flush()
+    return counts

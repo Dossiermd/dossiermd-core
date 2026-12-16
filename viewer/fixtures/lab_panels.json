@@ -1,0 +1,119 @@
+[
+  {
+    "id": "aa000000-0000-4000-8000-000000000006",
+    "member_id": "11111111-1111-4111-8111-111111111111",
+    "document_id": "0a0b0201-0000-4000-8000-000000000201",
+    "panel_type": "lipid",
+    "panel_name": "Lipid panel",
+    "lab_name": "City Labs",
+    "notes": null,
+    "collected_on": "2026-05-06",
+    "fasting": true,
+    "source": "lab_import",
+    "results": [
+      {
+        "id": "ab000000-0000-4000-8000-000000000001",
+        "analyte": "total_cholesterol",
+        "value": 5.4,
+        "value_text": null,
+        "unit": "mmol/L",
+        "ref_low": null,
+        "ref_high": 5,
+        "ref_text": null,
+        "flag": "high",
+        "notes": null
+      },
+      {
+        "id": "ab000000-0000-4000-8000-000000000002",
+        "analyte": "hdl",
+        "value": 1.6,
+        "value_text": null,
+        "unit": "mmol/L",
+        "ref_low": 1,
+        "ref_high": null,
+        "ref_text": null,
+        "flag": "normal",
+        "notes": null
+      },
+      {
+        "id": "ab000000-0000-4000-8000-000000000003",
+        "analyte": "ldl",
+        "value": 3.2,
+        "value_text": null,
+        "unit": "mmol/L",
+        "ref_low": null,
+        "ref_high": 3,
+        "ref_text": null,
+        "flag": "high",
+        "notes": null
+      }
+    ],
+    "created_at": "2026-07-21T09:15:00+00:00"
+  },
+  {
+    "id": "aa000000-0000-4000-8000-000000000007",
+    "member_id": "11111111-1111-4111-8111-111111111111",
+    "document_id": null,
+    "panel_type": "hba1c",
+    "panel_name": "HbA1c",
+    "lab_name": "City Labs",
+    "notes": null,
+    "collected_on": "2026-07-02",
+    "fasting": false,
+    "source": "lab_import",
+    "results": [
+      {
+        "id": "ab000000-0000-4000-8000-000000000004",
+        "analyte": "hba1c",
+        "value": 38,
+        "value_text": null,
+        "unit": "mmol/mol",
+        "ref_low": null,
+        "ref_high": 42,
+        "ref_text": null,
+        "flag": "normal",
+        "notes": null
+      }
+    ],
+    "created_at": "2026-07-21T09:15:00+00:00"
+  },
+  {
+    "id": "d6e06f94-6827-467d-812d-b5f96d6cf547",
+    "member_id": "11111111-1111-4111-8111-111111111111",
+    "document_id": null,
+    "panel_type": "lipid",
+    "panel_name": "Lipid panel",
+    "lab_name": "City Labs",
+    "notes": null,
+    "collected_on": "2026-02-06",
+    "fasting": true,
+    "source": "lab_import",
+    "results": [
+      {
+        "id": "ab000000-0000-4000-8000-000000000005",
+        "analyte": "total_cholesterol",
+        "value": 5.8,
+        "value_text": null,
+        "unit": "mmol/L",
+        "ref_low": null,
+        "ref_high": 5,
+        "ref_text": null,
+        "flag": "high",
+        "notes": null
+      },
+      {
+        "id": "ab000000-0000-4000-8000-000000000006",
+        "analyte": "hdl",
+        "value": 1.6,
+        "value_text": null,
+        "unit": "mmol/L",
+        "ref_low": 1,
+        "ref_high": null,
+        "ref_text": null,
+        "flag": "normal",
+        "notes": null
+      }
+    ],
+    "created_at": "2026-07-21T09:15:00+00:00"
+  }
+]

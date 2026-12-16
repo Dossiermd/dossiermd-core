@@ -1,0 +1,210 @@
+{
+  "format": "dossiermd.archive.v2",
+  "schema_version": 3,
+  "application": "dossiermd",
+  "created_at": "2026-07-21T09:15:00+00:00",
+  "family": {
+    "id": "00000000-0000-4000-8000-0000000000f1",
+    "name": "Rivera"
+  },
+  "viewer": {
+    "version": "0.1.0",
+    "boot_protocol": 1
+  },
+  "layout": {
+    "index.html": "The offline viewer (open in any browser; no server, no network).",
+    "viewer/": "The offline viewer app + its data shards; safe to delete \u2014 data/ is the canonical copy.",
+    "data/": "Structured data, one JSON file per resource type.",
+    "documents/": "Raw ingested files in their original format, by person.",
+    "photos/": "Profile photos.",
+    "fhir/bundle.json": "HL7 FHIR Bundle for clinical interoperability.",
+    "manifest.json": "This file: format, schema version, and counts."
+  },
+  "viewer_context": {
+    "version": 1,
+    "captured_at": "2026-07-21T09:15:00+00:00",
+    "user": {
+      "display_name": "Maya Rivera",
+      "role": "owner",
+      "unit_system": "metric",
+      "timezone": "Europe/Zurich",
+      "temperature_unit": "c",
+      "country": "CH"
+    },
+    "flags": {
+      "cycle": false,
+      "nutrition": true,
+      "exercise": true,
+      "journal": true,
+      "record_explanations": false
+    },
+    "hidden_features": [
+      "travel",
+      "insurance"
+    ],
+    "favorite_hubs": [
+      "0a0b0101-0000-4000-8000-000000000101",
+      "00000000-0000-4000-8000-00000000dead"
+    ],
+    "usage": {
+      "members_used": 2,
+      "member_seats": 5,
+      "users_used": 1,
+      "user_seats": 1
+    },
+    "family_settings": {
+      "nutrition_units": "metric",
+      "preferred_taxonomy": "icd10",
+      "hide_past_reminders": true
+    }
+  },
+  "explanation_notices": {
+    "generation_verification_unavailable": 1
+  },
+  "file_policy_version": 1,
+  "nutrient_reference": {
+    "version": "nih-fnb-adult-ul-2026-10-16-v1",
+    "references": [
+      {
+        "key": "vitamin_c_mg",
+        "amount": 2000,
+        "unit": "mg",
+        "min_age": 19,
+        "max_age": null,
+        "population": "general_adult",
+        "source": "NIH/FNB",
+        "source_url": "https://ods.od.nih.gov/factsheets/VitaminC-HealthProfessional/",
+        "scope": "all_sources",
+        "form": null,
+        "availability": "established",
+        "version": "nih-fnb-adult-ul-2026-10-16-v1"
+      },
+      {
+        "key": "vitamin_d_iu",
+        "amount": 4000,
+        "unit": "IU",
+        "min_age": 19,
+        "max_age": null,
+        "population": "general_adult",
+        "source": "NIH/FNB",
+        "source_url": "https://ods.od.nih.gov/factsheets/VitaminD-HealthProfessional/",
+        "scope": "all_sources",
+        "form": null,
+        "availability": "established",
+        "version": "nih-fnb-adult-ul-2026-10-16-v1"
+      },
+      {
+        "key": "iron_mg",
+        "amount": 45,
+        "unit": "mg",
+        "min_age": 19,
+        "max_age": null,
+        "population": "general_adult",
+        "source": "NIH/FNB",
+        "source_url": "https://ods.od.nih.gov/factsheets/Iron-HealthProfessional/",
+        "scope": "all_sources",
+        "form": null,
+        "availability": "established",
+        "version": "nih-fnb-adult-ul-2026-10-16-v1"
+      },
+      {
+        "key": "calcium_mg",
+        "amount": 2500,
+        "unit": "mg",
+        "min_age": 19,
+        "max_age": 50,
+        "population": "general_adult",
+        "source": "NIH/FNB",
+        "source_url": "https://ods.od.nih.gov/factsheets/Calcium-HealthProfessional/",
+        "scope": "all_sources",
+        "form": null,
+        "availability": "established",
+        "version": "nih-fnb-adult-ul-2026-10-16-v1"
+      },
+      {
+        "key": "calcium_mg",
+        "amount": 2000,
+        "unit": "mg",
+        "min_age": 51,
+        "max_age": null,
+        "population": "general_adult",
+        "source": "NIH/FNB",
+        "source_url": "https://ods.od.nih.gov/factsheets/Calcium-HealthProfessional/",
+        "scope": "all_sources",
+        "form": null,
+        "availability": "established",
+        "version": "nih-fnb-adult-ul-2026-10-16-v1"
+      },
+      {
+        "key": "zinc_mg",
+        "amount": 40,
+        "unit": "mg",
+        "min_age": 19,
+        "max_age": null,
+        "population": "general_adult",
+        "source": "NIH/FNB",
+        "source_url": "https://ods.od.nih.gov/factsheets/Zinc-HealthProfessional/",
+        "scope": "all_sources",
+        "form": null,
+        "availability": "established",
+        "version": "nih-fnb-adult-ul-2026-10-16-v1"
+      },
+      {
+        "key": "magnesium_mg",
+        "amount": 350,
+        "unit": "mg",
+        "min_age": 19,
+        "max_age": null,
+        "population": "general_adult",
+        "source": "NIH/FNB",
+        "source_url": "https://ods.od.nih.gov/factsheets/Magnesium-HealthProfessional/",
+        "scope": "supplements",
+        "form": null,
+        "availability": "established",
+        "version": "nih-fnb-adult-ul-2026-10-16-v1"
+      },
+      {
+        "key": "vitamin_a_ug",
+        "amount": null,
+        "unit": "\u00b5g",
+        "min_age": 19,
+        "max_age": null,
+        "population": "general_adult",
+        "source": "NIH/FNB",
+        "source_url": "https://ods.od.nih.gov/factsheets/VitaminA-HealthProfessional/",
+        "scope": "preformed",
+        "form": "preformed vitamin A",
+        "availability": "form_required",
+        "version": "nih-fnb-adult-ul-2026-10-16-v1"
+      },
+      {
+        "key": "folate_ug",
+        "amount": null,
+        "unit": "\u00b5g",
+        "min_age": 19,
+        "max_age": null,
+        "population": "general_adult",
+        "source": "NIH/FNB",
+        "source_url": "https://ods.od.nih.gov/factsheets/Folate-HealthProfessional/",
+        "scope": "synthetic",
+        "form": "synthetic folic acid",
+        "availability": "form_required",
+        "version": "nih-fnb-adult-ul-2026-10-16-v1"
+      },
+      {
+        "key": "vitamin_b12_ug",
+        "amount": null,
+        "unit": "\u00b5g",
+        "min_age": 19,
+        "max_age": null,
+        "population": "general_adult",
+        "source": "NIH/FNB",
+        "source_url": "https://ods.od.nih.gov/factsheets/VitaminB12-HealthProfessional/",
+        "scope": "all_sources",
+        "form": null,
+        "availability": "not_established",
+        "version": "nih-fnb-adult-ul-2026-10-16-v1"
+      }
+    ]
+  }
+}

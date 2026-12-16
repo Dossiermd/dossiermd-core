@@ -1,0 +1,507 @@
+/* The decision map: a header (legend and list), a field of nodes grouped by area, and a panel
+   for the chosen record that sticks to the bottom of the window. Connectors are drawn in an SVG
+   layer under the nodes, so only the parts between nodes show. The plate, hairlines and node
+   shapes follow the Mermaid diagrams (--dm-diagram-*). */
+
+.map {
+  --rel-out: var(--ifm-color-primary);
+  --rel-in: var(--dm-ochre);
+  margin: 1.5rem 0 2.5rem;
+}
+
+.summary {
+  margin: 0 0 1rem;
+  max-width: 44rem;
+}
+
+.plate {
+  background: var(--dm-diagram-plate);
+  border: 1px solid var(--dm-border);
+  border-radius: 18px;
+}
+
+/* ---------- Header: what the styles mean, and the list of records ---------- */
+
+.header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 15.5rem;
+  gap: 1rem 2rem;
+  align-items: end;
+  padding: 1.05rem 1.4rem 1.1rem;
+  background: var(--dm-diagram-cluster);
+  border-bottom: 1px solid var(--dm-border);
+  border-radius: 18px 18px 0 0;
+}
+.hint {
+  margin: 0 0 0.55rem;
+  font-size: 14.5px;
+  line-height: 1.55;
+  color: var(--dm-muted);
+}
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 1.35rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--dm-body);
+}
+.legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  margin: 0;
+}
+.legendBadge {
+  display: grid;
+  place-items: center;
+  width: 1.15rem;
+  height: 1.15rem;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--dm-paper);
+  border-radius: 999px;
+}
+.legendOut {
+  background: var(--rel-out);
+}
+.legendIn {
+  background: var(--rel-in);
+}
+
+.chooser label {
+  display: block;
+  margin-bottom: 0.35rem;
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--dm-muted);
+}
+.chooserRow {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+}
+.chooser select {
+  flex: 1;
+  min-width: 0;
+  padding: 0.45rem 2rem 0.45rem 0.7rem;
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.4;
+  color: var(--dm-ink);
+  background-color: var(--dm-paper);
+  /* A chevron in the text colour, so it follows the colour mode. */
+  background-image: linear-gradient(45deg, transparent 50%, currentColor 50%),
+    linear-gradient(135deg, currentColor 50%, transparent 50%);
+  background-position: right 1rem center, right 0.7rem center;
+  background-size: 0.3rem 0.3rem;
+  background-repeat: no-repeat;
+  border: 1px solid var(--dm-diagram-stroke);
+  border-radius: 10px;
+  appearance: none;
+  cursor: pointer;
+}
+.chooser select:hover {
+  border-color: var(--dm-diagram-line);
+}
+.chooser select:focus-visible,
+.clear:focus-visible {
+  outline: 2px solid var(--ifm-color-primary);
+  outline-offset: 2px;
+}
+.clear {
+  padding: 0.45rem 0.7rem;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.4;
+  color: var(--dm-ink);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  cursor: pointer;
+}
+.clear:hover {
+  background: var(--dm-hover);
+}
+
+/* ---------- Detail: the chosen record ---------- */
+
+.detail {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  gap: 0.75rem 2rem;
+  padding: 1rem 3.4rem 1.15rem 1.4rem;
+  background: var(--dm-diagram-cluster);
+  border-top: 1px solid var(--dm-border);
+  border-radius: 0 0 18px 18px;
+  box-shadow: 0 -12px 24px -16px var(--dm-diagram-shade);
+}
+.detailHead {
+  min-width: 0;
+}
+.close {
+  position: absolute;
+  top: 0.75rem;
+  right: 0.85rem;
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  padding: 0;
+  color: var(--dm-muted);
+  background: transparent;
+  border: none;
+  border-radius: 999px;
+  cursor: pointer;
+}
+.close:hover {
+  color: var(--dm-ink);
+  background: var(--dm-hover);
+}
+.close:focus-visible {
+  outline: 2px solid var(--ifm-color-primary);
+  outline-offset: 1px;
+}
+
+.meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  /* Spaced, not dotted: the line wraps in a narrow panel, and a dot would start a line. */
+  gap: 0.1rem 1rem;
+  margin: 0 0 0.3rem;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--dm-muted);
+}
+.metaNumber {
+  font-family: var(--ifm-font-family-monospace);
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--dm-ink);
+}
+.status {
+  color: var(--dm-diagram-focus-text);
+  font-weight: 600;
+}
+.statusSuperseded {
+  color: var(--dm-diagram-never-text);
+}
+
+.title {
+  display: block;
+  margin: 0;
+  font-family: var(--ifm-heading-font-family);
+  font-size: 1.4rem;
+  line-height: 1.2;
+  letter-spacing: -0.015em;
+  color: var(--dm-ink);
+  text-wrap: balance;
+}
+.title:hover {
+  color: var(--ifm-color-primary);
+  text-decoration: none;
+}
+
+.relationGrid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-content: start;
+  gap: 0.75rem 1.5rem;
+  margin: 0;
+}
+.relations dt {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--dm-ink);
+}
+.relations dd {
+  margin: 0.35rem 0 0;
+}
+.swatch {
+  width: 1.25rem;
+  border-top: 2px solid var(--rel-out);
+}
+.swatch_in {
+  border-top: 2px dashed var(--rel-in);
+}
+.glyph {
+  font-weight: 500;
+  color: var(--dm-muted);
+}
+.count {
+  font-family: var(--ifm-font-family-monospace);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--dm-muted);
+}
+.none {
+  font-size: 13px;
+  color: var(--dm-muted);
+}
+.numbers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.numbers a {
+  display: inline-block;
+  padding: 0.05rem 0.4rem;
+  font-family: var(--ifm-font-family-monospace);
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--dm-ink);
+  background: var(--dm-paper);
+  border: 1px solid var(--dm-border);
+  border-radius: 6px;
+}
+.numbers a:hover {
+  color: var(--ifm-color-primary);
+  border-color: var(--ifm-color-primary);
+  text-decoration: none;
+}
+.numbers a:focus-visible,
+.title:focus-visible {
+  outline: 2px solid var(--ifm-color-primary);
+  outline-offset: 2px;
+}
+
+/* ---------- Field of nodes ---------- */
+
+.field {
+  position: relative;
+  display: grid;
+  gap: 1.2rem;
+  padding: 1.25rem 1.4rem 1.5rem;
+}
+.lines {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+.line {
+  fill: none;
+  stroke-width: 1.5px;
+  stroke-linecap: round;
+  animation: draw-in 180ms ease-out;
+}
+.line_out,
+.line_both {
+  stroke: var(--rel-out);
+}
+.line_in {
+  stroke: var(--rel-in);
+  stroke-dasharray: 5 4;
+}
+@keyframes draw-in {
+  from {
+    opacity: 0;
+  }
+}
+
+.band {
+  position: relative;
+}
+/* `.band .bandLabel` outranks the page's `.markdown h3`. */
+.band .bandLabel {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  width: max-content;
+  max-width: 100%;
+  margin: 0 0 0.55rem;
+  padding-right: 0.5rem;
+  font-family: var(--ifm-font-family-base);
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.4;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--dm-muted);
+  /* Connectors pass under the label. */
+  background: var(--dm-diagram-plate);
+}
+.bandCount {
+  font-family: var(--ifm-font-family-monospace);
+  font-weight: 500;
+  letter-spacing: 0;
+  color: var(--dm-diagram-line);
+}
+.nodes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+/* Lists and links in the map are controls, not prose: undo the page's `.markdown` list
+   spacing and link underline. */
+.map li {
+  margin: 0;
+}
+.map .plate a:hover {
+  text-decoration: none;
+}
+
+.node {
+  position: relative;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  padding: 0.3rem 0.75rem 0.32rem;
+  font-size: 13.5px;
+  line-height: 1.35;
+  color: var(--dm-ink);
+  background: var(--dm-diagram-fill);
+  border: 1.25px solid var(--dm-diagram-stroke);
+  border-radius: 999px;
+  text-decoration: none;
+  transition: color 120ms ease, background-color 120ms ease, border-color 120ms ease;
+  /* A node reached with Tab scrolls clear of the navbar and of the record panel. */
+  scroll-margin: calc(var(--ifm-navbar-height) + 3rem) 0 16rem;
+}
+.node:hover {
+  color: var(--dm-ink);
+  border-color: var(--ifm-color-primary);
+  text-decoration: none;
+}
+.node:focus-visible {
+  outline: 2px solid var(--ifm-color-primary);
+  outline-offset: 2px;
+}
+.nodeNumber {
+  font-family: var(--ifm-font-family-monospace);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--dm-muted);
+}
+.nodeSuperseded .nodeLabel {
+  text-decoration: line-through;
+  text-decoration-color: var(--dm-diagram-never-stroke);
+}
+
+/* A record is chosen: it fills, the records it is linked with keep their outline, and the
+   rest recede to plain text (still at the muted text colour's contrast). */
+.fieldActive .node_none {
+  color: var(--dm-muted);
+  /* The plate's own colour: it reads as no fill, and hides connectors behind the text. */
+  background: var(--dm-diagram-plate);
+  border-color: transparent;
+}
+.fieldActive .node_none:hover {
+  color: var(--dm-ink);
+  border-color: var(--dm-diagram-stroke);
+}
+.node_self,
+.node_self:hover {
+  color: var(--ifm-background-color);
+  background: var(--ifm-color-primary);
+  border-color: var(--ifm-color-primary);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--ifm-color-primary) 18%, transparent);
+}
+.node_self .nodeNumber {
+  color: inherit;
+  opacity: 0.8;
+}
+.node_out,
+.node_both {
+  border-color: var(--rel-out);
+}
+.node_in {
+  border-color: var(--rel-in);
+  border-style: dashed;
+}
+/* The direction, as a badge on the node's corner so the node keeps its size. */
+.nodeGlyph {
+  position: absolute;
+  top: -0.55rem;
+  left: -0.35rem;
+  display: grid;
+  place-items: center;
+  width: 1.15rem;
+  height: 1.15rem;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--dm-paper);
+  background: var(--rel-out);
+  border-radius: 999px;
+  box-shadow: 0 0 0 2px var(--dm-diagram-plate);
+}
+.node_in .nodeGlyph {
+  background: var(--rel-in);
+}
+
+/* ---------- Helpers ---------- */
+
+.visuallyHidden,
+.skip:not(:focus) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.skip:focus {
+  display: inline-block;
+  margin-bottom: 0.75rem;
+  outline: 2px solid var(--ifm-color-primary);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .node {
+    transition: none;
+  }
+  .line {
+    animation: none;
+  }
+}
+
+@media (max-width: 760px) {
+  .header,
+  .detail {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .header {
+    padding: 1rem 1rem 1.05rem;
+  }
+  .detail {
+    padding: 0.9rem 3rem 1rem 1rem;
+  }
+  .field {
+    padding: 1.1rem 1rem 1.25rem;
+  }
+}
+
+@media (max-width: 480px) {
+  .node {
+    font-size: 13px;
+    padding: 0.28rem 0.65rem 0.3rem;
+  }
+  .title {
+    font-size: 1.15rem;
+    text-wrap: pretty;
+  }
+}

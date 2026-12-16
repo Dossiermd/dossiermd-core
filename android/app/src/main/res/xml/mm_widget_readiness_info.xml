@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Readiness: a ring, a score and one line. Responsive across the 2x1 strip and the 2x2 square.
+     widgetCategory stays "home_screen": Android 16's lock-screen panel is opt-OUT, and we
+     deliberately do NOT opt out here, because a 0-100 score carries no PHI. The list widgets
+     redact themselves on the keyguard instead (see WidgetData.widgetMode). -->
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:minWidth="110dp"
+    android:minHeight="56dp"
+    android:targetCellWidth="2"
+    android:targetCellHeight="2"
+    android:minResizeWidth="110dp"
+    android:minResizeHeight="56dp"
+    android:maxResizeWidth="250dp"
+    android:maxResizeHeight="250dp"
+    android:updatePeriodMillis="0"
+    android:initialLayout="@layout/glance_default_loading_layout"
+    android:resizeMode="horizontal|vertical"
+    android:widgetCategory="home_screen"
+    android:description="@string/widget_readiness_description" />

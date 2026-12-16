@@ -1,0 +1,8 @@
+[
+  {"member_id":"pre-package-member","night_of":"2024-01-02","source":"manual",
+   "sleep_start":"2024-01-01T23:00:00Z","sleep_end":"2024-01-02T07:00:00Z",
+   "duration_min":480,"latency_min":60,"awakenings":4,"quality":3,"journal":"Preserve the old total"},
+  {"member_id":"pre-package-member","night_of":"2024-01-03","source":"device","source_app":"Oura",
+   "sleep_start":"2024-01-02T23:00:00Z","sleep_end":"2024-01-03T07:00:00Z",
+   "duration_min":600,"latency_min":20,"journal":"Source label is not evidence"}
+]

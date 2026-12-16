@@ -1,0 +1,53 @@
+{
+  "name": "dossiermd-viewer",
+  "private": true,
+  "license": "LicenseRef-PolyForm-Shield-1.0.0",
+  "version": "0.2.0",
+  "type": "module",
+  "description": "The offline archive viewer — a tiny React app embedded in every portable data-export zip so an archive is browsable with no server, no network and no install (open index.html from the unzipped folder). Its BUILT OUTPUT IS COMMITTED at app/export/viewer_assets/ so pip/CLI/pytest never need Node. It reuses the patient SPA's design tokens + pure helpers (alias @ -> ../web/src) and @dossiermd/shared, but MUST NOT reach the network: the build fails on api/providers/query/toast imports and on any dynamic import (see build/plugins.ts).",
+  "scripts": {
+    "dev": "node scripts/build-fixture-shards.mjs && vite",
+    "fixtures": "node scripts/build-fixture-shards.mjs",
+    "build": "tsc --noEmit && vite build",
+    "typecheck": "tsc --noEmit",
+    "test": "node scripts/check-auth-firewall.mjs && vitest run",
+    "e2e": "npm run build && npm run e2e:run",
+    "e2e:run": "node scripts/assemble-fixture-archive.mjs && playwright test",
+    "e2e:clinical": "playwright test -c playwright.clinical.config.ts",
+    "lint:css": "stylelint \"src/**/*.css\""
+  },
+  "dependencies": {
+    "@radix-ui/react-collapsible": "^1.2.1",
+    "@radix-ui/react-dialog": "^1.3.1",
+    "@radix-ui/react-dropdown-menu": "^2.2.1",
+    "@radix-ui/react-label": "^2.1.17",
+    "@radix-ui/react-switch": "^1.4.1",
+    "@radix-ui/react-tabs": "^1.2.1",
+    "class-variance-authority": "^0.7.0",
+    "clsx": "^2.1.1",
+    "lucide-react": "^1.86.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-router-dom": "^7.18.7",
+    "tailwind-merge": "^3.7.3"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.2",
+    "@testing-library/dom": "^10.4.2",
+    "@testing-library/react": "^16.3.3",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "autoprefixer": "^10.7.1",
+    "axe-core": "^4.14.1",
+    "jsdom": "^31.0.1",
+    "postcss": "^8.5.33",
+    "stylelint": "^18.0.0",
+    "stylelint-config-standard": "^41.0.0",
+    "stylelint-config-tailwindcss": "^1.0.1",
+    "tailwindcss": "^3.4.17",
+    "typescript": "^5.9.3",
+    "vite": "^8.4.1",
+    "vitest": "^5.1.2"
+  }
+}

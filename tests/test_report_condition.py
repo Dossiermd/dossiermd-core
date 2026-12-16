@@ -1,0 +1,416 @@
+"""Condition-scoped physician report links: only the chosen conditions + their docs."""
+
+from __future__ import annotations
+
+import datetime
+import uuid
+
+import pytest
+from sqlalchemy import select
+
+from app import db
+from app.models.report import ProfileShareLink
+from app.models.user import User
+from app.security.principal import Principal
+from app.services.episode import create_episode
+from tests.account_acceptance import valid_acceptance
+from tests.capability_client import report_content
+from tests.capability_helpers import link_token
+from tests.report_review_cases import (  # noqa: F401 — enforced_mode is a fixture
+    enforced_mode,
+    mint_report_link,
+)
+
+pytestmark = pytest.mark.usefixtures("enforced_mode")
+
+
+def _auth(token: str) -> dict[str, str]:
+    return {"Authorization": f"Bearer {token}"}
+
+
+async def _ctx(client, email: str):
+    resp = await client.post(
+        "/auth/register",
+        json={
+            "acceptance": valid_acceptance(),
+            "email": email,
+            "password": "correct horse battery staple",
+            "display_name": email.split("@")[0],
+            "family_name": "Unit",
+            "country": "GB",
+        },
+    )
+    assert resp.status_code == 201, resp.text
+    token = resp.json()["access_token"]
+    unit_id = (await client.get("/me", headers=_auth(token))).json()["units"][0]["id"]
+    members = (await client.get(f"/families/{unit_id}/members", headers=_auth(token))).json()
+    self_id = next(m for m in members if m["is_self"])["id"]
+    return token, unit_id, self_id
+
+
+async def _record(client, token, unit_id, self_id, title):
+    r = await client.post(
+        f"/families/{unit_id}/records",
+        json={
+            "member_id": self_id,
+            "record_type": "condition",
+            "title": title,
+            "occurred_on": "2024-01-01",
+        },
+        headers=_auth(token),
+    )
+    assert r.status_code == 201, r.text
+    return r.json()["id"]
+
+
+async def _upload(client, token, unit_id, self_id, name):
+    r = await client.post(
+        f"/families/{unit_id}/documents",
+        files={"file": (name, b"%PDF-1.4 doc", "application/pdf")},
+        data={"member_id": self_id, "document_type": "lab_report"},
+        headers=_auth(token),
+    )
+    assert r.status_code == 201, r.text
+    return r.json()[0]["id"]
+
+
+def _token(url: str) -> str:
+    return link_token(url)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "creator_state", ["stored-zone", "no-zone", "blank-zone", "invalid-zone", "no-creator"]
+)
+async def test_public_report_uses_creator_zone_then_utc(client, monkeypatch, creator_state):
+    token, family, member = await _ctx(client, "window-public@example.com")
+    if creator_state != "no-zone":
+        changed = await client.patch(
+            "/me", headers=_auth(token), json={"timezone": "Asia/Kathmandu"}
+        )
+        assert changed.status_code == 200, changed.text
+    created = await mint_report_link(
+        client,
+        family,
+        member,
+        {"sections": ["measurements"], "window_days": 7, "password_protect": False},
+        _auth(token),
+    )
+    assert created.status_code == 201, created.text
+    link = created.json()
+    if creator_state in ("blank-zone", "invalid-zone"):
+        # An invalid stored zone (written before validation, or by an older build) must fall
+        # back to UTC like a blank one — never a 500 for the link holder.
+        async with db.SessionLocal() as session:
+            user = (
+                await session.execute(select(User).where(User.email == "window-public@example.com"))
+            ).scalar_one()
+            user.timezone = "" if creator_state == "blank-zone" else "Mars/Olympus_Mons"
+            await session.commit()
+    if creator_state == "no-creator":
+        async with db.SessionLocal() as session:
+            saved = await session.get(ProfileShareLink, uuid.UUID(link["id"]))
+            saved.created_by_user_id = None
+            await session.commit()
+    as_of = datetime.datetime(2026, 10, 16, 10, tzinfo=datetime.UTC)
+    monkeypatch.setattr("app.services.report_share._now", lambda: as_of)
+    # A viewer's zone never steers the link holder's report (the former tz query is gone).
+    response = await report_content(client, _token(link["url"]))
+    if creator_state == "no-creator":
+        # A link whose creator no longer matches its capability grant is never served (the
+        # audit's share-capability check), so there is no zone left to fall back from.
+        assert response.status_code == 404, response.text
+        return
+    assert response.status_code == 200, response.text
+    window = response.json()["measurement_window"]
+    stored = creator_state == "stored-zone"
+    assert window["tz"] == ("Asia/Kathmandu" if stored else "UTC")
+    assert window["assumed_utc"] is not stored
+    expected_start = "2026-10-09T18:15:00Z" if stored else "2026-10-10T00:00:00Z"
+    assert datetime.datetime.fromisoformat(window["start"]) == datetime.datetime.fromisoformat(
+        expected_start
+    )
+    assert datetime.datetime.fromisoformat(window["end_exclusive"]) == as_of
+
+
+@pytest.mark.asyncio
+async def test_condition_scoped_report_only_includes_that_condition(client):
+    token, unit_id, self_id = await _ctx(client, "report@example.com")
+    cond_a = await _record(client, token, unit_id, self_id, "Asthma")
+    cond_b = await _record(client, token, unit_id, self_id, "Eczema")
+    doc_a = await _upload(client, token, unit_id, self_id, "asthma-spiro.pdf")
+    doc_b = await _upload(client, token, unit_id, self_id, "eczema-photo.pdf")
+    # Link each doc to its condition.
+    for doc, cond in [(doc_a, cond_a), (doc_b, cond_b)]:
+        lr = await client.post(
+            f"/families/{unit_id}/documents/{doc}/links",
+            json={"record_id": cond},
+            headers=_auth(token),
+        )
+        assert lr.status_code in (200, 201), lr.text
+
+    # Report scoped to condition A only.
+    link = (
+        await mint_report_link(
+            client,
+            unit_id,
+            self_id,
+            {
+                "sections": ["records", "documents"],
+                "condition_ids": [cond_a],
+                "password_protect": False,
+            },
+            _auth(token),
+        )
+    ).json()
+    report = (await report_content(client, _token(link["url"]))).json()
+
+    titles = {r["title"] for r in report["records"]}
+    assert titles == {"Asthma"}  # only the scoped condition
+    filenames = {d["filename"] for d in report["documents"]}
+    assert filenames == {"asthma-spiro.pdf"}  # only its linked document
+
+
+@pytest.mark.asyncio
+async def test_report_hereditary_drops_relative_name_but_owner_keeps_it(client):
+    """The physician report drops the relative's name (third-party data minimisation)
+    while keeping the relationship + condition; the authenticated owner view keeps it."""
+    token, unit_id, self_id = await _ctx(client, "hered@example.com")
+    # A blood relative (mother) with a hereditary condition.
+    mom = await client.post(
+        f"/families/{unit_id}/members",
+        json={"display_name": "Maria Smith", "relationship_label": "Mother", "sex": "female"},
+        headers=_auth(token),
+    )
+    mom_id = mom.json()["id"]
+    await client.post(
+        f"/families/{unit_id}/relationships",
+        json={"from_member_id": mom_id, "to_member_id": self_id, "relation_type": "parent"},
+        headers=_auth(token),
+    )
+    await client.post(
+        f"/families/{unit_id}/records",
+        json={
+            "member_id": mom_id,
+            "record_type": "condition",
+            "title": "Breast cancer",
+            "is_hereditary": True,
+        },
+        headers=_auth(token),
+    )
+
+    # Authenticated owner view: name present.
+    owner = (
+        await client.get(
+            f"/families/{unit_id}/members/{self_id}/hereditary-risk", headers=_auth(token)
+        )
+    ).json()
+    assert any(i["relative_name"] == "Maria Smith" for i in owner)
+
+    # Physician report: relationship + condition kept, name dropped.
+    link = (
+        await mint_report_link(
+            client,
+            unit_id,
+            self_id,
+            {"sections": ["hereditary"], "password_protect": False},
+            _auth(token),
+        )
+    ).json()
+    report = (await report_content(client, _token(link["url"]))).json()
+    items = report["hereditary"]
+    assert items, "expected a hereditary item in the report"
+    item = next(i for i in items if i["title"] == "Breast cancer")
+    assert item["relative_name"] is None  # name dropped on egress
+    assert item["relation"]  # relationship retained (clinically useful)
+    # No relative name leaks anywhere in the section.
+    assert all(i["relative_name"] is None for i in items)
+
+
+@pytest.mark.asyncio
+async def test_unscoped_report_includes_all(client):
+    token, unit_id, self_id = await _ctx(client, "reportall@example.com")
+    await _record(client, token, unit_id, self_id, "Asthma")
+    await _record(client, token, unit_id, self_id, "Eczema")
+    link = (
+        await mint_report_link(
+            client,
+            unit_id,
+            self_id,
+            {"sections": ["records"], "password_protect": False},
+            _auth(token),
+        )
+    ).json()
+    report = (await report_content(client, _token(link["url"]))).json()
+    assert {"Asthma", "Eczema"} <= {r["title"] for r in report["records"]}
+
+
+@pytest.mark.asyncio
+async def test_report_triggers_section_surfaces_matching_pack(client):
+    """The report's trigger/pattern-finder section includes the packs whose attack kinds the
+    person actually logs — locked packs included so the clinician sees unlock progress — while
+    a condition-scoped link (records/documents only) excludes it."""
+    token, unit_id, self_id = await _ctx(client, "reporttrig@example.com")
+    cond = await _record(client, token, unit_id, self_id, "Migraine")
+    # A few migraine episodes — fewer than the pack's min_attacks (10) → the pack is "locked".
+    now = datetime.datetime.now(tz=datetime.UTC)
+    async with db.SessionLocal() as s:
+        for i in range(3):
+            await create_episode(
+                s,
+                family_id=uuid.UUID(unit_id),
+                member_id=uuid.UUID(self_id),
+                started_at=now - datetime.timedelta(days=i * 5),
+                ended_at=None,
+                kind="migraine",
+                severity=6,
+                principal=Principal.worker("test"),
+            )
+        await s.commit()
+
+    link = (
+        await mint_report_link(
+            client,
+            unit_id,
+            self_id,
+            {"sections": ["triggers"], "password_protect": False},
+            _auth(token),
+        )
+    ).json()
+    report = (await report_content(client, _token(link["url"]))).json()
+    packs = report["triggers"]
+    assert len(packs) == 1
+    pack = packs[0]
+    assert pack["pack"] == "migraine"
+    assert pack["status"] == "locked"  # 3 < min_attacks (10)
+    assert pack["attacks_logged"] == 3
+    assert pack["attacks_needed"] == 10
+    assert pack["disclaimer"]  # association-not-causation footnote carried through
+    assert pack["findings"] == []  # no per-trigger results before the gate
+
+    # A condition-scoped link is restricted to records/documents, so a triggers-only scope
+    # has nothing left and is refused, never minted as an empty link.
+    scoped = await mint_report_link(
+        client,
+        unit_id,
+        self_id,
+        {"sections": ["triggers"], "condition_ids": [cond], "password_protect": False},
+        _auth(token),
+    )
+    assert scoped.status_code == 422, scoped.text
+    assert scoped.json()["detail"]["code"] == "report_sections_empty"
+
+
+@pytest.mark.asyncio
+async def test_report_renders_med_change_before_after(client):
+    """The interrupted-time-series (med-change) pack renders in the report as before/after,
+    not odds ratios — a titration snapshot for the prescriber."""
+    import json as _json
+
+    from app.models.measurement import Measurement, MetricType
+    from app.security.boundary import open_family_cipher
+
+    token, unit_id, self_id = await _ctx(client, "reportmed@example.com")
+    fid, mid = uuid.UUID(unit_id), uuid.UUID(self_id)
+    change_day = datetime.datetime.now(tz=datetime.UTC).date() - datetime.timedelta(days=40)
+    async with db.SessionLocal() as s:
+        await create_episode(
+            s,
+            family_id=fid,
+            member_id=mid,
+            started_at=datetime.datetime.combine(change_day, datetime.time(9), tzinfo=datetime.UTC),
+            ended_at=None,
+            kind="dose_change",
+            notes="Sertraline 50→100 mg",
+            principal=Principal.worker("test"),
+        )
+        async with open_family_cipher(s, fid, Principal.worker("test"), reason="seed") as cipher:
+            for off in range(-25, 26):
+                if off == 0:
+                    continue
+                d = change_day + datetime.timedelta(days=off)
+                m = Measurement(
+                    family_id=fid,
+                    member_id=mid,
+                    metric_type=MetricType.other,
+                    custom_metric="mood",
+                    unit="",
+                    measured_at=datetime.datetime.combine(
+                        d, datetime.time(20), tzinfo=datetime.UTC
+                    ),
+                    value_ciphertext=b"",
+                )
+                s.add(m)
+                await s.flush()
+                m.value_ciphertext = cipher.encrypt_str(
+                    _json.dumps({"value": 3.0 if off < 0 else 5.0, "value2": None}),
+                    context=m.aad_context("value_ciphertext"),
+                )
+        await s.commit()
+
+    link = (
+        await mint_report_link(
+            client,
+            unit_id,
+            self_id,
+            {"sections": ["triggers"], "password_protect": False},
+            _auth(token),
+        )
+    ).json()
+    report = (await report_content(client, _token(link["url"]))).json()
+    med = next(p for p in report["triggers"] if p["pack"] == "med_change")
+    assert med["mode"] == "interrupted_time_series"
+    assert med["change_label"] == "Sertraline 50→100 mg"
+    mood = next(f for f in med["findings"] if f["feature"] == "mood")
+    assert mood["before"] == 3.0 and mood["after"] == 5.0 and mood["delta"] == 2.0
+
+
+@pytest.mark.asyncio
+async def test_report_enriches_allergy_details_and_medication_kind(client):
+    """The report decrypts allergy reaction/severity and tags real medications (kind +
+    route + prescriber) distinctly from supplements."""
+    token, unit_id, self_id = await _ctx(client, "reportrich@example.com")
+    ra = await client.post(
+        f"/families/{unit_id}/records",
+        json={
+            "member_id": self_id,
+            "record_type": "allergy",
+            "title": "Penicillin",
+            "occurred_on": "2020-01-01",
+            "details": {"reaction": "Rash", "severity": "severe"},
+        },
+        headers=_auth(token),
+    )
+    assert ra.status_code == 201, ra.text
+    rm = await client.post(
+        f"/families/{unit_id}/supplements",
+        json={
+            "member_id": self_id,
+            "kind": "medication",
+            "name": "Amoxicillin",
+            "frequency": "daily",
+            "route": "oral",
+            "prescriber": "Dr Smith",
+        },
+        headers=_auth(token),
+    )
+    assert rm.status_code == 201, rm.text
+    link = (
+        await mint_report_link(
+            client,
+            unit_id,
+            self_id,
+            {"expires_in_days": 7, "password_protect": False},
+            _auth(token),
+        )
+    ).json()
+    report = (await report_content(client, _token(link["url"]))).json()
+
+    allergy = next(x for x in report["records"] if x["record_type"] == "allergy")
+    assert allergy["details"]["reaction"] == "Rash"
+    assert allergy["details"]["severity"] == "severe"
+
+    med = next(x for x in report["supplements"] if x["kind"] == "medication")
+    assert med["name"] == "Amoxicillin"
+    assert med["route"] == "oral"
+    assert med["prescriber"] == "Dr Smith"

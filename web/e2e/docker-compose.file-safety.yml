@@ -1,0 +1,47 @@
+# Disposable synthetic project only; inherits the base's digest-pinned images.
+# The owner provisions a private parser runner and fresh secrets in .env first.
+x-file-env: &file-env
+  DM_DEPLOYMENT_KIND: self_hosted
+  DM_ENVIRONMENT: development
+  DM_EMAIL_VERIFICATION: "false"
+  DM_INBOUND_ADDRESS_DOMAIN: files.example.invalid
+  DM_CLAMAV_HOST: clamav
+  DM_MALWARE_SCAN_FAIL_CLOSED: "true"
+  DM_CORS_ORIGINS: '["http://localhost:28401","http://localhost:28402"]'
+  DM_BROWSER_USER_ORIGINS: '["http://localhost:28401"]'
+  DM_BROWSER_ADMIN_ORIGINS: '["http://localhost:28402"]'
+  DM_BROWSER_COOKIE_MODE: loopback
+services:
+  db:
+    ports: !override ["127.0.0.1:28432:5432"]
+  redis:
+    ports: !override ["127.0.0.1:28479:6379"]
+  api:
+    environment: *file-env
+    ports: !override ["127.0.0.1:28400:8000"]
+    depends_on:
+      clamav: {condition: service_healthy}
+  worker:
+    environment: *file-env
+    depends_on:
+      clamav: {condition: service_healthy}
+  web:
+    command: ["npm", "run", "dev", "--", "--host", "0.0.0.0", "--port", "28401"]
+    environment:
+      VITE_API_URL: http://localhost:28400
+    ports: !override ["127.0.0.1:28401:28401"]
+    volumes: !override
+      - ./web:/app
+      - ./shared:/shared
+      - ./web/node_modules:/app/node_modules
+      - ./shared/node_modules:/shared/node_modules
+  admin:
+    command: ["npm", "run", "dev", "--", "--host", "0.0.0.0", "--port", "28402"]
+    environment:
+      VITE_API_URL: http://localhost:28400
+    ports: !override ["127.0.0.1:28402:28402"]
+    volumes: !override
+      - ./admin:/app
+      - ./shared:/shared
+      - ./admin/node_modules:/app/node_modules
+      - ./shared/node_modules:/shared/node_modules

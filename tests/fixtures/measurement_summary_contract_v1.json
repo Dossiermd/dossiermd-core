@@ -1,0 +1,4816 @@
+{
+  "fixture_version": 1,
+  "counterparts": [
+    "app/schemas/measurement_summary.py",
+    "android/app/src/test/java/com/dossiermd/data/MeasurementCanonicalContractTest.kt",
+    "ios/DossierMDTests/MeasurementCanonicalContractTests.swift",
+    "viewer/src/data/measurementSummary.ts"
+  ],
+  "cases": {
+    "complete": {
+      "member_id": "00000000-0000-0000-0000-000000000064",
+      "policy_version": 1,
+      "canonical_version": 1,
+      "window_start": "2026-10-02T23:00:00Z",
+      "window_end_exclusive": "2026-10-16T23:00:00Z",
+      "tz": "Europe/London",
+      "assumed_utc": false,
+      "generated_at": "2026-10-16T09:01:00Z",
+      "complete": true,
+      "mixed_units": false,
+      "excluded_unconvertible": 0,
+      "latest_observation_excluded": false,
+      "histogram_basis": "per_reading",
+      "patterns_basis": "per_reading",
+      "prompts": [],
+      "urgency": null,
+      "metric_type": "blood_glucose",
+      "custom_metric": null,
+      "unit": "mmol/L",
+      "n": 5,
+      "n_total": 5,
+      "mean": 7.58,
+      "min": 3.9,
+      "max": 12,
+      "first": 3.9,
+      "last": 12,
+      "sd_population": 3.030775478322339,
+      "start": "2026-10-16T08:00:00Z",
+      "end": "2026-10-16T09:00:00Z",
+      "analytics_count": 5,
+      "analytics_tier": "full",
+      "resolved_range": {
+        "unit": "mmol/L",
+        "low": 3.9,
+        "high": 10,
+        "target": null,
+        "value2_low": null,
+        "value2_high": null,
+        "sources": {
+          "low": "personal",
+          "high": "personal",
+          "target": "none",
+          "value2_low": "none",
+          "value2_high": "none"
+        },
+        "states": {
+          "low": "available",
+          "high": "available",
+          "target": "absent",
+          "value2_low": "absent",
+          "value2_high": "absent"
+        },
+        "lo_inclusive": true,
+        "hi_inclusive": true,
+        "lo2_inclusive": false,
+        "hi2_inclusive": false,
+        "label": "Personal target"
+      },
+      "latest": {
+        "id": "00000000-0000-0000-0000-000000000005",
+        "measured_at": "2026-10-16T09:00:00Z",
+        "value": 12,
+        "value2": null
+      },
+      "suppressed": [],
+      "covered_seconds": 3600,
+      "range_method": "time_weighted_linear_gap_capped_30m",
+      "counts": {
+        "below": 0,
+        "within": 4,
+        "above": 1,
+        "denominator": 5,
+        "basis": "per_reading"
+      },
+      "primary_counts": {
+        "below": 0,
+        "within": 4,
+        "above": 1,
+        "denominator": 5,
+        "basis": "per_reading"
+      },
+      "percentages": {
+        "below": 0,
+        "within": 75,
+        "above": 25,
+        "denominator": 3600,
+        "denominator_unit": "seconds"
+      },
+      "primary_percentages": {
+        "below": 0,
+        "within": 75,
+        "above": 25,
+        "denominator": 3600,
+        "denominator_unit": "seconds"
+      },
+      "glucose_estimates": {
+        "gmi_percent": 6.57694470752,
+        "cv_population_percent": 39.98384536045302,
+        "observed_days": 1,
+        "coverage_note": "Estimate from logged readings"
+      },
+      "trend": {
+        "delta": 5.216666666666667,
+        "older_count": 2,
+        "newer_count": 3,
+        "basis": "per_reading"
+      },
+      "bands": [
+        {
+          "key": "below",
+          "unit": "mmol/L",
+          "lo": null,
+          "hi": 3.9,
+          "lo_inclusive": false,
+          "hi_inclusive": false,
+          "count": 0,
+          "seconds": 0
+        },
+        {
+          "key": "within",
+          "unit": "mmol/L",
+          "lo": 3.9,
+          "hi": 10,
+          "lo_inclusive": true,
+          "hi_inclusive": true,
+          "count": 4,
+          "seconds": 2700
+        },
+        {
+          "key": "above",
+          "unit": "mmol/L",
+          "lo": 10,
+          "hi": null,
+          "lo_inclusive": false,
+          "hi_inclusive": false,
+          "count": 1,
+          "seconds": 900
+        }
+      ],
+      "consensus_distributions": {
+        "mmol/L": {
+          "label": "Consensus bands",
+          "unit": "mmol/L",
+          "bands": [
+            {
+              "key": "very_low",
+              "unit": "mmol/L",
+              "lo": null,
+              "hi": 3,
+              "lo_inclusive": false,
+              "hi_inclusive": false,
+              "count": 0,
+              "seconds": 0
+            },
+            {
+              "key": "low",
+              "unit": "mmol/L",
+              "lo": 3,
+              "hi": 3.9,
+              "lo_inclusive": true,
+              "hi_inclusive": false,
+              "count": 0,
+              "seconds": 0
+            },
+            {
+              "key": "target",
+              "unit": "mmol/L",
+              "lo": 3.9,
+              "hi": 10,
+              "lo_inclusive": true,
+              "hi_inclusive": true,
+              "count": 4,
+              "seconds": 2700
+            },
+            {
+              "key": "high",
+              "unit": "mmol/L",
+              "lo": 10,
+              "hi": 13.9,
+              "lo_inclusive": false,
+              "hi_inclusive": true,
+              "count": 1,
+              "seconds": 900
+            },
+            {
+              "key": "very_high",
+              "unit": "mmol/L",
+              "lo": 13.9,
+              "hi": null,
+              "lo_inclusive": false,
+              "hi_inclusive": false,
+              "count": 0,
+              "seconds": 0
+            }
+          ],
+          "range_method": "time_weighted_linear_gap_capped_30m",
+          "covered_seconds": 3600,
+          "denominator": 3600,
+          "denominator_unit": "seconds",
+          "percentages": [
+            0.0,
+            0.0,
+            75.0,
+            25.0,
+            0.0
+          ]
+        },
+        "mg/dL": {
+          "label": "Consensus bands",
+          "unit": "mg/dL",
+          "bands": [
+            {
+              "key": "very_low",
+              "unit": "mg/dL",
+              "lo": null,
+              "hi": 54,
+              "lo_inclusive": false,
+              "hi_inclusive": false,
+              "count": 0,
+              "seconds": 0
+            },
+            {
+              "key": "low",
+              "unit": "mg/dL",
+              "lo": 54,
+              "hi": 70,
+              "lo_inclusive": true,
+              "hi_inclusive": false,
+              "count": 0,
+              "seconds": 0
+            },
+            {
+              "key": "target",
+              "unit": "mg/dL",
+              "lo": 70,
+              "hi": 180,
+              "lo_inclusive": true,
+              "hi_inclusive": true,
+              "count": 3,
+              "seconds": 2696.969730605721
+            },
+            {
+              "key": "high",
+              "unit": "mg/dL",
+              "lo": 180,
+              "hi": 250,
+              "lo_inclusive": false,
+              "hi_inclusive": true,
+              "count": 2,
+              "seconds": 903.030269394279
+            },
+            {
+              "key": "very_high",
+              "unit": "mg/dL",
+              "lo": 250,
+              "hi": null,
+              "lo_inclusive": false,
+              "hi_inclusive": false,
+              "count": 0,
+              "seconds": 0
+            }
+          ],
+          "range_method": "time_weighted_linear_gap_capped_30m",
+          "covered_seconds": 3600,
+          "denominator": 3600,
+          "denominator_unit": "seconds",
+          "percentages": [
+            0.0,
+            0.0,
+            74.91582585015891,
+            25.084174149841083,
+            0.0
+          ]
+        }
+      },
+      "verdicts": [
+        {
+          "code": "high_range",
+          "severity": "warning",
+          "basis": "latest_reading",
+          "value": 12,
+          "value2": null,
+          "window_start": "2026-10-02T23:00:00Z",
+          "window_end_exclusive": "2026-10-16T23:00:00Z",
+          "method": "per_reading",
+          "observation_id": "00000000-0000-0000-0000-000000000005",
+          "observed_at": "2026-10-16T09:00:00Z"
+        },
+        {
+          "code": "normal_range",
+          "severity": "info",
+          "basis": "window_mean",
+          "value": 7.58,
+          "value2": null,
+          "window_start": "2026-10-02T23:00:00Z",
+          "window_end_exclusive": "2026-10-16T23:00:00Z",
+          "method": "per_reading",
+          "observation_id": null,
+          "observed_at": null
+        },
+        {
+          "code": "range_share",
+          "severity": "info",
+          "basis": "window_range_share",
+          "value": null,
+          "value2": null,
+          "window_start": "2026-10-02T23:00:00Z",
+          "window_end_exclusive": "2026-10-16T23:00:00Z",
+          "method": "time_weighted_linear_gap_capped_30m",
+          "observation_id": null,
+          "observed_at": null
+        },
+        {
+          "code": "increasing",
+          "severity": "info",
+          "basis": "window_trend",
+          "value": 5.216666666666667,
+          "value2": null,
+          "window_start": "2026-10-02T23:00:00Z",
+          "window_end_exclusive": "2026-10-16T23:00:00Z",
+          "method": "per_reading",
+          "observation_id": null,
+          "observed_at": null
+        }
+      ],
+      "profile": [
+        {
+          "slot": 18,
+          "from_minute": 540,
+          "to_minute": 570,
+          "n": 2,
+          "p5": 3.955,
+          "p25": 4.175,
+          "p50": 4.45,
+          "p75": 4.725,
+          "p95": 4.945
+        },
+        {
+          "slot": 19,
+          "from_minute": 570,
+          "to_minute": 600,
+          "n": 2,
+          "p5": 7.15,
+          "p25": 7.75,
+          "p50": 8.5,
+          "p75": 9.25,
+          "p95": 9.85
+        },
+        {
+          "slot": 20,
+          "from_minute": 600,
+          "to_minute": 630,
+          "n": 1,
+          "p5": 12.0,
+          "p25": 12.0,
+          "p50": 12.0,
+          "p75": 12.0,
+          "p95": 12.0
+        }
+      ],
+      "suggested_range": null
+    },
+    "sparse_urgent": {
+      "member_id": "00000000-0000-0000-0000-000000000064",
+      "policy_version": 1,
+      "canonical_version": 1,
+      "window_start": "2026-10-02T18:15:00Z",
+      "window_end_exclusive": "2026-10-16T18:15:00Z",
+      "tz": "Asia/Kathmandu",
+      "assumed_utc": false,
+      "generated_at": "2026-10-17T00:00:00Z",
+      "complete": true,
+      "mixed_units": false,
+      "excluded_unconvertible": 0,
+      "latest_observation_excluded": false,
+      "histogram_basis": "per_reading",
+      "patterns_basis": "per_reading",
+      "prompts": [],
+      "urgency": {
+        "guidance_key": "urgent_result",
+        "guidance_version": 1,
+        "trigger": "glucose_very_low",
+        "basis": "latest_reading",
+        "observation_id": "00000000-0000-0000-0000-000000000001",
+        "observed_at": "2026-10-16T08:00:00Z",
+        "value": 2.999,
+        "value2": null
+      },
+      "metric_type": "blood_glucose",
+      "custom_metric": null,
+      "unit": "mmol/L",
+      "n": 1,
+      "n_total": 1,
+      "mean": 2.999,
+      "min": 2.999,
+      "max": 2.999,
+      "first": 2.999,
+      "last": 2.999,
+      "start": "2026-10-16T08:00:00Z",
+      "end": "2026-10-16T08:00:00Z",
+      "analytics_count": 1,
+      "analytics_tier": "hidden",
+      "resolved_range": {
+        "unit": "mmol/L",
+        "low": 3.9,
+        "high": 7.8,
+        "target": null,
+        "value2_low": null,
+        "value2_high": null,
+        "sources": {
+          "low": "personal",
+          "high": "personal",
+          "target": "none",
+          "value2_low": "none",
+          "value2_high": "none"
+        },
+        "states": {
+          "low": "available",
+          "high": "available",
+          "target": "absent",
+          "value2_low": "absent",
+          "value2_high": "absent"
+        },
+        "lo_inclusive": true,
+        "hi_inclusive": true,
+        "lo2_inclusive": false,
+        "hi2_inclusive": false,
+        "label": "Personal target"
+      },
+      "latest": {
+        "id": "00000000-0000-0000-0000-000000000001",
+        "measured_at": "2026-10-16T08:00:00Z",
+        "value": 2.999,
+        "value2": null
+      },
+      "covered_seconds": 0,
+      "range_method": "per_reading",
+      "counts": {
+        "below": 1,
+        "within": 0,
+        "above": 0,
+        "denominator": 1,
+        "basis": "per_reading"
+      },
+      "primary_counts": {
+        "below": 1,
+        "within": 0,
+        "above": 0,
+        "denominator": 1,
+        "basis": "per_reading"
+      },
+      "percentages": null,
+      "primary_percentages": null,
+      "glucose_estimates": null,
+      "trend": null,
+      "histogram": [],
+      "bands": [],
+      "by_hour": [],
+      "by_weekday": [],
+      "consensus_distributions": {},
+      "suppressed": [
+        {
+          "feature": "range_shares",
+          "reason": "sparse_readings",
+          "component": "value",
+          "message": "More readings are needed. GMI, variability and range shares appear from 5 readings in this window."
+        },
+        {
+          "feature": "distributions",
+          "reason": "sparse_readings",
+          "component": "value",
+          "message": "More readings are needed. GMI, variability and range shares appear from 5 readings in this window."
+        },
+        {
+          "feature": "patterns",
+          "reason": "sparse_readings",
+          "component": "value",
+          "message": "More readings are needed. GMI, variability and range shares appear from 5 readings in this window."
+        },
+        {
+          "feature": "trend",
+          "reason": "sparse_readings",
+          "component": "value",
+          "message": "More readings are needed. GMI, variability and range shares appear from 5 readings in this window."
+        },
+        {
+          "feature": "estimates",
+          "reason": "sparse_readings",
+          "component": "value",
+          "message": "More readings are needed. GMI, variability and range shares appear from 5 readings in this window."
+        }
+      ],
+      "verdicts": [
+        {
+          "code": "low_range",
+          "severity": "urgent",
+          "basis": "latest_reading",
+          "value": 2.999,
+          "value2": null,
+          "window_start": "2026-10-02T18:15:00Z",
+          "window_end_exclusive": "2026-10-16T18:15:00Z",
+          "method": "per_reading",
+          "observation_id": "00000000-0000-0000-0000-000000000001",
+          "observed_at": "2026-10-16T08:00:00Z"
+        }
+      ],
+      "suggested_range": null
+    },
+    "excluded_only": {
+      "member_id": "00000000-0000-0000-0000-000000000064",
+      "policy_version": 1,
+      "canonical_version": 1,
+      "window_start": "2026-10-02T18:15:00Z",
+      "window_end_exclusive": "2026-10-16T18:15:00Z",
+      "tz": "Asia/Kathmandu",
+      "assumed_utc": false,
+      "generated_at": "2026-10-17T00:00:00Z",
+      "complete": true,
+      "mixed_units": false,
+      "excluded_unconvertible": 1,
+      "latest_observation_excluded": true,
+      "histogram_basis": "per_reading",
+      "patterns_basis": "per_reading",
+      "prompts": [],
+      "urgency": null,
+      "metric_type": "blood_glucose",
+      "custom_metric": null,
+      "unit": "mmol/L",
+      "n": 0,
+      "n_total": 1,
+      "mean": null,
+      "min": null,
+      "max": null,
+      "first": null,
+      "last": null,
+      "start": null,
+      "end": null,
+      "latest": null,
+      "analytics_count": 0,
+      "analytics_tier": "hidden",
+      "resolved_range": {
+        "unit": "mmol/L",
+        "low": null,
+        "high": null,
+        "target": null,
+        "value2_low": null,
+        "value2_high": null,
+        "sources": {
+          "low": "none",
+          "high": "none",
+          "target": "none",
+          "value2_low": "none",
+          "value2_high": "none"
+        },
+        "states": {
+          "low": "absent",
+          "high": "absent",
+          "target": "absent",
+          "value2_low": "absent",
+          "value2_high": "absent"
+        },
+        "lo_inclusive": false,
+        "hi_inclusive": false,
+        "lo2_inclusive": false,
+        "hi2_inclusive": false,
+        "label": "No reference"
+      },
+      "unavailable_reason": "no_convertible_values",
+      "range_method": "unavailable",
+      "covered_seconds": 0,
+      "counts": null,
+      "primary_counts": null,
+      "percentages": null,
+      "primary_percentages": null,
+      "glucose_estimates": null,
+      "trend": null,
+      "verdicts": [],
+      "histogram": [],
+      "bands": [],
+      "by_hour": [],
+      "by_weekday": [],
+      "consensus_distributions": {},
+      "suppressed": [
+        {
+          "feature": "range_shares",
+          "reason": "no_eligible_values",
+          "component": "value",
+          "message": null
+        },
+        {
+          "feature": "distributions",
+          "reason": "no_eligible_values",
+          "component": "value",
+          "message": null
+        },
+        {
+          "feature": "patterns",
+          "reason": "no_eligible_values",
+          "component": "value",
+          "message": null
+        },
+        {
+          "feature": "trend",
+          "reason": "no_eligible_values",
+          "component": "value",
+          "message": null
+        },
+        {
+          "feature": "estimates",
+          "reason": "no_eligible_values",
+          "component": "value",
+          "message": null
+        },
+        {
+          "feature": "range_shares",
+          "reason": "no_reference",
+          "component": "value",
+          "message": null
+        },
+        {
+          "feature": "distributions",
+          "reason": "no_reference",
+          "component": "value",
+          "message": null
+        },
+        {
+          "feature": "verdicts",
+          "reason": "no_reference",
+          "component": "value",
+          "message": null
+        },
+        {
+          "feature": "latest",
+          "reason": "latest_unit_needs_review",
+          "component": "value",
+          "message": null
+        }
+      ],
+      "suggested_range": {
+        "unit": "mmol/L",
+        "low": 3.9,
+        "high": 7.8,
+        "target": null,
+        "value2_low": null,
+        "value2_high": null,
+        "sources": {
+          "low": "general",
+          "high": "general",
+          "target": "none",
+          "value2_low": "none",
+          "value2_high": "none"
+        },
+        "states": {
+          "low": "available",
+          "high": "available",
+          "target": "absent",
+          "value2_low": "absent",
+          "value2_high": "absent"
+        },
+        "lo_inclusive": true,
+        "hi_inclusive": true,
+        "lo2_inclusive": false,
+        "hi2_inclusive": false,
+        "label": "General reference"
+      }
+    },
+    "bp_missing_pair": {
+      "member_id": "00000000-0000-0000-0000-000000000064",
+      "policy_version": 1,
+      "canonical_version": 1,
+      "window_start": "2026-10-02T18:15:00Z",
+      "window_end_exclusive": "2026-10-16T18:15:00Z",
+      "tz": "Asia/Kathmandu",
+      "assumed_utc": false,
+      "generated_at": "2026-10-17T00:00:00Z",
+      "complete": true,
+      "mixed_units": false,
+      "excluded_unconvertible": 0,
+      "latest_observation_excluded": false,
+      "histogram_basis": "per_reading",
+      "patterns_basis": "per_reading",
+      "prompts": [],
+      "urgency": null,
+      "metric_type": "blood_pressure",
+      "custom_metric": null,
+      "unit": "mmHg",
+      "n": 5,
+      "n_total": 5,
+      "mean": 117,
+      "min": 110,
+      "max": 145,
+      "first": 110,
+      "last": 145,
+      "start": "2026-10-16T08:00:00Z",
+      "end": "2026-10-16T08:04:00Z",
+      "latest": {
+        "id": "00000000-0000-0000-0000-000000000005",
+        "measured_at": "2026-10-16T08:04:00Z",
+        "value": 145,
+        "value2": null
+      },
+      "analytics_count": 5,
+      "analytics_tier": "full",
+      "resolved_range": {
+        "unit": "mmHg",
+        "low": 90,
+        "high": 120,
+        "target": null,
+        "value2_low": 60,
+        "value2_high": 80,
+        "sources": {
+          "low": "personal",
+          "high": "personal",
+          "target": "none",
+          "value2_low": "personal",
+          "value2_high": "personal"
+        },
+        "states": {
+          "low": "available",
+          "high": "available",
+          "target": "absent",
+          "value2_low": "available",
+          "value2_high": "available"
+        },
+        "lo_inclusive": true,
+        "hi_inclusive": true,
+        "lo2_inclusive": true,
+        "hi2_inclusive": true,
+        "label": "Personal target"
+      },
+      "range_method": "per_reading",
+      "covered_seconds": 0,
+      "counts": {
+        "below": 0,
+        "within": 4,
+        "above": 0,
+        "denominator": 4,
+        "basis": "paired_reading"
+      },
+      "primary_counts": {
+        "below": 0,
+        "within": 4,
+        "above": 1,
+        "denominator": 5,
+        "basis": "per_reading"
+      },
+      "percentages": null,
+      "primary_percentages": {
+        "below": 0,
+        "within": 80,
+        "above": 20,
+        "denominator": 5,
+        "denominator_unit": "readings"
+      },
+      "value2": {
+        "n": 4,
+        "mean": 70,
+        "min": 70,
+        "max": 70,
+        "first": 70,
+        "last": 70,
+        "counts": {
+          "below": 0,
+          "within": 4,
+          "above": 0,
+          "denominator": 4,
+          "basis": "per_reading"
+        },
+        "percentages": null,
+        "range_method": "per_reading",
+        "trend": null,
+        "histogram": [],
+        "by_hour": [],
+        "by_weekday": []
+      },
+      "bp_below_stage1": {
+        "numerator": 4,
+        "denominator": 4,
+        "percentage": null
+      },
+      "suppressed": [
+        {
+          "feature": "range_shares",
+          "reason": "sparse_readings",
+          "component": "value2",
+          "message": "More readings are needed. GMI, variability and range shares appear from 5 readings in this window."
+        },
+        {
+          "feature": "distributions",
+          "reason": "sparse_readings",
+          "component": "value2",
+          "message": "More readings are needed. GMI, variability and range shares appear from 5 readings in this window."
+        },
+        {
+          "feature": "patterns",
+          "reason": "sparse_readings",
+          "component": "value2",
+          "message": "More readings are needed. GMI, variability and range shares appear from 5 readings in this window."
+        },
+        {
+          "feature": "trend",
+          "reason": "sparse_readings",
+          "component": "value2",
+          "message": "More readings are needed. GMI, variability and range shares appear from 5 readings in this window."
+        },
+        {
+          "feature": "range_shares",
+          "reason": "sparse_readings",
+          "component": "paired",
+          "message": "More readings are needed. GMI, variability and range shares appear from 5 readings in this window."
+        },
+        {
+          "feature": "distributions",
+          "reason": "sparse_readings",
+          "component": "paired",
+          "message": "More readings are needed. GMI, variability and range shares appear from 5 readings in this window."
+        },
+        {
+          "feature": "patterns",
+          "reason": "sparse_readings",
+          "component": "paired",
+          "message": "More readings are needed. GMI, variability and range shares appear from 5 readings in this window."
+        },
+        {
+          "feature": "trend",
+          "reason": "sparse_readings",
+          "component": "paired",
+          "message": "More readings are needed. GMI, variability and range shares appear from 5 readings in this window."
+        }
+      ],
+      "verdicts": [
+        {
+          "code": "stage_2_range",
+          "severity": "warning",
+          "basis": "latest_reading",
+          "value": 145,
+          "value2": null,
+          "window_start": "2026-10-02T18:15:00Z",
+          "window_end_exclusive": "2026-10-16T18:15:00Z",
+          "method": "per_reading",
+          "observation_id": "00000000-0000-0000-0000-000000000005",
+          "observed_at": "2026-10-16T08:04:00Z"
+        }
+      ],
+      "suggested_range": null
+    },
+    "bp_components": {
+      "member_id": "00000000-0000-0000-0000-000000000064",
+      "policy_version": 1,
+      "canonical_version": 1,
+      "window_start": "2026-10-02T18:15:00Z",
+      "window_end_exclusive": "2026-10-16T18:15:00Z",
+      "tz": "Asia/Kathmandu",
+      "assumed_utc": false,
+      "generated_at": "2026-10-17T00:00:00Z",
+      "complete": true,
+      "mixed_units": false,
+      "excluded_unconvertible": 0,
+      "latest_observation_excluded": false,
+      "histogram_basis": "per_reading",
+      "patterns_basis": "per_reading",
+      "prompts": [],
+      "urgency": null,
+      "metric_type": "blood_pressure",
+      "custom_metric": null,
+      "unit": "mmHg",
+      "n": 6,
+      "n_total": 6,
+      "mean": 110.5,
+      "min": 85,
+      "max": 130,
+      "first": 130,
+      "last": 110,
+      "start": "2026-10-16T08:00:00Z",
+      "end": "2026-10-16T08:05:00Z",
+      "latest": {
+        "id": "00000000-0000-0000-0000-000000000006",
+        "measured_at": "2026-10-16T08:05:00Z",
+        "value": 110,
+        "value2": null
+      },
+      "analytics_count": 6,
+      "analytics_tier": "full",
+      "resolved_range": {
+        "unit": "mmHg",
+        "low": 90,
+        "high": 120,
+        "target": null,
+        "value2_low": 60,
+        "value2_high": 80,
+        "sources": {
+          "low": "personal",
+          "high": "personal",
+          "target": "none",
+          "value2_low": "personal",
+          "value2_high": "personal"
+        },
+        "states": {
+          "low": "available",
+          "high": "available",
+          "target": "absent",
+          "value2_low": "available",
+          "value2_high": "available"
+        },
+        "lo_inclusive": true,
+        "hi_inclusive": true,
+        "lo2_inclusive": true,
+        "hi2_inclusive": true,
+        "label": "Personal target"
+      },
+      "range_method": "per_reading",
+      "covered_seconds": 0,
+      "counts": {
+        "below": 1,
+        "within": 2,
+        "above": 2,
+        "denominator": 5,
+        "basis": "paired_reading"
+      },
+      "primary_counts": {
+        "below": 1,
+        "within": 4,
+        "above": 1,
+        "denominator": 6,
+        "basis": "per_reading"
+      },
+      "percentages": {
+        "below": 20,
+        "within": 40,
+        "above": 40,
+        "denominator": 5,
+        "denominator_unit": "readings"
+      },
+      "primary_percentages": {
+        "below": 16.666666666666668,
+        "within": 66.66666666666667,
+        "above": 16.666666666666668,
+        "denominator": 6,
+        "denominator_unit": "readings"
+      },
+      "value2": {
+        "n": 5,
+        "mean": 73,
+        "min": 55,
+        "max": 95,
+        "first": 70,
+        "last": 75,
+        "counts": {
+          "below": 1,
+          "within": 3,
+          "above": 1,
+          "denominator": 5,
+          "basis": "per_reading"
+        },
+        "percentages": {
+          "below": 20,
+          "within": 60,
+          "above": 20,
+          "denominator": 5,
+          "denominator_unit": "readings"
+        },
+        "range_method": "per_reading",
+        "trend": {
+          "delta": 5,
+          "older_count": 2,
+          "newer_count": 3,
+          "basis": "per_reading"
+        }
+      },
+      "bp_below_stage1": {
+        "numerator": 3,
+        "denominator": 5,
+        "percentage": 60
+      },
+      "trend": {
+        "delta": 4.333333333333333,
+        "older_count": 3,
+        "newer_count": 3,
+        "basis": "per_reading"
+      },
+      "suppressed": [],
+      "suggested_range": null
+    },
+    "cumulative_uneven": {
+      "member_id": "00000000-0000-0000-0000-000000000064",
+      "policy_version": 1,
+      "canonical_version": 1,
+      "window_start": "2026-10-02T18:15:00Z",
+      "window_end_exclusive": "2026-10-16T18:15:00Z",
+      "tz": "Asia/Kathmandu",
+      "assumed_utc": false,
+      "generated_at": "2026-10-17T00:00:00Z",
+      "complete": true,
+      "mixed_units": false,
+      "excluded_unconvertible": 0,
+      "latest_observation_excluded": false,
+      "histogram_basis": "per_reading",
+      "patterns_basis": "per_reading",
+      "prompts": [],
+      "urgency": null,
+      "metric_type": "other",
+      "custom_metric": "Water intake",
+      "unit": "L",
+      "n": 10,
+      "n_total": 10,
+      "mean": 8,
+      "min": 1,
+      "max": 30,
+      "first": 2,
+      "last": 5,
+      "start": "2026-10-04T18:30:00Z",
+      "end": "2026-10-11T18:34:00Z",
+      "latest": {
+        "id": "00000000-0000-0000-0000-00000000000a",
+        "measured_at": "2026-10-11T18:34:00Z",
+        "value": 5,
+        "value2": null
+      },
+      "analytics_count": 5,
+      "analytics_tier": "full",
+      "resolved_range": {
+        "unit": "L",
+        "low": 10,
+        "high": 20,
+        "target": null,
+        "value2_low": null,
+        "value2_high": null,
+        "sources": {
+          "low": "personal",
+          "high": "personal",
+          "target": "none",
+          "value2_low": "none",
+          "value2_high": "none"
+        },
+        "states": {
+          "low": "available",
+          "high": "available",
+          "target": "absent",
+          "value2_low": "absent",
+          "value2_high": "absent"
+        },
+        "lo_inclusive": true,
+        "hi_inclusive": true,
+        "lo2_inclusive": false,
+        "hi2_inclusive": false,
+        "label": "Personal target"
+      },
+      "range_method": "per_account_day",
+      "covered_seconds": 0,
+      "counts": {
+        "below": 1,
+        "within": 3,
+        "above": 1,
+        "denominator": 5,
+        "basis": "daily_total"
+      },
+      "primary_counts": {
+        "below": 1,
+        "within": 3,
+        "above": 1,
+        "denominator": 5,
+        "basis": "daily_total"
+      },
+      "percentages": {
+        "below": 20,
+        "within": 60,
+        "above": 20,
+        "denominator": 5,
+        "denominator_unit": "account_days"
+      },
+      "primary_percentages": {
+        "below": 20,
+        "within": 60,
+        "above": 20,
+        "denominator": 5,
+        "denominator_unit": "account_days"
+      },
+      "trend": {
+        "delta": 14.166666666666666,
+        "older_count": 2,
+        "newer_count": 3,
+        "basis": "daily_total"
+      },
+      "daily_totals": {
+        "basis": "daily_total",
+        "days_logged": 5,
+        "total": 80,
+        "mean": 16,
+        "min": 5,
+        "max": 30,
+        "first": 5,
+        "last": 15,
+        "median": 15,
+        "p25": 10,
+        "p75": 20,
+        "histogram": [
+          {
+            "lo": 5,
+            "hi": 10,
+            "count": 1
+          },
+          {
+            "lo": 10,
+            "hi": 15,
+            "count": 1
+          },
+          {
+            "lo": 15,
+            "hi": 20,
+            "count": 1
+          },
+          {
+            "lo": 20,
+            "hi": 25,
+            "count": 1
+          },
+          {
+            "lo": 25,
+            "hi": 30,
+            "count": 1
+          }
+        ],
+        "by_weekday": [
+          {
+            "weekday": 0,
+            "n": 2,
+            "mean": 10
+          },
+          {
+            "weekday": 1,
+            "n": 1,
+            "mean": 10
+          },
+          {
+            "weekday": 2,
+            "n": 1,
+            "mean": 20
+          },
+          {
+            "weekday": 3,
+            "n": 1,
+            "mean": 30
+          }
+        ]
+      },
+      "suppressed": [],
+      "suggested_range": null
+    },
+    "unavailable_personal_edge": {
+      "member_id": "00000000-0000-0000-0000-000000000064",
+      "policy_version": 1,
+      "canonical_version": 1,
+      "window_start": "2026-10-02T18:15:00Z",
+      "window_end_exclusive": "2026-10-16T18:15:00Z",
+      "tz": "Asia/Kathmandu",
+      "assumed_utc": false,
+      "generated_at": "2026-10-17T00:00:00Z",
+      "complete": true,
+      "mixed_units": false,
+      "excluded_unconvertible": 0,
+      "latest_observation_excluded": false,
+      "histogram_basis": "per_reading",
+      "patterns_basis": "per_reading",
+      "prompts": [],
+      "urgency": null,
+      "metric_type": "blood_glucose",
+      "custom_metric": null,
+      "unit": "mmol/L",
+      "n": 5,
+      "n_total": 5,
+      "mean": 4,
+      "min": 2,
+      "max": 6,
+      "first": 2,
+      "last": 6,
+      "start": "2026-10-16T08:00:00Z",
+      "end": "2026-10-16T09:00:00Z",
+      "latest": {
+        "id": "00000000-0000-0000-0000-000000000005",
+        "measured_at": "2026-10-16T09:00:00Z",
+        "value": 6,
+        "value2": null
+      },
+      "analytics_count": 5,
+      "analytics_tier": "full",
+      "resolved_range": {
+        "unit": "mmol/L",
+        "low": null,
+        "high": null,
+        "target": null,
+        "value2_low": null,
+        "value2_high": null,
+        "sources": {
+          "low": "personal",
+          "high": "none",
+          "target": "none",
+          "value2_low": "none",
+          "value2_high": "none"
+        },
+        "states": {
+          "low": "unavailable",
+          "high": "absent",
+          "target": "absent",
+          "value2_low": "absent",
+          "value2_high": "absent"
+        },
+        "lo_inclusive": false,
+        "hi_inclusive": false,
+        "lo2_inclusive": false,
+        "hi2_inclusive": false,
+        "label": "Personal target"
+      },
+      "range_method": "unavailable",
+      "covered_seconds": 3600,
+      "counts": null,
+      "primary_counts": null,
+      "percentages": null,
+      "primary_percentages": null,
+      "bands": [],
+      "verdicts": [],
+      "suppressed": [
+        {
+          "feature": "range_shares",
+          "reason": "reference_unavailable",
+          "component": "value",
+          "message": null
+        },
+        {
+          "feature": "distributions",
+          "reason": "reference_unavailable",
+          "component": "value",
+          "message": null
+        },
+        {
+          "feature": "verdicts",
+          "reason": "reference_unavailable",
+          "component": "value",
+          "message": null
+        }
+      ],
+      "suggested_range": {
+        "unit": "mmol/L",
+        "low": null,
+        "high": 7.8,
+        "target": null,
+        "value2_low": null,
+        "value2_high": null,
+        "sources": {
+          "low": "none",
+          "high": "general",
+          "target": "none",
+          "value2_low": "none",
+          "value2_high": "none"
+        },
+        "states": {
+          "low": "absent",
+          "high": "available",
+          "target": "absent",
+          "value2_low": "absent",
+          "value2_high": "absent"
+        },
+        "lo_inclusive": false,
+        "hi_inclusive": true,
+        "lo2_inclusive": false,
+        "hi2_inclusive": false,
+        "label": "General reference"
+      }
+    },
+    "reading_policy_day": {
+      "metric_type": "blood_glucose",
+      "custom_metric": null,
+      "unit": "mmol/L",
+      "mixed_units": false,
+      "n": 5,
+      "n_total": 5,
+      "excluded_unconvertible": 0,
+      "canonical_version": 1,
+      "unavailable_reason": null,
+      "start": "2026-10-16T09:00:00+01:00",
+      "end": "2026-10-16T10:00:00+01:00",
+      "mean": 7.58,
+      "sd": 3.388509997034095,
+      "sd_population": 3.030775478322339,
+      "min": 3.9,
+      "max": 12.0,
+      "first": 3.9,
+      "last": 12.0,
+      "median": 7.0,
+      "p25": 5.0,
+      "p75": 10.0,
+      "histogram": [
+        {
+          "lo": 3.9,
+          "hi": 4.575,
+          "count": 1
+        },
+        {
+          "lo": 4.575,
+          "hi": 5.25,
+          "count": 1
+        },
+        {
+          "lo": 5.25,
+          "hi": 5.925,
+          "count": 0
+        },
+        {
+          "lo": 5.925,
+          "hi": 6.6,
+          "count": 0
+        },
+        {
+          "lo": 6.6,
+          "hi": 7.2749999999999995,
+          "count": 1
+        },
+        {
+          "lo": 7.2749999999999995,
+          "hi": 7.949999999999999,
+          "count": 0
+        },
+        {
+          "lo": 7.949999999999999,
+          "hi": 8.625,
+          "count": 0
+        },
+        {
+          "lo": 8.625,
+          "hi": 9.299999999999999,
+          "count": 0
+        },
+        {
+          "lo": 9.299999999999999,
+          "hi": 9.975,
+          "count": 0
+        },
+        {
+          "lo": 9.975,
+          "hi": 10.649999999999999,
+          "count": 1
+        },
+        {
+          "lo": 10.649999999999999,
+          "hi": 11.325,
+          "count": 0
+        },
+        {
+          "lo": 11.325,
+          "hi": 12.0,
+          "count": 1
+        }
+      ],
+      "bands": [
+        {
+          "lo": null,
+          "hi": 3.9,
+          "count": 0,
+          "seconds": 0.0,
+          "key": "below",
+          "unit": "mmol/L",
+          "lo_inclusive": false,
+          "hi_inclusive": false
+        },
+        {
+          "lo": 3.9,
+          "hi": 10.0,
+          "count": 4,
+          "seconds": 2700.0,
+          "key": "within",
+          "unit": "mmol/L",
+          "lo_inclusive": true,
+          "hi_inclusive": true
+        },
+        {
+          "lo": 10.0,
+          "hi": null,
+          "count": 1,
+          "seconds": 900.0,
+          "key": "above",
+          "unit": "mmol/L",
+          "lo_inclusive": false,
+          "hi_inclusive": false
+        }
+      ],
+      "by_hour": [
+        {
+          "hour": 9,
+          "n": 4,
+          "mean": 6.475
+        },
+        {
+          "hour": 10,
+          "n": 1,
+          "mean": 12.0
+        }
+      ],
+      "by_weekday": [
+        {
+          "weekday": 4,
+          "n": 5,
+          "mean": 7.58
+        }
+      ],
+      "profile": [],
+      "value2": null,
+      "member_id": "00000000-0000-0000-0000-000000000064",
+      "policy_version": 1,
+      "window_start": "2026-10-15T23:00:00Z",
+      "window_end_exclusive": "2026-10-16T23:00:00Z",
+      "tz": "Europe/London",
+      "assumed_utc": false,
+      "generated_at": "2026-10-16T10:01:00+01:00",
+      "complete": true,
+      "resolved_range": {
+        "unit": "mmol/L",
+        "low": 3.9,
+        "high": 10.0,
+        "target": null,
+        "value2_low": null,
+        "value2_high": null,
+        "sources": {
+          "low": "personal",
+          "high": "personal",
+          "target": "none",
+          "value2_low": "none",
+          "value2_high": "none"
+        },
+        "states": {
+          "low": "available",
+          "high": "available",
+          "target": "absent",
+          "value2_low": "absent",
+          "value2_high": "absent"
+        },
+        "lo_inclusive": true,
+        "hi_inclusive": true,
+        "lo2_inclusive": false,
+        "hi2_inclusive": false,
+        "label": "Personal target"
+      },
+      "prompts": [],
+      "latest": {
+        "id": "00000000-0000-0000-0000-000000000005",
+        "measured_at": "2026-10-16T10:00:00+01:00",
+        "value": 12.0,
+        "value2": null
+      },
+      "latest_observation_excluded": false,
+      "analytics_tier": "full",
+      "analytics_count": 5,
+      "suppressed": [],
+      "range_method": "time_weighted_linear_gap_capped_30m",
+      "covered_seconds": 3600.0,
+      "counts": {
+        "below": 0,
+        "within": 4,
+        "above": 1,
+        "denominator": 5,
+        "basis": "per_reading"
+      },
+      "percentages": {
+        "below": 0.0,
+        "within": 75.0,
+        "above": 25.0,
+        "denominator": 3600.0,
+        "denominator_unit": "seconds"
+      },
+      "primary_counts": {
+        "below": 0,
+        "within": 4,
+        "above": 1,
+        "denominator": 5,
+        "basis": "per_reading"
+      },
+      "primary_percentages": {
+        "below": 0.0,
+        "within": 75.0,
+        "above": 25.0,
+        "denominator": 3600.0,
+        "denominator_unit": "seconds"
+      },
+      "consensus_distributions": {
+        "mmol/L": {
+          "label": "Consensus bands",
+          "unit": "mmol/L",
+          "bands": [
+            {
+              "lo": null,
+              "hi": 3.0,
+              "count": 0,
+              "seconds": 0.0,
+              "key": "very_low",
+              "unit": "mmol/L",
+              "lo_inclusive": false,
+              "hi_inclusive": false
+            },
+            {
+              "lo": 3.0,
+              "hi": 3.9,
+              "count": 0,
+              "seconds": 0.0,
+              "key": "low",
+              "unit": "mmol/L",
+              "lo_inclusive": true,
+              "hi_inclusive": false
+            },
+            {
+              "lo": 3.9,
+              "hi": 10.0,
+              "count": 4,
+              "seconds": 2700.0,
+              "key": "target",
+              "unit": "mmol/L",
+              "lo_inclusive": true,
+              "hi_inclusive": true
+            },
+            {
+              "lo": 10.0,
+              "hi": 13.9,
+              "count": 1,
+              "seconds": 900.0,
+              "key": "high",
+              "unit": "mmol/L",
+              "lo_inclusive": false,
+              "hi_inclusive": true
+            },
+            {
+              "lo": 13.9,
+              "hi": null,
+              "count": 0,
+              "seconds": 0.0,
+              "key": "very_high",
+              "unit": "mmol/L",
+              "lo_inclusive": false,
+              "hi_inclusive": false
+            }
+          ],
+          "range_method": "time_weighted_linear_gap_capped_30m",
+          "covered_seconds": 3600.0,
+          "denominator": 3600.0,
+          "denominator_unit": "seconds",
+          "percentages": [
+            0.0,
+            0.0,
+            75.0,
+            25.0,
+            0.0
+          ]
+        },
+        "mg/dL": {
+          "label": "Consensus bands",
+          "unit": "mg/dL",
+          "bands": [
+            {
+              "lo": null,
+              "hi": 54.0,
+              "count": 0,
+              "seconds": 0.0,
+              "key": "very_low",
+              "unit": "mg/dL",
+              "lo_inclusive": false,
+              "hi_inclusive": false
+            },
+            {
+              "lo": 54.0,
+              "hi": 70.0,
+              "count": 0,
+              "seconds": 0.0,
+              "key": "low",
+              "unit": "mg/dL",
+              "lo_inclusive": true,
+              "hi_inclusive": false
+            },
+            {
+              "lo": 70.0,
+              "hi": 180.0,
+              "count": 3,
+              "seconds": 2696.9697306057205,
+              "key": "target",
+              "unit": "mg/dL",
+              "lo_inclusive": true,
+              "hi_inclusive": true
+            },
+            {
+              "lo": 180.0,
+              "hi": 250.0,
+              "count": 2,
+              "seconds": 903.0302693942793,
+              "key": "high",
+              "unit": "mg/dL",
+              "lo_inclusive": false,
+              "hi_inclusive": true
+            },
+            {
+              "lo": 250.0,
+              "hi": null,
+              "count": 0,
+              "seconds": 0.0,
+              "key": "very_high",
+              "unit": "mg/dL",
+              "lo_inclusive": false,
+              "hi_inclusive": false
+            }
+          ],
+          "range_method": "time_weighted_linear_gap_capped_30m",
+          "covered_seconds": 3600.0,
+          "denominator": 3600.0,
+          "denominator_unit": "seconds",
+          "percentages": [
+            0.0,
+            0.0,
+            74.91582585015891,
+            25.084174149841093,
+            0.0
+          ]
+        }
+      },
+      "glucose_estimates": {
+        "gmi_percent": 6.57694470752,
+        "cv_population_percent": 39.983845360453024,
+        "observed_days": 1,
+        "coverage_note": "Estimate from logged readings"
+      },
+      "trend": {
+        "delta": 5.216666666666666,
+        "older_count": 2,
+        "newer_count": 3,
+        "basis": "per_reading"
+      },
+      "daily_totals": null,
+      "bp_below_stage1": null,
+      "verdicts": [
+        {
+          "code": "high_range",
+          "severity": "warning",
+          "basis": "latest_reading",
+          "value": 12.0,
+          "value2": null,
+          "window_start": "2026-10-15T23:00:00Z",
+          "window_end_exclusive": "2026-10-16T23:00:00Z",
+          "method": "per_reading",
+          "observed_at": "2026-10-16T10:00:00+01:00",
+          "observation_id": "00000000-0000-0000-0000-000000000005"
+        },
+        {
+          "code": "normal_range",
+          "severity": "info",
+          "basis": "window_mean",
+          "value": 7.58,
+          "value2": null,
+          "window_start": "2026-10-15T23:00:00Z",
+          "window_end_exclusive": "2026-10-16T23:00:00Z",
+          "method": "per_reading",
+          "observed_at": null,
+          "observation_id": null
+        },
+        {
+          "code": "range_share",
+          "severity": "info",
+          "basis": "window_range_share",
+          "value": null,
+          "value2": null,
+          "window_start": "2026-10-15T23:00:00Z",
+          "window_end_exclusive": "2026-10-16T23:00:00Z",
+          "method": "time_weighted_linear_gap_capped_30m",
+          "observed_at": null,
+          "observation_id": null
+        },
+        {
+          "code": "increasing",
+          "severity": "info",
+          "basis": "window_trend",
+          "value": 5.216666666666666,
+          "value2": null,
+          "window_start": "2026-10-15T23:00:00Z",
+          "window_end_exclusive": "2026-10-16T23:00:00Z",
+          "method": "per_reading",
+          "observed_at": null,
+          "observation_id": null
+        }
+      ],
+      "urgency": null,
+      "histogram_basis": "per_reading",
+      "patterns_basis": "per_reading",
+      "suggested_range": null
+    },
+    "reading_policy_personal": {
+      "metric_type": "blood_glucose",
+      "custom_metric": null,
+      "unit": "mmol/L",
+      "mixed_units": false,
+      "n": 5,
+      "n_total": 5,
+      "excluded_unconvertible": 0,
+      "canonical_version": 1,
+      "unavailable_reason": null,
+      "start": "2026-10-16T09:00:00+01:00",
+      "end": "2026-10-16T10:00:00+01:00",
+      "mean": 7.58,
+      "sd": 3.388509997034095,
+      "sd_population": 3.030775478322339,
+      "min": 3.9,
+      "max": 12.0,
+      "first": 3.9,
+      "last": 12.0,
+      "median": 7.0,
+      "p25": 5.0,
+      "p75": 10.0,
+      "histogram": [
+        {
+          "lo": 3.9,
+          "hi": 4.575,
+          "count": 1
+        },
+        {
+          "lo": 4.575,
+          "hi": 5.25,
+          "count": 1
+        },
+        {
+          "lo": 5.25,
+          "hi": 5.925,
+          "count": 0
+        },
+        {
+          "lo": 5.925,
+          "hi": 6.6,
+          "count": 0
+        },
+        {
+          "lo": 6.6,
+          "hi": 7.2749999999999995,
+          "count": 1
+        },
+        {
+          "lo": 7.2749999999999995,
+          "hi": 7.949999999999999,
+          "count": 0
+        },
+        {
+          "lo": 7.949999999999999,
+          "hi": 8.625,
+          "count": 0
+        },
+        {
+          "lo": 8.625,
+          "hi": 9.299999999999999,
+          "count": 0
+        },
+        {
+          "lo": 9.299999999999999,
+          "hi": 9.975,
+          "count": 0
+        },
+        {
+          "lo": 9.975,
+          "hi": 10.649999999999999,
+          "count": 1
+        },
+        {
+          "lo": 10.649999999999999,
+          "hi": 11.325,
+          "count": 0
+        },
+        {
+          "lo": 11.325,
+          "hi": 12.0,
+          "count": 1
+        }
+      ],
+      "bands": [
+        {
+          "lo": null,
+          "hi": 5.0,
+          "count": 1,
+          "seconds": 900.0,
+          "key": "below",
+          "unit": "mmol/L",
+          "lo_inclusive": false,
+          "hi_inclusive": false
+        },
+        {
+          "lo": 5.0,
+          "hi": 8.0,
+          "count": 2,
+          "seconds": 1200.0,
+          "key": "within",
+          "unit": "mmol/L",
+          "lo_inclusive": true,
+          "hi_inclusive": true
+        },
+        {
+          "lo": 8.0,
+          "hi": null,
+          "count": 2,
+          "seconds": 1500.0,
+          "key": "above",
+          "unit": "mmol/L",
+          "lo_inclusive": false,
+          "hi_inclusive": false
+        }
+      ],
+      "by_hour": [
+        {
+          "hour": 9,
+          "n": 4,
+          "mean": 6.475
+        },
+        {
+          "hour": 10,
+          "n": 1,
+          "mean": 12.0
+        }
+      ],
+      "by_weekday": [
+        {
+          "weekday": 4,
+          "n": 5,
+          "mean": 7.58
+        }
+      ],
+      "profile": [],
+      "value2": null,
+      "member_id": "00000000-0000-0000-0000-000000000064",
+      "policy_version": 1,
+      "window_start": "2026-10-02T23:00:00Z",
+      "window_end_exclusive": "2026-10-16T23:00:00Z",
+      "tz": "Europe/London",
+      "assumed_utc": false,
+      "generated_at": "2026-10-16T10:01:00+01:00",
+      "complete": true,
+      "resolved_range": {
+        "unit": "mmol/L",
+        "low": 5.0,
+        "high": 8.0,
+        "target": null,
+        "value2_low": null,
+        "value2_high": null,
+        "sources": {
+          "low": "personal",
+          "high": "personal",
+          "target": "none",
+          "value2_low": "none",
+          "value2_high": "none"
+        },
+        "states": {
+          "low": "available",
+          "high": "available",
+          "target": "absent",
+          "value2_low": "absent",
+          "value2_high": "absent"
+        },
+        "lo_inclusive": true,
+        "hi_inclusive": true,
+        "lo2_inclusive": false,
+        "hi2_inclusive": false,
+        "label": "Personal target"
+      },
+      "prompts": [],
+      "latest": {
+        "id": "00000000-0000-0000-0000-000000000005",
+        "measured_at": "2026-10-16T10:00:00+01:00",
+        "value": 12.0,
+        "value2": null
+      },
+      "latest_observation_excluded": false,
+      "analytics_tier": "full",
+      "analytics_count": 5,
+      "suppressed": [],
+      "range_method": "time_weighted_linear_gap_capped_30m",
+      "covered_seconds": 3600.0,
+      "counts": {
+        "below": 1,
+        "within": 2,
+        "above": 2,
+        "denominator": 5,
+        "basis": "per_reading"
+      },
+      "percentages": {
+        "below": 25.0,
+        "within": 33.333333333333336,
+        "above": 41.666666666666664,
+        "denominator": 3600.0,
+        "denominator_unit": "seconds"
+      },
+      "primary_counts": {
+        "below": 1,
+        "within": 2,
+        "above": 2,
+        "denominator": 5,
+        "basis": "per_reading"
+      },
+      "primary_percentages": {
+        "below": 25.0,
+        "within": 33.333333333333336,
+        "above": 41.666666666666664,
+        "denominator": 3600.0,
+        "denominator_unit": "seconds"
+      },
+      "consensus_distributions": {
+        "mmol/L": {
+          "label": "Consensus bands",
+          "unit": "mmol/L",
+          "bands": [
+            {
+              "lo": null,
+              "hi": 3.0,
+              "count": 0,
+              "seconds": 0.0,
+              "key": "very_low",
+              "unit": "mmol/L",
+              "lo_inclusive": false,
+              "hi_inclusive": false
+            },
+            {
+              "lo": 3.0,
+              "hi": 3.9,
+              "count": 0,
+              "seconds": 0.0,
+              "key": "low",
+              "unit": "mmol/L",
+              "lo_inclusive": true,
+              "hi_inclusive": false
+            },
+            {
+              "lo": 3.9,
+              "hi": 10.0,
+              "count": 4,
+              "seconds": 2700.0,
+              "key": "target",
+              "unit": "mmol/L",
+              "lo_inclusive": true,
+              "hi_inclusive": true
+            },
+            {
+              "lo": 10.0,
+              "hi": 13.9,
+              "count": 1,
+              "seconds": 900.0,
+              "key": "high",
+              "unit": "mmol/L",
+              "lo_inclusive": false,
+              "hi_inclusive": true
+            },
+            {
+              "lo": 13.9,
+              "hi": null,
+              "count": 0,
+              "seconds": 0.0,
+              "key": "very_high",
+              "unit": "mmol/L",
+              "lo_inclusive": false,
+              "hi_inclusive": false
+            }
+          ],
+          "range_method": "time_weighted_linear_gap_capped_30m",
+          "covered_seconds": 3600.0,
+          "denominator": 3600.0,
+          "denominator_unit": "seconds",
+          "percentages": [
+            0.0,
+            0.0,
+            75.0,
+            25.0,
+            0.0
+          ]
+        },
+        "mg/dL": {
+          "label": "Consensus bands",
+          "unit": "mg/dL",
+          "bands": [
+            {
+              "lo": null,
+              "hi": 54.0,
+              "count": 0,
+              "seconds": 0.0,
+              "key": "very_low",
+              "unit": "mg/dL",
+              "lo_inclusive": false,
+              "hi_inclusive": false
+            },
+            {
+              "lo": 54.0,
+              "hi": 70.0,
+              "count": 0,
+              "seconds": 0.0,
+              "key": "low",
+              "unit": "mg/dL",
+              "lo_inclusive": true,
+              "hi_inclusive": false
+            },
+            {
+              "lo": 70.0,
+              "hi": 180.0,
+              "count": 3,
+              "seconds": 2696.9697306057205,
+              "key": "target",
+              "unit": "mg/dL",
+              "lo_inclusive": true,
+              "hi_inclusive": true
+            },
+            {
+              "lo": 180.0,
+              "hi": 250.0,
+              "count": 2,
+              "seconds": 903.0302693942793,
+              "key": "high",
+              "unit": "mg/dL",
+              "lo_inclusive": false,
+              "hi_inclusive": true
+            },
+            {
+              "lo": 250.0,
+              "hi": null,
+              "count": 0,
+              "seconds": 0.0,
+              "key": "very_high",
+              "unit": "mg/dL",
+              "lo_inclusive": false,
+              "hi_inclusive": false
+            }
+          ],
+          "range_method": "time_weighted_linear_gap_capped_30m",
+          "covered_seconds": 3600.0,
+          "denominator": 3600.0,
+          "denominator_unit": "seconds",
+          "percentages": [
+            0.0,
+            0.0,
+            74.91582585015891,
+            25.084174149841093,
+            0.0
+          ]
+        }
+      },
+      "glucose_estimates": {
+        "gmi_percent": 6.57694470752,
+        "cv_population_percent": 39.983845360453024,
+        "observed_days": 1,
+        "coverage_note": "Estimate from logged readings"
+      },
+      "trend": {
+        "delta": 5.216666666666666,
+        "older_count": 2,
+        "newer_count": 3,
+        "basis": "per_reading"
+      },
+      "daily_totals": null,
+      "bp_below_stage1": null,
+      "verdicts": [
+        {
+          "code": "high_range",
+          "severity": "warning",
+          "basis": "latest_reading",
+          "value": 12.0,
+          "value2": null,
+          "window_start": "2026-10-02T23:00:00Z",
+          "window_end_exclusive": "2026-10-16T23:00:00Z",
+          "method": "per_reading",
+          "observed_at": "2026-10-16T10:00:00+01:00",
+          "observation_id": "00000000-0000-0000-0000-000000000005"
+        },
+        {
+          "code": "normal_range",
+          "severity": "info",
+          "basis": "window_mean",
+          "value": 7.58,
+          "value2": null,
+          "window_start": "2026-10-02T23:00:00Z",
+          "window_end_exclusive": "2026-10-16T23:00:00Z",
+          "method": "per_reading",
+          "observed_at": null,
+          "observation_id": null
+        },
+        {
+          "code": "range_share",
+          "severity": "info",
+          "basis": "window_range_share",
+          "value": null,
+          "value2": null,
+          "window_start": "2026-10-02T23:00:00Z",
+          "window_end_exclusive": "2026-10-16T23:00:00Z",
+          "method": "time_weighted_linear_gap_capped_30m",
+          "observed_at": null,
+          "observation_id": null
+        },
+        {
+          "code": "increasing",
+          "severity": "info",
+          "basis": "window_trend",
+          "value": 5.216666666666666,
+          "value2": null,
+          "window_start": "2026-10-02T23:00:00Z",
+          "window_end_exclusive": "2026-10-16T23:00:00Z",
+          "method": "per_reading",
+          "observed_at": null,
+          "observation_id": null
+        }
+      ],
+      "urgency": null,
+      "histogram_basis": "per_reading",
+      "patterns_basis": "per_reading",
+      "suggested_range": null
+    },
+    "cumulative_steps": {
+      "metric_type": "steps",
+      "custom_metric": null,
+      "unit": "steps",
+      "mixed_units": false,
+      "n": 10,
+      "n_total": 10,
+      "excluded_unconvertible": 0,
+      "canonical_version": 1,
+      "unavailable_reason": null,
+      "start": "2026-10-04T18:30:00Z",
+      "end": "2026-10-11T18:34:00Z",
+      "mean": 8.0,
+      "sd": 9.591663046625438,
+      "sd_population": 9.09945053286186,
+      "min": 1.0,
+      "max": 30.0,
+      "first": 2.0,
+      "last": 5.0,
+      "median": 3.5,
+      "p25": 2.25,
+      "p75": 8.75,
+      "histogram": [
+        {
+          "lo": 1.0,
+          "hi": 3.4166666666666665,
+          "count": 5
+        },
+        {
+          "lo": 3.4166666666666665,
+          "hi": 5.833333333333333,
+          "count": 2
+        },
+        {
+          "lo": 5.833333333333333,
+          "hi": 8.25,
+          "count": 0
+        },
+        {
+          "lo": 8.25,
+          "hi": 10.666666666666666,
+          "count": 1
+        },
+        {
+          "lo": 10.666666666666666,
+          "hi": 13.083333333333332,
+          "count": 0
+        },
+        {
+          "lo": 13.083333333333332,
+          "hi": 15.5,
+          "count": 0
+        },
+        {
+          "lo": 15.5,
+          "hi": 17.916666666666664,
+          "count": 0
+        },
+        {
+          "lo": 17.916666666666664,
+          "hi": 20.333333333333332,
+          "count": 1
+        },
+        {
+          "lo": 20.333333333333332,
+          "hi": 22.75,
+          "count": 0
+        },
+        {
+          "lo": 22.75,
+          "hi": 25.166666666666664,
+          "count": 0
+        },
+        {
+          "lo": 25.166666666666664,
+          "hi": 27.583333333333332,
+          "count": 0
+        },
+        {
+          "lo": 27.583333333333332,
+          "hi": 30.0,
+          "count": 1
+        }
+      ],
+      "bands": [],
+      "by_hour": [
+        {
+          "hour": 0,
+          "n": 10,
+          "mean": 8.0
+        }
+      ],
+      "by_weekday": [
+        {
+          "weekday": 0,
+          "n": 7,
+          "mean": 2.857142857142857
+        },
+        {
+          "weekday": 1,
+          "n": 1,
+          "mean": 10.0
+        },
+        {
+          "weekday": 2,
+          "n": 1,
+          "mean": 20.0
+        },
+        {
+          "weekday": 3,
+          "n": 1,
+          "mean": 30.0
+        }
+      ],
+      "profile": [],
+      "value2": null,
+      "member_id": "00000000-0000-0000-0000-000000000064",
+      "policy_version": 1,
+      "window_start": "2026-10-02T18:15:00Z",
+      "window_end_exclusive": "2026-10-16T18:15:00Z",
+      "tz": "Asia/Kathmandu",
+      "assumed_utc": false,
+      "generated_at": "2026-10-17T00:00:00Z",
+      "complete": true,
+      "resolved_range": {
+        "unit": "steps",
+        "low": null,
+        "high": null,
+        "target": null,
+        "value2_low": null,
+        "value2_high": null,
+        "sources": {
+          "low": "none",
+          "high": "none",
+          "target": "none",
+          "value2_low": "none",
+          "value2_high": "none"
+        },
+        "states": {
+          "low": "absent",
+          "high": "absent",
+          "target": "absent",
+          "value2_low": "absent",
+          "value2_high": "absent"
+        },
+        "lo_inclusive": false,
+        "hi_inclusive": false,
+        "lo2_inclusive": false,
+        "hi2_inclusive": false,
+        "label": "No reference"
+      },
+      "prompts": [],
+      "latest": {
+        "id": "00000000-0000-0000-0000-00000000000a",
+        "measured_at": "2026-10-11T18:34:00Z",
+        "value": 5.0,
+        "value2": null
+      },
+      "latest_observation_excluded": false,
+      "analytics_tier": "full",
+      "analytics_count": 5,
+      "suppressed": [
+        {
+          "feature": "range_shares",
+          "reason": "no_reference",
+          "component": "value",
+          "message": null
+        },
+        {
+          "feature": "distributions",
+          "reason": "no_reference",
+          "component": "value",
+          "message": null
+        },
+        {
+          "feature": "verdicts",
+          "reason": "no_reference",
+          "component": "value",
+          "message": null
+        }
+      ],
+      "range_method": "unavailable",
+      "covered_seconds": 0.0,
+      "counts": null,
+      "percentages": null,
+      "primary_counts": null,
+      "primary_percentages": null,
+      "consensus_distributions": {},
+      "glucose_estimates": null,
+      "trend": {
+        "delta": 14.166666666666668,
+        "older_count": 2,
+        "newer_count": 3,
+        "basis": "daily_total"
+      },
+      "daily_totals": {
+        "basis": "daily_total",
+        "days_logged": 5,
+        "total": 80.0,
+        "mean": 16.0,
+        "min": 5.0,
+        "max": 30.0,
+        "first": 5.0,
+        "last": 15.0,
+        "sd": 9.617692030835672,
+        "sd_population": 8.602325267042627,
+        "median": 15.0,
+        "p25": 10.0,
+        "p75": 20.0,
+        "histogram": [
+          {
+            "lo": 5.0,
+            "hi": 7.083333333333334,
+            "count": 1
+          },
+          {
+            "lo": 7.083333333333334,
+            "hi": 9.166666666666668,
+            "count": 0
+          },
+          {
+            "lo": 9.166666666666668,
+            "hi": 11.25,
+            "count": 1
+          },
+          {
+            "lo": 11.25,
+            "hi": 13.333333333333334,
+            "count": 0
+          },
+          {
+            "lo": 13.333333333333334,
+            "hi": 15.416666666666668,
+            "count": 1
+          },
+          {
+            "lo": 15.416666666666668,
+            "hi": 17.5,
+            "count": 0
+          },
+          {
+            "lo": 17.5,
+            "hi": 19.583333333333336,
+            "count": 0
+          },
+          {
+            "lo": 19.583333333333336,
+            "hi": 21.666666666666668,
+            "count": 1
+          },
+          {
+            "lo": 21.666666666666668,
+            "hi": 23.75,
+            "count": 0
+          },
+          {
+            "lo": 23.75,
+            "hi": 25.833333333333336,
+            "count": 0
+          },
+          {
+            "lo": 25.833333333333336,
+            "hi": 27.916666666666668,
+            "count": 0
+          },
+          {
+            "lo": 27.916666666666668,
+            "hi": 30.0,
+            "count": 1
+          }
+        ],
+        "by_weekday": [
+          {
+            "weekday": 0,
+            "n": 2,
+            "mean": 10.0
+          },
+          {
+            "weekday": 1,
+            "n": 1,
+            "mean": 10.0
+          },
+          {
+            "weekday": 2,
+            "n": 1,
+            "mean": 20.0
+          },
+          {
+            "weekday": 3,
+            "n": 1,
+            "mean": 30.0
+          }
+        ]
+      },
+      "bp_below_stage1": null,
+      "verdicts": [],
+      "urgency": null,
+      "histogram_basis": "per_reading",
+      "patterns_basis": "per_reading",
+      "suggested_range": null
+    },
+    "glucose_suggested_only": {
+      "member_id": "00000000-0000-0000-0000-000000000064",
+      "policy_version": 1,
+      "canonical_version": 1,
+      "window_start": "2026-10-02T18:15:00Z",
+      "window_end_exclusive": "2026-10-16T18:15:00Z",
+      "tz": "Asia/Kathmandu",
+      "assumed_utc": false,
+      "generated_at": "2026-10-17T00:00:00Z",
+      "complete": true,
+      "mixed_units": false,
+      "excluded_unconvertible": 0,
+      "latest_observation_excluded": false,
+      "histogram_basis": "per_reading",
+      "patterns_basis": "per_reading",
+      "prompts": [],
+      "urgency": null,
+      "metric_type": "blood_glucose",
+      "custom_metric": null,
+      "unit": "mmol/L",
+      "n": 5,
+      "n_total": 5,
+      "mean": 7.68,
+      "min": 3.4,
+      "max": 12.0,
+      "first": 3.4,
+      "last": 8.0,
+      "sd_population": 2.8861046412075915,
+      "start": "2026-10-16T08:00:00Z",
+      "end": "2026-10-16T09:00:00Z",
+      "analytics_count": 5,
+      "analytics_tier": "full",
+      "resolved_range": {
+        "unit": "mmol/L",
+        "low": null,
+        "high": null,
+        "target": null,
+        "value2_low": null,
+        "value2_high": null,
+        "sources": {
+          "low": "none",
+          "high": "none",
+          "target": "none",
+          "value2_low": "none",
+          "value2_high": "none"
+        },
+        "states": {
+          "low": "absent",
+          "high": "absent",
+          "target": "absent",
+          "value2_low": "absent",
+          "value2_high": "absent"
+        },
+        "lo_inclusive": false,
+        "hi_inclusive": false,
+        "lo2_inclusive": false,
+        "hi2_inclusive": false,
+        "label": "No reference"
+      },
+      "latest": {
+        "id": "00000000-0000-0000-0000-000000000005",
+        "measured_at": "2026-10-16T09:00:00Z",
+        "value": 8.0,
+        "value2": null
+      },
+      "suppressed": [
+        {
+          "feature": "range_shares",
+          "reason": "no_reference",
+          "component": "value",
+          "message": null
+        },
+        {
+          "feature": "distributions",
+          "reason": "no_reference",
+          "component": "value",
+          "message": null
+        },
+        {
+          "feature": "verdicts",
+          "reason": "no_reference",
+          "component": "value",
+          "message": null
+        }
+      ],
+      "covered_seconds": 3600.0,
+      "range_method": "unavailable",
+      "counts": null,
+      "primary_counts": null,
+      "percentages": null,
+      "primary_percentages": null,
+      "glucose_estimates": {
+        "gmi_percent": 6.6200442419200005,
+        "cv_population_percent": 37.57948751572385,
+        "observed_days": 1,
+        "coverage_note": "Estimate from logged readings"
+      },
+      "trend": {
+        "delta": 4.966666666666666,
+        "older_count": 2,
+        "newer_count": 3,
+        "basis": "per_reading"
+      },
+      "bands": [],
+      "consensus_distributions": {
+        "mmol/L": {
+          "label": "Consensus bands",
+          "unit": "mmol/L",
+          "bands": [
+            {
+              "lo": null,
+              "hi": 3.0,
+              "count": 0,
+              "seconds": 0.0,
+              "key": "very_low",
+              "unit": "mmol/L",
+              "lo_inclusive": false,
+              "hi_inclusive": false
+            },
+            {
+              "lo": 3.0,
+              "hi": 3.9,
+              "count": 1,
+              "seconds": 173.07692307692307,
+              "key": "low",
+              "unit": "mmol/L",
+              "lo_inclusive": true,
+              "hi_inclusive": false
+            },
+            {
+              "lo": 3.9,
+              "hi": 10.0,
+              "count": 3,
+              "seconds": 2376.923076923077,
+              "key": "target",
+              "unit": "mmol/L",
+              "lo_inclusive": true,
+              "hi_inclusive": true
+            },
+            {
+              "lo": 10.0,
+              "hi": 13.9,
+              "count": 1,
+              "seconds": 1050.0,
+              "key": "high",
+              "unit": "mmol/L",
+              "lo_inclusive": false,
+              "hi_inclusive": true
+            },
+            {
+              "lo": 13.9,
+              "hi": null,
+              "count": 0,
+              "seconds": 0.0,
+              "key": "very_high",
+              "unit": "mmol/L",
+              "lo_inclusive": false,
+              "hi_inclusive": false
+            }
+          ],
+          "range_method": "time_weighted_linear_gap_capped_30m",
+          "covered_seconds": 3600.0,
+          "denominator": 3600.0,
+          "denominator_unit": "seconds",
+          "percentages": [
+            0.0,
+            4.807692307692307,
+            66.02564102564104,
+            29.166666666666668,
+            0.0
+          ]
+        },
+        "mg/dL": {
+          "label": "Consensus bands",
+          "unit": "mg/dL",
+          "bands": [
+            {
+              "lo": null,
+              "hi": 54.0,
+              "count": 0,
+              "seconds": 0.0,
+              "key": "very_low",
+              "unit": "mg/dL",
+              "lo_inclusive": false,
+              "hi_inclusive": false
+            },
+            {
+              "lo": 54.0,
+              "hi": 70.0,
+              "count": 1,
+              "seconds": 167.87103296410555,
+              "key": "low",
+              "unit": "mg/dL",
+              "lo_inclusive": true,
+              "hi_inclusive": false
+            },
+            {
+              "lo": 70.0,
+              "hi": 180.0,
+              "count": 3,
+              "seconds": 2376.8259955959056,
+              "key": "target",
+              "unit": "mg/dL",
+              "lo_inclusive": true,
+              "hi_inclusive": true
+            },
+            {
+              "lo": 180.0,
+              "hi": 250.0,
+              "count": 1,
+              "seconds": 1055.3029714399886,
+              "key": "high",
+              "unit": "mg/dL",
+              "lo_inclusive": false,
+              "hi_inclusive": true
+            },
+            {
+              "lo": 250.0,
+              "hi": null,
+              "count": 0,
+              "seconds": 0.0,
+              "key": "very_high",
+              "unit": "mg/dL",
+              "lo_inclusive": false,
+              "hi_inclusive": false
+            }
+          ],
+          "range_method": "time_weighted_linear_gap_capped_30m",
+          "covered_seconds": 3600.0,
+          "denominator": 3600.0,
+          "denominator_unit": "seconds",
+          "percentages": [
+            0.0,
+            4.663084249002932,
+            66.02294432210849,
+            29.31397142888857,
+            0.0
+          ]
+        }
+      },
+      "verdicts": [],
+      "profile": [],
+      "suggested_range": {
+        "unit": "mmol/L",
+        "low": 3.9,
+        "high": 7.8,
+        "target": null,
+        "value2_low": null,
+        "value2_high": null,
+        "sources": {
+          "low": "general",
+          "high": "general",
+          "target": "none",
+          "value2_low": "none",
+          "value2_high": "none"
+        },
+        "states": {
+          "low": "available",
+          "high": "available",
+          "target": "absent",
+          "value2_low": "absent",
+          "value2_high": "absent"
+        },
+        "lo_inclusive": true,
+        "hi_inclusive": true,
+        "lo2_inclusive": false,
+        "hi2_inclusive": false,
+        "label": "General reference"
+      }
+    },
+    "glucose_condition_suggested_only": {
+      "member_id": "00000000-0000-0000-0000-000000000064",
+      "policy_version": 1,
+      "canonical_version": 1,
+      "window_start": "2026-10-02T18:15:00Z",
+      "window_end_exclusive": "2026-10-16T18:15:00Z",
+      "tz": "Asia/Kathmandu",
+      "assumed_utc": false,
+      "generated_at": "2026-10-17T00:00:00Z",
+      "complete": true,
+      "mixed_units": false,
+      "excluded_unconvertible": 0,
+      "latest_observation_excluded": false,
+      "histogram_basis": "per_reading",
+      "patterns_basis": "per_reading",
+      "prompts": [],
+      "urgency": null,
+      "metric_type": "blood_glucose",
+      "custom_metric": null,
+      "unit": "mmol/L",
+      "n": 5,
+      "n_total": 5,
+      "mean": 7.68,
+      "min": 3.4,
+      "max": 12.0,
+      "first": 3.4,
+      "last": 8.0,
+      "sd_population": 2.8861046412075915,
+      "start": "2026-10-16T08:00:00Z",
+      "end": "2026-10-16T09:00:00Z",
+      "analytics_count": 5,
+      "analytics_tier": "full",
+      "resolved_range": {
+        "unit": "mmol/L",
+        "low": null,
+        "high": null,
+        "target": null,
+        "value2_low": null,
+        "value2_high": null,
+        "sources": {
+          "low": "none",
+          "high": "none",
+          "target": "none",
+          "value2_low": "none",
+          "value2_high": "none"
+        },
+        "states": {
+          "low": "absent",
+          "high": "absent",
+          "target": "absent",
+          "value2_low": "absent",
+          "value2_high": "absent"
+        },
+        "lo_inclusive": false,
+        "hi_inclusive": false,
+        "lo2_inclusive": false,
+        "hi2_inclusive": false,
+        "label": "No reference"
+      },
+      "latest": {
+        "id": "00000000-0000-0000-0000-000000000005",
+        "measured_at": "2026-10-16T09:00:00Z",
+        "value": 8.0,
+        "value2": null
+      },
+      "suppressed": [
+        {
+          "feature": "range_shares",
+          "reason": "no_reference",
+          "component": "value",
+          "message": null
+        },
+        {
+          "feature": "distributions",
+          "reason": "no_reference",
+          "component": "value",
+          "message": null
+        },
+        {
+          "feature": "verdicts",
+          "reason": "no_reference",
+          "component": "value",
+          "message": null
+        }
+      ],
+      "covered_seconds": 3600.0,
+      "range_method": "unavailable",
+      "counts": null,
+      "primary_counts": null,
+      "percentages": null,
+      "primary_percentages": null,
+      "glucose_estimates": {
+        "gmi_percent": 6.6200442419200005,
+        "cv_population_percent": 37.57948751572385,
+        "observed_days": 1,
+        "coverage_note": "Estimate from logged readings"
+      },
+      "trend": {
+        "delta": 4.966666666666666,
+        "older_count": 2,
+        "newer_count": 3,
+        "basis": "per_reading"
+      },
+      "bands": [],
+      "consensus_distributions": {
+        "mmol/L": {
+          "label": "Consensus bands",
+          "unit": "mmol/L",
+          "bands": [
+            {
+              "lo": null,
+              "hi": 3.0,
+              "count": 0,
+              "seconds": 0.0,
+              "key": "very_low",
+              "unit": "mmol/L",
+              "lo_inclusive": false,
+              "hi_inclusive": false
+            },
+            {
+              "lo": 3.0,
+              "hi": 3.9,
+              "count": 1,
+              "seconds": 173.07692307692307,
+              "key": "low",
+              "unit": "mmol/L",
+              "lo_inclusive": true,
+              "hi_inclusive": false
+            },
+            {
+              "lo": 3.9,
+              "hi": 10.0,
+              "count": 3,
+              "seconds": 2376.923076923077,
+              "key": "target",
+              "unit": "mmol/L",
+              "lo_inclusive": true,
+              "hi_inclusive": true
+            },
+            {
+              "lo": 10.0,
+              "hi": 13.9,
+              "count": 1,
+              "seconds": 1050.0,
+              "key": "high",
+              "unit": "mmol/L",
+              "lo_inclusive": false,
+              "hi_inclusive": true
+            },
+            {
+              "lo": 13.9,
+              "hi": null,
+              "count": 0,
+              "seconds": 0.0,
+              "key": "very_high",
+              "unit": "mmol/L",
+              "lo_inclusive": false,
+              "hi_inclusive": false
+            }
+          ],
+          "range_method": "time_weighted_linear_gap_capped_30m",
+          "covered_seconds": 3600.0,
+          "denominator": 3600.0,
+          "denominator_unit": "seconds",
+          "percentages": [
+            0.0,
+            4.807692307692307,
+            66.02564102564104,
+            29.166666666666668,
+            0.0
+          ]
+        },
+        "mg/dL": {
+          "label": "Consensus bands",
+          "unit": "mg/dL",
+          "bands": [
+            {
+              "lo": null,
+              "hi": 54.0,
+              "count": 0,
+              "seconds": 0.0,
+              "key": "very_low",
+              "unit": "mg/dL",
+              "lo_inclusive": false,
+              "hi_inclusive": false
+            },
+            {
+              "lo": 54.0,
+              "hi": 70.0,
+              "count": 1,
+              "seconds": 167.87103296410555,
+              "key": "low",
+              "unit": "mg/dL",
+              "lo_inclusive": true,
+              "hi_inclusive": false
+            },
+            {
+              "lo": 70.0,
+              "hi": 180.0,
+              "count": 3,
+              "seconds": 2376.8259955959056,
+              "key": "target",
+              "unit": "mg/dL",
+              "lo_inclusive": true,
+              "hi_inclusive": true
+            },
+            {
+              "lo": 180.0,
+              "hi": 250.0,
+              "count": 1,
+              "seconds": 1055.3029714399886,
+              "key": "high",
+              "unit": "mg/dL",
+              "lo_inclusive": false,
+              "hi_inclusive": true
+            },
+            {
+              "lo": 250.0,
+              "hi": null,
+              "count": 0,
+              "seconds": 0.0,
+              "key": "very_high",
+              "unit": "mg/dL",
+              "lo_inclusive": false,
+              "hi_inclusive": false
+            }
+          ],
+          "range_method": "time_weighted_linear_gap_capped_30m",
+          "covered_seconds": 3600.0,
+          "denominator": 3600.0,
+          "denominator_unit": "seconds",
+          "percentages": [
+            0.0,
+            4.663084249002932,
+            66.02294432210849,
+            29.31397142888857,
+            0.0
+          ]
+        }
+      },
+      "verdicts": [],
+      "profile": [],
+      "suggested_range": {
+        "unit": "mmol/L",
+        "low": 3.9,
+        "high": 10.0,
+        "target": null,
+        "value2_low": null,
+        "value2_high": null,
+        "sources": {
+          "low": "condition",
+          "high": "condition",
+          "target": "none",
+          "value2_low": "none",
+          "value2_high": "none"
+        },
+        "states": {
+          "low": "available",
+          "high": "available",
+          "target": "absent",
+          "value2_low": "absent",
+          "value2_high": "absent"
+        },
+        "lo_inclusive": true,
+        "hi_inclusive": true,
+        "lo2_inclusive": false,
+        "hi2_inclusive": false,
+        "label": "Condition-based target"
+      }
+    },
+    "bp_suggested_only": {
+      "member_id": "00000000-0000-0000-0000-000000000064",
+      "policy_version": 1,
+      "canonical_version": 1,
+      "window_start": "2026-10-02T18:15:00Z",
+      "window_end_exclusive": "2026-10-16T18:15:00Z",
+      "tz": "Asia/Kathmandu",
+      "assumed_utc": false,
+      "generated_at": "2026-10-17T00:00:00Z",
+      "complete": true,
+      "mixed_units": false,
+      "excluded_unconvertible": 0,
+      "latest_observation_excluded": false,
+      "histogram_basis": "per_reading",
+      "patterns_basis": "per_reading",
+      "prompts": [],
+      "urgency": null,
+      "metric_type": "blood_pressure",
+      "custom_metric": null,
+      "unit": "mmHg",
+      "n": 8,
+      "n_total": 8,
+      "mean": 110.75,
+      "min": 85.0,
+      "max": 130.0,
+      "first": 130.0,
+      "last": 118.0,
+      "start": "2026-10-16T08:00:00Z",
+      "end": "2026-10-16T08:07:00Z",
+      "latest": {
+        "id": "00000000-0000-0000-0000-000000000008",
+        "measured_at": "2026-10-16T08:07:00Z",
+        "value": 118.0,
+        "value2": 95.0
+      },
+      "analytics_count": 8,
+      "analytics_tier": "full",
+      "resolved_range": {
+        "unit": "mmHg",
+        "low": null,
+        "high": null,
+        "target": null,
+        "value2_low": null,
+        "value2_high": null,
+        "sources": {
+          "low": "none",
+          "high": "none",
+          "target": "none",
+          "value2_low": "none",
+          "value2_high": "none"
+        },
+        "states": {
+          "low": "absent",
+          "high": "absent",
+          "target": "absent",
+          "value2_low": "absent",
+          "value2_high": "absent"
+        },
+        "lo_inclusive": false,
+        "hi_inclusive": false,
+        "lo2_inclusive": false,
+        "hi2_inclusive": false,
+        "label": "No reference"
+      },
+      "range_method": "unavailable",
+      "covered_seconds": 0.0,
+      "counts": null,
+      "primary_counts": null,
+      "percentages": null,
+      "primary_percentages": null,
+      "value2": {
+        "n": 8,
+        "mean": 72.5,
+        "sd": 15.35298947157477,
+        "sd_population": 14.361406616345072,
+        "min": 55.0,
+        "max": 95.0,
+        "first": 70.0,
+        "last": 95.0,
+        "median": 70.0,
+        "p25": 66.25,
+        "p75": 76.25,
+        "histogram": [
+          {
+            "lo": 55.0,
+            "hi": 58.333333333333336,
+            "count": 2
+          },
+          {
+            "lo": 58.333333333333336,
+            "hi": 61.666666666666664,
+            "count": 0
+          },
+          {
+            "lo": 61.666666666666664,
+            "hi": 65.0,
+            "count": 0
+          },
+          {
+            "lo": 65.0,
+            "hi": 68.33333333333333,
+            "count": 0
+          },
+          {
+            "lo": 68.33333333333333,
+            "hi": 71.66666666666667,
+            "count": 4
+          },
+          {
+            "lo": 71.66666666666667,
+            "hi": 75.0,
+            "count": 0
+          },
+          {
+            "lo": 75.0,
+            "hi": 78.33333333333334,
+            "count": 0
+          },
+          {
+            "lo": 78.33333333333334,
+            "hi": 81.66666666666667,
+            "count": 0
+          },
+          {
+            "lo": 81.66666666666667,
+            "hi": 85.0,
+            "count": 0
+          },
+          {
+            "lo": 85.0,
+            "hi": 88.33333333333334,
+            "count": 0
+          },
+          {
+            "lo": 88.33333333333334,
+            "hi": 91.66666666666667,
+            "count": 0
+          },
+          {
+            "lo": 91.66666666666667,
+            "hi": 95.0,
+            "count": 2
+          }
+        ],
+        "by_hour": [
+          {
+            "hour": 13,
+            "n": 8,
+            "mean": 72.5
+          }
+        ],
+        "by_weekday": [
+          {
+            "weekday": 4,
+            "n": 8,
+            "mean": 72.5
+          }
+        ],
+        "counts": null,
+        "percentages": null,
+        "range_method": "unavailable",
+        "trend": {
+          "delta": 0.0,
+          "older_count": 4,
+          "newer_count": 4,
+          "basis": "per_reading"
+        }
+      },
+      "bp_below_stage1": {
+        "numerator": 4,
+        "denominator": 8,
+        "percentage": 50.0
+      },
+      "trend": {
+        "delta": 0.0,
+        "older_count": 4,
+        "newer_count": 4,
+        "basis": "per_reading"
+      },
+      "suppressed": [
+        {
+          "feature": "range_shares",
+          "reason": "no_reference",
+          "component": "value",
+          "message": null
+        },
+        {
+          "feature": "distributions",
+          "reason": "no_reference",
+          "component": "value",
+          "message": null
+        },
+        {
+          "feature": "verdicts",
+          "reason": "no_reference",
+          "component": "value",
+          "message": null
+        },
+        {
+          "feature": "range_shares",
+          "reason": "no_reference",
+          "component": "value2",
+          "message": null
+        },
+        {
+          "feature": "distributions",
+          "reason": "no_reference",
+          "component": "value2",
+          "message": null
+        },
+        {
+          "feature": "verdicts",
+          "reason": "no_reference",
+          "component": "value2",
+          "message": null
+        },
+        {
+          "feature": "range_shares",
+          "reason": "no_reference",
+          "component": "paired",
+          "message": null
+        },
+        {
+          "feature": "distributions",
+          "reason": "no_reference",
+          "component": "paired",
+          "message": null
+        },
+        {
+          "feature": "verdicts",
+          "reason": "no_reference",
+          "component": "paired",
+          "message": null
+        }
+      ],
+      "suggested_range": {
+        "unit": "mmHg",
+        "low": 90.0,
+        "high": 120.0,
+        "target": null,
+        "value2_low": 60.0,
+        "value2_high": 80.0,
+        "sources": {
+          "low": "general",
+          "high": "general",
+          "target": "none",
+          "value2_low": "general",
+          "value2_high": "general"
+        },
+        "states": {
+          "low": "available",
+          "high": "available",
+          "target": "absent",
+          "value2_low": "available",
+          "value2_high": "available"
+        },
+        "lo_inclusive": true,
+        "hi_inclusive": true,
+        "lo2_inclusive": true,
+        "hi2_inclusive": true,
+        "label": "General reference"
+      }
+    },
+    "glucose_high_only": {
+      "member_id": "00000000-0000-0000-0000-000000000064",
+      "policy_version": 1,
+      "canonical_version": 1,
+      "window_start": "2026-10-02T18:15:00Z",
+      "window_end_exclusive": "2026-10-16T18:15:00Z",
+      "tz": "Asia/Kathmandu",
+      "assumed_utc": false,
+      "generated_at": "2026-10-17T00:00:00Z",
+      "complete": true,
+      "mixed_units": false,
+      "excluded_unconvertible": 0,
+      "latest_observation_excluded": false,
+      "histogram_basis": "per_reading",
+      "patterns_basis": "per_reading",
+      "prompts": [],
+      "urgency": null,
+      "metric_type": "blood_glucose",
+      "custom_metric": null,
+      "unit": "mmol/L",
+      "n": 5,
+      "n_total": 5,
+      "mean": 7.68,
+      "min": 3.4,
+      "max": 12.0,
+      "first": 3.4,
+      "last": 8.0,
+      "sd_population": 2.8861046412075915,
+      "start": "2026-10-16T08:00:00Z",
+      "end": "2026-10-16T09:00:00Z",
+      "analytics_count": 5,
+      "analytics_tier": "full",
+      "resolved_range": {
+        "unit": "mmol/L",
+        "low": null,
+        "high": 10.0,
+        "target": null,
+        "value2_low": null,
+        "value2_high": null,
+        "sources": {
+          "low": "none",
+          "high": "personal",
+          "target": "none",
+          "value2_low": "none",
+          "value2_high": "none"
+        },
+        "states": {
+          "low": "absent",
+          "high": "available",
+          "target": "absent",
+          "value2_low": "absent",
+          "value2_high": "absent"
+        },
+        "lo_inclusive": false,
+        "hi_inclusive": true,
+        "lo2_inclusive": false,
+        "hi2_inclusive": false,
+        "label": "Personal target"
+      },
+      "latest": {
+        "id": "00000000-0000-0000-0000-000000000005",
+        "measured_at": "2026-10-16T09:00:00Z",
+        "value": 8.0,
+        "value2": null
+      },
+      "suppressed": [
+        {
+          "feature": "range_shares",
+          "reason": "no_reference",
+          "component": "value",
+          "message": null
+        }
+      ],
+      "covered_seconds": 3600.0,
+      "range_method": "unavailable",
+      "counts": null,
+      "primary_counts": null,
+      "percentages": null,
+      "primary_percentages": null,
+      "glucose_estimates": {
+        "gmi_percent": 6.6200442419200005,
+        "cv_population_percent": 37.57948751572385,
+        "observed_days": 1,
+        "coverage_note": "Estimate from logged readings"
+      },
+      "trend": {
+        "delta": 4.966666666666666,
+        "older_count": 2,
+        "newer_count": 3,
+        "basis": "per_reading"
+      },
+      "bands": [],
+      "consensus_distributions": {
+        "mmol/L": {
+          "label": "Consensus bands",
+          "unit": "mmol/L",
+          "bands": [
+            {
+              "lo": null,
+              "hi": 3.0,
+              "count": 0,
+              "seconds": 0.0,
+              "key": "very_low",
+              "unit": "mmol/L",
+              "lo_inclusive": false,
+              "hi_inclusive": false
+            },
+            {
+              "lo": 3.0,
+              "hi": 3.9,
+              "count": 1,
+              "seconds": 173.07692307692307,
+              "key": "low",
+              "unit": "mmol/L",
+              "lo_inclusive": true,
+              "hi_inclusive": false
+            },
+            {
+              "lo": 3.9,
+              "hi": 10.0,
+              "count": 3,
+              "seconds": 2376.923076923077,
+              "key": "target",
+              "unit": "mmol/L",
+              "lo_inclusive": true,
+              "hi_inclusive": true
+            },
+            {
+              "lo": 10.0,
+              "hi": 13.9,
+              "count": 1,
+              "seconds": 1050.0,
+              "key": "high",
+              "unit": "mmol/L",
+              "lo_inclusive": false,
+              "hi_inclusive": true
+            },
+            {
+              "lo": 13.9,
+              "hi": null,
+              "count": 0,
+              "seconds": 0.0,
+              "key": "very_high",
+              "unit": "mmol/L",
+              "lo_inclusive": false,
+              "hi_inclusive": false
+            }
+          ],
+          "range_method": "time_weighted_linear_gap_capped_30m",
+          "covered_seconds": 3600.0,
+          "denominator": 3600.0,
+          "denominator_unit": "seconds",
+          "percentages": [
+            0.0,
+            4.807692307692307,
+            66.02564102564104,
+            29.166666666666668,
+            0.0
+          ]
+        },
+        "mg/dL": {
+          "label": "Consensus bands",
+          "unit": "mg/dL",
+          "bands": [
+            {
+              "lo": null,
+              "hi": 54.0,
+              "count": 0,
+              "seconds": 0.0,
+              "key": "very_low",
+              "unit": "mg/dL",
+              "lo_inclusive": false,
+              "hi_inclusive": false
+            },
+            {
+              "lo": 54.0,
+              "hi": 70.0,
+              "count": 1,
+              "seconds": 167.87103296410555,
+              "key": "low",
+              "unit": "mg/dL",
+              "lo_inclusive": true,
+              "hi_inclusive": false
+            },
+            {
+              "lo": 70.0,
+              "hi": 180.0,
+              "count": 3,
+              "seconds": 2376.8259955959056,
+              "key": "target",
+              "unit": "mg/dL",
+              "lo_inclusive": true,
+              "hi_inclusive": true
+            },
+            {
+              "lo": 180.0,
+              "hi": 250.0,
+              "count": 1,
+              "seconds": 1055.3029714399886,
+              "key": "high",
+              "unit": "mg/dL",
+              "lo_inclusive": false,
+              "hi_inclusive": true
+            },
+            {
+              "lo": 250.0,
+              "hi": null,
+              "count": 0,
+              "seconds": 0.0,
+              "key": "very_high",
+              "unit": "mg/dL",
+              "lo_inclusive": false,
+              "hi_inclusive": false
+            }
+          ],
+          "range_method": "time_weighted_linear_gap_capped_30m",
+          "covered_seconds": 3600.0,
+          "denominator": 3600.0,
+          "denominator_unit": "seconds",
+          "percentages": [
+            0.0,
+            4.663084249002932,
+            66.02294432210849,
+            29.31397142888857,
+            0.0
+          ]
+        }
+      },
+      "verdicts": [],
+      "profile": [],
+      "suggested_range": {
+        "unit": "mmol/L",
+        "low": 3.9,
+        "high": null,
+        "target": null,
+        "value2_low": null,
+        "value2_high": null,
+        "sources": {
+          "low": "general",
+          "high": "none",
+          "target": "none",
+          "value2_low": "none",
+          "value2_high": "none"
+        },
+        "states": {
+          "low": "available",
+          "high": "absent",
+          "target": "absent",
+          "value2_low": "absent",
+          "value2_high": "absent"
+        },
+        "lo_inclusive": true,
+        "hi_inclusive": false,
+        "lo2_inclusive": false,
+        "hi2_inclusive": false,
+        "label": "General reference"
+      }
+    }
+  },
+  "condition_summaries": {
+    "general": {
+      "metric_type": "blood_glucose",
+      "custom_metric": null,
+      "unit": "mmol/L",
+      "mixed_units": false,
+      "n": 5,
+      "n_total": 5,
+      "excluded_unconvertible": 0,
+      "canonical_version": 1,
+      "unavailable_reason": null,
+      "start": "2026-10-16T08:00:00Z",
+      "end": "2026-10-16T09:00:00Z",
+      "mean": 9.0,
+      "sd": 0.0,
+      "sd_population": 0.0,
+      "min": 9.0,
+      "max": 9.0,
+      "first": 9.0,
+      "last": 9.0,
+      "median": 9.0,
+      "p25": 9.0,
+      "p75": 9.0,
+      "histogram": [
+        {
+          "lo": 9.0,
+          "hi": 9.0,
+          "count": 5
+        }
+      ],
+      "bands": [],
+      "by_hour": [
+        {
+          "hour": 8,
+          "n": 4,
+          "mean": 9.0
+        },
+        {
+          "hour": 9,
+          "n": 1,
+          "mean": 9.0
+        }
+      ],
+      "by_weekday": [
+        {
+          "weekday": 4,
+          "n": 5,
+          "mean": 9.0
+        }
+      ],
+      "profile": [],
+      "value2": null,
+      "member_id": "00000000-0000-0000-0000-000000000064",
+      "policy_version": 1,
+      "window_start": "2026-10-16T00:00:00Z",
+      "window_end_exclusive": "2026-10-17T00:00:00Z",
+      "tz": "UTC",
+      "assumed_utc": false,
+      "generated_at": "2026-10-17T00:00:00Z",
+      "complete": true,
+      "resolved_range": {
+        "unit": "mmol/L",
+        "low": null,
+        "high": null,
+        "target": null,
+        "value2_low": null,
+        "value2_high": null,
+        "sources": {
+          "low": "none",
+          "high": "none",
+          "target": "none",
+          "value2_low": "none",
+          "value2_high": "none"
+        },
+        "states": {
+          "low": "absent",
+          "high": "absent",
+          "target": "absent",
+          "value2_low": "absent",
+          "value2_high": "absent"
+        },
+        "lo_inclusive": false,
+        "hi_inclusive": false,
+        "lo2_inclusive": false,
+        "hi2_inclusive": false,
+        "label": "No reference"
+      },
+      "prompts": [],
+      "latest": {
+        "id": "00000000-0000-0000-0000-000000000005",
+        "measured_at": "2026-10-16T09:00:00Z",
+        "value": 9.0,
+        "value2": null
+      },
+      "latest_observation_excluded": false,
+      "analytics_tier": "full",
+      "analytics_count": 5,
+      "suppressed": [
+        {
+          "feature": "range_shares",
+          "reason": "no_reference",
+          "component": "value",
+          "message": null
+        },
+        {
+          "feature": "distributions",
+          "reason": "no_reference",
+          "component": "value",
+          "message": null
+        },
+        {
+          "feature": "verdicts",
+          "reason": "no_reference",
+          "component": "value",
+          "message": null
+        }
+      ],
+      "range_method": "unavailable",
+      "covered_seconds": 3600.0,
+      "counts": null,
+      "percentages": null,
+      "primary_counts": null,
+      "primary_percentages": null,
+      "consensus_distributions": {
+        "mmol/L": {
+          "label": "Consensus bands",
+          "unit": "mmol/L",
+          "bands": [
+            {
+              "lo": null,
+              "hi": 3.0,
+              "count": 0,
+              "seconds": 0.0,
+              "key": "very_low",
+              "unit": "mmol/L",
+              "lo_inclusive": false,
+              "hi_inclusive": false
+            },
+            {
+              "lo": 3.0,
+              "hi": 3.9,
+              "count": 0,
+              "seconds": 0.0,
+              "key": "low",
+              "unit": "mmol/L",
+              "lo_inclusive": true,
+              "hi_inclusive": false
+            },
+            {
+              "lo": 3.9,
+              "hi": 10.0,
+              "count": 5,
+              "seconds": 3600.0,
+              "key": "target",
+              "unit": "mmol/L",
+              "lo_inclusive": true,
+              "hi_inclusive": true
+            },
+            {
+              "lo": 10.0,
+              "hi": 13.9,
+              "count": 0,
+              "seconds": 0.0,
+              "key": "high",
+              "unit": "mmol/L",
+              "lo_inclusive": false,
+              "hi_inclusive": true
+            },
+            {
+              "lo": 13.9,
+              "hi": null,
+              "count": 0,
+              "seconds": 0.0,
+              "key": "very_high",
+              "unit": "mmol/L",
+              "lo_inclusive": false,
+              "hi_inclusive": false
+            }
+          ],
+          "range_method": "time_weighted_linear_gap_capped_30m",
+          "covered_seconds": 3600.0,
+          "denominator": 3600.0,
+          "denominator_unit": "seconds",
+          "percentages": [
+            0.0,
+            0.0,
+            100.0,
+            0.0,
+            0.0
+          ]
+        },
+        "mg/dL": {
+          "label": "Consensus bands",
+          "unit": "mg/dL",
+          "bands": [
+            {
+              "lo": null,
+              "hi": 54.0,
+              "count": 0,
+              "seconds": 0.0,
+              "key": "very_low",
+              "unit": "mg/dL",
+              "lo_inclusive": false,
+              "hi_inclusive": false
+            },
+            {
+              "lo": 54.0,
+              "hi": 70.0,
+              "count": 0,
+              "seconds": 0.0,
+              "key": "low",
+              "unit": "mg/dL",
+              "lo_inclusive": true,
+              "hi_inclusive": false
+            },
+            {
+              "lo": 70.0,
+              "hi": 180.0,
+              "count": 5,
+              "seconds": 3600.0,
+              "key": "target",
+              "unit": "mg/dL",
+              "lo_inclusive": true,
+              "hi_inclusive": true
+            },
+            {
+              "lo": 180.0,
+              "hi": 250.0,
+              "count": 0,
+              "seconds": 0.0,
+              "key": "high",
+              "unit": "mg/dL",
+              "lo_inclusive": false,
+              "hi_inclusive": true
+            },
+            {
+              "lo": 250.0,
+              "hi": null,
+              "count": 0,
+              "seconds": 0.0,
+              "key": "very_high",
+              "unit": "mg/dL",
+              "lo_inclusive": false,
+              "hi_inclusive": false
+            }
+          ],
+          "range_method": "time_weighted_linear_gap_capped_30m",
+          "covered_seconds": 3600.0,
+          "denominator": 3600.0,
+          "denominator_unit": "seconds",
+          "percentages": [
+            0.0,
+            0.0,
+            100.0,
+            0.0,
+            0.0
+          ]
+        }
+      },
+      "glucose_estimates": {
+        "gmi_percent": 7.188958096,
+        "cv_population_percent": 0.0,
+        "observed_days": 1,
+        "coverage_note": "Estimate from logged readings"
+      },
+      "trend": {
+        "delta": 0.0,
+        "older_count": 2,
+        "newer_count": 3,
+        "basis": "per_reading"
+      },
+      "daily_totals": null,
+      "bp_below_stage1": null,
+      "verdicts": [],
+      "urgency": null,
+      "histogram_basis": "per_reading",
+      "patterns_basis": "per_reading",
+      "suggested_range": {
+        "unit": "mmol/L",
+        "low": 3.9,
+        "high": 7.8,
+        "target": null,
+        "value2_low": null,
+        "value2_high": null,
+        "sources": {
+          "low": "general",
+          "high": "general",
+          "target": "none",
+          "value2_low": "none",
+          "value2_high": "none"
+        },
+        "states": {
+          "low": "available",
+          "high": "available",
+          "target": "absent",
+          "value2_low": "absent",
+          "value2_high": "absent"
+        },
+        "lo_inclusive": true,
+        "hi_inclusive": true,
+        "lo2_inclusive": false,
+        "hi2_inclusive": false,
+        "label": "General reference"
+      }
+    },
+    "condition": {
+      "metric_type": "blood_glucose",
+      "custom_metric": null,
+      "unit": "mmol/L",
+      "mixed_units": false,
+      "n": 5,
+      "n_total": 5,
+      "excluded_unconvertible": 0,
+      "canonical_version": 1,
+      "unavailable_reason": null,
+      "start": "2026-10-16T08:00:00Z",
+      "end": "2026-10-16T09:00:00Z",
+      "mean": 9.0,
+      "sd": 0.0,
+      "sd_population": 0.0,
+      "min": 9.0,
+      "max": 9.0,
+      "first": 9.0,
+      "last": 9.0,
+      "median": 9.0,
+      "p25": 9.0,
+      "p75": 9.0,
+      "histogram": [
+        {
+          "lo": 9.0,
+          "hi": 9.0,
+          "count": 5
+        }
+      ],
+      "bands": [],
+      "by_hour": [
+        {
+          "hour": 8,
+          "n": 4,
+          "mean": 9.0
+        },
+        {
+          "hour": 9,
+          "n": 1,
+          "mean": 9.0
+        }
+      ],
+      "by_weekday": [
+        {
+          "weekday": 4,
+          "n": 5,
+          "mean": 9.0
+        }
+      ],
+      "profile": [],
+      "value2": null,
+      "member_id": "00000000-0000-0000-0000-000000000064",
+      "policy_version": 1,
+      "window_start": "2026-10-16T00:00:00Z",
+      "window_end_exclusive": "2026-10-17T00:00:00Z",
+      "tz": "UTC",
+      "assumed_utc": false,
+      "generated_at": "2026-10-17T00:00:00Z",
+      "complete": true,
+      "resolved_range": {
+        "unit": "mmol/L",
+        "low": null,
+        "high": null,
+        "target": null,
+        "value2_low": null,
+        "value2_high": null,
+        "sources": {
+          "low": "none",
+          "high": "none",
+          "target": "none",
+          "value2_low": "none",
+          "value2_high": "none"
+        },
+        "states": {
+          "low": "absent",
+          "high": "absent",
+          "target": "absent",
+          "value2_low": "absent",
+          "value2_high": "absent"
+        },
+        "lo_inclusive": false,
+        "hi_inclusive": false,
+        "lo2_inclusive": false,
+        "hi2_inclusive": false,
+        "label": "No reference"
+      },
+      "prompts": [],
+      "latest": {
+        "id": "00000000-0000-0000-0000-000000000005",
+        "measured_at": "2026-10-16T09:00:00Z",
+        "value": 9.0,
+        "value2": null
+      },
+      "latest_observation_excluded": false,
+      "analytics_tier": "full",
+      "analytics_count": 5,
+      "suppressed": [
+        {
+          "feature": "range_shares",
+          "reason": "no_reference",
+          "component": "value",
+          "message": null
+        },
+        {
+          "feature": "distributions",
+          "reason": "no_reference",
+          "component": "value",
+          "message": null
+        },
+        {
+          "feature": "verdicts",
+          "reason": "no_reference",
+          "component": "value",
+          "message": null
+        }
+      ],
+      "range_method": "unavailable",
+      "covered_seconds": 3600.0,
+      "counts": null,
+      "percentages": null,
+      "primary_counts": null,
+      "primary_percentages": null,
+      "consensus_distributions": {
+        "mmol/L": {
+          "label": "Consensus bands",
+          "unit": "mmol/L",
+          "bands": [
+            {
+              "lo": null,
+              "hi": 3.0,
+              "count": 0,
+              "seconds": 0.0,
+              "key": "very_low",
+              "unit": "mmol/L",
+              "lo_inclusive": false,
+              "hi_inclusive": false
+            },
+            {
+              "lo": 3.0,
+              "hi": 3.9,
+              "count": 0,
+              "seconds": 0.0,
+              "key": "low",
+              "unit": "mmol/L",
+              "lo_inclusive": true,
+              "hi_inclusive": false
+            },
+            {
+              "lo": 3.9,
+              "hi": 10.0,
+              "count": 5,
+              "seconds": 3600.0,
+              "key": "target",
+              "unit": "mmol/L",
+              "lo_inclusive": true,
+              "hi_inclusive": true
+            },
+            {
+              "lo": 10.0,
+              "hi": 13.9,
+              "count": 0,
+              "seconds": 0.0,
+              "key": "high",
+              "unit": "mmol/L",
+              "lo_inclusive": false,
+              "hi_inclusive": true
+            },
+            {
+              "lo": 13.9,
+              "hi": null,
+              "count": 0,
+              "seconds": 0.0,
+              "key": "very_high",
+              "unit": "mmol/L",
+              "lo_inclusive": false,
+              "hi_inclusive": false
+            }
+          ],
+          "range_method": "time_weighted_linear_gap_capped_30m",
+          "covered_seconds": 3600.0,
+          "denominator": 3600.0,
+          "denominator_unit": "seconds",
+          "percentages": [
+            0.0,
+            0.0,
+            100.0,
+            0.0,
+            0.0
+          ]
+        },
+        "mg/dL": {
+          "label": "Consensus bands",
+          "unit": "mg/dL",
+          "bands": [
+            {
+              "lo": null,
+              "hi": 54.0,
+              "count": 0,
+              "seconds": 0.0,
+              "key": "very_low",
+              "unit": "mg/dL",
+              "lo_inclusive": false,
+              "hi_inclusive": false
+            },
+            {
+              "lo": 54.0,
+              "hi": 70.0,
+              "count": 0,
+              "seconds": 0.0,
+              "key": "low",
+              "unit": "mg/dL",
+              "lo_inclusive": true,
+              "hi_inclusive": false
+            },
+            {
+              "lo": 70.0,
+              "hi": 180.0,
+              "count": 5,
+              "seconds": 3600.0,
+              "key": "target",
+              "unit": "mg/dL",
+              "lo_inclusive": true,
+              "hi_inclusive": true
+            },
+            {
+              "lo": 180.0,
+              "hi": 250.0,
+              "count": 0,
+              "seconds": 0.0,
+              "key": "high",
+              "unit": "mg/dL",
+              "lo_inclusive": false,
+              "hi_inclusive": true
+            },
+            {
+              "lo": 250.0,
+              "hi": null,
+              "count": 0,
+              "seconds": 0.0,
+              "key": "very_high",
+              "unit": "mg/dL",
+              "lo_inclusive": false,
+              "hi_inclusive": false
+            }
+          ],
+          "range_method": "time_weighted_linear_gap_capped_30m",
+          "covered_seconds": 3600.0,
+          "denominator": 3600.0,
+          "denominator_unit": "seconds",
+          "percentages": [
+            0.0,
+            0.0,
+            100.0,
+            0.0,
+            0.0
+          ]
+        }
+      },
+      "glucose_estimates": {
+        "gmi_percent": 7.188958096,
+        "cv_population_percent": 0.0,
+        "observed_days": 1,
+        "coverage_note": "Estimate from logged readings"
+      },
+      "trend": {
+        "delta": 0.0,
+        "older_count": 2,
+        "newer_count": 3,
+        "basis": "per_reading"
+      },
+      "daily_totals": null,
+      "bp_below_stage1": null,
+      "verdicts": [],
+      "urgency": null,
+      "histogram_basis": "per_reading",
+      "patterns_basis": "per_reading",
+      "suggested_range": {
+        "unit": "mmol/L",
+        "low": 3.9,
+        "high": 10.0,
+        "target": null,
+        "value2_low": null,
+        "value2_high": null,
+        "sources": {
+          "low": "condition",
+          "high": "condition",
+          "target": "none",
+          "value2_low": "none",
+          "value2_high": "none"
+        },
+        "states": {
+          "low": "available",
+          "high": "available",
+          "target": "absent",
+          "value2_low": "absent",
+          "value2_high": "absent"
+        },
+        "lo_inclusive": true,
+        "hi_inclusive": true,
+        "lo2_inclusive": false,
+        "hi2_inclusive": false,
+        "label": "Condition-based target"
+      }
+    }
+  },
+  "accepted_condition_summaries": {
+    "general": {
+      "metric_type": "blood_glucose",
+      "custom_metric": null,
+      "unit": "mmol/L",
+      "mixed_units": false,
+      "n": 5,
+      "n_total": 5,
+      "excluded_unconvertible": 0,
+      "canonical_version": 1,
+      "unavailable_reason": null,
+      "start": "2026-10-16T08:00:00Z",
+      "end": "2026-10-16T09:00:00Z",
+      "mean": 9.0,
+      "sd": 0.0,
+      "sd_population": 0.0,
+      "min": 9.0,
+      "max": 9.0,
+      "first": 9.0,
+      "last": 9.0,
+      "median": 9.0,
+      "p25": 9.0,
+      "p75": 9.0,
+      "histogram": [
+        {
+          "lo": 9.0,
+          "hi": 9.0,
+          "count": 5
+        }
+      ],
+      "bands": [
+        {
+          "lo": null,
+          "hi": 3.9,
+          "count": 0,
+          "seconds": 0.0,
+          "key": "below",
+          "unit": "mmol/L",
+          "lo_inclusive": false,
+          "hi_inclusive": false
+        },
+        {
+          "lo": 3.9,
+          "hi": 7.8,
+          "count": 0,
+          "seconds": 0.0,
+          "key": "within",
+          "unit": "mmol/L",
+          "lo_inclusive": true,
+          "hi_inclusive": true
+        },
+        {
+          "lo": 7.8,
+          "hi": null,
+          "count": 5,
+          "seconds": 3600.0,
+          "key": "above",
+          "unit": "mmol/L",
+          "lo_inclusive": false,
+          "hi_inclusive": false
+        }
+      ],
+      "by_hour": [
+        {
+          "hour": 8,
+          "n": 4,
+          "mean": 9.0
+        },
+        {
+          "hour": 9,
+          "n": 1,
+          "mean": 9.0
+        }
+      ],
+      "by_weekday": [
+        {
+          "weekday": 4,
+          "n": 5,
+          "mean": 9.0
+        }
+      ],
+      "profile": [],
+      "value2": null,
+      "member_id": "00000000-0000-0000-0000-000000000064",
+      "policy_version": 1,
+      "window_start": "2026-10-16T00:00:00Z",
+      "window_end_exclusive": "2026-10-17T00:00:00Z",
+      "tz": "UTC",
+      "assumed_utc": false,
+      "generated_at": "2026-10-17T00:00:00Z",
+      "complete": true,
+      "resolved_range": {
+        "unit": "mmol/L",
+        "low": 3.9,
+        "high": 7.8,
+        "target": null,
+        "value2_low": null,
+        "value2_high": null,
+        "sources": {
+          "low": "personal",
+          "high": "personal",
+          "target": "none",
+          "value2_low": "none",
+          "value2_high": "none"
+        },
+        "states": {
+          "low": "available",
+          "high": "available",
+          "target": "absent",
+          "value2_low": "absent",
+          "value2_high": "absent"
+        },
+        "lo_inclusive": true,
+        "hi_inclusive": true,
+        "lo2_inclusive": false,
+        "hi2_inclusive": false,
+        "label": "Personal target"
+      },
+      "suggested_range": null,
+      "prompts": [],
+      "latest": {
+        "id": "00000000-0000-0000-0000-000000000005",
+        "measured_at": "2026-10-16T09:00:00Z",
+        "value": 9.0,
+        "value2": null
+      },
+      "latest_observation_excluded": false,
+      "analytics_tier": "full",
+      "analytics_count": 5,
+      "suppressed": [],
+      "range_method": "time_weighted_linear_gap_capped_30m",
+      "covered_seconds": 3600.0,
+      "counts": {
+        "below": 0,
+        "within": 0,
+        "above": 5,
+        "denominator": 5,
+        "basis": "per_reading"
+      },
+      "percentages": {
+        "below": 0.0,
+        "within": 0.0,
+        "above": 100.0,
+        "denominator": 3600.0,
+        "denominator_unit": "seconds"
+      },
+      "primary_counts": {
+        "below": 0,
+        "within": 0,
+        "above": 5,
+        "denominator": 5,
+        "basis": "per_reading"
+      },
+      "primary_percentages": {
+        "below": 0.0,
+        "within": 0.0,
+        "above": 100.0,
+        "denominator": 3600.0,
+        "denominator_unit": "seconds"
+      },
+      "consensus_distributions": {
+        "mmol/L": {
+          "label": "Consensus bands",
+          "unit": "mmol/L",
+          "bands": [
+            {
+              "lo": null,
+              "hi": 3.0,
+              "count": 0,
+              "seconds": 0.0,
+              "key": "very_low",
+              "unit": "mmol/L",
+              "lo_inclusive": false,
+              "hi_inclusive": false
+            },
+            {
+              "lo": 3.0,
+              "hi": 3.9,
+              "count": 0,
+              "seconds": 0.0,
+              "key": "low",
+              "unit": "mmol/L",
+              "lo_inclusive": true,
+              "hi_inclusive": false
+            },
+            {
+              "lo": 3.9,
+              "hi": 10.0,
+              "count": 5,
+              "seconds": 3600.0,
+              "key": "target",
+              "unit": "mmol/L",
+              "lo_inclusive": true,
+              "hi_inclusive": true
+            },
+            {
+              "lo": 10.0,
+              "hi": 13.9,
+              "count": 0,
+              "seconds": 0.0,
+              "key": "high",
+              "unit": "mmol/L",
+              "lo_inclusive": false,
+              "hi_inclusive": true
+            },
+            {
+              "lo": 13.9,
+              "hi": null,
+              "count": 0,
+              "seconds": 0.0,
+              "key": "very_high",
+              "unit": "mmol/L",
+              "lo_inclusive": false,
+              "hi_inclusive": false
+            }
+          ],
+          "range_method": "time_weighted_linear_gap_capped_30m",
+          "covered_seconds": 3600.0,
+          "denominator": 3600.0,
+          "denominator_unit": "seconds",
+          "percentages": [
+            0.0,
+            0.0,
+            100.0,
+            0.0,
+            0.0
+          ]
+        },
+        "mg/dL": {
+          "label": "Consensus bands",
+          "unit": "mg/dL",
+          "bands": [
+            {
+              "lo": null,
+              "hi": 54.0,
+              "count": 0,
+              "seconds": 0.0,
+              "key": "very_low",
+              "unit": "mg/dL",
+              "lo_inclusive": false,
+              "hi_inclusive": false
+            },
+            {
+              "lo": 54.0,
+              "hi": 70.0,
+              "count": 0,
+              "seconds": 0.0,
+              "key": "low",
+              "unit": "mg/dL",
+              "lo_inclusive": true,
+              "hi_inclusive": false
+            },
+            {
+              "lo": 70.0,
+              "hi": 180.0,
+              "count": 5,
+              "seconds": 3600.0,
+              "key": "target",
+              "unit": "mg/dL",
+              "lo_inclusive": true,
+              "hi_inclusive": true
+            },
+            {
+              "lo": 180.0,
+              "hi": 250.0,
+              "count": 0,
+              "seconds": 0.0,
+              "key": "high",
+              "unit": "mg/dL",
+              "lo_inclusive": false,
+              "hi_inclusive": true
+            },
+            {
+              "lo": 250.0,
+              "hi": null,
+              "count": 0,
+              "seconds": 0.0,
+              "key": "very_high",
+              "unit": "mg/dL",
+              "lo_inclusive": false,
+              "hi_inclusive": false
+            }
+          ],
+          "range_method": "time_weighted_linear_gap_capped_30m",
+          "covered_seconds": 3600.0,
+          "denominator": 3600.0,
+          "denominator_unit": "seconds",
+          "percentages": [
+            0.0,
+            0.0,
+            100.0,
+            0.0,
+            0.0
+          ]
+        }
+      },
+      "glucose_estimates": {
+        "gmi_percent": 7.188958096,
+        "cv_population_percent": 0.0,
+        "observed_days": 1,
+        "coverage_note": "Estimate from logged readings"
+      },
+      "trend": {
+        "delta": 0.0,
+        "older_count": 2,
+        "newer_count": 3,
+        "basis": "per_reading"
+      },
+      "daily_totals": null,
+      "bp_below_stage1": null,
+      "verdicts": [
+        {
+          "code": "high_range",
+          "severity": "warning",
+          "basis": "latest_reading",
+          "value": 9.0,
+          "value2": null,
+          "window_start": "2026-10-16T00:00:00Z",
+          "window_end_exclusive": "2026-10-17T00:00:00Z",
+          "method": "per_reading",
+          "observed_at": "2026-10-16T09:00:00Z",
+          "observation_id": "00000000-0000-0000-0000-000000000005"
+        },
+        {
+          "code": "high_range",
+          "severity": "warning",
+          "basis": "window_mean",
+          "value": 9.0,
+          "value2": null,
+          "window_start": "2026-10-16T00:00:00Z",
+          "window_end_exclusive": "2026-10-17T00:00:00Z",
+          "method": "per_reading",
+          "observed_at": null,
+          "observation_id": null
+        },
+        {
+          "code": "range_share",
+          "severity": "info",
+          "basis": "window_range_share",
+          "value": null,
+          "value2": null,
+          "window_start": "2026-10-16T00:00:00Z",
+          "window_end_exclusive": "2026-10-17T00:00:00Z",
+          "method": "time_weighted_linear_gap_capped_30m",
+          "observed_at": null,
+          "observation_id": null
+        },
+        {
+          "code": "stable",
+          "severity": "info",
+          "basis": "window_trend",
+          "value": 0.0,
+          "value2": null,
+          "window_start": "2026-10-16T00:00:00Z",
+          "window_end_exclusive": "2026-10-17T00:00:00Z",
+          "method": "per_reading",
+          "observed_at": null,
+          "observation_id": null
+        }
+      ],
+      "urgency": null,
+      "histogram_basis": "per_reading",
+      "patterns_basis": "per_reading"
+    },
+    "condition": {
+      "metric_type": "blood_glucose",
+      "custom_metric": null,
+      "unit": "mmol/L",
+      "mixed_units": false,
+      "n": 5,
+      "n_total": 5,
+      "excluded_unconvertible": 0,
+      "canonical_version": 1,
+      "unavailable_reason": null,
+      "start": "2026-10-16T08:00:00Z",
+      "end": "2026-10-16T09:00:00Z",
+      "mean": 9.0,
+      "sd": 0.0,
+      "sd_population": 0.0,
+      "min": 9.0,
+      "max": 9.0,
+      "first": 9.0,
+      "last": 9.0,
+      "median": 9.0,
+      "p25": 9.0,
+      "p75": 9.0,
+      "histogram": [
+        {
+          "lo": 9.0,
+          "hi": 9.0,
+          "count": 5
+        }
+      ],
+      "bands": [
+        {
+          "lo": null,
+          "hi": 3.9,
+          "count": 0,
+          "seconds": 0.0,
+          "key": "below",
+          "unit": "mmol/L",
+          "lo_inclusive": false,
+          "hi_inclusive": false
+        },
+        {
+          "lo": 3.9,
+          "hi": 10.0,
+          "count": 5,
+          "seconds": 3600.0,
+          "key": "within",
+          "unit": "mmol/L",
+          "lo_inclusive": true,
+          "hi_inclusive": true
+        },
+        {
+          "lo": 10.0,
+          "hi": null,
+          "count": 0,
+          "seconds": 0.0,
+          "key": "above",
+          "unit": "mmol/L",
+          "lo_inclusive": false,
+          "hi_inclusive": false
+        }
+      ],
+      "by_hour": [
+        {
+          "hour": 8,
+          "n": 4,
+          "mean": 9.0
+        },
+        {
+          "hour": 9,
+          "n": 1,
+          "mean": 9.0
+        }
+      ],
+      "by_weekday": [
+        {
+          "weekday": 4,
+          "n": 5,
+          "mean": 9.0
+        }
+      ],
+      "profile": [],
+      "value2": null,
+      "member_id": "00000000-0000-0000-0000-000000000064",
+      "policy_version": 1,
+      "window_start": "2026-10-16T00:00:00Z",
+      "window_end_exclusive": "2026-10-17T00:00:00Z",
+      "tz": "UTC",
+      "assumed_utc": false,
+      "generated_at": "2026-10-17T00:00:00Z",
+      "complete": true,
+      "resolved_range": {
+        "unit": "mmol/L",
+        "low": 3.9,
+        "high": 10.0,
+        "target": null,
+        "value2_low": null,
+        "value2_high": null,
+        "sources": {
+          "low": "personal",
+          "high": "personal",
+          "target": "none",
+          "value2_low": "none",
+          "value2_high": "none"
+        },
+        "states": {
+          "low": "available",
+          "high": "available",
+          "target": "absent",
+          "value2_low": "absent",
+          "value2_high": "absent"
+        },
+        "lo_inclusive": true,
+        "hi_inclusive": true,
+        "lo2_inclusive": false,
+        "hi2_inclusive": false,
+        "label": "Personal target"
+      },
+      "suggested_range": null,
+      "prompts": [],
+      "latest": {
+        "id": "00000000-0000-0000-0000-000000000005",
+        "measured_at": "2026-10-16T09:00:00Z",
+        "value": 9.0,
+        "value2": null
+      },
+      "latest_observation_excluded": false,
+      "analytics_tier": "full",
+      "analytics_count": 5,
+      "suppressed": [],
+      "range_method": "time_weighted_linear_gap_capped_30m",
+      "covered_seconds": 3600.0,
+      "counts": {
+        "below": 0,
+        "within": 5,
+        "above": 0,
+        "denominator": 5,
+        "basis": "per_reading"
+      },
+      "percentages": {
+        "below": 0.0,
+        "within": 100.0,
+        "above": 0.0,
+        "denominator": 3600.0,
+        "denominator_unit": "seconds"
+      },
+      "primary_counts": {
+        "below": 0,
+        "within": 5,
+        "above": 0,
+        "denominator": 5,
+        "basis": "per_reading"
+      },
+      "primary_percentages": {
+        "below": 0.0,
+        "within": 100.0,
+        "above": 0.0,
+        "denominator": 3600.0,
+        "denominator_unit": "seconds"
+      },
+      "consensus_distributions": {
+        "mmol/L": {
+          "label": "Consensus bands",
+          "unit": "mmol/L",
+          "bands": [
+            {
+              "lo": null,
+              "hi": 3.0,
+              "count": 0,
+              "seconds": 0.0,
+              "key": "very_low",
+              "unit": "mmol/L",
+              "lo_inclusive": false,
+              "hi_inclusive": false
+            },
+            {
+              "lo": 3.0,
+              "hi": 3.9,
+              "count": 0,
+              "seconds": 0.0,
+              "key": "low",
+              "unit": "mmol/L",
+              "lo_inclusive": true,
+              "hi_inclusive": false
+            },
+            {
+              "lo": 3.9,
+              "hi": 10.0,
+              "count": 5,
+              "seconds": 3600.0,
+              "key": "target",
+              "unit": "mmol/L",
+              "lo_inclusive": true,
+              "hi_inclusive": true
+            },
+            {
+              "lo": 10.0,
+              "hi": 13.9,
+              "count": 0,
+              "seconds": 0.0,
+              "key": "high",
+              "unit": "mmol/L",
+              "lo_inclusive": false,
+              "hi_inclusive": true
+            },
+            {
+              "lo": 13.9,
+              "hi": null,
+              "count": 0,
+              "seconds": 0.0,
+              "key": "very_high",
+              "unit": "mmol/L",
+              "lo_inclusive": false,
+              "hi_inclusive": false
+            }
+          ],
+          "range_method": "time_weighted_linear_gap_capped_30m",
+          "covered_seconds": 3600.0,
+          "denominator": 3600.0,
+          "denominator_unit": "seconds",
+          "percentages": [
+            0.0,
+            0.0,
+            100.0,
+            0.0,
+            0.0
+          ]
+        },
+        "mg/dL": {
+          "label": "Consensus bands",
+          "unit": "mg/dL",
+          "bands": [
+            {
+              "lo": null,
+              "hi": 54.0,
+              "count": 0,
+              "seconds": 0.0,
+              "key": "very_low",
+              "unit": "mg/dL",
+              "lo_inclusive": false,
+              "hi_inclusive": false
+            },
+            {
+              "lo": 54.0,
+              "hi": 70.0,
+              "count": 0,
+              "seconds": 0.0,
+              "key": "low",
+              "unit": "mg/dL",
+              "lo_inclusive": true,
+              "hi_inclusive": false
+            },
+            {
+              "lo": 70.0,
+              "hi": 180.0,
+              "count": 5,
+              "seconds": 3600.0,
+              "key": "target",
+              "unit": "mg/dL",
+              "lo_inclusive": true,
+              "hi_inclusive": true
+            },
+            {
+              "lo": 180.0,
+              "hi": 250.0,
+              "count": 0,
+              "seconds": 0.0,
+              "key": "high",
+              "unit": "mg/dL",
+              "lo_inclusive": false,
+              "hi_inclusive": true
+            },
+            {
+              "lo": 250.0,
+              "hi": null,
+              "count": 0,
+              "seconds": 0.0,
+              "key": "very_high",
+              "unit": "mg/dL",
+              "lo_inclusive": false,
+              "hi_inclusive": false
+            }
+          ],
+          "range_method": "time_weighted_linear_gap_capped_30m",
+          "covered_seconds": 3600.0,
+          "denominator": 3600.0,
+          "denominator_unit": "seconds",
+          "percentages": [
+            0.0,
+            0.0,
+            100.0,
+            0.0,
+            0.0
+          ]
+        }
+      },
+      "glucose_estimates": {
+        "gmi_percent": 7.188958096,
+        "cv_population_percent": 0.0,
+        "observed_days": 1,
+        "coverage_note": "Estimate from logged readings"
+      },
+      "trend": {
+        "delta": 0.0,
+        "older_count": 2,
+        "newer_count": 3,
+        "basis": "per_reading"
+      },
+      "daily_totals": null,
+      "bp_below_stage1": null,
+      "verdicts": [
+        {
+          "code": "normal_range",
+          "severity": "info",
+          "basis": "latest_reading",
+          "value": 9.0,
+          "value2": null,
+          "window_start": "2026-10-16T00:00:00Z",
+          "window_end_exclusive": "2026-10-17T00:00:00Z",
+          "method": "per_reading",
+          "observed_at": "2026-10-16T09:00:00Z",
+          "observation_id": "00000000-0000-0000-0000-000000000005"
+        },
+        {
+          "code": "normal_range",
+          "severity": "info",
+          "basis": "window_mean",
+          "value": 9.0,
+          "value2": null,
+          "window_start": "2026-10-16T00:00:00Z",
+          "window_end_exclusive": "2026-10-17T00:00:00Z",
+          "method": "per_reading",
+          "observed_at": null,
+          "observation_id": null
+        },
+        {
+          "code": "range_share",
+          "severity": "info",
+          "basis": "window_range_share",
+          "value": null,
+          "value2": null,
+          "window_start": "2026-10-16T00:00:00Z",
+          "window_end_exclusive": "2026-10-17T00:00:00Z",
+          "method": "time_weighted_linear_gap_capped_30m",
+          "observed_at": null,
+          "observation_id": null
+        },
+        {
+          "code": "stable",
+          "severity": "info",
+          "basis": "window_trend",
+          "value": 0.0,
+          "value2": null,
+          "window_start": "2026-10-16T00:00:00Z",
+          "window_end_exclusive": "2026-10-17T00:00:00Z",
+          "method": "per_reading",
+          "observed_at": null,
+          "observation_id": null
+        }
+      ],
+      "urgency": null,
+      "histogram_basis": "per_reading",
+      "patterns_basis": "per_reading"
+    }
+  }
+}

@@ -1,0 +1,6 @@
+# Deliberately tiny. This process holds the master key, so every dependency is attack surface —
+# no database driver, no document parsers, no ML stack. Pinned exactly (supply chain).
+fastapi==0.142.2
+uvicorn[standard]==0.54.0
+pydantic==2.13.5
+cryptography==50.0.2

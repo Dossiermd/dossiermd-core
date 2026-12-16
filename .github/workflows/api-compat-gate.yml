@@ -1,0 +1,99 @@
+name: API compatibility gate
+
+# The pre-merge check that openapi.json stays compatible for clients that are already
+# released. The web bundle is replaced together with the server, but an installed Android or
+# iOS build, a Home Assistant integration and a personal-access-token script keep calling the
+# API they were built against — so a removed operation or field, a narrowed type or a new
+# required request field breaks them the moment the server deploys.
+#
+# scripts/check_openapi_compat.py compares the contract at the pull request's merge base with
+# the contract on its head (the root contract and the public /api/v1 one in
+# `x-dossiermd-pat-v1`) and fails on every breaking change that openapi-compat-allowlist.json
+# does not list with a reason. Its docstring is the rule table; tests/test_openapi_compat.py
+# pins each rule.
+#
+# It is its own workflow, like viewer-gate.yml and docs-gate.yml, because it needs the pull
+# request's BASE: backend.yml can also be called on a push to the default branch, where there is no base
+# to compare with.
+#
+# No path scoping: the job is a checkout and a third of a second of standard-library Python, so
+# a scope step would save nothing, and the job always runs on a ready pull request — a job that
+# does not run produces no check run, and a required check would then wait forever
+# (viewer-gate.yml).
+#
+# TO MAKE THIS A GATE RATHER THAN A SIGNAL it must be added to the branch protection rule for
+# the default branch as a required status check, under exactly this name:
+#
+#     OpenAPI compatibility (released clients)
+#
+# DRAFT PULL REQUESTS DO NOT RUN THIS GATE, for the reasons written up in viewer-gate.yml:
+# mark the pull request ready (`gh pr ready`) for the final checks. To run it on a draft, start
+# it by hand. A manual run compares the branch with its merge base on the `base` input, which
+# defaults to the repository's default branch:
+#
+#     gh api -X POST repos/Dossiermd/dossiermd-core/actions/workflows/api-compat-gate.yml/dispatches \
+#       -f ref=<branch> -f 'inputs[base]=<base branch>'
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_dispatch:
+    inputs:
+      base:
+        description: >-
+          Branch to compare with (the contract at the merge base with it is the "before").
+          Empty means the repository's default branch.
+        type: string
+        default: ""
+
+concurrency:
+  group: api-compat-gate-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  compat:
+    name: OpenAPI compatibility (released clients)
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    # This job reads no secrets — keep it that way. It
+    # needs only git and the runner's own python3: the script is standard library only.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # Full history so the merge base with the base branch can be found.
+          fetch-depth: 0
+      # The extension tree this checkout holds, if any, and with it the full contract.
+      - name: Load the extension tree
+        run: python3 scripts/load_extension_env.py
+      - name: openapi.json is compatible with released clients
+        env:
+          # Refs reach the shell only through the environment, never by interpolation.
+          BASE: ${{ github.base_ref || inputs.base || github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          # The merge base, not the base branch's tip: an operation the base gained after this
+          # branch was cut must not read as "removed" by this branch. (On pull_request the
+          # checkout is the merge commit, whose merge base IS the base tip.) If it cannot be
+          # found the check FAILS rather than passing unchecked.
+          if ! before=$(git merge-base "origin/${BASE}" HEAD); then
+            echo "::error::could not find the merge base with origin/${BASE}, so the API contract was not compared."
+            exit 1
+          fi
+          # An extension tree's full contract (core plus extension) is held to released clients
+          # too. Before the edition split openapi.json was the full contract and there is no core
+          # to compare with: then the full check alone runs, and it covers every operation the
+          # core keeps.
+          full="${DM_EXTENSION_DIR:+$DM_EXTENSION_DIR/openapi.json}"
+          if [ -n "$full" ] && [ -f "$full" ] && ! git cat-file -e "${before}:${full}" 2>/dev/null; then
+            echo "comparing ${full} with openapi.json at ${before} (before the edition split)."
+            python3 scripts/check_openapi_compat.py --base "${before}:openapi.json" --head "$full"
+            exit 0
+          fi
+          echo "comparing openapi.json at ${before} (merge base with origin/${BASE}) with this change."
+          python3 scripts/check_openapi_compat.py --base "${before}:openapi.json" --head openapi.json
+          if [ -n "$full" ] && [ -f "$full" ]; then
+            python3 scripts/check_openapi_compat.py --base "${before}:${full}" --head "$full"
+          fi

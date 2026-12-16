@@ -1,0 +1,176 @@
+import { ResolvedFlagFixture } from "@/test/ResolvedFlagFixture";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { DicomSeriesViewer } from "./DicomSeriesViewer";
+import { api, NetworkError } from "@/lib/api";
+import { renderDicomToPng } from "@/lib/dicom";
+import type { DocumentCollectionDetail } from "@/lib/types";
+import { cleanupFlagHarness, renderFlagHarness } from "@/test/featureFlagHarness";
+
+// The rasteriser is exercised by lib/dicom's own tests; here only the viewer's handling of
+// "fetched and decoded" vs "fetched, can't decode" vs "never fetched" matters.
+vi.mock("@/lib/dicom", () => ({
+  isViewableImageSlice: () => true,
+  renderDicomToPng: vi.fn(async () => "data:image/png;base64,AAAA"),
+  describeDicom: vi.fn(async () => "JPEG 2000 (compressed)."),
+}));
+
+function slice(id: string) {
+  return { id, filename: `${id}.dcm`, content_type: "application/dicom", scan_status: "clean" };
+}
+
+function collection(...ids: string[]) {
+  return { id: "collection-1", documents: ids.map(slice) } as unknown as DocumentCollectionDetail;
+}
+
+/** A downloaded slice: the viewer only ever reads its bytes. */
+function bytes(): Blob {
+  return new Blob([new Uint8Array(128), "DICM"], { type: "application/dicom" });
+}
+
+function deferred<T>() {
+  let resolve!: (v: T) => void;
+  const promise = new Promise<T>((r) => (resolve = r));
+  return { promise, resolve };
+}
+
+function renderViewer() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}><ResolvedFlagFixture familyId="family-1" userId="user-a">
+      <DicomSeriesViewer
+        familyId="family-1"
+        collectionId="collection-1"
+        name="CT head"
+        trigger={<button type="button">Open series</button>}
+      />
+    </ResolvedFlagFixture></QueryClientProvider>,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Open series" }));
+}
+
+beforeEach(() => {
+  vi.mocked(renderDicomToPng).mockReset();
+  vi.mocked(renderDicomToPng).mockImplementation(async () => "data:image/png;base64,AAAA");
+});
+
+afterEach(() => {
+  cleanupFlagHarness();
+});
+
+describe("DicomSeriesViewer on a degraded network", () => {
+  it("opens and renders a slice during a same-scope flag error", async () => {
+    const flags = vi.spyOn(api, "featureFlags").mockResolvedValue({ documents: true, imaging_viewer: true });
+    vi.spyOn(api, "getCollection").mockResolvedValue(collection("s1"));
+    const download = vi.spyOn(api, "downloadDocument").mockResolvedValue(bytes());
+    const h = renderFlagHarness(<DicomSeriesViewer familyId="family-a" collectionId="collection-1" name="CT head"
+      trigger={<button>Open series</button>} />);
+    await waitFor(() => expect(h.client.getQueriesData({ queryKey: ["feature-flags"] })[0][1]).toEqual({ documents: true, imaging_viewer: true }));
+    flags.mockRejectedValue(new Error("unreachable"));
+    await act(async () => { await h.client.invalidateQueries({ queryKey: ["feature-flags"] }); });
+    await screen.findByText("Couldn't check whether this page is available. Try again.");
+    fireEvent.click(screen.getByRole("button", { name: "Open series" }));
+    expect(await screen.findByRole("img", { name: "s1.dcm" })).toBeTruthy();
+    expect(download).toHaveBeenCalledTimes(1);
+    expect(download.mock.calls[0][2]!.aborted).toBe(false);
+    expect(screen.queryByText(/Availability check failed|Read superseded/)).toBeNull();
+  });
+
+  it("uses custom slice names in the caption and image description", async () => {
+    const detail = collection("s1");
+    detail.documents[0].display_name = "Left knee scan";
+    vi.spyOn(api, "getCollection").mockResolvedValue(detail);
+    vi.spyOn(api, "downloadDocument").mockResolvedValue(bytes());
+    renderViewer();
+    expect(await screen.findByRole("img", { name: "Left knee scan" })).toBeTruthy();
+    expect(screen.getByText("Left knee scan")).toBeTruthy();
+    expect(detail.documents[0].filename).toBe("s1.dcm");
+  });
+
+  it("a slice that failed to download is not reported as unsupported DICOM", async () => {
+    vi.spyOn(api, "getCollection").mockResolvedValue(collection("s1"));
+    const download = vi
+      .spyOn(api, "downloadDocument")
+      .mockRejectedValueOnce(new NetworkError())
+      .mockResolvedValueOnce(bytes());
+    renderViewer();
+
+    expect(await screen.findByText(/couldn.t load this slice/i)).toBeTruthy();
+    expect(screen.queryByText(/unsupported dicom/i)).toBeNull();
+    expect(screen.queryByText(/can.t be previewed/i)).toBeNull();
+    // A failure is not cached: nothing re-fetches on its own, but Try again does.
+    expect(download).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole("button", { name: /try again/i }));
+
+    expect(await screen.findByRole("img", { name: "s1.dcm" })).toBeTruthy();
+    expect(download).toHaveBeenCalledTimes(2);
+  });
+
+  it("a slice that downloaded but can't be decoded still says so", async () => {
+    vi.spyOn(api, "getCollection").mockResolvedValue(collection("s1"));
+    vi.spyOn(api, "downloadDocument").mockResolvedValue(bytes());
+    vi.mocked(renderDicomToPng).mockResolvedValue(null);
+    renderViewer();
+
+    expect(await screen.findByText(/can.t be previewed in the browser/i)).toBeTruthy();
+    expect(screen.getByText(/JPEG 2000/)).toBeTruthy();
+    expect(screen.queryByText(/couldn.t load this slice/i)).toBeNull();
+  });
+
+  it("a collection that failed to load is not called empty", async () => {
+    const read = vi
+      .spyOn(api, "getCollection")
+      .mockRejectedValueOnce(new NetworkError())
+      .mockResolvedValueOnce(collection("s1"));
+    vi.spyOn(api, "downloadDocument").mockResolvedValue(bytes());
+    renderViewer();
+
+    expect(await screen.findByText(/couldn.t load this collection/i)).toBeTruthy();
+    expect(screen.queryByText(/this collection is empty/i)).toBeNull();
+    expect(screen.queryByText(/0 images/)).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: /try again/i }));
+
+    expect(await screen.findByRole("img", { name: "s1.dcm" })).toBeTruthy();
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+
+  it("a neighbour slice finishing first does not strand the current one on a spinner", async () => {
+    vi.spyOn(api, "getCollection").mockResolvedValue(collection("s1", "s2"));
+    const first = deferred<Blob>();
+    const second = deferred<Blob>();
+    vi.spyOn(api, "downloadDocument").mockImplementation(async (_f, id) =>
+      id === "s1" ? first.promise : second.promise,
+    );
+    renderViewer();
+
+    await waitFor(() => expect(api.downloadDocument).toHaveBeenCalledTimes(2));
+    // The neighbour lands first and re-renders the viewer; the slice on screen lands after.
+    second.resolve(bytes());
+    await waitFor(() => expect(renderDicomToPng).toHaveBeenCalledTimes(1));
+    first.resolve(bytes());
+
+    expect(await screen.findByRole("img", { name: "s1.dcm" })).toBeTruthy();
+  });
+});
+
+it.each(["svg", "html"])("sliceDownloadUsesByteDecision: %s", async (suffix) => {
+  const id = "00000000-0000-0000-0000-000000000024";
+  const detail = collection(id);
+  detail.documents[0].filename = `result.${suffix}`;
+  const raw = new Blob(["<svg onload=\"alert('FS_EXEC')\"></svg>"], { type: "application/dicom" });
+  vi.spyOn(api, "getCollection").mockResolvedValue(detail);
+  vi.spyOn(api, "downloadDocument").mockResolvedValue(raw);
+  vi.mocked(renderDicomToPng).mockResolvedValue(null);
+  const url = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:save");
+  const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+  renderViewer();
+  fireEvent.click(await screen.findByRole("button", { name: "Download slice" }));
+  await waitFor(() => expect(click).toHaveBeenCalledOnce());
+  expect((click.mock.contexts[0] as HTMLAnchorElement).download).toBe(`${id}.bin`);
+  expect((url.mock.calls[0][0] as Blob).type).toBe("application/octet-stream");
+  expect(await (url.mock.calls[0][0] as Blob).text()).toBe(await raw.text());
+  expect(renderDicomToPng).not.toHaveBeenCalled();
+});

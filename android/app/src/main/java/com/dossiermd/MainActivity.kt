@@ -1,0 +1,113 @@
+package com.dossiermd
+
+import android.app.Application
+import android.content.Intent
+import android.os.Build
+import android.os.Bundle
+import androidx.activity.compose.setContent
+import androidx.fragment.app.FragmentActivity
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import com.dossiermd.data.TokenStore
+import com.dossiermd.ui.AppRoot
+import com.dossiermd.ui.AuthState
+import com.dossiermd.ui.HubShortcutSync
+import com.dossiermd.ui.HubShortcutsRefresh
+import com.dossiermd.ui.LocalHubProfileUpdated
+import com.dossiermd.ui.MainViewModel
+import com.dossiermd.ui.setSecure
+import com.dossiermd.ui.DebugRouteEntry
+import com.dossiermd.ui.PendingNav
+import com.dossiermd.ui.pendingNavDestination
+import kotlinx.coroutines.runBlocking
+
+/**
+ * Single Compose host. Also the (aliased) target for Health Connect's
+ * privacy-rationale intents declared in the manifest — landing here is fine; the
+ * Health screen explains why we read vitals. The theme (light/dark/system) is applied
+ * inside AppRoot so the in-app appearance toggle takes effect immediately.
+ *
+ * A tapped system notification or hub shortcut may carry [EXTRA_NAV_ROUTE];
+ * we hand it to [PendingNav] for the Compose tree to navigate to.
+ *
+ * Extends [FragmentActivity] (not bare ComponentActivity) because
+ * androidx.biometric's BiometricPrompt hosts itself in a fragment and requires a
+ * FragmentActivity to show the fingerprint/face dialog (see data/AppLock.kt).
+ */
+class MainActivity : FragmentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        // The recents thumbnail is the half nobody opts into: it is captured by the system when
+        // the app is backgrounded, so a medical record sits in the task switcher for anyone who
+        // picks the phone up. Suppressing just the thumbnail costs the user nothing — unlike
+        // FLAG_SECURE it does not confiscate their own screenshots — so it is unconditional.
+        // API 33+ only; minSdk is 26, so below that the lock-aware FLAG_SECURE default is the
+        // entire mitigation.
+        // ↔ iOS App/ScenePrivacyCover.swift ScenePrivacyCoverController: unconditional switcher privacy.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            setRecentsScreenshotEnabled(false)
+        }
+        applySecureScreen()
+        handleIntent(intent)
+        setContent {
+            // Same activity owner and key as AppRoot: no second session or recovery loop.
+            val vm: MainViewModel = viewModel(factory = viewModelFactory {
+                initializer { MainViewModel(this[APPLICATION_KEY] as Application) }
+            })
+            val session = (vm.auth as? AuthState.LoggedIn)?.session
+            // No session while the app lock is up (or the locked app is away): the launcher labels
+            // stay removed until the unlock, and a rebuild in flight is cancelled with the effect.
+            HubShortcutSync(vm.repo, session.takeIf { vm.launcherShortcutsAllowed })
+            CompositionLocalProvider(LocalHubProfileUpdated provides { _ ->
+                vm.reloadSession()
+            }) { AppRoot() }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        HubShortcutsRefresh.bump()
+        // Re-apply on every return so toggling the Settings switch takes effect on the next
+        // foreground — and so the flag is set BEFORE the app is backgrounded (which is when the
+        // recent-apps thumbnail is captured).
+        applySecureScreen()
+    }
+
+    /** Block screenshots + hide app contents in the recent-apps switcher when the privacy
+     *  setting is on (FLAG_SECURE). A one-shot pref read at start/resume — no reactive Flow.
+     *  The predicate now follows the app lock when the user has expressed no preference; see
+     *  [TokenStore.secureScreenEnabled]. */
+    private fun applySecureScreen() {
+        window.setSecure(runBlocking { TokenStore(applicationContext).secureScreenEnabled() })
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIntent(intent)
+    }
+
+    private fun handleIntent(intent: Intent?) {
+        navRouteFromIntent(intent)?.let { PendingNav.route = it }
+        DebugRouteEntry.receive(intent?.getStringExtra(DebugRouteEntry.EXTRA_ROUTE))
+        // OAuth wearable connect: the provider redirected to dossiermd://oauth-callback?code&state.
+        val data = intent?.data
+        if (data?.scheme == "dossiermd" && data.host == "oauth-callback") {
+            val code = data.getQueryParameter("code")
+            val state = data.getQueryParameter("state")
+            if (code != null && state != null) {
+                com.dossiermd.ui.PendingOAuth.deliver(code, state)
+            }
+        }
+    }
+
+    companion object {
+        const val EXTRA_NAV_ROUTE = "nav_route"
+    }
+}
+
+internal fun navRouteFromIntent(intent: Intent?): String? =
+    pendingNavDestination(intent?.getStringExtra(MainActivity.EXTRA_NAV_ROUTE))

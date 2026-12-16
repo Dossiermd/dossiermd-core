@@ -1,0 +1,199 @@
+name: Sharing portability browser
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_dispatch: {}
+permissions:
+  contents: read
+concurrency:
+  group: sharing-portability-browser-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  browser:
+    name: sharing-portability-browser
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    # It reads no secret — keep it that way.
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      db:
+        image: pgvector/pgvector:pg16@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f
+        env:
+          POSTGRES_USER: dossiermd
+          POSTGRES_PASSWORD: dossiermd
+          POSTGRES_DB: dossiermd
+        ports:
+        - 5432:5432
+        options: --health-cmd "pg_isready -U dossiermd" --health-interval 10s --health-timeout
+          5s --health-retries 10
+      redis:
+        image: redis:7-alpine@sha256:6ab0b6e7381779332f97b8ca76193e45b0756f38d4c0dcda72dbb3c32061ab99
+        ports:
+        - 6379:6379
+        options: --health-cmd "redis-cli ping" --health-interval 10s --health-timeout
+          5s --health-retries 10
+    env:
+      DM_DATABASE_URL: postgresql+asyncpg://dossiermd:dossiermd@127.0.0.1:5432/dossiermd
+      DM_REDIS_URL: redis://127.0.0.1:6379/15
+      DM_MASTER_KEY: "DossierMDTestOnlyMasterKeyNotARealSecret000="
+      DM_JWT_SECRET: ci-test-only-jwt-secret-not-a-real-secret-0
+      DM_ENVIRONMENT: development
+      DM_DEPLOYMENT_KIND: self_hosted
+      DM_EMAIL_VERIFICATION: "false"
+      DM_BROWSER_COOKIE_MODE: loopback
+      # The built web client signs in through the cookie browser transport, which `prepare` (the
+      # default) answers 503 session_not_enabled: no sign-in, so no "Before you start" dialog.
+      DM_SESSION_MODE: enforce
+      DM_ARCHIVE_IMPORT_ENABLED: "false"
+      DM_AUTO_CREATE_SCHEMA: "false"
+      DM_EMBEDDING_BACKEND: local-stub
+      # Startup verifies the erasure ledger index and refuses when its store is not
+      # writable. db-backed blobs keep it in this directory; the default under /var/lib is not
+      # writable by the runner user, so the api and worker exited before /health/ready.
+      DM_ERASURE_LEDGER_DIR: /tmp/dossiermd-erasure-ledger
+      DM_CORS_ORIGINS: '["http://localhost:7401"]'
+      VITE_API_URL: http://localhost:7400
+      VITE_BROWSER_CREDENTIALS: include
+      E2E_API_URL: http://localhost:7400
+      E2E_BASE_URL: http://localhost:7401
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Relevant changes
+        id: scope
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" != pull_request ]; then
+            echo 'run=true' >> "$GITHUB_OUTPUT"
+          elif ! changed="$(git diff --name-only "$BASE" HEAD)"; then
+            echo 'run=true' >> "$GITHUB_OUTPUT"
+          elif grep -qE '^(app/|migrations/|shared/|web/|tests/test_workflow_scope_checks\.py|requirements[^/]*\.txt|pyproject\.toml|package(-lock)?\.json|\.github/workflows/sharing-portability-browser-gate\.yml)$|^(app/|migrations/|shared/|web/)' <<< "$changed"; then
+            echo 'run=true' >> "$GITHUB_OUTPUT"
+          # The backend of an extension tree (scripts/load_extension_env.py), when there is one.
+          elif extension="$(python3 scripts/load_extension_env.py --get DM_EXTENSION_DIR)" \
+            && [ -n "$extension" ] && grep -qE "^${extension}/backend/" <<< "$changed"; then
+            echo 'run=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'run=false' >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        if: steps.scope.outputs.run == 'true'
+        with:
+          python-version: "3.14"
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        if: steps.scope.outputs.run == 'true'
+        with:
+          node-version: "24"
+      - name: Install committed Python and app locks
+        if: steps.scope.outputs.run == 'true'
+        run: |
+          pip install --require-hashes --no-deps -r requirements-build.txt
+          pip install --require-hashes --no-deps --no-build-isolation -r requirements-dev.txt
+          pip install --no-deps --no-build-isolation .
+          extension="$(python3 scripts/load_extension_env.py --get DM_EXTENSION_DIR)"
+          if [ -n "$extension" ]; then pip install --no-deps --no-build-isolation "./$extension"; fi
+          npm --prefix shared ci --ignore-scripts
+          npm --prefix web ci --ignore-scripts
+          npm run build:shared
+      - name: Install independent browser lock
+        if: steps.scope.outputs.run == 'true'
+        working-directory: web/e2e
+        run: npm ci --ignore-scripts
+      - name: Verify browser project discovery
+        if: steps.scope.outputs.run == 'true'
+        working-directory: web/e2e
+        run: node --test project-discovery.test.cjs
+      - name: Provision locked Chromium and system libraries
+        if: steps.scope.outputs.run == 'true'
+        working-directory: web/e2e
+        # --with-deps apt-gets the browser's libraries.
+        run: npx playwright install --with-deps chromium
+      - name: Migrate disposable PostgreSQL
+        if: steps.scope.outputs.run == 'true'
+        # The core chain, then the chain of the extension tree this checkout holds, if any: the
+        # suite loads that extension.
+        run: |
+          DM_EXTENSIONS="$(python3 scripts/load_extension_env.py --get DM_EXTENSIONS)"
+          export DM_EXTENSIONS
+          PYTHONPATH="$PWD" python -m app.cli migrate
+      # doctor-sharing.spec.ts shares a note-only hub; hub_builder is seeded OFF.
+      # The disposable service database only, before the API starts.
+      - name: Enable the hub builder on the disposable database
+        if: steps.scope.outputs.run == 'true'
+        env:
+          PGPASSWORD: dossiermd
+        run: psql -h 127.0.0.1 -U dossiermd -d dossiermd -v ON_ERROR_STOP=1 -c "UPDATE feature_flags SET default_enabled = true, rules = '{}' WHERE key = 'hub_builder'"
+      - name: Start disposable stack
+        if: steps.scope.outputs.run == 'true'
+        run: |
+          set -euo pipefail
+          # Local logs may contain console mail capabilities: NEVER upload them.
+          mkdir -p "$RUNNER_TEMP/portability"
+          for service in api worker web; do
+            case "$service" in
+              api) command=(python -m uvicorn app.main:app --host 127.0.0.1 --port 7400 --no-access-log --no-proxy-headers) ;;
+              worker) command=(python -m arq app.worker.main.WorkerSettings) ;;
+              web) command=(npm --prefix web run dev -- --host 127.0.0.1 --port 7401) ;;
+            esac
+            setsid "${command[@]}" > "$RUNNER_TEMP/portability/$service.log" 2>&1 &
+            echo "$!" > "$RUNNER_TEMP/portability/$service.pid"
+          done
+          for attempt in $(seq 1 60); do
+            if curl --silent --fail http://localhost:7400/health/ready > /dev/null && curl --silent --fail http://localhost:7401 > /dev/null; then
+              exit 0
+            fi
+            sleep 1
+          done
+          echo 'Disposable portability stack did not become ready within 60 seconds.'
+          exit 1
+      # The dev server answers "/" before it has compiled the app, so the first test's 15 s
+      # sign-in wait paid for the cold compile. Render the sign-in form once before the tests.
+      - name: Warm the dev server until sign-in renders
+        if: steps.scope.outputs.run == 'true'
+        working-directory: web/e2e
+        run: >-
+          node -e "const { chromium } = require('@playwright/test'); (async () => {
+          const browser = await chromium.launch(); const page = await browser.newPage();
+          await page.goto('http://localhost:7401/login', { timeout: 120000 });
+          await page.getByLabel('Email', { exact: true }).waitFor({ timeout: 120000 });
+          await browser.close(); })().catch(error => { console.error('Sign-in never rendered:', error.message); process.exit(1); });"
+      - name: Real shell and download proof
+        if: steps.scope.outputs.run == 'true'
+        working-directory: web/e2e
+        # Before each new fictional account, helpers.ts clears ONLY the per-network sign-up and
+        # browser-admission buckets in this job's own Redis service (as the built-browser gate does).
+        env:
+          E2E_PORTABILITY_REDIS_CONTAINER: ${{ job.services.redis.id }}
+        run: npx playwright test --project=sharing-portability-browser
+      - name: Fictional screenshots only
+        if: always() && steps.scope.outputs.run == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.1
+        with:
+          name: sharing-portability-fictional-screenshots
+          if-no-files-found: ignore
+          path: |
+            web/e2e/portability-artifacts/your-data-390.png
+            web/e2e/portability-artifacts/portability-plan-390.png
+            web/e2e/portability-artifacts/portability-plan-840.png
+      # Traces exist only for a failed test (retain-on-failure); fictional data, short-lived.
+      - name: Failure traces
+        if: always() && steps.scope.outputs.run == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.1
+        with:
+          name: sharing-portability-failure-traces
+          if-no-files-found: ignore
+          retention-days: 3
+          path: web/e2e/test-results/**/trace.zip
+      - name: Stop disposable stack
+        if: always() && steps.scope.outputs.run == 'true'
+        run: |
+          for service in api worker web; do
+            pidfile="$RUNNER_TEMP/portability/$service.pid"
+            if [ -f "$pidfile" ]; then kill -- -"$(cat "$pidfile")" 2>/dev/null || true; fi
+          done
+          rm -rf "$RUNNER_TEMP/portability"

@@ -1,0 +1,151 @@
+"""Aggregate API router."""
+
+from fastapi import APIRouter
+
+from app.api import (
+    admin,
+    admin_auth,
+    admin_secops,
+    assessments,
+    assistant,
+    audit,
+    auth,
+    auth_email,
+    breakglass,
+    browser_sessions,
+    capabilities,
+    care_team,
+    caregiver,
+    connections,
+    cycle,
+    data,
+    data_quality,
+    developer,
+    devices,
+    documents,
+    episodes,
+    events,
+    exercise,
+    family_erase,
+    genetics,
+    health,
+    history,
+    hubs,
+    immunization,
+    inbound_address,
+    inbound_senders,
+    inbound_webhook,
+    inbox,
+    inbox_filing,
+    instance,
+    insurance,
+    intake,
+    integrations,
+    journal,
+    lab,
+    lifestyle,
+    links,
+    me_mcp,
+    measurement,
+    members,
+    newborn,
+    nutrition,
+    nutrition_estimate,
+    observability,
+    opaque_auth,
+    outward,
+    passkeys,
+    pregnancy,
+    public,
+    records,
+    reports,
+    schedule,
+    search,
+    sharing,
+    sleep,
+    supplement,
+    travel,
+    treatment,
+    triggers,
+    units,
+    users,
+    voice,
+    wellknown_oauth,
+)
+from app.extensions import extension_routers
+
+api_router = APIRouter()
+api_router.include_router(health.router)
+api_router.include_router(instance.router)
+api_router.include_router(assistant.router)
+api_router.include_router(events.router)
+api_router.include_router(auth.router)
+api_router.include_router(opaque_auth.router)
+api_router.include_router(browser_sessions.router)
+api_router.include_router(auth_email.router)
+api_router.include_router(passkeys.router)
+api_router.include_router(users.router)
+api_router.include_router(developer.router)
+api_router.include_router(me_mcp.router)
+api_router.include_router(wellknown_oauth.router)
+api_router.include_router(devices.router)
+api_router.include_router(units.router)
+api_router.include_router(family_erase.router)
+api_router.include_router(connections.router)
+api_router.include_router(links.router)
+api_router.include_router(members.router)
+api_router.include_router(records.router)
+api_router.include_router(reports.router)
+api_router.include_router(schedule.router)
+api_router.include_router(measurement.router)
+api_router.include_router(measurement.bounds_router)
+api_router.include_router(episodes.router)
+api_router.include_router(care_team.router)
+api_router.include_router(caregiver.router)
+api_router.include_router(insurance.router)
+api_router.include_router(newborn.router)
+api_router.include_router(genetics.router)
+api_router.include_router(treatment.router)
+api_router.include_router(triggers.router)
+api_router.include_router(hubs.router)
+api_router.include_router(breakglass.router)
+api_router.include_router(outward.router)
+api_router.include_router(data_quality.router)
+api_router.include_router(sleep.router)
+api_router.include_router(cycle.router)
+api_router.include_router(pregnancy.router)
+api_router.include_router(immunization.router)
+api_router.include_router(travel.router)
+api_router.include_router(nutrition.router)
+api_router.include_router(nutrition_estimate.router)
+api_router.include_router(exercise.router)
+api_router.include_router(supplement.router)
+api_router.include_router(voice.router)
+api_router.include_router(integrations.router)
+api_router.include_router(lab.router)
+api_router.include_router(lifestyle.router)
+api_router.include_router(journal.router)
+api_router.include_router(assessments.router)
+api_router.include_router(intake.router)
+api_router.include_router(documents.router)
+api_router.include_router(inbox.router)
+api_router.include_router(inbox_filing.router)
+api_router.include_router(inbound_address.router)
+api_router.include_router(inbound_senders.router)
+api_router.include_router(inbound_webhook.router)
+api_router.include_router(sharing.router)
+api_router.include_router(history.router)
+api_router.include_router(search.router)
+api_router.include_router(data.router)
+api_router.include_router(audit.router)
+api_router.include_router(admin_auth.router)
+api_router.include_router(admin.router)
+api_router.include_router(observability.router)
+api_router.include_router(admin_secops.router)
+# Routers of the extensions named in DM_EXTENSIONS (app/extensions.py). Before the wildcard
+# routes below, like every other router.
+for _extension_router in extension_routers():
+    api_router.include_router(_extension_router)
+# Explicitly before the /shared wildcard routes (tests/test_capability_transport.py).
+api_router.include_router(capabilities.router)
+api_router.include_router(public.router)

@@ -1,0 +1,144 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-feature android:name="android.hardware.type.watch" />
+
+    <!-- No INTERNET permission, deliberately. The watch app has no API client, no token store and
+         no key material: every byte it shows arrived over the Data Layer from an already
+         authenticated phone. Not asking for the permission is what makes that checkable. -->
+
+    <application
+        android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:fullBackupContent="@xml/backup_rules"
+        android:icon="@drawable/ic_dossiermd"
+        android:label="@string/app_name"
+        android:supportsRtl="true">
+        <!-- TETHERED, not standalone. The watch cannot sign in, cannot reach the API and shows
+             nothing at all until the phone app pushes to it — so claiming standalone would be
+             false, and would let Play install it on a watch paired to an iPhone where it could
+             never receive a single payload. -->
+        <meta-data
+            android:name="com.google.android.wearable.standalone"
+            android:value="false" />
+
+        <!-- Receives the reduced glance payload. Path-filtered so we are not woken for anything
+             else on the Data Layer. -->
+        <service
+            android:name=".GlanceListenerService"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.google.android.gms.wearable.DATA_CHANGED" />
+                <data
+                    android:scheme="wear"
+                    android:host="*"
+                    android:pathPrefix="/dossiermd/glance" />
+            </intent-filter>
+        </service>
+
+        <!-- Complications. UPDATE_PERIOD_SECONDS=0 everywhere: these never poll, they are pushed
+             by GlanceListenerService when the phone sends new data. -->
+
+        <service
+            android:name=".ReadinessComplicationService"
+            android:exported="true"
+            android:icon="@drawable/ic_dossiermd"
+            android:label="@string/complication_readiness"
+            android:permission="com.google.android.wearable.permission.BIND_COMPLICATION_PROVIDER">
+            <intent-filter>
+                <action android:name="android.support.wearable.complications.ACTION_COMPLICATION_UPDATE_REQUEST" />
+            </intent-filter>
+            <meta-data
+                android:name="android.support.wearable.complications.SUPPORTED_TYPES"
+                android:value="RANGED_VALUE,SHORT_TEXT" />
+            <meta-data
+                android:name="android.support.wearable.complications.UPDATE_PERIOD_SECONDS"
+                android:value="0" />
+        </service>
+
+        <service
+            android:name=".DosesComplicationService"
+            android:exported="true"
+            android:icon="@drawable/ic_dossiermd"
+            android:label="@string/complication_doses"
+            android:permission="com.google.android.wearable.permission.BIND_COMPLICATION_PROVIDER">
+            <intent-filter>
+                <action android:name="android.support.wearable.complications.ACTION_COMPLICATION_UPDATE_REQUEST" />
+            </intent-filter>
+            <meta-data
+                android:name="android.support.wearable.complications.SUPPORTED_TYPES"
+                android:value="RANGED_VALUE,SHORT_TEXT" />
+            <meta-data
+                android:name="android.support.wearable.complications.UPDATE_PERIOD_SECONDS"
+                android:value="0" />
+        </service>
+
+        <service
+            android:name=".NextReminderComplicationService"
+            android:exported="true"
+            android:icon="@drawable/ic_dossiermd"
+            android:label="@string/complication_next"
+            android:permission="com.google.android.wearable.permission.BIND_COMPLICATION_PROVIDER">
+            <intent-filter>
+                <action android:name="android.support.wearable.complications.ACTION_COMPLICATION_UPDATE_REQUEST" />
+            </intent-filter>
+            <meta-data
+                android:name="android.support.wearable.complications.SUPPORTED_TYPES"
+                android:value="SHORT_TEXT,LONG_TEXT" />
+            <meta-data
+                android:name="android.support.wearable.complications.UPDATE_PERIOD_SECONDS"
+                android:value="0" />
+        </service>
+
+        <service
+            android:name=".LatestReadingComplicationService"
+            android:exported="true"
+            android:icon="@drawable/ic_dossiermd"
+            android:label="@string/complication_reading"
+            android:permission="com.google.android.wearable.permission.BIND_COMPLICATION_PROVIDER">
+            <intent-filter>
+                <action android:name="android.support.wearable.complications.ACTION_COMPLICATION_UPDATE_REQUEST" />
+            </intent-filter>
+            <meta-data
+                android:name="android.support.wearable.complications.SUPPORTED_TYPES"
+                android:value="SHORT_TEXT,LONG_TEXT" />
+            <meta-data
+                android:name="android.support.wearable.complications.UPDATE_PERIOD_SECONDS"
+                android:value="0" />
+        </service>
+
+        <!-- Hydration against today's target. SUPPORTED_TYPES lists the legacy-known types FIRST:
+             on Wear OS 2 the SYSTEM parses this string, and GOAL_PROGRESS is a Wear 4 type it has
+             never heard of. Leading with SHORT_TEXT/RANGED_VALUE means an old watch still gets a
+             usable complication whatever it makes of the last token. -->
+        <service
+            android:name=".WaterComplicationService"
+            android:exported="true"
+            android:icon="@drawable/ic_dossiermd"
+            android:label="@string/complication_water"
+            android:permission="com.google.android.wearable.permission.BIND_COMPLICATION_PROVIDER">
+            <intent-filter>
+                <action android:name="android.support.wearable.complications.ACTION_COMPLICATION_UPDATE_REQUEST" />
+            </intent-filter>
+            <meta-data
+                android:name="android.support.wearable.complications.SUPPORTED_TYPES"
+                android:value="SHORT_TEXT,RANGED_VALUE,GOAL_PROGRESS" />
+            <meta-data
+                android:name="android.support.wearable.complications.UPDATE_PERIOD_SECONDS"
+                android:value="0" />
+        </service>
+
+        <!-- The tile. Also push-refreshed, hence no freshness interval. -->
+        <service
+            android:name=".ReadinessTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_dossiermd"
+            android:label="@string/tile_label"
+            android:permission="com.google.android.wearable.permission.BIND_TILE_PROVIDER">
+            <intent-filter>
+                <action android:name="androidx.wear.tiles.action.BIND_TILE_PROVIDER" />
+            </intent-filter>
+        </service>
+    </application>
+
+</manifest>

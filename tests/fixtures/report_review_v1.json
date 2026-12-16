@@ -1,0 +1,44 @@
+{
+  "version": 1,
+  "copy": {
+    "REVIEW_HEADING": "Review what your doctor will see",
+    "REVIEW_ACTION": "Review what your doctor will see",
+    "SECTIONS_HEADING": "Sections to include",
+    "SENSITIVE_GROUP": "Only include these if you want to share them.",
+    "UNSUPPORTED_DOMAINS": "Journal entries and sexual-activity logs are not included in reports.",
+    "HEREDITARY_ACK": "I understand this includes health information about relatives. Their names are hidden, but their relationship may identify them.",
+    "LIVE_LINK_WARNING": "This link shows the selected sections as they change until it expires. Anyone with the link and password can open it. Revoking it stops future access; it cannot remove copies already saved.",
+    "EMPTY_REPORT": "No data in these sections",
+    "REVIEW_REQUIRED": "Review this report before sharing. Update the app if you cannot see a review step.",
+    "REPORT_CHANGED": "This report changed. Review it again before sharing.",
+    "WEB_RENDERER_HOLD": "A complete preview is not available here yet. You can still manage existing links.",
+    "NATIVE_RENDERER_HOLD": "Use the web app to review and share this report. You can still manage existing links here.",
+    "VIEWER_RENDERER_HOLD": "A complete preview is not available here yet. Edit the sections to print a report without documents.",
+    "LEGACY_LINK_REVIEW": "Review this link’s sections",
+    "EDIT_SECTIONS": "Edit sections",
+    "CONTINUE": "Continue",
+    "REVIEW_AGAIN": "Review again",
+    "EXCLUDED_HEADING": "Not included",
+    "LABEL_FIELD": "Label (optional)",
+    "LABEL_HINT": "Don't include health details in the label."
+  },
+  "refusals": [
+    {"status": 409, "detail": {"code": "report_review_required", "message": "anything"}, "kind": "review_required"},
+    {"status": 409, "detail": {"code": "report_changed", "message": "anything"}, "kind": "report_changed"},
+    {"status": 409, "detail": {"code": "private_source", "message": "x"}, "kind": null},
+    {"status": 409, "detail": "hub_private_condition", "kind": null},
+    {"status": 409, "detail": {"code": "something_else"}, "kind": null},
+    {"status": 409, "detail": {"code": 7}, "kind": null},
+    {"status": 409, "detail": null, "kind": null},
+    {"status": 422, "detail": {"code": "report_changed"}, "kind": null},
+    {"status": 404, "detail": {"code": "report_review_required"}, "kind": null}
+  ],
+  "hub_results": [
+    {"status": 409, "detail": {"code": "report_review_required"}, "result": "ReviewRequired"},
+    {"status": 409, "detail": {"code": "report_changed"}, "result": "ReportChanged"},
+    {"status": 409, "detail": {"code": "private_source", "message": "x"}, "result": "Blocked"},
+    {"status": 409, "detail": "hub_private_condition", "result": "Blocked"},
+    {"status": 409, "detail": {"code": "something_else"}, "result": "error"},
+    {"status": 409, "detail": "not json", "result": "error"}
+  ]
+}

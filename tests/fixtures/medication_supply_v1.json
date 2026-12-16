@@ -1,0 +1,212 @@
+{
+  "version": 1,
+  "about": "Medication supply copy twin. Read byte-for-byte by web/src/lib/supply.test.ts, Android SupplyTest.kt and iOS SupplyTests.swift. The server computes every quantity and date; clients only format.",
+  "unit_order": ["tablet", "capsule", "softgel", "gummy", "ml", "drop", "puff", "patch", "injection", "sachet", "scoop", "dose"],
+  "units": {
+    "tablet": ["tablet", "tablets"],
+    "capsule": ["capsule", "capsules"],
+    "softgel": ["softgel", "softgels"],
+    "gummy": ["gummy", "gummies"],
+    "ml": ["ml", "ml"],
+    "drop": ["drop", "drops"],
+    "puff": ["puff", "puffs"],
+    "patch": ["patch", "patches"],
+    "injection": ["injection", "injections"],
+    "sachet": ["sachet", "sachets"],
+    "scoop": ["scoop", "scoops"],
+    "dose": ["dose", "doses"]
+  },
+  "default_unit_for_form": [
+    ["tablet", "tablet"],
+    ["Tablet", "tablet"],
+    ["  pill ", "tablet"],
+    ["caplet", "tablet"],
+    ["capsule", "capsule"],
+    ["softgel", "softgel"],
+    ["gummy", "gummy"],
+    ["liquid", "ml"],
+    ["syrup", "ml"],
+    ["solution", "ml"],
+    ["suspension", "ml"],
+    ["drops", "drop"],
+    ["inhaler", "puff"],
+    ["spray", "puff"],
+    ["patch", "patch"],
+    ["injection", "injection"],
+    ["pen", "injection"],
+    ["powder", "scoop"],
+    ["sachet", "sachet"],
+    ["chewable", "dose"],
+    ["", "dose"],
+    [null, "dose"]
+  ],
+  "format_quantity": [
+    [23, "23"],
+    [22.5, "22.5"],
+    [0.25, "0.25"],
+    [1.0, "1"],
+    [0, "0"],
+    [0.333333, "0.33"],
+    [12.125, "12.13"],
+    [99.999, "100"],
+    [100000, "100000"],
+    [0.125, "0.13"],
+    [2.675, "2.68"],
+    [1.005, "1"],
+    [1.015, "1.01"],
+    [99999.995, "100000"]
+  ],
+  "unit_label": [
+    ["tablet", 1, "tablet"],
+    ["tablet", 2, "tablets"],
+    ["tablet", 0, "tablets"],
+    ["tablet", 0.5, "tablets"],
+    ["ml", 1, "ml"],
+    ["ml", 5, "ml"],
+    ["patch", 1, "patch"],
+    ["patch", 3, "patches"],
+    ["gummy", 2, "gummies"],
+    ["unknown-unit", 2, "doses"]
+  ],
+  "copy": {
+    "section_title": "Track supply",
+    "switch_label": "Track how much I have",
+    "settings_hint": "Doses you log for this item count against your supply.",
+    "field_on_hand": "How many do you have now?",
+    "field_unit": "Unit",
+    "field_per_dose": "Each dose uses",
+    "field_pack_size": "A refill adds",
+    "field_warn_days": "Warn me {n} days before it runs out",
+    "field_warn_left": "Warn me when this many or fewer are left",
+    "action_refill": "Refilled",
+    "action_count": "Count…",
+    "action_history": "Supply history",
+    "refill_title": "Record a refill",
+    "refill_field": "Amount added",
+    "refill_button": "Add to supply",
+    "count_title": "Update your count",
+    "count_field": "How many do you have now?",
+    "count_button": "Save count",
+    "history_title": "Supply history",
+    "history_note": "A count resets your supply, so entries before it can't change it.",
+    "history_empty": "No supply changes yet.",
+    "running_low_heading": "Running low",
+    "archive_prefix": "At export ({date}): ",
+    "err_on_hand_required": "Enter how many you have now.",
+    "err_quantity": "Enter a number from 0 to 100000.",
+    "err_refill": "Enter an amount more than 0 and up to 100000.",
+    "err_per_dose": "Each dose must use more than 0 and up to 1000.",
+    "err_pack_size": "A refill must add more than 0 and up to 100000.",
+    "err_warn_days": "Use a whole number of days from 0 to 90.",
+    "err_warn_left": "Enter a number from 0 to 100000.",
+    "os_title_low": "Supply running low",
+    "os_title_out": "Supply ran out",
+    "os_body": "Open DossierMD to see it."
+  },
+  "supply_line": [
+    {"supply": {"status": "ok", "on_hand": 23, "unit": "tablet", "as_needed": false, "days_left": 11, "beyond_horizon": false}, "enough_until": "Fri 21 Nov", "expected": "23 tablets left · enough until Fri 21 Nov"},
+    {"supply": {"status": "ok", "on_hand": 400, "unit": "capsule", "as_needed": false, "days_left": null, "beyond_horizon": true}, "enough_until": null, "expected": "400 capsules left · enough for over a year"},
+    {"supply": {"status": "ok", "on_hand": 18, "unit": "puff", "as_needed": true, "days_left": null, "beyond_horizon": false}, "enough_until": null, "expected": "18 puffs left"},
+    {"supply": {"status": "low", "on_hand": 10, "unit": "tablet", "as_needed": false, "days_left": 5, "beyond_horizon": false}, "enough_until": "Mon 17 Nov", "expected": "Running low · about 5 days left"},
+    {"supply": {"status": "low", "on_hand": 2, "unit": "tablet", "as_needed": false, "days_left": 1, "beyond_horizon": false}, "enough_until": "Thu 13 Nov", "expected": "Running low · about 1 day left"},
+    {"supply": {"status": "low", "on_hand": 1, "unit": "tablet", "as_needed": false, "days_left": 0, "beyond_horizon": false}, "enough_until": "Wed 12 Nov", "expected": "Running low · runs out today"},
+    {"supply": {"status": "low", "on_hand": 4, "unit": "puff", "as_needed": true, "days_left": null, "beyond_horizon": false}, "enough_until": null, "expected": "Running low · 4 puffs left"},
+    {"supply": {"status": "out", "on_hand": 0, "unit": "tablet", "as_needed": false, "days_left": 0, "beyond_horizon": false}, "enough_until": null, "expected": "Out of supply · refill or update the count"},
+    {"supply": {"status": "enough", "on_hand": 9, "unit": "capsule", "as_needed": false, "days_left": null, "beyond_horizon": false}, "enough_until": null, "expected": "9 capsules left · enough to finish the course"},
+    {"supply": {"status": "paused", "on_hand": 1, "unit": "patch", "as_needed": false, "days_left": null, "beyond_horizon": false}, "enough_until": null, "expected": "1 patch left · paused"},
+    {"supply": {"status": "needs_count", "on_hand": null, "unit": "tablet", "as_needed": false, "days_left": null, "beyond_horizon": false}, "enough_until": null, "expected": "Supply unknown · count what you have"},
+    {"supply": {"status": "ok", "on_hand": 22.5, "unit": "ml", "as_needed": false, "days_left": 4, "beyond_horizon": false}, "enough_until": "Mon 17 Nov", "expected": "22.5 ml left · enough until Mon 17 Nov"}
+  ],
+  "history_caption": [
+    {"last_refill": "3 Nov", "counted": "1 Nov", "expected": "Last refilled 3 Nov"},
+    {"last_refill": null, "counted": "1 Nov", "expected": "Counted 1 Nov"},
+    {"last_refill": null, "counted": null, "expected": null}
+  ],
+  "event_line": [
+    {"kind": "refill", "quantity": 30, "unit": "tablet", "expected": "Refilled +30 tablets"},
+    {"kind": "count", "quantity": 1, "unit": "tablet", "expected": "Counted 1 tablet"},
+    {"kind": "dose_size", "quantity": 2, "unit": "puff", "expected": "Each dose uses 2 puffs"},
+    {"kind": "rebase", "quantity": 12.5, "unit": "ml", "expected": "Carried over · 12.5 ml on hand"}
+  ],
+  "stock_dialog_description": [
+    {"name": "Metformin", "unit": "tablet", "expected": "Metformin · tablets"},
+    {"name": "Salbutamol", "unit": "puff", "expected": "Salbutamol · puffs"},
+    {"name": "Paracetamol suspension", "unit": "ml", "expected": "Paracetamol suspension · ml"},
+    {"name": "Vitamin D", "unit": "gummy", "expected": "Vitamin D · gummies"},
+    {"name": "Cream", "unit": "unknown-unit", "expected": "Cream · doses"}
+  ],
+  "running_low_row": [
+    {"name": "Metformin", "supply": {"status": "out", "on_hand": 0, "unit": "tablet", "as_needed": false, "days_left": 0, "beyond_horizon": false}, "expected": "Metformin · Out of supply · refill or update the count"},
+    {"name": "Lisinopril", "supply": {"status": "low", "on_hand": 2, "unit": "tablet", "as_needed": false, "days_left": 2, "beyond_horizon": false}, "expected": "Lisinopril · Running low · about 2 days left"},
+    {"name": "Sertraline", "supply": {"status": "low", "on_hand": 1, "unit": "tablet", "as_needed": false, "days_left": 0, "beyond_horizon": false}, "expected": "Sertraline · Running low · runs out today"},
+    {"name": "Salbutamol", "supply": {"status": "low", "on_hand": 4, "unit": "puff", "as_needed": true, "days_left": null, "beyond_horizon": false}, "expected": "Salbutamol · Running low · 4 puffs left"}
+  ],
+  "remove_event_label": [
+    {"kind": "refill", "quantity": 30, "unit": "tablet", "date": "3 Nov", "expected": "Remove refill of 30 tablets on 3 Nov"},
+    {"kind": "count", "quantity": 12, "unit": "tablet", "date": "1 Nov", "expected": "Remove count of 12 tablets on 1 Nov"}
+  ],
+  "alert_title": [
+    {"kind": "supply_low", "name": "Metformin", "expected": "Metformin is running low"},
+    {"kind": "supply_out", "name": "Metformin", "expected": "Metformin has run out"},
+    {"kind": "supply_low", "name": null, "expected": "A medication is running low"},
+    {"kind": "supply_out", "name": "", "expected": "A medication has run out"}
+  ],
+  "warn_days_label": [
+    {"n": 7, "expected": "Warn me 7 days before it runs out"},
+    {"n": 1, "expected": "Warn me 1 day before it runs out"},
+    {"n": 0, "expected": "Warn me when it runs out"}
+  ],
+  "form_error": [
+    {"fields": {"on_hand": "30", "per_dose": "1", "pack_size": "30", "warn_days": "7", "warn_left": "5"}, "require_on_hand": true, "expected": null},
+    {"fields": {"on_hand": "", "per_dose": "1", "pack_size": "", "warn_days": "7", "warn_left": "5"}, "require_on_hand": true, "expected": "Enter how many you have now."},
+    {"fields": {"on_hand": "", "per_dose": "1", "pack_size": "", "warn_days": "7", "warn_left": "5"}, "require_on_hand": false, "expected": null},
+    {"fields": {"on_hand": "-1", "per_dose": "1", "pack_size": "", "warn_days": "7", "warn_left": "5"}, "require_on_hand": true, "expected": "Enter a number from 0 to 100000."},
+    {"fields": {"on_hand": "22,5", "per_dose": "0,5", "pack_size": "", "warn_days": "7", "warn_left": "2,5"}, "require_on_hand": true, "expected": null},
+    {"fields": {"on_hand": "100001", "per_dose": "1", "pack_size": "", "warn_days": "7", "warn_left": "5"}, "require_on_hand": true, "expected": "Enter a number from 0 to 100000."},
+    {"fields": {"on_hand": "10", "per_dose": "0", "pack_size": "", "warn_days": "7", "warn_left": "5"}, "require_on_hand": true, "expected": "Each dose must use more than 0 and up to 1000."},
+    {"fields": {"on_hand": "10", "per_dose": "1001", "pack_size": "", "warn_days": "7", "warn_left": "5"}, "require_on_hand": true, "expected": "Each dose must use more than 0 and up to 1000."},
+    {"fields": {"on_hand": "10", "per_dose": "abc", "pack_size": "", "warn_days": "7", "warn_left": "5"}, "require_on_hand": true, "expected": "Each dose must use more than 0 and up to 1000."},
+    {"fields": {"on_hand": "10", "per_dose": "1", "pack_size": "0", "warn_days": "7", "warn_left": "5"}, "require_on_hand": true, "expected": "A refill must add more than 0 and up to 100000."},
+    {"fields": {"on_hand": "10", "per_dose": "1", "pack_size": "", "warn_days": "7.5", "warn_left": "5"}, "require_on_hand": true, "expected": "Use a whole number of days from 0 to 90."},
+    {"fields": {"on_hand": "10", "per_dose": "1", "pack_size": "", "warn_days": "91", "warn_left": "5"}, "require_on_hand": true, "expected": "Use a whole number of days from 0 to 90."},
+    {"fields": {"on_hand": "10", "per_dose": "1", "pack_size": "", "warn_days": "", "warn_left": "5"}, "require_on_hand": true, "expected": "Use a whole number of days from 0 to 90."},
+    {"fields": {"on_hand": "10", "per_dose": "1", "pack_size": "", "warn_days": "7", "warn_left": "-2"}, "require_on_hand": true, "expected": "Enter a number from 0 to 100000."}
+  ],
+  "stock_quantity_error": [
+    {"kind": "refill", "raw": "30", "expected": null},
+    {"kind": "refill", "raw": "0", "expected": "Enter an amount more than 0 and up to 100000."},
+    {"kind": "refill", "raw": "", "expected": "Enter an amount more than 0 and up to 100000."},
+    {"kind": "refill", "raw": "2,5", "expected": null},
+    {"kind": "count", "raw": "0", "expected": null},
+    {"kind": "count", "raw": "", "expected": "Enter a number from 0 to 100000."},
+    {"kind": "count", "raw": "1e3", "expected": "Enter a number from 0 to 100000."},
+    {"kind": "count", "raw": "100000.5", "expected": "Enter a number from 0 to 100000."}
+  ],
+  "running_low_order": [
+    {
+      "items": [
+        {"id": "a", "status": "low", "days_left": 5, "on_hand": 10},
+        {"id": "b", "status": "ok", "days_left": 30, "on_hand": 60},
+        {"id": "c", "status": "out", "days_left": 0, "on_hand": 0},
+        {"id": "d", "status": "low", "days_left": 2, "on_hand": 4},
+        {"id": "e", "status": "low", "days_left": null, "on_hand": 3},
+        {"id": "f", "status": "paused", "days_left": null, "on_hand": 0},
+        {"id": "g", "status": null, "days_left": null, "on_hand": null}
+      ],
+      "expected": ["c", "d", "a", "e"]
+    },
+    {
+      "items": [
+        {"id": "out4", "status": "out", "days_left": 4, "on_hand": 0},
+        {"id": "low1", "status": "low", "days_left": 1, "on_hand": 3},
+        {"id": "outN", "status": "out", "days_left": null, "on_hand": 0},
+        {"id": "low3b", "status": "low", "days_left": 3, "on_hand": 9},
+        {"id": "out2", "status": "out", "days_left": 2, "on_hand": 0},
+        {"id": "low3a", "status": "low", "days_left": 3, "on_hand": 2},
+        {"id": "a", "status": "low", "days_left": 6, "on_hand": 5},
+        {"id": "B", "status": "low", "days_left": 6, "on_hand": 5}
+      ],
+      "expected": ["out2", "out4", "outN", "low1", "low3a", "low3b", "B", "a"]
+    }
+  ]
+}

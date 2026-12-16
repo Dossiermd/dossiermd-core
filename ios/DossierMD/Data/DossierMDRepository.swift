@@ -1,0 +1,2829 @@
+import Foundation
+
+// Port of data/DossierMDRepository.kt. The Health Connect dependency becomes the
+// [HealthSyncing] protocol seam below — `Health/HealthKitManager.swift` (ported
+// separately) is the real implementation; the repository logic (cursors, backfill
+// windows, dedup, batching) is identical.
+
+/// Twin: Android FlagResolution and web FeatureFlagState.status.
+enum FlagResolution: Equatable { case pending, error, resolved }
+
+/// The signed-in user plus the unit/person we act on (their personal "self"), the caller's
+/// role in that unit, and its resolved display feature-flag map, matching
+/// web/src/lib/featureFlags.tsx and the Android repository. Offline maps never grant live work.
+struct Session {
+    let me: Me
+    let activeFamilyId: String
+    let selfMemberId: String?
+    var featureFlags: [String: Bool] = [:]
+    var role: String = "member"
+    // Unit seat usage for the solo declutter (UI/Capabilities.swift). Nullable + defaulted:
+    // a failed fetch means "not solo" — an error never hides a surface.
+    var usage: UsageOut? = nil
+    var featureFlagsLive = true
+    var flagResolution: FlagResolution = .pending
+    // Twins: Android Session / web FeatureFlagState. Recheck errors preserve display
+    // data; new writes wait for success. The epoch is the accepted login generation.
+    var featureFlagsError = false
+    var sessionEpoch = 0
+
+    /// A feature shows iff the operator flag resolves on AND the user hasn't
+    /// personally hidden it (Settings → Menu features). Twin: web useFeatureFlags composition.
+    func operatorFlag(_ key: String) -> Bool {
+        flagResolution == .resolved && operatorFlagValue(featureFlags, key)
+    }
+    func flag(_ key: String) -> Bool {
+        operatorFlag(key) && !me.hidden_features.contains(key)
+    }
+
+    var canCreateApiKey: Bool { featureFlagsLive && flag("public_api") }
+
+    // Role rank viewer < member < admin < owner — keep in sync with the web twin
+    // (web/src/lib/roles.ts). UI trigger sites gate via the Roles helpers, not these directly.
+    private var roleRank: Int {
+        switch role {
+        case "owner": return 3
+        case "admin": return 2
+        case "member": return 1
+        default: return 0 // viewer (read-only)
+        }
+    }
+
+    /// member+ — may create/edit/delete health data. False = read-only viewer.
+    var canEdit: Bool { roleRank >= 1 }
+
+    /// Synced onboarding progress (step key → "done"|"skipped"; an absent key = not started).
+    /// Drives the welcome wizard's auto-open and the per-page setup prompts.
+    var onboarding: [String: String] { me.onboarding }
+
+    /// admin/owner — may manage the family (users, invites, integrations).
+    var canManage: Bool { roleRank >= 2 }
+}
+
+/// Only explicit true in the resolved server map enables a flag; absence denies.
+/// Session.operatorFlag enforces readiness. Twins: web/src/lib/featureFlags.tsx and
+/// android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt `operatorFlagValue`.
+func operatorFlagValue(_ featureFlags: [String: Bool], _ key: String) -> Bool {
+    featureFlags[key] == true
+}
+
+/// Frozen pre-v2 historical display defaults, ONLY for a decoded legacy vault snapshot.
+/// Never used by live policy, written as v2, or used to admit a sweep/API-key mint.
+/// Twin: android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt `legacyOfflineFeatureFlags`.
+/// Web has no legacy native vault; the archive viewer owns its separate display snapshot.
+private func legacyOfflineFeatureFlags(_ flags: [String: Bool]) -> [String: Bool] {
+    Dictionary(uniqueKeysWithValues: [
+        "exercise", "exercise_classes", "nutrition", "supplements", "medications", "sleep",
+        "journal", "cycle", "intimacy_log", "pregnancy", "immunizations", "growth", "labs",
+        "episodes", "condition_hubs", "trigger_finder", "care_team", "caregiver", "newborn",
+        "data_quality", "assessments", "measurements", "documents", "imaging_viewer", "family_history",
+    ].map { ($0, true) }).merging(flags) { _, saved in saved } // Explicit saved denials win.
+}
+
+/// Outcome of a health-store sync. [incremental] = we'd synced before (so a zero
+/// [count] means "no new data since last sync", not "the health store is empty").
+///
+/// [sleepImported] / [sleepFailed] count the nights of sleep that did and did not upload — sent one
+/// POST per night, so each fails on its own, and every failure used to vanish into `try?` while the
+/// receipt reported the readings alone. A night already on the record (an ordinary server 409) is
+/// imported, not failed; cloud-precedence skips are counted separately. Twin: Android
+/// `HealthSyncResult.sleepFailed`.
+struct HealthSyncResult {
+    let count: Int
+    let incremental: Bool
+    var sleepImported: Int = 0
+    var sleepFailed: Int = 0
+    /// Readings and nights a connected cloud account supplies instead; neither failed nor unsent.
+    var skippedCloud: Int = 0
+}
+
+/// Outcome of a cycle import from the health store: [found] days read, [imported] of them saved. A
+/// found day that could not be saved must never read as "no cycle data found".
+/// Twin: Android `CycleImportResult`.
+struct CycleImportResult: Equatable {
+    let found: Int
+    let imported: Int
+}
+
+/// Outcome of an on-device CGM (LibreView) sync. [error] is a user-facing message, or nil.
+struct CgmSyncResult {
+    let created: Int
+    let error: String?
+}
+
+/// On-device CGM connection status for the Integrations UI (no credentials — those stay sealed).
+struct CgmStatus {
+    let memberId: String?
+    let lastSync: String?
+    let lastError: String?
+    let readingCount: Int
+}
+
+/// Outcome of a quick-log write: reached the server, or — on a transport failure — captured
+/// into the encrypted offline queue for idempotent replay. Callers
+/// treat both as "saved"; the repository already toasts the offline case.
+enum QuickLogOutcome: Sendable {
+    case SYNCED
+    case SAVED_OFFLINE
+    case CAPTURED
+}
+
+// --- Health-store seam (Android HealthConnectManager ↔ iOS HealthKitManager) ------------------
+// The sample types mirror the Kotlin `Hc*` data classes in health/HealthConnectManager.kt so
+// the sync logic below ports 1:1. HealthKitManager.swift (ported by a separate unit of work)
+// conforms to [HealthSyncing]; do NOT redeclare these types there.
+
+/// One reading from the device health store. Metrics the backend has a first-class type for
+/// use that type; everything else is sent as `other` + a stable [customMetric] name.
+struct HcSample {
+    let metricType: String
+    let value: Double
+    var value2: Double? = nil
+    let unit: String?
+    let measuredAt: Date
+    /// When metricType == "other", the canonical name the backend groups the series by.
+    var customMetric: String? = nil
+    /// The originating app that wrote this reading (friendly-mapped, e.g. "Fitbit") — the
+    /// sub-provider under the health store. Nil for aggregated daily totals (merged across
+    /// apps, so they have no single origin). Sent to the backend as source_app.
+    var originApp: String? = nil
+    /// Keep CGM identity through mapping; friendly source labels are not origin identifiers.
+    var isCgm: Bool = false
+}
+
+/// `Measurement.source_app` is `String(120)` server-side, and an over-long value is far worse than
+/// a 422: `/measurements/batch` validates PER ROW AND SKIPS, answering 200 — and every draft in a
+/// batch carries the same `source_app`, so one over-long label makes the server silently drop the
+/// WHOLE batch and report success, after which the caller clears its buffer. Total, invisible data
+/// loss. Capped AFTER labelling, because `healthConnectAppLabel`'s unmapped branch returns the
+/// bundle id's last dotted segment — a long *dotless* id comes back whole. Twin: Kotlin
+/// `SOURCE_APP_MAX`.
+let SOURCE_APP_MAX = 120
+
+/// A health-store sleep session + its stage segments (for the hypnogram).
+struct HcSleepStage {
+    let stage: String
+    let start: Date
+    let end: Date
+}
+
+struct HcSleepSession {
+    let start: Date
+    let end: Date
+    let stages: [HcSleepStage]
+    var originApp: String? = nil
+}
+
+/// One HealthKit sleep-analysis sample before grouping. `writer` is the identity label
+/// (healthConnectOriginLabel, capped at SOURCE_APP_MAX) to group by; nil merges every writer.
+struct HealthSleepSample {
+    let writer: String?
+    let start: Date
+    let end: Date
+    let stage: String?
+}
+
+/// Groups sleep samples into sessions per writer (the existing > 60-minute gap rule within each
+/// writer); a nil writer is one group, as before this phase. Only groups with an asleep stage.
+func healthSleepSessions(_ samples: [HealthSleepSample]) -> [HcSleepSession] {
+    var out: [HcSleepSession] = []
+    let writers = Set(samples.map(\.writer)).sorted { ($0 ?? "") < ($1 ?? "") }
+    for writer in writers {
+        let sorted = samples.filter { $0.writer == writer }.sorted { $0.start < $1.start }
+        var current: [HealthSleepSample] = []
+        var lastEnd: Date?
+        func emit(_ group: [HealthSleepSample]) {
+            guard let start = group.map(\.start).min(), let end = group.map(\.end).max() else { return }
+            let stages = group.compactMap { sample -> HcSleepStage? in
+                guard let stage = sample.stage else { return nil }
+                return HcSleepStage(stage: stage, start: sample.start, end: sample.end)
+            }
+            guard stages.contains(where: { $0.stage != "awake" }) else { return }
+            out.append(HcSleepSession(start: start, end: end, stages: stages, originApp: writer))
+        }
+        for sample in sorted {
+            if let previous = lastEnd, sample.start.timeIntervalSince(previous) > 3600 {
+                emit(current)
+                current = []
+                lastEnd = nil
+            }
+            current.append(sample)
+            lastEnd = max(lastEnd ?? sample.end, sample.end)
+        }
+        emit(current)
+    }
+    return out.sorted {
+        $0.start != $1.start ? $0.start < $1.start : ($0.originApp ?? "") < ($1.originApp ?? "")
+    }
+}
+
+/// One merged cycle-log day assembled from the health store's reproductive-health records.
+/// Each field maps 1:1 to our cycle-log payload; all optional (a day may have only one).
+struct HcCycleDay {
+    let date: String // local date, YYYY-MM-DD (Kotlin used LocalDate; its toString() is this)
+    var flow: String? = nil // "light"|"medium"|"heavy"
+    var bbt: Double? = nil // basal body temperature, °C
+    var lhTest: String? = nil // "positive"|"negative"
+    var cervicalMucus: String? = nil // "dry"|"sticky"|"creamy"|"watery"|"eggwhite"
+    var sexualActivity: String? = nil // "protected"|"unprotected"
+}
+
+/// What the repository needs from the device health store — implemented by
+/// `Health/HealthKitManager.swift` (the HealthConnectManager port). Kept protocol-shaped so
+/// this file compiles and tests without HealthKit.
+protocol HealthSyncing {
+    /// Whether the vitals read types are already authorized (Android hasAllPermissions).
+    func hasAllPermissions() async -> Bool
+    /// Whether the reproductive-health read types are authorized (Android hasCyclePermissions).
+    func hasCyclePermissions() async -> Bool
+    func readSamples(since: Date, until: Date) async throws -> [HcSample]
+    func readSleepSessions(since: Date, until: Date) async throws -> [HcSleepSession]
+    func readCycleDays(since: Date, until: Date) async throws -> [HcCycleDay]
+}
+
+/// Default no-op health store (no permissions / HealthKit unavailable / tests).
+struct NoopHealthSync: HealthSyncing {
+    init() {}
+    func hasAllPermissions() async -> Bool { false }
+    func hasCyclePermissions() async -> Bool { false }
+    func readSamples(since: Date, until: Date) async throws -> [HcSample] { [] }
+    func readSleepSessions(since: Date, until: Date) async throws -> [HcSleepSession] { [] }
+    func readCycleDays(since: Date, until: Date) async throws -> [HcCycleDay] { [] }
+}
+
+/// Service-local error for the Kotlin `error(...)` / NoSuchElementException sites.
+struct RepositoryError: Error, LocalizedError {
+    let message: String
+
+    init(_ message: String) {
+        self.message = message
+    }
+
+    var errorDescription: String? { message }
+}
+
+/// "compat" and "enforce" pass; anything else (a `tno_mode` this build does not know, blank or
+/// missing) raises ``ClientUpgradeState`` and refuses with `SERVER_NEEDS_NEWER_APP`. Guessing a
+/// mode could send a credential the wrong way, so the ceremony stops before anything is sent.
+/// TWIN: Android `requireKnownTnoMode` (data/DossierMDRepository.kt), ADR-0062.
+/// The rule behind `canViewOfflineCopy`: signed out, or nothing saved, is nothing to view.
+func offlineCopyAvailable(signedIn: Bool, hasSnapshot: Bool) -> Bool { signedIn && hasSnapshot }
+
+func requireKnownTnoMode(_ value: Any?) throws {
+    guard tnoModeOf(value) == .updateRequired else { return }
+    ClientUpgradeState.signal()
+    throw ServerNeedsNewerAppError()
+}
+
+/// Single entry point the UI talks to (manual DI; held by the App).
+/// Networking + auth + the health-store → encrypted-record sync.
+final class DossierMDRepository: @unchecked Sendable {
+    /// The live API client — carries the offline read-fallback when the vault is wired
+    /// ([OfflineFallbackApi], built by `Network.create(tokens:vault:)`; a plain client
+    /// otherwise). Android wraps inside the repo (`wrapOffline`) — Swift can't wrap a
+    /// concrete class instance, so the wrapped/raw pair is injected instead.
+    let api: ApiService
+    /// The UNWRAPPED client. The vault refresher + replay worker use this so an offline
+    /// "fetch" can never be served from the vault and re-written as freshly synced.
+    let rawApi: ApiService
+    let tokens: TokenStore
+    let health: HealthSyncing
+    // On-device CGM pull. Defaulted so existing construction sites need only add the credential
+    // store. See [connectCgm]/[syncCgm].
+    let libre: LibreLinkUpClient
+    private let cgmCreds: CgmCredentialStore?
+    // Offline vault. Defaulted nil so existing construction/test
+    // sites are untouched; when wired (MainViewModel.makeDefaultRepository) [api] carries the
+    // vault read-fallback and the quick-logs gain offline capture.
+    private let vault: OfflineVault?
+    // TWIN: Android hubAccessStates; observes revocation from sibling hub/preview reads.
+    func hubAccessState(_ user: String, _ family: String, _ member: String) -> HubAccessState? {
+        vault?.hubAccessState(user, family, member)
+    }
+    func readHubData(_ family: String, _ member: String, _ body: HubDataRequest) async throws -> (data: HubDataOut, epoch: String?) {
+        if let fallback = api as? OfflineFallbackApi { return try await fallback.hubDataRead(family, member, body) }
+        return (try await api.hubData(family, member, body), nil)
+    }
+    // One lock for every repository: increments and compare-and-clear must be atomic.
+    // Never held while deleting files or taking a vault lock. TWIN: Android `exportCleanupLock`.
+    private static let exportCleanupLock = NSLock()
+    /// Test observer at the file-cleanup/acknowledgement boundary; called without state locks.
+    /// TWIN: Android DossierMDRepository.kt `beforeExportCleanupAcknowledged`.
+    var beforeExportCleanupAcknowledged: (@Sendable () -> Void)?
+
+    /// Decodes vault JSON in ``loadSessionOffline`` (the cold-start path that never touches the
+    /// network). The read-fallback client has its own; this one is for the session itself.
+    private let offlineDecoder = JSONDecoder()
+
+    private let deleteVaultKey: () -> Void
+
+    private let sessionUserLock = NSLock()
+    private var _sessionUserId: String?
+    /// The signed-in session's user id: the ONE userId source for every form-write owner
+    /// (`formWriteOwner`) and every capture-identity guard. Never the vault scope, which can be
+    /// absent and appear mid-session — an owner built before it appeared would then differ from one
+    /// built after, refusing Retry, hiding a live send and re-keying a create. MainViewModel sets it
+    /// when it adopts a session and clears it at sign-out.
+    var sessionUserId: String? {
+        get { sessionUserLock.lock(); defer { sessionUserLock.unlock() }; return _sessionUserId }
+        set { sessionUserLock.lock(); _sessionUserId = newValue; sessionUserLock.unlock() }
+    }
+
+    /// The capture-identity user guard: a frozen write's user must be the signed-in session's user,
+    /// and the vault scope, when present, must belong to that same user. Before any session was
+    /// adopted (a bare test repository) it falls back to the vault scope's user.
+    private func captureUserMatches(_ vaultUser: String?) -> Bool {
+        if let session = sessionUserId, let vaultUser, vaultUser != session { return false }
+        let expected = sessionUserId ?? vaultUser
+        return CaptureIdentity.userId == nil || expected == nil || CaptureIdentity.userId == expected
+    }
+
+    init(
+        api: ApiService,
+        rawApi: ApiService? = nil,
+        tokens: TokenStore,
+        health: HealthSyncing = NoopHealthSync(),
+        libre: LibreLinkUpClient = LibreLinkUpClient(),
+        cgmCreds: CgmCredentialStore? = nil,
+        vault: OfflineVault? = nil,
+        deleteVaultKey: @escaping () -> Void = VaultKey.delete
+    ) {
+        self.api = api
+        self.rawApi = rawApi ?? api
+        self.tokens = tokens
+        self.health = health
+        self.libre = libre
+        self.cgmCreds = cgmCreds
+        self.vault = vault
+        self.deleteVaultKey = deleteVaultKey
+        // The widget's saved policy status retires with the saved summaries it
+        // came from. TWIN: Android DossierMDRepository init (vault.onSummariesRetired).
+        vault?.onSummariesRetired = { [weak self] _, familyId in
+            Task.detached { _ = self?.retireWidgetPolicyStatus(familyId) }
+        }
+        (api as? OfflineFallbackApi)?.setHubPublication { [weak self] in
+            guard let self else { return nil }
+            return self.withSweepState { self.vaultPublication }
+        }
+        tokens.onReservedSessionFinalized = {
+            Reminders.cancelHealthSync()
+            Reminders.cancelCgmSync()
+            GlucoseObserver.stop()
+            WidgetRefresh.clear()
+        }
+        tokens.rejectionCleanupFactory = { [weak self] reservation, refusal in
+            guard let self else { return { false } }
+            let stamp = self.vault?.scopeStamp()
+            let publication = self.withSweepState { self.vaultPublication }
+            return { [weak self] in
+                guard let self else { return false }
+                return self.endReservedVaultSession(reservation, stamp: stamp, publication: publication) {
+                    if refusal.keepsOfflineData { self.vault?.hold() }
+                    else if self.vault?.heldUser() == nil || self.vault?.heldUser() == self.vault?.activeScope()?.user {
+                        self.vault?.wipeAll(); self.deleteVaultKey()
+                    }
+                }
+            }
+        }
+
+    }
+
+    /// The widget's saved policy status (status, band, target, summary delta)
+    /// retires with the saved summaries it was computed from, on the same measurement, target,
+    /// record, roster and replay changes; the facts stay until the next refresh asks again.
+    /// TWIN: Android DossierMDRepository.retireWidgetPolicyStatus.
+    @discardableResult
+    func retireWidgetPolicyStatus(_ familyId: String) -> Bool {
+        WidgetRefresh.retirePolicyStatus(familyId: familyId)
+    }
+
+    // How far back each incremental health-store sync re-reads, to catch readings that
+    // source apps write with a back-dated timestamp after the cursor advanced.
+    private static let BACKFILL_LOOKBACK_DAYS: TimeInterval = 3
+    // Label for the HealthDataSource row that on-device CGM readings are attributed to
+    // (kind="device"; there's no CGM-specific SourceKind — the label carries the meaning).
+    private static let CGM_SOURCE_LABEL = "FreeStyle Libre (CGM)"
+    // Throttle for the fire-and-forget vault refresh: loadSession runs on login,
+    // app-foreground AND every background poll pass — don't re-GET the 11 datasets
+    // more often than this.
+    private static let VAULT_REFRESH_MIN_INTERVAL_MS: Int64 = 5 * 60_000
+    // Set while a FIRST health-store sync (no cursor yet) has begun sending and not yet advanced the
+    // cursor — see syncHealth. The Android key string.
+    private static let HEALTH_FIRST_SYNC_STARTED = "health_first_sync_started"
+
+    private static let isoInstant: ISO8601DateFormatter = {
+        let fmt = ISO8601DateFormatter()
+        fmt.formatOptions = [.withInternetDateTime]
+        return fmt
+    }()
+
+    private static let isoInstantFractional: ISO8601DateFormatter = {
+        let fmt = ISO8601DateFormatter()
+        fmt.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return fmt
+    }()
+
+    /// Instant.parse parity — accepts with/without fractional seconds.
+    private static func parseInstant(_ iso: String) -> Date? {
+        isoInstant.date(from: iso) ?? isoInstantFractional.date(from: iso)
+    }
+
+    private static let localDate: DateFormatter = {
+        let fmt = DateFormatter()
+        fmt.locale = Locale(identifier: "en_US_POSIX")
+        fmt.dateFormat = "yyyy-MM-dd"
+        fmt.timeZone = .current // Kotlin: ZoneId.systemDefault()
+        return fmt
+    }()
+
+    /// Explicit saved-record repair; never queued. Twins: Android repairCatalogRecord / web RecordDetailDialog.
+    @MainActor
+    func repairCatalogRecord(_ familyId: String, _ recordId: String) async throws -> RecordOut {
+        guard !OfflineState.shared.offline else { throw RepositoryError(message: "Catalogue correction needs a connection") }
+        let generation = tokens.displayGeneration()
+        let stamp = vault?.scopeStamp()
+        let publication = withSweepState { vaultPublication }
+        func requireCurrent() throws {
+            try Task.checkCancellation()
+            guard tokens.displayGeneration() == generation, publication.active,
+                  stamp == vault?.scopeStamp(), stamp == nil || stamp?.family == familyId else { throw CancellationError() }
+        }
+        try requireCurrent()
+        let updated = try await rawApi.repairCatalogRecord(familyId, recordId)
+        try requireCurrent()
+        let records = try await rawApi.records(familyId)
+        try requireCurrent()
+        let json = String(decoding: try JSONEncoder().encode(records), as: UTF8.self)
+        try tokens.withSessionGeneration(generation) {
+            var outcome: Result<Void, Error> = .failure(CancellationError())
+            publication.publish {
+                outcome = Result {
+                    try requireCurrent()
+                    if let v = vault, let stamp, let user = stamp.user {
+                        try v.withScope(stamp) {
+                            try RecordExplanationCache(v).removeSource(stamp, SourceRef(id: recordId, kind: .record))
+                            guard v.write(user, familyId, VaultDatasets.RECORDS, json) else {
+                                throw RepositoryError(message: "Couldn't refresh the record")
+                            }
+                        }
+                    }
+                }
+            }
+            try outcome.get()
+        }
+        try requireCurrent()
+        return updated
+    }
+
+    func openRecordExplanation(_ family: String, _ source: SourceRef) async throws -> ExplanationOpening { try await RecordExplanationAccess(rawApi, vault).open(family, source) }
+    func readRecordExplanation(_ family: String, _ id: String) async throws -> ExplanationRead { try await RecordExplanationAccess(rawApi, vault).read(family, id) }
+    func deleteRecordExplanation(_ family: String, _ id: String) async throws { try await RecordExplanationAccess(rawApi, vault).delete(family, id) }
+    func requestRecordExplanation(_ family: String, _ body: ExplanationCreate) async throws -> ExplanationOut { try await rawApi.createExplanation(family, body) }
+    func saveRecordExplanationQuestions(_ family: String, _ id: String, _ indices: [Int]) async throws -> ExplanationRead { try await RecordExplanationAccess(rawApi, vault).saveQuestions(family, id, indices) }
+    func savedRecordExplanationQuestions(_ family: String, _ member: String, _ cursor: String? = nil) async throws -> SavedQuestionsPage { try await RecordExplanationAccess(rawApi, vault).savedQuestions(family, member, cursor) }
+    // `async` so the reader's main-actor callers hop off it: each decrypts and parses the whole
+    // saved-explanation envelope.
+    func offlineRecordExplanationQuestions(_ family: String, _ member: String) async throws -> [ExplanationRead] { try RecordExplanationAccess(rawApi, vault).savedQuestionsOffline(family, member) }
+    func savedRecordComparison(_ family: String, _ source: SourceRef) async throws -> ExplanationRead? { try RecordExplanationAccess(rawApi, vault).savedComparison(family, source) }
+    func savedRecordExplanation(_ family: String, _ source: SourceRef) async throws -> ExplanationRead? { try RecordExplanationAccess(rawApi, vault).savedPrimary(family, source) }
+    func ownsExplanationAuthorizationChange(_ notification: Notification) -> Bool { (notification.object as? OfflineVault) === vault }
+    func explanationScopeStamp() -> OfflineVault.ScopeStamp? { vault?.scopeStamp() }
+
+    // --- DIY condition hubs. Reads go straight through `api` (the offline
+    // fallback serves the vaulted list/layout/last data). Writes are online-only: a transport
+    // failure is reported, never queued. They use `rawApi` so a 409 re-read is never answered
+    // from the vault with a stale version.
+    func saveHub(_ familyId: String, _ hubId: String, _ update: HubUpdate) async throws -> HubSaveResult {
+        try await saveHubLayout(rawApi, familyId, hubId, update)
+    }
+
+    func shareHub(
+        _ familyId: String,
+        _ memberId: String,
+        _ hubId: String,
+        windowDays: Int?,
+        expiresInDays: Int,
+        passwordProtect: Bool,
+        recipientEmail: String?,
+        reviewToken: String?,
+        stepUpToken: String? = nil
+    ) async throws -> HubShareResult {
+        try await mintHubShare(
+            rawApi, familyId, memberId, hubId,
+            windowDays: windowDays, expiresInDays: expiresInDays,
+            passwordProtect: passwordProtect, recipientEmail: recipientEmail,
+            reviewToken: reviewToken, stepUpToken: stepUpToken
+        )
+    }
+
+    func hasSession() -> Bool { tokens.hasSession() }
+
+    func requestSigninLink(_ email: String) async throws { try await rawApi.requestSigninLink(email) }
+    func exchangeSigninLink(_ body: SigninLinkExchangeRequest) async throws -> AttemptGrantOut {
+        try await rawApi.exchangeSigninLink(body)
+    }
+
+    struct OpaqueRegisterOutcome {
+        let session: Session
+        let recoveryPhrase: String
+    }
+
+    /// Fetch `GET /auth/vault-epoch` and check the server's issuer & recovery keys against the
+    /// bundled hosted pin or persisted TOFU pin.
+    func checkServerKeyPin() async throws -> VaultCustody.ServerPinStatus {
+        let epochOut = try await rawApi.vaultEpoch()
+        let status = try VaultCustody.evaluateEpochOut(epochOut, baseURL: rawApi.resolvedBaseURL)
+        // After the key check, so only a server whose epoch reads (verified, mismatched or awaiting
+        // first-use confirmation) can raise "Update required"; still before any credential is sent.
+        // TWIN: Android `checkServerPin`.
+        try requireKnownTnoMode(epochOut.tno_mode)
+        if case .mismatch = status { return status }
+        // The pin check reads the issuer only; the epoch's window is checked when the key bundles
+        // arrive, after the password has been used. A device clock that puts this fresh epoch
+        // outside its window would fail there with a generic error: say what is wrong, up front.
+        // TWIN: Android `checkServerKeys` → `DeviceClockWrongException`.
+        if let epoch = VaultCustody.parseEpochDict(epochOut.epoch), VaultCustody.deviceClockRefusesEpoch(epoch) {
+            throw VaultCustody.DeviceClockWrongError()
+        }
+        return status
+    }
+
+    /// ADR-0062: whether "View offline copy" has something to show: a signed-in session on this
+    /// device (unlocked, or behind the app lock, which then still comes first) AND a saved
+    /// snapshot of it in the offline vault. The same snapshot `loadSessionOffline` opens from.
+    /// Reads no key and decrypts nothing. TWIN: Android `canViewOfflineCopy`.
+    func canViewOfflineCopy() -> Bool {
+        let signedIn: Bool
+        switch tokens.credentialState() {
+        case .present, .refreshOnly, .locked: signedIn = true
+        default: signedIn = false
+        }
+        return offlineCopyAvailable(signedIn: signedIn, hasSnapshot: vault?.hasActiveSnapshot(VaultDatasets.ME) == true)
+    }
+
+    /// ADR-0062: read the public `GET /client-policy` (no Authorization header) and say whether
+    /// this build is below the operator's floor. true = below, false = supported, nil = could not
+    /// tell (offline, a non-200, bad JSON, an older server's 404, the 4 s session deadline).
+    /// Changes nothing. TWIN: Android `checkClientPolicy`.
+    func checkClientPolicy() async -> Bool? {
+        guard let policy = try? await OfflinePolicy.withDeadline(OfflinePolicy.sessionDeadline, { [rawApi] in
+            try await rawApi.clientPolicy()
+        }) else { return nil }
+        return clientBelowFloor(kind: CLIENT_KIND, version: CLIENT_VERSION, minimumVersions: policy.floors)
+    }
+
+    /// Login ALWAYS uses OPAQUE (`/auth/opaque/login/start` -> `/finish`).
+    /// Never sends a plaintext password to `POST /auth/login`.
+    func login(email: String, password: String, proof: SigninAttemptProof? = nil, secretKey: String? = nil) async throws -> LoginOutcome {
+        let cleanEmail = email.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanSk = secretKey?.trimmingCharacters(in: .whitespacesAndNewlines)
+        return try await opaqueLogin(
+            email: cleanEmail,
+            password: password,
+            secretKey: (cleanSk?.isEmpty == false) ? cleanSk : nil
+        )
+    }
+
+    /// Sign-up ALWAYS uses OPAQUE (`/auth/opaque/register/start` -> `/finish`).
+    /// Generates vault keys, wraps `wrapped_user_keys` & `wrapped_vk_journal`, produces a one-time
+    /// 24-word recovery phrase, and seals C2 v4 recovery escrow (unless `strictTno`) after verifying
+    /// `pub_recovery` against the server-key pin.
+    func opaqueRegister(
+        email: String,
+        password: String,
+        displayName: String,
+        familyName: String,
+        country: String,
+        acceptance: AccountAcceptanceRequest,
+        secretKey: String? = nil,
+        strictTno: Bool = false
+    ) async throws -> OpaqueRegisterOutcome {
+        let cleanEmail = email.trimmingCharacters(in: .whitespacesAndNewlines)
+        let cleanSk = secretKey?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let activeSk = (cleanSk?.isEmpty == false) ? cleanSk : nil
+        let (blindScalar, blindedB64) = try VaultCustody.prepareOpaqueRegistration(
+            password: password,
+            secretKey: activeSk
+        )
+        let startOut = try await rawApi.opaqueRegisterStart(
+            OpaqueRegisterStartIn(
+                email: cleanEmail,
+                blinded_element: blindedB64,
+                display_name: displayName.trimmingCharacters(in: .whitespacesAndNewlines),
+                family_name: familyName.trimmingCharacters(in: .whitespacesAndNewlines),
+                country: country,
+                acceptance: acceptance
+            )
+        )
+        let built = try VaultCustody.buildOpaqueRegistrationFinish(
+            password: password,
+            secretKey: activeSk,
+            email: cleanEmail,
+            blindScalar: blindScalar,
+            startOut: startOut,
+            strictTno: strictTno,
+            baseURL: rawApi.resolvedBaseURL
+        )
+        let pair = try await rawApi.opaqueRegisterFinish(built.finishIn)
+        try tokens.save(pair)
+        VaultCustody.markZeroKnowledgeSession()
+        let lockEnabled = tokens.biometricEnabled() || tokens.pinLockEnabled()
+        let epochOut = try? await rawApi.vaultEpoch()
+        let epoch = epochOut.flatMap { VaultCustody.parseEpochDict($0.epoch) }
+        try VaultCustody.storeBundles(
+            [built.bundle],
+            epoch: epoch,
+            appLockEnabled: lockEnabled,
+            baseURL: rawApi.resolvedBaseURL
+        )
+        VaultCustody.storeJournalKey(
+            startOut.user_id,
+            vkJournal: built.vkJournal,
+            persistWrap: true,
+            appLockEnabled: lockEnabled
+        )
+        let session = try await loadSession()
+        return OpaqueRegisterOutcome(session: session, recoveryPhrase: built.recoveryPhrase)
+    }
+
+    /// The vault could not be unlocked after DossierMD accepted the sign-in: the key bundle could
+    /// not be fetched, failed verification, or the second factor outlived the key it waited for.
+    /// Carries the cause for classification only (reachable or not) — never key material, and
+    /// nothing here is logged. TWIN: Android DossierMDRepository.kt.
+    struct VaultUnlockError: Error {
+        let underlying: Error?
+    }
+
+    #if DEBUG
+    /// Test seam: fixed OPAQUE client randomness, so a stubbed server can answer with the recorded
+    /// KE2 of tests/fixtures/tno_crypto_vectors_v1.json. Compiled out of release builds.
+    static var opaqueLoginRandomnessForTest: (blind: TnoCrypto.BigUInt, nonce: Data, ephPriv: TnoCrypto.BigUInt)?
+    #endif
+
+    /// Fetch and unlock this login's key bundle. A failure is thrown, not swallowed: the session
+    /// would otherwise open with every family request locked and nothing saying why.
+    private func unlockVault(muk: Data) async throws {
+        let lockEnabled = tokens.biometricEnabled() || tokens.pinLockEnabled()
+        do {
+            let vk = try await rawApi.vaultKeys()
+            _ = try VaultCustody.unlockFromVaultKeys(
+                vk,
+                muk: muk,
+                appLockEnabled: lockEnabled,
+                baseURL: rawApi.resolvedBaseURL
+            )
+        } catch {
+            if error is CancellationError || (error as? URLError)?.code == .cancelled { throw error }
+            throw VaultUnlockError(underlying: error)
+        }
+        onVaultUnlocked()
+    }
+
+    private func opaqueLogin(email: String, password: String, secretKey: String?) async throws -> LoginOutcome {
+        #if DEBUG
+        let fixed = Self.opaqueLoginRandomnessForTest
+        #else
+        let fixed: (blind: TnoCrypto.BigUInt, nonce: Data, ephPriv: TnoCrypto.BigUInt)? = nil
+        #endif
+        let state = try TnoCrypto.opaqueClientStartLogin(
+            password: password,
+            userIdentity: email.lowercased(),
+            secretKey: secretKey,
+            detBlind: fixed?.blind,
+            detNonce: fixed?.nonce,
+            detEphPriv: fixed?.ephPriv
+        )
+        let startOut = try await rawApi.opaqueLoginStart(
+            OpaqueLoginStartIn(email: email, ke1: TnoCrypto.b64uEncode(state.ke1))
+        )
+        let fin = try TnoCrypto.opaqueClientFinishLogin(state, ke2: try TnoCrypto.b64uDecode(startOut.ke2))
+        let r = try await rawApi.opaqueLoginFinish(
+            OpaqueLoginFinishIn(ceremony_id: startOut.ceremony_id, ke3: TnoCrypto.b64uEncode(fin.ke3))
+        )
+        if r.totp_required, let challenge = r.challenge {
+            VaultCustody.stashPendingTwofaMuk(fin.muk, challenge: challenge)
+            return .totp(challenge: challenge)
+        }
+        if r.passkey_required, let challenge = r.challenge {
+            VaultCustody.stashPendingTwofaMuk(fin.muk, challenge: challenge)
+            return .passkey(challenge: challenge)
+        }
+        try tokens.save(r.tokenPair())
+        VaultCustody.markZeroKnowledgeSession()
+        try await unlockVault(muk: fin.muk)
+        return .ok(session: try await loadSession())
+    }
+
+    private func unlockStashedTwofaVault(challenge: String) async throws {
+        VaultCustody.markZeroKnowledgeSession()
+        guard let pendingMuk = VaultCustody.consumePendingTwofaMuk(challenge: challenge) else {
+            throw VaultUnlockError(underlying: nil)
+        }
+        try await unlockVault(muk: pendingMuk)
+    }
+
+    /// Second login step: exchange the challenge + an OTP/recovery code for a session.
+    func verifyTwofa(challenge: String, code: String) async throws -> Session {
+        try tokens.save(await api.twofaVerify(TwoFAVerifyRequest(
+            challenge: challenge,
+            code: code.trimmingCharacters(in: .whitespacesAndNewlines)
+        )))
+        try await unlockStashedTwofaVault(challenge: challenge)
+        return try await loadSession()
+    }
+
+    /// The options for the passkey check a correct password asked for.
+    func passkeyFactorBegin(challenge: String) async throws -> PasskeyFactorOptionsOut {
+        try await api.passkeyFactorBegin(PasskeyFactorBeginRequest(challenge: challenge))
+    }
+
+    /// Second login step for a passkey-only account: joins the path behind ``verifyTwofa``.
+    func passkeyFactorComplete(challenge: String, handle: String, credential: [String: JSONValue]) async throws -> Session {
+        try tokens.save(await api.passkeyFactorComplete(PasskeyFactorCompleteRequest(challenge: challenge, handle: handle, credential: credential)))
+        try await unlockStashedTwofaVault(challenge: challenge)
+        return try await loadSession()
+    }
+
+    /// Resolve the active unit (the personal one by default) and the caller's self.
+    ///
+    /// [refreshVault] exists for the background glucose path. The vault refresh is throttled by a
+    /// PER-INSTANCE marker, so a repository built fresh in a woken background process always misses
+    /// the throttle and fires a full ~11-request sync plus 11 encrypted file writes — an absurd
+    /// price for delivering one glucose reading, and paid on every cold delivery.
+    ///
+    /// [callDeadline] bounds EACH of the three session reads on its own (the recovery loop, D11): one
+    /// budget round all three could never be met on a link where every round trip takes 5–10 s,
+    /// though each read answered. A read that runs out throws `URLError(.timedOut)` — a transport
+    /// failure by type, so ``OfflinePolicy/isUnreachable(_:)`` reads it as "could not reach", never
+    /// as the caller's own cancellation. Nil (every other caller) leaves the reads to the caller's
+    /// own bound. Twin: Android `loadSession(callDeadlineMs)`.
+    private let flagGenerationLock = NSLock()
+    private var flagGeneration = 0
+    private func beginFlagRequest() -> Int {
+        flagGenerationLock.lock(); defer { flagGenerationLock.unlock() }
+        flagGeneration += 1
+        return flagGeneration
+    }
+    func invalidateFeatureFlags() { _ = beginFlagRequest() }
+    private func flagRequestCurrent(_ request: Int) -> Bool {
+        flagGenerationLock.lock(); defer { flagGenerationLock.unlock() }
+        return request == flagGeneration
+    }
+
+    func loadSession(
+        refreshVault: Bool = true, applyPreferences: Bool = true, callDeadline: TimeInterval? = nil, preferredFamilyId: String? = nil
+    ) async throws -> Session {
+        if !(tokens.biometricEnabled() || tokens.pinLockEnabled()), VaultCustody.restoreHardwareBackgroundWrap() {
+            onVaultUnlocked()
+        }
+        let flagsRequest = beginFlagRequest()
+        let preferenceGeneration = tokens.displayGeneration()
+        let preferenceRevision = applyPreferences ? tokens.reserveFormatRevision(preferenceGeneration) : nil
+        func bounded<T: Sendable>(_ call: @escaping @Sendable () async throws -> T) async throws -> T {
+            guard let callDeadline else { return try await call() }
+            guard let value = try await OfflinePolicy.withDeadline(callDeadline, call) else {
+                throw URLError(.timedOut)
+            }
+            return value
+        }
+        func requireCurrent() throws {
+            guard tokens.displayGeneration() == preferenceGeneration, flagRequestCurrent(flagsRequest) else { throw CancellationError() }
+        }
+        let me = try await bounded { [rawApi] in try await rawApi.me() }
+        try requireCurrent()
+        // First, whatever [refreshVault] says: data held for a signed-out user is claimed or wiped
+        // before anything arms the scope for this one (`refreshVaultSoon` does). Twin: Android.
+        let held = reconcileHeldVault(me.id)
+        // Only the decoded live /me above can revoke a vault, never an unreachable read or
+        // loadSessionOffline. Check the claimed scope before any later read or refresh can change it.
+        // TWIN: android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt `loadSession`.
+        try Task.checkCancellation()
+        // An older user's answer must not wipe another account's active vault, even if it
+        // switches AFTER this check: the generation is compared again under the vault lock.
+        if let stamp = vault?.scopeStamp(), stamp.user == me.id,
+           !OfflinePolicy.vaultFamilyStillMember(stamp.family, me.units.map(\.id)) {
+            _ = wipeOfflineVaultIfScope(stamp)
+        }
+        if held == .discarded { markExportCleanupPending() }
+        retryExportCleanup()
+        guard let unit = me.units.first(where: { $0.id == preferredFamilyId })
+            ?? me.units.first(where: { $0.is_personal }) ?? me.units.first else {
+            throw RepositoryError("account has no family")
+        }
+        let selfMember = try await bounded { [rawApi] in try await rawApi.members(unit.id) }
+            .first(where: { $0.is_self })
+        try requireCurrent()
+        let flags = try await bounded { [rawApi] in try await rawApi.featureFlags(unit.id) }
+        try requireCurrent()
+        // Seat capabilities for the solo declutter (UI/Capabilities.swift) remain optional:
+        // nil on failure means "not solo", so nothing is ever hidden by an error.
+        // Bounded because it is the one call on the session path with NO vault fallback, so
+        // offline it would otherwise sit on a dead socket after everything else has resolved.
+        var usage: UsageOut?
+        if let bounded = try? await OfflinePolicy.withDeadline(OfflinePolicy.readDeadline, {
+            [rawApi] in try await rawApi.usage(unit.id)
+        }) {
+            usage = bounded
+        }
+        try Task.checkCancellation()
+        guard flagRequestCurrent(flagsRequest) else { throw CancellationError() }
+        if applyPreferences {
+            let accepted = await MainActor.run { tokens.withDisplayGeneration(preferenceGeneration, revision: preferenceRevision) { applySessionPrefs(me) } }
+            guard accepted else { throw CancellationError() }
+            persistDisplayPrefs(me, generation: preferenceGeneration, revision: preferenceRevision)
+        }
+        guard tokens.displayGeneration() == preferenceGeneration, flagRequestCurrent(flagsRequest) else { throw CancellationError() }
+        let session = Session(
+            me: me,
+            activeFamilyId: unit.id,
+            selfMemberId: selfMember?.id,
+            featureFlags: flags,
+            role: unit.role ?? "member",
+            usage: usage,
+            flagResolution: .resolved, sessionEpoch: preferenceGeneration
+        )
+        // The claimed entries go out now. Idempotency keys are user-scoped server-side, so an entry
+        // that did land before the session expired is answered with its original receipt.
+        if held == .resumed { scheduleSessionReplay() }
+        // Keep the offline snapshot fresh (background, throttled).
+        if refreshVault { refreshVaultSoon(session) }
+        return session
+    }
+
+    /// Account-wide display preferences that ride /me — applied identically whether the session
+    /// came from the server or from the vault.
+    @MainActor func applySessionPrefs(_ me: Me) {
+        // Apply the account's preferred timezone app-wide (date/time formatting).
+        DateFormatPrefs.apply(accountFormatPreferences(me))
+        // Apply the account's preferred temperature unit (°C/°F) app-wide.
+        TempUnitPrefs.set(me.temperature_unit)
+        // Apply the account's synced measurement unit system (metric/imperial) app-wide.
+        UnitSystemPrefs.set(me.unit_system)
+    }
+
+    /// Refresh the existing owned ME snapshot; no new unowned defaults.
+    /// Twins: web AuthProvider/FormatCard ↔ Android persistDisplayPrefs.
+    func persistDisplayPrefs(_ me: Me, generation: Int, revision: Int? = nil) {
+        let confirmedRevision = revision ?? tokens.reserveFormatRevision(generation)
+        var publication: VaultRefreshGuard?
+        var epoch: VaultRefreshGuard?
+        tokens.withDisplayGeneration(generation, revision: confirmedRevision) {
+            // TWIN: Android persistDisplayPrefs. A preference save fences ME alone, never datasets.
+            let retired = withSweepState { () -> VaultRefreshGuard in
+                epoch = vaultPublication
+                let previous = mePublication
+                mePublication = VaultRefreshGuard(); publication = mePublication
+                return previous
+            }
+            retired.cancel()
+        }
+        guard let publication, let epoch else { return }
+        guard let v = vault else { return }
+        let stamp = v.scopeStamp()
+        guard stamp.user == me.id, let family = stamp.family else { return }
+        tokens.withDisplayGeneration(generation, revision: confirmedRevision) {
+            epoch.publish {
+                publication.publish {
+                    try? v.withScope(stamp) {
+                        guard let data = try? JSONEncoder().encode(me), let json = String(data: data, encoding: .utf8) else { return }
+                        v.write(me.id, family, VaultDatasets.ME, json)
+                    }
+                }
+            }
+        }
+    }
+
+    /// Build a session from the encrypted vault ALONE — no network, no waiting (nil when nothing
+    /// has ever been synced on this install).
+    ///
+    /// This is what lets the app open at a pharmacy counter or in a basement clinic. ``loadSession``
+    /// is network-FIRST and each of its calls falls back to the vault only after that call has
+    /// failed, so on a network that accepts connections and never answers it costs several request
+    /// timeouts in a row — which is the "unlock hangs" bug. Callers race ``loadSession`` against
+    /// ``OfflinePolicy/sessionDeadline`` and come here when it expires.
+    ///
+    /// Deliberately no `usage` fetch: seat capabilities only declutter the UI, and a nil usage
+    /// already means "not solo", so nothing is hidden by its absence (UI/Capabilities.swift).
+    func loadSessionOffline() async -> Session? {
+        if !(tokens.biometricEnabled() || tokens.pinLockEnabled()) {
+            VaultCustody.restoreHardwareBackgroundWrap()
+        }
+        let flagsRequest = beginFlagRequest()
+        let preferenceGeneration = tokens.displayGeneration()
+        let preferenceRevision = tokens.reserveFormatRevision(preferenceGeneration)
+        guard let v = vault, let scope = v.activeScope() else { return nil }
+        let stamp = v.scopeStamp()
+        guard let stored = v.read(scope.user, scope.family, VaultDatasets.ME),
+              let me = try? offlineDecoder.decode(Me.self, from: Data(stored.json.utf8)),
+              let unit = me.units.first(where: { $0.id == scope.family })
+        else { return nil }
+        let members: [MemberDto] = readVault(v, scope.user, scope.family, VaultDatasets.MEMBERS) ?? []
+        let flags: [String: Bool]?
+        // A present but corrupt v2 snapshot cannot recover availability from legacy defaults.
+        if v.hasActiveSnapshot(VaultDatasets.FEATURE_FLAGS) {
+            flags = readVault(v, scope.user, scope.family, VaultDatasets.FEATURE_FLAGS)
+        } else {
+            let legacy: [String: Bool]? = readVault(v, scope.user, scope.family, "feature_flags")
+            flags = legacy.map(legacyOfflineFeatureFlags)
+        }
+        guard me.id == scope.user, v.scopeStamp() == stamp, flagRequestCurrent(flagsRequest) else { return nil }
+        let accepted = await MainActor.run { tokens.withDisplayGeneration(preferenceGeneration, revision: preferenceRevision) { applySessionPrefs(me) } }
+        guard accepted, tokens.displayGeneration() == preferenceGeneration, flagRequestCurrent(flagsRequest) else { return nil }
+        // The banner: "not connected — showing saved data from <t>".
+        let syncedAt = stored.syncedAt
+        await MainActor.run { OfflineState.shared.markOffline(syncedAt) }
+        return Session(
+            me: me,
+            activeFamilyId: unit.id,
+            selfMemberId: members.first(where: { $0.is_self })?.id,
+            featureFlags: flags ?? [:],
+            role: unit.role ?? "member",
+            usage: nil,
+            featureFlagsLive: false,
+            flagResolution: flags == nil ? .error : .resolved, sessionEpoch: preferenceGeneration
+        )
+    }
+
+    private func readVault<T: Decodable>(
+        _ v: OfflineVault, _ userId: String, _ familyId: String, _ dataset: String
+    ) -> T? {
+        guard let stored = v.read(userId, familyId, dataset) else { return nil }
+        return try? offlineDecoder.decode(T.self, from: Data(stored.json.utf8))
+    }
+
+    /// What a session restore should do next — the ONE distinction that decides whether a user
+    /// keeps their account and their offline snapshot (see ``OfflinePolicy/isApiRejection(_:)``).
+    enum RefreshOutcome: Equatable {
+        /// A fresh access token is in hand; the authed endpoints work.
+        case ok
+        /// We couldn't reach DossierMD. The session is untouched — open offline and retry later.
+        case offline
+        /// DossierMD refused the refresh token only because it had expired (`refresh_expired`):
+        /// sign out, but hold the offline data for the same user's next sign-in
+        /// (``endExpiredSession()``).
+        case expired
+        /// DossierMD itself rejected the refresh token (a JSON 401/403) — sign out for real.
+        case rejected
+        case signInRequired
+    }
+
+    /// After a biometric unlock we hold only the refresh token (in memory); mint a fresh
+    /// access token so the authed endpoints work.
+    func refreshAccess(deadline: TimeInterval = OfflinePolicy.sessionDeadline) async -> RefreshOutcome {
+        let owner: TokenStore.RefreshOwner
+        switch tokens.credentialState() {
+        case let .present(current), let .refreshOnly(current): owner = current
+        default: return .offline
+        }
+        if tokens.requiresRefreshSignIn() { return .signInRequired }
+        do {
+            guard let result = try await OfflinePolicy.withDeadline(deadline, {
+                [rawApi] in try await rawApi.refreshSession(owner, reusePublishedAccess: true)
+            }, scheduler: tokens.deadlineScheduler) else { return .offline }
+            try Task.checkCancellation()
+            switch result {
+            case .refreshed: return try tokens.accessForOwnerChecked(owner) == nil ? .offline : .ok
+            case .unreachable, .deferred, .rejected: return .offline
+            case .signInRequired:
+                return tokens.refreshOwner()?.generation == owner.generation && tokens.requiresRefreshSignIn() ? .signInRequired : .offline
+            case .refused(let refusal):
+                guard tokens.isRejection(for: owner) else { return .offline }
+                return refusal == .expired ? .expired : .rejected
+            }
+        } catch { return .offline }
+    }
+
+    func credentialLoadState() -> CredentialLoadState { tokens.credentialState() }
+
+    // TWIN: Android prepareQueuedSend. No health request before a pending auth commit.
+    func prepareQueuedSend() async -> Bool {
+        switch credentialLoadState() {
+        case .present:
+            guard !tokens.requiresRefreshSignIn() else { return false }
+            if !tokens.hasPendingRefresh() { return true }
+        case .refreshOnly: if tokens.requiresRefreshSignIn() { return false }
+        default: return false
+        }
+        return await refreshAccess() == .ok
+    }
+
+    func beginReauthentication() async throws -> Bool {
+        guard let owner = tokens.refreshOwner(), let reservation = try tokens.reserveReauthentication(owner) else { return false }
+        defer { tokens.releaseEnding(reservation) }
+        let publication = withSweepState { vaultPublication }
+        var retained = vault == nil
+        var retainedStamp: OfflineVault.ScopeStamp?
+        if let vault {
+            let stamp = vault.scopeStamp()
+            _ = try vault.withReservedScope(stamp, active: { reservation.active }) {
+                retained = try vault.retainForReauthentication(expected: stamp)
+                if retained { retainedStamp = vault.scopeStamp() }
+            }
+        }
+        guard retained, reservation.active else { return false }
+        guard endReservedVaultSession(reservation, stamp: retainedStamp, publication: publication, {}) else { return false }
+        return tokens.finishEnding(reservation)
+    }
+
+    var onReservedPublicationDetached: () -> Void = {}
+
+    private func endReservedVaultSession(_ reservation: TokenStore.EndingReservation, stamp: OfflineVault.ScopeStamp?,
+                                        publication: VaultRefreshGuard, _ dispose: () -> Void) -> Bool {
+        var oldMe: VaultRefreshGuard?
+        var oldSweep: Task<Void, Never>?
+        var detached = false
+        let owned = tokens.withEndingReservation(reservation) {
+            withSweepState {
+                if vaultPublication === publication {
+                    oldMe = mePublication; oldSweep = vaultSweep
+                    vaultSweepSerial &+= 1
+                    vaultSweep = nil
+                    vaultPublication = VaultRefreshGuard(); mePublication = VaultRefreshGuard()
+                    lastVaultRefreshMs = 0; claimedHold = nil
+                    detached = true
+                }
+            }
+        }
+        guard owned, detached else { return false }
+        onReservedPublicationDetached()
+        // Disk publications may finish here; the next login already owns fresh guards.
+        oldSweep?.cancel()
+        publication.cancel(); oldMe?.cancel()
+        if let vault, let stamp { return vault.withReservedScope(stamp, active: { reservation.active }, dispose) }
+        guard reservation.active else { return false }
+        dispose()
+        return true
+    }
+
+
+    /// Change the password and keep this session on the pair the change minted.
+    ///
+    /// The change bumps `token_version`, so from the moment it commits any request still in flight
+    /// under the old access token gets a JSON 401 and its refresh is refused `revoked`. The fence
+    /// ([TokenStore.beginCredentialChange]) holds that refusal back until the pair is published, so
+    /// it cannot sign the user out and wipe the vault and the unsent queue first; the request fails
+    /// as unreachable instead. A change that published nothing (refused, lost, timed out) applies
+    /// the held refusal on the way out. Bounded as a form write: a stalled answer throws
+    /// `URLError(.timedOut)`, an unknown outcome. `deadline` is a test seam. The change runs in its
+    /// own task: a dismissed sheet must not cancel it half-way.
+    ///
+    /// One change at a time: the fence holds one slot per login, and the dialog can be dismissed and
+    /// reopened while a change is still on the wire. A second change reset the first's fence and,
+    /// failing, applied a refusal the first's pair was about to make stale, wiping the session and its
+    /// unsent work. Each change now waits for the one before it to end (bounded by its deadline).
+    /// Twin: Android `DossierMDRepository.changePassword` / `changePasswordLock`.
+    func changePassword(_ body: ChangePasswordRequest, deadline: TimeInterval = OfflinePolicy.formWriteDeadline) async throws {
+        try await runCredentialChange { [self] in try await changePasswordNow(body, deadline: deadline) }
+    }
+
+    // ONE serial chain for every change that replaces this login's session: password and factor
+    // changes share it, so two can never hold the credential-change fence at once.
+    // TWIN: Android DossierMDRepository.credentialChangeLock.
+    private let changePasswordLock = NSLock()
+    private var changePasswordTail: Task<Void, Never>?
+
+    /// Runs one change behind the one before it. Cancelling the caller before its change starts
+    /// abandons it: the change is then never sent. The await itself still returns only when the
+    /// queued change gets its turn; the caller is released earlier by its bounded form write
+    /// (``OfflinePolicy/withDeadline(_:_:)`` answers at the deadline and cancels this call, which
+    /// is what says "unconfirmed"). Once sent, nothing cancels a change: the pair is the only live
+    /// credential. Twin: Android `credentialChangeLock.withLock`, whose wait is cancellable.
+    func runCredentialChange<T: Sendable>(_ operation: @escaping @Sendable () async throws -> T) async throws -> T {
+        let ticket = CredentialChangeTicket()
+        let change = enqueueCredentialChange(ticket, operation)
+        return try await withTaskCancellationHandler {
+            try await change.value
+        } onCancel: {
+            ticket.abandon()
+        }
+    }
+
+    /// Chains the change behind the one before it. Synchronous so the lock is never held across an
+    /// `await` (`NSLock` is unavailable from async contexts).
+    private func enqueueCredentialChange<T: Sendable>(
+        _ ticket: CredentialChangeTicket,
+        _ operation: @escaping @Sendable () async throws -> T
+    ) -> Task<T, Error> {
+        changePasswordLock.lock()
+        defer { changePasswordLock.unlock() }
+        let previous = changePasswordTail
+        let change = Task { () async throws -> T in
+            _ = await previous?.result
+            guard ticket.start() else { throw CancellationError() }
+            return try await operation()
+        }
+        changePasswordTail = Task { _ = await change.result }
+        return change
+    }
+
+    /// Two-factor setup: a reauthenticated form call (current password), not a session boundary.
+    func twofaSetup(_ body: TwoFASetupRequest) async throws -> TwoFASetupResponse {
+        try await api.twofaSetup(body)
+    }
+
+    /// Initial enable, or the explicit "Get new recovery codes" reissue. In enforce
+    /// the server retires every session and answers the caller's replacement as `.session`; it
+    /// publishes here through the credential-change fence BEFORE the codes and generation return to
+    /// the one screen that asked. Never retried. TWIN: Android DossierMDRepository.twofaEnable ↔ web
+    /// api.twofaEnable.
+    func twofaEnable(_ body: TwoFAEnableRequest, deadline: TimeInterval = OfflinePolicy.formWriteDeadline) async throws -> TwoFAEnableResponse {
+        try await runCredentialChange { [self] in
+            try await replaceSession(deadline: deadline) { [api] in
+                let out = try await api.twofaEnable(body)
+                return FactorAnswer(result: out, pair: out.session)
+            }
+        }
+    }
+
+    /// Turn two-factor off. Enforce answers 200 with the replacement session; a prepare server's
+    /// 204 is accepted only while this login has no opaque session.
+    func twofaDisable(_ body: TwoFACodeRequest, deadline: TimeInterval = OfflinePolicy.formWriteDeadline) async throws {
+        _ = try await runCredentialChange { [self] in
+            try await replaceSession(deadline: deadline) { [api] in
+                let pair = try await api.twofaDisable(body)?.session
+                return FactorAnswer(result: true, pair: pair)
+            }
+        }
+    }
+
+    /// Start-or-abandon latch for one queued credential change: whichever comes first wins.
+    final class CredentialChangeTicket: @unchecked Sendable {
+        private let lock = NSLock()
+        private var abandoned = false
+        private var started = false
+
+        /// True when the change may be sent; false when its caller already stopped waiting.
+        func start() -> Bool {
+            lock.lock()
+            defer { lock.unlock() }
+            if abandoned { return false }
+            started = true
+            return true
+        }
+
+        /// The caller stopped waiting. Has no effect on a change that was already sent.
+        func abandon() {
+            lock.lock()
+            defer { lock.unlock() }
+            if !started { abandoned = true }
+        }
+    }
+
+    /// One session-replacing change with the fence open; publishes its replacement pair. An
+    /// answer without a pair is accepted only for a legacy login with no opaque session; an opaque
+    /// login never accepts a metadata-free downgrade (outcome unknown). TWIN: Android replaceSession.
+    private struct FactorAnswer<T: Sendable>: Sendable {
+        let result: T
+        let pair: TokenPair?
+    }
+
+    private func replaceSession<T: Sendable>(deadline: TimeInterval, _ send: @escaping @Sendable () async throws -> FactorAnswer<T>) async throws -> T {
+        let before = tokens.refreshOwner()
+        if let before { tokens.beginCredentialChange(before) }
+        var published = false
+        defer { if let before { tokens.endCredentialChange(before, published: published) } }
+        guard let answer = try await OfflinePolicy.withDeadline(deadline, send) else {
+            throw URLError(.timedOut)
+        }
+        let result = answer.result
+        guard let pair = answer.pair else {
+            if before?.sessionId != nil { throw URLError(.cannotParseResponse) }
+            return result
+        }
+        guard !pair.access_token.isEmpty, !pair.refresh_token.isEmpty, let before else {
+            throw URLError(.cannotParseResponse)
+        }
+        published = try await tokens.publishCredentialPair(before: before, pair: pair)
+        guard published else { throw URLError(.cannotParseResponse) }
+        return result
+    }
+
+    private func changePasswordNow(_ body: ChangePasswordRequest, deadline: TimeInterval) async throws {
+        let before = tokens.refreshOwner()
+        if let before { tokens.beginCredentialChange(before) }
+        var published = false
+        defer { if let before { tokens.endCredentialChange(before, published: published) } }
+        guard let pair = try await OfflinePolicy.withDeadline(deadline, { [api] in try await api.changePassword(body) }) else {
+            throw URLError(.timedOut)
+        }
+        if let before { published = try await tokens.publishCredentialPair(before: before, pair: pair) }
+    }
+
+    func logout() {
+        clearLocalSession()
+    }
+
+    /// Clear every device-local trace of a session after the server has already rejected it —
+    /// except offline data held for a signed-out user (``discardSessionData()``): a cold start after
+    /// an expiry and a cancelled sign-in both come through here, and neither is that user's to wipe.
+    /// Twin: Android `clearLocalSession`.
+    func clearLocalSession() {
+        tokens.clear()
+        discardSessionData()
+    }
+
+    /// The unlock and the recovery loop found the session `refresh_expired`: hold the offline data
+    /// first and clear the tokens second, so a crash between the two leaves the data claimable.
+    /// `tokens.clear()` still clears the LocalPHI drafts and disarms the app lock.
+    ///Twin: Android `endExpiredSession`.
+    func endExpiredSession() {
+        tokens.notifySessionEnding() // Clear UI secrets before holding any repository data.
+        retainOfflineVault()
+        tokens.clear()
+    }
+
+    /// The sign-in screen's Cancel abandoned a round after its POST saved a session: clear what it
+    /// saved. Data the round had already claimed back from a hold (``reconcileHeldVault(_:)`` runs as
+    /// soon as /me answers, with three reads still ahead) is held again, not wiped with the round's
+    /// tokens — that round opened no session, so the data is still its user's to claim at their next
+    /// sign-in. Everything else goes as ``clearLocalSession()`` does. Twin: Android `abandonSignIn`.
+    func abandonSignIn() {
+        let claimed = withSweepState { claimedHold }
+        if let claimed, vault?.activeScope()?.user == claimed {
+            endExpiredSession()
+        } else {
+            clearLocalSession()
+        }
+    }
+
+    // --- Offline vault ------------------------------------------------
+
+    // The whole-vault sweep's lifecycle, all guarded by
+    // [vaultRefreshLock]: when a sweep last COMPLETED, the sweep [refreshVaultSoon] has in flight, and
+    // the publication guard every refresh started for the current sign-in writes through.
+    // [wipeOfflineVault] retires the guard and resets the other two. Twin: Android `vaultSweepLock`.
+    private let vaultRefreshLock = NSLock()
+    private var lastVaultRefreshMs: Int64 = 0
+    private var vaultSweep: Task<Void, Never>?
+    private var vaultSweepSerial = 0
+    private var vaultPublication = VaultRefreshGuard()
+    private var mePublication = VaultRefreshGuard()
+    // The user whose held data ``reconcileHeldVault(_:)`` claimed, until the vault next ends a session
+    // (``endVaultSession(_:)``): what ``abandonSignIn()`` holds again. The same lock guards it.
+    // Twin: Android `claimedHold`.
+    private var claimedHold: String?
+
+    /// Every read or write of the sweep bookkeeping above. A plain function, so the async callers
+    /// never hold the lock across a suspension point.
+    private func withSweepState<T>(_ body: () -> T) -> T {
+        vaultRefreshLock.lock()
+        defer { vaultRefreshLock.unlock() }
+        return body()
+    }
+
+    private static func nowMs() -> Int64 { Int64(Date().timeIntervalSince1970 * 1000) }
+
+    /// Background, throttled snapshot refresh — fire-and-forget; failures leave old files.
+    /// Deliberately NOT gated by the Data & background settings: the offline vault's refresh
+    /// triggers are binding, and the mostly-on-cellular user is exactly the one who needs the
+    /// offline vault fresh.
+    ///
+    /// One sweep at a time: the throttle is stamped when a sweep COMPLETES, so while one is running
+    /// a second request (sign-in's loadSession and the foreground hook land together) is dropped
+    /// here rather than starting a second whole-vault fetch.
+    func refreshVaultSoon(_ session: Session) {
+        guard session.featureFlagsLive, session.flagResolution == .resolved else { return }
+        guard let v = vault else { return }
+        let uid = session.me.id
+        let fid = session.activeFamilyId
+        withSweepState {
+            let publication = vaultPublication
+            // Arm the offline scope on EVERY call, ahead of the throttle: it is one small local write
+            // with no network cost, and it is what makes [offlineQueue] exist. Behind the throttle, a
+            // sign-out and sign-in inside five minutes left no scope and so no queue — quickLog then
+            // refused every offline save. Off the caller's thread (the shell calls this on the main
+            // actor, and it is disk I/O under the vault's lock) and through the guard, so a sign-out
+            // that gets there first wins.
+            Task.detached {
+                publication.publish {
+                    if v.activeScope()?.user != uid || v.activeScope()?.family != fid { v.setActiveScope(uid, fid) }
+                }
+            }
+            if vaultSweep != nil { return }
+            if Self.nowMs() - lastVaultRefreshMs < Self.VAULT_REFRESH_MIN_INTERVAL_MS { return }
+            vaultSweepSerial += 1
+            let serial = vaultSweepSerial
+            // The sign-in's guard as `publication` too (not nil, as before): a sign-out retires it and
+            // cancels this task, so the sweep neither re-arms the scope nor writes for an account
+            // that has signed out — or behind the duress decoy, which must hold no snapshot at all —
+            // rather than leaning on the vault's own scope check alone. Android passes the same guard.
+            vaultSweep = Task.detached { [weak self] in
+                guard let self else { return }
+                await self.refreshVaultNow(session, publication: publication)
+                self.withSweepState { if self.vaultSweepSerial == serial { self.vaultSweep = nil } }
+            }
+        }
+    }
+
+    /// Unthrottled refresh (the recovery loop, and the replay worker after a successful drain).
+    ///
+    /// Every write goes through the current sign-in's guard as well as the caller's own. A wipe
+    /// retires that guard, and retiring it waits out a write already sealing, so a snapshot cannot
+    /// come back for a signed-out account. The recovery loop's guard cannot do this on its own: the
+    /// rejection cleanup wipes before recovery is cancelled.
+    ///
+    /// Stamps the throttle only on COMPLETION, only when something was refreshed, and only for a
+    /// sign-in the vault still belongs to. Stamped up front, a sweep cancelled two datasets in (the
+    /// recovery loop's, stopped by background, lock or a flip back offline) still counted as
+    /// "refreshed just now" and suppressed the throttled sweep that would have finished; a sweep in
+    /// which every dataset failed did the same; and a sweep outlived by a wipe would carry its stamp
+    /// over to the next account to sign in. Twin: Android `refreshVaultNow`.
+    func refreshVaultNow(_ session: Session, publication: VaultRefreshGuard? = nil, queueOwner: OfflineQueue? = nil) async {
+        // A direct refresh must not promote historical display flags into live policy. Twin: Android.
+        guard session.featureFlagsLive, session.flagResolution == .resolved else { return }
+        guard let v = vault else { return }
+        let (epoch, meGuard) = withSweepState { (vaultPublication, mePublication) }
+        let written = await VaultSync.refresh(
+            api: rawApi, vault: v, session: session, publication: publication, queueOwner: queueOwner, epoch: epoch, mePublication: meGuard
+        )
+        // VaultSync returns early, rather than throwing, when its task is cancelled — so a cancelled
+        // sweep reaches this line and must be told apart here.
+        let completed = !Task.isCancelled
+        withSweepState {
+            // A detached old guard can still be finishing; only the current epoch owns the throttle.
+            if completed && vaultPublication === epoch && epoch.active && publication?.active != false && written > 0 {
+                lastVaultRefreshMs = Self.nowMs()
+            }
+        }
+    }
+
+    /// The active user's durable offline write queue, or nil when the vault isn't wired
+    /// (tests) or no session has ever been recorded on this install.
+    func offlineQueue() -> OfflineQueue? {
+        guard let v = vault, let userId = v.activeScope()?.user else { return nil }
+        return v.queue(userId)
+    }
+
+    func offlineScope() -> (user: String, family: String)? { vault?.activeScope() }
+
+    func logWorkout(_ familyId: String, _ bodyJson: String, _ idempotencyKey: String) async throws -> QuickLogOutcome {
+        let owner = offlineScope()
+        guard let authOwner = tokens.refreshOwner()?.generation else { throw CancellationError() }
+        if let supplied = CaptureIdentity.ownerGeneration, supplied != authOwner { throw CancellationError() }
+        let publication = withSweepState { vaultPublication }
+        let queue = offlineQueue()
+        guard owner == nil || owner?.family == familyId else { throw CancellationError() }
+        guard captureUserMatches(owner?.user),
+              CaptureIdentity.familyId == nil || CaptureIdentity.familyId == familyId,
+              CaptureIdentity.endpoint == nil || CaptureIdentity.endpoint == "workout-sessions",
+              !idempotencyKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              CaptureIdentity.idempotencyKey == nil || CaptureIdentity.idempotencyKey == idempotencyKey else { throw CancellationError() }
+        let entry = OfflineQueue.PendingWrite(idempotencyKey: idempotencyKey, kind: "workout", familyId: familyId,
+            pathSuffix: "workout-sessions", bodyJson: CaptureIdentity.frozenBodyJson ?? bodyJson, capturedAtEpochMs: CaptureIdentity.capturedAtEpochMs ?? queue?.retryClock.wallMs() ?? RetryClock.system.wallMs())
+        let online = await MainActor.run { !OfflineState.shared.offline }
+        // The send is bounded, and a send that could not reach DossierMD marks the app known-offline,
+        // inside `captureWorkout` (Android's placement) — it sees the deadline and the
+        // content type this closure cannot. The whole answer goes back, content type included.
+        func current() -> Bool {
+            self.offlineScope()?.user == owner?.user && self.offlineScope()?.family == owner?.family &&
+                self.offlineQueue() === queue && self.tokens.refreshOwner()?.generation == authOwner && publication.active
+        }
+        let outcome = try await captureWorkout(queue, entry, online, current, capture: { [self] in
+            if let queue {
+                guard let user = owner?.user else { throw CancellationError() }
+                // A device-storage failure is nothing sent: typed, so the keyed form says it could not
+                // save here and stays editable, never "we couldn't confirm". TWIN: Android logWorkout.
+                do { try enqueueCaptured(queue, entry, user, authOwner, publication) }
+                catch is CancellationError { throw CancellationError() }
+                catch { throw CaptureStorageError() }
+            }
+        }) { captured in
+            let receipt = try await self.rawApi.replayQuickLogReceipt(captured.method, captured.familyId, captured.pathSuffix,
+                captured.idempotencyKey, Data(captured.bodyJson.utf8))
+            // TWIN: Android logWorkout. The existing lease/deadline only retires a verified ACK.
+            if (200..<300).contains(receipt.status), receipt.id == nil { throw URLError(.badServerResponse) }
+            return (receipt.status, receipt.contentType)
+        }
+        guard current() else { throw CancellationError() }
+        if case .SAVED_OFFLINE = outcome { OfflineReplay.schedule(); notifySavedOffline(current) }
+        return outcome
+    }
+
+    /// TWIN: Android DossierMDRepository.kt `withExportCleanupState`.
+    private func withExportCleanupState<T>(_ body: () -> T) -> T {
+        Self.exportCleanupLock.lock()
+        defer { Self.exportCleanupLock.unlock() }
+        return body()
+    }
+
+    /// Caller holds [exportCleanupLock]. Keep the counter after acknowledging a request, so an
+    /// older retry can never match a reused generation. Also replaces the old Boolean marker.
+    /// TWIN: Android DossierMDRepository.kt `advanceExportCleanupGeneration`.
+    private func advanceExportCleanupGeneration(_ defaults: UserDefaults) -> Int64 {
+        let generation = max((defaults.object(forKey: "export_cleanup_generation") as? NSNumber)?.int64Value ?? 0,
+                             (defaults.object(forKey: "pending_export_cleanup_generation") as? NSNumber)?.int64Value ?? 0) + 1
+        defaults.set(generation, forKey: "export_cleanup_generation")
+        defaults.set(generation, forKey: "pending_export_cleanup_generation")
+        defaults.removeObject(forKey: "pending_export_cleanup")
+        return generation
+    }
+
+    /// Device cleanup state survives erasing the vault and clearing session tokens.
+    /// TWIN: Android DossierMDRepository.kt `markExportCleanupPending` / `pending_export_cleanup_generation`.
+    private func markExportCleanupPending() {
+        withExportCleanupState { _ = advanceExportCleanupGeneration(UserDefaults.standard) }
+    }
+
+    /// Capture one request; upgrade a previously persisted Boolean without losing its retry.
+    /// TWIN: Android DossierMDRepository.kt `pendingExportCleanupGeneration`.
+    private func pendingExportCleanupGeneration() -> Int64? {
+        withExportCleanupState {
+            let defaults = UserDefaults.standard
+            let generation = (defaults.object(forKey: "pending_export_cleanup_generation") as? NSNumber)?.int64Value ?? 0
+            if generation > 0 { return generation }
+            return defaults.bool(forKey: "pending_export_cleanup") ? advanceExportCleanupGeneration(defaults) : nil
+        }
+    }
+
+    /// A successful older retry cannot acknowledge a newer wipe. Compare AND clear under the
+    /// shared state lock. TWIN: Android DossierMDRepository.kt `acknowledgeExportCleanup`.
+    private func acknowledgeExportCleanup(_ generation: Int64) {
+        withExportCleanupState {
+            let defaults = UserDefaults.standard
+            guard (defaults.object(forKey: "pending_export_cleanup_generation") as? NSNumber)?.int64Value == generation else { return }
+            defaults.removeObject(forKey: "pending_export_cleanup_generation")
+        }
+    }
+
+    /// Called after EVERY decoded live /me, even with no vault. Exports have no family metadata,
+    /// so a pending wipe removes them all. A missing directory is already clean; any list/delete
+    /// failure keeps its generation. TWIN: Android DossierMDRepository.kt `retryExportCleanup`.
+    private func retryExportCleanup() {
+        guard let generation = pendingExportCleanupGeneration() else { return }
+        let files = FileManager.default
+        let exports = files.temporaryDirectory.appendingPathComponent("exports", isDirectory: true)
+        do {
+            if files.fileExists(atPath: exports.path) {
+                for file in try files.contentsOfDirectory(at: exports, includingPropertiesForKeys: nil) {
+                    try files.removeItem(at: file)
+                }
+            }
+            beforeExportCleanupAcknowledged?()
+            acknowledgeExportCleanup(generation)
+        } catch {
+            // Fixed message only: an exception or file path can contain health data.
+            #if DEBUG
+            NSLog("Export cleanup pending; will retry")
+            #endif
+        }
+    }
+
+    /// Destroy the vault: snapshot + queue files AND the Keychain key. Called on logout
+    /// (which account close funnels through) and the duress-PIN decoy — duress must open a
+    /// vault-less state.
+    ///
+    /// Unconditional, held data included: duress, the environment switch and a different user
+    /// signing in (``reconcileHeldVault(_:)``) come here directly.
+    func wipeOfflineVault() {
+        endVaultSession {
+            vault?.wipeAll()
+            deleteVaultKey()
+        }
+    }
+
+    /// Membership disposal belongs to the exact generation checked after /me. Retire publication
+    /// before taking the vault lock (the normal lock order), then compare again inside it.
+    /// A changed scope keeps its snapshot, queue AND key; no export cleanup is scheduled for it.
+    /// TWIN: Android DossierMDRepository.kt `wipeOfflineVaultIfScope`.
+    @discardableResult
+    func wipeOfflineVaultIfScope(_ stamp: OfflineVault.ScopeStamp) -> Bool {
+        guard let vault, vault.scopeStamp() == stamp else { return false }
+        var wiped = false
+        endVaultSession {
+            wiped = vault.wipeIfScope(stamp, beforeWipe: { self.markExportCleanupPending() }, afterWipe: {
+                deleteVaultKey()
+            })
+        }
+        return wiped
+    }
+
+    /// Hold the snapshot + queue for the same user's next sign-in instead of destroying them (
+    /// `refresh_expired` only): nothing reads, replays or sweeps them until that user signs back in
+    /// (``reconcileHeldVault(_:)``). The Keychain key is kept, or they could never be opened again.
+    /// Twin: Android `retainOfflineVault`.
+    func retainOfflineVault() {
+        endVaultSession { vault?.hold() }
+    }
+
+    /// True when offline data is held for a signed-out user's next sign-in — the only time the
+    /// sign-in form may say entries are kept (`MainViewModel.sessionExpiredKeepsEntries`). A hold
+    /// that could not record its marker wiped instead (`OfflineVault.hold`). Asked after the hold,
+    /// never inferred from the refusal. Twin: Android `holdsOfflineDataForSignIn`.
+    func holdsOfflineDataForSignIn() -> Bool { vault?.heldUser() != nil }
+
+    /// The wipe every non-expiry sign-out does — unless data is held for a signed-out user, which is
+    /// theirs to claim at their next sign-in and not this caller's to destroy. A hold naming the ACTIVE
+    /// user is no hold: that is a claim `OfflineVault.release` re-pointed but whose marker it never
+    /// deleted (the process died between the two), and it must not keep that signed-in user's data
+    /// past a sign-out or a revocation. Twin: Android `discardSessionData`.
+    func discardSessionData() {
+        let held = vault.flatMap { v in v.heldUser().flatMap { $0 == v.activeScope()?.user ? nil : $0 } }
+        if held == nil { wipeOfflineVault() }
+    }
+
+    /// What ``reconcileHeldVault(_:)`` did with data held for a signed-out user. Twin: Android
+    /// `DossierMDRepository.HeldVault`.
+    enum HeldVault { case none, resumed, discarded }
+
+    /// [userId] just signed in: claim the data held for them, or wipe data held for someone else
+    /// (silently). Twin: Android `reconcileHeldVault`.
+    func reconcileHeldVault(_ userId: String) -> HeldVault {
+        guard let v = vault, let heldUser = v.heldUser() else { return .none }
+        guard heldUser == userId else {
+            wipeOfflineVault()
+            return .discarded
+        }
+        guard v.release(userId) else { return .none }
+        withSweepState { claimedHold = userId }
+        return .resumed
+    }
+
+    /// Asks the replay worker to send a held queue its owner just claimed. A property so a test can
+    /// observe it. Twin: Android `scheduleSessionReplay`.
+    var scheduleSessionReplay: @Sendable () -> Void = { OfflineReplay.schedule() }
+
+    /// Set by the replay drain when DossierMD answered a queued write with a 428 asking for vault
+    /// keys this device did not hold: the drain stopped with every entry live.
+    private let replayKeysLock = NSLock()
+    private var replayAwaitingVaultKeys = false
+
+    func noteReplayAwaitsVaultKeys() {
+        replayKeysLock.lock(); replayAwaitingVaultKeys = true; replayKeysLock.unlock()
+    }
+
+    /// Called when vault keys become available (sign-in unlock, app unlock, the background wrap
+    /// restored): a drain that stopped for want of them is asked to run again now, rather than
+    /// waiting for the next foreground trigger. Once per stop. TWIN: Android `onVaultUnlocked`.
+    func onVaultUnlocked() {
+        replayKeysLock.lock()
+        let stopped = replayAwaitingVaultKeys
+        replayAwaitingVaultKeys = false
+        replayKeysLock.unlock()
+        if stopped { scheduleSessionReplay() }
+    }
+
+    /// The shared tail of ``wipeOfflineVault()`` and ``retainOfflineVault()``; [dispose] does the
+    /// one thing that differs, to the files. Twin: Android `endVaultSession`.
+    private func endVaultSession(_ dispose: () -> Void) {
+        // Retire every refresh started before this wipe FIRST. cancel() waits out a publication
+        // already writing — every vault write goes through this guard, the recovery loop's and the
+        // replay worker's included — and turns every later one into a no-op, so a sweep response
+        // landing after the files are gone cannot re-create a dataset (nor mint the Keychain key it
+        // would need to seal one) for an account that has signed out, or behind the duress decoy.
+        let retired: VaultRefreshGuard = withSweepState {
+            vaultSweep?.cancel()
+            vaultSweep = nil
+            return vaultPublication
+        }
+        retired.cancel()
+        dispose()
+        // The next sign-in starts clean: a live guard, and no throttle inherited from a sweep that
+        // filled a vault which no longer exists (it would leave that sign-in with no fresh snapshot
+        // for up to five minutes). Twin: Android `wipeOfflineVault`.
+        withSweepState {
+            vaultPublication = VaultRefreshGuard()
+            mePublication = VaultRefreshGuard()
+            lastVaultRefreshMs = 0
+            claimedHold = nil
+        }
+        Task { @MainActor in DoseLogState.shared.reset(); OfflineState.shared.markOnline() }
+    }
+
+    // TWIN: Android enqueueCaptured. Synchronous queue core stays inside the scope/wipe boundary.
+    private func enqueueCaptured(_ queue: OfflineQueue, _ entry: OfflineQueue.PendingWrite, _ user: String,
+                                 _ generation: Int?, _ publication: VaultRefreshGuard, replaceRefused: Bool = false) throws {
+        var result: Result<Void, Error> = .failure(CancellationError())
+        publication.publish {
+            _ = self.vault?.publishForQueue(queue, user, entry.familyId) {
+                result = Result {
+                    guard self.tokens.refreshOwner()?.generation == generation else { throw CancellationError() }
+                    try queue.enqueueNow(entry, replaceRefused: replaceRefused)
+                }
+            }
+        }
+        try result.get()
+    }
+
+    /// Durably capture first, then send independently of the editor. Validation/auth refusals
+    /// stay visible as encrypted review receipts; replay always uses the original capture key.
+    /// TWIN: Android DossierMDRepository.kt quickLog.
+    private func quickLog<B: Encodable>(
+        _ familyId: String, _ kind: String, _ pathSuffix: String, _ body: B,
+        method: String = "POST", headless: Bool = false, frozenBodyJson: String? = nil, confirmOffline: Bool = true,
+        idempotencyKey explicitKey: String? = nil,
+        observeSend: Bool = false,
+        _ attempt: @escaping @Sendable (OfflineQueue.PendingWrite) async throws -> String
+    ) async throws -> QuickLogOutcome {
+        try Task.checkCancellation()
+        let generation = tokens.refreshOwner()?.generation
+        if let supplied = CaptureIdentity.ownerGeneration, supplied != generation { throw CancellationError() }
+        let owner = offlineScope(), queue = offlineQueue()
+        let publication = withSweepState { vaultPublication }
+        guard owner == nil || owner?.family == familyId else { throw CancellationError() }
+        // A caller's explicit key is the canonical runner's own key, never a second identity.
+        // TWIN: Android quickLog explicitKey.
+        if let explicitKey, let scoped = CaptureIdentity.idempotencyKey, scoped != explicitKey { throw CancellationError() }
+        let key = CaptureIdentity.idempotencyKey ?? explicitKey ?? UUID().uuidString
+        // TWIN: Android quickLog. Frozen bytes never borrow another route or owner's key.
+        guard captureUserMatches(owner?.user),
+              CaptureIdentity.familyId == nil || CaptureIdentity.familyId == familyId,
+              CaptureIdentity.endpoint == nil || CaptureIdentity.endpoint == pathSuffix,
+              !key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              CaptureIdentity.frozenBodyJson == nil || frozenBodyJson == nil || CaptureIdentity.frozenBodyJson == frozenBodyJson else { throw CancellationError() }
+        let bodyJson = try CaptureIdentity.frozenBodyJson ?? frozenBodyJson ?? String(decoding: jsonEncoder.encode(body), as: UTF8.self)
+        let entry = OfflineQueue.PendingWrite(idempotencyKey: key, kind: kind, familyId: familyId,
+            pathSuffix: pathSuffix, bodyJson: bodyJson,
+            capturedAtEpochMs: CaptureIdentity.capturedAtEpochMs ?? queue?.retryClock.wallMs() ?? RetryClock.system.wallMs(),
+            method: method, notificationId: CaptureIdentity.notificationId, sourceDocumentId: CaptureIdentity.sourceDocumentId)
+        guard tokens.refreshOwner()?.generation == generation, publication.active else { throw CancellationError() }
+        guard let queue else {
+            guard try await OfflinePolicy.withDeadline(OfflinePolicy.writeDeadline, { try await attempt(entry) }) != nil else { throw URLError(.timedOut) }
+            guard tokens.refreshOwner()?.generation == generation, publication.active else { throw CancellationError() }
+            return .SYNCED
+        }
+        guard let user = owner?.user else { throw CancellationError() }
+        func current() -> Bool { publication.active && tokens.refreshOwner()?.generation == generation && offlineQueue() === queue && offlineScope()?.user == user && offlineScope()?.family == familyId }
+        // Disk capture outlives the editor, but never its original owner or publication epoch.
+        // A keyed form's correction after a live refusal replaces the refused capture.
+        let replaceRefused = explicitKey != nil
+        do { try await Task.detached { [self] in try enqueueCaptured(queue, entry, user, generation, publication, replaceRefused: replaceRefused) }.value }
+        catch is CancellationError { throw CancellationError() }
+        catch {
+            throw CaptureStorageError()
+        }
+        let offline = await MainActor.run { OfflineState.shared.shortCircuit }
+        let sending = Task.detached { [self] () -> Error? in
+            await queue.sender.acquire()
+            var refusal: Error? = nil
+            if !offline { refusal = await sendCaptured(queue, entry, user, generation, publication, headless, confirmOffline, attempt) }
+            await queue.sender.release()
+            return refusal
+        }
+        guard current() else { throw CancellationError() }
+        OfflineReplay.schedule()
+        await MainActor.run { if confirmOffline && current() { OfflineState.shared.toast = offline ? "Saved offline — will sync when you're back online" : CAPTURE_RECEIPT } }
+        guard current() else { throw CancellationError() }
+        // Sleep's live editor observes the bounded verdict after capture. Offline capture and
+        // the detached sender still outlive the editor; a late refusal remains Needs review.
+        if observeSend && !offline {
+            // Include the replay-lease wait; expiry stops observing, never the detached send.
+            do {
+                _ = try await OfflinePolicy.withDeadline(OfflinePolicy.writeDeadline, {
+                    if let refusal = await sending.value { throw refusal }
+                    return true
+                })
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                // A refusal reaches only the owner that is still current. TWIN: Android quickLog.
+                guard current() else { throw CancellationError() }
+                throw error
+            }
+        }
+        return offline ? .SAVED_OFFLINE : .CAPTURED
+    }
+
+    private func sendCaptured(_ queue: OfflineQueue, _ entry: OfflineQueue.PendingWrite, _ user: String, _ generation: Int?, _ publication: VaultRefreshGuard, _ headless: Bool, _ confirmOffline: Bool,
+        _ attempt: @escaping @Sendable (OfflineQueue.PendingWrite) async throws -> String) async -> Error? {
+        func current() -> Bool { publication.active && tokens.refreshOwner()?.generation == generation && offlineQueue() === queue && offlineScope()?.user == user && offlineScope()?.family == entry.familyId }
+        let queued = await queue.snapshot()
+        guard current(), let pending = queued.first(where: { $0.idempotencyKey == entry.idempotencyKey }) else { return nil }
+        // A refusal replay parked before this sender reached the lease is still this editor's verdict.
+        if let status = pending.failureStatus {
+            return ApiError.http(status: status, body: pending.failureBody ?? "", contentType: "application/json")
+        }
+        guard pending.willReplay else { return nil }
+        // TWIN: Android quickLog — dependent older captures retain FIFO under the sender lease.
+        guard !queued.prefix(while: { $0.idempotencyKey != entry.idempotencyKey }).contains(where: {
+            $0.willReplay && $0.familyId == entry.familyId && !replayIndependent($0, entry)
+        }) else { return nil }
+        guard await prepareQueuedSend(), current() else { return nil }
+        let captured: OfflineQueue.PendingWrite
+        do {
+            guard let prepared = try await queue.prepareForSend(entry.idempotencyKey, queue.retryClock.wallMs()) else { return nil }
+            captured = prepared
+        } catch { return nil } // Local storage failure is neither an outage nor a refusal.
+        guard current() else { return nil }
+        let id: String
+        do {
+            guard let answer = try await OfflinePolicy.withDeadline(OfflinePolicy.writeDeadline, { try await attempt(captured) }) else { throw URLError(.timedOut) }
+            id = answer
+        } catch {
+            guard current() else { return nil }
+            if OfflinePolicy.isUnreachable(error) {
+                if !headless { await MainActor.run { if current() { OfflineState.shared.markOffline(nil) } } }
+            } else if !(error is CancellationError) {
+                // TWIN: Android quickLog. An undecodable 2xx never becomes a server refusal.
+                if !(error is ApiError) { return nil }
+                let status = (error as? ApiError)?.status ?? 422
+                let refusal = error
+                do { try await queue.setFailure(entry.idempotencyKey, status, failureBody: (refusal as? ApiError)?.body) } catch {
+                    do { try await queue.setFailure(entry.idempotencyKey, status, failureBody: (refusal as? ApiError)?.body) } catch { return refusal }
+                }
+                await MainActor.run {
+                    if current() && (entry.kind != "measurement" || confirmOffline) {
+                        OfflineState.shared.toast = "Entry couldn't sync (\(status)). It is saved on this device and needs review."
+                    }
+                }
+            }
+            return OfflinePolicy.isUnreachable(error) || error is CancellationError ? nil : error
+        }
+        guard current(), !id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        // TWIN: Android quickLog — storage failure is not a server refusal or network outage.
+        do { try await queue.acknowledge(entry.idempotencyKey, id) } catch { return nil }
+        // A confirmed reading makes every saved summary of the family stale — retired now,
+        // before the refetch below, so a failed refetch cannot leave them. TWIN: Android
+        // VaultSync.refreshDataset's SUMMARY_DEPENDENCIES.
+        if entry.kind == "measurement", let vault, let scope = vault.activeScope(), scope.family == entry.familyId {
+            MeasurementSummaryVault.invalidate(vault, scope.user, scope.family)
+        }
+        Task { [self] in
+            guard current() else { return }
+            if let session = try? await loadSession(refreshVault: false, applyPreferences: false), current() {
+                await refreshVaultNow(session, queueOwner: queue)
+            }
+        }
+        return nil
+    }
+
+    // TWIN: Android DossierMDRepository.supplementIntakesCovered. Old positional supplementId/start/end
+    // callers stay valid; the nutrient card adds memberId + dayTimezone. Both branches build
+    // coverage with the same `liveIntakeCoverage` for the request they actually made.
+    func supplementIntakesCovered(_ familyId: String, _ supplementId: String? = nil, start: String? = nil,
+                                  end: String? = nil, memberId: String? = nil,
+                                  dayTimezone: String? = nil) async throws -> IntakeHistoryRead {
+        if let client = api as? OfflineFallbackApi {
+            return try await client.supplementIntakesCovered(familyId, supplementId: supplementId, memberId: memberId,
+                                                             start: start, end: end, dayTimezone: dayTimezone)
+        }
+        let day = LocalDate.now(in: .current)
+        let fetchStart = start ?? day.minusDays(366).description
+        let fetchEnd = end ?? day.description
+        return IntakeHistoryRead(
+            rows: try await api.supplementIntakes(familyId, supplementId: supplementId, memberId: memberId,
+                                                  start: fetchStart, end: fetchEnd, dayTimezone: dayTimezone),
+            coverage: liveIntakeCoverage(fetchStart, fetchEnd, limit: nil, dayTimezone: dayTimezone))
+    }
+
+
+    private func notifySavedOffline(_ isCurrent: @escaping () -> Bool = { true }) {
+        Task { @MainActor in if isCurrent() { OfflineState.shared.toast = "Saved offline — will sync when you're back online" } }
+    }
+
+    private func nowIso() -> String {
+        Self.isoInstant.string(from: Date())
+    }
+
+    /// Log a reading; offline-capturable. Stamps the capture time when the caller left
+    /// `measured_at` empty, so an offline reading replays with its capture time. [headless]: see
+    /// `quickLog`.
+    func logMeasurement(_ familyId: String, _ body: MeasurementCreate, headless: Bool = false, frozenBodyJson: String? = nil, confirmOffline: Bool = true, idempotencyKey: String? = nil) async throws -> QuickLogOutcome {
+        var stamped = body
+        if stamped.measured_at == nil { stamped.measured_at = nowIso() }
+        let create = stamped
+        return try await quickLog(familyId, "measurement", "measurements", create, headless: headless, frozenBodyJson: frozenBodyJson, confirmOffline: confirmOffline, idempotencyKey: idempotencyKey) { [api] captured in
+            return try await api.createMeasurement(familyId, idempotencyKey: captured.idempotencyKey, bodyJson: captured.bodyJson).verifiedId()
+        }
+    }
+
+    /// Log an ad-hoc dose; offline-capturable (capture-time `taken_at` when empty).
+    func logDose(_ familyId: String, _ body: DoseLogCreate, idempotencyKey: String? = nil) async throws -> QuickLogOutcome {
+        var stamped = body
+        if stamped.taken_at == nil { stamped.taken_at = nowIso() }
+        let create = stamped
+        return try await quickLog(familyId, "dose", "doses", create, idempotencyKey: idempotencyKey) { [api] captured in
+            return try await api.createDose(familyId, idempotencyKey: captured.idempotencyKey, bodyJson: captured.bodyJson).verifiedId()
+        }
+    }
+
+    /// Log a night of sleep; offline-capturable (`night_of` is required at capture, so the
+    /// entry already carries its own date).
+    func logSleep(_ familyId: String, _ body: SleepEntryCreate, idempotencyKey: String? = nil) async throws -> QuickLogOutcome {
+        try await quickLog(familyId, "sleep", "sleep-entries", body, idempotencyKey: idempotencyKey, observeSend: true) { [api] captured in
+            return try await api.createSleep(familyId, idempotencyKey: captured.idempotencyKey, bodyJson: captured.bodyJson).verifiedId()
+        }
+    }
+
+    /// Log a supplement/medication intake; offline-capturable (capture-time `taken_at` when
+    /// the caller supplied neither a day nor a time). [headless]: see
+    /// `quickLog`.
+    func logSupplementIntake(
+        _ familyId: String,
+        _ supplementId: String,
+        _ body: SupplementIntakeCreate,
+        headless: Bool = false,
+        idempotencyKey: String? = nil
+    ) async throws -> QuickLogOutcome {
+        var stamped = body
+        if stamped.taken_on == nil && stamped.taken_at == nil { stamped.taken_at = nowIso() }
+        let create = stamped
+        return try await quickLog(
+            familyId, "supplement_intake", "supplements/\(supplementId)/log", create, headless: headless, idempotencyKey: idempotencyKey) { [api] captured in
+            return try await api.logSupplement(familyId, supplementId, idempotencyKey: captured.idempotencyKey, bodyJson: captured.bodyJson).verifiedId()
+        }
+    }
+
+    // --- The remaining quick-log flows (the backend's QUEUE_KINDS, app/services/idempotency.py).
+    // Each Create body below REQUIRES its own capture date/time
+    // (`logged_on` / `entry_date` / `taken_at` / `started_at`), so nothing is stamped here: the entry
+    // replays as the day the user chose. Quick-log screens call these — never `repo.api.<x>` — so an
+    // offline tap is captured, not lost behind a `try?` that closed the sheet as if it had saved.
+    // Twin: Android DossierMDRepository (same names, same kinds, same paths).
+
+    /// Log an intimacy day; offline-capturable (per-day upsert on the server).
+    func logIntimacy(_ familyId: String, _ body: IntimacyLogCreate, idempotencyKey: String? = nil) async throws -> QuickLogOutcome {
+        try await quickLog(familyId, "intimacy", "intimacy-log", body, idempotencyKey: idempotencyKey) { [api] captured in
+            return try await api.logIntimacy(familyId, idempotencyKey: captured.idempotencyKey, bodyJson: captured.bodyJson).verifiedId()
+        }
+    }
+
+    /// Log a food entry; offline-capturable.
+    func logFood(_ familyId: String, _ body: FoodEntryCreate, idempotencyKey: String? = nil) async throws -> QuickLogOutcome {
+        try await quickLog(familyId, "food_entry", "food-entries", body, idempotencyKey: idempotencyKey) { [api] captured in
+            return try await api.logFood(familyId, idempotencyKey: captured.idempotencyKey, bodyJson: captured.bodyJson).verifiedId()
+        }
+    }
+
+    /// Log a saved meal preset as today's entry; offline-capturable.
+    func logMealPreset(_ familyId: String, _ presetId: String, _ body: MealPresetLog, idempotencyKey: String? = nil) async throws -> QuickLogOutcome {
+        try await quickLog(familyId, "meal_preset_log", "meal-presets/\(presetId)/log", body, idempotencyKey: idempotencyKey) { [api] captured in
+            return try await api.logMealPreset(familyId, presetId, idempotencyKey: captured.idempotencyKey, bodyJson: captured.bodyJson).verifiedId()
+        }
+    }
+
+    /// Condition-hub daily check-in; offline-capturable.
+    func logCheckin(_ familyId: String, _ body: DailyCheckinCreate, idempotencyKey: String? = nil) async throws -> QuickLogOutcome {
+        try await quickLog(familyId, "checkin", "daily-checkins", body, idempotencyKey: idempotencyKey) { [api] captured in
+            return try await api.createCheckin(familyId, idempotencyKey: captured.idempotencyKey, bodyJson: captured.bodyJson).verifiedId()
+        }
+    }
+
+    /// POTS active-stand test; offline-capturable.
+    func logStandTest(_ familyId: String, _ body: StandTestCreate, idempotencyKey: String? = nil) async throws -> QuickLogOutcome {
+        try await quickLog(familyId, "stand_test", "stand-tests", body, idempotencyKey: idempotencyKey) { [api] captured in
+            return try await api.createStandTest(familyId, idempotencyKey: captured.idempotencyKey, bodyJson: captured.bodyJson).verifiedId()
+        }
+    }
+
+    /// Log an episode (incl. the one-tap "I had one now"); offline-capturable.
+    func logEpisode(_ familyId: String, _ body: EpisodeCreate, idempotencyKey: String? = nil) async throws -> QuickLogOutcome {
+        try await quickLog(familyId, "episode", "episodes", body, idempotencyKey: idempotencyKey) { [api] captured in
+            return try await api.createEpisode(familyId, idempotencyKey: captured.idempotencyKey, bodyJson: captured.bodyJson).verifiedId()
+        }
+    }
+
+    /// The body a journal save puts on the wire: prose still in plain is sealed with the author's
+    /// journal key, bound to the SAME authenticated data the journal screen binds (the family and,
+    /// once the day has one, the entry id — `JournalScreen.save`), and `text` is emptied. A body
+    /// that is already sealed, has no prose, or has no author to seal for goes unchanged. Throws
+    /// when the key is unavailable: plain prose is never sent in its place.
+    /// TWIN: Android DossierMDRepository.kt saveJournalEntry.
+    static func sealedJournalBody(
+        _ body: JournalEntryUpsert, familyId: String, authorUserId: String?, entryId: String?
+    ) throws -> JournalEntryUpsert {
+        guard let uid = authorUserId, !uid.isEmpty, !body.text.isEmpty, (body.encrypted_text ?? "").isEmpty else {
+            return body
+        }
+        guard let sealed = VaultCustody.encryptJournalText(
+            authorUserId: uid, entryDateIso: body.entry_date, plaintext: body.text,
+            familyId: familyId, entryId: entryId
+        ) else {
+            throw TnoCryptoError.invalidInput("Private diary encryption key is locked")
+        }
+        var wireBody = body
+        wireBody.text = ""
+        wireBody.encrypted_text = sealed
+        return wireBody
+    }
+
+    /// Save a day's journal entry; offline-capturable. The server call is a PUT (whole-day
+    /// replace), so the queued entry replays as a PUT too — replayed as a POST it would be a 405.
+    ///
+    /// Because the body REPLACES the day, a screen may offer Save only when it knows what it is
+    /// replacing: the day was read successfully, or this device already has a capture queued for it
+    /// (Android `journalSaveEnabled`). An editor that opened blank because the read
+    /// failed would otherwise capture the user's one new line, and the replay would delete the entry
+    /// written on another device that day. JournalScreen saves through this wrapper behind the ported
+    /// `journalSaveEnabled` read gate (Screens/JournalScreen.swift). Android's vaulted journal dataset
+    /// and its `hasQueuedDay` escape are not ported, so offline the read fails and Save stays disabled;
+    /// a capture happens only when the read succeeded and the save then got no answer (tripwire:
+    /// QuickLogCaptureTests.testTheJournalWrapperIsOnlyUsedBehindTheReadGate).
+    func saveJournalEntry(
+        _ familyId: String,
+        _ body: JournalEntryUpsert,
+        idempotencyKey: String? = nil,
+        sealAuthorUserId: String? = nil,
+        sealEntryId: String? = nil
+    ) async throws -> QuickLogOutcome {
+        let wireBody = try Self.sealedJournalBody(body, familyId: familyId, authorUserId: sealAuthorUserId, entryId: sealEntryId)
+        return try await quickLog(familyId, "journal_entry", "journal-entries", wireBody, method: "PUT", idempotencyKey: idempotencyKey) { [api] captured in
+            return try await api.upsertJournalEntry(familyId, idempotencyKey: captured.idempotencyKey, bodyJson: captured.bodyJson).verifiedId()
+        }
+    }
+
+    /// Log a cycle day; offline-capturable.
+    func logCycleDay(_ familyId: String, _ body: CycleLogCreate, idempotencyKey: String? = nil) async throws -> QuickLogOutcome {
+        try await quickLog(familyId, "cycle_log", "cycle-logs", body, idempotencyKey: idempotencyKey) { [api] captured in
+            return try await api.logCycle(familyId, idempotencyKey: captured.idempotencyKey, bodyJson: captured.bodyJson).verifiedId()
+        }
+    }
+
+    /// Log a newborn feed / pump / nappy; offline-capturable.
+    func logNewborn(_ familyId: String, _ body: NewbornLogCreate, idempotencyKey: String? = nil) async throws -> QuickLogOutcome {
+        try await quickLog(familyId, "newborn_log", "newborn-logs", body, idempotencyKey: idempotencyKey) { [api] captured in
+            return try await api.createNewbornLog(familyId, idempotencyKey: captured.idempotencyKey, bodyJson: captured.bodyJson).verifiedId()
+        }
+    }
+
+    /// Log a pregnancy event (kicks, contraction, symptom); offline-capturable.
+    func logPregnancyEvent(_ familyId: String, _ body: PregnancyLogCreate, idempotencyKey: String? = nil) async throws -> QuickLogOutcome {
+        try await quickLog(familyId, "pregnancy_log", "pregnancy-logs", body, idempotencyKey: idempotencyKey) { [api] captured in
+            return try await api.createPregnancyLog(familyId, idempotencyKey: captured.idempotencyKey, bodyJson: captured.bodyJson).verifiedId()
+        }
+    }
+
+    // --- signed-in devices (sessions) -- thin wrappers over the API (Settings → Security
+    // devices list; the server-side sign-out of THIS device is api.logout, called
+    // best-effort from MainViewModel.logout before [logout] clears the local tokens).
+
+    func devices() async throws -> [DeviceOut] {
+        try await api.devices()
+    }
+
+    func revokeDevice(_ deviceId: String) async throws {
+        try await api.revokeDevice(deviceId)
+    }
+
+    /// Sign out everywhere — every device's session (including this one) dies immediately;
+    /// the caller must then clear the local session and show login.
+    func revokeAllDevices() async throws {
+        try await api.revokeAllDevices()
+    }
+
+    // --- API keys (public developer API) -- thin wrappers over the API for Settings →
+    // API keys: create, list, revoke and usage.
+
+    func apiScopes() async throws -> [ApiScopeOut] {
+        try await api.apiScopes()
+    }
+
+    func apiTokens() async throws -> [ApiTokenOut] {
+        try await api.apiTokens()
+    }
+
+    func createApiToken(_ body: ApiTokenCreate) async throws -> ApiTokenOut {
+        try await api.createApiToken(body)
+    }
+
+    func revokeApiToken(_ tokenId: String) async throws {
+        try await api.revokeApiToken(tokenId)
+    }
+
+    func revokeAllApiTokens() async throws {
+        try await api.revokeAllApiTokens()
+    }
+
+    func apiTokenUsage(_ tokenId: String, days: Int = 30) async throws -> ApiUsageOut {
+        try await api.apiTokenUsage(tokenId, days: days)
+    }
+
+    /// Record an onboarding step as "done" or "skipped". PATCH /me MERGES the map server-side,
+    /// so this never clears other steps. The caller (MainViewModel.markOnboarding) reloads the
+    /// session afterwards; other devices pick it up via the `profile` realtime event.
+    func markOnboarding(key: String, value: String) async throws {
+        _ = try await api.updateProfile(ProfileUpdate(onboarding: [key: value]))
+    }
+
+    /// Store the wizard's ticked goals. PATCH /me REPLACES the whole list; [] clears it.
+    /// TWIN: Android `saveOnboardingGoals`.
+    func saveOnboardingGoals(_ goals: [String]) async throws {
+        _ = try await api.updateProfile(ProfileUpdate(goals: goals))
+    }
+
+    /// Dry run: parse + stage a health-export file and return what committing it WOULD do.
+    /// Nothing is written until `commitMeasurementImport`. `filename` is the file's REAL name
+    /// (it becomes the import-history row's label), not a placeholder.
+    func previewMeasurementImport(
+        familyId: String,
+        memberId: String,
+        file: Data,
+        filename: String,
+        format: String? = nil
+    ) async throws -> ImportPreviewOut {
+        let part = MultipartPart(name: "file", filename: filename,
+                                 contentType: "application/octet-stream", data: file)
+        return try await api.previewMeasurementImport(familyId, memberId, format, part)
+    }
+
+    /// Write the readings staged by `previewMeasurementImport`. The run's person is immutable —
+    /// changing the person re-runs the preview instead, so the figures on screen stay true.
+    func commitMeasurementImport(familyId: String, runId: String) async throws -> ImportRunOut {
+        try await api.commitMeasurementImport(familyId, runId)
+    }
+
+    /// Import history, newest first. Never includes `pending` staging rows.
+    func listImportRuns(familyId: String, memberId: String? = nil, limit: Int? = nil) async throws -> ImportRunListOut {
+        try await api.listImportRuns(familyId, memberId: memberId, limit: limit)
+    }
+
+    /// Upload a document (photo/scan/file) for a member. Returns the created docs
+    /// (a .zip expands to several). [password] decrypts a protected file once. [idempotencyKey]
+    /// is the sheet's one key per picked file, so a retry after a lost answer replays the stored
+    /// document instead of storing it twice.
+    func uploadDocument(
+        familyId: String,
+        memberId: String,
+        documentType: String,
+        filename: String,
+        mime: String?,
+        bytes: Data,
+        password: String?,
+        documentDate: String? = nil,
+        idempotencyKey: String? = nil,
+        displayName: String? = nil
+    ) async throws -> [DocumentOut] {
+        let part = MultipartPart(name: "file", filename: filename,
+                                 contentType: mime ?? "application/octet-stream", data: bytes)
+        let date = (documentDate?.isEmpty == false) ? documentDate : nil
+        let name = displayName?.trimmingCharacters(in: .whitespacesAndNewlines)
+        return try await api.uploadDocument(familyId, memberId, documentType, date, password,
+                                            displayName: (name?.isEmpty == false) ? name : nil,
+                                            idempotencyKey: idempotencyKey, part)
+    }
+
+    /// Upload several files (or a .zip) as one collection ("study") — e.g. a folder
+    /// of DICOM slices. Each entry is (filename, mime, bytes).
+    func uploadCollection(
+        familyId: String,
+        memberId: String,
+        name: String,
+        documentType: String,
+        collectionDate: String?,
+        files: [(String, String?, Data)],
+        idempotencyKey: String? = nil
+    ) async throws -> CollectionDetailOut {
+        let parts = files.map { filename, mime, bytes in
+            MultipartPart(name: "files", filename: filename,
+                          contentType: mime ?? "application/octet-stream", data: bytes)
+        }
+        return try await api.uploadCollection(familyId, memberId, name, documentType, collectionDate,
+                                              idempotencyKey: idempotencyKey, parts)
+    }
+
+    /// Set/replace a person's profile photo from picked image bytes. Returns the
+    /// updated member (has_photo flips true) so the avatar can refresh.
+    func uploadMemberPhoto(
+        familyId: String,
+        memberId: String,
+        filename: String,
+        mime: String?,
+        bytes: Data
+    ) async throws -> MemberDto {
+        let part = MultipartPart(name: "file", filename: filename,
+                                 contentType: mime ?? "image/jpeg", data: bytes)
+        return try await api.uploadMemberPhoto(familyId, memberId, part)
+    }
+
+    /// The complete summaries for ONE exact scope (person, series, unit, window, zone,
+    /// options), with the versioned vault snapshot behind this wrapper; online it is the
+    /// live read, and callers validate the answer with `summaryForScope`.
+    /// TWIN: Android `DossierMDRepository.measurementSummaries(familyId, scope)`.
+    func measurementSummaries(_ familyId: String, _ scope: SummaryScope) async throws -> [SeriesSummaryOut] {
+        // The vault's exact-scope envelope answers when DossierMD can't be reached.
+        if let fallback = api as? OfflineFallbackApi { return try await fallback.measurementSummaries(for: familyId, scope) }
+        return try await api.measurementsSummary(familyId, memberId: scope.memberId, metricType: scope.metric,
+            customMetric: scope.customMetric, start: scope.window.start, end: scope.window.end, tz: scope.window.tz,
+            histBins: scope.histBins, agpSlots: scope.agpSlots)
+    }
+
+    /// Every series of one person over `window` (label-only); callers select and validate per scope.
+    func memberMeasurementSummaries(_ familyId: String, _ memberId: String, _ window: MeasurementWindow) async throws -> [SeriesSummaryOut] {
+        try await api.measurementsSummary(familyId, memberId: memberId, start: window.start, end: window.end,
+            tz: window.tz, histBins: 12, agpSlots: 0)
+    }
+
+    /// The validated state for one scope: selection by person/series/unit, then `summaryForScope`.
+    /// A failed read is unavailable — never a local band.
+    func measurementSummaryState(_ familyId: String, _ scope: SummaryScope) async -> SummaryState {
+        do {
+            let rows = try await measurementSummaries(familyId, scope)
+            return summaryForScope(selectScopeSummary(rows, scope), scope)
+        } catch is MeasurementSummaryOffline {
+            // Unreachable with no saved summary for this exact window: say so, readings stay dated.
+            return .unavailable(SUMMARY_UNAVAILABLE_OFFLINE)
+        } catch {
+            return .unavailable(SUMMARY_UNAVAILABLE)
+        }
+    }
+
+    func measurements(_ familyId: String, _ memberId: String?, tz: String? = nil) async throws -> [MeasurementOut] {
+        // Cap each metric series server-side (min/max decimation — extremes survive) so dense
+        // histories scale. With no
+        // start/end/limit the server bounds this to the last 90 days — callers that need a
+        // longer window (charts, growth) pass their own start via api.measurements directly.
+        try await api.measurements(familyId, memberId: memberId, maxPoints: 1000, tz: try measurementRequestBounds(tz: tz).tz)
+    }
+
+    /// Reissue this unit's recovery phrase (owner/admin, re-authed with the current login
+    /// password). Returns the fresh phrase ONCE; the previous phrase is invalidated.
+    func reissueRecoveryPhrase(familyId: String, password: String) async throws -> String {
+        try await api.reissueRecoveryPhrase(familyId, RecoveryReissueRequest(password: password)).recovery_phrase
+    }
+
+    /// Move a login member out to their own personal family (seeded with their slice; their
+    /// person stays here as managed). Owner/admin of the family, or the member themselves.
+    /// Returns the NEW family's one-time recovery phrase (shown ONCE) + connection details.
+    /// `body` carries the caller's re-auth; never queued offline.
+    func moveOutMember(familyId: String, memberId: String, body: MoveOutRequest) async throws -> MoveOutResult {
+        try await api.moveOutMember(familyId, memberId, body)
+    }
+
+    // --- cycle (menstrual tracking) -- thin wrappers over the API (cycle math is
+    // derived client-side in the Cycle screen; see web/src/lib/cycle.ts twin).
+
+    func cycleLogs(_ familyId: String, _ memberId: String) async throws -> [CycleLogOut] {
+        try await api.cycleLogs(familyId, memberId: memberId)
+    }
+
+    func deleteCycle(_ familyId: String, _ entryId: String) async throws {
+        try await api.deleteCycle(familyId, entryId)
+    }
+
+    // --- pregnancy -- thin wrappers (week/trimester/countdown math is client-side in
+    // the Pregnancy screen; see web/src/lib/pregnancy.ts twin).
+
+    func pregnancies(_ familyId: String, _ memberId: String) async throws -> CollectedHistory<PregnancyOut> {
+        try await api.pregnancyHistory(familyId, memberId: memberId)
+    }
+
+    func createPregnancy(_ familyId: String, _ body: PregnancyCreate, idempotencyKey: String? = nil) async throws -> PregnancyOut {
+        try await api.createPregnancy(familyId, idempotencyKey: idempotencyKey, body)
+    }
+
+    func updatePregnancy(_ familyId: String, _ id: String, _ body: PregnancyUpdate) async throws -> PregnancyOut {
+        try await api.updatePregnancy(familyId, id, body)
+    }
+
+    func deletePregnancy(_ familyId: String, _ id: String) async throws {
+        try await api.deletePregnancy(familyId, id)
+    }
+
+    func pregnancyLogs(_ familyId: String, _ pregnancyId: String, cursor: String? = nil) async throws -> CollectedHistory<PregnancyLogOut> {
+        try await api.pregnancyLogHistory(familyId, pregnancyId: pregnancyId, cursor: cursor)
+    }
+
+    func deletePregnancyLog(_ familyId: String, _ id: String) async throws {
+        try await api.deletePregnancyLog(familyId, id)
+    }
+
+    // --- immunizations -- thin wrappers (schedule/due-overdue math is client-side in
+    // the Immunizations screen; see web/src/lib/immunizations.ts twin).
+
+    func immunizations(_ familyId: String, _ memberId: String) async throws -> [ImmunizationOut] {
+        try await api.immunizations(familyId, memberId: memberId)
+    }
+
+    func createImmunization(_ familyId: String, _ body: ImmunizationCreate, idempotencyKey: String? = nil) async throws -> ImmunizationOut {
+        try await api.createImmunization(familyId, idempotencyKey: idempotencyKey, body)
+    }
+
+    func deleteImmunization(_ familyId: String, _ id: String) async throws {
+        try await api.deleteImmunization(familyId, id)
+    }
+
+    // --- health-history intake -- thin wrappers (the wizard renders the catalog generically
+    // in the IntakeWizard; twin of the web IntakeWizard). Apply-mapping stays server-side.
+
+    func intakeCatalog(_ familyId: String) async throws -> IntakeCatalogOut {
+        try await api.intakeCatalog(familyId)
+    }
+
+    /// Owner/member fills a history in-app: applies immediately (status="applied").
+    func submitIntake(
+        _ familyId: String, _ memberId: String, _ answers: IntakeAnswers, idempotencyKey: String? = nil
+    ) async throws -> IntakeSubmissionOut {
+        try await api.submitIntake(familyId, memberId, idempotencyKey: idempotencyKey, IntakeSubmissionCreate(answers: answers))
+    }
+
+    /// The review list: metadata pages filtered by the server; `cursor` resumes "Load more".
+    func intakeSubmissionHistory(_ familyId: String, memberId: String? = nil, status: String? = nil,
+                                 cursor: String? = nil) async throws -> CollectedHistory<IntakeSubmissionSummaryOut> {
+        try await api.intakeSubmissionHistory(familyId, memberId: memberId, status: status, cursor: cursor)
+    }
+
+    func intakeSubmission(_ familyId: String, _ submissionId: String) async throws -> IntakeSubmissionOut {
+        try await api.intakeSubmission(familyId, submissionId)
+    }
+
+    func applyIntakeSubmission(_ familyId: String, _ submissionId: String) async throws -> IntakeSubmissionOut {
+        try await api.applyIntakeSubmission(familyId, submissionId)
+    }
+
+    func rejectIntakeSubmission(_ familyId: String, _ submissionId: String) async throws -> IntakeSubmissionOut {
+        try await api.rejectIntakeSubmission(familyId, submissionId)
+    }
+
+    /// Mint a capability link (returns token/url/password ONCE); optionally emails it.
+    func createIntakeLink(_ familyId: String, _ memberId: String, _ body: IntakeLinkCreate, stepUpToken: String? = nil) async throws -> IntakeLinkOut {
+        try await api.createIntakeLink(familyId, memberId, body, stepUpToken: stepUpToken)
+    }
+
+    func intakeLinks(_ familyId: String, _ memberId: String) async throws -> [IntakeLinkOut] {
+        try await api.intakeLinks(familyId, memberId)
+    }
+
+    func deleteIntakeLink(_ familyId: String, _ linkId: String) async throws {
+        try await api.deleteIntakeLink(familyId, linkId)
+    }
+
+    /// Import reproductive-health records from the device health store into the cycle log.
+    /// Reads one merged day per local date, then upserts each via `api.logCycle`. Only days that
+    /// HAVE health-store data are written; for those, the store's values are MERGED onto the
+    /// day's existing entry (the backend upsert replaces the whole payload, so we preserve
+    /// manually-logged flow/symptoms/mood/notes the user already entered). Returns the days found
+    /// and the days saved.
+    ///
+    /// A day that could not be saved is not "no data": when days were found and none saved, the
+    /// first failure reaches the caller; a partial save reports both counts. `try?` used to count
+    /// only the successes, so found-but-unsaved days read as "No cycle data found".
+    ///
+    /// A failed read of the existing days ABORTS the import and reaches the caller.
+    /// It used to read as "nothing logged yet", and every imported day was then replaced by the health
+    /// store's values alone — the user's own symptoms and notes gone, and a day kept private made
+    /// shareable again. Twin: Android `importCycleFromHealthConnect`.
+    func importCycleFromHealthConnect(
+        familyId: String,
+        memberId: String,
+        since: Date,
+        until: Date
+    ) async throws -> CycleImportResult {
+        let days = try await health.readCycleDays(since: since, until: until)
+        if days.isEmpty { return CycleImportResult(found: 0, imported: 0) }
+        let existingList = try await api.cycleLogs(familyId, memberId: memberId)
+        var existing = [String: CycleLogOut]()
+        for log in existingList { existing[log.logged_on] = log }
+        var imported = 0
+        var firstFailure: Error?
+        for d in days {
+            let iso = d.date
+            let prev = existing[iso]
+            // One key per imported day, minted before its write: any re-send of THIS request
+            // replays its receipt. Another import is a new request (the day is an upsert).
+            // TWIN: Android importCycleFromHealthConnect.
+            let idempotencyKey = UUID().uuidString
+            do {
+                _ = try await api.logCycle(
+                    familyId,
+                    idempotencyKey: idempotencyKey,
+                    CycleLogCreate(
+                        member_id: memberId,
+                        logged_on: iso,
+                        // Health-store value wins where present; otherwise keep what the user logged.
+                        flow: d.flow ?? prev?.flow,
+                        symptoms: prev?.symptoms ?? [],
+                        mood: prev?.mood,
+                        notes: prev?.notes,
+                        bbt: d.bbt ?? prev?.bbt,
+                        lh_test: d.lhTest ?? prev?.lh_test,
+                        cervical_mucus: d.cervicalMucus ?? prev?.cervical_mucus,
+                        sexual_activity: d.sexualActivity ?? prev?.sexual_activity,
+                        // The upsert rewrites the whole day, so carry the "Keep private" flag over
+                        // or an imported day would silently lose its Tier-2 opt-out.
+                        exclude_from_processing: prev?.exclude_from_processing
+                    )
+                )
+                imported += 1
+            } catch {
+                if Self.isCancellation(error) { throw error }
+                if firstFailure == nil { firstFailure = error }
+            }
+        }
+        if imported == 0, let firstFailure { throw firstFailure }
+        return CycleImportResult(found: days.count, imported: imported)
+    }
+
+    /// Clear all previously-synced health-store readings + reset the cursor, then sync
+    /// afresh — so inflated/duplicated history (from before the de-dup fix) is replaced with
+    /// correct de-duplicated daily totals.
+    func resyncHealthFromScratch(_ session: Session) async throws -> HealthSyncResult {
+        guard let memberId = session.selfMemberId else {
+            throw RepositoryError("no personal record to sync into")
+        }
+        // Scope the wipe to the registered health-store source so FILE imports (which also carry
+        // source='health_app' but a different/absent source_id) are NOT destroyed by "Re-import".
+        // Both must succeed BEFORE the cursor is cleared (Android
+        // `resyncHealthFromScratch`): a nil source id made the delete UNSCOPED (file imports wiped
+        // too), and a swallowed delete let the sync re-post a year over the rows still there.
+        let hcSourceId = try await ensureSource(session.activeFamilyId, memberId)
+        try await api.deleteMeasurementsBySource(
+            session.activeFamilyId, memberId: memberId, source: "health_app", sourceId: hcSourceId
+        )
+        tokens.clearLastSync()
+        return try await syncHealth(session)
+    }
+
+    /// Read the health store since the last sync and push to the encrypted record via
+    /// the batch endpoint (stamped with our registered source). [HealthSyncResult.incremental]
+    /// is true when we'd synced before, so a zero count means "no NEW data" rather
+    /// than "the health store is empty".
+    func syncHealth(_ session: Session) async throws -> HealthSyncResult {
+        guard let memberId = session.selfMemberId else {
+            throw RepositoryError("no personal record to sync into")
+        }
+        let familyId = session.activeFamilyId
+        let sourceId = try await ensureSource(familyId, memberId)
+        let until = Date()
+        // First sync (or after a reset): look back a full year so existing history is
+        // pulled, not just data created since install. Then incremental from the cursor.
+        let lastSyncIso = tokens.lastSync()
+        let cursor = lastSyncIso.flatMap { Self.parseInstant($0) }
+        let incremental = cursor != nil
+        // True when a previous FIRST sync began sending and never reached the cursor advance — i.e.
+        // an unknown prefix of the window is already on the server. See the `overwrite` note below.
+        let firstSyncResumed = !incremental && UserDefaults.standard.bool(forKey: Self.HEALTH_FIRST_SYNC_STARTED)
+        // Overlap the incremental window by a few days. Health-store source apps (watches,
+        // Fitbit, Oura, OMRON, …) commonly write readings LATER but stamped with an EARLIER
+        // time — a pure time-cursor at `since` never sees those back-dated inserts, so
+        // they're lost forever ("no new readings" while data keeps arriving). Re-reading a short
+        // window each sync — with `overwrite` so re-reads replace rather than duplicate — catches
+        // them. The full first pull inserts directly, except CGM may already exist from another path.
+        let since: Date
+        if let cursor {
+            since = min(cursor, until.addingTimeInterval(-Self.BACKFILL_LOOKBACK_DAYS * 86_400))
+        } else {
+            since = until.addingTimeInterval(-365 * 86_400)
+        }
+        let samples = try await health.readSamples(since: since, until: until)
+        // `incremental` alone was wrong for a RESUMED first sync. The first pull is the largest (a
+        // full year, many chunks of 2,000) and the most likely to be cut short; the single cursor
+        // advance happens after the whole loop, so a failure at chunk 12 left no cursor and the retry
+        // re-POSTed chunks 1-11 with overwrite=false — and the server dedups only `overwrite` rows
+        // (app/api/measurement.py batch), so cumulative metrics then read double. A clean first run
+        // still inserts unique non-CGM rows directly; resumed pulls, CGM and conflicting keys
+        // use per-row dedup. Twin: Android `healthFirstSyncStarted`.
+        let measurements = Self.buildHealthDrafts(
+            samples: samples, memberId: memberId, overwrite: incremental || firstSyncResumed
+        )
+        if !incremental && !measurements.isEmpty {
+            UserDefaults.standard.set(true, forKey: Self.HEALTH_FIRST_SYNC_STARTED)
+        }
+        var accepted = 0
+        var skippedCloud = 0
+        for chunk in measurements.chunked(2000) {
+            do {
+                let receipt = try await api.batchDevice(familyId, MeasurementBatch(source_id: sourceId, measurements: chunk))
+                accepted += receipt.measurements.count
+                skippedCloud += receipt.skipped_cloud
+            } catch {
+                // Defence in depth: the server no longer 404s a batch over a deleted source
+                // (app/api/measurement.py batch_log_measurements treats an unknown-but-not-
+                // foreign source as "no source"), but if this id is ever reported gone, forget
+                // it so the NEXT sync recreates one instead of reusing a dead id forever.
+                if (error as? ApiError)?.status == 404 { tokens.clearHealthSourceId() }
+                throw error
+            }
+        }
+        // Sleep sessions go up one POST per night, and each can fail on its own. Every failure used
+        // to vanish into `try?`, and the cursor then advanced on the readings alone — with only
+        // BACKFILL_LOOKBACK_DAYS behind it, a night that failed a week ago was never re-read. So the
+        // loop counts what did not upload, and any night a later sync could still send holds the
+        // cursor (`unsent`). Twin: Android syncHealth.
+        var sleepImported = 0
+        var sleepFailed = 0
+        var unsent = 0
+        // Import sleep sessions with their stage segments (powers the hypnogram). Dedup by
+        // night_of so re-syncs don't create duplicate health_app entries.
+        let sessions = try await health.readSleepSessions(since: since, until: until)
+        if !sessions.isEmpty {
+            // The only duplicate check a night has on this side, so a lookup that failed is not "none
+            // on the server yet": send none this time and keep the window open for the next sync.
+            let listed: [SleepEntryOut]?
+            do {
+                listed = try await api.sleepEntries(familyId, memberId: memberId)
+            } catch {
+                if Self.isCancellation(error) { throw error }
+                listed = nil
+            }
+            if let listed {
+                var existingNights = Set(listed.filter { $0.source == "health_app" }.map { $0.night_of })
+                for s in sessions {
+                    let night = Self.localDate.string(from: s.end)
+                    if existingNights.contains(night) { continue }
+                    // One key per night, minted before its write: any re-send of THIS request (the
+                    // auth refresh resend) replays its receipt. A later sync is a new attempt and
+                    // skips the night by the night_of read above. TWIN: Android syncHealth.
+                    let idempotencyKey = UUID().uuidString
+                    let stages = s.stages.isEmpty ? nil : s.stages.map {
+                        SleepStage(stage:$0.stage,start:Self.isoInstant.string(from:$0.start),end:Self.isoInstant.string(from:$0.end))
+                    }
+                    let asleep = deviceStageMinutes(SleepEntryOut(id:"",member_id:memberId,night_of:night,
+                        sleep_start:Self.isoInstant.string(from:s.start),sleep_end:Self.isoInstant.string(from:s.end),stages:stages))
+                    let upload = try await uploadHealthItem {
+                        _ = try await api.createSleep(
+                            familyId,
+                            idempotencyKey: idempotencyKey,
+                            SleepEntryCreate(
+                                member_id: memberId,
+                                night_of: night,
+                                sleep_start: Self.isoInstant.string(from: s.start),
+                                sleep_end: Self.isoInstant.string(from: s.end),
+                                duration_min: asleep,
+                                stages: stages,
+                                source: "health_app",
+                                source_app: s.originApp.map { String($0.prefix(SOURCE_APP_MAX)) },
+                                duration_basis: asleep == nil ? "unknown" : "device"
+                            )
+                        )
+                    }
+                    switch upload {
+                    case .stored:
+                        existingNights.insert(night)
+                        sleepImported += 1
+                    case .skippedCloud: skippedCloud += 1
+                    case .refused: sleepFailed += 1
+                    case .unsent: sleepFailed += 1; unsent += 1
+                    }
+                }
+            } else {
+                let nights = Set(sessions.map { Self.localDate.string(from: $0.end) }).count
+                sleepFailed += nights
+                unsent += nights
+            }
+        }
+        // A non-empty reading window settles even when the cloud supplies every reading instead.
+        // An empty sync must NOT pin the window to "now", or backfilled history (older timestamps) is
+        // never seen on later syncs. Nor past a night that never reached DossierMD: the cursor
+        // would put it out of reach for good.
+        if !measurements.isEmpty && unsent == 0 {
+            tokens.setLastSync(Self.isoInstant.string(from: until))
+            // The cursor now covers this window, so a later run is incremental by definition and the
+            // resume flag has done its job.
+            UserDefaults.standard.removeObject(forKey: Self.HEALTH_FIRST_SYNC_STARTED)
+        }
+        return HealthSyncResult(
+            count: accepted, incremental: incremental,
+            sleepImported: sleepImported, sleepFailed: sleepFailed,
+            skippedCloud: skippedCloud
+        )
+    }
+
+    /// How one health-store sleep session's POST ended. Twin: Android `HealthItemUpload`.
+    private enum HealthItemUpload {
+        /// On the server: created, or a 409 — the night was already on the record (the documented
+        /// case is a connector re-syncing a night the user typed in, app/api/sleep.py). A
+        /// cloud-precedence 409 is skippedCloud instead.
+        case stored
+        /// A connected cloud account supplies this item for this period (409 cloud_precedence).
+        /// Terminal for this attempt: neither failed nor unsent.
+        case skippedCloud
+        /// DossierMD refused THIS item — a 4xx about its content (a night over 24 h). The same body
+        /// gets the same answer on every retry, so it is reported but cannot hold the cursor: that
+        /// would re-read an ever-growing window on every sync, for good.
+        case refused
+        /// It never got there — a transport failure, a 5xx, an appliance's or an expired session's
+        /// 401/403, a timeout or a rate limit. A later sync could still send it.
+        case unsent
+    }
+
+    private func uploadHealthItem(_ send: () async throws -> Void) async throws -> HealthItemUpload {
+        do {
+            try await send()
+            return .stored
+        } catch {
+            if Self.isCancellation(error) { throw error }
+            guard let status = (error as? ApiError)?.status else { return .unsent }
+            switch status {
+            case 409:
+                let body = (error as? ApiError)?.body ?? ""
+                let json = try? JSONSerialization.jsonObject(with: Data(body.utf8))
+                let detail = (json as? [String: Any])?["detail"] as? [String: Any]
+                return (detail?["code"] as? String) == "cloud_precedence" ? .skippedCloud : .stored
+            case 401, 403, 408, 429: return .unsent
+            case 400 ..< 500: return .refused
+            default: return .unsent
+            }
+        }
+    }
+
+    /// The caller's task was cancelled: URLSession reports it as `URLError(.cancelled)`, Swift
+    /// concurrency as `CancellationError`. Neither is a failed upload.
+    private static func isCancellation(_ error: Error) -> Bool {
+        error is CancellationError || (error as? URLError)?.code == .cancelled
+    }
+
+    /// Convert health-store samples into `/measurements/batch` drafts — the ONE mapping, shared by
+    /// the windowed [syncHealth] and the background glucose observer (Health/GlucoseObserver.swift).
+    ///
+    /// CGM `measured_at` is whole-minute ISO: `overwrite` matches on the EXACT timestamp, so it
+    /// must match what the other CGM path posted. Non-CGM glucose retains seconds and fractions.
+    /// That is also why this is one function — two copies of the mapping is
+    /// two chances for the two paths to disagree about a timestamp they must agree on.
+    ///
+    /// CGM glucose overwrites its minute, including a first pull: another CGM path may already
+    /// hold it. Other readings follow [overwrite] (incremental / resumed pulls). Exact same-writer
+    /// duplicates collapse; same-writer corrections reach server validation before merging.
+    /// The server treats device + health_app as one phone writer family keyed by source_app,
+    /// preserving other writers and manual readings at the same timestamp. Twin: Android syncHealth.
+    ///
+    /// Pure, so it is unit-testable without a device.
+    static func buildHealthDrafts(
+        samples: [HcSample],
+        memberId: String,
+        overwrite: Bool
+    ) -> [MeasurementCreate] {
+        let drafts = samples.map { sample in
+            let cgm = sample.metricType == "blood_glucose" && sample.isCgm
+            let at = cgm ? HealthKitManager.glucoseMinute(sample.measuredAt) : sample.measuredAt
+            let fractionalGlucose = sample.metricType == "blood_glucose" && !cgm &&
+                at.timeIntervalSince1970 != floor(at.timeIntervalSince1970)
+            let stamp = (fractionalGlucose ? isoInstantFractional : isoInstant).string(from: at)
+            return MeasurementCreate(
+                member_id: memberId,
+                metric_type: sample.metricType,
+                value: sample.value,
+                value2: sample.value2,
+                unit: sample.unit,
+                measured_at: stamp,
+                source: "health_app",
+                // The originating app under the health store (Fitbit / …), for per-reading
+                // provenance. Nil for aggregated daily totals (no single origin).
+                source_app: sample.originApp.map { String($0.prefix(SOURCE_APP_MAX)) },
+                custom_metric: sample.customMetric,
+                overwrite: overwrite || cgm
+            )
+        }
+        var seen: Set<MeasurementCreate> = []
+        let unique = drafts.filter { seen.insert($0).inserted }
+        // Every draft here is health_app: source_app identifies its phone writer family.
+        // Another writer at the same timestamp is never a correction.
+        // Twin: Android DossierMDRepository.kt duplicateKeys (source=health_app).
+        let counts: [[String?]: Int] = Dictionary(unique.map {
+            ([$0.metric_type, $0.custom_metric ?? "", $0.measured_at ?? "", $0.source_app], 1)
+        }, uniquingKeysWith: +)
+        return unique.map { row in
+            var draft = row
+            if (counts[[row.metric_type, row.custom_metric ?? "", row.measured_at ?? "", row.source_app]] ?? 0) > 1 {
+                draft.overwrite = true
+            }
+            return draft
+        }
+    }
+
+    /// Reuse this device's registered health-store source, or create one once.
+    ///
+    /// A failed lookup throws: read as "no source yet" it registered a SECOND one. Adopting a source
+    /// the server already has, with no cursor here (a re-login cleared it), arms the first-sync resume
+    /// flag, so that sync posts `overwrite` and dedups against the readings already stored; a freshly
+    /// registered source keeps the fast insert path. Twin: Android `ensureSource`.
+    private func ensureSource(_ familyId: String, _ memberId: String) async throws -> String {
+        if let id = tokens.healthSourceId() { return id }
+        let existing = try await api.healthSources(familyId, memberId: memberId)
+            .first { $0.kind == "apple_health" }
+        let id: String
+        if let existing {
+            id = existing.id
+            if tokens.lastSync() == nil {
+                UserDefaults.standard.set(true, forKey: Self.HEALTH_FIRST_SYNC_STARTED)
+            }
+        } else {
+            id = try await api.registerHealthSource(
+                familyId,
+                HealthSourceCreate(
+                    member_id: memberId,
+                    kind: "apple_health",
+                    label: "iOS · HealthKit"
+                )
+            ).id
+        }
+        tokens.setHealthSourceId(id)
+        return id
+    }
+
+    /// Post readings the background HealthKit observer just saw (Health/GlucoseObserver.swift),
+    /// through the SAME `/measurements/batch` seam and the SAME registered Apple Health source
+    /// [syncHealth] uses.
+    ///
+    /// Sharing the source id is not tidiness: [resyncHealthFromScratch] deletes by
+    /// `source + sourceId` and then re-imports with `overwrite=false`, so readings written by any
+    /// other path would survive that wipe and be duplicated by the re-insert. It also keeps the
+    /// source's reading count / last-synced stamp — which the Apple Health card shows — honest.
+    ///
+    /// Deliberately does NOT advance the sync cursor: this covers ONE metric, and moving the
+    /// cursor would make the next windowed sync skip everything else in the same window.
+    func ingestHealthKitReadings(
+        _ familyId: String,
+        _ memberId: String,
+        _ drafts: [MeasurementCreate]
+    ) async throws -> Int {
+        guard !drafts.isEmpty else { return 0 }
+        let sourceId = try await ensureSource(familyId, memberId)
+        for chunk in drafts.chunked(2000) {
+            do {
+                _ = try await api.batch(familyId, MeasurementBatch(source_id: sourceId, measurements: chunk))
+            } catch {
+                // Defence in depth — see syncHealth's batch call for the full rationale.
+                if (error as? ApiError)?.status == 404 { tokens.clearHealthSourceId() }
+                throw error
+            }
+        }
+        return drafts.count
+    }
+
+    // --- On-device CGM (LibreView) sync -------------------------------------------------------
+    // The pull runs here on the device (its own IP); the LibreView password stays sealed in the
+    // Keychain ([CgmCredentialStore]) and never reaches this server. Readings flow through the same
+    // /measurements/batch seam as HealthKit. This is the PRIMARY LibreView path; the
+    // server-pull connector (/integrations/libreview) remains as the web/no-companion fallback.
+
+    private struct IngestOutcome {
+        let created: Int
+        let maxMillis: Int64?
+    }
+
+    private func ingestGlucose(
+        _ familyId: String,
+        _ memberId: String,
+        _ readings: [GlucoseReading],
+        _ watermark: Int64?
+    ) async throws -> IngestOutcome {
+        let drafts = buildGlucoseDrafts(readings: readings, memberId: memberId, watermark: watermark)
+        if drafts.isEmpty { return IngestOutcome(created: 0, maxMillis: nil) }
+        let sourceId = try await ensureCgmSource(familyId, memberId)
+        for chunk in drafts.chunked(2000) {
+            do {
+                _ = try await api.batch(familyId, MeasurementBatch(source: "device", source_id: sourceId, measurements: chunk))
+            } catch {
+                // Defence in depth — see syncHealth's batch call for the full rationale.
+                if (error as? ApiError)?.status == 404 { tokens.clearCgmSourceId() }
+                throw error
+            }
+        }
+        let maxMillis = drafts
+            .compactMap { $0.measured_at.flatMap { Self.parseInstant($0) } }
+            .map { Int64($0.timeIntervalSince1970 * 1000) }
+            .max()
+        return IngestOutcome(created: drafts.count, maxMillis: maxMillis)
+    }
+
+    /// Connect this device to LibreView: validate the credentials with a live pull, and ONLY on
+    /// success seal + persist them (so bad credentials are never stored and no background task
+    /// hammers LibreLinkUp with them). Runs an initial sync in the same step.
+    func connectCgm(
+        session: Session,
+        memberId: String,
+        email: String,
+        password: String,
+        region: String?
+    ) async throws -> CgmSyncResult {
+        guard let store = cgmCreds else { return CgmSyncResult(created: 0, error: "CGM storage unavailable") }
+        let familyId = session.activeFamilyId
+        // 1. Validate the credentials with a live login+pull. A LibreView-side failure (bad login,
+        //    no follower) throws HERE, before anything is persisted — so bad creds are never stored.
+        let pull: GlucosePull
+        do {
+            pull = try await libre.fetchGlucose(email: email, password: password, region: region)
+        } catch let e as LibreLinkUpException {
+            return CgmSyncResult(created: 0, error: e.message)
+        }
+        // 2. Credentials are good — persist the connection (sealed creds + member + resolved region
+        //    + the one followed patient it imports, so another patient can never land here later).
+        guard let sealed = store.seal(CgmCredentials(email: email, password: password)) else {
+            return CgmSyncResult(created: 0, error: "CGM storage unavailable")
+        }
+        tokens.saveCgmConnection(sealed, pull.region ?? region, memberId, pull.patientId)
+        // 3. Initial ingest. A failure HERE is our own backend/network (not the credentials), so it's
+        //    SOFT: the connection stays (error==nil so the caller schedules the background refresh +
+        //    shows "Connected"), the error is recorded, and the periodic sync retries — mirroring how
+        //    the server-pull connector saves the row and reflects the sync outcome in its status. This
+        //    avoids the inconsistent "connected but no worker, told it failed" state.
+        do {
+            let outcome = try await ingestGlucose(familyId, memberId, pull.readings, nil)
+            if let maxMillis = outcome.maxMillis { tokens.setCgmWatermark(maxMillis) }
+            tokens.addCgmReadingCount(outcome.created)
+            tokens.setCgmLastSync(Self.isoInstant.string(from: Date()))
+            tokens.setCgmLastError(nil)
+            return CgmSyncResult(created: outcome.created, error: nil)
+        } catch {
+            tokens.setCgmLastError("Connected, but the first sync didn't complete — it'll retry.")
+            return CgmSyncResult(created: 0, error: nil) // connection established; not a hard failure
+        }
+    }
+
+    /// Pull new glucose since the watermark and push it. Swallows its own errors onto the stored
+    /// status (called from the background refresh + a manual "Sync now"), never throws.
+    func syncCgm(_ session: Session) async -> CgmSyncResult {
+        guard let store = cgmCreds else { return CgmSyncResult(created: 0, error: "CGM storage unavailable") }
+        let familyId = session.activeFamilyId
+        guard let memberId = tokens.cgmMemberId() else { return CgmSyncResult(created: 0, error: "Not connected") }
+        guard let sealed = tokens.cgmSealedCreds() else { return CgmSyncResult(created: 0, error: "Not connected") }
+        guard let creds = store.open(sealed) else {
+            let m = "Stored LibreView credentials are unreadable — reconnect."
+            tokens.setCgmLastError(m)
+            return CgmSyncResult(created: 0, error: m)
+        }
+        let pinned = tokens.cgmPatientId()
+        let pull: GlucosePull
+        do {
+            pull = try await libre.fetchGlucose(
+                email: creds.email, password: creds.password, region: tokens.cgmRegion(), patientId: pinned
+            )
+        } catch let e as LibreLinkUpException {
+            tokens.setCgmLastError(e.message)
+            return CgmSyncResult(created: 0, error: e.message)
+        } catch {
+            tokens.setCgmLastError("Sync failed")
+            return CgmSyncResult(created: 0, error: "Sync failed")
+        }
+        tokens.setCgmRegion(pull.region)
+        // A connection made before patients were pinned pins on its first unambiguous sync.
+        // Only if this is still the same, unpinned connection: a reconnect during the pull owns the pin.
+        if pinned == nil, tokens.cgmPatientId() == nil, tokens.cgmSealedCreds() == sealed {
+            tokens.setCgmPatientId(pull.patientId)
+        }
+        do {
+            let outcome = try await ingestGlucose(familyId, memberId, pull.readings, tokens.cgmWatermark())
+            if let maxMillis = outcome.maxMillis { tokens.setCgmWatermark(maxMillis) }
+            tokens.addCgmReadingCount(outcome.created)
+            tokens.setCgmLastSync(Self.isoInstant.string(from: Date()))
+            tokens.setCgmLastError(nil)
+            return CgmSyncResult(created: outcome.created, error: nil)
+        } catch {
+            tokens.setCgmLastError("Could not save readings")
+            return CgmSyncResult(created: 0, error: "Could not save readings")
+        }
+    }
+
+    func disconnectCgm() {
+        tokens.clearCgm()
+    }
+
+    func cgmStatus() -> CgmStatus? {
+        guard tokens.cgmConnected() else { return nil }
+        return CgmStatus(
+            memberId: tokens.cgmMemberId(),
+            lastSync: tokens.cgmLastSync(),
+            lastError: tokens.cgmLastError(),
+            readingCount: tokens.cgmReadingCount()
+        )
+    }
+
+    /// Reuse this device's registered CGM source, or create one once (kind="device").
+    private func ensureCgmSource(_ familyId: String, _ memberId: String) async throws -> String {
+        if let id = tokens.cgmSourceId() { return id }
+        let existing = ((try? await api.healthSources(familyId, memberId: memberId)) ?? [])
+            .first { $0.kind == "device" && $0.label == Self.CGM_SOURCE_LABEL }
+        let id: String
+        if let existing {
+            id = existing.id
+        } else {
+            id = try await api.registerHealthSource(
+                familyId,
+                HealthSourceCreate(member_id: memberId, kind: "device", label: Self.CGM_SOURCE_LABEL)
+            ).id
+        }
+        tokens.setCgmSourceId(id)
+        return id
+    }
+
+    /// Stream an assistant answer: emits each SSE frame (token/done/error) from the API's
+    /// `/assistant/chat/stream`. (Kotlin returns a Flow; the Swift twin is an
+    /// AsyncThrowingStream — consume with `for try await event in …`.)
+    func assistantStream(_ familyId: String, _ body: AssistantChatRequest) -> AsyncThrowingStream<AssistantStreamEvent, Error> {
+        AsyncThrowingStream { continuation in
+            let task = Task { [api] in
+                do {
+                    let bytes = try await api.assistantChatStream(familyId, body)
+                    let decoder = JSONDecoder()
+                    for try await line in bytes.lines {
+                        guard line.hasPrefix("data:") else { continue }
+                        let json = String(line.dropFirst("data:".count)).trimmingCharacters(in: .whitespaces)
+                        guard !json.isEmpty, let data = json.data(using: .utf8) else { continue }
+                        if let event = try? decoder.decode(AssistantStreamEvent.self, from: data) {
+                            continuation.yield(event)
+                        }
+                    }
+                    continuation.finish()
+                } catch {
+                    continuation.finish(throwing: error)
+                }
+            }
+            continuation.onTermination = { _ in task.cancel() }
+        }
+    }
+
+    // Kotlin `private val gson = Gson()` parity — serializes the queued quick-log bodies.
+    private let jsonEncoder = JSONEncoder()
+}
+
+fileprivate extension Array {
+    /// Kotlin `chunked(size)` parity.
+    func chunked(_ size: Int) -> [[Element]] {
+        guard size > 0, !isEmpty else { return isEmpty ? [] : [self] }
+        return stride(from: 0, to: count, by: size).map { Array(self[$0 ..< Swift.min($0 + size, count)]) }
+    }
+}
+
+// Twins: Android ui/DateFormat.kt adapter ↔ web AuthProvider; DTO-free formatter stays Foundation-only.
+func accountFormatPreferences(_ me: Me) -> AccountFormatPreferences {
+    AccountFormatPreferences(country: me.country, date_style: me.date_style, time_style: me.time_style, timezone: me.timezone)
+}

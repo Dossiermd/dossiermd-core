@@ -1,0 +1,449 @@
+import SwiftUI
+import UIKit
+import XCTest
+@testable import DossierMD
+
+/// Screen fixtures only: every mutation is initiated by a production accessible control.
+/// Forwarding edges share a journey, while each alternate launcher supplies its own journey.
+@MainActor
+enum CreateRetryFixtures {
+    /// Device IO only. Cycle import still runs through the rendered screen, view model,
+    /// repository merge and real HTTP encoder; no write or editor callback is replaced.
+    struct Health: HealthSyncing {
+        func hasAllPermissions() async -> Bool { true }
+        func hasCyclePermissions() async -> Bool { true }
+        func readSamples(since: Date, until: Date) async throws -> [HcSample] { [] }
+        func readSleepSessions(since: Date, until: Date) async throws -> [HcSleepSession] { [] }
+        func readCycleDays(since: Date, until: Date) async throws -> [HcCycleDay] {
+            [HcCycleDay(date: "2026-10-20", flow: "light", bbt: 36.5)]
+        }
+    }
+    enum Action {
+        case tap(String, Int = 0)
+        case text(String, String)
+        case toggle(String)
+        case date(String)
+        case file(String, Data)
+    }
+
+    struct Spec {
+        let ids: [String]
+        let group: String
+        let endpoint: String
+        var method = "POST"
+        let response: String
+        var responseStatus = 201
+        var reads: [String: String] = [:]
+        var precedingWrites: [String: String] = [:]
+        var followingPatches: [String: String] = [:]
+        var followingDeletes: [String] = []
+        // A definite refusal exposes a production recovery launcher before the lost-response attempt.
+        var initialRejections = 0
+        var prepare: [Action] = []
+        var fill: [Action] = []
+        let submit: String
+        var submitActions: [Action]? = nil
+        var successLabel: String? = nil
+        var view: (Context) -> AnyView
+    }
+
+    @MainActor final class Context: ObservableObject {
+        let repo: DossierMDRepository
+        let vm: MainViewModel
+        @Published var session: Session
+        @Published var day = "2026-10-20"
+        private(set) var completions = 0
+        func saved() { completions += 1 }
+        init(repo: DossierMDRepository) {
+            self.repo = repo
+            vm = MainViewModel(repo: repo, startBackgroundWork: false)
+            let me = try! JSONDecoder().decode(Me.self, from: Data(Self.me.utf8))
+            session = Session(me: me, activeFamilyId: "family-1", selfMemberId: "m",
+                featureFlags: Dictionary(uniqueKeysWithValues: [
+                    "measurements", "labs", "episodes", "condition_hubs", "hub_builder", "assessments",
+                    "nutrition", "nutrition_photo", "supplements", "medications", "sleep", "journal",
+                    "cycle", "intimacy_log", "pregnancy", "immunizations", "newborn", "genetics",
+                    "treatments", "exercise", "exercise_classes", "documents", "lab_extraction",
+                    "voice", "family_history",
+                ].map { ($0, true) }), role: "owner")
+        }
+        static let me = #"{"id":"user-1","email":"fixture@example.test","display_name":"Fixture","country":"GB","timezone":"UTC","disclaimer_acknowledged_at":"2026-10-20T12:00:00Z","units":[]}"#
+    }
+
+    private struct Host: View {
+        @ObservedObject var context: Context
+        let build: (Context) -> AnyView
+        var body: some View { build(context) }
+    }
+
+    /// This is the server-side receipt store. The first response is lost only after commit.
+    /// A missing or changed key therefore produces two resources and fails the shared assertion.
+    private final class Rows: @unchecked Sendable {
+        private let lock = NSLock()
+        private var keys = Set<String>()
+        private var armed = false
+        private var seen = 0
+        private var refusal: Int?
+        func refuse(_ status: Int) { lock.lock(); defer { lock.unlock() }; refusal = status }
+        func takeRefusal() -> Int? { lock.lock(); defer { lock.unlock() }; let value = refusal; refusal = nil; return value }
+        private var unexpected: [String] = []
+        func arm() { lock.lock(); defer { lock.unlock() }; armed = true }
+        func rejectFirst(_ count: Int) -> Bool {
+            lock.lock(); defer { lock.unlock() }
+            seen += 1
+            return seen <= count
+        }
+        func commit(_ key: String?) -> Bool {
+            lock.lock(); defer { lock.unlock() }
+            keys.insert(key ?? UUID().uuidString)
+            let lost = armed; armed = false
+            return lost
+        }
+        var count: Int { lock.lock(); defer { lock.unlock() }; return keys.count }
+        func unmatched(_ request: URLRequest) {
+            lock.lock(); defer { lock.unlock() }
+            unexpected.append("\(request.httpMethod ?? "?") \(request.url?.path ?? "?")")
+        }
+        var unmatchedRequests: [String] { lock.lock(); defer { lock.unlock() }; return unexpected }
+    }
+
+    @MainActor private final class Driver {
+        let window: UIWindow
+        let id: String
+        var inputs: [(String, String)] = []
+        var pickedDates: [(String, String)] = []
+        var pickedFiles: [URL] = []
+        init(_ window: UIWindow, _ id: String) { self.window = window; self.id = id }
+        deinit { for url in pickedFiles { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) } }
+        enum Failure: Error { case missingControl(String), activation(String) }
+
+        func wait(_ description: String, _ condition: () -> Bool) async throws {
+            for _ in 0..<500 {
+                if condition() { return }
+                try await Task.sleep(nanoseconds: 20_000_000)
+            }
+            throw Failure.missingControl("\(id): \(description)")
+        }
+
+        func elements() -> [NSObject] {
+            var visited = Set<ObjectIdentifier>(), result: [NSObject] = []
+            func collect(_ object: NSObject) {
+                guard visited.insert(ObjectIdentifier(object)).inserted else { return }
+                result.append(object)
+                if let view = object as? UIView { view.subviews.forEach(collect) }
+                let count = object.accessibilityElementCount()
+                if count > 0 && count != NSNotFound {
+                    for index in 0..<count {
+                        if let child = object.accessibilityElement(at: index) as? NSObject { collect(child) }
+                    }
+                }
+            }
+            collect(window)
+            return result
+        }
+
+        func tap(_ label: String, _ index: Int = 0) async throws {
+            func controls() -> [NSObject] {
+                elements().filter { ($0.accessibilityLabel == label || $0.accessibilityLabel?.hasPrefix(label + ", ") == true) &&
+                    ($0.accessibilityTraits.contains(.button) || $0 is UISwitch) && !$0.accessibilityTraits.contains(.notEnabled) }
+            }
+            try await wait("enabled button \(label) [\(index)]") { controls().count > index }
+            if let control = controls()[index] as? UISwitch {
+                control.setOn(!control.isOn, animated: false); control.sendActions(for: .valueChanged)
+            } else {
+                guard controls()[index].accessibilityActivate() else { throw Failure.activation("\(id): \(label)") }
+            }
+            await Task.yield()
+        }
+
+        private func input(_ label: String) -> UIView? {
+            elements().compactMap { object -> UIView? in
+                if let field = object as? UITextField,
+                   field.placeholder == label || field.accessibilityLabel == label { return field }
+                if let field = object as? UITextView, field.accessibilityLabel == label { return field }
+                return nil
+            }.first
+        }
+
+        func enter(_ label: String, _ value: String) async throws {
+            try await wait("text field \(label)") { input(label) != nil }
+            let field = try XCTUnwrap(input(label), id)
+            field.becomeFirstResponder()
+            UIPasteboard.general.string = value
+            if let text = field as? UITextField {
+                text.selectAll(nil); text.paste(nil)
+            } else if let text = field as? UITextView {
+                text.selectAll(nil); text.paste(nil)
+            }
+            field.resignFirstResponder()
+            inputs.append((label, value))
+            await Task.yield()
+        }
+
+        func perform(_ actions: [Action]) async throws {
+            for action in actions {
+                switch action {
+                case let .tap(label, index): try await tap(label, index)
+                case let .text(label, value): try await enter(label, value)
+                case let .date(label):
+                    try await tap(label)
+                    try await tap("OK")
+                    let picker = try XCTUnwrap(elements().first { $0.accessibilityLabel == label && $0.accessibilityTraits.contains(.button) })
+                    pickedDates.append((label, try XCTUnwrap(picker.accessibilityValue, "\(id): selected date must be visible")))
+                case let .toggle(label):
+                    try await wait("toggle \(label)") {
+                        self.elements().contains { $0.accessibilityLabel == label && ($0 is UISwitch || $0.accessibilityTraits.contains(.button)) }
+                    }
+                    let control = try XCTUnwrap(elements().first { $0.accessibilityLabel == label && ($0 is UISwitch || $0.accessibilityTraits.contains(.button)) })
+                    if let control = control as? UISwitch {
+                        control.setOn(!control.isOn, animated: false); control.sendActions(for: .valueChanged)
+                    } else if !control.accessibilityActivate() { throw Failure.activation(label) }
+                case let .file(name, bytes):
+                    // Deliver the native picker delegate event to the ACTUAL mounted coordinator.
+                    // This crosses only the OS file-provider boundary; Save remains a UI action.
+                    func picker(_ controller: UIViewController?) -> UIDocumentPickerViewController? {
+                        guard let controller else { return nil }
+                        if let result = controller as? UIDocumentPickerViewController { return result }
+                        if let result = picker(controller.presentedViewController) { return result }
+                        for child in controller.children { if let result = picker(child) { return result } }
+                        return nil
+                    }
+                    try await wait("system document picker") { picker(self.window.rootViewController) != nil }
+                    let controller = try XCTUnwrap(picker(window.rootViewController), id)
+                    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+                    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+                    let url = directory.appendingPathComponent(name)
+                    try bytes.write(to: url); pickedFiles.append(url)
+                    controller.delegate?.documentPicker?(controller, didPickDocumentsAt: [url])
+                    controller.dismiss(animated: false)
+                }
+            }
+        }
+
+        func assertLocked() {
+            for (label, expected) in inputs {
+                let current = input(label)
+                XCTAssertNotNil(current?.window, "\(id): \(label) must be present in the current editor")
+                guard let view = current else { continue }
+                if let field = view as? UITextField {
+                    XCTAssertEqual(field.text, expected, id)
+                    XCTAssertFalse(field.isEnabled, "\(id): \(field.placeholder ?? "field") must freeze")
+                } else if let field = view as? UITextView {
+                    XCTAssertEqual(field.text, expected, id)
+                    XCTAssertFalse(field.isEditable, id)
+                }
+            }
+            for (label, expected) in pickedDates {
+                let picker = elements().first { $0.accessibilityLabel == label && $0.accessibilityTraits.contains(.button) }
+                XCTAssertNotNil(picker, "\(id): \(label) must survive reopening")
+                XCTAssertEqual(picker?.accessibilityValue, expected, id)
+                XCTAssertTrue(picker?.accessibilityTraits.contains(.notEnabled) == true, id)
+            }
+        }
+
+        func assertRecovery() {
+            let all = elements()
+            XCTAssertEqual(all.filter { $0.accessibilityLabel == KEYED_WRITE_UNKNOWN }.count, 1, id)
+            let retries = all.filter { $0.accessibilityLabel == "Retry" && $0.accessibilityTraits.contains(.button) }
+            XCTAssertEqual(retries.count, 1, id)
+            XCTAssertFalse(retries.first?.accessibilityTraits.contains(.notEnabled) ?? true, id)
+        }
+
+        func activeController() -> UIViewController? {
+            var controller = window.rootViewController
+            while let next = controller?.presentedViewController { controller = next }
+            return controller
+        }
+
+        /// A real completion transition, never just the error disappearing at begin().
+        func finished(_ spec: Spec, context: Context, editor: UIViewController?) -> Bool {
+            let all = elements()
+            guard !all.contains(where: { $0.accessibilityLabel == KEYED_WRITE_UNKNOWN ||
+                ($0.accessibilityLabel == "Retry" && $0.accessibilityTraits.contains(.button)) }) else { return false }
+            if context.completions > 0 { return true }
+            if let editor, editor !== window.rootViewController, editor.presentingViewController == nil { return true }
+            if !inputs.isEmpty {
+                return inputs.allSatisfy { view, _ in
+                    if view.window == nil { return true }
+                    if let field = view as? UITextField { return field.isEnabled }
+                    if let field = view as? UITextView { return field.isEditable }
+                    return false
+                }
+            }
+            let label = spec.successLabel ?? spec.submit
+            return all.contains { $0.accessibilityLabel == label && !$0.accessibilityTraits.contains(.notEnabled) }
+        }
+    }
+
+    static func make(_ spec: Spec, id: String, window: UIWindow, repo: DossierMDRepository) -> CreateFormWriteRetryTests.CreateRetryCase {
+        let context = Context(repo: repo), rows = Rows(), driver = Driver(window, id)
+        let acknowledgement = RecoveryResponseGate()
+        let host = UIHostingController(rootView: Host(context: context, build: spec.view))
+        let reads = baseReads.merging(spec.reads) { _, custom in custom }
+        return .init(id: id, group: spec.group,
+            mount: {
+                RepoStubURLProtocol.respond { request in
+                    let path = request.url?.path ?? ""
+                    if request.httpMethod == spec.method && path.hasSuffix(spec.endpoint) {
+                        if let status = rows.takeRefusal() {
+                            return .init(status: status, contentType: "application/json", body: #"{"detail":"Fixture definite refusal"}"#)
+                        }
+                        if rows.rejectFirst(spec.initialRejections) {
+                            return .init(status: 422, contentType: "application/json", body: #"{"detail":"Fixture definite refusal"}"#)
+                        }
+                        let lost = rows.commit(request.value(forHTTPHeaderField: "Idempotency-Key"))
+                        return .init(status: spec.responseStatus, contentType: "application/json",
+                            body: spec.response, error: lost ? URLError(.networkConnectionLost) : nil,
+                            gate: lost ? nil : acknowledgement)
+                    }
+                    if request.httpMethod == "GET", let body = reads[path] ?? reads[path.replacingOccurrences(of: "/api/v1", with: "")] {
+                        return .init(status: 200, contentType: "application/json", body: body)
+                    }
+                    if request.httpMethod == "POST", let response = spec.precedingWrites.first(where: { path.hasSuffix($0.key) }) {
+                        return .init(status: 201, contentType: "application/json", body: response.value)
+                    }
+                    if request.httpMethod == "PATCH", let response = spec.followingPatches.first(where: { path.hasSuffix($0.key) }) {
+                        return .init(status: 200, contentType: "application/json", body: response.value)
+                    }
+                    if request.httpMethod == "DELETE", spec.followingDeletes.contains(where: { path.hasSuffix($0) }) {
+                        return .init(status: 204, contentType: nil, body: "")
+                    }
+                    rows.unmatched(request)
+                    return .init(status: 404, contentType: "application/json", body: #"{"detail":"No fixture for this request"}"#)
+                }
+                window.rootViewController = host; window.makeKeyAndVisible()
+                await Task.yield()
+                do { try await driver.perform(spec.prepare) }
+                catch {
+                    XCTAssertEqual(rows.unmatchedRequests, [], "\(id): setup has an unhandled request")
+                    throw error
+                }
+                driver.inputs = []; driver.pickedDates = []
+            },
+            fill: { try await driver.perform(spec.fill) },
+            submit: {
+                try await driver.perform(spec.submitActions ?? [.tap(spec.submit)])
+                try await driver.wait("committed create at \(spec.endpoint)") { rows.count == 1 }
+                XCTAssertEqual(rows.unmatchedRequests, [], "\(id): fixture must answer every setup read/write")
+                try await driver.wait("canonical unknown-outcome message") {
+                    driver.elements().contains { $0.accessibilityLabel == KEYED_WRITE_UNKNOWN }
+                }
+            },
+            retry: {
+                let editor = driver.activeController()
+                try await driver.tap("Retry")
+                defer { acknowledgement.release() }
+                try await driver.wait("second response held at the transport boundary") { acknowledgement.isPending }
+                driver.assertLocked()
+                XCTAssertFalse(driver.finished(spec, context: context, editor: editor), "\(id): cannot finish before ACK")
+                acknowledgement.release()
+                try await driver.wait("actual editor completion after ACK") { driver.finished(spec, context: context, editor: editor) }
+                for endpoint in spec.precedingWrites.keys {
+                    XCTAssertEqual(RepoStubURLProtocol.requests(pathSuffix: endpoint, method: "POST").count, 1,
+                        "\(id): the acknowledged parent/child must not be created again")
+                }
+                XCTAssertEqual(rows.unmatchedRequests, [], "\(id): unexpected request during recovery")
+            },
+            wire: {
+                RepoStubURLProtocol.requests(pathSuffix: spec.endpoint, method: spec.method).dropFirst(spec.initialRejections).map {
+                    .init(key: $0.request.value(forHTTPHeaderField: "Idempotency-Key") ?? "",
+                        path: $0.request.url?.path ?? "", body: normalizedBody($0))
+                }
+            }, savedCount: { rows.count }, lossAfterCommit: { rows.arm() },
+            assertFieldsLocked: { driver.assertLocked() },
+            changeLiveContext: {
+                // A parent/provider update under the SAME owner; mounted editors must retain their draft.
+                context.day = "2026-10-21"
+                var me = context.session.me
+                me.display_name = "Changed parent display"
+                context.session = Session(me: me, activeFamilyId: context.session.activeFamilyId,
+                    selfMemberId: context.session.selfMemberId, featureFlags: context.session.featureFlags,
+                    role: context.session.role, usage: context.session.usage)
+                MembersRefresh.shared.bump()
+            }, assertRecoveryVisible: { driver.assertRecovery() },
+            submitRaw: { try await driver.perform(spec.submitActions ?? [.tap(spec.submit)]) },
+            failNext: { rows.refuse($0) }, releaseResponse: { acknowledgement.release() })
+    }
+
+    static func perform(_ actions: [Action], in window: UIWindow) async throws {
+        try await Driver(window, "fix-round-1").perform(actions)
+    }
+
+    private static func normalizedBody(_ seen: RepoStubURLProtocol.Seen) -> Data {
+        let body = seen.body ?? Data()
+        guard let type = seen.request.value(forHTTPHeaderField: "Content-Type"),
+              type.contains("multipart/form-data"), let boundary = type.components(separatedBy: "boundary=").last,
+              boundary != type else { return body }
+        let token = boundary.trimmingCharacters(in: CharacterSet(charactersIn: "\""))
+        guard !token.isEmpty else { return body }
+        let delimiter = Data("--\(token)".utf8), newline = Data("\r\n".utf8)
+        let middle = newline + delimiter
+        var result = Data(), cursor = body.startIndex
+        if body.starts(with: delimiter + newline) {
+            result.append(Data("--FIXTURE-BOUNDARY".utf8)); cursor = delimiter.count
+        }
+        while let range = body.range(of: middle, in: cursor..<body.endIndex) {
+            // A token inside a file is payload. Only delimiter lines are framing.
+            let suffix = body[range.upperBound...]
+            if suffix.starts(with: newline) || suffix.starts(with: Data("--\r\n".utf8)) {
+                result.append(body[cursor..<range.lowerBound]); result.append(Data("\r\n--FIXTURE-BOUNDARY".utf8))
+            } else {
+                result.append(body[cursor..<range.upperBound])
+            }
+            cursor = range.upperBound
+        }
+        result.append(body[cursor..<body.endIndex])
+        return result
+    }
+
+    static let member = #"{"id":"m","display_name":"Fixture Person","is_self":true,"user_id":"user-1","sex":"female","birth_year":1990,"birth_date":"1990-01-01","journal_visibility":"private"}"#
+    static let marker = #"{"id":"saved-1","idempotent_replay":true}"#
+    static let record = #"{"id":"saved-1","member_id":"m","record_type":"condition","title":"Fixture record","exclude_from_processing":false,"is_hereditary":false}"#
+    static let event = #"{"id":"event-1","member_id":"m","event_type":"appointment","title":"Fixture appointment","scheduled_for":"2026-10-21","status":"scheduled","reminder_days_before":0,"created_at":"2026-10-20T12:00:00Z"}"#
+    static let lab = #"{"id":"saved-1","member_id":"m","panel_type":"custom","panel_name":"Fixture panel","collected_on":"2026-10-20","fasting":false,"source":"manual","results":[],"created_at":"2026-10-20T12:00:00Z"}"#
+    static let routine = #"{"id":"routine-1","name":"Fixture routine","activity_type":"running","exercises":[],"shared":true}"#
+
+    /// Only known read endpoints are supplied. An unexpected request gets 404 above.
+    static let baseReads: [String: String] = {
+        var reads = Dictionary(uniqueKeysWithValues: [
+            "records", "events", "care-providers", "genetic-variants", "treatment-cycles", "lab-panels",
+            "measurements", "measurement-annotations", "episodes", "sleep-entries", "newborn-logs",
+            "journal-entries", "doses", "stand-tests", "daily-checkins", "intimacy-log", "cycle-logs",
+            "pregnancies", "pregnancy-logs", "immunizations", "insurance-policies", "insurance-claims",
+            "medical-expenses", "food-entries", "food-catalog", "meal-presets", "supplement-catalog",
+            "supplements", "workout-sessions", "workout-routines", "workout-plans", "exercise-catalog",
+            "connections", "assessments", "report-templates", "report-schedules", "documents", "collections",
+            "metric-ranges", "supplement-intakes", "memberships", "intake-submissions",
+        ].map { ("/families/family-1/\($0)", "[]") })
+        reads["/families/family-1/members"] = "[\(member)]"
+        reads["/families/family-1/members/m"] = member
+        reads["/families/family-1/usage"] = #"{"members_used":1,"member_seats":10,"storage_used_bytes":0,"storage_quota_bytes":1000000,"preferred_taxonomy":"none"}"#
+        reads["/families/family-1/lab-catalog"] = #"{"analytes":[],"panels":[]}"#
+        reads["/families/family-1/orthostatic-summary"] = #"{"count":0,"threshold":30,"trend":[]}"#
+        reads["/families/family-1/members/m/orthostatic-summary"] = #"{"count":0,"threshold":30,"trend":[]}"#
+        reads["/families/family-1/hub-templates"] = "[]"
+        reads["/families/family-1/tree"] = #"{"root_member_id":"m","nodes":[],"edges":[]}"#
+        reads["/families/family-1/tree/connected"] = #"{"root_logical_id":"m","units":[],"nodes":[],"edges":[]}"#
+        reads["/families/family-1/members/m/hubs"] = "[]"
+        reads["/families/family-1/members/m/hereditary-risk"] = "[]"
+        reads["/families/family-1/members/m/report-links"] = "[]"
+        reads["/families/family-1/members/m/intake-links"] = "[]"
+        reads["/units/family-1/connections"] = "[]"
+        reads["/families/family-1/measurements/summary"] = "[]"
+        reads["/families/family-1/measurements/daily"] = #"{"coverage":{"version":1,"complete":true,"rebuilding":false,"truncated":false},"days":[]}"#
+        reads["/families/family-1/members/m/trigger-analysis"] = #"{"pack":"migraine","status":"insufficient_data","attacks_logged":0,"attacks_needed":5,"window_days":90,"findings":[]}"#
+        reads["/families/family-1/members/m/report"] = #"{"member_name":"Fixture Person","generated_at":"2026-10-20T12:00:00Z","expires_at":"2026-10-27T12:00:00Z","sections":["records"],"profile":{"name":"Fixture Person"}}"#
+        reads["/families/family-1/questionnaire-catalog"] = #"{"questionnaires":[],"crisis_resources":{"lines":[],"fallback_url":"https://example.test/help","emergency_hint":"Fixture help"}}"#
+        reads["/measurement-reference"] = measurementReference
+        reads["/families/family-1/members/m/metric-ranges"] = "[]"
+        reads["/families/family-1/relationships"] = "[]"
+        reads["/families/family-1/nutrition-goal"] = #"{"member_id":"m","calorie_target":2000,"water_target_ml":2000}"#
+        reads["/families/family-1/workout-goal"] = #"{"member_id":"m","weekly_sessions_target":3,"weekly_active_minutes_target":150}"#
+        reads["/families/family-1/cycle-preference"] = #"{"member_id":"m","suppresses_ovulation":false}"#
+        reads["/families/family-1/food-estimate/status"] = #"{"text":true,"photo":false,"external":false}"#
+        reads["/me"] = Context.me
+        return reads
+    }()
+
+    static let measurementReference = #"{"registry_version":1,"metrics":{"weight":{"canonical_unit":"kg","dimension":"mass","allowed_units":["kg","lb","st"],"aliases":{},"scale_offset":{"kg":{"scale":1,"offset":0},"lb":{"scale":0.45359237,"offset":0},"st":{"scale":6.35029318,"offset":0}},"bounds":{"hard_min":0.1,"hard_max":1000,"soft_min":1,"soft_max":500}},"height":{"canonical_unit":"cm","dimension":"length","allowed_units":["cm","m","in","ft"],"aliases":{},"scale_offset":{"cm":{"scale":1,"offset":0},"m":{"scale":100,"offset":0},"in":{"scale":2.54,"offset":0},"ft":{"scale":30.48,"offset":0}}}},"urgent_resources":{"version":1,"country":"GB","emergency_action":"Call 999","fallback_emergency_action":"Contact emergency services"}}"#
+}

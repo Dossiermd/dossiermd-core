@@ -1,0 +1,48 @@
+name: SAST
+
+# Static application security testing. CodeQL was removed because it only reports
+# into GitHub's "code scanning" tab, which requires GitHub Advanced Security. Semgrep OSS is the
+# free substitute: it fails the build directly on findings. A manual run has no pull request to
+# compare with, so `semgrep ci` scans the whole branch.
+#
+# Manual-trigger only (not on push/PR/a weekly schedule) to conserve GitHub Actions
+# minutes — run it from the Actions tab against the branch/PR you want scanned.
+on:
+  workflow_dispatch: {}
+
+concurrency:
+  group: sast-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  semgrep:
+    name: Semgrep
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # Needed for diff-aware PR scans (Semgrep compares against the base ref).
+          fetch-depth: 0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+      - run: pip install --require-hashes --no-deps -r requirements-sast.txt
+      # Curated registry rulesets covering Python (backend + ai service) and
+      # JavaScript/TypeScript (web + admin SPAs); languages are auto-detected.
+      # No SEMGREP_APP_TOKEN — runs fully locally, nothing is uploaded.
+      - name: Semgrep scan
+        env:
+          SEMGREP_RULES: "p/default p/secrets"
+        # Repo-level rule exclusions (policy decisions, not per-line noise):
+        # - secrets-inherit: a `secrets: inherit` may only pass to a first-party reusable
+        #   workflow in the same repository — no third-party callee, no trust boundary.
+        # - python37-compatibility: pyproject pins requires-python >= 3.12; py3.6
+        #   backwards-compatibility advice does not apply.
+        run: >
+          semgrep ci
+          --exclude-rule yaml.github-actions.security.secrets-inherit.secrets-inherit
+          --exclude-rule python.lang.compatibility.python37.python37-compatibility-importlib2

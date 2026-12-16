@@ -1,0 +1,87 @@
+{
+ "documents": [],
+ "family": {
+  "id": "5b472f9a-0569-4d69-8433-cfeae380d166",
+  "name": "Synthetic Unit"
+ },
+ "format": "dossiermd.export.v1",
+ "members": [
+  {
+   "birth_date": null,
+   "birth_year": null,
+   "blood_type": null,
+   "deceased_on": null,
+   "deceased_on_approximate": false,
+   "display_name": "Synthetic Patient",
+   "id": "9acb6457-6647-4cce-8074-5c9f77cd4d45",
+   "is_deceased": false,
+   "is_self": true,
+   "relationship_label": null,
+   "sex": null,
+   "sleep_target_min": null
+  }
+ ],
+ "records": [
+  {
+   "body": null,
+   "excluded_from_processing": false,
+   "id": "fc5bff8f-70eb-44c0-801f-1bbea585de9f",
+   "inheritance_pattern": null,
+   "is_hereditary": false,
+   "member_id": "9acb6457-6647-4cce-8074-5c9f77cd4d45",
+   "occurred_on": "2015-01-01",
+   "occurred_on_approximate": false,
+   "record_type": "condition",
+   "title": "Legacy January day"
+  },
+  {
+   "body": null,
+   "excluded_from_processing": false,
+   "id": "f09be70b-b758-4b24-85ec-c644174d5d5c",
+   "inheritance_pattern": null,
+   "is_hereditary": false,
+   "member_id": "9acb6457-6647-4cce-8074-5c9f77cd4d45",
+   "occurred_on": "2020-04-03",
+   "occurred_on_approximate": true,
+   "record_type": "condition",
+   "title": "Legacy approximate day"
+  },
+  {
+   "body": "Synthetic note body",
+   "excluded_from_processing": false,
+   "id": "a55a0f17-de6c-4059-b881-d1d092cb4553",
+   "inheritance_pattern": null,
+   "is_hereditary": false,
+   "member_id": "9acb6457-6647-4cce-8074-5c9f77cd4d45",
+   "occurred_on": null,
+   "occurred_on_approximate": false,
+   "record_type": "note",
+   "title": "Legacy unknown date"
+  },
+  {
+   "body": null,
+   "excluded_from_processing": false,
+   "id": "1ef2ebe3-05b3-4430-b60f-6e268e4de947",
+   "inheritance_pattern": null,
+   "is_hereditary": false,
+   "member_id": "9acb6457-6647-4cce-8074-5c9f77cd4d45",
+   "occurred_on": "2020-04-03",
+   "occurred_on_approximate": false,
+   "record_type": "condition",
+   "title": "Legacy coded condition"
+  },
+  {
+   "body": null,
+   "excluded_from_processing": true,
+   "id": "d8d2f53d-1245-43cc-a02b-8ab10a1ed3cc",
+   "inheritance_pattern": null,
+   "is_hereditary": false,
+   "member_id": "9acb6457-6647-4cce-8074-5c9f77cd4d45",
+   "occurred_on": "2026-03-29",
+   "occurred_on_approximate": false,
+   "record_type": "condition",
+   "title": "Legacy private original"
+  }
+ ],
+ "relationships": []
+}

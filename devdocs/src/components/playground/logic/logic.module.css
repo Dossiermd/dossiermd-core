@@ -1,0 +1,499 @@
+/* The logic lab. Frame, controls and statuses come from the kit; this file holds the calendar,
+   the call blocks' surroundings and the small charts. Colours are the --dm-* tokens. */
+
+.rule {
+  padding: 0.9rem 1.1rem;
+  border-left: 3px solid var(--ifm-color-primary);
+  border-radius: 0 10px 10px 0;
+  background: var(--dm-cream);
+}
+.ruleFn {
+  margin: 0 0 0.35rem;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.ruleFn code {
+  background: transparent;
+  padding: 0;
+  font-weight: 600;
+  color: var(--dm-ink);
+}
+.ruleText {
+  margin: 0;
+  line-height: 1.6;
+  color: var(--dm-body);
+}
+
+.controls {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 170px), 1fr));
+  align-items: start;
+  gap: 0.9rem 1rem;
+  margin-bottom: 1rem;
+}
+.wide {
+  grid-column: 1 / -1;
+  max-width: 32rem;
+}
+.inline {
+  margin-top: 1rem;
+}
+.legend {
+  padding: 0;
+  font-size: 14px;
+  font-weight: 650;
+  color: var(--dm-ink);
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 1rem;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.chips .legend {
+  width: 100%;
+  margin-bottom: 0.35rem;
+}
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 36px;
+  padding: 4px 12px 4px 8px;
+  border: 1px solid var(--dm-border);
+  border-radius: 999px;
+  background: var(--dm-paper);
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--dm-body);
+  cursor: pointer;
+}
+.chip input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--ifm-color-primary);
+}
+.chip:has(input:checked) {
+  border-color: var(--ifm-color-primary);
+  background: var(--dm-tint);
+  color: var(--dm-ink);
+}
+.chip:has(input:focus-visible) {
+  outline: 2px solid var(--ifm-color-primary);
+  outline-offset: 2px;
+}
+
+.presetRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 1rem;
+}
+.presetRow:last-child {
+  margin-bottom: 0;
+}
+.presetRow > .legend {
+  margin-right: 0.3rem;
+}
+
+.slots {
+  display: grid;
+  gap: 0.7rem;
+  justify-items: start;
+}
+.slotList {
+  display: grid;
+  gap: 0.6rem;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.slotRow {
+  display: grid;
+  grid-template-columns: minmax(0, 220px) max-content;
+  justify-content: start;
+  align-items: end;
+  gap: 0.6rem;
+  margin: 0;
+}
+
+.headline {
+  margin: 0 0 0.9rem;
+  font: 400 1.35rem/1.35 var(--ifm-heading-font-family);
+  letter-spacing: -0.01em;
+  color: var(--dm-ink);
+  overflow-wrap: anywhere;
+}
+.problem {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0 0 0.9rem;
+  font-size: 14px;
+}
+.verdict {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem 0.8rem;
+  margin: 0 0 0.9rem;
+  font-size: 14px;
+}
+.muted {
+  color: var(--dm-muted);
+  font-weight: 400;
+}
+.note {
+  margin: 0.8rem 0 0;
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--dm-body);
+}
+
+.details {
+  margin: 0.9rem 0 0;
+}
+.details > summary {
+  margin-bottom: 0.6rem;
+  font-size: 14px;
+  font-weight: 650;
+  color: var(--ifm-color-primary);
+  cursor: pointer;
+}
+.details > summary:focus-visible {
+  outline: 2px solid var(--ifm-color-primary);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+/* ---------- Day grid ---------- */
+
+.gridWrap {
+  min-width: 0;
+}
+/* Prefixed with .gridWrap so they outrank the site's ".markdown table" rules. */
+.gridWrap table.grid {
+  display: table;
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  overflow: visible;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  font-size: inherit;
+  line-height: inherit;
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 3px;
+}
+.gridCaption {
+  margin-bottom: 0.4rem;
+  font-size: 14px;
+  font-weight: 650;
+  text-align: left;
+  color: var(--dm-ink);
+}
+.gridWrap table.grid thead,
+.gridWrap table.grid thead tr,
+.gridWrap table.grid tr {
+  border: 0;
+  background: transparent;
+}
+.gridWrap table.grid thead th {
+  padding: 2px 0 4px;
+  border: 0;
+  background: transparent;
+  font-size: 12px;
+  font-weight: 650;
+  letter-spacing: 0;
+  text-align: center;
+  text-transform: none;
+  color: var(--dm-muted);
+}
+.gridWrap table.grid abbr {
+  text-decoration: none;
+}
+.gridWrap table.grid td {
+  height: 50px;
+  padding: 0;
+  border: 0;
+}
+.gridWrap table.grid td.day {
+  position: relative;
+  border-radius: 8px;
+  background: var(--dm-paper);
+  box-shadow: inset 0 0 0 1px var(--dm-border);
+  text-align: center;
+  vertical-align: middle;
+  cursor: pointer;
+}
+.gridWrap table.grid td.day:hover {
+  background-color: var(--dm-hover);
+}
+.gridWrap table.grid td.day:focus-visible {
+  outline: 2px solid var(--ifm-color-primary);
+  outline-offset: 1px;
+}
+.dayNum {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--dm-body);
+}
+.dayMark {
+  display: block;
+  min-height: 1.2em;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.3;
+  color: var(--dm-muted);
+}
+.gridWrap table.grid td.dayOn {
+  background-color: var(--dm-tint);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ifm-color-primary) 45%, transparent);
+}
+.dayOn .dayMark {
+  color: var(--ifm-color-primary-darkest);
+}
+[data-theme="dark"] .dayOn .dayMark {
+  color: var(--ifm-color-primary-lightest);
+}
+.gridWrap table.grid td.dayBefore {
+  background-image: repeating-linear-gradient(135deg, transparent 0 5px, color-mix(in srgb, var(--dm-muted) 18%, transparent) 5px 6px);
+}
+.gridWrap table.grid td.dayRinged {
+  box-shadow: inset 0 0 0 2px var(--dm-ochre);
+}
+.gridWrap table.grid td.daySelected {
+  box-shadow: inset 0 0 0 2.5px var(--ifm-color-primary);
+}
+.daySelected .dayNum {
+  color: var(--dm-ink);
+  font-weight: 800;
+}
+.gridSummary {
+  margin: 0.5rem 0 0;
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: var(--dm-muted);
+}
+
+.selected {
+  margin-top: 1rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--dm-border);
+}
+.selectedTitle {
+  margin: 0 0 0.6rem;
+  font-weight: 650;
+  color: var(--dm-ink);
+}
+
+.occurrences {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 1rem;
+  padding: 0;
+  list-style: none;
+}
+.occurrences li {
+  margin: 0;
+}
+.linkButton {
+  min-height: 34px;
+  padding: 4px 12px;
+  border: 1px solid var(--dm-border);
+  border-radius: 999px;
+  background: var(--dm-paper);
+  font: 600 14px/1.2 var(--ifm-font-family-base);
+  color: var(--dm-ink);
+  cursor: pointer;
+}
+.linkButton:hover {
+  background: var(--dm-hover);
+}
+.linkButton:focus-visible {
+  outline: 2px solid var(--ifm-color-primary);
+  outline-offset: 2px;
+}
+
+/* ---------- Tables and charts ---------- */
+
+.tableWrap {
+  overflow-x: auto;
+  margin-bottom: 1rem;
+}
+.tableWrap table.table {
+  display: table;
+  max-width: none;
+  width: 100%;
+  margin: 0;
+  font-size: 14px;
+}
+.tableWrap table.table th,
+.tableWrap table.table td {
+  padding: 6px 8px;
+  vertical-align: middle;
+}
+.tableWrap table.table thead th {
+  font-size: 11.5px;
+  text-align: left;
+  white-space: nowrap;
+}
+.tableWrap table.table tbody th {
+  padding-left: 14px;
+  font-size: 14px;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--dm-ink);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.cellInput {
+  min-width: 4.5rem;
+  min-height: 36px;
+  padding: 5px 8px;
+}
+.plottedCell {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.charts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr));
+  gap: 1rem;
+  margin-bottom: 1rem;
+}
+.chart {
+  margin: 0;
+  min-width: 0;
+  padding: 0.7rem 0.8rem 0.4rem;
+  border: 1px solid var(--dm-border);
+  border-radius: 10px;
+  background: var(--dm-paper);
+}
+.chartTitle {
+  display: grid;
+  gap: 0.15rem;
+  margin-bottom: 0.3rem;
+  font-size: 14px;
+  font-weight: 650;
+  color: var(--dm-ink);
+}
+.chartNote {
+  font-size: 12.5px;
+  font-weight: 400;
+  line-height: 1.45;
+  color: var(--dm-muted);
+}
+.svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.axis {
+  stroke: var(--dm-muted);
+  stroke-width: 1;
+}
+.gridLine {
+  stroke: var(--dm-border);
+  stroke-width: 1;
+}
+.tick {
+  font: 500 10.5px var(--ifm-font-family-base);
+  fill: var(--dm-muted);
+}
+.axisTitle {
+  font: 650 10.5px var(--ifm-font-family-base);
+  fill: var(--dm-body);
+}
+.series {
+  fill: none;
+  stroke: var(--ifm-color-primary);
+  stroke-width: 2;
+}
+.dot {
+  fill: var(--dm-paper);
+  stroke: var(--ifm-color-primary);
+  stroke-width: 2;
+}
+
+.split {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+  gap: 1.25rem;
+}
+.pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.9rem;
+}
+
+/* ---------- Where it lives ---------- */
+
+.sources {
+  display: grid;
+  gap: 0.35rem;
+  margin: 0;
+  padding: 0.9rem 1.1rem;
+  border: 1px solid var(--dm-border);
+  border-radius: 12px;
+  background: var(--dm-cream);
+  font-size: 14px;
+}
+.sourceRow {
+  display: grid;
+  grid-template-columns: 8.5rem minmax(0, 1fr);
+  gap: 0.6rem;
+}
+.sources dt {
+  font-weight: 650;
+  color: var(--dm-ink);
+}
+.sources dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.sources code {
+  font-size: 12.5px;
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+@media (max-width: 480px) {
+  .sourceRow {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+  .sourceRow + .sourceRow {
+    margin-top: 0.35rem;
+  }
+  .gridWrap table.grid td {
+    height: 44px;
+  }
+  .gridWrap table.grid {
+    border-spacing: 2px;
+  }
+  .headline {
+    font-size: 1.15rem;
+  }
+}

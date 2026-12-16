@@ -1,0 +1,15 @@
+<resources>
+    <string name="app_name">Dossier MD</string>
+    <string name="widget_description">Upcoming appointments and reminders from DossierMD.</string>
+    <string name="widget_calendar_label">DossierMD Calendar</string>
+    <string name="widget_reminders_label">DossierMD Reminders</string>
+    <string name="widget_measurements_label">DossierMD Latest Readings</string>
+    <string name="widget_readiness_label">DossierMD Readiness</string>
+    <string name="widget_readiness_description">Today\'s readiness score at a glance.</string>
+    <string name="widget_water_label">DossierMD Water</string>
+    <string name="widget_water_description">Today\'s hydration, with one-tap logging.</string>
+    <string name="widget_meds_label">DossierMD Medications</string>
+    <string name="widget_meds_description">Today\'s doses — tap one to mark it taken.</string>
+    <string name="widget_quicklog_label">DossierMD Quick Log</string>
+    <string name="widget_quicklog_description">Log water, a dose, a journal entry or a reading.</string>
+</resources>

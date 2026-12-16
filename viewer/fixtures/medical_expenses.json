@@ -1,0 +1,19 @@
+[
+  {
+    "id": "0a0b0005-0000-4000-8000-000000000005",
+    "member_id": "11111111-1111-4111-8111-111111111111",
+    "policy_id": "0a0b0401-0000-4000-8000-000000000401",
+    "claim_id": "0a0b0402-0000-4000-8000-000000000402",
+    "document_id": null,
+    "expense_date": "2026-05-20",
+    "amount": 30,
+    "currency": "CHF",
+    "category": "lab",
+    "description": "Lipid panel co-pay",
+    "paid_to": "City Labs",
+    "reimbursable": true,
+    "reimbursed_amount": 0,
+    "notes": null,
+    "created_at": "2026-07-21T09:15:00+00:00"
+  }
+]

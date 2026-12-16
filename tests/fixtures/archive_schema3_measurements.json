@@ -1,0 +1,112 @@
+{
+  "manifest.json": {
+    "format": "dossiermd.archive.v2",
+    "schema_version": 3,
+    "application": "dossiermd",
+    "created_at": "2026-10-16T09:01:00+00:00",
+    "family": {
+      "id": "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
+      "name": "Fictional legacy unit"
+    },
+    "counts": {
+      "members": 1,
+      "measurements": 6
+    }
+  },
+  "data/members.json": [
+    {
+      "id": "11111111-2222-4333-8444-555555555555",
+      "display_name": "Fictional archive person",
+      "sex": "female",
+      "birth_year": 2000,
+      "birth_date": "2000-01-01",
+      "is_self": false
+    }
+  ],
+  "data/measurements.json": [
+    {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "member_id": "11111111-2222-4333-8444-555555555555",
+      "metric_type": "blood_glucose",
+      "custom_metric": null,
+      "value": 90.091,
+      "value2": null,
+      "unit": "mg/dL",
+      "original_unit": "MG/dL",
+      "measured_at": "2026-10-16T08:15:00.123456+00:00",
+      "notes": "original glucose note",
+      "source": "manual",
+      "source_app": null
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000002",
+      "member_id": "11111111-2222-4333-8444-555555555555",
+      "metric_type": "blood_glucose",
+      "custom_metric": null,
+      "value": 7,
+      "value2": null,
+      "unit": "mmol/L",
+      "original_unit": null,
+      "measured_at": "2026-10-16T08:20:00+00:00",
+      "notes": null,
+      "source": "manual",
+      "source_app": null
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000003",
+      "member_id": "11111111-2222-4333-8444-555555555555",
+      "metric_type": "blood_pressure",
+      "custom_metric": null,
+      "value": 16,
+      "value2": 10,
+      "unit": "kPa",
+      "original_unit": "kPa",
+      "measured_at": "2026-10-16T08:25:00.654321+00:00",
+      "notes": "original paired note",
+      "source": "manual",
+      "source_app": null
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000004",
+      "member_id": "11111111-2222-4333-8444-555555555555",
+      "metric_type": "other",
+      "custom_metric": "Scoops",
+      "value": 2,
+      "value2": null,
+      "unit": null,
+      "original_unit": null,
+      "measured_at": "2026-10-16T08:30:00+00:00",
+      "notes": null,
+      "source": "manual",
+      "source_app": null
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000005",
+      "member_id": "11111111-2222-4333-8444-555555555555",
+      "metric_type": "blood_glucose",
+      "custom_metric": null,
+      "value": 99,
+      "value2": null,
+      "unit": "cups",
+      "original_unit": null,
+      "measured_at": "2026-10-16T08:35:00+00:00",
+      "notes": "historical unsupported",
+      "source": "manual",
+      "source_app": null
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000006",
+      "member_id": "11111111-2222-4333-8444-555555555555",
+      "metric_type": "blood_glucose",
+      "custom_metric": null,
+      "value": 5,
+      "value2": null,
+      "unit": null,
+      "original_unit": null,
+      "measured_at": "2026-10-16T08:40:00+00:00",
+      "notes": null,
+      "source": "manual",
+      "source_app": null
+    }
+  ]
+}

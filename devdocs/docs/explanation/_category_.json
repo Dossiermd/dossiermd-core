@@ -1,0 +1,11 @@
+{
+  "label": "Explanation",
+  "position": 5,
+  "description": "How DossierMD is designed, and why.",
+  "link": {
+    "type": "generated-index",
+    "slug": "/explanation",
+    "title": "Explanation",
+    "description": "How DossierMD is designed, and why."
+  }
+}

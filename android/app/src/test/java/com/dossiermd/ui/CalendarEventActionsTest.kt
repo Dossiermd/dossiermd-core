@@ -1,0 +1,79 @@
+package com.dossiermd.ui
+
+import com.dossiermd.data.EventCreate
+import com.dossiermd.data.EventOut
+import com.google.gson.Gson
+import org.junit.Assert.*
+import org.junit.Test
+
+class CalendarEventActionsTest {
+    @Test fun privateMarkedEventCannotBeRescheduledAfterItsDocumentLinkIsCleared() {
+        for (private in listOf(true, false)) {
+            val decoded = Gson().fromJson("""{"id":"event-1","member_id":"person-1","event_type":"appointment","scheduled_for":"2026-10-12","status":"scheduled","title":"Visit","document_id":null,"exclude_from_processing":$private}""", EventOut::class.java)
+            assertEquals(!private, canRescheduleEvent(decoded))
+        }
+    }
+
+    private val event = EventOut(
+        id = "event-1", member_id = "person-1", event_type = "assessment",
+        scheduled_for = "2026-10-12", scheduled_time = "09:30", status = "scheduled",
+        title = "Retake assessment", notes = "Bring notes", location = "Clinic",
+        reminder_days_before = 3, record_id = "record-1", metric_type = "other",
+        custom_metric = "Energy", questionnaire_key = "phq9", recurrence_interval = 2,
+        recurrence_unit = "week", recurrence_weekdays = "0,2", recurrence_until = "2027-01-01",
+        recurrence_count = 5, document_id = "document-1", external_uid_hash = "opaque-uid",
+        supplement_id = "regimen-1",
+    )
+
+    @Test fun rescheduleKeepsAllWritableDetailsAndLinksWithoutStartingAnotherSeries() {
+        assertEquals(EventCreate(
+            member_id = "person-1", event_type = "assessment", scheduled_for = "2026-12-01",
+            scheduled_time = "09:30", title = "Retake assessment", notes = "Bring notes",
+            location = "Clinic", reminder_days_before = 3, record_id = "record-1",
+            metric_type = "other", custom_metric = "Energy", questionnaire_key = "phq9",
+        ), rescheduledEventCreate(event, "2026-12-01"))
+        assertEquals("2026-10-12", event.scheduled_for)
+        assertEquals(5, event.recurrence_count)
+    }
+
+    @Test fun anOrdinaryEventKeepsAbsentLinksAbsent() {
+        val ordinary = event.copy(
+            event_type = "appointment", scheduled_time = null, notes = null, location = null,
+            record_id = null, metric_type = null, custom_metric = null, questionnaire_key = null,
+            reminder_days_before = 0,
+        )
+        assertEquals(EventCreate(
+            member_id = "person-1", event_type = "appointment", scheduled_for = "2026-12-01",
+            title = "Retake assessment", reminder_days_before = 0,
+        ), rescheduledEventCreate(ordinary, "2026-12-01"))
+    }
+
+    @Test fun supplementDatesBelongToTheScheduleWhileOtherEventsCanBeRescheduled() {
+        assertFalse(canRescheduleEvent(event.copy(event_type = "supplement")))
+        assertFalse(canRescheduleEvent(event.copy(event_type = "medication")))
+        assertTrue(canRescheduleEvent(event.copy(supplement_id = null, document_id = null)))
+        assertTrue(canRescheduleEvent(event.copy(event_type = "measurement", supplement_id = null, document_id = null)))
+    }
+
+    @Test fun documentAndTreatmentLinksPreventRescheduleEvenAfterTypeEdit() {
+        for (link in listOf("document_id", "treatment_cycle_id")) {
+            for (type in listOf("appointment", "medication")) {
+                val linked = Gson().fromJson("""{"id":"event-1","member_id":"person-1","event_type":"$type","$link":"linked-1","scheduled_for":"2026-10-12","status":"scheduled","title":"Visit"}""", EventOut::class.java)
+                assertEquals("linked-1", if (link == "document_id") linked.document_id else linked.treatment_cycle_id)
+                assertFalse("$link still owns the event after type $type", canRescheduleEvent(linked))
+                val body = Gson().toJsonTree(rescheduledEventCreate(linked, "2026-12-01")).asJsonObject
+                assertFalse(body.has("document_id"))
+                assertFalse(body.has("treatment_cycle_id"))
+                assertFalse(body.has("supplement_id"))
+            }
+        }
+    }
+
+    @Test fun absentAndNullTreatmentLinksStillAllowReschedule() {
+        for (link in listOf("", """, "treatment_cycle_id":null""")) {
+            val decoded = Gson().fromJson("""{"id":"event-1","member_id":"person-1","event_type":"appointment","scheduled_for":"2026-10-12","status":"scheduled","title":"Visit"$link}""", EventOut::class.java)
+            assertNull(decoded.treatment_cycle_id)
+            assertTrue(canRescheduleEvent(decoded))
+        }
+    }
+}

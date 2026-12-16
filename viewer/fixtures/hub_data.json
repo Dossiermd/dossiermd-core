@@ -1,0 +1,59 @@
+[
+  {"window":"30d",
+   "hub":{"id":"r:0a0b0101-0000-4000-8000-000000000101:0","member_id":"11111111-1111-4111-8111-111111111111","record_id":"0a0b0101-0000-4000-8000-000000000101","is_virtual":true,"customized":false,"hidden":false,"title":"Asthma","tile_count":4,"position":0,"version":0,"template_key":"asthma","default_window":{"preset":"90d","start":null,"end":null},"created_at":null,"updated_at":null,
+     "tiles":[
+       {"id":"t1","kind":"stat","width":"quarter","height":"short","title":null,"window":null,"ref":{"domain":"measurement","key":"weight","field":"value"},"stat":"latest","compare":"none"},
+       {"id":"t2","kind":"chart","width":"half","height":"short","title":null,"window":null,"ref":{"domain":"measurement","key":"weight","field":"value"},"regimen":false,"annotations":true},
+       {"id":"t3","kind":"note","width":"quarter","height":"short","title":"For the clinic","window":null,"text":"Ask about the new inhaler."},
+       {"id":"t4","kind":"correlation","width":"full","height":"short","title":"Weight vs glucose","window":null,"x":{"domain":"measurement","key":"weight","field":"value"},"y":{"domain":"measurement","key":"blood_glucose","field":"value"},"lag_days":0}]},
+   "data":{"window":{"start":"2026-06-21T09:15:00+00:00","end":"2026-07-21T09:15:00+00:00","preset":"30d"},"tz":"Europe/Zurich","generated_at":"2026-07-21T09:15:00+00:00",
+     "tiles":[
+       {"tile_id":"t1","kind":"stat","status":"ok","window":{"start":"2026-06-21T09:15:00+00:00","end":"2026-07-21T09:15:00+00:00","preset":"30d"},"stat":{"stat":"latest","value":66.5,"unit":"kg","n":1,"latest_at":"2026-07-20T07:12:00+00:00"}},
+       {"tile_id":"t2","kind":"chart","status":"ok","window":{"start":"2026-06-21T09:15:00+00:00","end":"2026-07-21T09:15:00+00:00","preset":"30d"},"series":{"markers":[],"band":null,"series":[{"ref":{"domain":"measurement","key":"weight","field":"value"},"label":"Weight","unit":"kg","axis":"left","grain":"hour","cumulative":false,"total_count":null,"excluded":0,"fallback_reason":null,
+         "points":[{"t":"2026-07-16T07:00:00+00:00","v":67.0,"lo":67.0,"hi":67.0,"n":1},{"t":"2026-07-17T07:00:00+00:00","v":66.8,"lo":66.8,"hi":66.8,"n":1},{"t":"2026-07-18T07:00:00+00:00","v":67.0,"lo":67.0,"hi":67.0,"n":1},{"t":"2026-07-19T07:00:00+00:00","v":66.7,"lo":66.7,"hi":66.7,"n":1},{"t":"2026-07-20T07:00:00+00:00","v":66.5,"lo":66.5,"hi":66.5,"n":1}]}]}},
+       {"tile_id":"t3","kind":"note","status":"ok","window":{"start":"2026-06-21T09:15:00+00:00","end":"2026-07-21T09:15:00+00:00","preset":"30d"}},
+       {"tile_id":"t4","kind":"correlation","status":"insufficient","reason":"not_enough_days","detail":{"have":10,"need":14},"window":{"start":"2026-06-21T09:15:00+00:00","end":"2026-07-21T09:15:00+00:00","preset":"30d"}}]}},
+  {"window":"90d",
+   "hub":{"id":"r:0a0b0101-0000-4000-8000-000000000101:0","member_id":"11111111-1111-4111-8111-111111111111","record_id":"0a0b0101-0000-4000-8000-000000000101","is_virtual":true,"customized":false,"hidden":false,"title":"Asthma","tile_count":4,"position":0,"version":0,"template_key":"asthma","default_window":{"preset":"90d","start":null,"end":null},"created_at":null,"updated_at":null,
+     "tiles":[
+       {"id":"t1","kind":"stat","width":"quarter","height":"short","title":null,"window":null,"ref":{"domain":"measurement","key":"weight","field":"value"},"stat":"latest","compare":"none"},
+       {"id":"t2","kind":"chart","width":"half","height":"short","title":null,"window":null,"ref":{"domain":"measurement","key":"weight","field":"value"},"regimen":false,"annotations":true},
+       {"id":"t3","kind":"note","width":"quarter","height":"short","title":"For the clinic","window":null,"text":"Ask about the new inhaler."},
+       {"id":"t4","kind":"correlation","width":"full","height":"short","title":"Weight vs glucose","window":null,"x":{"domain":"measurement","key":"weight","field":"value"},"y":{"domain":"measurement","key":"blood_glucose","field":"value"},"lag_days":0}]},
+   "data":{"window":{"start":"2026-04-22T09:15:00+00:00","end":"2026-07-21T09:15:00+00:00","preset":"90d"},"tz":"Europe/Zurich","generated_at":"2026-07-21T09:15:00+00:00",
+     "tiles":[
+       {"tile_id":"t1","kind":"stat","status":"ok","window":{"start":"2026-04-22T09:15:00+00:00","end":"2026-07-21T09:15:00+00:00","preset":"90d"},"stat":{"stat":"latest","value":66.5,"unit":"kg","n":1,"latest_at":"2026-07-20T07:12:00+00:00"}},
+       {"tile_id":"t2","kind":"chart","status":"ok","window":{"start":"2026-04-22T09:15:00+00:00","end":"2026-07-21T09:15:00+00:00","preset":"90d"},"series":{"markers":[],"band":null,"series":[{"ref":{"domain":"measurement","key":"weight","field":"value"},"label":"Weight","unit":"kg","axis":"left","grain":"hour","cumulative":false,"total_count":null,"excluded":0,"fallback_reason":null,
+         "points":[{"t":"2026-07-16T07:00:00+00:00","v":67.0,"lo":67.0,"hi":67.0,"n":1},{"t":"2026-07-17T07:00:00+00:00","v":66.8,"lo":66.8,"hi":66.8,"n":1},{"t":"2026-07-18T07:00:00+00:00","v":67.0,"lo":67.0,"hi":67.0,"n":1},{"t":"2026-07-19T07:00:00+00:00","v":66.7,"lo":66.7,"hi":66.7,"n":1},{"t":"2026-07-20T07:00:00+00:00","v":66.5,"lo":66.5,"hi":66.5,"n":1}]}]}},
+       {"tile_id":"t3","kind":"note","status":"ok","window":{"start":"2026-04-22T09:15:00+00:00","end":"2026-07-21T09:15:00+00:00","preset":"90d"}},
+       {"tile_id":"t4","kind":"correlation","status":"insufficient","reason":"not_enough_days","detail":{"have":10,"need":14},"window":{"start":"2026-04-22T09:15:00+00:00","end":"2026-07-21T09:15:00+00:00","preset":"90d"}}]}},
+  {"window":"1y",
+   "hub":{"id":"r:0a0b0101-0000-4000-8000-000000000101:0","member_id":"11111111-1111-4111-8111-111111111111","record_id":"0a0b0101-0000-4000-8000-000000000101","is_virtual":true,"customized":false,"hidden":false,"title":"Asthma","tile_count":4,"position":0,"version":0,"template_key":"asthma","default_window":{"preset":"90d","start":null,"end":null},"created_at":null,"updated_at":null,
+     "tiles":[
+       {"id":"t1","kind":"stat","width":"quarter","height":"short","title":null,"window":null,"ref":{"domain":"measurement","key":"weight","field":"value"},"stat":"latest","compare":"none"},
+       {"id":"t2","kind":"chart","width":"half","height":"short","title":null,"window":null,"ref":{"domain":"measurement","key":"weight","field":"value"},"regimen":false,"annotations":true},
+       {"id":"t3","kind":"note","width":"quarter","height":"short","title":"For the clinic","window":null,"text":"Ask about the new inhaler."},
+       {"id":"t4","kind":"correlation","width":"full","height":"short","title":"Weight vs glucose","window":null,"x":{"domain":"measurement","key":"weight","field":"value"},"y":{"domain":"measurement","key":"blood_glucose","field":"value"},"lag_days":0}]},
+   "data":{"window":{"start":"2025-07-21T09:15:00+00:00","end":"2026-07-21T09:15:00+00:00","preset":"1y"},"tz":"Europe/Zurich","generated_at":"2026-07-21T09:15:00+00:00",
+     "tiles":[
+       {"tile_id":"t1","kind":"stat","status":"ok","window":{"start":"2025-07-21T09:15:00+00:00","end":"2026-07-21T09:15:00+00:00","preset":"1y"},"stat":{"stat":"latest","value":66.5,"unit":"kg","n":1,"latest_at":"2026-07-20T07:12:00+00:00"}},
+       {"tile_id":"t2","kind":"chart","status":"ok","window":{"start":"2025-07-21T09:15:00+00:00","end":"2026-07-21T09:15:00+00:00","preset":"1y"},"series":{"markers":[],"band":null,"series":[{"ref":{"domain":"measurement","key":"weight","field":"value"},"label":"Weight","unit":"kg","axis":"left","grain":"day","cumulative":false,"total_count":null,"excluded":0,"fallback_reason":null,
+         "points":[{"t":"2026-07-16T12:00:00+00:00","v":67.0,"lo":67.0,"hi":67.0,"n":1},{"t":"2026-07-17T12:00:00+00:00","v":66.8,"lo":66.8,"hi":66.8,"n":1},{"t":"2026-07-18T12:00:00+00:00","v":67.0,"lo":67.0,"hi":67.0,"n":1},{"t":"2026-07-19T12:00:00+00:00","v":66.7,"lo":66.7,"hi":66.7,"n":1},{"t":"2026-07-20T12:00:00+00:00","v":66.5,"lo":66.5,"hi":66.5,"n":1}]}]}},
+       {"tile_id":"t3","kind":"note","status":"ok","window":{"start":"2025-07-21T09:15:00+00:00","end":"2026-07-21T09:15:00+00:00","preset":"1y"}},
+       {"tile_id":"t4","kind":"correlation","status":"insufficient","reason":"not_enough_days","detail":{"have":10,"need":14},"window":{"start":"2025-07-21T09:15:00+00:00","end":"2026-07-21T09:15:00+00:00","preset":"1y"}}]}},
+  {"window":"all",
+   "hub":{"id":"r:0a0b0101-0000-4000-8000-000000000101:0","member_id":"11111111-1111-4111-8111-111111111111","record_id":"0a0b0101-0000-4000-8000-000000000101","is_virtual":true,"customized":false,"hidden":false,"title":"Asthma","tile_count":4,"position":0,"version":0,"template_key":"asthma","default_window":{"preset":"90d","start":null,"end":null},"created_at":null,"updated_at":null,
+     "tiles":[
+       {"id":"t1","kind":"stat","width":"quarter","height":"short","title":null,"window":null,"ref":{"domain":"measurement","key":"weight","field":"value"},"stat":"latest","compare":"none"},
+       {"id":"t2","kind":"chart","width":"half","height":"short","title":null,"window":null,"ref":{"domain":"measurement","key":"weight","field":"value"},"regimen":false,"annotations":true},
+       {"id":"t3","kind":"note","width":"quarter","height":"short","title":"For the clinic","window":null,"text":"Ask about the new inhaler."},
+       {"id":"t4","kind":"correlation","width":"full","height":"short","title":"Weight vs glucose","window":null,"x":{"domain":"measurement","key":"weight","field":"value"},"y":{"domain":"measurement","key":"blood_glucose","field":"value"},"lag_days":0}]},
+   "data":{"window":{"start":"2026-07-01T00:00:00+00:00","end":"2026-07-21T09:15:00+00:00","preset":"all"},"tz":"Europe/Zurich","generated_at":"2026-07-21T09:15:00+00:00",
+     "tiles":[
+       {"tile_id":"t1","kind":"stat","status":"ok","window":{"start":"2026-07-01T00:00:00+00:00","end":"2026-07-21T09:15:00+00:00","preset":"all"},"stat":{"stat":"latest","value":66.5,"unit":"kg","n":1,"latest_at":"2026-07-20T07:12:00+00:00"}},
+       {"tile_id":"t2","kind":"chart","status":"ok","window":{"start":"2026-07-01T00:00:00+00:00","end":"2026-07-21T09:15:00+00:00","preset":"all"},"series":{"markers":[],"band":null,"series":[{"ref":{"domain":"measurement","key":"weight","field":"value"},"label":"Weight","unit":"kg","axis":"left","grain":"hour","cumulative":false,"total_count":null,"excluded":0,"fallback_reason":null,
+         "points":[{"t":"2026-07-16T07:00:00+00:00","v":67.0,"lo":67.0,"hi":67.0,"n":1},{"t":"2026-07-17T07:00:00+00:00","v":66.8,"lo":66.8,"hi":66.8,"n":1},{"t":"2026-07-18T07:00:00+00:00","v":67.0,"lo":67.0,"hi":67.0,"n":1},{"t":"2026-07-19T07:00:00+00:00","v":66.7,"lo":66.7,"hi":66.7,"n":1},{"t":"2026-07-20T07:00:00+00:00","v":66.5,"lo":66.5,"hi":66.5,"n":1}]}]}},
+       {"tile_id":"t3","kind":"note","status":"ok","window":{"start":"2026-07-01T00:00:00+00:00","end":"2026-07-21T09:15:00+00:00","preset":"all"}},
+       {"tile_id":"t4","kind":"correlation","status":"insufficient","reason":"not_enough_days","detail":{"have":10,"need":14},"window":{"start":"2026-07-01T00:00:00+00:00","end":"2026-07-21T09:15:00+00:00","preset":"all"}}]}}
+]
+

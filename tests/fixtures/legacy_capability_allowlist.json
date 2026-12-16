@@ -1,0 +1,345 @@
+[
+  {
+    "path": "app/api/auth.py",
+    "rule": "compound",
+    "digest": "73367c269b6acd059ebe860188832c214fbea8df31ec5b11212485672ae68b22",
+    "count": 1,
+    "reason": "Internal proof-core call passes proof_token=None: no route accepts a raw link proof (reject_legacy_body_authority refuses the key)."
+  },
+  {
+    "path": "app/api/auth_email.py",
+    "rule": "retired_api",
+    "digest": "17d09df5eccda68ef1dd2107a30f00a5b794664075b22e73f3d29f813e4b0472",
+    "count": 1,
+    "reason": "Registration of the retired POST /auth/email/verify-link tombstone (and its slash alias): fixed 410 only."
+  },
+  {
+    "path": "app/api/auth_email.py",
+    "rule": "retired_api",
+    "digest": "e6919e92d8f86842d289bf00179020a92f525d216fa30b115b4298c7c9bfc6e1",
+    "count": 1,
+    "reason": "Registration of the retired POST /auth/email/verify-link tombstone (and its slash alias): fixed 410 only."
+  },
+  {
+    "path": "app/api/capabilities.py",
+    "rule": "compound",
+    "digest": "576c50f69a9e380a92413011bfaf30229d3008643e001ce97cafc2ea00a97895",
+    "count": 1,
+    "reason": "Internal proof-core call passes proof_token=None; the proof handle supplies its stored hash."
+  },
+  {
+    "path": "app/api/events.py",
+    "rule": "query_literal",
+    "digest": "7678dbcfd65ce0b18ab288fa72dcbf6644c050204089f9480362fd7511884cff",
+    "count": 1,
+    "reason": "SSE docstring: ?token= is refused there; not a capability link."
+  },
+  {
+    "path": "app/api/inbound_senders.py",
+    "rule": "retired_api",
+    "digest": "0292445344c854390bea7b7c48ab187499da6544f86136b3fd2a1836bbdcda14",
+    "count": 1,
+    "reason": "Docstring and registration of the retired POST /inbound/confirm-sender tombstone (and alias): fixed 410 only."
+  },
+  {
+    "path": "app/api/inbound_senders.py",
+    "rule": "retired_api",
+    "digest": "19e7608fedbbb3c106d8852005810ef7f0412f30cc02bfd7e7889ca029331569",
+    "count": 1,
+    "reason": "Docstring and registration of the retired POST /inbound/confirm-sender tombstone (and alias): fixed 410 only."
+  },
+  {
+    "path": "app/api/inbound_senders.py",
+    "rule": "retired_api",
+    "digest": "39231ffb659760bf65348ccff7e1010fd101f6563617586e4c9d59c1c3cac354",
+    "count": 1,
+    "reason": "Docstring and registration of the retired POST /inbound/confirm-sender tombstone (and alias): fixed 410 only."
+  },
+  {
+    "path": "app/api/legacy_capabilities.py",
+    "rule": "compound",
+    "digest": "5322ce1b0caaa7b2b45a1e7e155a56f2d49c113590049a71b33b6b4222ad5708",
+    "count": 1,
+    "reason": "The retirement recogniser's own key sets (key presence / envelope shape only; values are never read into authority)."
+  },
+  {
+    "path": "app/api/legacy_capabilities.py",
+    "rule": "compound",
+    "digest": "55ca95c93ada27978f21962fa1a235c736a3ff828f0da1d5b6a9a04a7146071e",
+    "count": 1,
+    "reason": "The retirement recogniser's own key sets (key presence / envelope shape only; values are never read into authority)."
+  },
+  {
+    "path": "app/api/legacy_capabilities.py",
+    "rule": "compound",
+    "digest": "59ce37e7659bb8b4be20655b752d4a5f7b6dd27afb326809f02e1931afbf5e39",
+    "count": 1,
+    "reason": "The retirement recogniser's own key sets (key presence / envelope shape only; values are never read into authority)."
+  },
+  {
+    "path": "app/api/legacy_capabilities.py",
+    "rule": "path_token",
+    "digest": "05105065c863b14f9b80d4231998d941e99642f99ee473e83bbf9f94282cecac",
+    "count": 1,
+    "reason": "RETIRED_OPERATIONS / _LIVE_EXACT, the routing guard's exact retired set; grants nothing."
+  },
+  {
+    "path": "app/api/legacy_capabilities.py",
+    "rule": "path_token",
+    "digest": "1590f368e99b786fa711951dffa172d3cb1ca362085f8d25693cb9a892995357",
+    "count": 1,
+    "reason": "RETIRED_OPERATIONS / _LIVE_EXACT, the routing guard's exact retired set; grants nothing."
+  },
+  {
+    "path": "app/api/legacy_capabilities.py",
+    "rule": "path_token",
+    "digest": "407e66ffde6ac62cca2cad43924bfff32e5ab43190938c545473e1905020a1d0",
+    "count": 1,
+    "reason": "RETIRED_OPERATIONS / _LIVE_EXACT, the routing guard's exact retired set; grants nothing."
+  },
+  {
+    "path": "app/api/legacy_capabilities.py",
+    "rule": "path_token",
+    "digest": "6c1a06d6573dd8302769591d571dbf84247b37eb35ed97e8872aeacc5c6b402f",
+    "count": 1,
+    "reason": "RETIRED_OPERATIONS / _LIVE_EXACT, the routing guard's exact retired set; grants nothing."
+  },
+  {
+    "path": "app/api/legacy_capabilities.py",
+    "rule": "path_token",
+    "digest": "8386fee7e97c9afc37d51e798cffe78b20ac7a81c914e1baf33552c5228bd23d",
+    "count": 1,
+    "reason": "RETIRED_OPERATIONS / _LIVE_EXACT, the routing guard's exact retired set; grants nothing."
+  },
+  {
+    "path": "app/api/legacy_capabilities.py",
+    "rule": "path_token",
+    "digest": "8a9f00cbb82734310864d9a9e43161b8c46b7e2113b893d173cc55f22046bb0a",
+    "count": 1,
+    "reason": "RETIRED_OPERATIONS / _LIVE_EXACT, the routing guard's exact retired set; grants nothing."
+  },
+  {
+    "path": "app/api/legacy_capabilities.py",
+    "rule": "path_token",
+    "digest": "9d16501424967d14ea1d5e1b3e1f2a52b46c5585bd5dd905c1c473d5fba519f2",
+    "count": 1,
+    "reason": "RETIRED_OPERATIONS / _LIVE_EXACT, the routing guard's exact retired set; grants nothing."
+  },
+  {
+    "path": "app/api/legacy_capabilities.py",
+    "rule": "path_token",
+    "digest": "e4eeabaf1a9d30f8d91c6530f2e2de45b67aa04b9de74c98708fdeb765736000",
+    "count": 1,
+    "reason": "RETIRED_OPERATIONS / _LIVE_EXACT, the routing guard's exact retired set; grants nothing."
+  },
+  {
+    "path": "app/api/legacy_capabilities.py",
+    "rule": "retired_api",
+    "digest": "665783394a9135fc7aa3f9108007918ba06fb35884bbd3561a3c0aff0540b5ad",
+    "count": 1,
+    "reason": "RETIRED_OPERATIONS, the routing guard's exact retired set (fixed 410 for every spelling); grants nothing."
+  },
+  {
+    "path": "app/api/legacy_capabilities.py",
+    "rule": "retired_api",
+    "digest": "7ac18ca2e19a5d38ecfaacf075cd95323b812ad865dadc4b4a191d021452f341",
+    "count": 1,
+    "reason": "RETIRED_OPERATIONS, the routing guard's exact retired set (fixed 410 for every spelling); grants nothing."
+  },
+  {
+    "path": "app/api/legacy_capabilities.py",
+    "rule": "retired_api",
+    "digest": "92055aa7f7705e15cd582245717df739f69cd1939bb6e30ccef2d6e189fd67e1",
+    "count": 1,
+    "reason": "RETIRED_OPERATIONS, the routing guard's exact retired set (fixed 410 for every spelling); grants nothing."
+  },
+  {
+    "path": "app/api/legacy_capabilities.py",
+    "rule": "retired_api",
+    "digest": "c86d264c132b776e25a1c11f9e0db2cd9fb4396f2f7bd4ee4930e3a8a5a4ffd9",
+    "count": 1,
+    "reason": "RETIRED_OPERATIONS, the routing guard's exact retired set (fixed 410 for every spelling); grants nothing."
+  },
+  {
+    "path": "app/api/restore_gate.py",
+    "rule": "path_token",
+    "digest": "4859f9d699035897b276384c8ea7aa86267ea9d6006dfa7e689b6f70913459c7",
+    "count": 1,
+    "reason": "Restore-fence response mapping by path prefix; grants nothing (retired /shared/* routes open no session anyway)."
+  },
+  {
+    "path": "app/api/restore_gate.py",
+    "rule": "path_token",
+    "digest": "6c27a8dc29b2e21781f7608a956d4c2f8f4b6b4964490d701c83347db55d9218",
+    "count": 1,
+    "reason": "Restore-fence response mapping by path prefix; grants nothing (retired /shared/* routes open no session anyway)."
+  },
+  {
+    "path": "app/api/units.py",
+    "rule": "retired_api",
+    "digest": "5b49febe77ec59cfa40a3a19641b4efec53d0a6e952ad3fca6ea4283190ac5f7",
+    "count": 1,
+    "reason": "Registration of the retired GET /invitations/lookup and POST /invitations/accept tombstones (and alias): fixed 410 only."
+  },
+  {
+    "path": "app/api/units.py",
+    "rule": "retired_api",
+    "digest": "978e8c70fc516b6f962ce1b306270f588389c53437c2a9a8613065fec517839e",
+    "count": 1,
+    "reason": "Registration of the retired GET /invitations/lookup and POST /invitations/accept tombstones (and alias): fixed 410 only."
+  },
+  {
+    "path": "app/api/units.py",
+    "rule": "retired_api",
+    "digest": "ec215d626741e82e84820bdfb65ad67dce3ef463f024f8432b249eee107b2bc1",
+    "count": 1,
+    "reason": "Registration of the retired GET /invitations/lookup and POST /invitations/accept tombstones (and alias): fixed 410 only."
+  },
+  {
+    "path": "app/main.py",
+    "rule": "retired_api",
+    "digest": "6d062aa6e96aaedfb3982e3142cfdd12bed4024a7c4890c4ea873268a557d710",
+    "count": 1,
+    "reason": "Comment: the retired sender POST is answered 410 by RetiredLinkMiddleware before the body cap."
+  },
+  {
+    "path": "app/schemas/__init__.py",
+    "rule": "compound",
+    "digest": "3ed116975aa7bb39946b78b27328def316d7da27b071bb601d192e0db26ecdf6",
+    "count": 1,
+    "reason": "Docstrings stating the retired raw fields answer 410."
+  },
+  {
+    "path": "app/schemas/__init__.py",
+    "rule": "compound",
+    "digest": "88e563a01b3efddfa3728169401d37e17fd5a3c571ec76bc5d2df26249bb4307",
+    "count": 1,
+    "reason": "Docstrings stating the retired raw fields answer 410."
+  },
+  {
+    "path": "app/schemas/__init__.py",
+    "rule": "compound",
+    "digest": "b661adacbdf70f6f09c73c1fb44d2f09e4a5d2f53137997c08d32dda105a29e3",
+    "count": 1,
+    "reason": "Docstrings stating the retired raw fields answer 410."
+  },
+  {
+    "path": "app/services/email.py",
+    "rule": "query_literal",
+    "digest": "f4dee02d82e884902eefe84c1549dbeed14ddae7db38a9e78c25a9045bed6423",
+    "count": 1,
+    "reason": "Prepare-mode reset link (/reset?token=) is RETAINED until enforce is the only mode."
+  },
+  {
+    "path": "app/services/invitation_proof.py",
+    "rule": "compound",
+    "digest": "96807784128f4c21155246bcc750801de6dbe82cde68f7fa5127513cf03a2456",
+    "count": 1,
+    "reason": "Internal proof-core wrapper; every route caller passes proof_token=None. Kept for the service-level proof-binding tests."
+  },
+  {
+    "path": "app/services/invitation_proof.py",
+    "rule": "compound",
+    "digest": "cb92a8848f621c8e1a0a9c2fd114cfba2245be6573b4544ac1b721c45690cedc",
+    "count": 1,
+    "reason": "Internal proof-core wrapper; every route caller passes proof_token=None. Kept for the service-level proof-binding tests."
+  },
+  {
+    "path": "app/services/ratelimit.py",
+    "rule": "retired_api",
+    "digest": "16bbdf4b7ceaa039dbd44eae0f0586f884bcdc8f9ee30a33416cd8b6d25a1195",
+    "count": 1,
+    "reason": "Comments recording that the retired routes bind no limiter."
+  },
+  {
+    "path": "app/services/ratelimit.py",
+    "rule": "retired_api",
+    "digest": "739a4c9b6d5ffd95578c327f38548a2f2f13eb41590c62fb7833dc3e459e6e7a",
+    "count": 1,
+    "reason": "Comments recording that the retired routes bind no limiter."
+  },
+  {
+    "path": "app/services/secops/detectors/platform.py",
+    "rule": "path_token",
+    "digest": "289ae0dff9fcc31e520c94ff18f4d7a6c942f862b268bd2a0c308fe071a58a25",
+    "count": 1,
+    "reason": "Security-telemetry comment on route classification; no authority."
+  },
+  {
+    "path": "app/services/secops/route_class.py",
+    "rule": "path_token",
+    "digest": "1acad423688dcc8464a4dc1ac8e108545cd28df85fcf5da66bbb554e0a1b9a12",
+    "count": 1,
+    "reason": "Security-telemetry route class for probes of old link paths; classification only, no authority."
+  },
+  {
+    "path": "app/services/secops/route_class.py",
+    "rule": "retired_api",
+    "digest": "047cd6bb3fc41fa6e11d79757b05a3096020edb2714dc112fde71ac2f324dccb",
+    "count": 1,
+    "reason": "Security-telemetry route class for probes of the retired sender path; classification only."
+  },
+  {
+    "path": "web/src/components/PasswordResetOutcome.tsx",
+    "rule": "query_literal",
+    "digest": "a440a1b6d5f5906e59acc86687db0466bef7ce075ad2b7b6c805eb96b9b43d89",
+    "count": 1,
+    "reason": "Comment: an enforce deployment's 410 for the former query reset transport."
+  },
+  {
+    "path": "web/src/lib/capabilityTransport.ts",
+    "rule": "compound",
+    "digest": "87e2a83b98ce3cc0e69c7e2d44b36a339bb4591da36c641500a4f9b55cd38a9f",
+    "count": 1,
+    "reason": "Retired-form recogniser: key presence erases and refuses (status 410), never opened."
+  },
+  {
+    "path": "web/src/lib/capabilityTransport.ts",
+    "rule": "compound",
+    "digest": "95820e79b9f82022e2fba411d1c245555958af5edf7b2f708bae78ae66e78189",
+    "count": 1,
+    "reason": "Retired-form recogniser: key presence erases and refuses (status 410), never opened."
+  },
+  {
+    "path": "web/src/lib/capabilityTransport.ts",
+    "rule": "query_literal",
+    "digest": "1ab2e9ad771d5bd330771e25f1dc2160ab3b8939bdb933619b085c1ab97cc1b0",
+    "count": 1,
+    "reason": "Docs/comments of the retired-form recogniser; /reset?token= is the retained prepare-mode reset reader."
+  },
+  {
+    "path": "web/src/lib/capabilityTransport.ts",
+    "rule": "query_literal",
+    "digest": "7f8a3ab1a20e6a819b6f6562006da81420b6bea0e568346e648e997b0c302450",
+    "count": 1,
+    "reason": "Docs/comments of the retired-form recogniser; /reset?token= is the retained prepare-mode reset reader."
+  },
+  {
+    "path": "web/src/lib/capabilityTransport.ts",
+    "rule": "query_literal",
+    "digest": "95820e79b9f82022e2fba411d1c245555958af5edf7b2f708bae78ae66e78189",
+    "count": 1,
+    "reason": "Docs/comments of the retired-form recogniser; /reset?token= is the retained prepare-mode reset reader."
+  },
+  {
+    "path": "web/src/lib/capabilityTransport.ts",
+    "rule": "query_literal",
+    "digest": "f783db9f8d2556dfd7342382ccbb6b63f980d56faef86a676137fbb029e2ecfa",
+    "count": 1,
+    "reason": "Docs/comments of the retired-form recogniser; /reset?token= is the retained prepare-mode reset reader."
+  },
+  {
+    "path": "web/src/lib/capabilityTransport.ts",
+    "rule": "query_literal",
+    "digest": "fd05b6bdb8b0186b734359af153d2ea31dffaec899350e81ace5cff6c3b052d8",
+    "count": 1,
+    "reason": "Docs/comments of the retired-form recogniser; /reset?token= is the retained prepare-mode reset reader."
+  },
+  {
+    "path": "web/src/pages/IntakeFillPage.tsx",
+    "rule": "query_literal",
+    "digest": "fbf63d9600370ae458d0b2ecd095de10332270fc4df706a784b2c66306da5266",
+    "count": 1,
+    "reason": "Comment stating the retired forms are cleared and refused."
+  }
+]

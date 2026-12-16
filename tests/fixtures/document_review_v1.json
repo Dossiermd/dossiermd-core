@@ -1,0 +1,66 @@
+{
+  "_comment": "Document review twin: web/src/lib/documentReview.ts <-> Android ui/DocumentReview.kt <-> iOS UI/DocumentReview.swift. The two 409 sentences are pinned against app/api/documents.py by tests/test_document_review_copy.py.",
+  "copy": {
+    "mark_review_complete": "Mark review complete",
+    "review_marked_complete": "Review marked complete",
+    "previously_reviewed": "Previously marked reviewed",
+    "reopen_review": "Reopen review",
+    "refresh_suggestions": "Refresh suggestions",
+    "review_helper": "This clears the review reminder; it does not save any more results.",
+    "review_changed_message": "This document changed. Refresh suggestions and review it again.",
+    "review_upgrade_message": "Update the app, then mark review complete.",
+    "review_mark_failed": "Couldn't mark review complete. Try again.",
+    "review_reopen_failed": "Couldn't reopen review. Try again.",
+    "panel_saved_review_open": "Lab panel saved. Document review is still open.",
+    "panel_saved": "Lab panel saved."
+  },
+  "pin": [
+    { "id": "parsed", "parse_status": "parsed", "version": 7, "expected": 7 },
+    { "id": "skipped", "parse_status": "skipped", "version": 3, "expected": 3 },
+    { "id": "first version", "parse_status": "parsed", "version": 1, "expected": 1 },
+    { "id": "pending", "parse_status": "pending", "version": 7, "expected": null },
+    { "id": "processing", "parse_status": "processing", "version": 7, "expected": null },
+    { "id": "failed", "parse_status": "failed", "version": 7, "expected": null },
+    { "id": "no status", "parse_status": null, "version": 7, "expected": null },
+    { "id": "no version", "parse_status": "parsed", "version": null, "expected": null },
+    { "id": "zero", "parse_status": "parsed", "version": 0, "expected": null },
+    { "id": "negative", "parse_status": "parsed", "version": -2, "expected": null }
+  ],
+  "observe": [
+    { "id": "same version", "pin_version": 7, "pin_stale": false, "preview_version": 7, "expected_stale": false },
+    { "id": "newer preview", "pin_version": 7, "pin_stale": false, "preview_version": 8, "expected_stale": true },
+    { "id": "older preview", "pin_version": 7, "pin_stale": false, "preview_version": 6, "expected_stale": true },
+    { "id": "unstamped preview", "pin_version": 7, "pin_stale": false, "preview_version": null, "expected_stale": false },
+    { "id": "stamped preview against an unknown pin", "pin_version": null, "pin_stale": false, "preview_version": 7, "expected_stale": true },
+    { "id": "already stale", "pin_version": 7, "pin_stale": true, "preview_version": 7, "expected_stale": true }
+  ],
+  "complete_body": [
+    { "id": "pinned", "pin_version": 7, "pin_stale": false, "expected": { "extraction_reviewed": true, "review_version": 7 } },
+    { "id": "stale", "pin_version": 7, "pin_stale": true, "expected": null },
+    { "id": "unknown", "pin_version": null, "pin_stale": false, "expected": null }
+  ],
+  "reopen_body": { "extraction_reviewed": false },
+  "status_label": [
+    { "id": "explicit", "reviewed_at": "2026-11-28T10:00:00Z", "method": "explicit", "expected": "Review marked complete" },
+    { "id": "legacy", "reviewed_at": "2026-11-28T10:00:00Z", "method": "legacy_unknown", "expected": "Previously marked reviewed" },
+    { "id": "stamp without method", "reviewed_at": "2026-11-28T10:00:00Z", "method": null, "expected": "Previously marked reviewed" },
+    { "id": "open", "reviewed_at": null, "method": null, "expected": null },
+    { "id": "method without stamp", "reviewed_at": null, "method": "explicit", "expected": null }
+  ],
+  "refusals": [
+    { "status": 409, "code": "document_review_changed", "message": "This document changed. Refresh suggestions and review it again." },
+    { "status": 409, "code": "review_upgrade_required", "message": "Update the app, then mark review complete." }
+  ],
+  "not_refusals": [
+    { "status": 422, "code": "document_review_changed" },
+    { "status": 400, "code": "review_upgrade_required" },
+    { "status": 409, "code": "private_source" },
+    { "status": 409, "code": "DOCUMENT_REVIEW_CHANGED" },
+    { "status": 409, "code": null },
+    { "status": 500, "code": null }
+  ],
+  "panel_saved": [
+    { "id": "open", "reviewed_at": null, "expected": "Lab panel saved. Document review is still open." },
+    { "id": "stamped", "reviewed_at": "2026-11-28T10:00:00Z", "expected": "Lab panel saved." }
+  ]
+}

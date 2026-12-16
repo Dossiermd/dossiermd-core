@@ -1,0 +1,339 @@
+name: Backend
+
+# The backend lint/type/test job, in ONE definition, called by:
+#
+#   * backend-gate.yml — the pre-merge gate on every pull request
+#   * any post-merge run on the default branch that must cover the backend
+#
+# It is a reusable workflow rather than a copy in each because a drifted copy is worse than
+# no second gate: the pre-merge check would attest something the post-merge alarm no longer
+# runs.
+#
+# The work is split over four kinds of job:
+#
+#   * scope   — decides what to run (seconds).
+#   * checks  — lint, format, types, the `timing` tests and the hash locks.
+#   * shard   — the SQLite suite, split by tests/ci_shard.py into the matrix's shards so they
+#               run side by side. On one machine the whole suite took ~49 min in one job.
+#   * backend — the reported check: refuses unless every job above succeeded, then combines
+#               the coverage of all of them, holds the global floor and runs diff-cover.
+#
+# Every job runs on GitHub's ubuntu-latest and reads no secret — keep it that way.
+
+# `scope_to_changes` is what keeps the gate affordable: the gate asks the work to short-circuit
+# when a pull request touches no backend files, and a client-only change runs only the test
+# files that read client sources. Only `checks` and `shard` skip as whole jobs. The `backend`
+# job always runs (`!cancelled()`) and always reports: a job that does not run produces no
+# check run, and a required check that never appears leaves the PR waiting on a status
+# forever — the same trap viewer-gate.yml documents for workflow_dispatch.
+
+on:
+  workflow_call:
+    inputs:
+      scope_to_changes:
+        description: >-
+          Do the work only when the pull request touches backend files. Ignored outside
+          pull_request (a push to the default branch always runs in full).
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  scope:
+    name: Backend scope
+    runs-on: ubuntu-latest
+    outputs:
+      run: ${{ steps.scope.outputs.run }}
+      locks: ${{ steps.scope.outputs.locks }}
+      tests: ${{ steps.scope.outputs.tests }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # Full history so the scope check can compare against the base.
+          fetch-depth: 0
+      # The extension tree this checkout holds, if any: the public repository runs the core.
+      - name: Load the extension tree
+        run: python3 scripts/load_extension_env.py
+
+      - name: Check decimal input boundary
+        run: python3 scripts/check_decimal_inputs.py
+      - name: Patient date and clock formatting boundary
+        run: python3 scripts/check_patient_formatting.py
+
+      # Always runs, so the check run always exists and can be a required check.
+      - name: Decide whether this change can affect the backend
+        id: scope
+        env:
+          SCOPED: ${{ inputs.scope_to_changes }}
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.base_ref }}
+        run: |
+          set -euo pipefail
+          if [ "$SCOPED" != "true" ] || [ "$EVENT" != "pull_request" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            echo "locks=true" >> "$GITHUB_OUTPUT"
+            echo "tests=" >> "$GITHUB_OUTPUT"
+            echo "not scoped to changed paths — running in full."
+            exit 0
+          fi
+          # Three-dot: what THIS branch changed, not what the base gained meanwhile. If the
+          # base is somehow unavailable, run in FULL rather than skipping — an unnecessary
+          # run costs minutes, a wrongly-skipped one lets an untested backend change merge.
+          if ! changed=$(git diff --name-only "origin/${BASE}...HEAD" 2>&1); then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            echo "locks=true" >> "$GITHUB_OUTPUT"
+            echo "tests=" >> "$GITHUB_OUTPUT"
+            echo "::warning::could not diff against origin/${BASE} — running in full."
+            exit 0
+          fi
+          # Anything that can move a Python result. Deliberately generous — the cost of an
+          # unnecessary run is minutes, the cost of a missed one is an untested merge.
+          # A here-string, NOT `printf | grep -q`: under `pipefail` that pipeline reports
+          # FAILURE whenever grep matches early enough to close the pipe while printf is
+          # still writing, so a long file list took the else branch and skipped the run.
+          # It is a race, so the same pull request skipped on one head and ran on the next.
+          # Pinned by tests/test_workflow_scope_guards.py + tests/test_workflow_scope_checks.py.
+          run=false
+          locks=false
+          if grep -qE '^(sha-|app/|ai/|kms/|recovery_hsm/|integrations/mcp/|restore_runner/|parser_runner/|tests/|migrations/|scripts/|requirements[^/]*\.(in|txt)$|Dockerfile$|conftest\.py$|LICENSE$|NOTICE$|shared/tno-pins\.json$|pyproject\.toml$|python-lock\.toml$|package\.json$|alembic\.ini$|\.github/workflows/|\.github/scripts/|\.github/dependabot\.yml$|\.githooks/|\.gitignore$|\.gitleaks\.toml$|\.dockerignore$|\.env\.example$|\.env\.dev\.example$|Makefile$|README\.md$|AGENTS\.md$|CLAUDE\.md$|openapi\.json$|ios/project\.yml$|openapi-compat-allowlist\.json$|docker-compose[^/]*\.yml$|devdocs/scripts/prose-rules\.mjs$|devdocs/scripts/generate-pat-reference\.mjs$|devdocs/api/pat-v1\.reviewed\.json$|deploy/edge/browser-policy.mjs$|deploy/parser-runner/Dockerfile$|examples/self-host/Caddyfile$|SECURITY\.md$|devdocs/docs/(reference/(configuration|cli)\.md$|tutorials/|how-to/self-hosting/)|devdocs/src/components/generator/|integrations/home-assistant/custom_components/dossiermd/(const\.py|config_flow\.py|services\.yaml|manifest\.json|strings\.json|translations/en\.json)$|viewer/|shared/src/|shared/package-lock\.json$|android/README\.md$|devdocs/src/components/playground/|web/|admin/|android/[^/]+/src/|android/(app|wear)/build\.gradle\.kts$|android/generated/|android/app/src/test/java/com/dossiermd/TwinLogicTest\.kt$|ios/(DossierMD|DossierMDWidgets|DossierMDWidgetsShared)/|ios/DossierMDTests/(TwinLogicTests|HelpContentTests|ImportPreviewTests|LabPanelDecimalInputTests)\.swift$)' <<<"$changed"; then
+            run=true
+            echo "backend-relevant files changed:"
+            printf '%s\n' "$changed" | grep -E '^(sha-|app/|ai/|kms/|recovery_hsm/|integrations/mcp/|restore_runner/|parser_runner/|tests/|migrations/|scripts/|requirements[^/]*\.(in|txt)$|Dockerfile$|conftest\.py$|LICENSE$|NOTICE$|shared/tno-pins\.json$|pyproject\.toml$|python-lock\.toml$|package\.json$|alembic\.ini$|\.github/workflows/|\.github/scripts/|\.github/dependabot\.yml$|\.githooks/|\.gitignore$|\.gitleaks\.toml$|\.dockerignore$|\.env\.example$|\.env\.dev\.example$|Makefile$|README\.md$|AGENTS\.md$|CLAUDE\.md$|openapi\.json$|ios/project\.yml$|openapi-compat-allowlist\.json$|docker-compose[^/]*\.yml$|devdocs/scripts/prose-rules\.mjs$|devdocs/scripts/generate-pat-reference\.mjs$|devdocs/api/pat-v1\.reviewed\.json$|deploy/edge/browser-policy.mjs$|deploy/parser-runner/Dockerfile$|examples/self-host/Caddyfile$|SECURITY\.md$|devdocs/docs/(reference/(configuration|cli)\.md$|tutorials/|how-to/self-hosting/)|devdocs/src/components/generator/|integrations/home-assistant/custom_components/dossiermd/(const\.py|config_flow\.py|services\.yaml|manifest\.json|strings\.json|translations/en\.json)$|viewer/|shared/src/|shared/package-lock\.json$|android/README\.md$|devdocs/src/components/playground/|web/|admin/|android/[^/]+/src/|android/(app|wear)/build\.gradle\.kts$|android/generated/|android/app/src/test/java/com/dossiermd/TwinLogicTest\.kt$|ios/(DossierMD|DossierMDWidgets|DossierMDWidgetsShared)/|ios/DossierMDTests/(TwinLogicTests|HelpContentTests|ImportPreviewTests|LabPanelDecimalInputTests)\.swift$)'
+          fi
+          # An extension tree (scripts/load_extension_env.py) adds its own directory and the
+          # private paths it names; its lock is a dependency input.
+          extension_paths="${DM_EXTENSION_DIR:+${DM_EXTENSION_DIR}/}${DM_EXTENSION_CI_PATHS:+|${DM_EXTENSION_CI_PATHS}}"
+          if [ -n "$extension_paths" ] && grep -qE "^(${extension_paths#|})" <<<"$changed"; then
+            run=true
+            echo "extension files changed:"
+            grep -E "^(${extension_paths#|})" <<<"$changed"
+          fi
+          # Public-index freshness is needed only for dependency inputs on scoped PRs.
+          if grep -qE '^(requirements[^/]*\.(in|txt)$|pyproject\.toml$|python-lock\.toml$|ai/requirements[^/]*$|kms/requirements[^/]*$|scripts/lock_python\.py$|tests/test_python_locks\.py$|\.github/workflows/backend\.yml$|(.*/)?Dockerfile([^/]*)?$)' <<<"$changed"; then
+            locks=true
+            run=true
+          fi
+          if [ -n "${DM_EXTENSION_DIR:-}" ] && grep -qE "^${DM_EXTENSION_DIR}/backend/requirements-extension\.(in|txt)\$" <<<"$changed"; then
+            locks=true
+            run=true
+          fi
+          # A client-only change (the web, admin, viewer, shared, Android or iOS folders) runs only
+          # the test files that read client sources; anything else runs the whole suite. Empty
+          # `tests` means all. scripts/select_backend_tests.py, pinned by
+          # tests/test_select_backend_tests.py.
+          tests=""
+          if [ "$run" == "true" ] && [ "$locks" == "false" ]; then
+            selection=$(python3 scripts/select_backend_tests.py <<<"$changed")
+            if [ "$selection" != "all" ]; then
+              tests=$(tr '\n' ' ' <<<"$selection" | sed 's/ *$//')
+              [ -n "$tests" ] || run=false
+              echo "client-only change: running $(wc -w <<<"$tests") client-reading test files."
+              echo "### Backend gate: client-only change, $(wc -w <<<"$tests") client-reading test files" >> "$GITHUB_STEP_SUMMARY"
+            fi
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+          echo "locks=$locks" >> "$GITHUB_OUTPUT"
+          echo "tests=$tests" >> "$GITHUB_OUTPUT"
+          if [ "$run" == "false" ]; then
+            echo "no backend-relevant files in this pull request — skipping the ~20 min run."
+            echo "### Backend gate: nothing to test" >> "$GITHUB_STEP_SUMMARY"
+            echo "This pull request touches no backend files, so lint/types/tests were skipped." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+
+  checks:
+    name: Backend lint, types and timing tests
+    needs: scope
+    if: needs.scope.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The extension tree this checkout holds, if any: the public repository runs the core.
+      - name: Load the extension tree
+        run: python3 scripts/load_extension_env.py
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - run: |
+          pip install --require-hashes --no-deps -r requirements-build.txt
+          pip install --require-hashes --no-deps -r requirements-dev.txt --no-build-isolation
+          if [ -n "${DM_EXTENSION_DIR:-}" ]; then pip install --require-hashes --no-deps -r "$DM_EXTENSION_DIR/backend/requirements-extension.txt"; fi
+          pip install --no-deps --no-build-isolation .
+          if [ -n "${DM_EXTENSION_DIR:-}" ]; then pip install --no-deps --no-build-isolation "./$DM_EXTENSION_DIR"; fi
+      - name: Lint (ruff)
+        run: ruff check . --output-format=github
+      - name: Format check (ruff)
+        if: ${{ !cancelled() }}
+        run: ruff format --check .
+      # Advisory — the codebase isn't strict-clean yet (untyped FastAPI handlers etc.);
+      # annotate without blocking. Tighten to blocking as the type debt is paid down.
+      - name: Type check (mypy, advisory)
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        run: mypy app
+      # Wall-clock and resource-bound tests (marker `timing`) run here, away from the shards'
+      # busy workers: beside 12 busy workers their budgets overran. Most of their time is
+      # watchdog sleeps (15-30 s), so 4 workers keep the step near two minutes; the retry runs
+      # serially. Exit 5 (no `timing` test in a client-only subset) is not a failure. Their
+      # coverage joins the shards' in the `backend` job.
+      - name: Timing-sensitive tests (low parallelism)
+        if: ${{ !cancelled() }}
+        env:
+          TESTS: ${{ needs.scope.outputs.tests }}
+        run: |
+          # shellcheck disable=SC2086 # TESTS is a space-separated list of test files
+          python scripts/ci_pytest_retry.py --allow-no-tests -- -m 'timing and not network' -n 4 --durations=20 --cov=app --cov-report= --cov-fail-under=0 $TESTS
+          if [ -f .coverage ]; then mv .coverage coverage-timing.data; fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: backend-coverage-timing
+          path: coverage-timing.data
+          if-no-files-found: ignore
+          retention-days: 3
+      - name: Check Python hash locks
+        if: ${{ !cancelled() && needs.scope.outputs.locks == 'true' }}
+        run: |
+          pip install --require-hashes --no-deps -r requirements-lock-tools.txt
+          python scripts/lock_python.py --check
+          pytest -q -m network tests/test_python_locks.py
+      - name: Build recovery-hsm container image
+        if: ${{ !cancelled() }}
+        run: docker build -f recovery_hsm/Dockerfile -t dm-recovery-hsm-check .
+
+  shard:
+    name: Backend tests ${{ matrix.shard }}/${{ strategy.job-total }}
+    needs: scope
+    if: needs.scope.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      # Every shard finishes, so one red run shows all its failures.
+      fail-fast: false
+      matrix:
+        # The shard count is the length of this list: --shard below reads strategy.job-total.
+        # 12 shards: the suite is ~360 two-worker minutes, and 4 shards took 36-50 min each.
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The extension tree this checkout holds, if any: the public repository runs the core.
+      - name: Load the extension tree
+        run: python3 scripts/load_extension_env.py
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - run: |
+          pip install --require-hashes --no-deps -r requirements-build.txt
+          pip install --require-hashes --no-deps -r requirements-dev.txt --no-build-isolation
+          if [ -n "${DM_EXTENSION_DIR:-}" ]; then pip install --require-hashes --no-deps -r "$DM_EXTENSION_DIR/backend/requirements-extension.txt"; fi
+          pip install --no-deps --no-build-isolation .
+          if [ -n "${DM_EXTENSION_DIR:-}" ]; then pip install --no-deps --no-build-isolation "./$DM_EXTENSION_DIR"; fi
+      # The SQLite suite, this shard's part of it (tests/ci_shard.py: a test's shard is a hash of
+      # its node id, so it never moves when the selection changes). `-n auto` runs one
+      # pytest-xdist worker per CPU (keep psutil out of the dev locks: with it, xdist counts the
+      # host's physical cores). scripts/ci_pytest_retry.py reruns the failed tests once,
+      # serially, and reports any that pass on retry as flaky (annotations + job summary); a
+      # test that fails twice fails the shard. The coverage floor is held over ALL shards in the
+      # `backend` job, so it is off here. A client-only change runs the scope job's subset
+      # (TESTS); a shard may then hold none of it (exit 5). TESTS goes through the environment,
+      # never into the script text: the file names come from the pull request.
+      - name: Tests + coverage (SQLite — no Postgres/Redis needed)
+        env:
+          TESTS: ${{ needs.scope.outputs.tests }}
+          SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
+        run: |
+          # shellcheck disable=SC2086 # TESTS is a space-separated list of test files
+          python scripts/ci_pytest_retry.py --allow-no-tests -- -m 'not network and not timing' -n auto -p tests.ci_shard --shard "$SHARD" --durations=25 --cov=app --cov-report= --cov-fail-under=0 $TESTS
+          if [ -f .coverage ]; then mv .coverage "coverage-shard-${{ matrix.shard }}.data"; fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: backend-coverage-shard-${{ matrix.shard }}
+          path: coverage-shard-${{ matrix.shard }}.data
+          if-no-files-found: ignore
+          retention-days: 3
+
+  backend:
+    name: Backend (lint + types + tests + coverage)
+    needs: [scope, checks, shard]
+    # Runs whenever the workflow was not cancelled, so the check run always exists; the first
+    # step turns any upstream result but success into a failure (a skipped job is success only
+    # when the scope job decided there was nothing to test).
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Refuse unless every backend job succeeded
+        env:
+          SCOPE: ${{ needs.scope.result }}
+          RUN: ${{ needs.scope.outputs.run }}
+          CHECKS: ${{ needs.checks.result }}
+          SHARDS: ${{ needs.shard.result }}
+        run: |
+          echo "scope=$SCOPE run=$RUN checks=$CHECKS shards=$SHARDS"
+          [ "$SCOPE" == "success" ] || { echo "::error::the scope job did not succeed"; exit 1; }
+          if [ "$RUN" != "true" ]; then echo "nothing to test (see the scope job)."; exit 0; fi
+          [ "$CHECKS" == "success" ] || { echo "::error::lint/types/timing tests: $CHECKS"; exit 1; }
+          [ "$SHARDS" == "success" ] || { echo "::error::a test shard did not succeed: $SHARDS"; exit 1; }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: needs.scope.outputs.run == 'true'
+        with:
+          persist-credentials: false
+          # Full history so diff-cover can compare against the base.
+          fetch-depth: 0
+      - name: Load the extension tree
+        if: needs.scope.outputs.run == 'true'
+        run: python3 scripts/load_extension_env.py
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        if: needs.scope.outputs.run == 'true'
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - if: needs.scope.outputs.run == 'true'
+        run: |
+          pip install --require-hashes --no-deps -r requirements-build.txt
+          pip install --require-hashes --no-deps -r requirements-dev.txt --no-build-isolation
+          if [ -n "${DM_EXTENSION_DIR:-}" ]; then pip install --require-hashes --no-deps -r "$DM_EXTENSION_DIR/backend/requirements-extension.txt"; fi
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: needs.scope.outputs.run == 'true'
+        with:
+          pattern: backend-coverage-*
+          merge-multiple: true
+          path: coverage-data
+      # The global floor ([tool.coverage.report].fail_under in pyproject) is BLOCKING — a
+      # backstop against collapse, set below the current request-path number — over the
+      # combined coverage of every shard and the timing tests. A client-only change runs a
+      # subset whose coverage is partial by design, so the floor is off for it.
+      - name: Combine coverage and hold the floor
+        if: needs.scope.outputs.run == 'true'
+        env:
+          TESTS: ${{ needs.scope.outputs.tests }}
+        run: |
+          coverage combine coverage-data/*.data
+          coverage xml
+          floor=""
+          [ -z "$TESTS" ] || floor="--fail-under=0"
+          # shellcheck disable=SC2086 # empty or one flag
+          coverage report $floor
+      # Patch (diff) coverage: hold NEW/changed lines to a higher bar without walling off
+      # the standing worker/import/RAG gaps the SQLite harness can't reach. ADVISORY for
+      # now (mirrors how mypy + client-drift were introduced) — flip continue-on-error to
+      # false to make new-code coverage blocking once the team is settled on the bar.
+      - name: Patch coverage (diff-cover, advisory, PRs only)
+        if: ${{ needs.scope.outputs.run == 'true' && github.event_name == 'pull_request' }}
+        continue-on-error: true
+        run: |
+          diff-cover coverage.xml \
+            --compare-branch="origin/${GITHUB_BASE_REF}" \
+            --fail-under=80 \
+            --show-uncovered

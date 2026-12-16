@@ -1,0 +1,90 @@
+import XCTest
+@testable import DossierMD
+
+/// The shell half of the bad-network rules: the counted sign-out confirmation
+/// the disclaimer gate that could not recover from a failed acknowledgement, the sign-in
+/// form's Cancel and the offline banner's Retry.
+///
+/// The copy is pinned byte-for-byte against Android `AuthScreens.kt` (`SignOutConfirmDialog` and the
+/// lock screen's password confirm). The tripwires pin that the screens still call the view-model
+/// half, which is tested on its own (UnlockTests, SignInDeadlineTests, OfflineRecoveryTests):
+/// dropping any of these calls compiles and brings its bug back.
+final class SignOutCopyTests: XCTestCase {
+    // MARK: - Copy
+
+    func testNothingQueuedAsksNothing() {
+        XCTAssertNil(signOutConfirmCopy(count: 0))
+        XCTAssertNil(signOutConfirmCopy(count: -1))
+    }
+
+    func testTheCountedCopyMatchesAndroid() {
+        XCTAssertEqual(
+            signOutConfirmCopy(count: 1),
+            "1 entry saved on this device has not been sent yet. Signing out deletes it."
+        )
+        XCTAssertEqual(
+            signOutConfirmCopy(count: 2),
+            "2 entries saved on this device have not been sent yet. Signing out deletes them."
+        )
+        XCTAssertEqual(
+            signOutConfirmCopy(count: 37),
+            "37 entries saved on this device have not been sent yet. Signing out deletes them."
+        )
+    }
+
+    // MARK: - Tripwires
+
+    private func source(_ path: String) throws -> String {
+        let app = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("DossierMD")
+        return try String(contentsOf: app.appendingPathComponent(path), encoding: .utf8)
+    }
+
+    /// Every voluntary sign-out reads the unsent count first. Without it Settings, the unreachable
+    /// screen, the PIN lock's "Use password instead" and the biometric confirm deleted queued entries
+    /// without a count or a question. The count is read and the copy chosen in ONE place
+    /// (`SignOutConfirm` in AppRoot.swift); the biometric alert appends the copy to its own message.
+    func testEverySignOutSiteReadsTheQueuedCount() throws {
+        let settings = try source("Screens/SettingsScreen.swift")
+        XCTAssertTrue(
+            settings.contains(".signOutConfirm($signOutAsked) { vm.logout() }"),
+            "Settings' Sign out no longer asks before deleting unsent entries"
+        )
+        let root = try source("App/AppRoot.swift")
+        XCTAssertTrue(root.contains("await vm.queuedEntryCount()"), "the sign-out confirm no longer reads the unsent count")
+        XCTAssertTrue(root.contains("signOutConfirmCopy(count: count)"), "the shared sign-out confirm no longer chooses its copy")
+        XCTAssertTrue(root.contains("signOutConfirmCopy(count: queued)"), "the biometric confirm no longer says what it deletes")
+        for site in [
+            ".signOutConfirm($unreachableSignOut) { vm.signInWithPassword() }", // UnreachableScreen
+            ".signOutConfirm($signOutAsked) { vm.logout() }", // DisclaimerGate
+            ".signOutConfirm($signOutAsked) { vm.signInWithPassword() }", // PinLockScreen
+        ] {
+            XCTAssertTrue(root.contains(site), "AppRoot.swift lost the confirmed sign-out \(site)")
+        }
+        XCTAssertFalse(
+            root.contains("Button(\"Use password instead\") { vm.signInWithPassword() }"),
+            "the PIN lock signs out without asking again"
+        )
+    }
+
+    /// A swallowed, unbounded acknowledgement that never reset `saving` left a new user behind a
+    /// dead, undismissable gate.
+    func testTheDisclaimerGateRecoversFromAFailedAcknowledgement() throws {
+        let root = try source("App/AppRoot.swift")
+        XCTAssertFalse(root.contains("_ = try? await vm.repo.api.updateProfile("), "the acknowledgement's answer is swallowed again")
+        XCTAssertTrue(root.contains("defer { saving = false }"), "a failed acknowledgement leaves the gate disabled")
+        XCTAssertTrue(root.contains("boundedFormWrite"), "the acknowledgement is unbounded")
+        XCTAssertTrue(root.contains("Your acknowledgement could not be confirmed. "), "a failed acknowledgement says nothing")
+    }
+
+    /// The sign-in round is bounded, but only Cancel gives the form back at once.
+    func testThePasswordFormCanCancelASignIn() throws {
+        XCTAssertTrue(try source("App/AppRoot.swift").contains("vm.cancelSignIn()"))
+    }
+
+    /// The banner's Retry lifts the exit dwell (OfflineRecoveryTests.testBannerRetryEndsADwellingEpisodeAtOnce).
+    func testTheOfflineBannerRetriesThroughRetryOffline() throws {
+        XCTAssertTrue(try source("App/MainShell.swift").contains("OfflineBanner(onRetry: vm.retryOffline)"))
+    }
+}

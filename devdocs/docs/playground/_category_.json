@@ -1,0 +1,11 @@
+{
+  "label": "Playground",
+  "position": 7,
+  "description": "Labs that run in your browser: build a .env, break the encryption, run the app's own logic.",
+  "link": {
+    "type": "generated-index",
+    "slug": "/playground",
+    "title": "Playground",
+    "description": "Labs that run in your browser. Each one works on your device and sends nothing anywhere: build a .env and check it, try to break the encryption model, run the app's own logic, and see what each data tier lets out."
+  }
+}

@@ -1,0 +1,208 @@
+---
+title: Logic lab
+sidebar_label: Logic lab
+sidebar_position: 3
+description: Run the web app's own scheduling, lab-unit, recurrence, blood-pressure, chart-grain, date-format, decimal-entry and file-type logic in your browser, and see the exact call and result for each input.
+---
+
+import DoseScheduleLab from "@site/src/components/playground/logic/DoseScheduleLab";
+import LabUnitsLab from "@site/src/components/playground/logic/LabUnitsLab";
+import RecurrenceLab from "@site/src/components/playground/logic/RecurrenceLab";
+import BpVerdictLab from "@site/src/components/playground/logic/BpVerdictLab";
+import GrainLab from "@site/src/components/playground/logic/GrainLab";
+import AccountFormatLab from "@site/src/components/playground/logic/AccountFormatLab";
+import DecimalEntryLab from "@site/src/components/playground/logic/DecimalEntryLab";
+import FileSafetyLab from "@site/src/components/playground/logic/FileSafetyLab";
+
+# Logic lab
+
+This page is for contributors. Each widget below runs a function from the web app's
+[`web/src/lib/`](gh:web/src/lib/) in your browser, shows the call and what it returned, and
+links to the same rule on Android, iOS and the server.
+
+## Why this logic has twins
+
+The server encrypts health values under each family's key, so a lot of calculation happens on
+the clients after the data arrives decrypted: which days a medication is due, how a lab trend is
+plotted, whether a blood-pressure reading is high. The same rule therefore exists in TypeScript,
+Kotlin and Swift, and sometimes in Python on the server as well. If two copies disagree, a
+person sees one answer on their phone and another on their laptop.
+
+We keep each copy as a **twin**: one rule per client, with the same names, changed together and
+pinned by the same test vectors on every platform. The widgets start on cases those vectors pin,
+because the edge cases are where twins drift. The reasons are in
+[ADR-0017](/adr/0017-shared-logic-twins) and
+[Cross-platform parity and shared logic](../explanation/design/cross-platform-parity.md); every
+twin is listed in [Shared logic twins](../reference/shared-logic-twins.md).
+
+## How this page runs the real code
+
+The docs site maps `@/lib/...` to `web/src/lib/...`, the way the offline archive viewer does, so
+the widgets import the web files by source. Every result on the page comes from those files;
+the one sum the widgets do themselves is the worked modulo in the dose-schedule note. The docs
+site's tests, in [`playground/logic/`](gh:devdocs/src/components/playground/logic/), check known
+vectors from each web suite through the same import and check that modulo against `isDoseDay`, so
+a renamed function or a changed rule fails the docs tests as well as the web tests.
+
+Three more guards keep the page current as the code changes. Examples are read from the shared
+fixture files in [`tests/fixtures/`](gh:tests/fixtures/) where one exists, so a changed fixture
+changes the page. The tests read this page's text and recompute the values it states, so a
+sentence that no longer matches the code fails. A pull-request check type-checks, tests and builds
+the docs site whenever product source changes.
+
+The Kotlin and Swift halves do not run here. They are held to the same vectors by their own
+suites, and most Swift suites have not yet run under XCTest (see
+[testing status](../explanation/design/cross-platform-parity.md#testing-status-platform-by-platform)).
+
+Dates and times are shown with the app's own formatters and a fixed account: country United
+Kingdom and time zone UTC. The date and time pickers are your browser's own, so they follow your
+browser's language. The widgets make no network requests and store nothing.
+
+## Dose schedule
+
+A schedule counts from its anchor date in whole ISO days, so a day before the anchor has a
+negative offset. JavaScript, Kotlin and Swift keep the sign in `%`, so every twin uses an explicit
+floor-modulo; Python's `%` already floors for a positive divisor, which is why
+[`is_dose_day`](gh:app/services/dose_schedule.py) needs no helper. The widget opens on row F8 of
+the shared fixture table: 21 days on and 7 off from Monday 7 September 2026. The first week shown
+is the week before the anchor, and the selected day is the day before it.
+
+<DoseScheduleLab />
+
+## Lab units and the flag preview
+
+A lab trend used to plot HbA1c recorded as 6.2 % and then as 42 mmol/mol on one axis labelled
+"%", which drew a sixfold rise. 42 mmol/mol is about 6.0 %, an improvement. The trend now
+converts every result into the analyte's canonical unit with one of eleven copied factors, and
+leaves out a result it cannot convert. Type a unit the table does not know, such as `mmol/L` for
+HbA1c, to see a result left out and counted.
+
+The flag preview is the chip shown while a result is typed. The server decides the stored flag
+when it reads the result, and every client shows that stored value; the preview exists so the
+chip matches what will be stored. A computed flag is never critical: only the report's own flag
+can say that.
+
+<LabUnitsLab />
+
+## Calendar recurrence
+
+A monthly event on 31 January falls on 28 February, then on 28 March, because each step clamps
+from the previous occurrence, as the server's `add_interval` in
+[`app/services/schedule.py`](gh:app/services/schedule.py) does. The pinned cases are vectors the
+server generated; the web, Android, iOS and Python suites assert them literally. Use the list of
+the next eight occurrences to move between months.
+
+<RecurrenceLab />
+
+## Blood-pressure verdict
+
+`bpBandStatus` gives the one verdict behind every blood-pressure tile, table row, report row and
+widget, judged against the range the server resolved for the person. Each number you type goes
+through `parseNumber`, the strict parser behind the app's decimal inputs: one dot or comma, no
+thousands separators, so `1,234` is 1.234. The widget builds the range in the shape the server
+sends, with a blank edge left out.
+
+<BpVerdictLab />
+
+## Chart grain
+
+A measurement chart never pulls more points than it can draw. `grainForSpan` plots raw readings
+for a window up to `RAW_MAX_DAYS` days long, hourly buckets up to `HOUR_MAX_DAYS` days, and daily
+buckets beyond that. The buckets come from a summary cache the server keeps for each family, and
+every bucket answer carries a coverage envelope. The chart draws buckets only when the envelope
+says the cache is complete and nothing is being rebuilt (`canRenderBuckets`). Otherwise, and when
+a bucket mixes units or the request fails, the web chart reads raw readings over the last
+`RAW_ANALYTICS_DAYS` days and says why in a note (`fallbackReason`, `fallbackNote`). Only a cache
+that was never built, or a failed request, offers Show anyway: the answer to a rebuild is to wait
+for it, and no wider read can put kilograms and pounds on one line.
+
+A bucketed chart draws each bucket's mean with the bucket's exact lowest-to-highest band behind
+it, labels itself as a mean, and counts days or hours, not readings. It never computes a median,
+a spread or a distribution from its points. Those statistics describe individual readings, and
+bucket means are not readings: averaging them gives a bucket of two readings the same weight as a
+bucket of hundreds, a spread of means hides every high and low inside a bucket, and a count of
+buckets is not a count of readings. The statistics panel under the chart reads the server's
+summary of every reading in the window instead.
+
+Buckets exist to make a dense window cheap. When a usable bucketed window holds between one and
+`RAW_PROMOTE_MAX_READINGS` readings, the chart fetches it raw again (`shouldPromoteToRaw`). The
+widget opens on the case that rule was written for: one mood reading in a 90-day window, which
+used to be charted as "hourly mean, shaded hourly range". While a series has fewer than
+`SPARSE_READINGS` readings in all, and only when that total is known exactly, the chart adds a
+line such as "1 reading so far · log another to start a trend" (`sparseNudge`).
+
+<GrainLab />
+
+## Dates and times
+
+Every date and time in the app follows the account, not the device. `resolveFormatContext` turns
+the account's country, date format, time format and time zone into one format context. The
+country sets the Automatic date order and clock, and an explicit format overrides either. The
+device's language counts only when the account has no country, and the device's time zone only
+when the account has none. Android and iOS follow the same rules, and all three clients and the
+server read every row of the shared fixture
+[`account_format_v1.json`](gh:tests/fixtures/account_format_v1.json). This widget is the one place
+on the page where you choose the account.
+
+An instant, a timestamp with `Z` or an offset, is shown in the account's time zone, so it can fall
+on another day: the widget opens on the fixture's Kathmandu row, where 23:30 UTC on 22 June 2026
+reads as 23/06/2026 05:15. A civil date, such as a date of birth, and a wall-clock time, such as a
+reminder at 08:05, have no zone, so they read the same in every zone; the widget's last table
+shows all three in each zone the fixture uses. A value the strict parser refuses, such as
+`2026-02-29`, reads "Date unavailable" or "Time unavailable", never the raw text.
+
+<AccountFormatLab />
+
+## Decimal entry
+
+Every decimal field in the app reads what was typed with `parseNumber`. It accepts ASCII digits
+with one dot or one comma as the decimal point, an optional sign, and white space at either end.
+Anything else returns `null`, and the field shows its hint, `DECIMAL_HINT`, instead of saving.
+
+The parser is strict because a wrong guess goes unnoticed. In English, `1,234` is one thousand
+two hundred and thirty-four; in German, it is one point two three four. A parser that guessed
+would store some people's doses and readings a thousand times too large or too small. So every
+client reads the comma one fixed way, as the decimal point: `1,234` is 1.234. Text that would
+need a guess, such as `1.234,5`, an exponent like `1e3`, a unit as in `12 kg` or a digit from
+another script such as `٣`, is refused.
+
+The other direction matters too. When someone edits a saved value, the field is filled with
+`formatDecimalInput`, which always writes a plain decimal. JavaScript prints 0.0000001 as `1e-7`
+and Kotlin prints 0.0001 as `1.0E-4`; `parseNumber` refuses both, so a field filled with them
+could not be saved unchanged. `formatDecimalInput` writes 0.0000001 instead. The widget's second
+panel sends stored values from the shared vectors out and back.
+
+<DecimalEntryLab />
+
+## File type check
+
+Before the app previews a stored file or offers it for download, it decides what the file is with
+`classifyBlob`, which reads the start of the file and calls `classifyFile`. The server makes the
+same decision with `classify_file` when a file arrives. The check is closed: the extension picks
+one type from a fixed list, the declared MIME type must agree with it, and the first bytes must
+look like that type. The classifier reads at most `SIGNATURE_BYTES` (65,536) bytes. A file that
+fails any step is unknown binary: `application/octet-stream`, saved with the suffix `.bin` and
+only ever downloaded. An HTML page named `.pdf` and an SVG with a script named `.png` both end up
+there. The saved file's name comes from `safeFileName`: an opaque id and the identified suffix,
+never the name the file was uploaded with.
+
+:::note[Identifying a type is not a malware scan]
+
+The check says what a file is, not whether it is safe. A PDF that runs a script when it is opened
+is still identified as `application/pdf`, because its bytes are a PDF. Identification grants
+nothing by itself: whether a file may be opened or shared at all depends on the separate malware
+scan, and a file still waiting for its scan stays unavailable whatever its type.
+
+:::
+
+The widget reads a file you choose in your browser. It reads only the bytes the classifier needs;
+the file is not uploaded and nothing is stored. The samples are cases from the shared golden
+corpus, [`goldens.json`](gh:tests/fixtures/file_safety/goldens.json), which the web, Android, iOS
+and server suites all assert.
+
+<FileSafetyLab />
+
+## Change one of these rules
+
+Change every half in the same pull request, and the shared vectors with them. The steps are in
+[Change shared client logic](../how-to/contributing/change-shared-client-logic.md).

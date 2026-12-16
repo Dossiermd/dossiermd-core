@@ -1,0 +1,273 @@
+/* <Steps>: a vertical spine of selectable steps.
+
+   Layout is one grid. Each step and its detail carry their rows in custom properties:
+   --dg-rn for the narrow layout (step, then its detail under it) and --dg-rw for the wide
+   one (steps down the left, every detail stacked in one cell on the right). A boundary is
+   an outline drawn behind the rows of its steps.
+
+   Narrow is the default and the no-scripting layout: with scripting off every detail is
+   shown under its step. The wide layout and the hiding of other details apply only under
+   `@media (scripting: enabled)`. */
+
+.wrap {
+  container: dgsteps / inline-size;
+  margin-top: 18px;
+}
+.steps {
+  --dg-marker: 34px;
+  --dg-step-pad-x: 10px;
+  --dg-spine-x: calc(var(--dg-step-pad-x) + var(--dg-marker) / 2 - 0.75px);
+  --dg-step-pad-top: 12px;
+  --dg-spine-top: calc(var(--dg-step-pad-top) + var(--dg-marker) / 2);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  column-gap: 26px;
+}
+.step,
+.detail,
+.outline {
+  grid-column: 1;
+  grid-row: var(--dg-rn);
+}
+
+/* ---------- A step on the spine ---------- */
+
+.step {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  width: 100%;
+  margin: 0;
+  padding: var(--dg-step-pad-top) 12px 14px var(--dg-step-pad-x);
+  font: inherit;
+  text-align: left;
+  color: var(--dg-ink);
+  background: transparent;
+  border: none;
+  border-radius: 12px;
+}
+.step::before {
+  content: "";
+  position: absolute;
+  left: var(--dg-spine-x);
+  top: 0;
+  bottom: 0;
+  width: 1.5px;
+  background: var(--dg-line);
+}
+.step.first::before {
+  top: var(--dg-spine-top);
+}
+.step.last::before {
+  bottom: auto;
+  height: var(--dg-spine-top);
+}
+.step.first.last::before {
+  display: none;
+}
+.button {
+  cursor: pointer;
+  transition: background-color 120ms ease;
+}
+.button:hover {
+  background: var(--dg-hover);
+}
+.button:focus-visible {
+  outline: 2px solid var(--dg-accent);
+  outline-offset: -2px;
+}
+.marker {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: var(--dg-marker);
+  height: var(--dg-marker);
+  color: var(--dg-muted);
+  background: var(--dg-plate);
+  border: 1.25px solid var(--dg-stroke);
+  border-radius: 999px;
+  transition:
+    background-color 120ms ease,
+    color 120ms ease,
+    border-color 120ms ease;
+}
+.text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  padding-top: 1px;
+}
+.eyebrow {
+  display: flex;
+  gap: 8px;
+  font: 650 11px/1.5 var(--dg-font);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--dg-muted);
+}
+.num {
+  font-variant-numeric: tabular-nums;
+  color: var(--dg-stroke-strong);
+}
+.title {
+  font: 600 15.5px/1.35 var(--dg-font);
+  letter-spacing: -0.008em;
+  color: var(--dg-ink);
+}
+.carries {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 5px;
+  margin-top: 7px;
+}
+
+.step.current {
+  background: var(--dg-panel);
+}
+.step.current .marker {
+  color: #fff;
+  background: var(--dg-accent);
+  border-color: var(--dg-accent);
+}
+:global([data-theme="dark"]) .step.current .marker {
+  color: #10201d;
+}
+.step.current .num {
+  color: var(--dg-accent);
+}
+
+/* ---------- Boundaries ---------- */
+
+.outline {
+  position: relative;
+  z-index: 0;
+  margin: 10px -8px 0;
+  border: 1.5px dashed var(--dg-boundary);
+  border-radius: 16px;
+  pointer-events: none;
+}
+/* The label starts over the steps' text, clear of the spine. */
+.outlineLabel {
+  left: calc(var(--dg-step-pad-x) + var(--dg-marker) + 16px);
+}
+/* Air for the boundary's label above its first step, and below its last. Padding, not
+   margin, so the spine runs on unbroken through the dashed edge: that crossing is the data
+   crossing the boundary. */
+.step.afterBoundary {
+  padding-top: calc(var(--dg-step-pad-top) + 10px);
+}
+.step.boundaryFirst {
+  padding-top: calc(var(--dg-step-pad-top) + 30px);
+}
+.step.boundaryFirst.first::before {
+  top: calc(var(--dg-spine-top) + 30px);
+}
+.step.boundaryLast {
+  padding-bottom: 14px;
+}
+
+/* ---------- Details ----------
+   Narrow: under the step, indented to the text, with the spine running past it. */
+
+.detail {
+  position: relative;
+  min-width: 0;
+  padding: 2px 4px 10px calc(var(--dg-step-pad-x) + var(--dg-marker) + 14px);
+}
+.detail::before {
+  content: "";
+  position: absolute;
+  left: var(--dg-spine-x);
+  top: 0;
+  bottom: 0;
+  width: 1.5px;
+  background: var(--dg-line);
+}
+.detail.last::before {
+  display: none;
+}
+.detail.inBoundary {
+  padding-right: 12px;
+}
+.detail.boundaryLast {
+  padding-bottom: 22px;
+}
+.detailHead {
+  display: none;
+}
+
+@media (scripting: enabled) {
+  .steps:not(.all) > .detail:not(.current) {
+    display: none;
+  }
+  .steps:not(.all) > .step.boundaryLast:not(.current) {
+    padding-bottom: 26px;
+  }
+
+  @container dgsteps (min-width: 44rem) {
+    .steps:not(.all) {
+      grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+      grid-template-rows: repeat(var(--dg-n), auto) 1fr;
+    }
+    .steps:not(.all) > .step,
+    .steps:not(.all) > .outline {
+      grid-row: var(--dg-rw);
+    }
+    .steps:not(.all) > .step.boundaryLast {
+      padding-bottom: 26px;
+    }
+    .steps:not(.all) > .detail {
+      grid-column: 2;
+      grid-row: 1 / -1;
+      align-self: start;
+      position: sticky;
+      top: calc(var(--ifm-navbar-height, 66px) + 16px);
+      padding: 18px 20px 6px;
+      background: var(--dg-panel);
+      border-radius: 14px;
+    }
+    .steps:not(.all) > .detail::before {
+      display: none;
+    }
+    /* Every detail shares the panel's cell, so the panel is as tall as the longest one and
+       choosing another step never moves the page. */
+    .steps:not(.all) > .detail:not(.current) {
+      display: block;
+      visibility: hidden;
+    }
+    .steps:not(.all) > .detail .detailHead {
+      display: block;
+    }
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .steps:not(.all) > .detail.current {
+    animation: dg-step-in 160ms ease-out;
+  }
+}
+@keyframes dg-step-in {
+  from {
+    opacity: 0.35;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .button,
+  .marker {
+    transition: none;
+  }
+}
+@media print {
+  .steps > .detail {
+    display: block !important;
+    visibility: visible !important;
+  }
+}

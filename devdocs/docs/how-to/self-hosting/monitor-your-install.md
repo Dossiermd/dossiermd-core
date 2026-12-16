@@ -1,0 +1,207 @@
+---
+title: "Monitor your installation"
+sidebar_label: "Monitor"
+sidebar_position: 3.5
+description: "What to watch on a self-hosted DossierMD: the health endpoints, the logs and what they never contain, the worker, backups, and disk and database growth."
+---
+
+# Monitor your installation
+
+This guide lists the signals a self-hosted DossierMD gives you and how to read each one. There is
+no Prometheus or other metrics endpoint. The signals are two health endpoints, the container logs,
+the operator console's **Observability** page and your own backup files.
+
+## Health endpoints
+
+The API answers two unauthenticated probes ([`app/api/health.py`](gh:app/api/health.py)). Behind
+the proxy from [Install DossierMD on a server](install-on-a-server.md), they are under `/api`.
+
+| Endpoint | Answers `200` when | Use it for |
+| --- | --- | --- |
+| `/healthz` (also `/health`) | The process is up. It checks nothing else. | Knowing the API process is alive |
+| `/readyz` (also `/health/ready`) | The API can serve: it got a database connection, no restore replay is unfinished, and the key service accepted a test wrap | Alerting |
+
+When it is not ready, `/readyz` answers `503` with a reason: `database busy`, `restore replay
+incomplete` or `kms unavailable`. [Troubleshooting](troubleshooting.md#checking-health) explains
+each one. The key-service answer is cached for 10 seconds, so a check every minute adds almost no
+load.
+
+To be alerted when the installation is down, point an uptime checker that runs somewhere other than
+your server at:
+
+```text
+https://app.example.com/api/readyz
+```
+
+Alert when it answers anything other than `200`. A check from the server itself cannot tell you
+that the server is off.
+
+Docker Compose runs its own health checks on `db`, `redis`, `kms`, `ai`, `ollama`, `api` and
+`clamav`. The `worker` and the proxy have none. [Services, ports and
+networks](../../reference/services-and-ports.md#start-order-and-health-checks) lists them. To see
+them:
+
+```bash
+docker compose ps
+```
+
+Each service with a check shows `(healthy)` when it passes.
+
+## Logs
+
+Read a service's log with `docker compose logs <service>`, for example:
+
+```bash
+docker compose logs --since 1h api
+```
+
+### What the logs never contain
+
+The API and the worker write their logs through a filter that removes private data before it is
+formatted ([`install_private_logging`](gh:app/observability/private_logging.py#L139)):
+
+- An exception becomes its class name and source locations. No exception message and no
+  traceback text is written, because either can quote a password, a token or health data.
+- uvicorn's own access log is off. In its place, each request writes one JSON line with the
+  method, the route template (such as `/families/{family_id}/records`), the status, the duration
+  and a request id. The line holds no full path, query string or client address.
+- Database statements are not logged unless `DM_SQL_ECHO=true`, which production refuses.
+
+Every response carries the same request id in its `X-Request-ID` header, so you can match a
+failed request in the browser to its log line.
+
+The other side of this: an error in the log tells you where it happened, not why. To find the
+cause, reproduce it on a test installation.
+
+With `DM_EMAIL_BACKEND=console`, the API log does hold the full text of every email it would have
+sent, including sign-up codes and invitation links. Keep that log as private as the server.
+
+### Lines worth watching for
+
+| Service | Line | Meaning |
+| --- | --- | --- |
+| `api` | `Insecure production configuration:` | The API refused to start. See [Troubleshooting](troubleshooting.md#insecure-production-configuration). |
+| `api` | `ARQ unavailable (…); running background tasks inline and retrying Redis` | Redis is down. Background work runs inside requests until it is back. |
+| `api` | `readiness: KMS probe failed` | The API cannot reach the key service. |
+| `kms` | `kms.alert` | The key service saw unusual key use. [Sidecars and isolated runners](../../explanation/architecture/sidecars.md) explains the alerts. |
+| `worker` | `job skipped: family keys unavailable` | A background job found no usable ticket for a zero-standing-key family and did nothing. This is expected while no member has been active. See [background jobs](../../explanation/architecture/background-jobs.md#jobs-and-zero-standing-key-families). |
+| `worker` | `scan pending too long` | With malware scanning on, files have waited hours for a scan. Check `clamav`. |
+
+### Keep the logs from filling the disk
+
+The Compose file sets no log options. With Docker's default `json-file` driver and no limit in
+the Docker daemon's settings, container logs grow without end. To cap them, add a `logging` block
+to each service in `docker-compose.override.yml`. For the API:
+
+```yaml
+services:
+  api:
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+```
+
+Repeat it for `worker`, `kms`, `db` and the other services, then run `docker compose up -d`.
+
+## The operator console's Observability page
+
+Sign in to the operator console and open **Observability**. It refreshes every 10 seconds and
+shows operational figures only, never health data
+([`app/api/observability.py`](gh:app/api/observability.py)):
+
+- requests, the share of `5xx` errors, latency and the slowest routes
+- the API's and the worker's database connection pools
+- database health: connections, waits on locks, the longest transaction, cache hit rate,
+  database size, and the largest tables with their sizes
+- the background queue's depth and Redis memory
+- every background job the worker has run, with failures and duration
+- history charts of these figures
+
+The API figures come from the one API process that answered the page, and they reset when it
+restarts. The worker figures come from the snapshot the worker writes to the database every
+minute.
+
+## The worker
+
+The worker runs every scheduled job: reminders, erasure, retention, search indexing, connected
+devices, scans and the nightly maintenance. It has no Docker health check, so check it in two
+places:
+
+1. Run `docker compose ps`. The `worker` row shows `Up`.
+2. On the **Observability** page, read **Worker snapshot**. It shows how long ago the worker last
+   wrote its figures. More than three minutes is flagged as stale, which means the worker is down
+   or stuck.
+
+In the **Worker jobs** table, a job with failures needs a look at `docker compose logs worker`.
+The counts start again when the worker restarts.
+
+Two more places show work that has stopped:
+
+- **Erasures** in the console lists erasure requests and side effects that have stopped retrying.
+- `docker compose run --rm worker python -m app.cli restore-status` shows an unfinished restore
+  replay. It exits with code 1 while one is pending.
+
+## Backups
+
+A nightly `pg_dump` from cron, as in [Back up and restore](back-up-and-restore.md), reports
+nothing when it fails. Check its result instead:
+
+1. Check that last night's dump exists and is not empty:
+
+   ```bash
+   ls -lh /var/backups/dossiermd | tail -n 3
+   ```
+
+   You see a file named with today's or yesterday's date, of a similar size to the ones before.
+
+2. To be told when a dump is missing, add a check to cron that prints only on failure. Cron mails
+   what a job prints, if mail is set up on the server:
+
+   ```text
+   30 4 * * * find /var/backups/dossiermd -name 'dossiermd-*.dump' -size +0 -mmin -1560 | grep -q . || echo "No DossierMD dump in the last 26 hours"
+   ```
+
+3. Restore a dump into a test installation from time to time. Only a restore proves that the
+   dump is usable.
+
+If you use the whole-installation backups from [Configuration
+settings](../../reference/configuration.md#whole-installation-backups), set
+`DM_REGIONAL_BACKUP_HEARTBEAT_URL` to a dead-man check service. The worker calls it only after a
+backup that finished and removed its expired sets cleanly, so the service alerts you when the calls
+stop.
+
+## A heartbeat from security operations
+
+If you turn on security operations (`DM_SECOPS_ENABLED=true`), set `DM_SECOPS_HEARTBEAT_URL` to an
+`https://` address from a dead-man check service. The worker posts to it at the end of each
+detection run, every minute. When the posts stop, the worker or its security checks have stopped.
+[The operator console](../../explanation/architecture/operator-console.md#security-operations)
+describes the feature.
+
+## Disk and database growth
+
+Watch the free space on the disk that holds Docker's volumes:
+
+```bash
+df -h /var/lib/docker
+docker system df -v
+```
+
+The second command lists each volume's size. The ones that grow:
+
+| Volume | Grows with |
+| --- | --- |
+| `pgdata` | Every record, reading and setting. With the default `DM_BLOB_BACKEND=db`, also every uploaded file and photo. |
+| `api-tmp`, `worker-tmp` | Uploads and archives being processed, and catalogue imports. They empty again afterwards. |
+| `ollama_models` | Each chat or vision model you download. |
+| `clamav_db` | The virus signatures, if scanning is on. |
+
+The **Observability** page shows the database size over time and its largest tables. Device and
+continuous-glucose readings are usually the largest. `DM_MEASUREMENT_COMPACTION=on` packs device
+readings older than 30 days into compressed day chunks; see [Configure your
+installation](configure.md#optional-features). The audit log is pruned nightly to its retention
+windows, and the console's own history to 90 days.
+
+Your dumps grow with the database. Keep the backup disk's free space in view too.

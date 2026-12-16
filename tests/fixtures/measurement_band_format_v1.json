@@ -1,0 +1,14 @@
+[
+  {"case": "US glucose default band in mg/dL", "metric_type": "blood_glucose", "unit": "mg/dL", "override": null, "band": "70.3–140.5", "target": null},
+  {"case": "canonical glucose band", "metric_type": "blood_glucose", "unit": "mmol/L", "override": null, "band": "3.9–7.8", "target": null},
+  {"case": "US glucose band saved in mmol/L", "metric_type": "blood_glucose", "unit": "mg/dL", "override": {"id": "r1", "member_id": "p", "metric_type": "blood_glucose", "unit": "mmol/L", "low": 4, "high": 10}, "band": "72.1–180.2", "target": null},
+  {"case": "°F temperature default band", "metric_type": "temperature", "unit": "°F", "override": null, "band": "97.0–99.0", "target": null},
+  {"case": "°F temperature target saved in °C", "metric_type": "temperature", "unit": "°F", "override": {"id": "r2", "member_id": "p", "metric_type": "temperature", "unit": "°C", "target": 37}, "band": "97.0–99.0", "target": "98.6"},
+  {"case": "canonical temperature band", "metric_type": "temperature", "unit": "°C", "override": null, "band": "36.1–37.2", "target": null},
+  {"case": "lb weight target saved in kg", "metric_type": "weight", "unit": "lb", "override": {"id": "r3", "member_id": "p", "metric_type": "weight", "unit": "kg", "target": 70}, "band": null, "target": "154.3"},
+  {"case": "kg weight target", "metric_type": "weight", "unit": "kg", "override": {"id": "r4", "member_id": "p", "metric_type": "weight", "unit": "kg", "target": 70}, "band": null, "target": "70"},
+  {"case": "blood pressure default pair", "metric_type": "blood_pressure", "unit": "mmHg", "override": null, "band": "90–120/60–80", "target": null},
+  {"case": "blood pressure pair with an exact tie", "metric_type": "blood_pressure", "unit": "mmHg", "override": {"id": "r5", "member_id": "p", "metric_type": "blood_pressure", "unit": "mmHg", "low": 90.25, "high": 120, "value2_low": 60, "value2_high": 80.5}, "band": "90.3–120/60–80.5", "target": null},
+  {"case": "canonical BMI band", "metric_type": "bmi", "unit": "kg/m²", "override": null, "band": "18.5–24.9", "target": null},
+  {"case": "whole-number heart-rate band", "metric_type": "heart_rate", "unit": "bpm", "override": null, "band": "60–100", "target": null}
+]

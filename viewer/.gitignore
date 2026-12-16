@@ -1,0 +1,8 @@
+node_modules/
+dist/
+dev-data/
+.e2e-archive/
+coverage/
+test-results/
+playwright-report/
+.vite/

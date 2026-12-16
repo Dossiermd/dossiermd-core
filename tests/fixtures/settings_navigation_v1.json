@@ -1,0 +1,1786 @@
+{
+  "sections": [
+    {
+      "id": "profile",
+      "label": "Profile"
+    },
+    {
+      "id": "family",
+      "label": "Family & access"
+    },
+    {
+      "id": "formats",
+      "label": "Dates, times & units"
+    },
+    {
+      "id": "appearance",
+      "label": "Appearance"
+    },
+    {
+      "id": "features",
+      "label": "Choose features"
+    },
+    {
+      "id": "notifications",
+      "label": "Notifications & reminders"
+    },
+    {
+      "id": "data",
+      "label": "Your data"
+    },
+    {
+      "id": "plan",
+      "label": "Plan"
+    },
+    {
+      "id": "security",
+      "label": "Security & privacy"
+    },
+    {
+      "id": "advanced",
+      "label": "Advanced"
+    }
+  ],
+  "leaves": [
+    {
+      "id": "home",
+      "web": "/",
+      "android": "home",
+      "ios": "home",
+      "placement": "primary",
+      "registry": [
+        "web",
+        "android",
+        "ios"
+      ],
+      "journey": "Home / native Today or Dashboard",
+      "web_steps": [
+        "nav:Home"
+      ],
+      "android_steps": [
+        "tab:Today"
+      ],
+      "android_text": "Today",
+      "ios_steps": [
+        "Menu",
+        "Dashboard"
+      ],
+      "ios_text": "Hi, Sam Rivera"
+    },
+    {
+      "id": "people",
+      "web": "/people",
+      "android": "people",
+      "ios": "people",
+      "placement": "primary",
+      "registry": [
+        "web",
+        "android",
+        "ios"
+      ],
+      "journey": "People / My profile → existing self redirect",
+      "web_steps": [
+        "nav:People"
+      ],
+      "android_steps": [
+        "search",
+        "People"
+      ],
+      "android_text": "People",
+      "ios_steps": [
+        "Menu",
+        "People"
+      ],
+      "ios_text": "People"
+    },
+    {
+      "id": "assistant",
+      "web": "/assistant",
+      "android": "assistant",
+      "ios": "assistant",
+      "placement": "primary",
+      "registry": [
+        "web",
+        "android",
+        "ios"
+      ],
+      "journey": "Primary → assistant",
+      "web_steps": [
+        "nav:Assistant"
+      ],
+      "android_steps": [
+        "search",
+        "Assistant"
+      ],
+      "android_text": "Assistant",
+      "ios_steps": [
+        "Menu",
+        "Assistant"
+      ],
+      "ios_text": "Assistant"
+    },
+    {
+      "id": "caregiver",
+      "web": "/caregiver",
+      "android": "caregiver",
+      "ios": "caregiver",
+      "placement": "primary",
+      "registry": [
+        "web",
+        "android",
+        "ios"
+      ],
+      "journey": "Primary → caregiver",
+      "web_steps": [
+        "nav:Caregiver"
+      ],
+      "android_steps": [
+        "search",
+        "Caregiver"
+      ],
+      "android_text": "Caregiver overview",
+      "ios_steps": [
+        "Menu",
+        "Caregiver"
+      ],
+      "ios_text": "Caregiver overview"
+    },
+    {
+      "id": "measurements",
+      "web": "/measurements",
+      "android": "measurements",
+      "ios": "measurements",
+      "placement": "primary",
+      "registry": [
+        "web",
+        "android",
+        "ios"
+      ],
+      "journey": "Primary → measurements",
+      "web_steps": [
+        "nav:Measurements"
+      ],
+      "android_steps": [
+        "search",
+        "Measurements"
+      ],
+      "android_text": "Measurements",
+      "ios_steps": [
+        "Menu",
+        "Measurements"
+      ],
+      "ios_text": "Measurements"
+    },
+    {
+      "id": "assessments",
+      "web": "/assessments",
+      "android": "assessments",
+      "ios": "assessments",
+      "placement": "primary",
+      "registry": [
+        "web",
+        "android",
+        "ios"
+      ],
+      "journey": "Primary → assessments",
+      "web_steps": [
+        "nav:Assessments"
+      ],
+      "android_steps": [
+        "search",
+        "Assessments"
+      ],
+      "android_text": "Assessments",
+      "ios_steps": [
+        "Menu",
+        "Assessments"
+      ],
+      "ios_text": "Assessments"
+    },
+    {
+      "id": "episodes",
+      "web": "/episodes",
+      "android": "episodes",
+      "ios": "episodes",
+      "placement": "primary",
+      "registry": [
+        "web",
+        "android",
+        "ios"
+      ],
+      "journey": "Primary → episodes",
+      "web_steps": [
+        "nav:Episodes"
+      ],
+      "android_steps": [
+        "search",
+        "Episodes"
+      ],
+      "android_text": "Episodes",
+      "ios_steps": [
+        "Menu",
+        "Episodes"
+      ],
+      "ios_text": "Episodes"
+    },
+    {
+      "id": "sleep",
+      "web": "/sleep",
+      "android": "sleep",
+      "ios": "sleep",
+      "placement": "primary",
+      "registry": [
+        "web",
+        "android",
+        "ios"
+      ],
+      "journey": "Primary → sleep",
+      "web_steps": [
+        "nav:Sleep"
+      ],
+      "android_steps": [
+        "search",
+        "Sleep"
+      ],
+      "android_text": "Sleep",
+      "ios_steps": [
+        "Menu",
+        "Sleep"
+      ],
+      "ios_text": "Sleep"
+    },
+    {
+      "id": "journal",
+      "web": "/journal",
+      "android": "journal",
+      "ios": "journal",
+      "placement": "primary",
+      "registry": [
+        "web",
+        "android",
+        "ios"
+      ],
+      "journey": "Primary → journal",
+      "web_steps": [
+        "nav:Journal"
+      ],
+      "android_steps": [
+        "search",
+        "Journal"
+      ],
+      "android_text": "Journal",
+      "ios_steps": [
+        "Menu",
+        "Journal"
+      ],
+      "ios_text": "Journal"
+    },
+    {
+      "id": "nutrition",
+      "web": "/nutrition",
+      "android": "nutrition",
+      "ios": "nutrition",
+      "placement": "primary",
+      "registry": [
+        "web",
+        "android",
+        "ios"
+      ],
+      "journey": "Nutrition → Today",
+      "web_steps": [
+        "nav:Nutrition",
+        "nav:Today"
+      ],
+      "android_steps": [
+        "tab:Track",
+        "Nutrition"
+      ],
+      "android_text": "Nutrition",
+      "ios_steps": [
+        "Menu",
+        "Nutrition"
+      ],
+      "ios_text": "Nutrition"
+    },
+    {
+      "id": "nutrition-trends",
+      "web": "/nutrition/trends",
+      "android": "nutrition/trends",
+      "ios": null,
+      "placement": "primary",
+      "registry": [
+        "web",
+        "android"
+      ],
+      "journey": "Nutrition → Trends",
+      "reason": "iOS has no Nutrition Trends registry leaf; pre-existing analytics gap.",
+      "web_steps": [
+        "nav:Nutrition",
+        "nav:Trends"
+      ],
+      "android_steps": [
+        "tab:Track",
+        "Nutrition",
+        "Trends"
+      ],
+      "android_text": "Nutrition"
+    },
+    {
+      "id": "medications",
+      "web": "/medications",
+      "android": "medications",
+      "ios": "medications",
+      "placement": "primary",
+      "registry": [
+        "web",
+        "android",
+        "ios"
+      ],
+      "journey": "Regimen → medications / sole enabled child",
+      "web_steps": [
+        "nav:Regimen",
+        "nav:Medications"
+      ],
+      "android_steps": [
+        "search",
+        "Medications"
+      ],
+      "android_text": "Medications",
+      "ios_steps": [
+        "Menu",
+        "Regimen",
+        "Medications"
+      ],
+      "ios_text": "Medications"
+    },
+    {
+      "id": "supplements",
+      "web": "/supplements",
+      "android": "supplements",
+      "ios": "supplements",
+      "placement": "primary",
+      "registry": [
+        "web",
+        "android",
+        "ios"
+      ],
+      "journey": "Regimen → supplements / sole enabled child",
+      "web_steps": [
+        "nav:Regimen",
+        "nav:Supplements"
+      ],
+      "android_steps": [
+        "search",
+        "Supplements"
+      ],
+      "android_text": "Supplements",
+      "ios_steps": [
+        "Menu",
+        "Regimen",
+        "Supplements"
+      ],
+      "ios_text": "Supplements"
+    },
+    {
+      "id": "exercise",
+      "web": "/exercise",
+      "android": "exercise",
+      "ios": "exercise",
+      "placement": "primary",
+      "registry": [
+        "web",
+        "android",
+        "ios"
+      ],
+      "journey": "Exercise → Overview",
+      "web_steps": [
+        "nav:Exercise",
+        "nav:Overview"
+      ],
+      "android_steps": [
+        "search",
+        "Overview"
+      ],
+      "android_text": "Exercise",
+      "ios_steps": [
+        "Menu",
+        "Exercise",
+        "Overview"
+      ],
+      "ios_text": "Exercise"
+    },
+    {
+      "id": "exercise/strength",
+      "web": "/exercise/strength",
+      "android": "exercise/strength",
+      "ios": "exercise/strength",
+      "placement": "primary",
+      "registry": [
+        "web",
+        "android",
+        "ios"
+      ],
+      "journey": "Exercise → strength",
+      "web_steps": [
+        "nav:Exercise",
+        "nav:Strength"
+      ],
+      "android_steps": [
+        "search",
+        "Strength"
+      ],
+      "android_text": "Strength",
+      "ios_steps": [
+        "Menu",
+        "Exercise",
+        "Strength"
+      ],
+      "ios_text": "Strength"
+    },
+    {
+      "id": "exercise/cardio",
+      "web": "/exercise/cardio",
+      "android": "exercise/cardio",
+      "ios": "exercise/cardio",
+      "placement": "primary",
+      "registry": [
+        "web",
+        "android",
+        "ios"
+      ],
+      "journey": "Exercise → cardio",
+      "web_steps": [
+        "nav:Exercise",
+        "nav:Cardio"
+      ],
+      "android_steps": [
+        "search",
+        "Cardio"
+      ],
+      "android_text": "Cardio",
+      "ios_steps": [
+        "Menu",
+        "Exercise",
+        "Cardio"
+      ],
+      "ios_text": "Cardio"
+    },
+    {
+      "id": "exercise/classes",
+      "web": "/exercise/classes",
+      "android": "exercise/classes",
+      "ios": "exercise/classes",
+      "placement": "primary",
+      "registry": [
+        "web",
+        "android",
+        "ios"
+      ],
+      "journey": "Exercise → classes",
+      "web_steps": [
+        "nav:Exercise",
+        "nav:Classes"
+      ],
+      "android_steps": [
+        "search",
+        "Classes"
+      ],
+      "android_text": "Classes",
+      "ios_steps": [
+        "Menu",
+        "Exercise",
+        "Classes"
+      ],
+      "ios_text": "Classes"
+    },
+    {
+      "id": "exercise/sport",
+      "web": "/exercise/sport",
+      "android": "exercise/sport",
+      "ios": "exercise/sport",
+      "placement": "primary",
+      "registry": [
+        "web",
+        "android",
+        "ios"
+      ],
+      "journey": "Exercise → sport",
+      "web_steps": [
+        "nav:Exercise",
+        "nav:Sport & other"
+      ],
+      "android_steps": [
+        "search",
+        "Sport & other"
+      ],
+      "android_text": "Sport & other",
+      "ios_steps": [
+        "Menu",
+        "Exercise",
+        "Sport & other"
+      ],
+      "ios_text": "Sport & other"
+    },
+    {
+      "id": "treatments",
+      "web": "/treatments",
+      "android": "treatments",
+      "ios": "treatments",
+      "placement": "primary",
+      "registry": [
+        "web",
+        "android",
+        "ios"
+      ],
+      "journey": "Regimen → treatment cycles / sole enabled child",
+      "web_steps": [
+        "nav:Regimen",
+        "nav:Treatment cycles"
+      ],
+      "android_steps": [
+        "search",
+        "Treatment cycles"
+      ],
+      "android_text": "Treatment cycles",
+      "ios_steps": [
+        "Menu",
+        "Regimen",
+        "Treatment cycles"
+      ],
+      "ios_text": "Treatment cycles"
+    },
+    {
+      "id": "cycle",
+      "web": "/cycle",
+      "android": "cycle",
+      "ios": "cycle",
+      "placement": "primary",
+      "registry": [
+        "web",
+        "android",
+        "ios"
+      ],
+      "journey": "Primary tracker / pregnancy-baby child → cycle",
+      "web_steps": [
+        "nav:Cycle"
+      ],
+      "android_steps": [
+        "search",
+        "Cycle"
+      ],
+      "android_text": "Cycle",
+      "ios_steps": [
+        "Menu",
+        "Cycle"
+      ],
+      "ios_text": "Cycle"
+    },
+    {
+      "id": "growth",
+      "web": "/growth",
+      "android": "growth",
+      "ios": "growth",
+      "placement": "primary",
+      "registry": [
+        "web",
+        "android",
+        "ios"
+      ],
+      "journey": "Primary tracker / pregnancy-baby child → growth",
+      "web_steps": [
+        "nav:Pregnancy & baby",
+        "nav:Growth"
+      ],
+      "android_steps": [
+        "search",
+        "Growth"
+      ],
+      "android_text": "Growth charts",
+      "ios_steps": [
+        "Menu",
+        "Reproductive health",
+        "Growth"
+      ],
+      "ios_text": "Growth charts"
+    },
+    {
+      "id": "pregnancy",
+      "web": "/pregnancy",
+      "android": "pregnancy",
+      "ios": "pregnancy",
+      "placement": "primary",
+      "registry": [
+        "web",
+        "android",
+        "ios"
+      ],
+      "journey": "Primary tracker / pregnancy-baby child → pregnancy",
+      "web_steps": [
+        "nav:Pregnancy & baby",
+        "nav:Pregnancy"
+      ],
+      "android_steps": [
+        "search",
+        "Pregnancy"
+      ],
+      "android_text": "Pregnancy",
+      "ios_steps": [
+        "Menu",
+        "Reproductive health",
+        "Pregnancy"
+      ],
+      "ios_text": "Pregnancy"
+    },
+    {
+      "id": "newborn",
+      "web": "/newborn",
+      "android": "newborn",
+      "ios": "newborn",
+      "placement": "primary",
+      "registry": [
+        "web",
+        "android",
+        "ios"
+      ],
+      "journey": "Primary tracker / pregnancy-baby child → newborn",
+      "web_steps": [
+        "nav:Pregnancy & baby",
+        "nav:Newborn"
+      ],
+      "android_steps": [
+        "search",
+        "Newborn"
+      ],
+      "android_text": "Newborn log",
+      "ios_steps": [
+        "Menu",
+        "Reproductive health",
+        "Newborn"
+      ],
+      "ios_text": "Newborn log"
+    },
+    {
+      "id": "medical-history",
+      "web": "/history",
+      "android": "medical-history",
+      "ios": "medical-history",
+      "placement": "primary",
+      "registry": [
+        "web",
+        "android",
+        "ios"
+      ],
+      "journey": "Medical history",
+      "web_steps": [
+        "nav:Medical history"
+      ],
+      "android_steps": [
+        "search",
+        "Medical history"
+      ],
+      "android_text": "Medical history",
+      "ios_steps": [
+        "Menu",
+        "Medical history"
+      ],
+      "ios_text": "Medical history"
+    },
+    {
+      "id": "hubs",
+      "web": "/hubs",
+      "android": "hubs",
+      "ios": "hubs",
+      "placement": "primary",
+      "registry": [
+        "web",
+        "android",
+        "ios"
+      ],
+      "journey": "Condition hubs",
+      "web_steps": [
+        "nav:Condition hubs"
+      ],
+      "android_steps": [
+        "search",
+        "Condition hubs"
+      ],
+      "android_text": "Condition hubs",
+      "ios_steps": [
+        "Menu",
+        "Condition hubs"
+      ],
+      "ios_text": "Condition hubs"
+    },
+    {
+      "id": "documents",
+      "web": "/documents",
+      "android": "documents",
+      "ios": "documents",
+      "placement": "primary",
+      "registry": [
+        "web",
+        "android",
+        "ios"
+      ],
+      "journey": "Records → documents",
+      "web_steps": [
+        "nav:Documents"
+      ],
+      "android_steps": [
+        "search",
+        "Documents"
+      ],
+      "android_text": "Documents",
+      "ios_steps": [
+        "Menu",
+        "Documents"
+      ],
+      "ios_text": "Documents"
+    },
+    {
+      "id": "inbox",
+      "web": "/inbox",
+      "android": "inbox",
+      "ios": "inbox",
+      "placement": "primary",
+      "registry": [
+        "web",
+        "android",
+        "ios"
+      ],
+      "journey": "Records → inbox",
+      "web_steps": [
+        "nav:Inbox"
+      ],
+      "android_steps": [
+        "search",
+        "Inbox"
+      ],
+      "android_text": "Inbox",
+      "ios_steps": [
+        "Menu",
+        "Inbox"
+      ],
+      "ios_text": "Inbox"
+    },
+    {
+      "id": "labs",
+      "web": "/labs",
+      "android": "labs",
+      "ios": "labs",
+      "placement": "primary",
+      "registry": [
+        "web",
+        "android",
+        "ios"
+      ],
+      "journey": "Records → labs",
+      "web_steps": [
+        "nav:Lab results"
+      ],
+      "android_steps": [
+        "search",
+        "Lab results"
+      ],
+      "android_text": "Lab results",
+      "ios_steps": [
+        "Menu",
+        "Lab results"
+      ],
+      "ios_text": "Lab results"
+    },
+    {
+      "id": "immunizations",
+      "web": "/immunizations",
+      "android": "immunizations",
+      "ios": "immunizations",
+      "placement": "primary",
+      "registry": [
+        "web",
+        "android",
+        "ios"
+      ],
+      "journey": "Records → immunizations",
+      "web_steps": [
+        "nav:Immunisations"
+      ],
+      "android_steps": [
+        "search",
+        "Immunisations"
+      ],
+      "android_text": "Immunisations",
+      "ios_steps": [
+        "Menu",
+        "Immunisations"
+      ],
+      "ios_text": "Immunisations"
+    },
+    {
+      "id": "travel",
+      "web": "/travel",
+      "android": "travel",
+      "ios": "travel",
+      "placement": "primary",
+      "registry": [
+        "web",
+        "android",
+        "ios"
+      ],
+      "journey": "Records → travel",
+      "web_steps": [
+        "nav:Travel health"
+      ],
+      "android_steps": [
+        "search",
+        "Travel health"
+      ],
+      "android_text": "Travel health",
+      "ios_steps": [
+        "Menu",
+        "Travel health"
+      ],
+      "ios_text": "Travel health"
+    },
+    {
+      "id": "screening",
+      "web": "/screening",
+      "android": "screening",
+      "ios": "screening",
+      "placement": "primary",
+      "registry": [
+        "web",
+        "android",
+        "ios"
+      ],
+      "journey": "Records → screening",
+      "web_steps": [
+        "nav:Screening"
+      ],
+      "android_steps": [
+        "search",
+        "Screening"
+      ],
+      "android_text": "Screening",
+      "ios_steps": [
+        "Menu",
+        "Screening"
+      ],
+      "ios_text": "Screening"
+    },
+    {
+      "id": "insurance",
+      "web": "/insurance",
+      "android": "insurance",
+      "ios": "insurance",
+      "placement": "primary",
+      "registry": [
+        "web",
+        "android",
+        "ios"
+      ],
+      "journey": "Records → insurance",
+      "web_steps": [
+        "nav:Insurance"
+      ],
+      "android_steps": [
+        "search",
+        "Insurance"
+      ],
+      "android_text": "Insurance",
+      "ios_steps": [
+        "Menu",
+        "Insurance"
+      ],
+      "ios_text": "Insurance"
+    },
+    {
+      "id": "genetics",
+      "web": "/genetics",
+      "android": "genetics",
+      "ios": "genetics",
+      "placement": "primary",
+      "registry": [
+        "web",
+        "android",
+        "ios"
+      ],
+      "journey": "Records → genetics",
+      "web_steps": [
+        "nav:Genetics"
+      ],
+      "android_steps": [
+        "search",
+        "Genetics"
+      ],
+      "android_text": "Genetics",
+      "ios_steps": [
+        "Menu",
+        "Genetics"
+      ],
+      "ios_text": "Genetics"
+    },
+    {
+      "id": "care-team",
+      "web": "/care-team",
+      "android": "careteam",
+      "ios": "careteam",
+      "placement": "primary",
+      "registry": [
+        "web",
+        "android",
+        "ios"
+      ],
+      "journey": "Records → Care team",
+      "web_steps": [
+        "nav:Care team"
+      ],
+      "android_steps": [
+        "search",
+        "Care team"
+      ],
+      "android_text": "Care team",
+      "ios_steps": [
+        "Menu",
+        "Care team"
+      ],
+      "ios_text": "Care team"
+    },
+    {
+      "id": "family-history",
+      "web": "/family-history",
+      "android": "history",
+      "ios": "history",
+      "placement": "primary",
+      "registry": [
+        "web",
+        "android",
+        "ios"
+      ],
+      "journey": "Records → Family history",
+      "web_steps": [
+        "nav:Family history"
+      ],
+      "web_destination": "/family-history?member=mem_self",
+      "android_steps": [
+        "search",
+        "Family history"
+      ],
+      "android_text": "Family & heredity",
+      "ios_steps": [
+        "Menu",
+        "Family history"
+      ],
+      "ios_text": "Family history"
+    },
+    {
+      "id": "calendar",
+      "web": "/calendar",
+      "android": "calendar",
+      "ios": "calendar",
+      "placement": "primary",
+      "registry": [
+        "web",
+        "android",
+        "ios"
+      ],
+      "journey": "Primary → calendar",
+      "web_steps": [
+        "nav:Calendar"
+      ],
+      "android_steps": [
+        "search",
+        "Calendar"
+      ],
+      "android_text": "Calendar",
+      "ios_steps": [
+        "Menu",
+        "Calendar"
+      ],
+      "ios_text": "Calendar"
+    },
+    {
+      "id": "connections",
+      "web": "/connections",
+      "android": "connections",
+      "ios": "connections",
+      "placement": "primary",
+      "registry": [
+        "web",
+        "android",
+        "ios"
+      ],
+      "journey": "Primary → connections",
+      "web_steps": [
+        "nav:Connections"
+      ],
+      "android_steps": [
+        "search",
+        "Connections"
+      ],
+      "android_text": "Connections",
+      "ios_steps": [
+        "Menu",
+        "Connections"
+      ],
+      "ios_text": "Connections"
+    },
+    {
+      "id": "reports",
+      "web": "/reports",
+      "android": "reports",
+      "ios": "reports",
+      "placement": "primary",
+      "registry": [
+        "web",
+        "android",
+        "ios"
+      ],
+      "journey": "Primary → reports",
+      "web_steps": [
+        "nav:Reports"
+      ],
+      "android_steps": [
+        "search",
+        "Reports"
+      ],
+      "android_text": "Reports",
+      "ios_steps": [
+        "Menu",
+        "Reports"
+      ],
+      "ios_text": "Reports"
+    },
+    {
+      "id": "year-review",
+      "web": "/year-review",
+      "android": "yearreview",
+      "ios": "yearreview",
+      "placement": "primary",
+      "registry": [
+        "web",
+        "android",
+        "ios"
+      ],
+      "journey": "Data → Year in review",
+      "web_steps": [
+        "nav:Year in review"
+      ],
+      "android_steps": [
+        "search",
+        "Year in review"
+      ],
+      "android_text": "Year in review",
+      "ios_steps": [
+        "Menu",
+        "Year in review"
+      ],
+      "ios_text": "Year in review"
+    },
+    {
+      "id": "data-quality",
+      "web": "/data-quality",
+      "android": "dataquality",
+      "ios": "dataquality",
+      "placement": "primary",
+      "registry": [
+        "web",
+        "android",
+        "ios"
+      ],
+      "journey": "Data → Data quality",
+      "web_steps": [
+        "nav:Data quality"
+      ],
+      "android_steps": [
+        "search",
+        "Data quality"
+      ],
+      "android_text": "Data quality",
+      "ios_steps": [
+        "Menu",
+        "Data quality"
+      ],
+      "ios_text": "Data quality"
+    },
+    {
+      "id": "your-data",
+      "web": "/your-data",
+      "android": "your-data",
+      "ios": "your-data",
+      "placement": "primary",
+      "registry": [
+        "web",
+        "android",
+        "ios"
+      ],
+      "journey": "Your data",
+      "web_steps": [
+        "nav:Your data"
+      ],
+      "android_steps": [
+        "search",
+        "Your data"
+      ],
+      "android_text": "Your data",
+      "ios_steps": [
+        "Menu",
+        "Your data"
+      ],
+      "ios_text": "Your data"
+    },
+    {
+      "id": "allergies",
+      "web": "/allergies",
+      "android": "allergies",
+      "ios": "allergies",
+      "placement": "utility",
+      "registry": [
+        "web",
+        "android",
+        "ios"
+      ],
+      "journey": "Medical history → Allergies; My profile/People detail → Allergies (selected person)",
+      "web_steps": [
+        "nav:Medical history",
+        "page:Allergies"
+      ],
+      "web_destination": "/allergies?member=mem_self",
+      "android_steps": [
+        "tab:Records",
+        "Medical history",
+        "Allergies"
+      ],
+      "android_text": "Allergies & intolerances",
+      "ios_steps": [
+        "Menu",
+        "Medical history",
+        "Allergies"
+      ],
+      "ios_text": "Allergies & intolerances"
+    },
+    {
+      "id": "reminders",
+      "web": "/reminders",
+      "android": "reminders",
+      "ios": "reminders",
+      "placement": "utility",
+      "registry": [
+        "web",
+        "android",
+        "ios"
+      ],
+      "journey": "Calendar → Reminders; Settings → Notifications & reminders → Reminders",
+      "web_steps": [
+        "nav:Calendar",
+        "page:Reminders"
+      ],
+      "android_steps": [
+        "tab:More",
+        "Calendar",
+        "Calendar options",
+        "Measurement reminders"
+      ],
+      "android_text": "Reminders",
+      "ios_steps": [
+        "Menu",
+        "Calendar",
+        "Measurement reminders"
+      ],
+      "ios_text": "Reminders"
+    },
+    {
+      "id": "notifications",
+      "web": "/notifications",
+      "android": "notifications",
+      "ios": "notifications",
+      "placement": "utility",
+      "registry": [
+        "web",
+        "android",
+        "ios"
+      ],
+      "journey": "Existing notification affordance; Settings → Notifications & reminders → Notifications",
+      "web_steps": [
+        "section:Notifications & reminders",
+        "notifications:Notifications"
+      ],
+      "android_steps": [
+        "tab:More",
+        "Settings",
+        "section:notifications",
+        "Notifications"
+      ],
+      "android_text": "Notifications",
+      "ios_steps": [
+        "Menu",
+        "Settings",
+        "Notifications & reminders",
+        "Notifications"
+      ],
+      "ios_text": "Notifications"
+    },
+    {
+      "id": "sharing",
+      "web": "/sharing",
+      "android": "sharing",
+      "ios": "sharing",
+      "placement": "utility",
+      "registry": [
+        "web",
+        "android",
+        "ios"
+      ],
+      "journey": "Settings → Family & access → Sharing & access (including solo)",
+      "web_steps": [
+        "section:Family & access",
+        "family:Sharing & access"
+      ],
+      "android_steps": [
+        "tab:More",
+        "Settings",
+        "section:family",
+        "Sharing & access"
+      ],
+      "android_text": "Shared links",
+      "ios_steps": [
+        "Menu",
+        "Settings",
+        "Family & access",
+        "Sharing & access"
+      ],
+      "ios_text": "Sharing & access"
+    },
+    {
+      "id": "users",
+      "web": "/users",
+      "android": "users",
+      "ios": "users",
+      "placement": "utility",
+      "registry": [
+        "web",
+        "android",
+        "ios"
+      ],
+      "journey": "Settings → Family & access → People with sign-in access (unless soloUsers)",
+      "web_steps": [
+        "section:Family & access",
+        "family:People with sign-in access"
+      ],
+      "android_steps": [
+        "tab:More",
+        "Settings",
+        "section:family",
+        "People with sign-in access"
+      ],
+      "android_text": "Users",
+      "ios_steps": [
+        "Menu",
+        "Settings",
+        "Family & access",
+        "People with sign-in access"
+      ],
+      "ios_text": "Users"
+    },
+    {
+      "id": "integrations",
+      "web": "/integrations",
+      "android": "integrations",
+      "ios": "integrations",
+      "placement": "utility",
+      "registry": [
+        "web",
+        "android",
+        "ios"
+      ],
+      "journey": "Your data / Settings → Your data → Integrations",
+      "web_steps": [
+        "nav:Your data",
+        "page:Integrations"
+      ],
+      "android_steps": [
+        "tab:More",
+        "Your data",
+        "Integrations"
+      ],
+      "android_text": "Where readings come from",
+      "ios_steps": [
+        "Menu",
+        "Your data",
+        "Integrations"
+      ],
+      "ios_text": "Integrations"
+    },
+    {
+      "id": "import-data",
+      "web": "/import-data",
+      "android": "import-data",
+      "ios": "import-data",
+      "placement": "utility",
+      "registry": [
+        "web",
+        "android",
+        "ios"
+      ],
+      "journey": "Your data / Settings → Your data → Import data",
+      "web_steps": [
+        "nav:Your data",
+        "page:Import data"
+      ],
+      "android_steps": [
+        "tab:More",
+        "Your data",
+        "Import data"
+      ],
+      "android_text": "Import",
+      "ios_steps": [
+        "Menu",
+        "Your data",
+        "Import data"
+      ],
+      "ios_text": "Import data"
+    },
+    {
+      "id": "audit",
+      "web": "/audit",
+      "android": "audit",
+      "ios": "audit",
+      "placement": "utility",
+      "registry": [
+        "web",
+        "android",
+        "ios"
+      ],
+      "journey": "Settings → Security & privacy → Activity log",
+      "web_steps": [
+        "section:Security & privacy",
+        "security:Activity log"
+      ],
+      "android_steps": [
+        "tab:More",
+        "Settings",
+        "section:security",
+        "Activity log"
+      ],
+      "android_text": "Activity log",
+      "ios_steps": [
+        "Menu",
+        "Settings",
+        "Security & privacy",
+        "Activity log"
+      ],
+      "ios_text": "Activity log"
+    },
+    {
+      "id": "support",
+      "web": "/support",
+      "android": "support",
+      "ios": "support",
+      "placement": "utility",
+      "registry": [
+        "web",
+        "android",
+        "ios"
+      ],
+      "journey": "Help → Contact support (operator flag; incoming reply deep links)",
+      "web_steps": [
+        "Help center",
+        "page:Contact support"
+      ],
+      "android_steps": [
+        "tab:More",
+        "Help",
+        "Contact support"
+      ],
+      "android_text": "Support",
+      "ios_steps": [
+        "Menu",
+        "Help",
+        "Contact support"
+      ],
+      "ios_text": "Support"
+    },
+    {
+      "id": "settings",
+      "web": "/settings",
+      "android": "settings",
+      "ios": "settings",
+      "placement": "pinned",
+      "registry": [
+        "web",
+        "android",
+        "ios"
+      ],
+      "journey": "Pinned Settings",
+      "web_steps": [
+        "Settings"
+      ],
+      "android_steps": [
+        "tab:More",
+        "Settings"
+      ],
+      "android_text": "Profile",
+      "ios_steps": [
+        "Menu",
+        "Settings"
+      ],
+      "ios_text": "Profile"
+    },
+    {
+      "id": "help",
+      "web": "/help",
+      "android": "help",
+      "ios": "help",
+      "placement": "pinned",
+      "registry": [
+        "web",
+        "android",
+        "ios"
+      ],
+      "journey": "Pinned Help",
+      "web_steps": [
+        "Help center"
+      ],
+      "android_steps": [
+        "tab:More",
+        "Help"
+      ],
+      "android_text": "Help",
+      "ios_steps": [
+        "Menu",
+        "Help"
+      ],
+      "ios_text": "Help center"
+    },
+    {
+      "id": "security",
+      "web": "/security",
+      "android": "security",
+      "ios": "security",
+      "placement": "utility",
+      "registry": [
+        "android",
+        "ios"
+      ],
+      "journey": "Settings → Security & privacy",
+      "web_steps": [
+        "section:Security & privacy",
+        "security:Open security settings →"
+      ],
+      "android_steps": [
+        "tab:More",
+        "Settings",
+        "section:security",
+        "Open security settings"
+      ],
+      "android_text": "Security",
+      "ios_steps": [
+        "Menu",
+        "Settings",
+        "Security & privacy",
+        "Open security settings"
+      ],
+      "ios_text": "Security"
+    },
+    {
+      "id": "developer",
+      "web": "/developer",
+      "android": "api-keys",
+      "ios": "api-keys",
+      "placement": "utility",
+      "registry": [],
+      "journey": "Settings → Advanced → Developer/API keys (public_api and role gates)",
+      "web_steps": [
+        "section:Advanced",
+        "advanced:Open developer settings →"
+      ],
+      "android_steps": [
+        "tab:More",
+        "Settings",
+        "section:advanced",
+        "API keys"
+      ],
+      "android_text": "API keys",
+      "ios_steps": [
+        "Menu",
+        "Settings",
+        "Advanced",
+        "API keys"
+      ],
+      "ios_text": "API keys"
+    },
+    {
+      "id": "plan",
+      "web": "/settings#plan",
+      "android": "plan-usage",
+      "ios": "settings?panel=plan",
+      "placement": "utility",
+      "registry": [
+        "android"
+      ],
+      "journey": "Settings → Plan / Android Plan & usage",
+      "web_steps": [
+        "section:Plan"
+      ],
+      "android_steps": [
+        "tab:More",
+        "Settings",
+        "section:plan",
+        "Plan & limits"
+      ],
+      "android_text": "Plan & limits",
+      "ios_steps": [
+        "Menu",
+        "Settings",
+        "Plan"
+      ],
+      "ios_text": "Plan"
+    },
+    {
+      "id": "devices",
+      "web": "/security",
+      "android": "devices",
+      "ios": "security",
+      "placement": "utility",
+      "registry": [
+        "android"
+      ],
+      "journey": "Settings → Security & privacy → Signed-in devices (inline on web/iOS)",
+      "web_steps": [
+        "section:Security & privacy",
+        "security:Signed-in devices"
+      ],
+      "web_destination": "/security#devices",
+      "android_steps": [
+        "tab:More",
+        "Settings",
+        "section:security",
+        "Signed-in devices"
+      ],
+      "android_text": "Devices",
+      "ios_steps": [
+        "Menu",
+        "Settings",
+        "Security & privacy",
+        "Signed-in devices"
+      ],
+      "ios_text": "Security"
+    },
+    {
+      "id": "me",
+      "web": null,
+      "android": "me",
+      "ios": "me",
+      "placement": "primary",
+      "registry": [
+        "android",
+        "ios"
+      ],
+      "journey": "Native More/menu → Me",
+      "reason": "Web Unified Home replaces the standalone Me route.",
+      "android_steps": [
+        "search",
+        "Me"
+      ],
+      "android_text": "More about your health",
+      "ios_steps": [
+        "Menu",
+        "Me"
+      ],
+      "ios_text": "Taking"
+    },
+    {
+      "id": "search",
+      "web": null,
+      "android": "search",
+      "ios": "search",
+      "placement": "primary",
+      "registry": [
+        "android",
+        "ios"
+      ],
+      "journey": "Native Search / web header palette",
+      "reason": "Web search is a header affordance, not a registry leaf.",
+      "android_steps": [
+        "search"
+      ],
+      "android_text": "Search",
+      "ios_steps": [
+        "Menu",
+        "Search"
+      ],
+      "ios_text": "Search"
+    },
+    {
+      "id": "health",
+      "web": null,
+      "android": "health",
+      "ios": "health",
+      "placement": "utility",
+      "registry": [
+        "android",
+        "ios"
+      ],
+      "journey": "Settings → Your data → Health (Health Connect / Apple Health)",
+      "reason": "Native health-source screens have no web registry leaf.",
+      "android_steps": [
+        "tab:More",
+        "Settings",
+        "section:data",
+        "Health Connect"
+      ],
+      "android_text": "Health Connect",
+      "ios_steps": [
+        "Menu",
+        "Settings",
+        "Your data",
+        "Apple Health"
+      ],
+      "ios_text": "Health"
+    },
+    {
+      "id": "family-tree",
+      "web": "/people",
+      "android": "family-tree",
+      "ios": "people",
+      "placement": "primary",
+      "registry": [],
+      "journey": "People → Family tree; Android More → Family tree",
+      "web_steps": [
+        "nav:People"
+      ],
+      "android_steps": [
+        "tab:More",
+        "People",
+        "Family tree"
+      ],
+      "android_text": "Family tree",
+      "ios_steps": [
+        "Menu",
+        "People"
+      ],
+      "ios_text": "People"
+    },
+    {
+      "id": "all-entries",
+      "web": null,
+      "android": "all-entries",
+      "ios": null,
+      "placement": "primary",
+      "registry": [],
+      "journey": "Android Track → All entries",
+      "reason": "All entries is an Android Track route, absent from the web/iOS registries.",
+      "android_steps": [
+        "tab:Track",
+        "All entries"
+      ],
+      "android_text": "Everything logged"
+    },
+    {
+      "id": "intimacy_log",
+      "web": "/intimacy",
+      "android": "intimacy",
+      "ios": "intimacy",
+      "placement": "primary",
+      "registry": [
+        "web",
+        "android",
+        "ios"
+      ],
+      "journey": "Primary → Intimacy (own page, gated by intimacy_log alone; Cycle may be off)",
+      "web_steps": [
+        "nav:Intimacy"
+      ],
+      "android_steps": [
+        "search",
+        "Intimacy"
+      ],
+      "android_text": "Intimacy",
+      "ios_steps": [
+        "Menu",
+        "Intimacy"
+      ],
+      "ios_text": "Intimacy"
+    }
+  ],
+  "hideable_keys": [
+    "assistant",
+    "caregiver",
+    "assessments",
+    "episodes",
+    "sleep",
+    "journal",
+    "nutrition",
+    "medications",
+    "supplements",
+    "exercise",
+    "exercise_classes",
+    "treatments",
+    "cycle",
+    "intimacy_log",
+    "pregnancy",
+    "newborn",
+    "growth",
+    "condition_hubs",
+    "documents",
+    "email_in",
+    "labs",
+    "immunizations",
+    "travel",
+    "screening",
+    "care_team",
+    "insurance",
+    "family_history",
+    "genetics",
+    "connections",
+    "reports",
+    "year_review",
+    "data_quality"
+  ],
+  "existing_hidden": [
+    "cycle",
+    "journal",
+    "future_key"
+  ],
+  "starter_simulation_visible_optional": [
+    "documents",
+    "medications"
+  ],
+  "usage_cases": [
+    {
+      "id": "solo",
+      "member_seats": 1,
+      "members_used": 1,
+      "user_seats": 1,
+      "users_used": 1,
+      "soloMembers": true,
+      "soloUsers": true
+    },
+    {
+      "id": "people-downgrade",
+      "member_seats": 1,
+      "members_used": 2,
+      "user_seats": 1,
+      "users_used": 1,
+      "soloMembers": false,
+      "soloUsers": true
+    },
+    {
+      "id": "logins-downgrade",
+      "member_seats": 1,
+      "members_used": 1,
+      "user_seats": 1,
+      "users_used": 2,
+      "soloMembers": true,
+      "soloUsers": false
+    },
+    {
+      "id": "family",
+      "member_seats": 5,
+      "members_used": 2,
+      "user_seats": 3,
+      "users_used": 2,
+      "soloMembers": false,
+      "soloUsers": false
+    }
+  ]
+}

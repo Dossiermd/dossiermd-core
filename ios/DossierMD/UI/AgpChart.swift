@@ -1,0 +1,201 @@
+import SwiftUI
+
+// The ambulatory-glucose-profile (AGP) day overlay — the base iOS renderer.
+//
+// Every day in the window collapses onto ONE 24-hour clock as a p5/p25/p50/p75/p95 envelope.
+// Live callers pass the server summary's `profile` (computed over every reading in the window);
+// the pure builders below exist for the shared vectors and offline/reference conformance only.
+// A slot with no readings is a gap — runs are drawn separately and never bridged — and slots
+// are cut in the person's own time zone.
+//
+// TWIN: web components/AgpChart.tsx ↔ Android ui/AgpChart.kt ↔ server
+// app/services/measurement_summary.py `_agp_profile`; vectors in
+// tests/fixtures/measurement_summary_policy_v1.json "agp".
+
+/// Linear-interpolation quantile over a pre-sorted list. Twin of the server's `_quantile`.
+func agpQuantile(_ sorted: [Double], _ q: Double) -> Double? {
+    guard !sorted.isEmpty else { return nil }
+    if sorted.count == 1 { return sorted[0] }
+    let pos = q * TimeInterval(sorted.count - 1)
+    let lo = Int(pos.rounded(.down))
+    let hi = Int(pos.rounded(.up))
+    if lo == hi { return sorted[lo] }
+    return sorted[lo] + (sorted[hi] - sorted[lo]) * (pos - TimeInterval(lo))
+}
+
+/// Usable slots (every percentile present), in slot order. A missing percentile is a gap.
+func agpUsable(_ profile: [AgpSlot]) -> [AgpSlot] {
+    profile.filter { $0.p5 != nil && $0.p25 != nil && $0.p50 != nil && $0.p75 != nil && $0.p95 != nil }
+        .sorted { $0.slot < $1.slot }
+}
+
+/// Split a profile into runs of consecutive slots, so a gap renders as a gap.
+func agpRuns(_ profile: [AgpSlot]) -> [[AgpSlot]] {
+    var runs: [[AgpSlot]] = []
+    var run: [AgpSlot] = []
+    var prev: Int?
+    for p in profile.sorted(by: { $0.slot < $1.slot }) {
+        if let prev, p.slot != prev + 1 {
+            if !run.isEmpty { runs.append(run) }
+            run = []
+        }
+        run.append(p)
+        prev = p.slot
+    }
+    if !run.isEmpty { runs.append(run) }
+    return runs
+}
+
+/// Conformance builder over COMPLETE canonical inputs (tests and offline references only — a
+/// live chart reads `summary.profile`). Each reading passes the canonical projection first;
+/// an excluded or unknown canonical lane never enters a slot.
+func agpProfile(_ readings: [MeasurementOut], slots: Int = 48, zone: TimeZone) -> [AgpSlot] {
+    guard slots >= 1 else { return [] }
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = zone
+    var buckets: [Int: [Double]] = [:]
+    for m in readings {
+        guard let c = measurementForComputation(m), let ms = isoMillis(c.measured_at) else { continue }
+        let local = calendar.dateComponents([.hour, .minute], from: Date(timeIntervalSince1970: TimeInterval(ms) / 1000))
+        let minute = (local.hour ?? 0) * 60 + (local.minute ?? 0)
+        let slot = min(slots - 1, minute * slots / 1440)
+        buckets[slot, default: []].append(c.value)
+    }
+    return buckets.keys.sorted().map { slot in
+        let vals = buckets[slot]!.sorted()
+        return AgpSlot(from_minute: slot * 1440 / slots, n: vals.count,
+                       p25: agpQuantile(vals, 0.25), p5: agpQuantile(vals, 0.05), p50: agpQuantile(vals, 0.5),
+                       p75: agpQuantile(vals, 0.75), p95: agpQuantile(vals, 0.95),
+                       slot: slot, to_minute: (slot + 1) * 1440 / slots)
+    }
+}
+
+/// The Y-axis title. TWIN: web `agpYAxisTitle` ↔ Android `agpYAxisTitle`.
+func agpYAxisTitle(_ unit: String?) -> String {
+    let u = (unit ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    return u.isEmpty ? "Glucose" : "Glucose (\(u))"
+}
+
+private func agpNumber(_ v: Double) -> String {
+    v == v.rounded() ? String(Int(v)) : String(format: "%.1f", v)
+}
+
+private func agpClock(_ minute: Int) -> String {
+    fmtTime(String(format: "%02d:%02d", (minute / 60) % 24, minute % 60))
+}
+
+struct AgpChart: View {
+    let profile: [AgpSlot]
+    let unit: String?
+    let low: Double?
+    let high: Double?
+    var label: String = "Daily pattern"
+
+    private var usable: [AgpSlot] { agpUsable(profile) }
+
+    private var extent: (min: Double, max: Double) {
+        let vals = usable.flatMap { [$0.p5!, $0.p95!] }
+        var lo = min(vals.min() ?? 0, low ?? .infinity)
+        var hi = max(vals.max() ?? 1, high ?? -.infinity)
+        if lo == hi { lo -= 1; hi += 1 }
+        let pad = (hi - lo) * 0.08
+        return (lo - pad, hi + pad)
+    }
+
+    private var textAlternative: String {
+        let medians = usable.map { $0.p50! }
+        let u = (unit ?? "").isEmpty ? "" : " \(unit!)"
+        let peak = usable[medians.firstIndex(of: medians.max()!)!]
+        return "\(label): every day in this window overlaid on one 24-hour clock. " +
+            "Median \(agpNumber(medians.min()!))\(u) to \(agpNumber(medians.max()!))\(u), " +
+            "highest around \(agpClock(peak.from_minute))."
+    }
+
+    // Rotation does not change layout: at accessibility text sizes a rotated title is longer
+    // than the plot is tall and overflows it, so the title moves above the plot instead.
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    private var yAxisTitle: some View {
+        Text(agpYAxisTitle(unit))
+            .font(.caption2.weight(.medium))
+            .foregroundStyle(Color.brandMutedFg)
+    }
+
+    var body: some View {
+        if usable.count < 2 {
+            Text("Not enough readings across the day to show a pattern yet.")
+                .font(.footnote)
+                .foregroundStyle(Color.brandMutedFg)
+        } else {
+            let range = extent
+            VStack(alignment: .leading, spacing: 4) {
+                Text(label).font(.caption.weight(.medium)).foregroundStyle(Color.brandMutedFg)
+                if dynamicTypeSize.isAccessibilitySize {
+                    yAxisTitle.fixedSize(horizontal: false, vertical: true)
+                }
+                HStack(alignment: .center, spacing: 4) {
+                    // Visible Y-axis title beside the plot, so grouping the Canvas cannot hide it.
+                    if !dynamicTypeSize.isAccessibilitySize {
+                        yAxisTitle
+                            .fixedSize()
+                            .rotationEffect(.degrees(-90))
+                            .frame(width: 18)
+                    }
+                    VStack(alignment: .trailing, spacing: 0) {
+                        Text(agpNumber(range.max)).font(.caption2).monospacedDigit()
+                        Spacer()
+                        Text(agpNumber(range.min)).font(.caption2).monospacedDigit()
+                    }
+                    .foregroundStyle(Color.brandMutedFg)
+                    Canvas { ctx, size in
+                        func x(_ p: AgpSlot) -> CGFloat { CGFloat(p.from_minute + p.to_minute) / 2 / 1440 * size.width }
+                        func y(_ v: Double) -> CGFloat { (1 - CGFloat((v - range.min) / (range.max - range.min))) * size.height }
+                        if let low, let high {
+                            let top = y(high)
+                            ctx.fill(Path(CGRect(x: 0, y: top, width: size.width, height: max(0, y(low) - top))),
+                                     with: .color(Color.brandSuccess.opacity(0.12)))
+                        }
+                        for run in agpRuns(usable) {
+                            func band(_ lo: KeyPath<AgpSlot, Double?>, _ hi: KeyPath<AgpSlot, Double?>) -> Path {
+                                var path = Path()
+                                for (i, p) in run.enumerated() {
+                                    let point = CGPoint(x: x(p), y: y(p[keyPath: hi]!))
+                                    if i == 0 { path.move(to: point) } else { path.addLine(to: point) }
+                                }
+                                for p in run.reversed() { path.addLine(to: CGPoint(x: x(p), y: y(p[keyPath: lo]!))) }
+                                path.closeSubpath()
+                                return path
+                            }
+                            ctx.fill(band(\.p5, \.p95), with: .color(Color.brandPrimary.opacity(0.12)))
+                            ctx.fill(band(\.p25, \.p75), with: .color(Color.brandPrimary.opacity(0.28)))
+                            var median = Path()
+                            for (i, p) in run.enumerated() {
+                                let point = CGPoint(x: x(p), y: y(p.p50!))
+                                if i == 0 { median.move(to: point) } else { median.addLine(to: point) }
+                            }
+                            ctx.stroke(median, with: .color(Color.brandPrimary), lineWidth: 2)
+                        }
+                    }
+                    .frame(height: 150)
+                    .accessibilityLabel(textAlternative)
+                }
+                HStack {
+                    ForEach([0, 360, 720, 1080, 1440], id: \.self) { minute in
+                        Text(agpClock(minute)).font(.caption2).monospacedDigit()
+                        if minute != 1440 { Spacer() }
+                    }
+                }
+                .foregroundStyle(Color.brandMutedFg)
+                .padding(.leading, 40)
+                Text("Time of day")
+                    .font(.caption2.weight(.medium))
+                    .foregroundStyle(Color.brandMutedFg)
+                    .frame(maxWidth: .infinity)
+                Text("Every day in this window on one clock — median line, with the middle 50% and 5–95% of readings shaded. Gaps are times with no readings.")
+                    .font(.caption2)
+                    .foregroundStyle(Color.brandMutedFg)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+}

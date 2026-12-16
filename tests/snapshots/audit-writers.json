@@ -1,0 +1,3947 @@
+[
+  {
+    "path": "app/api/admin.py",
+    "function": "admin_users",
+    "action": "AuditAction.admin_user_list",
+    "arguments": {},
+    "argument_class": "identity",
+    "classification": "I"
+  },
+  {
+    "path": "app/api/admin.py",
+    "function": "admin_erasure_retry",
+    "action": "AuditAction.admin_erasure_retry",
+    "arguments": {
+      "resource": "f\"erasure{'-side-effect' if effect else ''}:{request_id}\""
+    },
+    "argument_class": "dynamic",
+    "classification": "D"
+  },
+  {
+    "path": "app/api/admin.py",
+    "function": "admin_update_user",
+    "action": "AuditAction.admin_user_activate if req.is_active else AuditAction.admin_user_deactivate",
+    "arguments": {
+      "resource": "str(user.id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/api/admin.py",
+    "function": "admin_food_sync",
+    "action": "AuditAction.admin_food_sync",
+    "arguments": {
+      "resource": "source"
+    },
+    "argument_class": "forwarded",
+    "classification": "D"
+  },
+  {
+    "path": "app/api/admin.py",
+    "function": "admin_food_import",
+    "action": "AuditAction.admin_food_import",
+    "arguments": {},
+    "argument_class": "identity",
+    "classification": "I"
+  },
+  {
+    "path": "app/api/admin.py",
+    "function": "admin_code_import",
+    "action": "AuditAction.admin_code_import",
+    "arguments": {},
+    "argument_class": "identity",
+    "classification": "I"
+  },
+  {
+    "path": "app/api/admin.py",
+    "function": "admin_supplement_import",
+    "action": "AuditAction.admin_supplement_import",
+    "arguments": {},
+    "argument_class": "identity",
+    "classification": "I"
+  },
+  {
+    "path": "app/api/admin.py",
+    "function": "admin_reindex_family",
+    "action": "AuditAction.rag_index",
+    "arguments": {
+      "resource": "str(family.id)",
+      "reason": "f\"operator reindex (full={full})\""
+    },
+    "argument_class": "dynamic",
+    "classification": "D"
+  },
+  {
+    "path": "app/api/admin.py",
+    "function": "admin_run_compaction",
+    "action": "AuditAction.admin_measurement_compaction",
+    "arguments": {
+      "reason": "f\"mode={mode}\""
+    },
+    "argument_class": "dynamic",
+    "classification": "D"
+  },
+  {
+    "path": "app/api/admin.py",
+    "function": "create_admin",
+    "action": "AuditAction.admin_account_create",
+    "arguments": {
+      "resource": "str(admin.id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/api/admin.py",
+    "function": "update_admin",
+    "action": "AuditAction.admin_account_update",
+    "arguments": {
+      "resource": "str(admin.id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/api/admin.py",
+    "function": "delete_admin",
+    "action": "AuditAction.admin_account_delete",
+    "arguments": {
+      "resource": "str(admin.id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/api/admin.py",
+    "function": "create_feature_flag",
+    "action": "AuditAction.feature_flag_create",
+    "arguments": {
+      "resource": "flag.key"
+    },
+    "argument_class": "dynamic",
+    "classification": "D"
+  },
+  {
+    "path": "app/api/admin.py",
+    "function": "update_feature_flag",
+    "action": "AuditAction.feature_flag_update",
+    "arguments": {
+      "resource": "flag.key"
+    },
+    "argument_class": "dynamic",
+    "classification": "D"
+  },
+  {
+    "path": "app/api/admin.py",
+    "function": "delete_feature_flag",
+    "action": "AuditAction.feature_flag_delete",
+    "arguments": {
+      "resource": "flag.key"
+    },
+    "argument_class": "dynamic",
+    "classification": "D"
+  },
+  {
+    "path": "app/api/admin.py",
+    "function": "set_admin_integration",
+    "action": "AuditAction.integration_set",
+    "arguments": {
+      "resource": "fk"
+    },
+    "argument_class": "forwarded",
+    "classification": "D"
+  },
+  {
+    "path": "app/api/admin.py",
+    "function": "put_ai_settings",
+    "action": "AuditAction.instance_setting_set",
+    "arguments": {},
+    "argument_class": "identity",
+    "classification": "I"
+  },
+  {
+    "path": "app/api/assessments.py",
+    "function": "list_assessments",
+    "action": "AuditAction.assessment_read",
+    "arguments": {
+      "resource": "str(member_id) if member_id else \"all\""
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/api/assessments.py",
+    "function": "create_assessment",
+    "action": "AuditAction.assessment_read",
+    "arguments": {
+      "resource": "str(replayed.id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/api/assessments.py",
+    "function": "update_assessment",
+    "action": "AuditAction.assessment_update if changed else AuditAction.assessment_read",
+    "arguments": {
+      "resource": "str(assessment_id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/api/assessments.py",
+    "function": "delete_assessment",
+    "action": "AuditAction.assessment_delete",
+    "arguments": {
+      "resource": "str(assessment_id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/api/assistant.py",
+    "function": "_allow_ai_chat",
+    "action": "AuditAction.rag_query",
+    "arguments": {
+      "reason": "\"external_ai_disclosure\""
+    },
+    "argument_class": "fixed",
+    "classification": "F"
+  },
+  {
+    "path": "app/api/assistant.py",
+    "function": "delete_thread",
+    "action": "AuditAction.assistant_thread_delete",
+    "arguments": {
+      "resource": "str(thread_id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/api/auth.py",
+    "function": "_finalize_signin",
+    "action": "AuditAction.login",
+    "arguments": {
+      "resource": "f\"device:{device.id}\" if device is not None else None",
+      "reason": "\"new device\" if is_new else None"
+    },
+    "argument_class": "dynamic",
+    "classification": "F"
+  },
+  {
+    "path": "app/api/auth.py",
+    "function": "_enforced_signin",
+    "action": "AuditAction.login",
+    "arguments": {
+      "resource": "f\"device:{device.id}\" if device is not None else None",
+      "reason": "\"new device\" if is_new else None"
+    },
+    "argument_class": "dynamic",
+    "classification": "F"
+  },
+  {
+    "path": "app/api/auth.py",
+    "function": "_complete_invite_graduation",
+    "action": "AuditAction.member_moveout",
+    "arguments": {
+      "resource": "str(member.id)",
+      "reason": "f\"retention={retention}\""
+    },
+    "argument_class": "dynamic",
+    "classification": "D"
+  },
+  {
+    "path": "app/api/auth.py",
+    "function": "_enforced_factor_replacement",
+    "action": "_FACTOR_AUDIT[kind]",
+    "arguments": {},
+    "argument_class": "identity",
+    "classification": "I"
+  },
+  {
+    "path": "app/api/auth.py",
+    "function": "twofa_verify",
+    "action": "AuditAction.twofa_verify_failed",
+    "arguments": {},
+    "argument_class": "identity",
+    "classification": "I"
+  },
+  {
+    "path": "app/api/auth.py",
+    "function": "change_password",
+    "action": "AuditAction.password_change",
+    "arguments": {},
+    "argument_class": "identity",
+    "classification": "I"
+  },
+  {
+    "path": "app/api/auth.py",
+    "function": "_enforced_password_replacement",
+    "action": "AuditAction.password_change",
+    "arguments": {},
+    "argument_class": "identity",
+    "classification": "I"
+  },
+  {
+    "path": "app/api/auth.py",
+    "function": "change_email",
+    "action": "AuditAction.email_change",
+    "arguments": {
+      "reason": "\"email changed\""
+    },
+    "argument_class": "fixed",
+    "classification": "F"
+  },
+  {
+    "path": "app/api/auth.py",
+    "function": "reset_password",
+    "action": "AuditAction.password_change",
+    "arguments": {
+      "reason": "\"reset\""
+    },
+    "argument_class": "fixed",
+    "classification": "F"
+  },
+  {
+    "path": "app/api/auth.py",
+    "function": "recover_account",
+    "action": "AuditAction.password_change",
+    "arguments": {
+      "reason": "\"recovery-phrase reset\""
+    },
+    "argument_class": "fixed",
+    "classification": "F"
+  },
+  {
+    "path": "app/api/auth.py",
+    "function": "logout",
+    "action": "AuditAction.logout",
+    "arguments": {
+      "resource": "f\"device:{current.device_id}\""
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/api/auth.py",
+    "function": "step_up",
+    "action": "AuditAction.recent_auth",
+    "arguments": {
+      "reason": "\"Action recorded.\""
+    },
+    "argument_class": "fixed",
+    "classification": "F"
+  },
+  {
+    "path": "app/api/auth.py",
+    "function": "twofa_enable",
+    "action": "AuditAction.twofa_enable if initial else AuditAction.twofa_recovery_reissue",
+    "arguments": {},
+    "argument_class": "identity",
+    "classification": "I"
+  },
+  {
+    "path": "app/api/auth.py",
+    "function": "twofa_disable",
+    "action": "AuditAction.twofa_disable",
+    "arguments": {},
+    "argument_class": "identity",
+    "classification": "I"
+  },
+  {
+    "path": "app/api/auth_email.py",
+    "function": "_apply_user_challenge",
+    "action": "AuditAction.email_change",
+    "arguments": {
+      "reason": "\"email changed (verified)\""
+    },
+    "argument_class": "fixed",
+    "classification": "F"
+  },
+  {
+    "path": "app/api/auth_email.py",
+    "function": "_apply_user_challenge",
+    "action": "AuditAction.email_verify",
+    "arguments": {
+      "reason": "\"email verified\""
+    },
+    "argument_class": "fixed",
+    "classification": "F"
+  },
+  {
+    "path": "app/api/breakglass.py",
+    "function": "create_grant",
+    "action": "AuditAction.break_glass_grant",
+    "arguments": {
+      "resource": "str(req.member_id)",
+      "reason": "f\"private={'yes' if req.include_private else 'no'}, {req.delay_hours}h window\""
+    },
+    "argument_class": "dynamic",
+    "classification": "D"
+  },
+  {
+    "path": "app/api/breakglass.py",
+    "function": "update_grant",
+    "action": "AuditAction.break_glass_grant",
+    "arguments": {
+      "resource": "str(grant.member_id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/api/breakglass.py",
+    "function": "delete_grant",
+    "action": "AuditAction.break_glass_grant_revoke",
+    "arguments": {
+      "resource": "str(grant_id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/api/care_team.py",
+    "function": "list_providers",
+    "action": "AuditAction.care_provider_read",
+    "arguments": {
+      "resource": "str(member_id) if member_id else \"all\""
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/api/care_team.py",
+    "function": "update_care_provider",
+    "action": "AuditAction.care_provider_update",
+    "arguments": {
+      "resource": "str(provider.id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/api/care_team.py",
+    "function": "delete_care_provider",
+    "action": "AuditAction.care_provider_delete",
+    "arguments": {
+      "resource": "str(provider_id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/api/connections.py",
+    "function": "request_connection",
+    "action": "AuditAction.connection_request",
+    "arguments": {
+      "resource": "str(conn.id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/api/connections.py",
+    "function": "accept_connection",
+    "action": "AuditAction.connection_respond",
+    "arguments": {
+      "resource": "str(conn.id)",
+      "reason": "\"accepted\""
+    },
+    "argument_class": "dynamic",
+    "classification": "F"
+  },
+  {
+    "path": "app/api/connections.py",
+    "function": "reject_connection",
+    "action": "AuditAction.connection_respond",
+    "arguments": {
+      "resource": "str(conn.id)",
+      "reason": "\"rejected\""
+    },
+    "argument_class": "dynamic",
+    "classification": "F"
+  },
+  {
+    "path": "app/api/connections.py",
+    "function": "revoke_connection",
+    "action": "AuditAction.connection_revoke",
+    "arguments": {
+      "resource": "str(conn.id)",
+      "reason": "reason"
+    },
+    "argument_class": "forwarded",
+    "classification": "D"
+  },
+  {
+    "path": "app/api/cycle.py",
+    "function": "delete_cycle",
+    "action": "AuditAction.cycle_delete",
+    "arguments": {
+      "resource": "str(entry_id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/api/cycle.py",
+    "function": "set_cycle_preference",
+    "action": "AuditAction.cycle_preference_set",
+    "arguments": {
+      "resource": "str(member_id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/api/cycle.py",
+    "function": "patch_cycle_preference",
+    "action": "AuditAction.cycle_preference_set",
+    "arguments": {
+      "resource": "str(member_id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/api/developer.py",
+    "function": "revoke_all_api_tokens",
+    "action": "AuditAction.api_token_revoke",
+    "arguments": {
+      "details": "AuditDetails(count=0)"
+    },
+    "argument_class": "dynamic",
+    "classification": "D"
+  },
+  {
+    "path": "app/api/devices.py",
+    "function": "revoke_all_devices",
+    "action": "AuditAction.device_revoke",
+    "arguments": {
+      "reason": "\"sign out everywhere\""
+    },
+    "argument_class": "fixed",
+    "classification": "F"
+  },
+  {
+    "path": "app/api/devices.py",
+    "function": "revoke_device",
+    "action": "AuditAction.device_revoke",
+    "arguments": {
+      "resource": "f\"device:{device_id}\""
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/api/documents.py",
+    "function": "download_collection",
+    "action": "AuditAction.document_read",
+    "arguments": {
+      "resource": "str(collection_id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/api/documents.py",
+    "function": "delete_collection",
+    "action": "AuditAction.document_delete",
+    "arguments": {
+      "resource": "str(collection_id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/api/documents.py",
+    "function": "update_document",
+    "action": "AuditAction.document_update",
+    "arguments": {
+      "resource": "str(document.id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/api/documents.py",
+    "function": "_read_review_snapshot",
+    "action": "AuditAction.document_read",
+    "arguments": {
+      "resource": "str(document_id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/api/documents.py",
+    "function": "revoke_share_link",
+    "action": "AuditAction.share_link_revoke",
+    "arguments": {
+      "resource": "str(link.document_id or link.collection_id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/api/documents.py",
+    "function": "delete_document",
+    "action": "AuditAction.document_delete",
+    "arguments": {
+      "resource": "str(document_id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/api/episodes.py",
+    "function": "list_episodes",
+    "action": "AuditAction.episode_read",
+    "arguments": {
+      "resource": "str(member_id) if member_id else \"all\""
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/api/episodes.py",
+    "function": "update_episode",
+    "action": "AuditAction.episode_update",
+    "arguments": {
+      "resource": "str(episode.id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/api/episodes.py",
+    "function": "delete_episode",
+    "action": "AuditAction.episode_delete",
+    "arguments": {
+      "resource": "str(episode_id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/api/erasure.py",
+    "function": "leave_family",
+    "action": "AuditAction.membership_role_change",
+    "arguments": {
+      "resource": "str(successor.user_id)",
+      "reason": "\"owner\""
+    },
+    "argument_class": "dynamic",
+    "classification": "F"
+  },
+  {
+    "path": "app/api/erasure.py",
+    "function": "leave_family",
+    "action": "AuditAction.family_leave",
+    "arguments": {
+      "resource": "str(self_member.id) if self_member is not None else None",
+      "reason": "reason"
+    },
+    "argument_class": "forwarded",
+    "classification": "D"
+  },
+  {
+    "path": "app/api/exercise.py",
+    "function": "delete_workout",
+    "action": "AuditAction.workout_delete",
+    "arguments": {
+      "resource": "str(session_id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/api/exercise.py",
+    "function": "set_goal",
+    "action": "AuditAction.workout_goal_update",
+    "arguments": {
+      "resource": "str(member_id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/api/genetics.py",
+    "function": "list_variants",
+    "action": "AuditAction.genetic_variant_read",
+    "arguments": {
+      "resource": "str(member_id) if member_id else \"all\""
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/api/genetics.py",
+    "function": "update_genetic_variant",
+    "action": "AuditAction.genetic_variant_update",
+    "arguments": {
+      "resource": "str(variant.id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/api/genetics.py",
+    "function": "delete_genetic_variant",
+    "action": "AuditAction.genetic_variant_delete",
+    "arguments": {
+      "resource": "str(variant_id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/api/hubs.py",
+    "function": "_audit",
+    "action": "action",
+    "arguments": {
+      "resource": "hub_id",
+      "reason": "reason"
+    },
+    "argument_class": "forwarded",
+    "classification": "D"
+  },
+  {
+    "path": "app/api/immunization.py",
+    "function": "delete_imm",
+    "action": "AuditAction.immunization_delete",
+    "arguments": {
+      "resource": "str(imm_id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/api/insurance.py",
+    "function": "list_policies",
+    "action": "AuditAction.insurance_read",
+    "arguments": {
+      "resource": "str(member_id) if member_id else \"all\""
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/api/insurance.py",
+    "function": "update_insurance_policy",
+    "action": "AuditAction.insurance_update",
+    "arguments": {
+      "resource": "str(policy.id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/api/insurance.py",
+    "function": "delete_insurance_policy",
+    "action": "AuditAction.insurance_delete",
+    "arguments": {
+      "resource": "str(policy_id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/api/insurance.py",
+    "function": "list_claims",
+    "action": "AuditAction.insurance_claim_read",
+    "arguments": {
+      "resource": "\"all\""
+    },
+    "argument_class": "fixed",
+    "classification": "I"
+  },
+  {
+    "path": "app/api/insurance.py",
+    "function": "delete_insurance_claim",
+    "action": "AuditAction.insurance_claim_delete",
+    "arguments": {
+      "resource": "str(claim_id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/api/insurance.py",
+    "function": "list_expenses",
+    "action": "AuditAction.medical_expense_read",
+    "arguments": {
+      "resource": "\"all\""
+    },
+    "argument_class": "fixed",
+    "classification": "I"
+  },
+  {
+    "path": "app/api/insurance.py",
+    "function": "delete_medical_expense",
+    "action": "AuditAction.medical_expense_delete",
+    "arguments": {
+      "resource": "str(expense_id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/api/intake.py",
+    "function": "reject_pending_submission",
+    "action": "AuditAction.intake_submission_reject",
+    "arguments": {
+      "resource": "str(sub.id)",
+      "reason": "str(sub.member_id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "D"
+  },
+  {
+    "path": "app/api/intake.py",
+    "function": "revoke_intake_link",
+    "action": "AuditAction.intake_link_revoke",
+    "arguments": {
+      "resource": "str(link.member_id)",
+      "reason": "str(link.id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "D"
+  },
+  {
+    "path": "app/api/journal.py",
+    "function": "get_entries",
+    "action": "AuditAction.journal_read",
+    "arguments": {
+      "resource": "str(member_id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/api/journal.py",
+    "function": "put_entry",
+    "action": "AuditAction.journal_update",
+    "arguments": {
+      "resource": "str(req.member_id)",
+      "reason": "str(req.entry_date)"
+    },
+    "argument_class": "dynamic",
+    "classification": "D"
+  },
+  {
+    "path": "app/api/journal.py",
+    "function": "delete_entry",
+    "action": "AuditAction.journal_delete",
+    "arguments": {
+      "resource": "str(entry.member_id)",
+      "reason": "str(entry.entry_date)"
+    },
+    "argument_class": "dynamic",
+    "classification": "D"
+  },
+  {
+    "path": "app/api/journal.py",
+    "function": "set_journal_visibility",
+    "action": "AuditAction.journal_update",
+    "arguments": {
+      "resource": "str(member_id)",
+      "reason": "f\"visibility:{req.journal_visibility.value}\""
+    },
+    "argument_class": "dynamic",
+    "classification": "D"
+  },
+  {
+    "path": "app/api/lifestyle.py",
+    "function": "get_social_history",
+    "action": "AuditAction.social_history_read",
+    "arguments": {
+      "resource": "str(member_id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/api/lifestyle.py",
+    "function": "put_social_history",
+    "action": "AuditAction.social_history_update",
+    "arguments": {
+      "resource": "str(member_id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/api/lifestyle.py",
+    "function": "put_weight_goal",
+    "action": "AuditAction.weight_goal_update",
+    "arguments": {
+      "resource": "str(member_id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/api/lifestyle.py",
+    "function": "delete_weight_goal",
+    "action": "AuditAction.weight_goal_delete",
+    "arguments": {
+      "resource": "str(member_id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/api/links.py",
+    "function": "propose_link",
+    "action": "AuditAction.link_propose",
+    "arguments": {
+      "resource": "str(link.id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/api/links.py",
+    "function": "confirm_link",
+    "action": "AuditAction.link_confirm",
+    "arguments": {
+      "resource": "str(link.id)",
+      "reason": "\"confirmed\""
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/api/links.py",
+    "function": "remove_link",
+    "action": "AuditAction.link_remove",
+    "arguments": {
+      "resource": "str(link.id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/api/measurement.py",
+    "function": "update_measurement",
+    "action": "AuditAction.measurement_update",
+    "arguments": {
+      "resource": "str(measurement_id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/api/measurement.py",
+    "function": "delete_measurement",
+    "action": "AuditAction.measurement_delete",
+    "arguments": {
+      "resource": "str(measurement_id)",
+      "reason": "\"deleted a packed reading (chunk rewritten)\""
+    },
+    "argument_class": "dynamic",
+    "classification": "F"
+  },
+  {
+    "path": "app/api/measurement.py",
+    "function": "delete_measurement",
+    "action": "AuditAction.measurement_delete",
+    "arguments": {
+      "resource": "str(measurement_id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/api/measurement.py",
+    "function": "bulk_delete_measurements",
+    "action": "AuditAction.measurement_delete",
+    "arguments": {
+      "reason": "f\"bulk delete measurements from source {source} for member {member_id}\""
+    },
+    "argument_class": "dynamic",
+    "classification": "D"
+  },
+  {
+    "path": "app/api/measurement.py",
+    "function": "set_metric_range",
+    "action": "AuditAction.metric_range_set",
+    "arguments": {
+      "resource": "str(existing.id)",
+      "reason": "req.metric_type.value"
+    },
+    "argument_class": "dynamic",
+    "classification": "D"
+  },
+  {
+    "path": "app/api/measurement.py",
+    "function": "set_metric_favorite",
+    "action": "AuditAction.metric_range_set",
+    "arguments": {
+      "reason": "f\"{req.metric_type.value} favorite={req.favorite}\""
+    },
+    "argument_class": "dynamic",
+    "classification": "D"
+  },
+  {
+    "path": "app/api/measurement.py",
+    "function": "delete_metric_range",
+    "action": "AuditAction.metric_range_delete",
+    "arguments": {
+      "resource": "str(range_id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/api/measurement.py",
+    "function": "list_doses",
+    "action": "AuditAction.dose_read",
+    "arguments": {
+      "resource": "str(member_id) if member_id else \"all\""
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/api/measurement.py",
+    "function": "delete_dose",
+    "action": "AuditAction.dose_delete",
+    "arguments": {
+      "resource": "str(dose_id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/api/measurement.py",
+    "function": "delete_annotation",
+    "action": "AuditAction.annotation_delete",
+    "arguments": {
+      "resource": "str(annotation_id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/api/measurement.py",
+    "function": "preview_measurement_import",
+    "action": "AuditAction.import_run_create",
+    "arguments": {
+      "resource": "str(preview.run_id)",
+      "reason": "f\"staged {preview.staged} reading(s) from {chosen}\""
+    },
+    "argument_class": "dynamic",
+    "classification": "D"
+  },
+  {
+    "path": "app/api/measurement.py",
+    "function": "commit_measurement_import",
+    "action": "AuditAction.import_run_commit",
+    "arguments": {
+      "resource": "str(run.id)",
+      "reason": "f\"imported {result.created} reading(s) from {run.format}\""
+    },
+    "argument_class": "dynamic",
+    "classification": "D"
+  },
+  {
+    "path": "app/api/members.py",
+    "function": "create_member",
+    "action": "AuditAction.member_create",
+    "arguments": {
+      "resource": "str(member.id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/api/members.py",
+    "function": "revoke_member_report_link",
+    "action": "AuditAction.report_link_revoke",
+    "arguments": {
+      "resource": "str(link.member_id)",
+      "reason": "str(link.id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "D"
+  },
+  {
+    "path": "app/api/members.py",
+    "function": "update_member",
+    "action": "AuditAction.member_update",
+    "arguments": {
+      "resource": "str(member.id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/api/members.py",
+    "function": "delete_member",
+    "action": "AuditAction.member_delete",
+    "arguments": {
+      "resource": "str(member_id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/api/members.py",
+    "function": "_add_relationship",
+    "action": "AuditAction.relationship_create",
+    "arguments": {
+      "resource": "str(rel.id)",
+      "reason": "req.relation_type.value"
+    },
+    "argument_class": "dynamic",
+    "classification": "D"
+  },
+  {
+    "path": "app/api/members.py",
+    "function": "_add_relationship",
+    "action": "AuditAction.relationship_create",
+    "arguments": {
+      "resource": "str(extra.id)",
+      "reason": "\"auto:shared_parent\""
+    },
+    "argument_class": "dynamic",
+    "classification": "F"
+  },
+  {
+    "path": "app/api/members.py",
+    "function": "delete_relationship",
+    "action": "AuditAction.relationship_delete",
+    "arguments": {
+      "resource": "str(relationship_id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/api/newborn.py",
+    "function": "list_newborn_logs",
+    "action": "AuditAction.newborn_log_read",
+    "arguments": {
+      "resource": "str(member_id) if member_id else \"all\""
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/api/newborn.py",
+    "function": "update_log",
+    "action": "AuditAction.newborn_log_update",
+    "arguments": {
+      "resource": "str(log.id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/api/newborn.py",
+    "function": "delete_log",
+    "action": "AuditAction.newborn_log_delete",
+    "arguments": {
+      "resource": "str(log_id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/api/nutrition.py",
+    "function": "delete_food",
+    "action": "AuditAction.food_delete",
+    "arguments": {
+      "resource": "str(entry_id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/api/nutrition.py",
+    "function": "set_goal",
+    "action": "AuditAction.nutrition_goal_update",
+    "arguments": {
+      "resource": "str(member_id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/api/nutrition_estimate.py",
+    "function": "grant_consent",
+    "action": "AuditAction.ai_photo_consent_grant",
+    "arguments": {
+      "reason": "f\"version {CONSENT_VERSION}\""
+    },
+    "argument_class": "dynamic",
+    "classification": "D"
+  },
+  {
+    "path": "app/api/nutrition_estimate.py",
+    "function": "withdraw_consent",
+    "action": "AuditAction.ai_photo_consent_withdraw",
+    "arguments": {},
+    "argument_class": "identity",
+    "classification": "I"
+  },
+  {
+    "path": "app/api/nutrition_estimate.py",
+    "function": "estimate_food",
+    "action": "AuditAction.meal_photo_estimate_external",
+    "arguments": {
+      "resource": "str(photo.id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/api/opaque_auth.py",
+    "function": "opaque_register_finish",
+    "action": "AuditAction.unit_create",
+    "arguments": {
+      "resource": "str(family.id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/api/opaque_auth.py",
+    "function": "configure_strict_tno",
+    "action": "AuditAction.strict_mode_change",
+    "arguments": {
+      "reason": "\"strict_tno_on\" if next_strict else \"strict_tno_off\""
+    },
+    "argument_class": "dynamic",
+    "classification": "F"
+  },
+  {
+    "path": "app/api/opaque_auth.py",
+    "function": "opaque_change_password_finish.replace_locked",
+    "action": "AuditAction.password_change",
+    "arguments": {},
+    "argument_class": "identity",
+    "classification": "I"
+  },
+  {
+    "path": "app/api/passkeys.py",
+    "function": "register_complete",
+    "action": "AuditAction.passkey_create",
+    "arguments": {
+      "resource": "str(cred.id)",
+      "reason": "\"passkey added\""
+    },
+    "argument_class": "dynamic",
+    "classification": "F"
+  },
+  {
+    "path": "app/api/passkeys.py",
+    "function": "delete_passkey",
+    "action": "AuditAction.passkey_delete",
+    "arguments": {
+      "resource": "str(cred.id)",
+      "reason": "\"passkey removed\""
+    },
+    "argument_class": "dynamic",
+    "classification": "F"
+  },
+  {
+    "path": "app/api/pregnancy.py",
+    "function": "delete_preg",
+    "action": "AuditAction.pregnancy_delete",
+    "arguments": {
+      "resource": "str(pregnancy_id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/api/pregnancy.py",
+    "function": "delete_log",
+    "action": "AuditAction.pregnancy_log_delete",
+    "arguments": {
+      "resource": "str(log_id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/api/public.py",
+    "function": "intake_catalog_action",
+    "action": "AuditAction.intake_link_access",
+    "arguments": {
+      "resource": "str(link.member_id)",
+      "reason": "str(link.id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "D"
+  },
+  {
+    "path": "app/services/connector_ingest.py",
+    "function": "_persist_blind_tno_samples",
+    "action": "AuditAction.measurement_create",
+    "arguments": {
+      "details": "AuditDetails(count=len(new_measurements))"
+    },
+    "argument_class": "dynamic",
+    "classification": "D"
+  },
+  {
+    "path": "app/services/intake.py",
+    "function": "submit_intake_link",
+    "action": "AuditAction.intake_link_submit",
+    "arguments": {
+      "resource": "str(link.member_id)",
+      "reason": "str(link.id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "D"
+  },
+  {
+    "path": "app/api/public.py",
+    "function": "document_meta_action",
+    "action": "AuditAction.share_link_access",
+    "arguments": {
+      "resource": "str(link.document_id or link.collection_id)",
+      "reason": "str(link.id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "D"
+  },
+  {
+    "path": "app/api/record_explanations.py",
+    "function": "create",
+    "action": "AuditAction.record_explanation_create",
+    "arguments": {
+      "resource": "str(out.id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/api/record_explanations.py",
+    "function": "remove",
+    "action": "AuditAction.record_explanation_delete",
+    "arguments": {
+      "resource": "str(row.id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/api/records.py",
+    "function": "_read_record",
+    "action": "AuditAction.record_read",
+    "arguments": {
+      "resource": "str(record.id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/api/records.py",
+    "function": "list_records",
+    "action": "AuditAction.record_read",
+    "arguments": {
+      "reason": "f\"listed {len(out)} records\""
+    },
+    "argument_class": "dynamic",
+    "classification": "D"
+  },
+  {
+    "path": "app/api/records.py",
+    "function": "delete_record",
+    "action": "AuditAction.record_delete",
+    "arguments": {
+      "resource": "str(record_id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/api/reports.py",
+    "function": "get_member_report",
+    "action": "AuditAction.report_view",
+    "arguments": {
+      "resource": "str(member_id)",
+      "reason": "f\"[{','.join(report.sections)}]\" + (f\" window {window_days}d\" if window_days else \"\")"
+    },
+    "argument_class": "dynamic",
+    "classification": "D"
+  },
+  {
+    "path": "app/api/reports.py",
+    "function": "create_report_template",
+    "action": "AuditAction.report_template_create",
+    "arguments": {
+      "resource": "str(template.id)",
+      "details": "AuditDetails(related_ids=(req.member_id,))"
+    },
+    "argument_class": "dynamic",
+    "classification": "D"
+  },
+  {
+    "path": "app/api/reports.py",
+    "function": "update_report_template",
+    "action": "AuditAction.report_template_update",
+    "arguments": {
+      "resource": "str(template.id)",
+      "details": "AuditDetails(related_ids=(template.member_id,))"
+    },
+    "argument_class": "dynamic",
+    "classification": "D"
+  },
+  {
+    "path": "app/api/reports.py",
+    "function": "delete_report_template",
+    "action": "AuditAction.report_template_delete",
+    "arguments": {
+      "resource": "str(template.id)",
+      "details": "AuditDetails(related_ids=(template.member_id,))"
+    },
+    "argument_class": "dynamic",
+    "classification": "D"
+  },
+  {
+    "path": "app/api/reports.py",
+    "function": "create_report_schedule",
+    "action": "AuditAction.report_schedule_update",
+    "arguments": {
+      "resource": "str(schedule.id)",
+      "reason": "\"schedule password re-issued on create retry\""
+    },
+    "argument_class": "dynamic",
+    "classification": "F"
+  },
+  {
+    "path": "app/api/reports.py",
+    "function": "create_report_schedule",
+    "action": "AuditAction.report_schedule_create",
+    "arguments": {
+      "resource": "str(schedule.id)",
+      "details": "AuditDetails(related_ids=(template.id, template.member_id))"
+    },
+    "argument_class": "dynamic",
+    "classification": "D"
+  },
+  {
+    "path": "app/api/reports.py",
+    "function": "replace_report_schedule_password",
+    "action": "AuditAction.report_schedule_update",
+    "arguments": {
+      "resource": "str(schedule.id)",
+      "reason": "\"schedule password replaced\""
+    },
+    "argument_class": "dynamic",
+    "classification": "F"
+  },
+  {
+    "path": "app/api/reports.py",
+    "function": "update_report_schedule",
+    "action": "AuditAction.report_schedule_update",
+    "arguments": {
+      "resource": "str(schedule.id)",
+      "details": "AuditDetails(related_ids=(template.id, template.member_id))"
+    },
+    "argument_class": "dynamic",
+    "classification": "D"
+  },
+  {
+    "path": "app/api/reports.py",
+    "function": "delete_report_schedule",
+    "action": "AuditAction.report_schedule_delete",
+    "arguments": {
+      "resource": "str(schedule.id)",
+      "details": "AuditDetails(related_ids=(template.id, template.member_id) if template else ())"
+    },
+    "argument_class": "dynamic",
+    "classification": "D"
+  },
+  {
+    "path": "app/api/schedule.py",
+    "function": "_read_event",
+    "action": "AuditAction.event_read",
+    "arguments": {
+      "resource": "str(event.id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/api/schedule.py",
+    "function": "_list_calendar_events",
+    "action": "AuditAction.event_read",
+    "arguments": {
+      "reason": "f\"listed {len(out)} events\""
+    },
+    "argument_class": "dynamic",
+    "classification": "D"
+  },
+  {
+    "path": "app/api/schedule.py",
+    "function": "update_calendar_event",
+    "action": "AuditAction.event_update",
+    "arguments": {
+      "resource": "str(event.id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/api/schedule.py",
+    "function": "_resolve",
+    "action": "AuditAction.event_update",
+    "arguments": {
+      "resource": "str(event.id)",
+      "reason": "new_status.value"
+    },
+    "argument_class": "dynamic",
+    "classification": "D"
+  },
+  {
+    "path": "app/api/schedule.py",
+    "function": "delete_calendar_event",
+    "action": "AuditAction.event_delete",
+    "arguments": {
+      "resource": "str(event_id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/api/search.py",
+    "function": "search",
+    "action": "AuditAction.record_read",
+    "arguments": {
+      "reason": "\"global search\""
+    },
+    "argument_class": "fixed",
+    "classification": "F"
+  },
+  {
+    "path": "app/api/sleep.py",
+    "function": "delete_sleep",
+    "action": "AuditAction.sleep_delete",
+    "arguments": {
+      "resource": "str(entry_id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/api/supplement.py",
+    "function": "delete_supplement",
+    "action": "AuditAction.supplement_delete",
+    "arguments": {
+      "resource": "str(supplement_id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/api/treatment.py",
+    "function": "list_cycles",
+    "action": "AuditAction.treatment_read",
+    "arguments": {
+      "resource": "str(member_id) if member_id else \"all\""
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/api/treatment.py",
+    "function": "update_cycle",
+    "action": "AuditAction.treatment_update",
+    "arguments": {
+      "resource": "str(cycle.id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/api/treatment.py",
+    "function": "delete_cycle",
+    "action": "AuditAction.treatment_delete",
+    "arguments": {
+      "resource": "str(cycle_id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/api/treatment.py",
+    "function": "arm_reminders",
+    "action": "AuditAction.treatment_update",
+    "arguments": {
+      "resource": "str(cycle.id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/api/triggers.py",
+    "function": "trigger_analysis",
+    "action": "AuditAction.trigger_analysis",
+    "arguments": {
+      "resource": "str(member_id)",
+      "reason": "pack"
+    },
+    "argument_class": "forwarded",
+    "classification": "D"
+  },
+  {
+    "path": "app/api/triggers.py",
+    "function": "list_checkins",
+    "action": "AuditAction.checkin_read",
+    "arguments": {},
+    "argument_class": "identity",
+    "classification": "I"
+  },
+  {
+    "path": "app/api/triggers.py",
+    "function": "delete_checkin",
+    "action": "AuditAction.checkin_delete",
+    "arguments": {
+      "resource": "str(checkin_id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/api/triggers.py",
+    "function": "list_stand_tests",
+    "action": "AuditAction.stand_test_read",
+    "arguments": {},
+    "argument_class": "identity",
+    "classification": "I"
+  },
+  {
+    "path": "app/api/triggers.py",
+    "function": "delete_stand_test",
+    "action": "AuditAction.stand_test_delete",
+    "arguments": {
+      "resource": "str(test_id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/api/triggers.py",
+    "function": "orthostatic_summary_endpoint",
+    "action": "AuditAction.stand_test_read",
+    "arguments": {
+      "resource": "str(member_id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/api/units.py",
+    "function": "update_unit",
+    "action": "AuditAction.unit_update",
+    "arguments": {},
+    "argument_class": "identity",
+    "classification": "I"
+  },
+  {
+    "path": "app/api/units.py",
+    "function": "invite_member",
+    "action": "AuditAction.invitation_create",
+    "arguments": {
+      "resource": "str(invitation.id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/api/units.py",
+    "function": "invite_member_to_graduate",
+    "action": "AuditAction.invitation_cancel",
+    "arguments": {
+      "resource": "str(old.id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "D"
+  },
+  {
+    "path": "app/api/units.py",
+    "function": "invite_member_to_graduate",
+    "action": "AuditAction.invitation_create",
+    "arguments": {
+      "resource": "str(invitation.id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "D"
+  },
+  {
+    "path": "app/api/units.py",
+    "function": "cancel_invitation",
+    "action": "AuditAction.invitation_cancel",
+    "arguments": {
+      "resource": "str(invitation_id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/api/units.py",
+    "function": "resend_invitation",
+    "action": "AuditAction.invitation_resend",
+    "arguments": {
+      "resource": "str(invitation_id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/api/units.py",
+    "function": "update_membership",
+    "action": "AuditAction.membership_role_change",
+    "arguments": {
+      "resource": "str(user_id)",
+      "reason": "\"owner\" if req.role == Role.owner and not pending_only else None"
+    },
+    "argument_class": "dynamic",
+    "classification": "D"
+  },
+  {
+    "path": "app/api/history.py",
+    "function": "update_policy",
+    "action": "AuditAction.sharing_policy_update",
+    "arguments": {
+      "resource": "str(policy.id)",
+      "reason": "f\"{field}: {_audit_value(old)} -> {_audit_value(value)}\""
+    },
+    "argument_class": "dynamic",
+    "classification": "D"
+  },
+  {
+    "path": "app/api/units.py",
+    "function": "_resolve_pending_role",
+    "action": "AuditAction.membership_role_change",
+    "arguments": {
+      "resource": "str(user_id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "D"
+  },
+  {
+    "path": "app/api/units.py",
+    "function": "move_out",
+    "action": "AuditAction.member_moveout",
+    "arguments": {
+      "resource": "str(member_id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "D"
+  },
+  {
+    "path": "app/api/units.py",
+    "function": "create_claim_grant",
+    "action": "AuditAction.claim_grant_create",
+    "arguments": {
+      "resource": "str(member_id)",
+      "details": "AuditDetails(related_ids=(grant.id,))"
+    },
+    "argument_class": "dynamic",
+    "classification": "D"
+  },
+  {
+    "path": "app/api/units.py",
+    "function": "revoke_claim_grants",
+    "action": "AuditAction.claim_grant_revoke",
+    "arguments": {
+      "resource": "str(member_id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "D"
+  },
+  {
+    "path": "app/api/units.py",
+    "function": "_wrap_family_key_for_member_body",
+    "action": "AuditAction.unit_update",
+    "arguments": {
+      "resource": "str(req.user_id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/api/uploads.py",
+    "function": "record_malware_block",
+    "action": "AuditAction.document_malware_blocked",
+    "arguments": {
+      "resource": "str(uuid.uuid4())"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/api/users.py",
+    "function": "update_me",
+    "action": "AuditAction.member_update",
+    "arguments": {
+      "resource": "str(m.id)",
+      "reason": "\"renamed via profile settings\""
+    },
+    "argument_class": "dynamic",
+    "classification": "F"
+  },
+  {
+    "path": "app/api/v1/records.py",
+    "function": "list_records",
+    "action": "AuditAction.record_read",
+    "arguments": {
+      "reason": "f\"api: listed {len(out)} records\""
+    },
+    "argument_class": "dynamic",
+    "classification": "D"
+  },
+  {
+    "path": "app/api/voice.py",
+    "function": "_apply_one",
+    "action": "AuditAction.journal_update",
+    "arguments": {
+      "resource": "str(member.id)",
+      "reason": "str(day)"
+    },
+    "argument_class": "dynamic",
+    "classification": "D"
+  },
+  {
+    "path": "app/backup/archive.py",
+    "function": "_emit_backup",
+    "action": "AuditAction.backup_create",
+    "arguments": {
+      "reason": "f\"backup v2: {sum(plan.counts.values())} rows across {len(plan.counts)} tables\""
+    },
+    "argument_class": "dynamic",
+    "classification": "D"
+  },
+  {
+    "path": "app/backup/archive.py",
+    "function": "apply_validated_backup",
+    "action": "AuditAction.backup_restore",
+    "arguments": {
+      "details": "AuditDetails(count=catalog_changed)"
+    },
+    "argument_class": "dynamic",
+    "classification": "D"
+  },
+  {
+    "path": "app/backup/archive.py",
+    "function": "create_backup",
+    "action": "AuditAction.backup_create",
+    "arguments": {
+      "reason": "\"legacy backup\""
+    },
+    "argument_class": "fixed",
+    "classification": "F"
+  },
+  {
+    "path": "app/cli.py",
+    "function": "_erase",
+    "action": "AuditAction.admin_erasure",
+    "arguments": {
+      "resource": "f\"erasure:{req.id}\"",
+      "details": "AuditDetails( related_ids=tuple(uuid.UUID(value) for value in ownerless) )"
+    },
+    "argument_class": "dynamic",
+    "classification": "D"
+  },
+  {
+    "path": "app/export/exporter.py",
+    "function": "_collect",
+    "action": "AuditAction.data_export",
+    "arguments": {
+      "reason": "f\"exported {len(decrypted)} records\""
+    },
+    "argument_class": "dynamic",
+    "classification": "D"
+  },
+  {
+    "path": "app/export/importer.py",
+    "function": "_import_rows",
+    "action": "AuditAction.data_import",
+    "arguments": {
+      "reason": "f\"imported {len(id_map)} members / {rel_count} rels / {rec_count} records\""
+    },
+    "argument_class": "dynamic",
+    "classification": "D"
+  },
+  {
+    "path": "app/export/portable.py",
+    "function": "_collect",
+    "action": "AuditAction.data_export",
+    "arguments": {
+      "reason": "f\"portable archive: {len(records_out)} records, {len(measurements_out)} measurements, \" f\"{len(documents_out)} documents, {n_photos} photos\""
+    },
+    "argument_class": "dynamic",
+    "classification": "D"
+  },
+  {
+    "path": "app/export/portable.py",
+    "function": "apply_portable_import",
+    "action": "AuditAction.document_malware_blocked",
+    "arguments": {
+      "resource": "str(uuid.uuid4())"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/export/portable.py",
+    "function": "apply_portable_import",
+    "action": "AuditAction.data_import",
+    "arguments": {
+      "reason": "f\"portable archive import: {counts['members']} members, {counts['records']} records, \" f\"{counts['measurements']} measurements, {counts['documents']} documents, \" f\"{counts['lab_panels']} lab panels; canonical mismatches: {canonical_mismatches}\""
+    },
+    "argument_class": "dynamic",
+    "classification": "D"
+  },
+  {
+    "path": "app/operator_cli.py",
+    "function": "create_admin.work",
+    "action": "AuditAction.admin_account_update",
+    "arguments": {
+      "resource": "str(admin.id)",
+      "reason": "\"offline_operator_recovery_role_change\" if role_changed else \"offline_operator_recovery\""
+    },
+    "argument_class": "dynamic",
+    "classification": "D"
+  },
+  {
+    "path": "app/operator_cli.py",
+    "function": "reset_operator_factor_locked",
+    "action": "AuditAction.admin_account_update",
+    "arguments": {
+      "resource": "str(admin.id)",
+      "reason": "\"offline_factor_reset\""
+    },
+    "argument_class": "dynamic",
+    "classification": "D"
+  },
+  {
+    "path": "app/rag/indexer.py",
+    "function": "reindex_family",
+    "action": "AuditAction.rag_index",
+    "arguments": {
+      "reason": "f\"reindexed {changed_count}/{record_count} records + \" f\"{doc_count}/{len(doc_meta)} documents / {chunks_written} chunks\""
+    },
+    "argument_class": "dynamic",
+    "classification": "D"
+  },
+  {
+    "path": "app/rag/retrieval.py",
+    "function": "retrieve_prepared",
+    "action": "AuditAction.rag_query",
+    "arguments": {
+      "reason": "f\"assistant retrieval: {len(out)} chunks\""
+    },
+    "argument_class": "dynamic",
+    "classification": "D"
+  },
+  {
+    "path": "app/secops_cli.py",
+    "function": "test_alert",
+    "action": "AuditAction.secops_test_alert",
+    "arguments": {
+      "resource": "str(alert_id)",
+      "reason": "CLI_ACTOR.via"
+    },
+    "argument_class": "dynamic",
+    "classification": "F"
+  },
+  {
+    "path": "app/secops_cli.py",
+    "function": "subject_report",
+    "action": "AuditAction.secops_entity_view",
+    "arguments": {
+      "resource": "str(user_id) if user_id else None",
+      "reason": "\"lookup_legal_request\""
+    },
+    "argument_class": "dynamic",
+    "classification": "F"
+  },
+  {
+    "path": "app/secops_cli.py",
+    "function": "mark_after_restore",
+    "action": "AuditAction.secops_after_restore",
+    "arguments": {
+      "reason": "\"marked\""
+    },
+    "argument_class": "fixed",
+    "classification": "F"
+  },
+  {
+    "path": "app/security/boundary.py",
+    "function": "rewrap_from_recovery",
+    "action": "AuditAction.key_rewrap_recovery",
+    "arguments": {
+      "reason": "\"DEK reconstructed from recovery phrase\""
+    },
+    "argument_class": "fixed",
+    "classification": "F"
+  },
+  {
+    "path": "app/security/boundary.py",
+    "function": "reissue_recovery_phrase",
+    "action": "AuditAction.key_rewrap_recovery",
+    "arguments": {
+      "reason": "\"recovery phrase reissued (previous phrase invalidated)\""
+    },
+    "argument_class": "fixed",
+    "classification": "F"
+  },
+  {
+    "path": "app/security/boundary.py",
+    "function": "_acquire_family_cipher",
+    "action": "AuditAction.key_unwrap",
+    "arguments": {
+      "reason": "reason"
+    },
+    "argument_class": "forwarded",
+    "classification": "U"
+  },
+  {
+    "path": "app/security/rotation.py",
+    "function": "rotate_family_dek",
+    "action": "AuditAction.key_rewrap_recovery",
+    "arguments": {
+      "reason": "f\"family DEK rotated: {fields_reencrypted} fields re-encrypted, \" f\"{chunks_dropped} RAG chunks dropped, \" f\"key_version {old_version}->{new_version}, \" \"recovery phrase reissued\""
+    },
+    "argument_class": "dynamic",
+    "classification": "D"
+  },
+  {
+    "path": "app/security/rotation.py",
+    "function": "rotate_tno_family_keys",
+    "action": "AuditAction.key_rewrap_recovery",
+    "arguments": {
+      "reason": "f\"tno family keys rotated: {fields_reencrypted} fields re-encrypted, \" f\"{chunks_dropped} RAG chunks dropped, \" f\"key_epoch {old_epoch}->{new_epoch}\""
+    },
+    "argument_class": "dynamic",
+    "classification": "D"
+  },
+  {
+    "path": "app/security/rotation.py",
+    "function": "flag_active_tno_window_for_rotation",
+    "action": "AuditAction.security_alert",
+    "arguments": {
+      "resource": "str(fid)",
+      "reason": "\"rotation_required\""
+    },
+    "argument_class": "dynamic",
+    "classification": "F"
+  },
+  {
+    "path": "app/services/account_acceptance.py",
+    "function": "record_account_acceptance",
+    "action": "AuditAction.account_acceptance",
+    "arguments": {
+      "resource": "f\"user:{user.id}\"",
+      "reason": "f\"Minimum age {policy.minimum_age} confirmed; \" f\"terms={acceptance.terms_version}; privacy={acceptance.privacy_version}; \" f\"health={acceptance.health_consent_version}\""
+    },
+    "argument_class": "dynamic",
+    "classification": "D"
+  },
+  {
+    "path": "app/services/admin_bootstrap.py",
+    "function": "provision_admin_locked",
+    "action": "AuditAction.admin_account_create",
+    "arguments": {
+      "resource": "str(admin.id)",
+      "reason": "\"first_operator_bootstrap\" if require_first else \"offline_operator_recovery\""
+    },
+    "argument_class": "dynamic",
+    "classification": "F"
+  },
+  {
+    "path": "app/services/admin_factors.py",
+    "function": "issue_enrollment_locked",
+    "action": "AuditAction.admin_enrollment_issue",
+    "arguments": {
+      "resource": "str(admin.id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/services/admin_factors.py",
+    "function": "complete_operator_enrollment_locked",
+    "action": "AuditAction.admin_factor_enroll",
+    "arguments": {
+      "resource": "str(admin.id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/services/admin_factors.py",
+    "function": "complete_operator_signin",
+    "action": "AuditAction.admin_login",
+    "arguments": {},
+    "argument_class": "identity",
+    "classification": "I"
+  },
+  {
+    "path": "app/services/admin_factors.py",
+    "function": "reset_operator_factor_online_locked",
+    "action": "AuditAction.admin_account_update",
+    "arguments": {
+      "resource": "str(target.id)",
+      "reason": "\"online_factor_reset\""
+    },
+    "argument_class": "dynamic",
+    "classification": "D"
+  },
+  {
+    "path": "app/services/admin_sessions.py",
+    "function": "invalidate_restored_operator_auth_locked",
+    "action": "AuditAction.admin_account_update",
+    "arguments": {
+      "resource": "f\"restore-invalidation:{invalidated}\"",
+      "reason": "\"restored_operator_auth_invalidated\""
+    },
+    "argument_class": "dynamic",
+    "classification": "D"
+  },
+  {
+    "path": "app/services/api_key.py",
+    "function": "mint_token",
+    "action": "AuditAction.api_token_create",
+    "arguments": {
+      "resource": "str(row.id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/services/api_key.py",
+    "function": "revoke_token",
+    "action": "AuditAction.api_token_revoke",
+    "arguments": {
+      "resource": "str(row.id)",
+      "details": "details"
+    },
+    "argument_class": "forwarded",
+    "classification": "D"
+  },
+  {
+    "path": "app/services/api_key.py",
+    "function": "revoke_all_for_user",
+    "action": "AuditAction.api_token_revoke",
+    "arguments": {
+      "resource": "None",
+      "details": "AuditDetails(count=len(rows))"
+    },
+    "argument_class": "dynamic",
+    "classification": "D"
+  },
+  {
+    "path": "app/services/assessment.py",
+    "function": "create_assessment",
+    "action": "AuditAction.assessment_create",
+    "arguments": {
+      "resource": "str(assessment.id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/services/audit_retention.py",
+    "function": "set_audit_retention_locked",
+    "action": "AuditAction.audit_retention_change",
+    "arguments": {
+      "resource": "AUDIT_RETENTION_KEY"
+    },
+    "argument_class": "forwarded",
+    "classification": "D"
+  },
+  {
+    "path": "app/services/audit_retention.py",
+    "function": "_record_prune",
+    "action": "AuditAction.audit_prune_request if details.phase == \"request\" else AuditAction.audit_prune_result",
+    "arguments": {
+      "resource": "str(operation_id)",
+      "details": "details"
+    },
+    "argument_class": "forwarded",
+    "classification": "D"
+  },
+  {
+    "path": "app/services/breakglass.py",
+    "function": "create_request",
+    "action": "AuditAction.break_glass_request",
+    "arguments": {
+      "resource": "str(grant.member_id)",
+      "reason": "f\"emergency access requested via connection {connection.id}\""
+    },
+    "argument_class": "dynamic",
+    "classification": "D"
+  },
+  {
+    "path": "app/services/breakglass.py",
+    "function": "veto_request",
+    "action": "AuditAction.break_glass_veto",
+    "arguments": {
+      "resource": "str(req.id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/services/breakglass.py",
+    "function": "resolve_request",
+    "action": "AuditAction.break_glass_release",
+    "arguments": {
+      "resource": "str(grant.member_id)",
+      "reason": "f\"emergency report released [{','.join(sections) or 'all'}], \" f\"private={'yes' if grant.include_private else 'no'}\""
+    },
+    "argument_class": "dynamic",
+    "classification": "D"
+  },
+  {
+    "path": "app/services/breakglass.py",
+    "function": "end_links_beyond_terms",
+    "action": "AuditAction.report_link_revoke",
+    "arguments": {
+      "resource": "str(link.member_id)",
+      "reason": "str(link.id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "D"
+  },
+  {
+    "path": "app/services/breakglass.py",
+    "function": "sever_emergency_access",
+    "action": "AuditAction.break_glass_grant_revoke",
+    "arguments": {
+      "resource": "str(grant.id)",
+      "reason": "f\"connection revoked; {links} released link(s) revoked; \" f\"{cancelled} pending request(s) cancelled\""
+    },
+    "argument_class": "dynamic",
+    "classification": "D"
+  },
+  {
+    "path": "app/services/breakglass.py",
+    "function": "reissue_release",
+    "action": "AuditAction.break_glass_release",
+    "arguments": {
+      "resource": "str(grant.member_id)",
+      "reason": "\"emergency link reissued; previous link revoked\""
+    },
+    "argument_class": "dynamic",
+    "classification": "F"
+  },
+  {
+    "path": "app/services/breakglass.py",
+    "function": "_release_sealed",
+    "action": "AuditAction.break_glass_release",
+    "arguments": {
+      "resource": "str(grant.member_id)",
+      "reason": "f\"emergency copy released [{','.join(grant_sections(grant))}], \" f\"private={'yes' if grant.include_private else 'no'}, \" f\"copy={'yes' if link is not None else 'no'}\""
+    },
+    "argument_class": "dynamic",
+    "classification": "D"
+  },
+  {
+    "path": "app/services/breakglass.py",
+    "function": "reissue_sealed_release",
+    "action": "AuditAction.break_glass_release",
+    "arguments": {
+      "resource": "str(grant.member_id)",
+      "reason": "\"emergency link reissued; previous link revoked\""
+    },
+    "argument_class": "dynamic",
+    "classification": "F"
+  },
+  {
+    "path": "app/services/care_team.py",
+    "function": "create_provider",
+    "action": "AuditAction.care_provider_create",
+    "arguments": {
+      "resource": "str(provider.id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/services/caregiver.py",
+    "function": "caregiver_overview",
+    "action": "AuditAction.lab_read",
+    "arguments": {
+      "reason": "AUDIT_FIXED_REASON"
+    },
+    "argument_class": "forwarded",
+    "classification": "F"
+  },
+  {
+    "path": "app/services/caregiver.py",
+    "function": "find_adherence_drops",
+    "action": "AuditAction.reminder_create",
+    "arguments": {
+      "reason": "f\"{len(created)} adherence-drop nudges\""
+    },
+    "argument_class": "dynamic",
+    "classification": "D"
+  },
+  {
+    "path": "app/services/checkin.py",
+    "function": "log_checkin",
+    "action": "AuditAction.checkin_create",
+    "arguments": {
+      "resource": "str(entry.id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/services/condition_catalog_repair.py",
+    "function": "apply_catalog_record_repair",
+    "action": "AuditAction.record_update",
+    "arguments": {
+      "resource": "str(record.id)",
+      "reason": "TREE_NUT_RULE_VERSION"
+    },
+    "argument_class": "forwarded",
+    "classification": "F"
+  },
+  {
+    "path": "app/services/condition_catalog_repair.py",
+    "function": "repair_condition_catalog_batch",
+    "action": "AuditAction.record_update",
+    "arguments": {
+      "resource": "resource"
+    },
+    "argument_class": "forwarded",
+    "classification": "I"
+  },
+  {
+    "path": "app/services/connection_authority.py",
+    "function": "request_bridge",
+    "action": "action",
+    "arguments": {
+      "resource": "str(resource)"
+    },
+    "argument_class": "dynamic",
+    "classification": "D"
+  },
+  {
+    "path": "app/services/connection_authority.py",
+    "function": "invalidate_connection",
+    "action": "AuditAction.connection_revoke",
+    "arguments": {
+      "resource": "str(conn.id)",
+      "reason": "\"unproved legacy consent\""
+    },
+    "argument_class": "dynamic",
+    "classification": "D"
+  },
+  {
+    "path": "app/services/connection_authority.py",
+    "function": "invalidate_link",
+    "action": "AuditAction.link_remove",
+    "arguments": {
+      "resource": "str(link.id)",
+      "reason": "\"unproved legacy consent\""
+    },
+    "argument_class": "dynamic",
+    "classification": "D"
+  },
+  {
+    "path": "app/services/connection_codes.py",
+    "function": "mint_connection_code",
+    "action": "AuditAction.unit_update",
+    "arguments": {
+      "resource": "str(row.id)",
+      "reason": "\"Action recorded.\""
+    },
+    "argument_class": "dynamic",
+    "classification": "D"
+  },
+  {
+    "path": "app/services/connection_codes.py",
+    "function": "revoke_connection_code",
+    "action": "AuditAction.unit_update",
+    "arguments": {
+      "resource": "str(row.id)",
+      "reason": "\"Action recorded.\""
+    },
+    "argument_class": "dynamic",
+    "classification": "D"
+  },
+  {
+    "path": "app/services/cycle.py",
+    "function": "log_cycle_day",
+    "action": "AuditAction.cycle_create",
+    "arguments": {
+      "resource": "str(entry.id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/services/cycle.py",
+    "function": "merge_cycle_day",
+    "action": "AuditAction.cycle_create",
+    "arguments": {
+      "resource": "str(entry.id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/services/cycle.py",
+    "function": "list_cycle_logs",
+    "action": "AuditAction.cycle_read",
+    "arguments": {},
+    "argument_class": "identity",
+    "classification": "I"
+  },
+  {
+    "path": "app/services/documents.py",
+    "function": "store_documents",
+    "action": "AuditAction.document_create",
+    "arguments": {
+      "resource": "str(document.id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/services/documents.py",
+    "function": "_read_document_parse",
+    "action": "AuditAction.document_parse",
+    "arguments": {
+      "resource": "str(document_id)",
+      "reason": "\"policy_denied\""
+    },
+    "argument_class": "dynamic",
+    "classification": "F"
+  },
+  {
+    "path": "app/services/documents.py",
+    "function": "apply_document_parse",
+    "action": "AuditAction.document_parse",
+    "arguments": {
+      "resource": "str(document_id)",
+      "reason": "reason"
+    },
+    "argument_class": "forwarded",
+    "classification": "D"
+  },
+  {
+    "path": "app/services/email_verification.py",
+    "function": "clear_pending_elevations",
+    "action": "AuditAction.membership_role_change",
+    "arguments": {
+      "resource": "str(user_id)",
+      "reason": "\"pending role cleared on email change\""
+    },
+    "argument_class": "dynamic",
+    "classification": "F"
+  },
+  {
+    "path": "app/services/episode.py",
+    "function": "create_episode",
+    "action": "AuditAction.episode_create",
+    "arguments": {
+      "resource": "str(episode.id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/services/erasure/cut.py",
+    "function": "auto_promote_owner",
+    "action": "AuditAction.membership_role_change",
+    "arguments": {
+      "resource": "str(successor.user_id)",
+      "reason": "reason"
+    },
+    "argument_class": "forwarded",
+    "classification": "D"
+  },
+  {
+    "path": "app/services/erasure/cut.py",
+    "function": "cut_family",
+    "action": "AuditAction.erasure_accept",
+    "arguments": {
+      "resource": "f\"erasure:{req.id}\"",
+      "reason": "\"scope=family\""
+    },
+    "argument_class": "dynamic",
+    "classification": "D"
+  },
+  {
+    "path": "app/services/erasure/cut.py",
+    "function": "cut_login",
+    "action": "AuditAction.membership_role_change",
+    "arguments": {
+      "resource": "str(successor.user_id)",
+      "reason": "\"owner\""
+    },
+    "argument_class": "dynamic",
+    "classification": "F"
+  },
+  {
+    "path": "app/services/erasure/cut.py",
+    "function": "cut_person",
+    "action": "AuditAction.membership_role_change",
+    "arguments": {
+      "resource": "str(new_owner_user_id)",
+      "reason": "\"owner\""
+    },
+    "argument_class": "dynamic",
+    "classification": "F"
+  },
+  {
+    "path": "app/services/erasure/cut.py",
+    "function": "cut_person",
+    "action": "AuditAction.erasure_accept",
+    "arguments": {
+      "resource": "f\"erasure:{req.id}\"",
+      "reason": "\"scope=person\""
+    },
+    "argument_class": "dynamic",
+    "classification": "D"
+  },
+  {
+    "path": "app/services/erasure/engine.py",
+    "function": "run_due_erasures",
+    "action": "AuditAction.erasure_complete",
+    "arguments": {
+      "resource": "f\"erasure:{req.id}\"",
+      "reason": "f\"scope={req.scope}\""
+    },
+    "argument_class": "dynamic",
+    "classification": "D"
+  },
+  {
+    "path": "app/services/erasure/login.py",
+    "function": "erase_login",
+    "action": "AuditAction.account_close if via == \"self\" else AuditAction.admin_erasure if via == \"operator\" else AuditAction.erasure_accept",
+    "arguments": {
+      "resource": "str(parent.id)",
+      "details": "AuditDetails(related_ids=tuple(ownerless[start : start + per_row]))"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/services/exercise.py",
+    "function": "create_workout_session",
+    "action": "AuditAction.workout_create",
+    "arguments": {
+      "resource": "str(ws.id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/services/exercise.py",
+    "function": "replace_workout_session",
+    "action": "AuditAction.workout_update",
+    "arguments": {
+      "resource": "str(ws.id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/services/exercise.py",
+    "function": "_decrypt_session",
+    "action": "AuditAction.workout_read",
+    "arguments": {
+      "resource": "str(ws.id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/services/exercise.py",
+    "function": "list_workout_sessions",
+    "action": "AuditAction.workout_read",
+    "arguments": {},
+    "argument_class": "identity",
+    "classification": "I"
+  },
+  {
+    "path": "app/services/exercise.py",
+    "function": "get_workout_route",
+    "action": "AuditAction.workout_read",
+    "arguments": {
+      "resource": "str(ws.id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/services/file_scan.py",
+    "function": "_block",
+    "action": "AuditAction.document_malware_blocked if kind == \"document\" else AuditAction.member_photo_malware_blocked",
+    "arguments": {
+      "resource": "str(loaded.row.id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/services/file_scan.py",
+    "function": "_load.read_document",
+    "action": "AuditAction.key_unwrap",
+    "arguments": {
+      "resource": "str(doc.id)",
+      "reason": "\"malware scan (file-dek ticket)\""
+    },
+    "argument_class": "dynamic",
+    "classification": "F"
+  },
+  {
+    "path": "app/services/file_snapshot.py",
+    "function": "decrypt_file_snapshot",
+    "action": "AuditAction.member_photo_read if photo else AuditAction.document_read",
+    "arguments": {
+      "resource": "str(snapshot.file_id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/services/genetics.py",
+    "function": "create_variant",
+    "action": "AuditAction.genetic_variant_create",
+    "arguments": {
+      "resource": "str(variant.id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/services/immunization.py",
+    "function": "create_immunization",
+    "action": "AuditAction.immunization_create",
+    "arguments": {
+      "resource": "str(imm.id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/services/immunization.py",
+    "function": "list_immunizations",
+    "action": "AuditAction.immunization_read",
+    "arguments": {},
+    "argument_class": "identity",
+    "classification": "I"
+  },
+  {
+    "path": "app/services/inbound_mail/actions.py",
+    "function": "accept_item",
+    "action": "AuditAction.inbound_accepted",
+    "arguments": {
+      "resource": "str(msg.id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/services/inbound_mail/actions.py",
+    "function": "discard_item",
+    "action": "AuditAction.inbound_discarded",
+    "arguments": {
+      "resource": "str(msg.id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/services/inbound_mail/addresses.py",
+    "function": "_audit",
+    "action": "action",
+    "arguments": {
+      "resource": "str(row.id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/services/inbound_mail/filing.py",
+    "function": "_apply_appointments",
+    "action": "AuditAction.event_update",
+    "arguments": {
+      "resource": "str(target.id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/services/inbound_mail/filing.py",
+    "function": "file_item",
+    "action": "AuditAction.inbound_filed",
+    "arguments": {
+      "resource": "str(msg.id)",
+      "reason": "f\"documents={len(documents)} events={len(event_ids)} claims={len(claim_ids)} \" f\"expenses={len(expense_ids)} medications={len(supplement_ids)}\""
+    },
+    "argument_class": "dynamic",
+    "classification": "D"
+  },
+  {
+    "path": "app/services/inbound_mail/receive.py",
+    "function": "_store",
+    "action": "AuditAction.inbound_received",
+    "arguments": {
+      "resource": "str(msg.id)",
+      "reason": "via.value"
+    },
+    "argument_class": "dynamic",
+    "classification": "D"
+  },
+  {
+    "path": "app/services/inbound_mail/senders.py",
+    "function": "_audit",
+    "action": "action",
+    "arguments": {
+      "resource": "str(row.id)",
+      "reason": "reason"
+    },
+    "argument_class": "forwarded",
+    "classification": "D"
+  },
+  {
+    "path": "app/services/inbound_mail/senders.py",
+    "function": "confirm_sender_by_hash",
+    "action": "AuditAction.trusted_sender_confirmed",
+    "arguments": {
+      "resource": "str(sender_id)",
+      "reason": "\"own\""
+    },
+    "argument_class": "dynamic",
+    "classification": "F"
+  },
+  {
+    "path": "app/services/insurance.py",
+    "function": "create_policy",
+    "action": "AuditAction.insurance_create",
+    "arguments": {
+      "resource": "str(policy.id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/services/insurance.py",
+    "function": "create_claim",
+    "action": "AuditAction.insurance_claim_create",
+    "arguments": {
+      "resource": "str(claim.id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/services/insurance.py",
+    "function": "update_claim",
+    "action": "AuditAction.insurance_claim_update",
+    "arguments": {
+      "resource": "str(claim.id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/services/insurance.py",
+    "function": "create_expense",
+    "action": "AuditAction.medical_expense_create",
+    "arguments": {
+      "resource": "str(expense.id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/services/insurance.py",
+    "function": "update_expense",
+    "action": "AuditAction.medical_expense_update",
+    "arguments": {
+      "resource": "str(expense.id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/services/intake.py",
+    "function": "mint_intake_link",
+    "action": "AuditAction.intake_link_create",
+    "arguments": {
+      "resource": "str(member_id)",
+      "reason": "f\"intake link, {days}d\""
+    },
+    "argument_class": "dynamic",
+    "classification": "D"
+  },
+  {
+    "path": "app/services/intake.py",
+    "function": "apply_intake",
+    "action": "AuditAction.member_update",
+    "arguments": {
+      "resource": "str(member_id)",
+      "reason": "\"intake demographics\""
+    },
+    "argument_class": "dynamic",
+    "classification": "F"
+  },
+  {
+    "path": "app/services/intake.py",
+    "function": "apply_submission",
+    "action": "AuditAction.intake_submission_apply",
+    "arguments": {
+      "resource": "str(submission.id)",
+      "reason": "str(submission.member_id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "D"
+  },
+  {
+    "path": "app/services/lab.py",
+    "function": "create_panel",
+    "action": "AuditAction.lab_panel_create",
+    "arguments": {
+      "resource": "str(panel.id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/services/lab.py",
+    "function": "update_panel",
+    "action": "AuditAction.lab_panel_update",
+    "arguments": {
+      "resource": "str(panel.id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/services/lab.py",
+    "function": "_decrypt_panels",
+    "action": "AuditAction.lab_read",
+    "arguments": {
+      "reason": "f\"read {len(out)} panels\""
+    },
+    "argument_class": "dynamic",
+    "classification": "D"
+  },
+  {
+    "path": "app/services/lab.py",
+    "function": "analyte_series_page",
+    "action": "AuditAction.lab_read",
+    "arguments": {},
+    "argument_class": "identity",
+    "classification": "I"
+  },
+  {
+    "path": "app/services/lab.py",
+    "function": "phenoage_for_member",
+    "action": "AuditAction.lab_read",
+    "arguments": {
+      "reason": "f\"biological age: {('computed' if result else 'insufficient markers')}\""
+    },
+    "argument_class": "dynamic",
+    "classification": "D"
+  },
+  {
+    "path": "app/services/lab.py",
+    "function": "delete_panel",
+    "action": "AuditAction.lab_panel_delete",
+    "arguments": {
+      "resource": "str(panel.id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/services/legacy_sessions.py",
+    "function": "logout_legacy",
+    "action": "AuditAction.logout",
+    "arguments": {
+      "reason": "\"historical credential\""
+    },
+    "argument_class": "fixed",
+    "classification": "F"
+  },
+  {
+    "path": "app/services/meal_photo.py",
+    "function": "apply_prepared_meal_photo",
+    "action": "AuditAction.meal_photo_set",
+    "arguments": {
+      "resource": "str(photo.id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/services/meal_photo.py",
+    "function": "read_meal_photo",
+    "action": "AuditAction.meal_photo_read",
+    "arguments": {
+      "resource": "str(photo.id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/services/meal_photo.py",
+    "function": "delete_meal_photo",
+    "action": "AuditAction.meal_photo_delete",
+    "arguments": {
+      "resource": "str(photo_id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/services/measurement.py",
+    "function": "create_measurement",
+    "action": "AuditAction.measurement_create",
+    "arguments": {
+      "resource": "str(measurement.id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/services/measurement.py",
+    "function": "create_measurements_bulk",
+    "action": "AuditAction.measurement_create",
+    "arguments": {
+      "details": "AuditDetails(count=len(rows))"
+    },
+    "argument_class": "dynamic",
+    "classification": "D"
+  },
+  {
+    "path": "app/services/measurement.py",
+    "function": "create_dose",
+    "action": "AuditAction.dose_create",
+    "arguments": {
+      "resource": "str(dose.id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/services/measurement.py",
+    "function": "create_annotation",
+    "action": "AuditAction.annotation_create",
+    "arguments": {
+      "resource": "str(ann.id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/services/measurement.py",
+    "function": "backfill_rollups",
+    "action": "AuditAction.measurement_create",
+    "arguments": {
+      "reason": "f\"backfill {done} measurement rollup days\""
+    },
+    "argument_class": "dynamic",
+    "classification": "D"
+  },
+  {
+    "path": "app/services/measurement.py",
+    "function": "backfill_rollups",
+    "action": "AuditAction.measurement_canonical_repair",
+    "arguments": {
+      "reason": "\"rollup integrity failure\" if integrity else \"rollup window interrupted\""
+    },
+    "argument_class": "dynamic",
+    "classification": "F"
+  },
+  {
+    "path": "app/services/measurement.py",
+    "function": "list_daily_rollups",
+    "action": "AuditAction.measurement_read",
+    "arguments": {
+      "reason": "f\"read {len(out)} daily rollups\""
+    },
+    "argument_class": "dynamic",
+    "classification": "D"
+  },
+  {
+    "path": "app/services/measurement.py",
+    "function": "list_measurements",
+    "action": "AuditAction.measurement_read",
+    "arguments": {
+      "reason": "reason"
+    },
+    "argument_class": "forwarded",
+    "classification": "D"
+  },
+  {
+    "path": "app/services/measurement.py",
+    "function": "latest_per_series",
+    "action": "AuditAction.measurement_read",
+    "arguments": {
+      "reason": "f\"read the latest reading of {len(out)} series\""
+    },
+    "argument_class": "dynamic",
+    "classification": "D"
+  },
+  {
+    "path": "app/services/measurement_canonical_repair.py",
+    "function": "repair_measurement_canonical_batch",
+    "action": "AuditAction.measurement_canonical_repair",
+    "arguments": {
+      "resource": "resource",
+      "reason": "\"integrity failure\" if integrity else \"batch interrupted\""
+    },
+    "argument_class": "forwarded",
+    "classification": "D"
+  },
+  {
+    "path": "app/services/measurement_compaction.py",
+    "function": "compact_family",
+    "action": "AuditAction.measurement_compact",
+    "arguments": {
+      "reason": "f\"{'shadow: would pack' if mode == 'shadow' else 'compacted'} \" f\"{stats.rows_packed} rows into {stats.chunks_written} chunks \" f\"({stats.coalesced} coalesced, {stats.skipped_small} small groups skipped, \" f\"{stats.verify_failures} verify failures, {stats.packed_bytes} packed bytes)\""
+    },
+    "argument_class": "dynamic",
+    "classification": "D"
+  },
+  {
+    "path": "app/services/measurement_summary.py",
+    "function": "summarise_series",
+    "action": "AuditAction.measurement_read",
+    "arguments": {
+      "reason": "f\"summarise {len(batch.readings.items)} measurements in {len(batch.summaries)} series\""
+    },
+    "argument_class": "dynamic",
+    "classification": "D"
+  },
+  {
+    "path": "app/services/newborn.py",
+    "function": "create_newborn_log",
+    "action": "AuditAction.newborn_log_create",
+    "arguments": {
+      "resource": "str(log.id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/services/nutrition.py",
+    "function": "create_food_entry",
+    "action": "AuditAction.food_create",
+    "arguments": {
+      "resource": "str(entry.id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/services/nutrition.py",
+    "function": "list_food_entries",
+    "action": "AuditAction.food_read",
+    "arguments": {},
+    "argument_class": "identity",
+    "classification": "I"
+  },
+  {
+    "path": "app/services/nutrition.py",
+    "function": "create_food_entries_bulk",
+    "action": "AuditAction.food_create",
+    "arguments": {
+      "reason": "f\"bulk create {len(rows)} food entries\""
+    },
+    "argument_class": "dynamic",
+    "classification": "D"
+  },
+  {
+    "path": "app/services/photo.py",
+    "function": "set_member_photo",
+    "action": "AuditAction.member_photo_set",
+    "arguments": {
+      "resource": "str(member.id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/services/photo.py",
+    "function": "clear_member_photo",
+    "action": "AuditAction.member_photo_delete",
+    "arguments": {
+      "resource": "str(member.id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/services/pregnancy.py",
+    "function": "create_pregnancy",
+    "action": "AuditAction.pregnancy_create",
+    "arguments": {
+      "resource": "str(preg.id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/services/pregnancy.py",
+    "function": "update_pregnancy",
+    "action": "AuditAction.pregnancy_update",
+    "arguments": {
+      "resource": "str(pregnancy.id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/services/pregnancy.py",
+    "function": "list_pregnancies",
+    "action": "AuditAction.pregnancy_read",
+    "arguments": {},
+    "argument_class": "identity",
+    "classification": "I"
+  },
+  {
+    "path": "app/services/pregnancy.py",
+    "function": "add_pregnancy_log",
+    "action": "AuditAction.pregnancy_log_create",
+    "arguments": {
+      "resource": "str(log.id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/services/propagation.py",
+    "function": "notify_first_degree_relatives",
+    "action": "AuditAction.family_history_alert",
+    "arguments": {
+      "resource": "str(record.id)",
+      "reason": "\"first-degree hereditary nudge\""
+    },
+    "argument_class": "dynamic",
+    "classification": "F"
+  },
+  {
+    "path": "app/services/recent_auth.py",
+    "function": "record_admitted_download",
+    "action": "AuditAction.bulk_egress_download",
+    "arguments": {
+      "resource": "str(job_id) if job_id is not None else None",
+      "reason": "f\"Bulk {kind} download admitted.\"",
+      "details": "AuditDetails(related_ids=(grant.audit_id,))"
+    },
+    "argument_class": "dynamic",
+    "classification": "D"
+  },
+  {
+    "path": "app/services/records.py",
+    "function": "create_record",
+    "action": "AuditAction.record_create",
+    "arguments": {
+      "resource": "str(record.id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/services/records.py",
+    "function": "update_record",
+    "action": "AuditAction.record_update",
+    "arguments": {
+      "resource": "str(record.id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/services/report_schedule.py",
+    "function": "send_due_report_schedules",
+    "action": "AuditAction.report_schedule_send",
+    "arguments": {
+      "resource": "str(member_id)",
+      "reason": "f\"schedule {schedule_id} \u2192 link {link_id} ({sched.last_status})\""
+    },
+    "argument_class": "dynamic",
+    "classification": "D"
+  },
+  {
+    "path": "app/services/report_schedule.py",
+    "function": "send_due_report_schedules",
+    "action": "AuditAction.report_schedule_send",
+    "arguments": {
+      "resource": "str(member_id)",
+      "reason": "f\"schedule {schedule_id} \u2192 link {link_id} ({outcome})\""
+    },
+    "argument_class": "dynamic",
+    "classification": "D"
+  },
+  {
+    "path": "app/services/report_schedule.py",
+    "function": "_record_not_prepared",
+    "action": "AuditAction.report_schedule_not_prepared",
+    "arguments": {
+      "resource": "str(sched.id)",
+      "reason": "\"skipped\" if skipped else \"not prepared\""
+    },
+    "argument_class": "dynamic",
+    "classification": "D"
+  },
+  {
+    "path": "app/services/report_share.py",
+    "function": "create_report_link",
+    "action": "AuditAction.report_link_create",
+    "arguments": {
+      "resource": "str(member_id)",
+      "reason": "f\"hub report link, {days}d\" if hub_ref else f\"report link [{','.join(chosen)}], {days}d\""
+    },
+    "argument_class": "dynamic",
+    "classification": "D"
+  },
+  {
+    "path": "app/services/report_share.py",
+    "function": "build_report",
+    "action": "AuditAction.report_link_access",
+    "arguments": {
+      "resource": "str(link.member_id)",
+      "reason": "str(link.id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "D"
+  },
+  {
+    "path": "app/services/schedule.py",
+    "function": "generate_teen_handover_nudges",
+    "action": "AuditAction.reminder_create",
+    "arguments": {
+      "reason": "f\"{len(created)} teen-handover nudges\""
+    },
+    "argument_class": "dynamic",
+    "classification": "D"
+  },
+  {
+    "path": "app/services/schedule.py",
+    "function": "create_event",
+    "action": "AuditAction.event_create",
+    "arguments": {
+      "resource": "str(event.id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/services/schedule.py",
+    "function": "resolve_event",
+    "action": "AuditAction.event_update",
+    "arguments": {
+      "resource": "str(event.id)",
+      "reason": "status.value"
+    },
+    "argument_class": "dynamic",
+    "classification": "D"
+  },
+  {
+    "path": "app/services/schedule.py",
+    "function": "process_reminder_batch",
+    "action": "AuditAction.reminder_create",
+    "arguments": {
+      "reason": "f\"{len(created)} reminders\""
+    },
+    "argument_class": "dynamic",
+    "classification": "D"
+  },
+  {
+    "path": "app/services/secops/alerts.py",
+    "function": "_system_audit",
+    "action": "AuditAction.secops_alert_transition",
+    "arguments": {
+      "resource": "str(alert.id)",
+      "reason": "reason"
+    },
+    "argument_class": "forwarded",
+    "classification": "F"
+  },
+  {
+    "path": "app/services/secops/alerts.py",
+    "function": "transition",
+    "action": "AuditAction.secops_alert_transition",
+    "arguments": {
+      "resource": "str(alert.id)",
+      "reason": "_REASONS[action]"
+    },
+    "argument_class": "dynamic",
+    "classification": "F"
+  },
+  {
+    "path": "app/services/secops/blocks.py",
+    "function": "create_block",
+    "action": "AuditAction.secops_block_create",
+    "arguments": {
+      "resource": "str(row.id)",
+      "reason": "f\"{level}_{duration}\""
+    },
+    "argument_class": "dynamic",
+    "classification": "F"
+  },
+  {
+    "path": "app/services/secops/blocks.py",
+    "function": "lift_block",
+    "action": "AuditAction.secops_block_lift",
+    "arguments": {
+      "resource": "str(row.id)",
+      "reason": "\"lifted\""
+    },
+    "argument_class": "dynamic",
+    "classification": "F"
+  },
+  {
+    "path": "app/services/secops/entities.py",
+    "function": "_audit_view",
+    "action": "action",
+    "arguments": {
+      "resource": "None if resource is None else str(resource)",
+      "reason": "reason"
+    },
+    "argument_class": "forwarded",
+    "classification": "F"
+  },
+  {
+    "path": "app/services/secops/mutes.py",
+    "function": "create_mute",
+    "action": "AuditAction.secops_mute_create",
+    "arguments": {
+      "resource": "str(mute_id)",
+      "reason": "\"rule\" if entity_key is None else \"entity\""
+    },
+    "argument_class": "dynamic",
+    "classification": "F"
+  },
+  {
+    "path": "app/services/secops/mutes.py",
+    "function": "_end",
+    "action": "AuditAction.secops_mute_end",
+    "arguments": {
+      "resource": "str(row.id)",
+      "reason": "reason"
+    },
+    "argument_class": "forwarded",
+    "classification": "F"
+  },
+  {
+    "path": "app/services/secops/response.py",
+    "function": "secure_account_locked",
+    "action": "AuditAction.secops_account_secured",
+    "arguments": {
+      "resource": "str(user.id)",
+      "reason": "actor.via",
+      "details": "AuditDetails(related_ids=(alert_id,)) if alert_id else None"
+    },
+    "argument_class": "dynamic",
+    "classification": "D"
+  },
+  {
+    "path": "app/services/secops/response.py",
+    "function": "_end_in_family",
+    "action": "kind.action",
+    "arguments": {
+      "resource": "str(row_id)",
+      "details": "details"
+    },
+    "argument_class": "forwarded",
+    "classification": "D"
+  },
+  {
+    "path": "app/services/secops/response.py",
+    "function": "_end_grant",
+    "action": "AuditAction.break_glass_grant_revoke",
+    "arguments": {
+      "resource": "str(grant.id)",
+      "details": "AuditDetails(related_ids=(alert_id,)) if alert_id else None"
+    },
+    "argument_class": "dynamic",
+    "classification": "D"
+  },
+  {
+    "path": "app/services/sessions.py",
+    "function": "logout_from_refresh",
+    "action": "AuditAction.logout",
+    "arguments": {
+      "resource": "f\"device:{device.id}\" if device else f\"session:{chain.id}\""
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/services/sessions.py",
+    "function": "_create_locked",
+    "action": "AuditAction.login_unknown_device",
+    "arguments": {
+      "resource": "str(device.id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/services/sessions.py",
+    "function": "record_reuse_locked",
+    "action": "AuditAction.session_reuse",
+    "arguments": {
+      "resource": "str(chain.id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/services/share_link.py",
+    "function": "create_link",
+    "action": "AuditAction.share_link_create",
+    "arguments": {
+      "resource": "str(target_id)",
+      "reason": "f\"share link, {days}d\""
+    },
+    "argument_class": "dynamic",
+    "classification": "D"
+  },
+  {
+    "path": "app/services/share_link.py",
+    "function": "read_through_link",
+    "action": "AuditAction.share_link_access",
+    "arguments": {
+      "resource": "str(snapshot.file_id)",
+      "reason": "str(link.id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "D"
+  },
+  {
+    "path": "app/services/share_link.py",
+    "function": "read_collection_through_link",
+    "action": "AuditAction.share_link_access",
+    "arguments": {
+      "resource": "str(collection.id)",
+      "reason": "str(link.id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "D"
+  },
+  {
+    "path": "app/services/sharing.py",
+    "function": "_encrypt_shared_record",
+    "action": "AuditAction.share_create",
+    "arguments": {
+      "resource": "str(shared.id)",
+      "reason": "f\"shared with {recipient_family_id}\""
+    },
+    "argument_class": "dynamic",
+    "classification": "D"
+  },
+  {
+    "path": "app/services/sharing.py",
+    "function": "read_shared",
+    "action": "AuditAction.share_read",
+    "arguments": {
+      "resource": "str(shared.id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/services/sharing.py",
+    "function": "revoke_share",
+    "action": "AuditAction.share_revoke",
+    "arguments": {
+      "resource": "str(shared.id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/services/sharing.py",
+    "function": "refresh_record_shares",
+    "action": "AuditAction.share_refresh",
+    "arguments": {
+      "resource": "str(shared.id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/services/sleep.py",
+    "function": "create_sleep_entry",
+    "action": "AuditAction.sleep_create",
+    "arguments": {
+      "resource": "str(entry.id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/services/sleep.py",
+    "function": "update_sleep_entry",
+    "action": "AuditAction.sleep_update",
+    "arguments": {
+      "resource": "str(entry.id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/services/sleep.py",
+    "function": "list_sleep_entries",
+    "action": "AuditAction.sleep_read",
+    "arguments": {},
+    "argument_class": "identity",
+    "classification": "I"
+  },
+  {
+    "path": "app/services/sleep_semantics_repair.py",
+    "function": "repair_sleep_semantics_batch",
+    "action": "AuditAction.sleep_semantics_repair",
+    "arguments": {
+      "resource": "f\"{REPAIR_KEY}:v{REPAIR_VERSION}:scanned={len(rows)}:processed={processed}\"",
+      "reason": "\"batch committed\""
+    },
+    "argument_class": "dynamic",
+    "classification": "D"
+  },
+  {
+    "path": "app/services/sleep_semantics_repair.py",
+    "function": "repair_sleep_semantics_batch",
+    "action": "AuditAction.sleep_semantics_repair",
+    "arguments": {
+      "resource": "resource",
+      "reason": "\"integrity failure\" if integrity else \"batch interrupted\""
+    },
+    "argument_class": "forwarded",
+    "classification": "D"
+  },
+  {
+    "path": "app/services/stand_test.py",
+    "function": "create_stand_test",
+    "action": "AuditAction.stand_test_create",
+    "arguments": {
+      "resource": "str(test.id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/services/supplement.py",
+    "function": "create_supplement",
+    "action": "AuditAction.supplement_create",
+    "arguments": {
+      "resource": "str(supp.id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/services/supplement.py",
+    "function": "update_supplement",
+    "action": "AuditAction.supplement_update",
+    "arguments": {
+      "resource": "str(supp.id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/services/supplement.py",
+    "function": "list_supplements",
+    "action": "AuditAction.supplement_read",
+    "arguments": {},
+    "argument_class": "identity",
+    "classification": "I"
+  },
+  {
+    "path": "app/services/supplement.py",
+    "function": "log_intake",
+    "action": "AuditAction.supplement_log",
+    "arguments": {
+      "resource": "str(supp.id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/services/supply.py",
+    "function": "record_stock_event",
+    "action": "AuditAction.supplement_update",
+    "arguments": {
+      "resource": "str(supp.id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/services/supply.py",
+    "function": "delete_stock_event",
+    "action": "AuditAction.supplement_update",
+    "arguments": {
+      "resource": "str(supp.id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/services/supply.py",
+    "function": "list_stock_events",
+    "action": "AuditAction.supplement_read",
+    "arguments": {
+      "resource": "str(supp.id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/services/supply.py",
+    "function": "find_supply_alerts",
+    "action": "AuditAction.reminder_create",
+    "arguments": {
+      "reason": "AUDIT_FIXED_REASON"
+    },
+    "argument_class": "forwarded",
+    "classification": "F"
+  },
+  {
+    "path": "app/services/treatment.py",
+    "function": "create_treatment_cycle",
+    "action": "AuditAction.treatment_create",
+    "arguments": {
+      "resource": "str(cycle.id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/services/units.py",
+    "function": "detach_login",
+    "action": "AuditAction.membership_revoke",
+    "arguments": {
+      "resource": "str(user_id)",
+      "reason": "\"moved out to own family\" if reason == \"moveout\" else None"
+    },
+    "argument_class": "dynamic",
+    "classification": "F"
+  },
+  {
+    "path": "app/services/units.py",
+    "function": "create_unit",
+    "action": "AuditAction.unit_create",
+    "arguments": {
+      "resource": "str(family.id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/services/units.py",
+    "function": "claim_self_member",
+    "action": "AuditAction.member_claim_self",
+    "arguments": {
+      "resource": "str(target.id)",
+      "details": "AuditDetails( related_ids=(grant.id, placeholder.id) if placeholder is not None else (grant.id,) )"
+    },
+    "argument_class": "dynamic",
+    "classification": "D"
+  },
+  {
+    "path": "app/api/auth.py",
+    "function": "passkey_factor_complete",
+    "action": "AuditAction.twofa_verify_failed",
+    "arguments": {},
+    "argument_class": "identity",
+    "classification": "I"
+  },
+  {
+    "path": "app/api/auth.py",
+    "function": "_record_auth_signal",
+    "action": "action",
+    "arguments": {},
+    "argument_class": "identity",
+    "classification": "I"
+  },
+  {
+    "path": "app/api/capabilities.py",
+    "function": "report_sealed",
+    "action": "AuditAction.report_link_access",
+    "arguments": {
+      "resource": "str(link.member_id)",
+      "reason": "str(link.id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/api/capabilities.py",
+    "function": "document_sealed",
+    "action": "AuditAction.share_link_access",
+    "arguments": {
+      "resource": "str(link.document_id or link.collection_id)",
+      "reason": "str(link.id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/api/outward.py",
+    "function": "_audit_prepare",
+    "action": "AuditAction.outward_prepare",
+    "arguments": {
+      "resource": "str(owner_id)",
+      "details": "AuditDetails(related_ids=tuple(blob_ids[:8]), count=len(blob_ids))"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/api/outward.py",
+    "function": "_activate",
+    "action": "AuditAction.outward_activate",
+    "arguments": {
+      "resource": "str(link.id)",
+      "details": "AuditDetails(count=len(blobs))"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/api/outward.py",
+    "function": "activate_schedule_run",
+    "action": "AuditAction.outward_activate",
+    "arguments": {
+      "resource": "str(run.id)",
+      "details": "AuditDetails(related_ids=(blob.id,), count=1)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/api/outward.py",
+    "function": "activate_emergency_snapshot",
+    "action": "AuditAction.outward_activate",
+    "arguments": {
+      "resource": "str(grant.id)",
+      "details": "AuditDetails(related_ids=(blob.id,), count=1)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/services/account_rescue.py",
+    "function": "secure_account_locked",
+    "action": "AuditAction.account_rescued",
+    "arguments": {
+      "reason": "RESCUE_FACTOR_REMOVED if factor_removed else None"
+    },
+    "argument_class": "dynamic",
+    "classification": "F"
+  },
+  {
+    "path": "app/services/account_rescue.py",
+    "function": "_cancel_connection_requests",
+    "action": "AuditAction.connection_revoke",
+    "arguments": {
+      "resource": "str(conn.id)",
+      "reason": "\"revoked\""
+    },
+    "argument_class": "dynamic",
+    "classification": "F"
+  },
+  {
+    "path": "app/services/device_hold.py",
+    "function": "require_settled_device",
+    "action": "AuditAction.security_hold_refused",
+    "arguments": {
+      "resource": "f\"device:{device_id}\""
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/services/password_reset_hold.py",
+    "function": "place_hold_locked",
+    "action": "AuditAction.password_reset_held",
+    "arguments": {},
+    "argument_class": "identity",
+    "classification": "I"
+  },
+  {
+    "path": "app/services/password_reset_hold.py",
+    "function": "cancel_hold",
+    "action": "AuditAction.password_reset_hold_cancelled",
+    "arguments": {
+      "reason": "reason"
+    },
+    "argument_class": "forwarded",
+    "classification": "D"
+  },
+  {
+    "path": "app/services/password_reset_hold.py",
+    "function": "apply_reset_locked",
+    "action": "AuditAction.password_change",
+    "arguments": {
+      "reason": "\"reset\""
+    },
+    "argument_class": "fixed",
+    "classification": "F"
+  },
+  {
+    "path": "app/services/password_reset_hold.py",
+    "function": "_release_one",
+    "action": "AuditAction.password_reset_hold_released",
+    "arguments": {},
+    "argument_class": "identity",
+    "classification": "I"
+  },
+  {
+    "path": "app/services/password_reset_hold.py",
+    "function": "apply_opaque_reset_locked",
+    "action": "AuditAction.password_change",
+    "arguments": {
+      "reason": "\"reset\""
+    },
+    "argument_class": "fixed",
+    "classification": "F"
+  },
+  {
+    "path": "app/services/password_reset_hold.py",
+    "function": "cancel_escrow_hold",
+    "action": "AuditAction.password_reset_hold_cancelled",
+    "arguments": {
+      "reason": "reason"
+    },
+    "argument_class": "forwarded",
+    "classification": "D"
+  },
+  {
+    "path": "app/services/security_detection.py",
+    "function": "_alert",
+    "action": "AuditAction.security_alert",
+    "arguments": {
+      "resource": "str(finding.user_id) if finding.user_id is not None else None",
+      "reason": "f\"rule={finding.rule}\""
+    },
+    "argument_class": "dynamic",
+    "classification": "F"
+  },
+  {
+    "path": "app/services/mcp_connector/oauth.py",
+    "function": "approve",
+    "action": "AuditAction.mcp_grant_create",
+    "arguments": {
+      "resource": "str(grant.id)",
+      "reason": "\"oauth\""
+    },
+    "argument_class": "dynamic",
+    "classification": "F"
+  },
+  {
+    "path": "app/services/mcp_connector/oauth.py",
+    "function": "revoke",
+    "action": "AuditAction.mcp_token_revoke",
+    "arguments": {
+      "resource": "str(row.id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "F"
+  },
+  {
+    "path": "app/services/mcp_connector/tokens.py",
+    "function": "mint_connector",
+    "action": "AuditAction.mcp_grant_create",
+    "arguments": {
+      "resource": "str(grant.id)",
+      "reason": "\"connector\""
+    },
+    "argument_class": "dynamic",
+    "classification": "F"
+  },
+  {
+    "path": "app/services/mcp_connector/tokens.py",
+    "function": "mint_connector",
+    "action": "AuditAction.mcp_token_create",
+    "arguments": {
+      "resource": "str(token.id)",
+      "reason": "\"connector\"",
+      "details": "AuditDetails(related_ids=(grant.id,))"
+    },
+    "argument_class": "dynamic",
+    "classification": "F"
+  },
+  {
+    "path": "app/services/mcp_connector/tokens.py",
+    "function": "revoke_grant",
+    "action": "action",
+    "arguments": {
+      "resource": "str(grant.id)",
+      "reason": "\"refresh_reuse\" if action == AuditAction.mcp_refresh_reuse else None"
+    },
+    "argument_class": "dynamic",
+    "classification": "F"
+  },
+  {
+    "path": "app/services/mcp_connector/tokens.py",
+    "function": "revoke_all_grants_locked",
+    "action": "AuditAction.mcp_grant_revoke",
+    "arguments": {
+      "resource": "None",
+      "details": "AuditDetails(count=len(live))"
+    },
+    "argument_class": "dynamic",
+    "classification": "F"
+  },
+  {
+    "path": "app/mcp_patient/reads.py",
+    "function": "read_records",
+    "action": "AuditAction.record_read",
+    "arguments": {
+      "reason": "f\"api: listed {len(decoded)} records\""
+    },
+    "argument_class": "dynamic",
+    "classification": "D"
+  },
+  {
+    "path": "app/mcp_patient/server.py",
+    "function": "audit_call",
+    "action": "AuditAction.mcp_tool",
+    "arguments": {
+      "reason": "reason",
+      "details": "AuditDetails(related_ids=(ctx.extra[\"grant_id\"], ctx.credential_id))"
+    },
+    "argument_class": "forwarded",
+    "classification": "F"
+  },
+  {
+    "path": "app/services/outward.py",
+    "function": "retire_blobs",
+    "action": "AuditAction.outward_blob_delete",
+    "arguments": {
+      "reason": "reason",
+      "details": "AuditDetails(count=len(live))"
+    },
+    "argument_class": "forwarded",
+    "classification": "F"
+  },
+  {
+    "path": "app/services/extension_guard.py",
+    "function": "purge",
+    "action": "AuditAction.extension_purge",
+    "arguments": {
+      "details": "AuditDetails(count=len(dropped))"
+    },
+    "argument_class": "dynamic",
+    "classification": "D"
+  }
+]

@@ -1,0 +1,1887 @@
+{
+  "about": "Shared by config/checks.test.ts (the lab's rules) and tests/test_devdocs_playground_config.py (the real Settings, validate_for_production, the probe and master-key checks and kms/main.py). Each case is a .env (env, or base plus set/unset), how it is run (compose, compose-local: the local-key override from the KMS guide, or direct: without Compose) and the settings the server's first failing round names, across the API, the worker and the key service. 'console' is whether operator sign-in would work. Generator cases are rebuilt from their answers and the secrets below by checks.test.ts; run it with UPDATE_CONFIG_LAB_CASES=1 to refresh them after .env.example changes. Every secret here is a fixed test value, never a real one.",
+  "secrets": {
+    "masterKey": "TestOnlyConfigLabMasterKeyNotARealSecret000=",
+    "jwtSecret": "TestOnly_ConfigLab_JwtSecret_NotARealSecret_00000000000000000000",
+    "kmsServiceToken": "TestOnly_ConfigLab_KmsServiceToken_NotARealSecret_00000000000000",
+    "kmsWorkerToken": "TestOnly_ConfigLab_KmsWorkerToken_NotARealSecret_000000000000000",
+    "kmsProbeToken": "TestOnly_ConfigLab_KmsProbeToken_NotARealSecret_0000000000000000",
+    "epoch": "7e57c0de-0000-4000-8000-00000000c0de",
+    "postgresPassword": "TestOnly_ConfigLab_PostgresPassword_NotARealSecret_0000000000000",
+    "aiServiceToken": "TestOnly_ConfigLab_AiServiceToken_NotARealSecret_000000000000000"
+  },
+  "values": [
+    {
+      "setting": "DM_DEBUG",
+      "value": "yes",
+      "ok": true
+    },
+    {
+      "setting": "DM_DEBUG",
+      "value": " true ",
+      "ok": false
+    },
+    {
+      "setting": "DM_DEBUG",
+      "value": "TRUE",
+      "ok": true
+    },
+    {
+      "setting": "DM_DEBUG",
+      "value": "2",
+      "ok": false
+    },
+    {
+      "setting": "DM_DEBUG",
+      "value": "",
+      "ok": false
+    },
+    {
+      "setting": "DM_DEBUG",
+      "value": "off",
+      "ok": true
+    },
+    {
+      "setting": "DM_DB_POOL_SIZE",
+      "value": " 5 ",
+      "ok": true
+    },
+    {
+      "setting": "DM_DB_POOL_SIZE",
+      "value": "5.0",
+      "ok": true
+    },
+    {
+      "setting": "DM_DB_POOL_SIZE",
+      "value": "5.",
+      "ok": false
+    },
+    {
+      "setting": "DM_DB_POOL_SIZE",
+      "value": "1_000",
+      "ok": true
+    },
+    {
+      "setting": "DM_DB_POOL_SIZE",
+      "value": "1__0",
+      "ok": false
+    },
+    {
+      "setting": "DM_DB_POOL_SIZE",
+      "value": "0x10",
+      "ok": false
+    },
+    {
+      "setting": "DM_DB_POOL_SIZE",
+      "value": "",
+      "ok": false
+    },
+    {
+      "setting": "DM_DB_POOL_SIZE",
+      "value": "+5",
+      "ok": true
+    },
+    {
+      "setting": "DM_AI_REQUEST_TIMEOUT",
+      "value": "1e3",
+      "ok": true
+    },
+    {
+      "setting": "DM_AI_REQUEST_TIMEOUT",
+      "value": ".5",
+      "ok": true
+    },
+    {
+      "setting": "DM_AI_REQUEST_TIMEOUT",
+      "value": "5.",
+      "ok": true
+    },
+    {
+      "setting": "DM_AI_REQUEST_TIMEOUT",
+      "value": "abc",
+      "ok": false
+    },
+    {
+      "setting": "DM_AI_REQUEST_TIMEOUT",
+      "value": "inf",
+      "ok": true
+    },
+    {
+      "setting": "DM_AUTH_DEPLOYMENT_EPOCH",
+      "value": "12345678-1234-1234-1234-123456789abc",
+      "ok": true
+    },
+    {
+      "setting": "DM_AUTH_DEPLOYMENT_EPOCH",
+      "value": "{12345678-1234-1234-1234-123456789abc}",
+      "ok": true
+    },
+    {
+      "setting": "DM_AUTH_DEPLOYMENT_EPOCH",
+      "value": "12345678123412341234123456789abc",
+      "ok": true
+    },
+    {
+      "setting": "DM_AUTH_DEPLOYMENT_EPOCH",
+      "value": "urn:uuid:12345678-1234-1234-1234-123456789abc",
+      "ok": true
+    },
+    {
+      "setting": "DM_AUTH_DEPLOYMENT_EPOCH",
+      "value": " 12345678-1234-1234-1234-123456789abc ",
+      "ok": false
+    },
+    {
+      "setting": "DM_AUTH_DEPLOYMENT_EPOCH",
+      "value": "not-a-uuid",
+      "ok": false
+    },
+    {
+      "setting": "DM_AUTH_DEPLOYMENT_EPOCH",
+      "value": "{12345678123412341234123456789abc}",
+      "ok": false
+    },
+    {
+      "setting": "DM_AUTH_DEPLOYMENT_EPOCH",
+      "value": "URN:UUID:12345678-1234-1234-1234-123456789abc",
+      "ok": false
+    },
+    {
+      "setting": "DM_AUTH_DEPLOYMENT_EPOCH",
+      "value": "1234-5678123412341234123456789abc",
+      "ok": false
+    },
+    {
+      "setting": "DM_SESSION_MODE",
+      "value": "Enforce",
+      "ok": false
+    },
+    {
+      "setting": "DM_SESSION_MODE",
+      "value": "enforce",
+      "ok": true
+    },
+    {
+      "setting": "DM_CLIENT_IP_MODE",
+      "value": "",
+      "ok": false
+    },
+    {
+      "setting": "DM_CLIENT_IP_MODE",
+      "value": "direct",
+      "ok": true
+    },
+    {
+      "setting": "DM_DEPLOYMENT_REGION",
+      "value": "",
+      "ok": true
+    },
+    {
+      "setting": "DM_INBOUND_PROVIDER_RETENTION_DAYS",
+      "value": "",
+      "ok": true
+    },
+    {
+      "setting": "DM_DEFAULT_MEMBER_SEATS",
+      "value": "",
+      "ok": false
+    },
+    {
+      "setting": "DM_CORS_ORIGINS",
+      "value": "[]",
+      "ok": true
+    },
+    {
+      "setting": "DM_CORS_ORIGINS",
+      "value": "[1]",
+      "ok": false
+    },
+    {
+      "setting": "DM_CORS_ORIGINS",
+      "value": " [\"a\"] ",
+      "ok": true
+    },
+    {
+      "setting": "DM_CORS_ORIGINS",
+      "value": "\"a\"",
+      "ok": false
+    },
+    {
+      "setting": "DM_CORS_ORIGINS",
+      "value": "https://app.example.com",
+      "ok": false
+    },
+    {
+      "setting": "DM_ACCOUNT_TERMS_VERSION",
+      "value": "",
+      "ok": false
+    },
+    {
+      "setting": "DM_ACCOUNT_TERMS_VERSION",
+      "value": "xxxxxxxxxxxxxxxxxxxxx",
+      "ok": false
+    },
+    {
+      "setting": "DM_ACCOUNT_TERMS_VERSION",
+      "value": "2026-11-20",
+      "ok": true
+    },
+    {
+      "setting": "DM_MEASUREMENT_COMPACT_AFTER_DAYS",
+      "value": "6",
+      "ok": false
+    },
+    {
+      "setting": "DM_MEASUREMENT_COMPACT_AFTER_DAYS",
+      "value": "7",
+      "ok": true
+    },
+    {
+      "setting": "DM_TRUSTED_PROXY_PEERS",
+      "value": "service:edge",
+      "ok": false
+    },
+    {
+      "setting": "DM_TRUSTED_PROXY_PEERS",
+      "value": "service:Edge_1",
+      "ok": false
+    },
+    {
+      "setting": "DM_BROWSER_USER_ORIGINS",
+      "value": "[\"https://A.example.com\"]",
+      "ok": true
+    },
+    {
+      "setting": "DM_BROWSER_USER_ORIGINS",
+      "value": "[\"HTTPS://a.example.com\"]",
+      "ok": false
+    },
+    {
+      "setting": "DM_BROWSER_USER_ORIGINS",
+      "value": "[\"https://a.example.com:0\"]",
+      "ok": false
+    },
+    {
+      "setting": "DM_BROWSER_USER_ORIGINS",
+      "value": "[\"https://a.example.com:443\"]",
+      "ok": true
+    },
+    {
+      "setting": "DM_BROWSER_USER_ORIGINS",
+      "value": "[\"https://a.example.com/\"]",
+      "ok": false
+    },
+    {
+      "setting": "DM_BROWSER_USER_ORIGINS",
+      "value": "[\"https://*.example.com\"]",
+      "ok": false
+    },
+    {
+      "setting": "DM_BROWSER_USER_ORIGINS",
+      "value": "[\"https://user@a.example.com\"]",
+      "ok": false
+    }
+  ],
+  "cases": [
+    {
+      "id": "server-production",
+      "title": "The generator's production output, with SMTP",
+      "run": "compose",
+      "generator": {
+        "purpose": "server",
+        "appAddress": "https://app.example.com",
+        "consoleAddress": "https://admin.example.com",
+        "installName": "home",
+        "keyBackend": "service",
+        "email": "smtp",
+        "smtpHost": "smtp.example.com",
+        "smtpPort": "587",
+        "smtpUser": "test-smtp-user",
+        "smtpPassword": "test-smtp-password",
+        "emailFrom": "dossiermd@example.com",
+        "controller": "The Marshall family",
+        "termsUrl": "https://example.com/terms",
+        "privacyUrl": "https://example.com/privacy",
+        "malwareScanning": false,
+        "mealPhotos": false,
+        "keepComments": true
+      },
+      "env": {
+        "DM_ENVIRONMENT": "production",
+        "DM_DEBUG": "false",
+        "DM_DEVELOPMENT_DOCS": "false",
+        "DM_SQL_ECHO": "false",
+        "DM_POSTGRES_PASSWORD": "TestOnly_ConfigLab_PostgresPassword_NotARealSecret_0000000000000",
+        "DM_AUTO_CREATE_SCHEMA": "false",
+        "DM_REDIS_URL": "redis://localhost:6379/0",
+        "DM_JWT_SECRET": "TestOnly_ConfigLab_JwtSecret_NotARealSecret_00000000000000000000",
+        "DM_KHS_SEED": "",
+        "DM_SESSION_MODE": "enforce",
+        "DM_AUTH_DEPLOYMENT_EPOCH": "7e57c0de-0000-4000-8000-00000000c0de",
+        "DM_AUTH_REGION": "home",
+        "DM_AUTH_USER_ISSUER": "https://app.example.com",
+        "DM_AUTH_ADMIN_ISSUER": "https://admin.example.com",
+        "DM_AUTH_USER_AUDIENCE": "dossiermd:home:user",
+        "DM_AUTH_ADMIN_AUDIENCE": "dossiermd:home:admin",
+        "DM_BROWSER_COOKIE_MODE": "secure",
+        "DM_BROWSER_USER_ORIGINS": "[\"https://app.example.com\"]",
+        "DM_BROWSER_ADMIN_ORIGINS": "[\"https://admin.example.com\"]",
+        "DM_ADMIN_CONSOLE_ORIGIN": "https://admin.example.com",
+        "DM_ADMIN_PRIVATE": "false",
+        "DM_LEGACY_ISSUANCE_CUTOFF": "",
+        "DM_LEGACY_REGIONAL_KEYS_ATTESTED": "false",
+        "DM_LEGACY_REFRESH_UNTIL": "",
+        "DM_SESSION_IDLE_TTL_SECONDS": "2592000",
+        "DM_SESSION_ABSOLUTE_TTL_SECONDS": "7776000",
+        "DM_ADMIN_ACCESS_TOKEN_TTL_SECONDS": "300",
+        "DM_ADMIN_SESSION_IDLE_TTL_SECONDS": "1800",
+        "DM_ADMIN_SESSION_ABSOLUTE_TTL_SECONDS": "28800",
+        "DM_WEBAUTHN_RP_ID": "app.example.com",
+        "DM_WEBAUTHN_ORIGINS": "https://app.example.com",
+        "DM_SUPERUSER_EMAILS": "",
+        "DM_KMS_BACKEND": "local",
+        "DM_MASTER_KEY": "TestOnlyConfigLabMasterKeyNotARealSecret000=",
+        "DM_ALLOW_LOCAL_KMS_IN_PROD": "false",
+        "DM_TNO_MODE": "enforce",
+        "DM_MIN_CLIENT_VERSION_WEB": "",
+        "DM_MIN_CLIENT_VERSION_ANDROID": "",
+        "DM_MIN_CLIENT_VERSION_IOS": "",
+        "DM_RECOVERY_HSM_URL": "",
+        "DM_RECOVERY_HSM_TOKEN": "",
+        "DM_RECOVERY_HSM_SEED": "",
+        "DM_KMS_SERVICE_URL": "http://kms:8002",
+        "DM_KMS_SERVICE_TOKEN": "TestOnly_ConfigLab_KmsServiceToken_NotARealSecret_00000000000000",
+        "DM_KMS_WORKER_TOKEN": "TestOnly_ConfigLab_KmsWorkerToken_NotARealSecret_000000000000000",
+        "DM_KMS_PROBE_TOKEN": "TestOnly_ConfigLab_KmsProbeToken_NotARealSecret_0000000000000000",
+        "DM_AI_SERVICE_TOKEN": "TestOnly_ConfigLab_AiServiceToken_NotARealSecret_000000000000000",
+        "DM_KMS_RATE_LIMIT_PER_MIN": "6000",
+        "DM_KMS_API_SPREAD_ALERT": "100",
+        "DM_KMS_API_SPREAD_LIMIT": "0",
+        "DM_KMS_SPREAD_WINDOW_SECONDS": "600",
+        "DM_KMS_CANARY_FAMILIES": "",
+        "DM_VAULT_ADDR": "",
+        "DM_VAULT_ROLE_ID": "",
+        "DM_VAULT_SECRET_ID": "",
+        "DM_VAULT_TOKEN": "",
+        "DM_VAULT_TRANSIT_MOUNT": "transit",
+        "DM_VAULT_TRANSIT_KEY": "dossiermd-dek",
+        "DM_VAULT_NAMESPACE": "",
+        "DM_VAULT_TIMEOUT_SECONDS": "5",
+        "DM_PARSER_SANDBOX": "true",
+        "DM_PARSER_SANDBOX_TIMEOUT_SECONDS": "120",
+        "DM_AI_EXTERNAL_ENABLED": "false",
+        "DM_EMBEDDING_BACKEND": "local-stub",
+        "DM_EMBEDDING_DIM": "384",
+        "DM_EMBEDDING_MODEL": "",
+        "DM_AI_WHISPER_MODEL": "small",
+        "DM_AI_VISION_MODEL": "",
+        "DM_AI_VISION_TIMEOUT": "120",
+        "DM_AI_CHAT_ALLOWED_HOSTS": "",
+        "DM_ARCHIVE_IMPORT_ENABLED": "false",
+        "DM_CLIENT_IP_MODE": "caddy",
+        "DM_TRUSTED_PROXY_PEERS": "service:edge",
+        "DM_API_WORKERS": "2",
+        "DM_REDIS_MAX_CONNECTIONS": "50",
+        "DM_AUDIT_RETENTION_DAYS": "365",
+        "DM_AUDIT_RETENTION_DAYS_ROUTINE": "90",
+        "DM_AUDIT_RETENTION_DAYS_SECURITY": "730",
+        "DM_BLOB_BACKEND": "db",
+        "DM_BLOB_FS_ROOT": "",
+        "DM_CORS_ORIGINS": "[\"https://app.example.com\",\"https://admin.example.com\"]",
+        "DM_EMAIL_BACKEND": "smtp",
+        "DM_EMAIL_FROM": "dossiermd@example.com",
+        "DM_EMAIL_VERIFICATION": "true",
+        "DM_WEB_BASE_URL": "https://app.example.com",
+        "DM_SMTP_HOST": "smtp.example.com",
+        "DM_SMTP_PORT": "587",
+        "DM_SMTP_USERNAME": "test-smtp-user",
+        "DM_SMTP_PASSWORD": "test-smtp-password",
+        "DM_SMTP_USE_TLS": "true",
+        "DM_INBOUND_ADDRESS_DOMAIN": "",
+        "DM_INBOUND_LOCAL_PREFIX": "",
+        "DM_INBOUND_MAX_MB": "35",
+        "DM_INBOUND_WEBHOOK_MAX_MB": "50",
+        "DM_INBOUND_POSTMARK_USER": "",
+        "DM_INBOUND_POSTMARK_PASSWORD": "",
+        "DM_INBOUND_IMAP_HOST": "",
+        "DM_INBOUND_IMAP_PORT": "993",
+        "DM_INBOUND_IMAP_USER": "",
+        "DM_INBOUND_IMAP_PASSWORD": "",
+        "DM_INBOUND_IMAP_FOLDER": "INBOX",
+        "DM_INBOUND_IMAP_AFTER": "delete",
+        "DM_DEPLOYMENT_REGION": "",
+        "DM_INBOUND_PROCESSOR_ID": "",
+        "DM_INBOUND_PROCESSING_REGION": "",
+        "DM_INBOUND_PROVIDER_RETENTION_DAYS": "",
+        "DM_INBOUND_PROCESSOR_POLICY_VERSION": "",
+        "DM_INBOUND_PROCESSOR_ROUTE_ID": "",
+        "DM_INBOUND_PROCESSOR_PRIVACY_URL": "",
+        "DM_INBOUND_PROCESSOR_DISCLOSURE": "",
+        "DM_ACCOUNT_POLICY_CONTROLLER": "The Marshall family",
+        "DM_ACCOUNT_TERMS_URL": "https://example.com/terms",
+        "DM_ACCOUNT_PRIVACY_URL": "https://example.com/privacy",
+        "DM_LIBREVIEW_ENABLED": "false",
+        "DM_WITHINGS_CLIENT_ID": "",
+        "DM_WITHINGS_CLIENT_SECRET": "",
+        "DM_OURA_CLIENT_ID": "",
+        "DM_OURA_CLIENT_SECRET": "",
+        "DM_FITBIT_CLIENT_ID": "",
+        "DM_FITBIT_CLIENT_SECRET": "",
+        "DM_DEXCOM_CLIENT_ID": "",
+        "DM_DEXCOM_CLIENT_SECRET": "",
+        "DM_STRAVA_CLIENT_ID": "",
+        "DM_STRAVA_CLIENT_SECRET": "",
+        "DM_DEXCOM_USE_SANDBOX": "false",
+        "DM_POLAR_CLIENT_ID": "",
+        "DM_POLAR_CLIENT_SECRET": "",
+        "DM_MEASUREMENT_COMPACTION": "on",
+        "DM_MEASUREMENT_COMPACT_AFTER_DAYS": "30",
+        "DM_MEASUREMENT_COMPACT_MAX_GROUPS": "500",
+        "DM_MEASUREMENT_EXPLODE_CAP": "500000",
+        "DM_AI_OCR_MODEL": "",
+        "DM_AI_OCR_BASE_URL": ""
+      },
+      "fail": [],
+      "console": "ok"
+    },
+    {
+      "id": "server-production-no-smtp",
+      "title": "The generator's production output, without an SMTP server",
+      "run": "compose",
+      "generator": {
+        "purpose": "server",
+        "appAddress": "https://app.example.com",
+        "consoleAddress": "https://admin.example.com",
+        "installName": "home",
+        "keyBackend": "service",
+        "email": "none",
+        "smtpHost": "",
+        "smtpPort": "587",
+        "smtpUser": "",
+        "smtpPassword": "",
+        "emailFrom": "",
+        "controller": "The Marshall family",
+        "termsUrl": "https://example.com/terms",
+        "privacyUrl": "https://example.com/privacy",
+        "malwareScanning": false,
+        "mealPhotos": false,
+        "keepComments": true
+      },
+      "env": {
+        "DM_ENVIRONMENT": "production",
+        "DM_DEBUG": "false",
+        "DM_DEVELOPMENT_DOCS": "false",
+        "DM_SQL_ECHO": "false",
+        "DM_POSTGRES_PASSWORD": "TestOnly_ConfigLab_PostgresPassword_NotARealSecret_0000000000000",
+        "DM_AUTO_CREATE_SCHEMA": "false",
+        "DM_REDIS_URL": "redis://localhost:6379/0",
+        "DM_JWT_SECRET": "TestOnly_ConfigLab_JwtSecret_NotARealSecret_00000000000000000000",
+        "DM_KHS_SEED": "",
+        "DM_SESSION_MODE": "enforce",
+        "DM_AUTH_DEPLOYMENT_EPOCH": "7e57c0de-0000-4000-8000-00000000c0de",
+        "DM_AUTH_REGION": "home",
+        "DM_AUTH_USER_ISSUER": "https://app.example.com",
+        "DM_AUTH_ADMIN_ISSUER": "https://admin.example.com",
+        "DM_AUTH_USER_AUDIENCE": "dossiermd:home:user",
+        "DM_AUTH_ADMIN_AUDIENCE": "dossiermd:home:admin",
+        "DM_BROWSER_COOKIE_MODE": "secure",
+        "DM_BROWSER_USER_ORIGINS": "[\"https://app.example.com\"]",
+        "DM_BROWSER_ADMIN_ORIGINS": "[\"https://admin.example.com\"]",
+        "DM_ADMIN_CONSOLE_ORIGIN": "https://admin.example.com",
+        "DM_ADMIN_PRIVATE": "false",
+        "DM_LEGACY_ISSUANCE_CUTOFF": "",
+        "DM_LEGACY_REGIONAL_KEYS_ATTESTED": "false",
+        "DM_LEGACY_REFRESH_UNTIL": "",
+        "DM_SESSION_IDLE_TTL_SECONDS": "2592000",
+        "DM_SESSION_ABSOLUTE_TTL_SECONDS": "7776000",
+        "DM_ADMIN_ACCESS_TOKEN_TTL_SECONDS": "300",
+        "DM_ADMIN_SESSION_IDLE_TTL_SECONDS": "1800",
+        "DM_ADMIN_SESSION_ABSOLUTE_TTL_SECONDS": "28800",
+        "DM_WEBAUTHN_RP_ID": "app.example.com",
+        "DM_WEBAUTHN_ORIGINS": "https://app.example.com",
+        "DM_SUPERUSER_EMAILS": "",
+        "DM_KMS_BACKEND": "local",
+        "DM_MASTER_KEY": "TestOnlyConfigLabMasterKeyNotARealSecret000=",
+        "DM_ALLOW_LOCAL_KMS_IN_PROD": "false",
+        "DM_TNO_MODE": "enforce",
+        "DM_MIN_CLIENT_VERSION_WEB": "",
+        "DM_MIN_CLIENT_VERSION_ANDROID": "",
+        "DM_MIN_CLIENT_VERSION_IOS": "",
+        "DM_RECOVERY_HSM_URL": "",
+        "DM_RECOVERY_HSM_TOKEN": "",
+        "DM_RECOVERY_HSM_SEED": "",
+        "DM_KMS_SERVICE_URL": "http://kms:8002",
+        "DM_KMS_SERVICE_TOKEN": "TestOnly_ConfigLab_KmsServiceToken_NotARealSecret_00000000000000",
+        "DM_KMS_WORKER_TOKEN": "TestOnly_ConfigLab_KmsWorkerToken_NotARealSecret_000000000000000",
+        "DM_KMS_PROBE_TOKEN": "TestOnly_ConfigLab_KmsProbeToken_NotARealSecret_0000000000000000",
+        "DM_AI_SERVICE_TOKEN": "TestOnly_ConfigLab_AiServiceToken_NotARealSecret_000000000000000",
+        "DM_KMS_RATE_LIMIT_PER_MIN": "6000",
+        "DM_KMS_API_SPREAD_ALERT": "100",
+        "DM_KMS_API_SPREAD_LIMIT": "0",
+        "DM_KMS_SPREAD_WINDOW_SECONDS": "600",
+        "DM_KMS_CANARY_FAMILIES": "",
+        "DM_VAULT_ADDR": "",
+        "DM_VAULT_ROLE_ID": "",
+        "DM_VAULT_SECRET_ID": "",
+        "DM_VAULT_TOKEN": "",
+        "DM_VAULT_TRANSIT_MOUNT": "transit",
+        "DM_VAULT_TRANSIT_KEY": "dossiermd-dek",
+        "DM_VAULT_NAMESPACE": "",
+        "DM_VAULT_TIMEOUT_SECONDS": "5",
+        "DM_PARSER_SANDBOX": "true",
+        "DM_PARSER_SANDBOX_TIMEOUT_SECONDS": "120",
+        "DM_AI_EXTERNAL_ENABLED": "false",
+        "DM_EMBEDDING_BACKEND": "local-stub",
+        "DM_EMBEDDING_DIM": "384",
+        "DM_EMBEDDING_MODEL": "",
+        "DM_AI_WHISPER_MODEL": "small",
+        "DM_AI_VISION_MODEL": "",
+        "DM_AI_VISION_TIMEOUT": "120",
+        "DM_AI_CHAT_ALLOWED_HOSTS": "",
+        "DM_ARCHIVE_IMPORT_ENABLED": "false",
+        "DM_CLIENT_IP_MODE": "caddy",
+        "DM_TRUSTED_PROXY_PEERS": "service:edge",
+        "DM_API_WORKERS": "2",
+        "DM_REDIS_MAX_CONNECTIONS": "50",
+        "DM_AUDIT_RETENTION_DAYS": "365",
+        "DM_AUDIT_RETENTION_DAYS_ROUTINE": "90",
+        "DM_AUDIT_RETENTION_DAYS_SECURITY": "730",
+        "DM_BLOB_BACKEND": "db",
+        "DM_BLOB_FS_ROOT": "",
+        "DM_CORS_ORIGINS": "[\"https://app.example.com\",\"https://admin.example.com\"]",
+        "DM_EMAIL_BACKEND": "console",
+        "DM_EMAIL_FROM": "no-reply@dossiermd.local",
+        "DM_EMAIL_VERIFICATION": "false",
+        "DM_WEB_BASE_URL": "https://app.example.com",
+        "DM_SMTP_HOST": "",
+        "DM_SMTP_PORT": "587",
+        "DM_SMTP_USERNAME": "",
+        "DM_SMTP_PASSWORD": "",
+        "DM_SMTP_USE_TLS": "true",
+        "DM_INBOUND_ADDRESS_DOMAIN": "",
+        "DM_INBOUND_LOCAL_PREFIX": "",
+        "DM_INBOUND_MAX_MB": "35",
+        "DM_INBOUND_WEBHOOK_MAX_MB": "50",
+        "DM_INBOUND_POSTMARK_USER": "",
+        "DM_INBOUND_POSTMARK_PASSWORD": "",
+        "DM_INBOUND_IMAP_HOST": "",
+        "DM_INBOUND_IMAP_PORT": "993",
+        "DM_INBOUND_IMAP_USER": "",
+        "DM_INBOUND_IMAP_PASSWORD": "",
+        "DM_INBOUND_IMAP_FOLDER": "INBOX",
+        "DM_INBOUND_IMAP_AFTER": "delete",
+        "DM_DEPLOYMENT_REGION": "",
+        "DM_INBOUND_PROCESSOR_ID": "",
+        "DM_INBOUND_PROCESSING_REGION": "",
+        "DM_INBOUND_PROVIDER_RETENTION_DAYS": "",
+        "DM_INBOUND_PROCESSOR_POLICY_VERSION": "",
+        "DM_INBOUND_PROCESSOR_ROUTE_ID": "",
+        "DM_INBOUND_PROCESSOR_PRIVACY_URL": "",
+        "DM_INBOUND_PROCESSOR_DISCLOSURE": "",
+        "DM_ACCOUNT_POLICY_CONTROLLER": "The Marshall family",
+        "DM_ACCOUNT_TERMS_URL": "https://example.com/terms",
+        "DM_ACCOUNT_PRIVACY_URL": "https://example.com/privacy",
+        "DM_SIGNUP_MODE": "invite",
+        "DM_LIBREVIEW_ENABLED": "false",
+        "DM_WITHINGS_CLIENT_ID": "",
+        "DM_WITHINGS_CLIENT_SECRET": "",
+        "DM_OURA_CLIENT_ID": "",
+        "DM_OURA_CLIENT_SECRET": "",
+        "DM_FITBIT_CLIENT_ID": "",
+        "DM_FITBIT_CLIENT_SECRET": "",
+        "DM_DEXCOM_CLIENT_ID": "",
+        "DM_DEXCOM_CLIENT_SECRET": "",
+        "DM_STRAVA_CLIENT_ID": "",
+        "DM_STRAVA_CLIENT_SECRET": "",
+        "DM_DEXCOM_USE_SANDBOX": "false",
+        "DM_POLAR_CLIENT_ID": "",
+        "DM_POLAR_CLIENT_SECRET": "",
+        "DM_MEASUREMENT_COMPACTION": "on",
+        "DM_MEASUREMENT_COMPACT_AFTER_DAYS": "30",
+        "DM_MEASUREMENT_COMPACT_MAX_GROUPS": "500",
+        "DM_MEASUREMENT_EXPLODE_CAP": "500000",
+        "DM_AI_OCR_MODEL": "",
+        "DM_AI_OCR_BASE_URL": ""
+      },
+      "fail": [],
+      "console": "ok"
+    },
+    {
+      "id": "server-local-key",
+      "title": "The generator's production output with the key in the API, scanning and meal photos",
+      "run": "compose-local",
+      "generator": {
+        "purpose": "server",
+        "appAddress": "https://app.example.com",
+        "consoleAddress": "https://admin.example.com",
+        "installName": "home",
+        "keyBackend": "local",
+        "email": "smtp",
+        "smtpHost": "smtp.example.com",
+        "smtpPort": "587",
+        "smtpUser": "test-smtp-user",
+        "smtpPassword": "test-smtp-password",
+        "emailFrom": "dossiermd@example.com",
+        "controller": "The Marshall family",
+        "termsUrl": "https://example.com/terms",
+        "privacyUrl": "https://example.com/privacy",
+        "malwareScanning": true,
+        "mealPhotos": true,
+        "keepComments": false
+      },
+      "env": {
+        "DM_ENVIRONMENT": "production",
+        "DM_DEBUG": "false",
+        "DM_DEVELOPMENT_DOCS": "false",
+        "DM_SQL_ECHO": "false",
+        "DM_POSTGRES_PASSWORD": "TestOnly_ConfigLab_PostgresPassword_NotARealSecret_0000000000000",
+        "DM_AUTO_CREATE_SCHEMA": "false",
+        "DM_REDIS_URL": "redis://localhost:6379/0",
+        "DM_JWT_SECRET": "TestOnly_ConfigLab_JwtSecret_NotARealSecret_00000000000000000000",
+        "DM_KHS_SEED": "",
+        "DM_SESSION_MODE": "enforce",
+        "DM_AUTH_DEPLOYMENT_EPOCH": "7e57c0de-0000-4000-8000-00000000c0de",
+        "DM_AUTH_REGION": "home",
+        "DM_AUTH_USER_ISSUER": "https://app.example.com",
+        "DM_AUTH_ADMIN_ISSUER": "https://admin.example.com",
+        "DM_AUTH_USER_AUDIENCE": "dossiermd:home:user",
+        "DM_AUTH_ADMIN_AUDIENCE": "dossiermd:home:admin",
+        "DM_BROWSER_COOKIE_MODE": "secure",
+        "DM_BROWSER_USER_ORIGINS": "[\"https://app.example.com\"]",
+        "DM_BROWSER_ADMIN_ORIGINS": "[\"https://admin.example.com\"]",
+        "DM_ADMIN_CONSOLE_ORIGIN": "https://admin.example.com",
+        "DM_ADMIN_PRIVATE": "false",
+        "DM_LEGACY_ISSUANCE_CUTOFF": "",
+        "DM_LEGACY_REGIONAL_KEYS_ATTESTED": "false",
+        "DM_LEGACY_REFRESH_UNTIL": "",
+        "DM_SESSION_IDLE_TTL_SECONDS": "2592000",
+        "DM_SESSION_ABSOLUTE_TTL_SECONDS": "7776000",
+        "DM_ADMIN_ACCESS_TOKEN_TTL_SECONDS": "300",
+        "DM_ADMIN_SESSION_IDLE_TTL_SECONDS": "1800",
+        "DM_ADMIN_SESSION_ABSOLUTE_TTL_SECONDS": "28800",
+        "DM_WEBAUTHN_RP_ID": "app.example.com",
+        "DM_WEBAUTHN_ORIGINS": "https://app.example.com",
+        "DM_SUPERUSER_EMAILS": "",
+        "DM_KMS_BACKEND": "local",
+        "DM_MASTER_KEY": "TestOnlyConfigLabMasterKeyNotARealSecret000=",
+        "DM_ALLOW_LOCAL_KMS_IN_PROD": "true",
+        "DM_TNO_MODE": "enforce",
+        "DM_MIN_CLIENT_VERSION_WEB": "",
+        "DM_MIN_CLIENT_VERSION_ANDROID": "",
+        "DM_MIN_CLIENT_VERSION_IOS": "",
+        "DM_RECOVERY_HSM_URL": "",
+        "DM_RECOVERY_HSM_TOKEN": "",
+        "DM_RECOVERY_HSM_SEED": "",
+        "DM_KMS_SERVICE_URL": "http://kms:8002",
+        "DM_KMS_SERVICE_TOKEN": "TestOnly_ConfigLab_KmsServiceToken_NotARealSecret_00000000000000",
+        "DM_KMS_WORKER_TOKEN": "TestOnly_ConfigLab_KmsWorkerToken_NotARealSecret_000000000000000",
+        "DM_KMS_PROBE_TOKEN": "TestOnly_ConfigLab_KmsProbeToken_NotARealSecret_0000000000000000",
+        "DM_AI_SERVICE_TOKEN": "TestOnly_ConfigLab_AiServiceToken_NotARealSecret_000000000000000",
+        "DM_KMS_RATE_LIMIT_PER_MIN": "6000",
+        "DM_KMS_API_SPREAD_ALERT": "100",
+        "DM_KMS_API_SPREAD_LIMIT": "0",
+        "DM_KMS_SPREAD_WINDOW_SECONDS": "600",
+        "DM_KMS_CANARY_FAMILIES": "",
+        "DM_VAULT_ADDR": "",
+        "DM_VAULT_ROLE_ID": "",
+        "DM_VAULT_SECRET_ID": "",
+        "DM_VAULT_TOKEN": "",
+        "DM_VAULT_TRANSIT_MOUNT": "transit",
+        "DM_VAULT_TRANSIT_KEY": "dossiermd-dek",
+        "DM_VAULT_NAMESPACE": "",
+        "DM_VAULT_TIMEOUT_SECONDS": "5",
+        "DM_PARSER_SANDBOX": "true",
+        "DM_PARSER_SANDBOX_TIMEOUT_SECONDS": "120",
+        "DM_AI_EXTERNAL_ENABLED": "false",
+        "DM_EMBEDDING_BACKEND": "local-stub",
+        "DM_EMBEDDING_DIM": "384",
+        "DM_EMBEDDING_MODEL": "",
+        "DM_AI_WHISPER_MODEL": "small",
+        "DM_AI_VISION_MODEL": "qwen2.5vl:3b",
+        "DM_AI_VISION_TIMEOUT": "120",
+        "DM_AI_CHAT_ALLOWED_HOSTS": "",
+        "DM_ARCHIVE_IMPORT_ENABLED": "false",
+        "DM_CLIENT_IP_MODE": "caddy",
+        "DM_TRUSTED_PROXY_PEERS": "service:edge",
+        "DM_API_WORKERS": "2",
+        "DM_REDIS_MAX_CONNECTIONS": "50",
+        "DM_AUDIT_RETENTION_DAYS": "365",
+        "DM_AUDIT_RETENTION_DAYS_ROUTINE": "90",
+        "DM_AUDIT_RETENTION_DAYS_SECURITY": "730",
+        "DM_BLOB_BACKEND": "db",
+        "DM_BLOB_FS_ROOT": "",
+        "DM_CLAMAV_HOST": "clamav",
+        "DM_CORS_ORIGINS": "[\"https://app.example.com\",\"https://admin.example.com\"]",
+        "DM_EMAIL_BACKEND": "smtp",
+        "DM_EMAIL_FROM": "dossiermd@example.com",
+        "DM_EMAIL_VERIFICATION": "true",
+        "DM_WEB_BASE_URL": "https://app.example.com",
+        "DM_SMTP_HOST": "smtp.example.com",
+        "DM_SMTP_PORT": "587",
+        "DM_SMTP_USERNAME": "test-smtp-user",
+        "DM_SMTP_PASSWORD": "test-smtp-password",
+        "DM_SMTP_USE_TLS": "true",
+        "DM_INBOUND_ADDRESS_DOMAIN": "",
+        "DM_INBOUND_LOCAL_PREFIX": "",
+        "DM_INBOUND_MAX_MB": "35",
+        "DM_INBOUND_WEBHOOK_MAX_MB": "50",
+        "DM_INBOUND_POSTMARK_USER": "",
+        "DM_INBOUND_POSTMARK_PASSWORD": "",
+        "DM_INBOUND_IMAP_HOST": "",
+        "DM_INBOUND_IMAP_PORT": "993",
+        "DM_INBOUND_IMAP_USER": "",
+        "DM_INBOUND_IMAP_PASSWORD": "",
+        "DM_INBOUND_IMAP_FOLDER": "INBOX",
+        "DM_INBOUND_IMAP_AFTER": "delete",
+        "DM_DEPLOYMENT_REGION": "",
+        "DM_INBOUND_PROCESSOR_ID": "",
+        "DM_INBOUND_PROCESSING_REGION": "",
+        "DM_INBOUND_PROVIDER_RETENTION_DAYS": "",
+        "DM_INBOUND_PROCESSOR_POLICY_VERSION": "",
+        "DM_INBOUND_PROCESSOR_ROUTE_ID": "",
+        "DM_INBOUND_PROCESSOR_PRIVACY_URL": "",
+        "DM_INBOUND_PROCESSOR_DISCLOSURE": "",
+        "DM_ACCOUNT_POLICY_CONTROLLER": "The Marshall family",
+        "DM_ACCOUNT_TERMS_URL": "https://example.com/terms",
+        "DM_ACCOUNT_PRIVACY_URL": "https://example.com/privacy",
+        "DM_LIBREVIEW_ENABLED": "false",
+        "DM_WITHINGS_CLIENT_ID": "",
+        "DM_WITHINGS_CLIENT_SECRET": "",
+        "DM_OURA_CLIENT_ID": "",
+        "DM_OURA_CLIENT_SECRET": "",
+        "DM_FITBIT_CLIENT_ID": "",
+        "DM_FITBIT_CLIENT_SECRET": "",
+        "DM_DEXCOM_CLIENT_ID": "",
+        "DM_DEXCOM_CLIENT_SECRET": "",
+        "DM_STRAVA_CLIENT_ID": "",
+        "DM_STRAVA_CLIENT_SECRET": "",
+        "DM_DEXCOM_USE_SANDBOX": "false",
+        "DM_POLAR_CLIENT_ID": "",
+        "DM_POLAR_CLIENT_SECRET": "",
+        "DM_MEASUREMENT_COMPACTION": "on",
+        "DM_MEASUREMENT_COMPACT_AFTER_DAYS": "30",
+        "DM_MEASUREMENT_COMPACT_MAX_GROUPS": "500",
+        "DM_MEASUREMENT_EXPLODE_CAP": "500000",
+        "DM_AI_OCR_MODEL": "",
+        "DM_AI_OCR_BASE_URL": "",
+        "COMPOSE_PROFILES": "scan"
+      },
+      "fail": [],
+      "console": "ok"
+    },
+    {
+      "id": "local-development",
+      "title": "The generator's output for trying DossierMD on your computer",
+      "run": "compose",
+      "generator": {
+        "purpose": "local",
+        "appAddress": "https://app.example.com",
+        "consoleAddress": "https://admin.example.com",
+        "installName": "home",
+        "keyBackend": "service",
+        "email": "smtp",
+        "smtpHost": "smtp.example.com",
+        "smtpPort": "587",
+        "smtpUser": "test-smtp-user",
+        "smtpPassword": "test-smtp-password",
+        "emailFrom": "dossiermd@example.com",
+        "controller": "The Marshall family",
+        "termsUrl": "https://example.com/terms",
+        "privacyUrl": "https://example.com/privacy",
+        "malwareScanning": false,
+        "mealPhotos": false,
+        "keepComments": true
+      },
+      "env": {
+        "DM_ENVIRONMENT": "development",
+        "DM_DEBUG": "false",
+        "DM_DEVELOPMENT_DOCS": "false",
+        "DM_SQL_ECHO": "false",
+        "DM_POSTGRES_PASSWORD": "TestOnly_ConfigLab_PostgresPassword_NotARealSecret_0000000000000",
+        "DM_AUTO_CREATE_SCHEMA": "true",
+        "DM_REDIS_URL": "redis://localhost:6379/0",
+        "DM_JWT_SECRET": "TestOnly_ConfigLab_JwtSecret_NotARealSecret_00000000000000000000",
+        "DM_KHS_SEED": "",
+        "DM_SESSION_MODE": "enforce",
+        "DM_AUTH_DEPLOYMENT_EPOCH": "00000000-0000-0000-0000-000000000001",
+        "DM_AUTH_REGION": "development",
+        "DM_AUTH_USER_ISSUER": "http://localhost:7400",
+        "DM_AUTH_ADMIN_ISSUER": "http://localhost:7402",
+        "DM_AUTH_USER_AUDIENCE": "dossiermd:development:user",
+        "DM_AUTH_ADMIN_AUDIENCE": "dossiermd:development:admin",
+        "DM_BROWSER_COOKIE_MODE": "loopback",
+        "DM_BROWSER_USER_ORIGINS": "[\"http://localhost:7401\",\"http://127.0.0.1:7401\"]",
+        "DM_BROWSER_ADMIN_ORIGINS": "[\"http://localhost:7402\"]",
+        "DM_ADMIN_CONSOLE_ORIGIN": "http://localhost:7402",
+        "DM_ADMIN_PRIVATE": "false",
+        "DM_LEGACY_ISSUANCE_CUTOFF": "",
+        "DM_LEGACY_REGIONAL_KEYS_ATTESTED": "false",
+        "DM_LEGACY_REFRESH_UNTIL": "",
+        "DM_SESSION_IDLE_TTL_SECONDS": "2592000",
+        "DM_SESSION_ABSOLUTE_TTL_SECONDS": "7776000",
+        "DM_ADMIN_ACCESS_TOKEN_TTL_SECONDS": "300",
+        "DM_ADMIN_SESSION_IDLE_TTL_SECONDS": "1800",
+        "DM_ADMIN_SESSION_ABSOLUTE_TTL_SECONDS": "28800",
+        "DM_WEBAUTHN_RP_ID": "localhost",
+        "DM_WEBAUTHN_ORIGINS": "http://localhost:7401,http://localhost:7400",
+        "DM_SUPERUSER_EMAILS": "",
+        "DM_KMS_BACKEND": "local",
+        "DM_MASTER_KEY": "TestOnlyConfigLabMasterKeyNotARealSecret000=",
+        "DM_ALLOW_LOCAL_KMS_IN_PROD": "false",
+        "DM_TNO_MODE": "enforce",
+        "DM_MIN_CLIENT_VERSION_WEB": "",
+        "DM_MIN_CLIENT_VERSION_ANDROID": "",
+        "DM_MIN_CLIENT_VERSION_IOS": "",
+        "DM_RECOVERY_HSM_URL": "",
+        "DM_RECOVERY_HSM_TOKEN": "",
+        "DM_RECOVERY_HSM_SEED": "",
+        "DM_KMS_SERVICE_URL": "http://kms:8002",
+        "DM_KMS_SERVICE_TOKEN": "TestOnly_ConfigLab_KmsServiceToken_NotARealSecret_00000000000000",
+        "DM_KMS_WORKER_TOKEN": "TestOnly_ConfigLab_KmsWorkerToken_NotARealSecret_000000000000000",
+        "DM_KMS_PROBE_TOKEN": "TestOnly_ConfigLab_KmsProbeToken_NotARealSecret_0000000000000000",
+        "DM_AI_SERVICE_TOKEN": "TestOnly_ConfigLab_AiServiceToken_NotARealSecret_000000000000000",
+        "DM_KMS_RATE_LIMIT_PER_MIN": "6000",
+        "DM_KMS_API_SPREAD_ALERT": "100",
+        "DM_KMS_API_SPREAD_LIMIT": "0",
+        "DM_KMS_SPREAD_WINDOW_SECONDS": "600",
+        "DM_KMS_CANARY_FAMILIES": "",
+        "DM_VAULT_ADDR": "",
+        "DM_VAULT_ROLE_ID": "",
+        "DM_VAULT_SECRET_ID": "",
+        "DM_VAULT_TOKEN": "",
+        "DM_VAULT_TRANSIT_MOUNT": "transit",
+        "DM_VAULT_TRANSIT_KEY": "dossiermd-dek",
+        "DM_VAULT_NAMESPACE": "",
+        "DM_VAULT_TIMEOUT_SECONDS": "5",
+        "DM_PARSER_SANDBOX": "true",
+        "DM_PARSER_SANDBOX_TIMEOUT_SECONDS": "120",
+        "DM_AI_EXTERNAL_ENABLED": "false",
+        "DM_EMBEDDING_BACKEND": "local-stub",
+        "DM_EMBEDDING_DIM": "384",
+        "DM_EMBEDDING_MODEL": "",
+        "DM_AI_WHISPER_MODEL": "small",
+        "DM_AI_VISION_MODEL": "",
+        "DM_AI_VISION_TIMEOUT": "120",
+        "DM_AI_CHAT_ALLOWED_HOSTS": "",
+        "DM_ARCHIVE_IMPORT_ENABLED": "false",
+        "DM_TRUSTED_PROXY_PEERS": "",
+        "DM_API_WORKERS": "2",
+        "DM_REDIS_MAX_CONNECTIONS": "50",
+        "DM_AUDIT_RETENTION_DAYS": "365",
+        "DM_AUDIT_RETENTION_DAYS_ROUTINE": "90",
+        "DM_AUDIT_RETENTION_DAYS_SECURITY": "730",
+        "DM_BLOB_BACKEND": "db",
+        "DM_BLOB_FS_ROOT": "",
+        "DM_CORS_ORIGINS": "[\"http://localhost:7401\",\"http://localhost:7402\"]",
+        "DM_EMAIL_BACKEND": "console",
+        "DM_EMAIL_FROM": "no-reply@dossiermd.local",
+        "DM_EMAIL_VERIFICATION": "true",
+        "DM_WEB_BASE_URL": "",
+        "DM_SMTP_HOST": "",
+        "DM_SMTP_PORT": "587",
+        "DM_SMTP_USERNAME": "",
+        "DM_SMTP_PASSWORD": "",
+        "DM_SMTP_USE_TLS": "true",
+        "DM_INBOUND_ADDRESS_DOMAIN": "",
+        "DM_INBOUND_LOCAL_PREFIX": "",
+        "DM_INBOUND_MAX_MB": "35",
+        "DM_INBOUND_WEBHOOK_MAX_MB": "50",
+        "DM_INBOUND_POSTMARK_USER": "",
+        "DM_INBOUND_POSTMARK_PASSWORD": "",
+        "DM_INBOUND_IMAP_HOST": "",
+        "DM_INBOUND_IMAP_PORT": "993",
+        "DM_INBOUND_IMAP_USER": "",
+        "DM_INBOUND_IMAP_PASSWORD": "",
+        "DM_INBOUND_IMAP_FOLDER": "INBOX",
+        "DM_INBOUND_IMAP_AFTER": "delete",
+        "DM_DEPLOYMENT_REGION": "",
+        "DM_INBOUND_PROCESSOR_ID": "",
+        "DM_INBOUND_PROCESSING_REGION": "",
+        "DM_INBOUND_PROVIDER_RETENTION_DAYS": "",
+        "DM_INBOUND_PROCESSOR_POLICY_VERSION": "",
+        "DM_INBOUND_PROCESSOR_ROUTE_ID": "",
+        "DM_INBOUND_PROCESSOR_PRIVACY_URL": "",
+        "DM_INBOUND_PROCESSOR_DISCLOSURE": "",
+        "DM_LIBREVIEW_ENABLED": "false",
+        "DM_WITHINGS_CLIENT_ID": "",
+        "DM_WITHINGS_CLIENT_SECRET": "",
+        "DM_OURA_CLIENT_ID": "",
+        "DM_OURA_CLIENT_SECRET": "",
+        "DM_FITBIT_CLIENT_ID": "",
+        "DM_FITBIT_CLIENT_SECRET": "",
+        "DM_DEXCOM_CLIENT_ID": "",
+        "DM_DEXCOM_CLIENT_SECRET": "",
+        "DM_STRAVA_CLIENT_ID": "",
+        "DM_STRAVA_CLIENT_SECRET": "",
+        "DM_DEXCOM_USE_SANDBOX": "false",
+        "DM_POLAR_CLIENT_ID": "",
+        "DM_POLAR_CLIENT_SECRET": "",
+        "DM_MEASUREMENT_COMPACTION": "on",
+        "DM_MEASUREMENT_COMPACT_AFTER_DAYS": "30",
+        "DM_MEASUREMENT_COMPACT_MAX_GROUPS": "500",
+        "DM_MEASUREMENT_EXPLODE_CAP": "500000",
+        "DM_AI_OCR_MODEL": "",
+        "DM_AI_OCR_BASE_URL": ""
+      },
+      "fail": [],
+      "console": "ok"
+    },
+    {
+      "id": "prepare-refused",
+      "title": "prepare: production needs server-side sessions",
+      "base": "server-production",
+      "run": "compose",
+      "set": {
+        "DM_SESSION_MODE": "prepare"
+      },
+      "fail": [
+        "DM_SESSION_MODE"
+      ]
+    },
+    {
+      "id": "jwt-example",
+      "title": "The example JWT secret",
+      "base": "server-production",
+      "run": "compose",
+      "set": {
+        "DM_JWT_SECRET": "dev-only-change-me"
+      },
+      "fail": [
+        "DM_JWT_SECRET"
+      ]
+    },
+    {
+      "id": "jwt-short",
+      "title": "A short JWT secret",
+      "base": "server-production",
+      "run": "compose",
+      "set": {
+        "DM_JWT_SECRET": "short-secret"
+      },
+      "fail": [
+        "DM_JWT_SECRET"
+      ]
+    },
+    {
+      "id": "jwt-hex-128-bit",
+      "title": "A JWT secret of 32 hex digits: 16 bytes",
+      "base": "server-production",
+      "run": "compose",
+      "set": {
+        "DM_JWT_SECRET": "0123456789abcdef0123456789abcdef"
+      },
+      "fail": [
+        "DM_JWT_SECRET"
+      ]
+    },
+    {
+      "id": "jwt-repeated",
+      "title": "A long JWT secret of one repeated character",
+      "base": "server-production",
+      "run": "compose",
+      "set": {
+        "DM_JWT_SECRET": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "fail": [
+        "DM_JWT_SECRET"
+      ]
+    },
+    {
+      "id": "postgres-password-unset",
+      "title": "No DM_POSTGRES_PASSWORD: Compose refuses to start",
+      "base": "server-production",
+      "run": "compose",
+      "unset": [
+        "DM_POSTGRES_PASSWORD"
+      ],
+      "fail": [
+        "DM_POSTGRES_PASSWORD"
+      ]
+    },
+    {
+      "id": "direct-default-database-password",
+      "title": "Without Compose: the development database password",
+      "base": "direct-service-with-key",
+      "run": "direct",
+      "set": {
+        "DM_MASTER_KEY": "",
+        "DM_DATABASE_URL": "postgresql+asyncpg://dossiermd:dossiermd@localhost:5432/dossiermd"
+      },
+      "fail": [
+        "DM_DATABASE_URL"
+      ]
+    },
+    {
+      "id": "local-jwt-example",
+      "title": "On your computer with the example JWT secret",
+      "base": "local-development",
+      "run": "compose",
+      "set": {
+        "DM_JWT_SECRET": "dev-only-change-me"
+      },
+      "fail": [
+        "DM_JWT_SECRET"
+      ]
+    },
+    {
+      "id": "local-jwt-short",
+      "title": "On your computer with a short JWT secret",
+      "base": "local-development",
+      "run": "compose",
+      "set": {
+        "DM_JWT_SECRET": "short-secret"
+      },
+      "fail": [
+        "DM_JWT_SECRET"
+      ]
+    },
+    {
+      "id": "local-jwt-empty",
+      "title": "On your computer with no JWT secret",
+      "base": "local-development",
+      "run": "compose",
+      "set": {
+        "DM_JWT_SECRET": ""
+      },
+      "fail": [
+        "DM_JWT_SECRET"
+      ]
+    },
+    {
+      "id": "kms-tokens-empty",
+      "title": "All three key-service tokens left empty",
+      "base": "server-production",
+      "run": "compose",
+      "set": {
+        "DM_KMS_SERVICE_TOKEN": "",
+        "DM_KMS_WORKER_TOKEN": "",
+        "DM_KMS_PROBE_TOKEN": ""
+      },
+      "fail": [
+        "DM_KMS_PROBE_TOKEN",
+        "DM_KMS_SERVICE_TOKEN",
+        "DM_KMS_WORKER_TOKEN"
+      ]
+    },
+    {
+      "id": "probe-empty",
+      "title": "Only the probe token left empty",
+      "base": "server-production",
+      "run": "compose",
+      "set": {
+        "DM_KMS_PROBE_TOKEN": ""
+      },
+      "fail": [
+        "DM_KMS_PROBE_TOKEN"
+      ]
+    },
+    {
+      "id": "ai-token-empty",
+      "title": "The AI service token is not set",
+      "base": "server-production",
+      "run": "compose",
+      "set": {
+        "DM_AI_SERVICE_TOKEN": ""
+      },
+      "fail": [
+        "DM_AI_SERVICE_TOKEN"
+      ]
+    },
+    {
+      "id": "ai-token-short",
+      "title": "The AI service token is too short",
+      "base": "server-production",
+      "run": "compose",
+      "set": {
+        "DM_AI_SERVICE_TOKEN": "too-short"
+      },
+      "fail": [
+        "DM_AI_SERVICE_TOKEN"
+      ]
+    },
+    {
+      "id": "cors-wildcard",
+      "title": "A wildcard among the CORS origins",
+      "base": "server-production",
+      "run": "compose",
+      "set": {
+        "DM_CORS_ORIGINS": "[\"*\"]"
+      },
+      "fail": [
+        "DM_CORS_ORIGINS"
+      ]
+    },
+    {
+      "id": "worker-token-empty",
+      "title": "Only the worker token left empty",
+      "base": "server-production",
+      "run": "compose",
+      "set": {
+        "DM_KMS_WORKER_TOKEN": ""
+      },
+      "fail": [
+        "DM_KMS_WORKER_TOKEN"
+      ]
+    },
+    {
+      "id": "probe-equals-service",
+      "title": "The probe token copied from the service token",
+      "base": "server-production",
+      "run": "compose",
+      "set": {
+        "DM_KMS_PROBE_TOKEN": "TestOnly_ConfigLab_KmsServiceToken_NotARealSecret_00000000000000"
+      },
+      "fail": [
+        "DM_KMS_PROBE_TOKEN"
+      ]
+    },
+    {
+      "id": "worker-equals-service",
+      "title": "The worker token copied from the service token",
+      "base": "server-production",
+      "run": "compose",
+      "set": {
+        "DM_KMS_WORKER_TOKEN": "TestOnly_ConfigLab_KmsServiceToken_NotARealSecret_00000000000000"
+      },
+      "fail": [
+        "DM_KMS_WORKER_TOKEN"
+      ]
+    },
+    {
+      "id": "master-key-empty",
+      "title": "No master key",
+      "base": "server-production",
+      "run": "compose",
+      "set": {
+        "DM_MASTER_KEY": ""
+      },
+      "fail": [
+        "DM_MASTER_KEY"
+      ]
+    },
+    {
+      "id": "master-key-malformed",
+      "title": "A master key that is not 32 bytes",
+      "base": "server-production",
+      "run": "compose",
+      "set": {
+        "DM_MASTER_KEY": "not-a-key"
+      },
+      "fail": [
+        "DM_MASTER_KEY"
+      ]
+    },
+    {
+      "id": "master-key-hex",
+      "title": "A master key written as 64 hex digits",
+      "base": "server-production",
+      "run": "compose",
+      "set": {
+        "DM_MASTER_KEY": "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff"
+      },
+      "fail": []
+    },
+    {
+      "id": "master-key-zero",
+      "title": "An all-zero master key",
+      "base": "server-production",
+      "run": "compose",
+      "set": {
+        "DM_MASTER_KEY": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+      },
+      "fail": [
+        "DM_MASTER_KEY"
+      ]
+    },
+    {
+      "id": "local-master-key-zero",
+      "title": "On your computer with an all-zero master key",
+      "base": "local-development",
+      "run": "compose",
+      "set": {
+        "DM_MASTER_KEY": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+      },
+      "fail": [
+        "DM_MASTER_KEY"
+      ]
+    },
+    {
+      "id": "local-direct-repeated-key",
+      "title": "On your computer without Compose and with a master key of one repeated byte",
+      "base": "local-development",
+      "run": "direct",
+      "set": {
+        "DM_MASTER_KEY": "abababababababababababababababababababababababababababababababab"
+      },
+      "fail": [
+        "DM_MASTER_KEY"
+      ]
+    },
+    {
+      "id": "auto-schema",
+      "title": "Automatic schema creation left on",
+      "base": "server-production",
+      "run": "compose",
+      "set": {
+        "DM_AUTO_CREATE_SCHEMA": "true"
+      },
+      "fail": [
+        "DM_AUTO_CREATE_SCHEMA"
+      ]
+    },
+    {
+      "id": "no-web-base-url",
+      "title": "No web app address",
+      "base": "server-production",
+      "run": "compose",
+      "set": {
+        "DM_WEB_BASE_URL": ""
+      },
+      "fail": [
+        "DM_WEB_BASE_URL"
+      ]
+    },
+    {
+      "id": "verification-without-smtp",
+      "title": "Email verification on, no SMTP host",
+      "base": "server-production",
+      "run": "compose",
+      "set": {
+        "DM_SMTP_HOST": ""
+      },
+      "fail": [
+        "DM_EMAIL_VERIFICATION"
+      ]
+    },
+    {
+      "id": "open-signup-without-verification",
+      "title": "Open sign-up with email verification off",
+      "base": "server-production-no-smtp",
+      "run": "compose",
+      "set": {
+        "DM_SIGNUP_MODE": "open"
+      },
+      "fail": [
+        "DM_EMAIL_VERIFICATION"
+      ]
+    },
+    {
+      "id": "email-backend-unset",
+      "title": "No email backend chosen",
+      "base": "server-production",
+      "run": "compose",
+      "unset": [
+        "DM_EMAIL_BACKEND"
+      ],
+      "fail": [
+        "DM_EMAIL_BACKEND",
+        "DM_EMAIL_VERIFICATION"
+      ]
+    },
+    {
+      "id": "loopback-cookies",
+      "title": "Loopback cookies in production",
+      "base": "server-production",
+      "run": "compose",
+      "set": {
+        "DM_BROWSER_COOKIE_MODE": "loopback"
+      },
+      "fail": [
+        "DM_BROWSER_COOKIE_MODE"
+      ]
+    },
+    {
+      "id": "http-origin",
+      "title": "An http:// web app origin",
+      "base": "server-production",
+      "run": "compose",
+      "set": {
+        "DM_BROWSER_USER_ORIGINS": "[\"http://app.example.com\"]"
+      },
+      "fail": [
+        "DM_BROWSER_USER_ORIGINS"
+      ]
+    },
+    {
+      "id": "origin-trailing-slash",
+      "title": "An origin with a trailing slash",
+      "base": "server-production",
+      "run": "compose",
+      "set": {
+        "DM_BROWSER_USER_ORIGINS": "[\"https://app.example.com/\"]"
+      },
+      "fail": [
+        "DM_BROWSER_USER_ORIGINS"
+      ]
+    },
+    {
+      "id": "origin-single-quotes",
+      "title": "An origin list in single quotes, which is not JSON",
+      "base": "server-production",
+      "run": "compose",
+      "set": {
+        "DM_BROWSER_USER_ORIGINS": "['https://app.example.com']"
+      },
+      "fail": [
+        "DM_BROWSER_USER_ORIGINS"
+      ]
+    },
+    {
+      "id": "shared-origins",
+      "title": "The web app and the console on one origin",
+      "base": "server-production",
+      "run": "compose",
+      "set": {
+        "DM_BROWSER_ADMIN_ORIGINS": "[\"https://app.example.com\"]"
+      },
+      "fail": [
+        "DM_BROWSER_ADMIN_ORIGINS"
+      ]
+    },
+    {
+      "id": "client-ip-unset-compose",
+      "title": "No client address profile under Compose: the trusted proxy peers have no mode to belong to",
+      "base": "server-production",
+      "run": "compose",
+      "unset": [
+        "DM_CLIENT_IP_MODE"
+      ],
+      "fail": [
+        "DM_TRUSTED_PROXY_PEERS"
+      ]
+    },
+    {
+      "id": "caddy-without-peers",
+      "title": "caddy with no trusted proxy",
+      "base": "server-production",
+      "run": "compose",
+      "set": {
+        "DM_TRUSTED_PROXY_PEERS": ""
+      },
+      "fail": [
+        "DM_TRUSTED_PROXY_PEERS"
+      ]
+    },
+    {
+      "id": "trust-headers-direct",
+      "title": "The old proxy flag beside direct",
+      "base": "server-production",
+      "run": "compose",
+      "set": {
+        "DM_CLIENT_IP_MODE": "direct",
+        "DM_TRUSTED_PROXY_PEERS": "",
+        "DM_TRUST_PROXY_HEADERS": "true"
+      },
+      "fail": [
+        "DM_TRUST_PROXY_HEADERS"
+      ]
+    },
+    {
+      "id": "direct-no-profile",
+      "title": "Without Compose: no client address profile, and the key backend is local",
+      "base": "server-production",
+      "run": "direct",
+      "set": {
+        "DM_TNO_MODE": "enforce",
+        "DM_DATABASE_URL": "postgresql+asyncpg://dossiermd:TestOnly_ConfigLab_DbPassword@localhost:5432/dossiermd"
+      },
+      "unset": [
+        "DM_CLIENT_IP_MODE",
+        "DM_TRUSTED_PROXY_PEERS"
+      ],
+      "fail": [
+        "DM_CLIENT_IP_MODE",
+        "DM_KMS_BACKEND"
+      ]
+    },
+    {
+      "id": "region-development",
+      "title": "The development installation name",
+      "base": "server-production",
+      "run": "compose",
+      "set": {
+        "DM_AUTH_REGION": "development"
+      },
+      "fail": [
+        "DM_AUTH_REGION"
+      ]
+    },
+    {
+      "id": "audiences-equal",
+      "title": "One audience for both realms",
+      "base": "server-production",
+      "run": "compose",
+      "set": {
+        "DM_AUTH_ADMIN_AUDIENCE": "dossiermd:home:user"
+      },
+      "fail": [
+        "DM_AUTH_USER_AUDIENCE"
+      ]
+    },
+    {
+      "id": "issuers-equal",
+      "title": "One issuer for both realms",
+      "base": "server-production",
+      "run": "compose",
+      "set": {
+        "DM_AUTH_ADMIN_ISSUER": "https://app.example.com"
+      },
+      "fail": [
+        "DM_AUTH_USER_ISSUER"
+      ]
+    },
+    {
+      "id": "epoch-development",
+      "title": "The development deployment epoch",
+      "base": "server-production",
+      "run": "compose",
+      "set": {
+        "DM_AUTH_DEPLOYMENT_EPOCH": "00000000-0000-0000-0000-000000000001"
+      },
+      "fail": [
+        "DM_AUTH_DEPLOYMENT_EPOCH"
+      ]
+    },
+    {
+      "id": "epoch-not-uuid",
+      "title": "A deployment epoch that is not a UUID",
+      "base": "server-production",
+      "run": "compose",
+      "set": {
+        "DM_AUTH_DEPLOYMENT_EPOCH": "not-a-uuid"
+      },
+      "fail": [
+        "DM_AUTH_DEPLOYMENT_EPOCH"
+      ]
+    },
+    {
+      "id": "issuer-http",
+      "title": "An http:// issuer",
+      "base": "server-production",
+      "run": "compose",
+      "set": {
+        "DM_AUTH_USER_ISSUER": "http://app.example.com"
+      },
+      "fail": [
+        "DM_AUTH_USER_ISSUER"
+      ]
+    },
+    {
+      "id": "rp-id-localhost",
+      "title": "Passkeys bound to localhost",
+      "base": "server-production",
+      "run": "compose",
+      "set": {
+        "DM_WEBAUTHN_RP_ID": "localhost"
+      },
+      "fail": [
+        "DM_WEBAUTHN_RP_ID"
+      ]
+    },
+    {
+      "id": "webauthn-origin-localhost",
+      "title": "Passkey origins on localhost",
+      "base": "server-production",
+      "run": "compose",
+      "set": {
+        "DM_WEBAUTHN_ORIGINS": "http://localhost:7401"
+      },
+      "fail": [
+        "DM_WEBAUTHN_ORIGINS"
+      ]
+    },
+    {
+      "id": "session-mode-capital",
+      "title": "Enforce with a capital E",
+      "base": "server-production",
+      "run": "compose",
+      "set": {
+        "DM_SESSION_MODE": "Enforce"
+      },
+      "fail": [
+        "DM_SESSION_MODE"
+      ]
+    },
+    {
+      "id": "bool-typo",
+      "title": "A yes/no setting the server cannot read",
+      "base": "server-production",
+      "run": "compose",
+      "set": {
+        "DM_SQL_ECHO": "maybe"
+      },
+      "fail": [
+        "DM_SQL_ECHO"
+      ]
+    },
+    {
+      "id": "sql-echo",
+      "title": "SQL echo on",
+      "base": "server-production",
+      "run": "compose",
+      "set": {
+        "DM_SQL_ECHO": "true"
+      },
+      "fail": [
+        "DM_SQL_ECHO"
+      ]
+    },
+    {
+      "id": "tno-compat",
+      "title": "Custody mode left at compat",
+      "base": "server-production",
+      "run": "compose",
+      "set": {
+        "DM_TNO_MODE": "compat"
+      },
+      "fail": [
+        "DM_TNO_MODE"
+      ]
+    },
+    {
+      "id": "recovery-token-short",
+      "title": "Recovery service token too short",
+      "base": "server-production",
+      "run": "compose",
+      "set": {
+        "DM_RECOVERY_HSM_TOKEN": "short-token"
+      },
+      "fail": [
+        "DM_RECOVERY_HSM_TOKEN"
+      ]
+    },
+    {
+      "id": "recovery-token-development",
+      "title": "Recovery service token is the development value",
+      "base": "server-production",
+      "run": "compose",
+      "set": {
+        "DM_RECOVERY_HSM_TOKEN": "dev-only-recovery-hsm-token-not-for-production!!"
+      },
+      "fail": [
+        "DM_RECOVERY_HSM_TOKEN"
+      ]
+    },
+    {
+      "id": "staging",
+      "title": "The same file as staging",
+      "base": "server-production",
+      "run": "compose",
+      "set": {
+        "DM_ENVIRONMENT": "staging"
+      },
+      "fail": []
+    },
+    {
+      "id": "environment-typo",
+      "title": "prod instead of production: the server refuses to start",
+      "base": "server-production",
+      "run": "compose",
+      "set": {
+        "DM_ENVIRONMENT": "prod"
+      },
+      "fail": [
+        "DM_ENVIRONMENT"
+      ]
+    },
+    {
+      "id": "local-backend-under-compose",
+      "title": "DM_KMS_BACKEND=local under plain Compose, which uses the key service anyway",
+      "base": "server-production",
+      "run": "compose",
+      "set": {
+        "DM_KMS_BACKEND": "local"
+      },
+      "fail": []
+    },
+    {
+      "id": "local-key-not-accepted",
+      "title": "The local key override without accepting the risk",
+      "base": "server-local-key",
+      "run": "compose-local",
+      "set": {
+        "DM_ALLOW_LOCAL_KMS_IN_PROD": "false",
+        "DM_TNO_MODE": "enforce"
+      },
+      "fail": [
+        "DM_KMS_BACKEND"
+      ]
+    },
+    {
+      "id": "local-key-missing",
+      "title": "The local key override with no master key",
+      "base": "server-local-key",
+      "run": "compose-local",
+      "set": {
+        "DM_MASTER_KEY": ""
+      },
+      "fail": [
+        "DM_MASTER_KEY"
+      ]
+    },
+    {
+      "id": "imap-after",
+      "title": "An IMAP clean-up the server does not know",
+      "base": "server-production",
+      "run": "compose",
+      "set": {
+        "DM_INBOUND_IMAP_AFTER": "archive"
+      },
+      "fail": [
+        "DM_INBOUND_IMAP_AFTER"
+      ]
+    },
+    {
+      "id": "compaction-floor",
+      "title": "Compaction after 3 days",
+      "base": "server-production",
+      "run": "compose",
+      "set": {
+        "DM_MEASUREMENT_COMPACT_AFTER_DAYS": "3"
+      },
+      "fail": [
+        "DM_MEASUREMENT_COMPACT_AFTER_DAYS"
+      ]
+    },
+    {
+      "id": "kms-rate-limit",
+      "title": "A key-service limit below its reserve",
+      "base": "server-production",
+      "run": "compose",
+      "set": {
+        "DM_KMS_RATE_LIMIT_PER_MIN": "100"
+      },
+      "fail": [
+        "DM_KMS_RATE_LIMIT_PER_MIN"
+      ]
+    },
+    {
+      "id": "kms-spread-negative",
+      "title": "A negative spread alert",
+      "base": "server-production",
+      "run": "compose",
+      "set": {
+        "DM_KMS_API_SPREAD_ALERT": "-1"
+      },
+      "fail": [
+        "DM_KMS_API_SPREAD_ALERT"
+      ]
+    },
+    {
+      "id": "kms-canary-bad",
+      "title": "A canary list that is not family ids",
+      "base": "server-production",
+      "run": "compose",
+      "set": {
+        "DM_KMS_CANARY_FAMILIES": "abc"
+      },
+      "fail": [
+        "DM_KMS_CANARY_FAMILIES"
+      ]
+    },
+    {
+      "id": "access-ttl",
+      "title": "An access token lifetime over 15 minutes",
+      "base": "server-production",
+      "run": "compose",
+      "set": {
+        "DM_ACCESS_TOKEN_TTL_SECONDS": "3600"
+      },
+      "fail": [
+        "DM_ACCESS_TOKEN_TTL_SECONDS"
+      ]
+    },
+    {
+      "id": "admin-idle-ttl",
+      "title": "An operator idle timeout over 30 minutes",
+      "base": "server-production",
+      "run": "compose",
+      "set": {
+        "DM_ADMIN_SESSION_IDLE_TTL_SECONDS": "3600"
+      },
+      "fail": [
+        "DM_ADMIN_SESSION_IDLE_TTL_SECONDS"
+      ]
+    },
+    {
+      "id": "blob-fs-no-root",
+      "title": "File storage on disk with no directory",
+      "base": "server-production",
+      "run": "compose",
+      "set": {
+        "DM_BLOB_BACKEND": "fs"
+      },
+      "fail": [
+        "DM_BLOB_BACKEND"
+      ]
+    },
+    {
+      "id": "development-docs",
+      "title": "Development docs on in production",
+      "base": "server-production",
+      "run": "compose",
+      "set": {
+        "DM_DEVELOPMENT_DOCS": "true"
+      },
+      "fail": [
+        "DM_DEVELOPMENT_DOCS"
+      ]
+    },
+    {
+      "id": "terms-version-long",
+      "title": "A terms version over 20 characters",
+      "base": "server-production",
+      "run": "compose",
+      "set": {
+        "DM_ACCOUNT_TERMS_VERSION": "xxxxxxxxxxxxxxxxxxxxx"
+      },
+      "fail": [
+        "DM_ACCOUNT_TERMS_VERSION"
+      ]
+    },
+    {
+      "id": "vault-without-credentials",
+      "title": "Without Compose: Vault over http with no credential",
+      "base": "server-production",
+      "run": "direct",
+      "set": {
+        "DM_KMS_BACKEND": "vault",
+        "DM_VAULT_ADDR": "http://vault.example.com:8200",
+        "DM_TNO_MODE": "enforce",
+        "DM_DATABASE_URL": "postgresql+asyncpg://dossiermd:TestOnly_ConfigLab_DbPassword@localhost:5432/dossiermd"
+      },
+      "fail": [
+        "DM_KMS_BACKEND",
+        "DM_VAULT_ADDR"
+      ]
+    },
+    {
+      "id": "direct-service-with-key",
+      "title": "Without Compose: the key service backend with the master key still in the API",
+      "base": "server-production",
+      "run": "direct",
+      "set": {
+        "DM_KMS_BACKEND": "service",
+        "DM_TNO_MODE": "enforce",
+        "DM_DATABASE_URL": "postgresql+asyncpg://dossiermd:TestOnly_ConfigLab_DbPassword@localhost:5432/dossiermd"
+      },
+      "fail": [
+        "DM_MASTER_KEY"
+      ]
+    },
+    {
+      "id": "console-trailing-slash",
+      "title": "A console origin with a trailing slash: production refuses to start",
+      "base": "server-production",
+      "run": "compose",
+      "set": {
+        "DM_ADMIN_CONSOLE_ORIGIN": "https://admin.example.com/"
+      },
+      "fail": [
+        "DM_ADMIN_CONSOLE_ORIGIN"
+      ],
+      "console": "refused"
+    },
+    {
+      "id": "console-origin-mismatch",
+      "title": "The console's browser origin differs from its origin",
+      "base": "server-production",
+      "run": "compose",
+      "set": {
+        "DM_BROWSER_ADMIN_ORIGINS": "[\"https://console.example.com\"]"
+      },
+      "fail": [
+        "DM_ADMIN_CONSOLE_ORIGIN"
+      ],
+      "console": "refused"
+    },
+    {
+      "id": "console-shares-rp-id",
+      "title": "Patient passkeys bound to the console's host",
+      "base": "server-production",
+      "run": "compose",
+      "set": {
+        "DM_WEBAUTHN_RP_ID": "admin.example.com"
+      },
+      "fail": [
+        "DM_ADMIN_CONSOLE_ORIGIN"
+      ],
+      "console": "refused"
+    },
+    {
+      "id": "console-private-with-port",
+      "title": "A private console on a port of its own",
+      "base": "server-production",
+      "run": "compose",
+      "set": {
+        "DM_ADMIN_PRIVATE": "true",
+        "DM_ADMIN_CONSOLE_ORIGIN": "https://admin.example.com:8443",
+        "DM_BROWSER_ADMIN_ORIGINS": "[\"https://admin.example.com:8443\"]"
+      },
+      "fail": [
+        "DM_ADMIN_CONSOLE_ORIGIN"
+      ],
+      "console": "refused"
+    },
+    {
+      "id": "local-probe-equals-service",
+      "title": "On your computer: the probe token copied from the service token",
+      "base": "local-development",
+      "run": "compose",
+      "set": {
+        "DM_KMS_PROBE_TOKEN": "TestOnly_ConfigLab_KmsServiceToken_NotARealSecret_00000000000000"
+      },
+      "fail": [
+        "DM_KMS_PROBE_TOKEN"
+      ]
+    },
+    {
+      "id": "local-no-master-key",
+      "title": "On your computer: no master key, so the key service stops",
+      "base": "local-development",
+      "run": "compose",
+      "set": {
+        "DM_MASTER_KEY": ""
+      },
+      "fail": [
+        "DM_MASTER_KEY"
+      ]
+    },
+    {
+      "id": "local-direct",
+      "title": "On your computer without Compose",
+      "base": "local-development",
+      "run": "direct",
+      "fail": [],
+      "console": "ok"
+    },
+    {
+      "id": "local-direct-no-key",
+      "title": "On your computer without Compose and with no master key",
+      "base": "local-development",
+      "run": "direct",
+      "set": {
+        "DM_MASTER_KEY": ""
+      },
+      "fail": [
+        "DM_MASTER_KEY"
+      ]
+    },
+    {
+      "id": "local-tokens-empty",
+      "title": "On your computer with empty key-service tokens, which Compose refuses",
+      "base": "local-development",
+      "run": "compose",
+      "set": {
+        "DM_KMS_SERVICE_TOKEN": "",
+        "DM_KMS_WORKER_TOKEN": "",
+        "DM_KMS_PROBE_TOKEN": ""
+      },
+      "fail": [
+        "DM_KMS_PROBE_TOKEN",
+        "DM_KMS_SERVICE_TOKEN",
+        "DM_KMS_WORKER_TOKEN"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,23 @@
+# CI-only override for .github/scripts/web-browser-gate.sh, applied after
+# docker-compose.yml and docker-compose.e2e.yml in ONE disposable project per run. It never
+# changes a production default: the built web (7401) and admin (7402) previews are separate
+# loopback origins calling the API on 7400 with browser cookies, exactly like
+# sharing-portability-browser-gate.yml. No AI sidecar, model host or external provider runs.
+x-ci-env: &ci-env
+  DM_ENVIRONMENT: development
+  DM_BROWSER_COOKIE_MODE: loopback
+  # The built web and admin clients sign in through the cookie browser transport, which the API
+  # answers 503 session_not_enabled in the compose default `prepare` mode.
+  DM_SESSION_MODE: enforce
+  DM_EMBEDDING_BACKEND: local-stub
+  DM_AI_SERVICE_URL: ""
+  DM_AI_EXTERNAL_ENABLED: "false"
+
+services:
+  api:
+    environment:
+      <<: *ci-env
+      DM_CORS_ORIGINS: '["http://localhost:7401","http://localhost:7402"]'
+  worker:
+    environment:
+      <<: *ci-env

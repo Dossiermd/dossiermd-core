@@ -1,0 +1,693 @@
+{
+  "version": 1,
+  "about": "Shared vectors for reference-range sources. Read by web/src/lib/labs.test.ts + web/src/lib/ranges.test.ts, Android TwinLogicTest.kt, iOS TwinLogicTests.swift and tests/test_lab_reference_ranges.py. Change every reader together. trend_ranges points carry `suggested` (ref_source == 'suggested'); a point's range identity is (low, high, suggested). seed_range: a parsed report's printed bounds win whole — if either side was printed the other side stays empty, never filled from the catalogue (catalog_* are already converted into the report's unit). suggested_range_in: a catalogue range stated in a row's unit (suggestedRangeIn) - converted only the way convertLabValue converts, null when it cannot be stated there or the unit is blank; a row whose range is still `suggested` re-derives it through this on every unit change and clears its bounds and source on null. Compare numbers within 1e-9.",
+  "copy": {
+    "suggested_suffix": " (suggested)",
+    "report_flag_label": "Flag on the report",
+    "report_flag_not_marked": "Not marked",
+    "ranges_differ_note": "These results have different reference ranges, so each one is shown with its own.",
+    "per_point_ranges_spoken": "Each result is shown with its own reference range.",
+    "no_range_yet": "No range set yet",
+    "range_caveat": "Flags compare each value with the reference range recorded for that result. They are not a diagnosis.",
+    "lab_dialog_intro": "Pick a panel to pre-fill analytes and units with suggested reference ranges. Change each range to match the report.",
+    "reference_band_label": "reference range",
+    "suggested_band_label": "suggested range",
+    "some_suggested_note": "These include suggested ranges, which were not printed on a report.",
+    "lab_disclaimer": "Flags compare each value with the reference range recorded for that result, or repeat the flag the report gives. They are not a diagnosis, and your clinician's reading takes precedence."
+  },
+  "report_flag_options": [
+    "low",
+    "high",
+    "critical_low",
+    "critical_high",
+    "abnormal"
+  ],
+  "ref_source_suffix": [
+    {
+      "ref_source": "suggested",
+      "expected": " (suggested)"
+    },
+    {
+      "ref_source": "report",
+      "expected": ""
+    },
+    {
+      "ref_source": "user",
+      "expected": ""
+    },
+    {
+      "ref_source": null,
+      "expected": ""
+    }
+  ],
+  "seed_ref_source": [
+    {
+      "name": "printed range wins",
+      "printed_low": 3.5,
+      "printed_high": 5.1,
+      "filled_low": 3.5,
+      "filled_high": 5.1,
+      "expected": "report"
+    },
+    {
+      "name": "printed one side only",
+      "printed_low": null,
+      "printed_high": 5.0,
+      "filled_low": null,
+      "filled_high": 5.0,
+      "expected": "report"
+    },
+    {
+      "name": "catalogue fallback",
+      "printed_low": null,
+      "printed_high": null,
+      "filled_low": 3.5,
+      "filled_high": 5.1,
+      "expected": "suggested"
+    },
+    {
+      "name": "nothing to fill",
+      "printed_low": null,
+      "printed_high": null,
+      "filled_low": null,
+      "filled_high": null,
+      "expected": null
+    }
+  ],
+  "row_flag": [
+    {
+      "name": "above its own range is high, never critical from our catalogue",
+      "report_flag": null,
+      "value": 6.9,
+      "value_text": null,
+      "ref_low": 3.5,
+      "ref_high": 5.1,
+      "ref_text": null,
+      "expected": "high"
+    },
+    {
+      "name": "below its own range",
+      "report_flag": null,
+      "value": 2.0,
+      "value_text": null,
+      "ref_low": 3.5,
+      "ref_high": 5.1,
+      "ref_text": null,
+      "expected": "low"
+    },
+    {
+      "name": "inside its own range",
+      "report_flag": null,
+      "value": 4.2,
+      "value_text": null,
+      "ref_low": 3.5,
+      "ref_high": 5.1,
+      "ref_text": null,
+      "expected": "normal"
+    },
+    {
+      "name": "on the edge is inside",
+      "report_flag": null,
+      "value": 5.1,
+      "value_text": null,
+      "ref_low": 3.5,
+      "ref_high": 5.1,
+      "ref_text": null,
+      "expected": "normal"
+    },
+    {
+      "name": "no range, no verdict, even far out",
+      "report_flag": null,
+      "value": 9.5,
+      "value_text": null,
+      "ref_low": null,
+      "ref_high": null,
+      "ref_text": null,
+      "expected": "indeterminate"
+    },
+    {
+      "name": "the report's own critical flag",
+      "report_flag": "critical_high",
+      "value": 6.9,
+      "value_text": null,
+      "ref_low": 3.5,
+      "ref_high": 5.1,
+      "ref_text": null,
+      "expected": "critical_high"
+    },
+    {
+      "name": "the report's flag wins over the range",
+      "report_flag": "high",
+      "value": 4.2,
+      "value_text": null,
+      "ref_low": 3.5,
+      "ref_high": 5.1,
+      "ref_text": null,
+      "expected": "high"
+    },
+    {
+      "name": "the report's flag with no range",
+      "report_flag": "critical_low",
+      "value": 1.5,
+      "value_text": null,
+      "ref_low": null,
+      "ref_high": null,
+      "ref_text": null,
+      "expected": "critical_low"
+    },
+    {
+      "name": "qualitative still compares text",
+      "report_flag": null,
+      "value": null,
+      "value_text": "Reactive",
+      "ref_low": null,
+      "ref_high": null,
+      "ref_text": "Non-reactive",
+      "expected": "abnormal"
+    },
+    {
+      "name": "qualitative report flag wins",
+      "report_flag": "abnormal",
+      "value": null,
+      "value_text": "Negative",
+      "ref_low": null,
+      "ref_high": null,
+      "ref_text": "Negative",
+      "expected": "abnormal"
+    }
+  ],
+  "trend_ranges": [
+    {
+      "name": "no points",
+      "points": [],
+      "expected": {
+        "band": null,
+        "per_point": null,
+        "differ": false,
+        "suggested": false
+      }
+    },
+    {
+      "name": "no point has a range",
+      "points": [
+        {
+          "low": null,
+          "high": null,
+          "suggested": false
+        },
+        {
+          "low": null,
+          "high": null,
+          "suggested": false
+        }
+      ],
+      "expected": {
+        "band": null,
+        "per_point": null,
+        "differ": false,
+        "suggested": false
+      }
+    },
+    {
+      "name": "one shared two-sided range is a band",
+      "points": [
+        {
+          "low": 3.5,
+          "high": 5.1,
+          "suggested": false
+        },
+        {
+          "low": 3.5,
+          "high": 5.1,
+          "suggested": false
+        }
+      ],
+      "expected": {
+        "band": {
+          "low": 3.5,
+          "high": 5.1
+        },
+        "per_point": null,
+        "differ": false,
+        "suggested": false
+      }
+    },
+    {
+      "name": "conversion noise is still one range",
+      "points": [
+        {
+          "low": 3.5,
+          "high": 5.1,
+          "suggested": false
+        },
+        {
+          "low": 3.5000000000000004,
+          "high": 5.1,
+          "suggested": false
+        }
+      ],
+      "expected": {
+        "band": {
+          "low": 3.5,
+          "high": 5.1
+        },
+        "per_point": null,
+        "differ": false,
+        "suggested": false
+      }
+    },
+    {
+      "name": "a single point with a range is a band",
+      "points": [
+        {
+          "low": 3.5,
+          "high": 5.1,
+          "suggested": false
+        }
+      ],
+      "expected": {
+        "band": {
+          "low": 3.5,
+          "high": 5.1
+        },
+        "per_point": null,
+        "differ": false,
+        "suggested": false
+      }
+    },
+    {
+      "name": "different ranges are drawn per result",
+      "points": [
+        {
+          "low": 3.5,
+          "high": 5.1,
+          "suggested": false
+        },
+        {
+          "low": 3.6,
+          "high": 5.2,
+          "suggested": false
+        }
+      ],
+      "expected": {
+        "band": null,
+        "per_point": [
+          {
+            "low": 3.5,
+            "high": 5.1
+          },
+          {
+            "low": 3.6,
+            "high": 5.2
+          }
+        ],
+        "differ": true,
+        "suggested": false
+      }
+    },
+    {
+      "name": "a result without a range differs",
+      "points": [
+        {
+          "low": 3.5,
+          "high": 5.1,
+          "suggested": false
+        },
+        {
+          "low": null,
+          "high": null,
+          "suggested": false
+        }
+      ],
+      "expected": {
+        "band": null,
+        "per_point": [
+          {
+            "low": 3.5,
+            "high": 5.1
+          },
+          null
+        ],
+        "differ": true,
+        "suggested": false
+      }
+    },
+    {
+      "name": "a shared one-sided range is per result but not different",
+      "points": [
+        {
+          "low": null,
+          "high": 5.0,
+          "suggested": false
+        },
+        {
+          "low": null,
+          "high": 5.0,
+          "suggested": false
+        }
+      ],
+      "expected": {
+        "band": null,
+        "per_point": [
+          {
+            "low": null,
+            "high": 5.0
+          },
+          {
+            "low": null,
+            "high": 5.0
+          }
+        ],
+        "differ": false,
+        "suggested": false
+      }
+    },
+    {
+      "name": "one-sided against two-sided differs",
+      "points": [
+        {
+          "low": 3.5,
+          "high": null,
+          "suggested": false
+        },
+        {
+          "low": 3.5,
+          "high": 5.1,
+          "suggested": false
+        }
+      ],
+      "expected": {
+        "band": null,
+        "per_point": [
+          {
+            "low": 3.5,
+            "high": null
+          },
+          {
+            "low": 3.5,
+            "high": 5.1
+          }
+        ],
+        "differ": true,
+        "suggested": false
+      }
+    },
+    {
+      "name": "one shared suggested range is a suggested band",
+      "points": [
+        {
+          "low": 3.5,
+          "high": 5.1,
+          "suggested": true
+        },
+        {
+          "low": 3.5,
+          "high": 5.1,
+          "suggested": true
+        }
+      ],
+      "expected": {
+        "band": {
+          "low": 3.5,
+          "high": 5.1
+        },
+        "per_point": null,
+        "differ": false,
+        "suggested": true
+      }
+    },
+    {
+      "name": "a suggested range is not the report's range even with the same numbers",
+      "points": [
+        {
+          "low": 3.5,
+          "high": 5.1,
+          "suggested": true
+        },
+        {
+          "low": 3.5,
+          "high": 5.1,
+          "suggested": false
+        }
+      ],
+      "expected": {
+        "band": null,
+        "per_point": [
+          {
+            "low": 3.5,
+            "high": 5.1
+          },
+          {
+            "low": 3.5,
+            "high": 5.1
+          }
+        ],
+        "differ": true,
+        "suggested": true
+      }
+    },
+    {
+      "name": "a suggested flag on a point without a range is ignored",
+      "points": [
+        {
+          "low": null,
+          "high": null,
+          "suggested": true
+        },
+        {
+          "low": null,
+          "high": null,
+          "suggested": false
+        }
+      ],
+      "expected": {
+        "band": null,
+        "per_point": null,
+        "differ": false,
+        "suggested": false
+      }
+    }
+  ],
+  "onboarding_range_note": [
+    {
+      "band": "3.5–5.1",
+      "unit": "mmol/L",
+      "expected": "Suggested range 3.5–5.1 mmol/L. Saving accepts it; you can change it later in Labs."
+    },
+    {
+      "band": "0.4–4",
+      "unit": null,
+      "expected": "Suggested range 0.4–4. Saving accepts it; you can change it later in Labs."
+    }
+  ],
+  "offers_range_choice": [
+    {
+      "name": "delivered with no range",
+      "delivered": true,
+      "resolved": null,
+      "expected": true
+    },
+    {
+      "name": "delivered, every component empty",
+      "delivered": true,
+      "resolved": {
+        "low": null,
+        "high": null,
+        "target": null,
+        "value2_low": null,
+        "value2_high": null
+      },
+      "expected": true
+    },
+    {
+      "name": "a one-sided personal range counts",
+      "delivered": true,
+      "resolved": {
+        "low": null,
+        "high": 10.0,
+        "target": null,
+        "value2_low": null,
+        "value2_high": null
+      },
+      "expected": false
+    },
+    {
+      "name": "a target alone counts",
+      "delivered": true,
+      "resolved": {
+        "low": null,
+        "high": null,
+        "target": 70.0,
+        "value2_low": null,
+        "value2_high": null
+      },
+      "expected": false
+    },
+    {
+      "name": "a diastolic band alone counts",
+      "delivered": true,
+      "resolved": {
+        "low": null,
+        "high": null,
+        "target": null,
+        "value2_low": 60.0,
+        "value2_high": 80.0
+      },
+      "expected": false
+    },
+    {
+      "name": "not delivered never offers",
+      "delivered": false,
+      "resolved": null,
+      "expected": false
+    }
+  ],
+  "seed_range": [
+    {
+      "name": "a printed range is kept whole",
+      "printed_low": 3.5,
+      "printed_high": 5.1,
+      "catalog_low": 3.4,
+      "catalog_high": 5.0,
+      "expected": {
+        "low": 3.5,
+        "high": 5.1,
+        "source": "report"
+      }
+    },
+    {
+      "name": "one printed side never borrows the catalogue's other side",
+      "printed_low": null,
+      "printed_high": 41.0,
+      "catalog_low": 7.0,
+      "catalog_high": 56.0,
+      "expected": {
+        "low": null,
+        "high": 41.0,
+        "source": "report"
+      }
+    },
+    {
+      "name": "a printed low alone stays alone",
+      "printed_low": 135.0,
+      "printed_high": null,
+      "catalog_low": 136.0,
+      "catalog_high": 145.0,
+      "expected": {
+        "low": 135.0,
+        "high": null,
+        "source": "report"
+      }
+    },
+    {
+      "name": "nothing printed falls back to the suggestion",
+      "printed_low": null,
+      "printed_high": null,
+      "catalog_low": 7.0,
+      "catalog_high": 56.0,
+      "expected": {
+        "low": 7.0,
+        "high": 56.0,
+        "source": "suggested"
+      }
+    },
+    {
+      "name": "nothing printed and no suggestion",
+      "printed_low": null,
+      "printed_high": null,
+      "catalog_low": null,
+      "catalog_high": null,
+      "expected": {
+        "low": null,
+        "high": null,
+        "source": null
+      }
+    }
+  ],
+  "suggested_range_in": [
+    {
+      "name": "the catalogue's own unit keeps the suggestion",
+      "analyte": "potassium",
+      "catalog_low": 3.5,
+      "catalog_high": 5.1,
+      "catalog_unit": "mmol/L",
+      "unit": "mmol/L",
+      "expected": {
+        "low": 3.5,
+        "high": 5.1
+      }
+    },
+    {
+      "name": "another spelling of that unit keeps it",
+      "analyte": "creatinine",
+      "catalog_low": 60.0,
+      "catalog_high": 110.0,
+      "catalog_unit": "umol/L",
+      "unit": "µmol/l",
+      "expected": {
+        "low": 60.0,
+        "high": 110.0
+      }
+    },
+    {
+      "name": "a unit the suggestion cannot be stated in drops it",
+      "analyte": "potassium",
+      "catalog_low": 3.5,
+      "catalog_high": 5.1,
+      "catalog_unit": "mmol/L",
+      "unit": "mg/dL",
+      "expected": null
+    },
+    {
+      "name": "a conversion the table does not make drops it",
+      "analyte": "total_cholesterol",
+      "catalog_low": null,
+      "catalog_high": 5.0,
+      "catalog_unit": "mmol/L",
+      "unit": "mg/dL",
+      "expected": null
+    },
+    {
+      "name": "a blank unit drops it",
+      "analyte": "potassium",
+      "catalog_low": 3.5,
+      "catalog_high": 5.1,
+      "catalog_unit": "mmol/L",
+      "unit": "  ",
+      "expected": null
+    },
+    {
+      "name": "a one-sided suggestion stays one-sided",
+      "analyte": "hba1c",
+      "catalog_low": null,
+      "catalog_high": 5.7,
+      "catalog_unit": "%",
+      "unit": "%",
+      "expected": {
+        "low": null,
+        "high": 5.7
+      }
+    },
+    {
+      "name": "a catalogue range stated in another unit converts into the canonical one",
+      "analyte": "hba1c",
+      "catalog_low": null,
+      "catalog_high": 39.0,
+      "catalog_unit": "mmol/mol",
+      "unit": "%",
+      "expected": {
+        "low": null,
+        "high": 5.718487510293714
+      }
+    },
+    {
+      "name": "no catalogue range suggests nothing",
+      "analyte": "potassium",
+      "catalog_low": null,
+      "catalog_high": null,
+      "catalog_unit": "mmol/L",
+      "unit": "mmol/L",
+      "expected": null
+    }
+  ]
+}

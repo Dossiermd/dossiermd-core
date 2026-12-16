@@ -1,0 +1,63 @@
+{
+  "fixture_version": 1,
+  "person": "Sam Rivera",
+  "country": "GB",
+  "timezone": "Europe/London",
+  "condition": {
+    "code": "E10",
+    "exclude_from_processing": false
+  },
+  "selection": {
+    "start": "2026-10-03",
+    "end": "2026-10-16"
+  },
+  "as_of": "2026-10-16T10:01:00+01:00",
+  "readings": [
+    {
+      "measured_at": "2026-10-16T09:00:00+01:00",
+      "value": 3.9,
+      "unit": "mmol/L",
+      "expected_canonical_value": 3.9
+    },
+    {
+      "measured_at": "2026-10-16T09:15:00+01:00",
+      "value": 90.091,
+      "unit": "mg/dL",
+      "expected_canonical_value": 5
+    },
+    {
+      "measured_at": "2026-10-16T09:30:00+01:00",
+      "value": 7,
+      "unit": "mmol/L",
+      "expected_canonical_value": 7
+    },
+    {
+      "measured_at": "2026-10-16T09:45:00+01:00",
+      "value": 180.182,
+      "unit": "mg/dL",
+      "expected_canonical_value": 10
+    },
+    {
+      "measured_at": "2026-10-16T10:00:00+01:00",
+      "value": 12,
+      "unit": "mmol/L",
+      "expected_canonical_value": 12
+    }
+  ],
+  "expected": {
+    "n": 5,
+    "mean": 7.58,
+    "min": 3.9,
+    "max": 12,
+    "latest": 12,
+    "sd_population": 3.030775478322339,
+    "cv_percent": 39.98384536045302,
+    "gmi_percent": 6.57694470752,
+    "target_low": 3.9,
+    "target_high": 10,
+    "reading_share_percent": 80,
+    "in_target_seconds": 2700,
+    "covered_seconds": 3600,
+    "time_share_percent": 75
+  }
+}

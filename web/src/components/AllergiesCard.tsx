@@ -1,0 +1,122 @@
+import { useFeatureQuery } from "@/lib/useFeatureQuery";
+import { AlertTriangle } from "lucide-react";
+import { useState } from "react";
+import { Link } from "react-router-dom";
+import { PollReadError } from "@/components/PollReadError";
+import { RecordDetailDialog } from "@/components/RecordDetailDialog";
+import { WriteGate } from "@/components/WriteGate";
+import { Badge } from "@/components/ui/badge";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { IconTile } from "@/components/ui/section";
+import {
+  ALLERGY_SEVERITY,
+  allergenIcon,
+  allergySeverityRank,
+  allergyTone,
+  isAllergyEmergency,
+  isAllergyRecord,
+} from "@/lib/allergies";
+import { api } from "@/lib/api";
+import { readState, sectionReadError } from "@/lib/readState";
+import type { Member, MedicalRecord } from "@/lib/types";
+import { cn } from "@/lib/utils";
+
+/** Read-only summary of a person's allergies & intolerances on their profile — mirrors the
+ *  Supplements / Measurements cards. Add/edit lives on the Allergies page (one home). */
+export function AllergiesCard({ familyId, member }: { familyId: string; member: Member }) {
+  const [detail, setDetail] = useState<MedicalRecord | null>(null);
+  // Scope to this person's records (not the whole family's) — allergies/intolerances are two
+  // record types, so we can't push a single record_type filter, but member_id already bounds it.
+  const records = useFeatureQuery([], {
+    queryKey: ["records", familyId, member.id],
+    queryFn: ({ signal }) => api.listRecords(familyId, { member_id: member.id }, signal),
+    enabled: !!familyId,
+  });
+
+  // "None recorded." about ALLERGIES is the one empty state that can get someone hurt, so it is
+  // said only from a read that landed — `?? []` turned a failed or pending read into it.
+  const read = readState(records, (rows) =>
+    rows
+      .filter((r) => r.member_id === member.id && isAllergyRecord(r) && !r.ended_on)
+      .sort((a, b) => allergySeverityRank(b) - allergySeverityRank(a)),
+  );
+  const subject = "this person's allergies";
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2">
+          <AlertTriangle className="size-4 text-muted-foreground" /> Allergies &amp; intolerances
+        </CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-2">
+        <Link to={`/allergies?member=${member.id}`} className="block text-sm text-primary underline">Allergies</Link>
+        {read.state === "pending" ? (
+          <p className="py-4 text-center text-sm text-muted-foreground">Checking {subject}…</p>
+        ) : read.state === "unavailable" ? (
+          <PollReadError
+            message={sectionReadError(subject)}
+            onRetry={() => void records.refetch()}
+            checking={false}
+          />
+        ) : read.value.length === 0 ? (
+          <p className="py-4 text-center text-sm text-muted-foreground">
+            None recorded.
+            <WriteGate>
+              {" "}
+              <Link to={`/allergies?member=${member.id}`} className="text-primary hover:underline">
+                Add on the Allergies page
+              </Link>
+              .
+            </WriteGate>
+          </p>
+        ) : (
+          <>
+            {read.value.map((r) => {
+              const sev = r.details?.severity ? ALLERGY_SEVERITY[r.details.severity] : null;
+              const Icon = allergenIcon(r);
+              return (
+                <button
+                  type="button"
+                  key={r.id}
+                  onClick={() => setDetail(r)}
+                  className={cn(
+                    "flex w-full items-center gap-3 rounded-md border bg-card p-3 text-left transition-colors hover:border-primary/40",
+                    isAllergyEmergency(r.details?.severity) && "border-destructive/40",
+                  )}
+                >
+                  <IconTile tone={allergyTone(r)} size={36}>
+                    <Icon />
+                  </IconTile>
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-medium">{r.title}</p>
+                    <p className="text-xs text-muted-foreground">
+                      {r.record_type === "allergy" ? "Allergy" : "Intolerance"}
+                      {r.details?.reaction ? ` · ${r.details.reaction}` : ""}
+                    </p>
+                  </div>
+                  {sev && (
+                    <Badge variant={sev.variant} className="shrink-0 font-normal">
+                      {sev.label}
+                    </Badge>
+                  )}
+                </button>
+              );
+            })}
+            <Link
+              to={`/allergies?member=${member.id}`}
+              className="block pt-1 text-center text-xs text-primary hover:underline"
+            >
+              Manage allergies
+            </Link>
+          </>
+        )}
+      </CardContent>
+      <RecordDetailDialog
+        record={detail}
+        onOpenChange={(o) => !o && setDetail(null)}
+        familyId={familyId}
+      />
+    </Card>
+  );
+}

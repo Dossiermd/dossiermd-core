@@ -1,0 +1,300 @@
+name: Security foundation PostgreSQL
+
+# Extensions: a checkout that holds an extension tree (scripts/load_extension_env.py) installs
+# its requirements and package and migrates its chain after the core's. Without one (the core
+# alone) the jobs install and migrate the core only.
+on:
+  workflow_call: {}
+
+permissions:
+  contents: read
+
+jobs:
+  # The strict selection (about 5,850 tests, 1 h 44 min serially) is split round-robin over four
+  # runners; each shard uploads its evidence and the `security` job below merges it. The merge
+  # applies every whole-selection check the single run made (tests/security_foundation_merge.py).
+  # The shards build the parser and restore images and start a dedicated `sudo dockerd`.
+  shard:
+    name: Security foundation shard ${{ matrix.shard }}/4
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    services:
+      db:
+        image: pgvector/pgvector:pg16@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f
+        env:
+          POSTGRES_USER: dossiermd
+          POSTGRES_PASSWORD: dossiermd
+          POSTGRES_DB: dossiermd
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U dossiermd"
+          --health-interval 10s --health-timeout 5s --health-retries 10
+      redis:
+        image: redis:7-alpine@sha256:6ab0b6e7381779332f97b8ca76193e45b0756f38d4c0dcda72dbb3c32061ab99
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s --health-timeout 5s --health-retries 10
+    env:
+      DM_DATABASE_URL: postgresql+asyncpg://dossiermd:dossiermd@127.0.0.1:5432/dossiermd
+      DM_TEST_DATABASE_URL: postgresql+asyncpg://dossiermd:dossiermd@127.0.0.1:5432/dossiermd
+      DM_TEST_MIGRATION_DATABASE_URL: postgresql+asyncpg://dossiermd:dossiermd@127.0.0.1:5432/dossiermd_migration
+      DM_TEST_REDIS_URL: redis://127.0.0.1:6379/15
+      DM_REDIS_URL: redis://127.0.0.1:6379/15
+      DM_MASTER_KEY: "DossierMDTestOnlyMasterKeyNotARealSecret000="
+      DM_JWT_SECRET: ci-test-only-jwt-secret-not-a-real-secret-0
+      DM_SESSION_MODE: "prepare"
+      DM_AUTH_DEPLOYMENT_EPOCH: "00000000-0000-0000-0000-000000000001"
+      DM_AUTH_REGION: "development"
+      DM_AUTH_USER_ISSUER: "http://localhost:7400"
+      DM_AUTH_ADMIN_ISSUER: "http://localhost:7402"
+      DM_AUTH_USER_AUDIENCE: "dossiermd:development:user"
+      DM_AUTH_ADMIN_AUDIENCE: "dossiermd:development:admin"
+      DM_LEGACY_REFRESH_UNTIL: ""
+      DM_SESSION_IDLE_TTL_SECONDS: "2592000"
+      DM_SESSION_ABSOLUTE_TTL_SECONDS: "7776000"
+      DM_ADMIN_ACCESS_TOKEN_TTL_SECONDS: "300"
+      DM_ADMIN_SESSION_IDLE_TTL_SECONDS: "1800"
+      DM_ADMIN_SESSION_ABSOLUTE_TTL_SECONDS: "28800"
+      DM_AUTO_CREATE_SCHEMA: "false"
+      DM_EMBEDDING_BACKEND: local-stub
+      DM_TEST_REQUIRE_RESTORE_RUNTIME: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+      - name: Install hash-locked test environment
+        run: |
+          pip install --require-hashes --no-deps -r requirements-build.txt
+          pip install --require-hashes --no-deps --no-build-isolation -r requirements-dev.txt
+          extension="$(python3 scripts/load_extension_env.py --get DM_EXTENSION_DIR)"
+          if [ -n "$extension" ]; then pip install --require-hashes --no-deps -r "$extension/backend/requirements-extension.txt"; fi
+          pip install --no-deps --no-build-isolation .
+          if [ -n "$extension" ]; then pip install --no-deps --no-build-isolation "./$extension"; fi
+      # The hosted runner image left 7.5 GB free, and every restore reserves its 10 GiB spool with
+      # posix_fallocate before a container starts, so all 28 restore cases refused with
+      # runner_unavailable. Remove preinstalled toolchains this job never uses (no network).
+      - name: Free hosted-runner disk for the 10 GiB restore cases
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/share/boost /usr/share/swift
+      - name: Provision separate migration PostgreSQL database
+        env:
+          PG_SERVICE_ID: ${{ job.services.db.id }}
+        run: docker exec "$PG_SERVICE_ID" createdb --username=dossiermd --owner=dossiermd dossiermd_migration
+      - name: Migrate disposable PostgreSQL to head
+        # The core chain, then each extension's (none in the public repository).
+        run: |
+          DM_EXTENSIONS="$(python3 scripts/load_extension_env.py --get DM_EXTENSIONS)"
+          export DM_EXTENSIONS
+          PYTHONPATH="$PWD" python -m app.cli migrate
+      # Each shard's strict selection includes 60 s CPU and 120 s wall adversaries, parser
+      # adversaries and restore acceptance.
+      # ORDER MATTERS: `dockerd --bridge=none` (the dedicated engine below) deletes the host's
+      # docker0 interface at startup, and the runner's own daemon builds on docker0. Every image
+      # is therefore built on the runner daemon BEFORE the dedicated engine starts; the engine
+      # only loads the saved tarballs. (Starting it first made `docker build` fail with
+      # "adding interface veth... to bridge docker0 failed: Device does not exist".)
+      # The IDs the tests use are the ones the dedicated (classic-store) engine will give the
+      # loaded images: the config digest read from each saved tarball. On a runner daemon with the
+      # containerd image store (ubuntu-26.04) `--iidfile` holds the manifest-list digest, which
+      # names nothing in that engine (.github/scripts/saved_image_id.py).
+      - name: Build checked-out parser images and inspect immutable IDs
+        run: |
+          docker build -f deploy/parser-runner/Dockerfile --target runtime --iidfile /tmp/parser-image .
+          docker build -f deploy/parser-runner/Dockerfile --target probe --iidfile /tmp/parser-probe-image .
+          docker image inspect "$(cat /tmp/parser-image)" --format '{{.Id}}'
+          docker image inspect "$(cat /tmp/parser-probe-image)" --format '{{.Id}}'
+          docker save -o /tmp/parser-image.tar "$(cat /tmp/parser-image)"
+          docker save -o /tmp/parser-probe-image.tar "$(cat /tmp/parser-probe-image)"
+          parser_id="$(python3 -I .github/scripts/saved_image_id.py /tmp/parser-image.tar)"
+          probe_id="$(python3 -I .github/scripts/saved_image_id.py /tmp/parser-probe-image.tar)"
+          echo "DM_TEST_PARSER_IMAGE=$parser_id" >> "$GITHUB_ENV"
+          echo "DM_TEST_PARSER_PROBE_IMAGE=$probe_id" >> "$GITHUB_ENV"
+      - name: Stage reviewed immutable operator restore image
+        run: |
+          docker build --file restore_runner/Dockerfile --iidfile /tmp/restore-image-id .
+          docker image inspect "$(cat /tmp/restore-image-id)" --format '{{.Id}}'
+          docker save -o /tmp/restore-image.tar "$(cat /tmp/restore-image-id)"
+          restore_id="$(python3 -I .github/scripts/saved_image_id.py /tmp/restore-image.tar)"
+          echo "DM_TEST_RESTORE_RUNNER_IMAGE=$restore_id" >> "$GITHUB_ENV"
+          echo "DM_TEST_RESTORE_EVIDENCE_DIR=${RUNNER_TEMP}/restore-evidence" >> "$GITHUB_ENV"
+      - name: Dedicated userns and cgroup-v2 parser runtime
+        run: |
+          test -f /sys/fs/cgroup/cgroup.controllers
+          sudo useradd --system --no-create-home dossiermd-parser-remap
+          sudo python - <<'PYSETUP'
+          from pathlib import Path
+          end = 65536
+          for filename in ("/etc/subuid", "/etc/subgid"):
+              for line in Path(filename).read_text().splitlines():
+                  _, start, count = line.split(":")
+                  end = max(end, int(start)+int(count))
+          start = ((end+65535)//65536)*65536
+          for filename in ("/etc/subuid", "/etc/subgid"):
+              with Path(filename).open("a") as out:
+                  out.write(f"dossiermd-parser-remap:{start}:65536\n")
+          PYSETUP
+          sudo mkdir -p /run/dossiermd-parser-engine
+          sudo dockerd --config-file deploy/parser-runner/daemon.json --data-root /var/lib/dossiermd-parser-test --exec-root /run/dossiermd-parser-engine/exec --pidfile /run/dossiermd-parser-engine/pid --bridge=none --iptables=false --ip-forward=false --ip-masq=false > /tmp/parser-daemon.log 2>&1 &
+          for attempt in $(seq 1 60); do
+            if sudo docker --host unix:///run/dossiermd-parser-engine/docker.sock info > /dev/null 2>&1; then break; fi
+            sleep 1
+          done
+          sudo chmod 660 /run/dossiermd-parser-engine/docker.sock
+          sudo chgrp "$(id -gn)" /run/dossiermd-parser-engine/docker.sock
+          docker --host unix:///run/dossiermd-parser-engine/docker.sock info --format '{{.CgroupVersion}} {{json .SecurityOptions}}' | grep '2 .*userns'
+          # userns-remap is mandatory; normal service containers stay on the runner daemon.
+      - name: Load staged images into the dedicated parser and restore engine
+        run: |
+          docker --host unix:///run/dossiermd-parser-engine/docker.sock load -i /tmp/parser-image.tar
+          docker --host unix:///run/dossiermd-parser-engine/docker.sock load -i /tmp/parser-probe-image.tar
+          docker --host unix:///run/dossiermd-parser-engine/docker.sock load -i /tmp/restore-image.tar
+          # Each staged ID must name exactly the image the engine now holds, or every parser and
+          # restore case would refuse as unavailable rather than fail here.
+          for id in "$DM_TEST_PARSER_IMAGE" "$DM_TEST_PARSER_PROBE_IMAGE" "$DM_TEST_RESTORE_RUNNER_IMAGE"; do
+            test "$(docker --host unix:///run/dossiermd-parser-engine/docker.sock image inspect --format '{{.Id}}' "$id")" = "$id"
+          done
+      - name: Configure isolated operator restore spool
+        run: |
+          sudo mkdir -p /run/dossiermd-restore
+          sudo chown "$(id -u):$(id -g)" /run/dossiermd-restore
+          sudo chmod 700 /run/dossiermd-restore
+      - name: Require privileged read-only restore observer
+        run: sudo -n true
+      # The 10 GiB restore cases write a 10 GiB source and fallocate a 10 GiB spool under /tmp.
+      # Printing free space here makes a disk shortage show up in the log, not as a refusal.
+      # The 10 GiB cases need a 10 GiB source plus a 10 GiB spool under /tmp: refuse to start the
+      # 2-hour lane without 24 GiB free, rather than fail every restore case with runner_unavailable.
+      - name: Report free disk space
+        run: |
+          df -h / /tmp /var/lib
+          free_kib="$(df --output=avail -k /tmp | tail -1)"
+          if [ "$free_kib" -lt $((24 * 1024 * 1024)) ]; then
+            echo "::error::Only $((free_kib / 1024 / 1024)) GiB free under /tmp; the restore runtime cases need 24 GiB."
+            exit 1
+          fi
+      # -rf prints the failure list and --durations the slowest tests even if a later step is cut.
+      - name: Required security foundation tests (shard)
+        run: >-
+          python -m pytest -p no:cacheprovider -W ignore -rf --durations=25
+          -m 'pg_race or foundation_redis or security_foundation or parser_runtime' --require-security-foundation --require-parser-runtime
+          --security-shard=${{ matrix.shard }}/4 --security-evidence-out="$RUNNER_TEMP/security-shard-${{ matrix.shard }}.json"
+      - name: Upload shard evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: security-shard-${{ matrix.shard }}
+          path: ${{ runner.temp }}/security-shard-${{ matrix.shard }}.json
+          if-no-files-found: error
+          retention-days: 3
+
+  security:
+    name: Security races and foundation admission
+    needs: shard
+    # Without `always()` a failed shard would SKIP this job, and a skipped required check can pass
+    # branch protection. The first step turns any shard result but success into a failure.
+    if: always()
+    # Unlike the shards it needs no Docker or sudo, only PostgreSQL and Redis. It reads no
+    # secret — keep it that way.
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      db:
+        image: pgvector/pgvector:pg16@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f
+        env:
+          POSTGRES_USER: dossiermd
+          POSTGRES_PASSWORD: dossiermd
+          POSTGRES_DB: dossiermd
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U dossiermd"
+          --health-interval 10s --health-timeout 5s --health-retries 10
+      redis:
+        image: redis:7-alpine@sha256:6ab0b6e7381779332f97b8ca76193e45b0756f38d4c0dcda72dbb3c32061ab99
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s --health-timeout 5s --health-retries 10
+    env:
+      DM_DATABASE_URL: postgresql+asyncpg://dossiermd:dossiermd@127.0.0.1:5432/dossiermd
+      DM_TEST_DATABASE_URL: postgresql+asyncpg://dossiermd:dossiermd@127.0.0.1:5432/dossiermd
+      DM_TEST_MIGRATION_DATABASE_URL: postgresql+asyncpg://dossiermd:dossiermd@127.0.0.1:5432/dossiermd_migration
+      DM_TEST_REDIS_URL: redis://127.0.0.1:6379/15
+      DM_REDIS_URL: redis://127.0.0.1:6379/15
+      DM_MASTER_KEY: "DossierMDTestOnlyMasterKeyNotARealSecret000="
+      DM_JWT_SECRET: ci-test-only-jwt-secret-not-a-real-secret-0
+      DM_SESSION_MODE: "prepare"
+      DM_AUTH_DEPLOYMENT_EPOCH: "00000000-0000-0000-0000-000000000001"
+      DM_AUTH_REGION: "development"
+      DM_AUTH_USER_ISSUER: "http://localhost:7400"
+      DM_AUTH_ADMIN_ISSUER: "http://localhost:7402"
+      DM_AUTH_USER_AUDIENCE: "dossiermd:development:user"
+      DM_AUTH_ADMIN_AUDIENCE: "dossiermd:development:admin"
+      DM_LEGACY_REFRESH_UNTIL: ""
+      DM_SESSION_IDLE_TTL_SECONDS: "2592000"
+      DM_SESSION_ABSOLUTE_TTL_SECONDS: "7776000"
+      DM_ADMIN_ACCESS_TOKEN_TTL_SECONDS: "300"
+      DM_ADMIN_SESSION_IDLE_TTL_SECONDS: "1800"
+      DM_ADMIN_SESSION_ABSOLUTE_TTL_SECONDS: "28800"
+      DM_AUTO_CREATE_SCHEMA: "false"
+      DM_EMBEDDING_BACKEND: local-stub
+      # tests/conftest.py sets these two defaults for every pytest process; the merge module is not
+      # pytest, so it gets them here and its policy inventory starts like the shards' did.
+      DM_ARCHIVE_IMPORT_ENABLED: "true"
+      DM_EMAIL_VERIFICATION: "false"
+      DM_TEST_REQUIRE_RESTORE_RUNTIME: "1"
+      # The merge's real-startup inventory child verifies the erasure ledger and refuses
+      # when its store is not writable; the default under /var/lib is not writable by the runner.
+      DM_ERASURE_LEDGER_DIR: /tmp/dossiermd-erasure-ledger
+    steps:
+      - name: Refuse unless every shard succeeded
+        env:
+          SHARD_RESULT: ${{ needs.shard.result }}
+        run: test "$SHARD_RESULT" = success
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+      - name: Install hash-locked test environment
+        run: |
+          pip install --require-hashes --no-deps -r requirements-build.txt
+          pip install --require-hashes --no-deps --no-build-isolation -r requirements-dev.txt
+          extension="$(python3 scripts/load_extension_env.py --get DM_EXTENSION_DIR)"
+          if [ -n "$extension" ]; then pip install --require-hashes --no-deps -r "$extension/backend/requirements-extension.txt"; fi
+          pip install --no-deps --no-build-isolation .
+          if [ -n "$extension" ]; then pip install --no-deps --no-build-isolation "./$extension"; fi
+      # The merge starts the real API against this database to take its route inventory.
+      - name: Migrate disposable PostgreSQL to head
+        # The core chain, then each extension's (none in the public repository).
+        run: |
+          DM_EXTENSIONS="$(python3 scripts/load_extension_env.py --get DM_EXTENSIONS)"
+          export DM_EXTENSIONS
+          PYTHONPATH="$PWD" python -m app.cli migrate
+      - name: Download shard evidence
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: security-shard-*
+          merge-multiple: true
+          path: shard-evidence
+      - name: Merge shard evidence (every whole-selection check of the single strict run)
+        run: python -m tests.security_foundation_merge shard-evidence/*.json
+      # Replaces the nested full strict run: the same deselection of the broker reservation test,
+      # judged against the REAL shard evidence in seconds.
+      - name: Required broker evidence negative (merge, real shard evidence)
+        env:
+          DM_SHARD_EVIDENCE_DIR: shard-evidence
+        run: >-
+          python -m pytest -p no:cacheprovider -W ignore -rf
+          tests/test_security_foundation_merge.py::test_real_shard_evidence_requires_broker_evidence
+      - name: Required file egress evidence negative
+        run: >-
+          python -m pytest -p no:cacheprovider -W ignore
+          tests/test_pg_races.py::test_strict_lane_requires_file_egress_evidence

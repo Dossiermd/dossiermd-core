@@ -1,0 +1,64 @@
+{
+  "name": "dossiermd-devdocs",
+  "private": true,
+  "license": "LicenseRef-PolyForm-Shield-1.0.0",
+  "version": "0.2.0",
+  "description": "DossierMD public technical docs (Docusaurus): self-hosting, the security and privacy design, contributing, the architecture decision records and the HTTP API reference, generated from ../openapi.json.",
+  "scripts": {
+    "gen:api": "node scripts/build-api-spec.mjs && docusaurus clean-api-docs all && docusaurus gen-api-docs all",
+    "dev": "npm run gen:api && docusaurus start --port 7406",
+    "build": "npm run gen:api && docusaurus build && node scripts/fix-llms-links.mjs",
+    "serve": "docusaurus serve --port 7406",
+    "clear": "docusaurus clear && docusaurus clean-api-docs all",
+    "typecheck": "tsc --noEmit",
+    "check:links": "node scripts/check-links.mjs",
+    "check:prose": "node scripts/check-prose.mjs",
+    "check:adr": "node scripts/check-adr-index.mjs",
+    "check:verified": "node scripts/check-verified.mjs",
+    "check:c4": "node scripts/check-c4.mjs",
+    "check": "npm run check:links && npm run check:prose && npm run check:adr && npm run check:verified && npm run check:c4 && npm run typecheck && npm run test",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@docusaurus/core": "3.10.2",
+    "@docusaurus/faster": "3.10.2",
+    "@docusaurus/plugin-client-redirects": "3.10.2",
+    "@docusaurus/preset-classic": "3.10.2",
+    "@docusaurus/theme-mermaid": "3.10.2",
+    "@easyops-cn/docusaurus-search-local": "0.55.3",
+    "@mdx-js/react": "^3.1.0",
+    "clsx": "^2.1.1",
+    "d3-transition": "3.0.2",
+    "docusaurus-plugin-llms": "0.6.2",
+    "docusaurus-plugin-openapi-docs": "5.2.0",
+    "docusaurus-plugin-sass": "0.2.7",
+    "docusaurus-theme-openapi-docs": "5.2.0",
+    "prism-react-renderer": "^2.4.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "tailwind-merge": "3.7.3"
+  },
+  "devDependencies": {
+    "@docusaurus/module-type-aliases": "3.10.2",
+    "@docusaurus/tsconfig": "3.10.2",
+    "@docusaurus/types": "3.10.2",
+    "js-yaml": "4.3.2",
+    "typescript": "^7.0.2",
+    "vitest": "5.1.2"
+  },
+  "engines": {
+    "node": ">=20.0"
+  },
+  "browserslist": {
+    "production": [
+      ">0.5%",
+      "not dead",
+      "not op_mini all"
+    ],
+    "development": [
+      "last 3 chrome version",
+      "last 3 firefox version",
+      "last 5 safari version"
+    ]
+  }
+}

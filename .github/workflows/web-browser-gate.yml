@@ -1,0 +1,24 @@
+name: Web browser gate
+
+# The pre-merge caller of web-browser.yml. Required check on the default branch,
+# under exactly this name:
+#
+#     Pre-merge / Web built browser
+#
+# No path filter: focus, target and scrollbar regressions come from shared/, web/ and admin/
+# alike. Drafts skip it at job level, like the other PR gates (viewer-gate.yml
+# explains why); `ready_for_review` runs it on the head commit.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_dispatch: {}
+permissions:
+  contents: read
+concurrency:
+  group: web-browser-gate-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  browser:
+    name: Pre-merge
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    uses: ./.github/workflows/web-browser.yml

@@ -1,0 +1,40 @@
+name: Web built browser
+
+# ONE definition of the built-browser accessibility checks, called by the pre-merge gate
+# (web-browser-gate.yml) and by any post-merge caller, so the two can never attest different
+# things. The whole runner is .github/scripts/web-browser-gate.sh: a disposable Compose project
+# (PG + Redis + API + worker, fresh random secrets), built and previewed web/admin, then the focus/target/navigation/scrollbar journeys. Every
+# failure blocks; the script's EXIT trap removes the project and its volumes either way.
+on:
+  workflow_call: {}
+
+permissions:
+  contents: read
+
+jobs:
+  browser:
+    name: Web built browser
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The extension tree this checkout holds, if any: the web clients build and test with it.
+      - name: Load the extension tree
+        run: python3 scripts/load_extension_env.py
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+      - name: Disposable stack, built clients and browser journeys
+        run: bash .github/scripts/web-browser-gate.sh
+      # Fictional data only: the run's own synthetic accounts. Never .env, tokens or logs.
+      - name: Playwright reports (failure only)
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.1
+        with:
+          name: web-built-browser-report
+          if-no-files-found: ignore
+          path: |
+            web/e2e/test-results/
+            web/e2e/playwright-report/

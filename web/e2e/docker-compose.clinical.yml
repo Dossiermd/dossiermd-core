@@ -1,0 +1,46 @@
+# Clinical browser gate: an ISOLATED synthetic stack, applied after docker-compose.yml
+# and docker-compose.e2e.yml in Compose project `dossiermd-clinical` (see
+# .github/scripts/clinical-browser-gate.sh). Never point it at a shared stack or a real .env.
+#
+# Relative paths resolve from the repository root (the first -f file's directory).
+# - The API runs the test-only `clinical_server:app` (the real app with the report, hub and
+#   archive clocks pinned to the fixture as-of), mounted read-only with the fixture and the seed
+#   CLI. One worker, so the pinned seams hold for every request.
+# - The API listens on 27400; the built web preview runs on the host at 27401
+#   (`VITE_API_URL=http://localhost:27400` at build time), so CORS and browser origins name 27401.
+# - Synthetic secrets come from the runner's disposable .env; email verification is off exactly as
+#   in docker-compose.e2e.yml. No AI sidecar, model host or external provider runs.
+x-clinical-env: &clinical-env
+  DM_ENVIRONMENT: development
+  DM_BROWSER_COOKIE_MODE: loopback
+  # The built web client signs in through the cookie browser transport, which the API answers
+  # 503 session_not_enabled in the compose default `prepare` mode (as docker-compose.ci.yml).
+  DM_SESSION_MODE: enforce
+  DM_EMBEDDING_BACKEND: local-stub
+  DM_AI_SERVICE_URL: ""
+  DM_AI_EXTERNAL_ENABLED: "false"
+  DM_CLINICAL_TEST_STACK: "1"
+  DM_CLINICAL_FIXTURE: /srv/clinical_correctness.json
+  # The fixture as-of moved by whole days to just before now (clinical-browser-gate.sh): a
+  # device-custody browser's vault grants carry the real time, so its clock cannot be frozen at
+  # the fixture's own date. Empty keeps the fixture's as-of.
+  DM_CLINICAL_AS_OF: ${DM_CLINICAL_AS_OF:-}
+
+services:
+  api:
+    command: ["uvicorn", "clinical_server:app", "--no-access-log", "--no-server-header", "--no-proxy-headers", "--host", "0.0.0.0", "--port", "8000", "--workers", "1"]
+    environment:
+      <<: *clinical-env
+      DM_EMAIL_VERIFICATION: "false"
+      DM_API_WORKERS: "1"
+      DM_BROWSER_USER_ORIGINS: '["http://localhost:27401"]'
+      DM_CORS_ORIGINS: '["http://localhost:27401"]'
+    volumes:
+      - ./web/e2e/clinical_server.py:/srv/clinical_server.py:ro
+      - ./web/e2e/clinical_seed.py:/srv/clinical_seed.py:ro
+      - ./tests/fixtures/clinical_correctness.json:/srv/clinical_correctness.json:ro
+    ports: !override
+      - "127.0.0.1:27400:8000"
+  worker:
+    environment:
+      <<: *clinical-env

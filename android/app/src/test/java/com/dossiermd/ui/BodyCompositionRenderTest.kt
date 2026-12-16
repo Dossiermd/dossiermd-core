@@ -1,0 +1,80 @@
+package com.dossiermd.ui
+
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import com.dossiermd.data.MeasurementOut
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/** TWIN: iOS BodyCompositionRenderTests / web measurementDomainConsumers.test.tsx. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [36], application = android.app.Application::class)
+class BodyCompositionRenderTest {
+    @get:Rule val compose = createComposeRule()
+
+    private fun reading(metric: String, value: Double, excluded: Boolean = false): MeasurementOut =
+        canonicalReadingFixture(MeasurementOut(metric, "p", metric,
+            measured_at = "2026-10-16T08:00:00Z", value = value,
+            value2 = if (metric == "blood_pressure") 82.0 else null)).let {
+            if (excluded) it.copy(canonical_value = null, canonical_value2 = null,
+                canonical_status = "unconvertible") else it
+        }
+
+    private fun render(rows: List<MeasurementOut>) {
+        compose.renderScreen { BodyCompositionCard(rows, "female") }
+    }
+
+    @Test fun nonBodyReadingsDoNotCreateAnUnavailableCard() {
+        render(listOf(reading("blood_pressure", 128.0)))
+        compose.onNodeWithText("Body composition", ignoreCase = true).assertDoesNotExist()
+        compose.onNodeWithText("Body composition unavailable").assertDoesNotExist()
+    }
+
+    @Test fun weightWithoutHeightDoesNotCreateAnUnavailableCard() {
+        render(listOf(reading("weight", 70.0)))
+        compose.onNodeWithText("Body composition", ignoreCase = true).assertDoesNotExist()
+        compose.onNodeWithText("Body composition unavailable").assertDoesNotExist()
+    }
+
+    @Test fun excludedNonBodyReadingsDoNotCreateAnUnavailableCard() {
+        render(listOf(reading("blood_pressure", 999.0, excluded = true)))
+        compose.onNodeWithText("Body composition unavailable").assertDoesNotExist()
+        compose.onNodeWithText("excluded from calculations", substring = true).assertDoesNotExist()
+    }
+
+    @Test fun excludedBodyReadingsKeepTheUnavailableCardAndOnlyTheirCount() {
+        render(listOf(reading("weight", 999.0, excluded = true), reading("blood_pressure", 999.0, excluded = true)))
+        compose.onNodeWithText("Body composition unavailable").assertExists()
+        compose.onNodeWithText("1 excluded from calculations — Unit needs review.").assertExists()
+    }
+
+    @Test fun eligibleBodyTilesDoNotCountUnrelatedExclusions() {
+        render(listOf(reading("weight", 70.0), reading("height", 175.0), reading("blood_pressure", 999.0, excluded = true)))
+        compose.onNodeWithText("BMI").assertExists()
+        compose.onNodeWithText("22.9").assertExists()
+        compose.onNodeWithText("Body composition unavailable").assertDoesNotExist()
+        compose.onNodeWithText("excluded from calculations", substring = true).assertDoesNotExist()
+    }
+
+    // A known child's BMI (30 kg / 120 cm = 20.8) gets the Growth note, never an adult band.
+    @Test fun aKnownChildGetsTheGrowthNoteInsteadOfAnAdultCategory() {
+        var opened = 0
+        val rows = listOf(reading("weight", 30.0), reading("height", 120.0))
+        compose.renderScreen { BodyCompositionCard(rows, "female", ageYears = 4, onOpenGrowth = { opened++ }) }
+        compose.onNodeWithText("Healthy weight").assertDoesNotExist()
+        compose.onNodeWithText(BMI_CHILD_NOTE).assertHasClickAction().performClick()
+        org.junit.Assert.assertEquals(1, opened)
+    }
+
+    @Test fun anAdultKeepsTheAdultCategory() {
+        val rows = listOf(reading("weight", 30.0), reading("height", 120.0))
+        compose.renderScreen { BodyCompositionCard(rows, "female", ageYears = 18) }
+        compose.onNodeWithText("Healthy weight").assertExists()
+        compose.onNodeWithText(BMI_CHILD_NOTE).assertDoesNotExist()
+    }
+}

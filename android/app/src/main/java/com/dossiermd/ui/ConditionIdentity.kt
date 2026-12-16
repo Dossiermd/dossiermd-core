@@ -1,0 +1,75 @@
+package com.dossiermd.ui
+
+import com.dossiermd.data.RecordOut
+
+/**
+ * When two condition records are "the same condition" for one person. The server is the authority
+ * (409 `condition_exists`); this copy only lets the picker mark "Already added" before it has to
+ * refuse. TWIN: web `lib/conditionIdentity.ts` <-> backend `app/services/condition_identity.py`
+ * <-> iOS `UI/ConditionIdentity.swift`; pinned on shared vectors by `ConditionIdentityTest.kt`.
+ *
+ * Identity is the catalogue code when BOTH records carry one in the same system, else the
+ * normalised name (lowercased, trimmed, whitespace collapsed).
+ */
+internal data class ConditionKey(val name: String, val codeSystem: String?, val code: String?)
+
+/** Shown on a picker row for a condition the person already has. Byte-identical on every client. */
+internal const val ALREADY_ADDED_LABEL = "Already added"
+internal const val CONDITION_EXISTS_CODE = "condition_exists"
+
+/** The server's own refusal sentence, so a lost-race 409 reads the same as the proactive notice. */
+internal const val CONDITION_EXISTS_MESSAGE = "That condition is already on this person's record."
+
+private val NAME_WHITESPACE = Regex("(?U)[\\s\\u0085]+")
+
+internal fun normaliseConditionName(name: String): String =
+    java.text.Normalizer.normalize(name, java.text.Normalizer.Form.NFC)
+        .replace(NAME_WHITESPACE, " ").trim().lowercase(java.util.Locale.ROOT)
+
+internal fun conditionKey(title: String, codeSystem: String?, code: String?): ConditionKey {
+    val coded = !codeSystem.isNullOrEmpty() && !code.isNullOrBlank()
+    return ConditionKey(
+        name = normaliseConditionName(title),
+        codeSystem = if (coded) codeSystem!!.trim().lowercase(java.util.Locale.ROOT) else null,
+        code = if (coded) code!!.trim().lowercase(java.util.Locale.ROOT) else null,
+    )
+}
+
+internal fun sameCondition(a: ConditionKey, b: ConditionKey): Boolean {
+    if (a.code != null && b.code != null && a.codeSystem == b.codeSystem) return a.code == b.code
+    return a.name.isNotEmpty() && a.name == b.name
+}
+
+/** Active = no end date, or an end date still in the future. Mirrors the server's `is_active_condition`. */
+internal fun isActiveCondition(endedOn: String?, today: String = todayDate().toString()): Boolean =
+    endedOn.isNullOrEmpty() || endedOn > today
+
+/**
+ * The person's ACTIVE condition with this identity that a NEW record would duplicate. A new record
+ * that is itself resolved (`newEndedOn` in the past) duplicates nothing, exactly as on the server.
+ * When several match, the oldest by diagnosis date wins (undated last, ties to the later row of the
+ * newest-first list): the closest the client gets to the server's oldest-created copy, which is the
+ * one the hub list keeps. TWIN: web `activeConditionMatch`.
+ */
+internal fun activeConditionMatch(
+    records: List<RecordOut>,
+    title: String,
+    codeSystem: String?,
+    code: String?,
+    newEndedOn: String? = null,
+    today: String = todayDate().toString(),
+): RecordOut? {
+    if (!isActiveCondition(newEndedOn, today)) return null
+    val key = conditionKey(title, codeSystem, code)
+    var oldest: RecordOut? = null
+    for (r in records) {
+        if (r.record_type != "condition" || !isActiveCondition(r.ended_on, today)) continue
+        if (!sameCondition(key, conditionKey(r.title, r.code_system, r.code))) continue
+        if (oldest == null || (r.occurred_on ?: "9999") <= (oldest.occurred_on ?: "9999")) oldest = r
+    }
+    return oldest
+}
+
+/** Byte-identical on every client. */
+internal fun conditionExistsCopy(personName: String): String =
+    "$personName already has this condition on their record."

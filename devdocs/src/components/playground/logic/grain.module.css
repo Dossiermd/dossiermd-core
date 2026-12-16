@@ -1,0 +1,138 @@
+/* The chart-grain widget's span scale. Everything else comes from logic.module.css and the kit. */
+
+/* The span scale: bands placed by percentage along a log scale, in HTML so the text keeps the
+   page's size at any width. */
+.scale {
+  padding: 0.6rem 0 0.2rem;
+}
+.track {
+  display: flex;
+  gap: 6px;
+  align-items: stretch;
+}
+.days {
+  position: relative;
+  flex: 1;
+  height: 2.1rem;
+}
+.days .band,
+.days .bandOn {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+}
+.band,
+.bandOn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  min-width: 2.6rem;
+  border: 1px solid var(--dm-border);
+  border-radius: 6px;
+  background: var(--dm-cream);
+  font-size: 12.5px;
+  font-weight: 650;
+  color: var(--dm-ink);
+  overflow: visible;
+}
+.days .band,
+.days .bandOn {
+  min-width: 0;
+}
+.bandOn {
+  border: 1.5px solid var(--ifm-color-primary);
+  background: var(--dm-tint);
+}
+.marker {
+  position: absolute;
+  top: -0.55rem;
+  bottom: -0.2rem;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--ifm-color-primary);
+}
+.marker::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: -5px;
+  border: 6px solid transparent;
+  border-top-color: var(--ifm-color-primary);
+}
+.ticks {
+  position: relative;
+  height: 1.2rem;
+  margin-right: calc(2.6rem + 6px);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--dm-muted);
+}
+.ticks span {
+  position: absolute;
+  top: 0.2rem;
+  transform: translateX(-50%);
+}
+.ticks span:first-child {
+  transform: none;
+}
+.ticks span:last-child {
+  transform: translateX(-100%);
+}
+.axisTitle {
+  margin: 0.25rem 0 0;
+  font-size: 12px;
+  font-weight: 650;
+  text-align: center;
+  color: var(--dm-body);
+}
+
+/* What the chart does, and the thresholds: label-and-value lists that stack on a phone. */
+.facts,
+.constants {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0 0 1rem;
+  font-size: 14px;
+}
+.facts > div {
+  display: grid;
+  grid-template-columns: 13rem minmax(0, 1fr);
+  gap: 0.8rem;
+  padding-bottom: 0.5rem;
+  border-bottom: 1px solid var(--dm-border);
+}
+.facts dt,
+.constants dt {
+  font-weight: 650;
+  color: var(--dm-ink);
+}
+.facts dd,
+.constants dd {
+  margin: 0;
+  line-height: 1.55;
+  color: var(--dm-body);
+  overflow-wrap: anywhere;
+}
+.constants {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr));
+  gap: 0.9rem 1.4rem;
+  margin: 0;
+}
+.constants code {
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+}
+.value {
+  font-variant-numeric: tabular-nums;
+  color: var(--ifm-color-primary-darkest);
+}
+[data-theme="dark"] .value {
+  color: var(--ifm-color-primary-lightest);
+}
+@media (max-width: 480px) {
+  .facts > div {
+    grid-template-columns: 1fr;
+    gap: 0.15rem;
+  }
+}

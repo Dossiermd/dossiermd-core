@@ -1,0 +1,95 @@
+package com.dossiermd.ui
+
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import com.dossiermd.ui.theme.ThemeMode
+import java.time.Instant
+import org.junit.*
+import org.junit.Assert.*
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [36], application = android.app.Application::class)
+class HealthSyncHeroTest {
+    @get:Rule val compose = createComposeRule()
+    private val receipt = HealthSyncPresentation("user-1", FAMILY_ID, "mem-1", 42, true, Instant.parse("2026-09-09T10:00:00Z"))
+    @Test fun successfulReceiptHasReferenceHeightAndDistinctIncrementalCount() {
+        compose.renderScreen {
+            HealthSyncHero("Connected", true, receipt, 18772, null, false) {}
+        }
+        compose.onNodeWithText("42").assertExists()
+        compose.onNodeWithText("Readings filed in last sync").assertExists()
+        compose.onNodeWithText("Incremental", substring = true).assertExists()
+        compose.onNodeWithText("18772", substring = true).assertDoesNotExist()
+        assertTrue(compose.onNodeWithTag("health-sync-hero").fetchSemanticsNode().boundsInRoot.height >= 124f)
+        compose.capture("health-sync-hero-receipt-light")
+    }
+    @Test fun enlargedFallbackExplicitlyReportsTotalAndRemainsReadable() {
+        compose.renderScreen(theme = ThemeMode.DARK, fontScale = 2f) {
+            HealthSyncHero("Some permissions granted", false, null, 18772, "2026-09-09T09:00:00Z", false) {}
+        }
+        compose.onNodeWithText("18772").assertIsDisplayed()
+        compose.onNodeWithText("Total readings encrypted and filed").assertIsDisplayed()
+        compose.onNodeWithText("Readings filed in last sync").assertDoesNotExist()
+        compose.onNodeWithText("Last synced", substring = true).assertIsDisplayed()
+        compose.capture("health-sync-hero-total-dark-large")
+    }
+    @Test fun receiptCannotCrossAccountFamilyOrSelfAndNeverInventsPendingCount() {
+        val session = testSession()
+        assertTrue(receipt.matches(session))
+        assertFalse(receipt.matches(session.copy(me = session.me.copy(id = "another-user"))))
+        assertFalse(receipt.matches(session.copy(activeFamilyId = "another-family")))
+        assertFalse(receipt.matches(session.copy(selfMemberId = "mem-2")))
+        assertFalse(receipt.matches(session.copy(selfMemberId = null)))
+        compose.renderScreen { HealthSyncHero("Checking access…", false, null, null, null, true) {} }
+        compose.onNodeWithText("Loading sync history…").assertExists()
+        compose.onNodeWithText("0").assertDoesNotExist()
+    }
+
+    @Test fun freshnessAgoCoarsensAsTheGapGrows() {
+        val now = Instant.parse("2026-09-09T10:00:00Z")
+        assertEquals("just now", healthFreshnessAgo(now, now))
+        assertEquals("just now", healthFreshnessAgo(now.minusSeconds(59), now))
+        assertEquals("1 min ago", healthFreshnessAgo(now.minusSeconds(60), now))
+        assertEquals("5 min ago", healthFreshnessAgo(now.minusSeconds(5 * 60), now))
+        assertEquals("1 h ago", healthFreshnessAgo(now.minusSeconds(3600), now))
+        assertEquals("2 h ago", healthFreshnessAgo(now.minusSeconds(2 * 3600), now))
+        assertEquals("1 d ago", healthFreshnessAgo(now.minusSeconds(86400), now))
+    }
+
+    // A sync that could not upload some sleep sessions or workouts must say so wherever the figure is
+    // shown: "Synced 42 readings" over a partial import is what told users there was nothing to re-run.
+    @Test fun aPartialImportNamesWhatDidNotUploadInTheFigure() {
+        fun result(count: Int, sleep: Int, workouts: Int, submitted: Int = count) =
+            com.dossiermd.data.HealthSyncResult(count, true, submitted, sleepFailed = sleep, workoutsFailed = workouts)
+        assertEquals("42 readings (3 sleep sessions and 1 workout did not upload)", healthSyncFigure(result(42, 3, 1)))
+        assertEquals("42 readings (1 sleep session did not upload)", healthSyncFigure(result(42, 1, 0)))
+        assertEquals("1 reading (2 workouts did not upload)", healthSyncFigure(result(1, 0, 2)))
+        assertEquals("0 readings (1 sleep session did not upload)", healthSyncFigure(result(0, 1, 0)))
+        assertEquals(
+            "1204 of 1310 readings (1 workout did not upload)",
+            healthSyncFigure(result(1204, 0, 1, submitted = 1310)),
+        )
+        // Nothing missing: the figure is exactly what it was.
+        assertEquals("42 readings", healthSyncFigure(result(42, 0, 0)))
+    }
+
+    // Rows a connected cloud account supplies are skipped on purpose. They must not read
+    // as a partial import ("42 of 300 readings") and must not vanish either.
+    @Test fun cloudSkipsAreNamedNotCountedAsMissing() {
+        fun result(count: Int, submitted: Int, skipped: Int, sleep: Int = 0) =
+            com.dossiermd.data.HealthSyncResult(count, true, submitted, sleepFailed = sleep, skippedCloud = skipped)
+        assertEquals("42 readings (258 skipped — a cloud connection supplies them)", healthSyncFigure(result(42, 42, 258)))
+        assertEquals("0 readings (1 skipped — a cloud connection supplies them)", healthSyncFigure(result(0, 0, 1)))
+        assertEquals(
+            "40 of 42 readings (1 sleep session did not upload; 3 skipped — a cloud connection supplies them)",
+            healthSyncFigure(result(40, 42, 3, sleep = 1)),
+        )
+        assertTrue(healthSyncHasFigure(result(0, 0, 5)))
+        assertFalse(healthSyncHasFigure(result(0, 0, 0)))
+    }
+}

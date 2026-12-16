@@ -1,0 +1,14 @@
+<?xml version="1.0"?>
+<!-- A real track whose OPTIONAL sensor streams glitch: the middle fix carries an impossible
+     altitude and heart rate alongside a perfectly good coordinate. Ingest must KEEP that fix
+     (clearing only ele/hr) — dropping the whole point would corrupt the Tier-0 distance the
+     bounds filter exists to protect. The middle fix is deliberately OFF the straight line, so
+     the total (~269m via it, ~200m without it) proves it was counted, not just stored. -->
+<gpx version="1.1" xmlns="http://www.topografix.com/GPX/1/1">
+ <trk><name>Glitchy sensors</name><type>running</type><trkseg>
+  <trkpt lat="51.5000" lon="-0.1000"><ele>10</ele><time>2024-03-01T08:00:00Z</time></trkpt>
+  <trkpt lat="51.5009" lon="-0.0987"><ele>999999</ele><time>2024-03-01T08:01:00Z</time>
+   <extensions><hr>900</hr></extensions></trkpt>
+  <trkpt lat="51.5018" lon="-0.1000"><ele>12</ele><time>2024-03-01T08:02:00Z</time></trkpt>
+ </trkseg></trk>
+</gpx>

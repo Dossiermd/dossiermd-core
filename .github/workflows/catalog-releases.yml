@@ -1,0 +1,62 @@
+name: Catalog releases
+
+# Monthly: are the catalog download URLs shipped in app/config.py (ICD-10-CM, USDA Foundation
+# Foods) still the newest releases? None of the publishers has a feed, so
+# scripts/check_catalog_releases.py reads their listings. When a default is behind, or a page
+# couldn't be checked, this opens an issue (or comments on the open one) so a yearly update
+# isn't missed. Running servers check daily on their own and tell their operators
+# (app/services/catalog_releases.py); this keeps the defaults new installs get current.
+on:
+  schedule:
+    - cron: "17 6 3 * *" # 06:17 UTC on the 3rd of each month
+  workflow_dispatch: {}
+
+concurrency:
+  group: catalog-releases
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  check:
+    name: Check for new catalog releases
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+      - run: |
+          pip install --require-hashes --no-deps -r requirements-catalog.txt
+      - name: Check releases
+        id: check
+        env:
+          PYTHONPATH: ${{ github.workspace }}
+        run: |
+          set +e
+          python scripts/check_catalog_releases.py > report.md
+          code=$?
+          set -e
+          cat report.md
+          # 0 = current, 1 with a report = needs attention; crashes fail the job.
+          if [ "$code" -gt 1 ] || { [ "$code" -eq 1 ] && [ ! -s report.md ]; }; then
+            exit "$code"
+          fi
+          echo "attention=$([ "$code" -eq 1 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+      - name: Open or update the issue
+        if: steps.check.outputs.attention == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TITLE: Catalog releases need attention
+        run: |
+          number=$(gh issue list --state open --search "in:title \"$TITLE\"" \
+            --json number,title --jq "map(select(.title == env.TITLE)) | .[0].number // empty")
+          if [ -n "$number" ]; then
+            gh issue comment "$number" --body-file report.md
+          else
+            gh issue create --title "$TITLE" --body-file report.md
+          fi

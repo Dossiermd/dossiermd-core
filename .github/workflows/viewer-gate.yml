@@ -1,0 +1,167 @@
+name: Viewer gate
+
+# The one REQUIRED status check on the default branch (the offline archive viewer must never drift
+# from its sources — see viewer/CLAUDE.md). This job lives in its own pull_request-triggered
+# workflow, NOT in a dispatch-only one, for a reason learned empirically: required status checks are only
+# satisfied by check runs in the PR's status rollup, and workflow_dispatch runs never
+# join that rollup — a dispatch-only required check reads "Expected — waiting for
+# status" forever. So this gate triggers on pull_request.
+#
+# Cost: a pull request that touches none of the viewer's inputs short-circuits in seconds
+# (the scope step below). The skip is a STEP-level condition, never a job-level one: a job
+# that does not run produces no check run, and this required check would then wait forever.
+#
+# The ONE job-level skip is a DRAFT pull request (Actions-minute cost, pre-launch): a draft
+# cannot be merged, so a check it leaves waiting blocks nothing, and a skipped job bills
+# nothing where even the step-level short-circuit bills a rounded-up minute per push. Marking
+# the PR ready (`gh pr ready`) fires `ready_for_review`, which runs this gate for real on the
+# head commit; every push after that runs it as before. Work in drafts; mark ready for the
+# final merge checks (root CLAUDE.md §0).
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_dispatch: {}
+
+concurrency:
+  group: viewer-gate-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  viewer:
+    name: Offline archive viewer (lint + build + dist freshness + tests + e2e)
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    # This job reads no secrets — keep it that way.
+    runs-on: ubuntu-latest
+    # The viewer ships INSIDE every portable archive, so its build output is COMMITTED at
+    # app/export/viewer_assets/ (pip/CLI/pytest must never need Node). That artifact is only
+    # trustworthy if something rebuilds it — this job is that something (Gate B). Gates A
+    # (tests/test_viewer_assets.py) and C (web/src/lib/viewerCoverage.test.ts) both read the
+    # COMMITTED manifest and are sound BECAUSE this job keeps it fresh.
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # Full history so the scope check can compare against the base.
+          fetch-depth: 0
+      # The extension tree this checkout holds, if any: its web code is checked too.
+      - name: Load the extension tree
+        run: python3 scripts/load_extension_env.py
+      - name: Check decimal input boundary
+        run: python3 scripts/check_decimal_inputs.py
+      - name: Patient date and clock formatting boundary
+        run: python3 scripts/check_patient_formatting.py
+      # Always runs, so the check run always exists and satisfies branch protection.
+      - name: Decide whether this change can affect the viewer
+        id: scope
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.base_ref }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" != "pull_request" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            echo "not a pull request — running in full."
+            exit 0
+          fi
+          # Three-dot: what THIS branch changed. If the base is unavailable, run in FULL —
+          # an unnecessary run costs minutes, a wrongly-skipped one merges a stale viewer.
+          if ! changed=$(git diff --name-only "origin/${BASE}...HEAD" 2>&1); then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            echo "::warning::could not diff against origin/${BASE} — running in full."
+            exit 0
+          fi
+          # The viewer's build inputs: its own tree, web/ (bundled by source via the `@`
+          # alias, and its node_modules resolve those imports), shared/, the committed dist
+          # this job rebuilds and diffs, the root build:viewer scripts, and this workflow.
+          # A here-string, NOT `printf | grep -q` (races under pipefail — see
+          # tests/test_workflow_scope_checks.py).
+          if grep -qE '^(viewer/|web/|shared/|android/[^/]+/src/(main|release)/|ios/(DossierMD|DossierMDWidgets|DossierMDWidgetsShared)/|scripts/check_patient_formatting\.py$|tests/(fixtures/account_format_v1\.json|test_patient_formatting_gate\.py)$|app/data/country_formats\.v1\.json$|app/export/viewer_assets/|package(-lock)?\.json$|\.github/workflows/viewer-gate\.yml$)' <<<"$changed"; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            echo "viewer-relevant files changed:"
+            printf '%s\n' "$changed" | grep -E '^(viewer/|web/|shared/|android/[^/]+/src/(main|release)/|ios/(DossierMD|DossierMDWidgets|DossierMDWidgetsShared)/|scripts/check_patient_formatting\.py$|tests/(fixtures/account_format_v1\.json|test_patient_formatting_gate\.py)$|app/data/country_formats\.v1\.json$|app/export/viewer_assets/|package(-lock)?\.json$|\.github/workflows/viewer-gate\.yml$)'
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "no viewer-relevant files in this pull request — skipping the ~5 min run."
+            echo "### Viewer gate: nothing to build" >> "$GITHUB_STEP_SUMMARY"
+            echo "This pull request touches no viewer inputs, so the build, dist diff and e2e were skipped." >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        if: steps.scope.outputs.run == 'true'
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: |
+            viewer/package-lock.json
+            web/package-lock.json
+      # The viewer bundles @dossiermd/shared + web/src BY SOURCE but type-checks shared
+      # against its compiled declarations, so emit them first (same as the web and site builds).
+      - name: Build the shared package
+        if: steps.scope.outputs.run == 'true'
+        run: npm --prefix shared ci --ignore-scripts && npm --prefix shared run build
+      # web/ is consumed as SOURCE (alias @ -> ../web/src), so `tsc` type-checks the web files
+      # the viewer imports — and those resolve their own packages (clsx, tailwind-merge,
+      # @radix-ui/*) from web/node_modules. Without this the build fails at tsc with
+      # "Cannot find module 'clsx'". Verified by deleting web/node_modules locally.
+      - name: Install the web SPA's dependencies (the viewer type-checks its source)
+        if: steps.scope.outputs.run == 'true'
+        run: npm --prefix web ci --ignore-scripts
+      - working-directory: viewer
+        if: steps.scope.outputs.run == 'true'
+        run: npm ci --ignore-scripts
+      - working-directory: viewer
+        if: steps.scope.outputs.run == 'true'
+        run: npm run lint:css
+      # tsc + vite build. The output IS app/export/viewer_assets/ (vite.config.ts outDir),
+      # and the build is deterministic on purpose: no hashes, no sourcemaps, no timestamps.
+      - working-directory: viewer
+        if: steps.scope.outputs.run == 'true'
+        run: npm run build
+      # THE LOCKSTEP GATE. Because the viewer bundles web/src/lib + shared/src by source, an
+      # edit there (or in viewer/, or a dependency bump) changes these bytes — so a stale
+      # committed dist fails here rather than shipping a viewer that doesn't match the app.
+      - name: Committed viewer dist is fresh (rebuild-and-diff)
+        if: steps.scope.outputs.run == 'true'
+        run: |
+          # If this fails: run `npm run build:viewer` and commit app/export/viewer_assets/
+          # in the same PR as the change that moved it. (--stat, not a patch: app.js is
+          # ~750 KB of minified bundle over ~53 lines (the longest ~339 KB) and its diff
+          # would bury the log.)
+          if ! git --no-pager diff --exit-code --stat -- app/export/viewer_assets/; then
+            echo "::error::app/export/viewer_assets/ is stale — run 'npm run build:viewer' and commit the dist."
+            exit 1
+          fi
+          if [ -n "$(git status --porcelain -- app/export/viewer_assets/)" ]; then
+            echo "::error::the rebuild produced untracked file(s) under app/export/viewer_assets/ — commit them."
+            git status --porcelain -- app/export/viewer_assets/
+            exit 1
+          fi
+          echo "the committed viewer dist matches a fresh build."
+      - working-directory: viewer
+        if: steps.scope.outputs.run == 'true'
+        run: npm test
+      - name: Install Playwright's Chromium
+        if: steps.scope.outputs.run == 'true'
+        working-directory: viewer
+        # --with-deps apt-gets the browser's libraries.
+        run: npx playwright install --with-deps chromium
+      # `npm run e2e` would rebuild first; we deliberately run its second half only, so the
+      # diff gate above observes the tree produced by the LAST build and the ~40 s build isn't
+      # paid twice. The assembled archive lands in the gitignored viewer/.e2e-archive/, so
+      # this step cannot dirty the dist after the gate has passed.
+      - name: Archive opens from file:// (e2e)
+        if: steps.scope.outputs.run == 'true'
+        working-directory: viewer
+        run: npm run e2e:run
+      - name: Upload Playwright report on failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: viewer-e2e-report
+          path: |
+            viewer/test-results/
+            viewer/playwright-report/
+          if-no-files-found: ignore
+

@@ -1,0 +1,19 @@
+{
+  "name": "dossiermd-core",
+  "private": true,
+  "license": "LicenseRef-PolyForm-Shield-1.0.0",
+  "version": "0.2.0",
+  "description": "DossierMD monorepo root. Frontends install INDEPENDENTLY (each keeps its own package-lock.json + node_modules) so web/admin dependency trees stay byte-for-byte pristine and CI's `cd web && npm ci` + the Docker bind-mount installs keep working. shared/ (shared UI primitives + Help Center) is a locally-built package: it compiles to shared/dist (JS + .d.ts); the apps bundle its SOURCE via Vite (alias @dossiermd/shared -> ../shared/src, with resolve.dedupe pinning a single React), and type-check against its compiled shared/dist/*.d.ts (single @types/react). Build shared before building an app: `npm --prefix shared install && npm --prefix shared run build`. See shared/README.md.",
+  "scripts": {
+    "build:brand": "python3 scripts/build_brand.py",
+    "test:brand": "node --test scripts/brand-assets.test.mjs && python3 scripts/brand_pack_test.py",
+    "build:shared": "npm --prefix shared run build",
+    "dev:web": "npm --prefix web run dev",
+    "build:web": "npm --prefix shared run build && npm --prefix web run build",
+    "dev:viewer": "npm --prefix viewer run dev",
+    "build:viewer": "npm --prefix shared run build && npm --prefix viewer run build",
+    "build:admin": "npm --prefix shared run build && npm --prefix admin run build",
+    "dev:devdocs": "npm --prefix devdocs run dev",
+    "build:devdocs": "npm --prefix devdocs run build"
+  }
+}

@@ -1,0 +1,227 @@
+# XcodeGen project spec — run `xcodegen generate` in ios/ to produce DossierMD.xcodeproj.
+# The .xcodeproj is NOT checked in (generated artifact); this file is the source of truth,
+# mirroring how android/ keeps Gradle config in build.gradle.kts.
+name: DossierMD
+options:
+  bundleIdPrefix: com.dossiermd
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+  xcodeVersion: "15.4"
+
+settings:
+  base:
+    SWIFT_VERSION: "5.9"
+    IPHONEOS_DEPLOYMENT_TARGET: "17.0"
+    # iPhone + iPad (the app is responsive to both — NavigationSplitView on regular
+    # width, bottom-bar shell on compact; see App/MainShell.swift).
+    TARGETED_DEVICE_FAMILY: "1,2"
+    CODE_SIGN_STYLE: Automatic
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+    SWIFT_STRICT_CONCURRENCY: minimal
+    GENERATE_INFOPLIST_FILE: NO
+    CURRENT_PROJECT_VERSION: 1
+    MARKETING_VERSION: "1.0"
+
+packages:
+  argon2:
+    url: https://github.com/P-H-C/phc-winner-argon2.git
+    revision: f57e61e19229e23c4445b85494dbf7c07de721cb
+
+targets:
+  DossierMD:
+    type: application
+    platform: iOS
+    sources:
+      - path: DossierMD
+      # Shared with the widget extension: the snapshot schema + chart maths. Compiled into BOTH
+      # targets rather than shipped as a framework — two files do not earn a module, and this way
+      # the extension carries no dynamic-link cost on a memory-capped widget process.
+      - path: DossierMDWidgetsShared
+      - path: ../shared/tno-pins.json
+        buildPhase: resources
+      # Settings → Third-party licences shows it ahead of OpenSourceLicences.txt.
+      - path: ../NOTICE
+        buildPhase: resources
+    dependencies:
+      - target: DossierMDWidgets
+      - package: argon2
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.dossiermd.app
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        INFOPLIST_FILE: DossierMD/Info.plist
+        CODE_SIGN_ENTITLEMENTS: DossierMD/DossierMD.entitlements
+        # App Store: health apps must not appear in iCloud backups of unrelated data —
+        # the encrypted vault and App Group widget snapshot files are explicitly backup-excluded;
+        # session tokens live in the device-only Keychain.
+    entitlements:
+      path: DossierMD/DossierMD.entitlements
+      properties:
+        # HealthKit — parity with the Android Health Connect sync (health/HealthKitManager.swift).
+        com.apple.developer.associated-domains:
+          - webcredentials:eu.dossiermd.com
+          - webcredentials:us.dossiermd.com
+          - webcredentials:app.eu.dossiermd.com
+          - webcredentials:app.us.dossiermd.com
+        com.apple.developer.healthkit: true
+        com.apple.developer.healthkit.access: []
+        # "Background Delivery" in Xcode's HealthKit capability: HKObserverQuery +
+        # enableBackgroundDelivery wake the app when a CGM app writes glucose
+        # (Health/GlucoseObserver.swift). There is no UIBackgroundModes value for HealthKit — this
+        # entitlement is the mechanism. The App ID must carry the capability or signing fails.
+        com.apple.developer.healthkit.background-delivery: true
+        # Shared container the widget snapshot lives in — see DossierMDWidgets below.
+        com.apple.security.application-groups:
+          - group.com.dossiermd.app
+
+  # Home-screen + lock-screen widgets, and (on a paired Apple Watch) the complication slots —
+  # WidgetKit's accessory families cover both, so there is no separate watchOS target. The
+  # extension has NO network client and NO Keychain access: it renders one blob the app wrote into
+  # the App Group. Twin of the Android `widget/` package + the `:wear` module.
+  DossierMDWidgets:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: DossierMDWidgets
+      - path: DossierMDWidgetsShared
+      # The palette, compiled in so the widgets and the app draw from ONE definition of what
+      # DossierMD looks like (UI/Theme.swift is self-contained — SwiftUI + UIKit only).
+      - path: DossierMD/UI/Theme.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.dossiermd.app.widgets
+        INFOPLIST_FILE: DossierMDWidgets/Info.plist
+        CODE_SIGN_ENTITLEMENTS: DossierMDWidgets/DossierMDWidgets.entitlements
+        SKIP_INSTALL: YES
+    entitlements:
+      path: DossierMDWidgets/DossierMDWidgets.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.com.dossiermd.app
+
+  DossierMDTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: DossierMDTests
+      - path: ../tests/fixtures/measurement_summary_contract_v1.json
+        buildPhase: resources
+      - path: ../tests/fixtures/measurement_summary_policy_v1.json
+        buildPhase: resources
+      - path: ../tests/fixtures/measurement_summary_snapshot_v1.json
+        buildPhase: resources
+      - path: ../tests/fixtures/clinical_correctness.json
+        buildPhase: resources
+      - path: ../tests/fixtures/measurement_windows_v1.json
+        buildPhase: resources
+      - path: ../tests/fixtures/measurement_bucket_plans_v1.json
+        buildPhase: resources
+      - path: ../tests/fixtures/measurement_display_unit_v1.json
+        buildPhase: resources
+      - path: ../tests/fixtures/measurement_reading_format_v1.json
+        buildPhase: resources
+      - path: ../tests/fixtures/measurement_band_format_v1.json
+        buildPhase: resources
+      - path: ../tests/fixtures/file_safety/goldens.json
+        buildPhase: resources
+      - path: ../tests/fixtures/nutrient_interpretation.json
+        buildPhase: resources
+      - path: ../tests/fixtures/recent_auth_v1.json
+        buildPhase: resources
+      - path: ../tests/fixtures/tno_crypto_vectors_v1.json
+        buildPhase: resources
+      - path: ../shared/tno-pins.json
+        buildPhase: resources
+      - path: ../tests/fixtures/medication_supply_v1.json
+        buildPhase: resources
+      - path: ../tests/fixtures/auth_messages_v1.json
+        buildPhase: resources
+      - path: ../tests/fixtures/security_activity_v1.json
+        buildPhase: resources
+      - path: ../tests/fixtures/capability_links_v1.json
+        buildPhase: resources
+      - path: ../tests/fixtures/connection_codes_v1.json
+        buildPhase: resources
+      - path: ../tests/fixtures/report_sections_doctor_v1.json
+        buildPhase: resources
+      - path: ../tests/fixtures/report_review_v1.json
+        buildPhase: resources
+      - path: ../tests/fixtures/record_explanations_v1.json
+        buildPhase: resources
+      - path: ../tests/fixtures/record_comparison_conformance_v1.json
+        buildPhase: resources
+      - path: ../tests/fixtures/record_dates_v1.json
+        buildPhase: resources
+      - path: ../tests/fixtures/document_review_v1.json
+        buildPhase: resources
+      - path: ../tests/fixtures/family_relationships_v1.json
+        buildPhase: resources
+      - path: ../tests/fixtures/account_format_v1.json
+        buildPhase: resources
+      - path: ../tests/fixtures/onboarding_goals_v1.json
+        buildPhase: resources
+      - path: ../tests/fixtures/server_address_v1.json
+        buildPhase: resources
+      - path: ../tests/fixtures/settings_navigation_v1.json
+        buildPhase: resources
+      - path: ../tests/fixtures/return_destinations_v1.json
+        buildPhase: resources
+      - path: ../tests/fixtures/report_recipients_v1.json
+        buildPhase: resources
+      - path: ../tests/fixtures/break_glass_live_link_v1.json
+        buildPhase: resources
+      - path: ../tests/fixtures/doctor_sharing_v1.json
+        buildPhase: resources
+      - path: ../tests/fixtures/lab_reference_ranges_v1.json
+        buildPhase: resources
+      - path: ../tests/fixtures/recovery_escrow_v1.json
+        buildPhase: resources
+      - path: ../tests/fixtures/outward_sharing_v1.json
+        buildPhase: resources
+      - path: ../tests/fixtures/client_signal_v1.json
+        buildPhase: resources
+      - path: ../tests/fixtures/key_commitments_v1.json
+        buildPhase: resources
+      # The widget chart maths + snapshot schema are pure, so they are testable without a device —
+      # the same reason the Kotlin twin lives in its own file (widget rendering is device-only and
+      # unverifiable in CI, so everything that CAN be checked is pulled out of the views).
+      - path: DossierMDWidgetsShared
+    dependencies:
+      - target: DossierMD
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.dossiermd.app.tests
+        GENERATE_INFOPLIST_FILE: YES
+
+  # Actual-host focus / target / navigation checks over the normal app. No new
+  # dependency; it signs in with a disposable fictional account the owner supplies through
+  # TEST_RUNNER_E2E_TEST_SERVER / _EMAIL / _PASSWORD (non-production server only; the tests skip
+  # without them) — never an auth bypass.
+  DossierMDUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: DossierMDUITests
+    dependencies:
+      - target: DossierMD
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.dossiermd.app.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: DossierMD
+
+schemes:
+  DossierMD:
+    build:
+      targets:
+        DossierMD: all
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets:
+        - DossierMDTests
+        - DossierMDUITests
+    archive:
+      config: Release

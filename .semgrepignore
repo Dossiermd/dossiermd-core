@@ -1,0 +1,7 @@
+# Alembic migrations are developer-authored, operator-run DDL with no request input.
+# They legitimately build statements with f-string *identifiers* (table/index/constraint
+# names from hardcoded literals) — DDL can't bind identifiers as parameters — so the
+# formatted-SQL / raw-query rules fire on every migration and will keep doing so. There's
+# no user-controlled data path here; excluding the versions dir from SAST avoids a perennial
+# stream of false positives without losing meaningful coverage.
+migrations/versions/

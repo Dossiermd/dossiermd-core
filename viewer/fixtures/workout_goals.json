@@ -1,0 +1,11 @@
+[
+  {
+    "member_id": "11111111-1111-4111-8111-111111111111",
+    "weekly_sessions_target": 3,
+    "weekly_active_minutes_target": 150,
+    "weekly_sets_target": 40,
+    "weekly_distance_m_target": 15000,
+    "max_hr_override": null,
+    "resting_hr": 54
+  }
+]

@@ -1,0 +1,120 @@
+package com.dossiermd.ui
+
+import androidx.compose.runtime.*
+import com.dossiermd.data.*
+import com.dossiermd.notify.notificationDeliveryText
+import com.dossiermd.ui.design.*
+import com.dossiermd.ui.theme.Tone
+
+/** Source schedules are distinct from resolved occurrences; only real source state becomes On/Off. */
+private val REMINDER_SCHEDULE_EVENT_TYPES =
+    setOf("measurement", "appointment", "procedure", "treatment", "sleep", "assessment", "checkin")
+
+internal fun isReminderScheduleSourceEvent(event: EventOut): Boolean =
+    event.status == "scheduled" && event.event_type in REMINDER_SCHEDULE_EVENT_TYPES
+
+/**
+ * [onOpenRegimen] opens the Medications screen for a member; [onOpenSupplements] opens the
+ * Supplements screen for one. A dose row navigates by its own kind, so a supplement reminder
+ * never lands on the medication list where the row the user tapped is not shown.
+ */
+@Composable
+internal fun ReminderSchedules(repo: DossierMDRepository, session: Session, events: List<EventOut>, members: List<MemberDto>,
+    onOpenEvent: (EventOut) -> Unit, onOpenRegimen: (String) -> Unit, onOpenTreatments: (String) -> Unit,
+    selectedEventId: String? = null, selectionEnabled: Boolean = false,
+    authorizationGeneration: Int = 0,
+    unlocked: Boolean = true,
+    onAuthorizationError: (Throwable) -> Boolean = { false },
+    onOpenSupplements: (String) -> Unit = onOpenRegimen) {
+    val fid = session.activeFamilyId
+    val names = members.associate { it.id to it.display_name }
+    val generation by repo.tokens.sessionBoundary.collectAsState()
+    // The source-name rows refresh alongside the event-display adapter (web/iOS RegimenDisplayOwner).
+    val doseOwner = listOf(repo, session.me.id, fid, session.selfMemberId, generation, authorizationGeneration, unlocked, SupplementsRefresh.version)
+    val doses by key(doseOwner) {
+        load(doseOwner) {
+            calendarOwnedRequest(onAuthorizationError) {
+                // The flag key is "medications" everywhere else; an unknown key reads as on.
+                if (session.flag("medications") || session.flag("supplements")) {
+                    repo.api.supplements(fid)
+                } else {
+                    emptyList()
+                }
+            }
+        }
+    }
+    val treatments by key(fid, authorizationGeneration) {
+        load(fid to authorizationGeneration) {
+            calendarOwnedRequest(onAuthorizationError) {
+                if (session.flag("treatments")) repo.api.treatmentCycles(fid) else emptyList()
+            }
+        }
+    }
+    val notifications by key(fid, authorizationGeneration) {
+        load(fid to authorizationGeneration) {
+            calendarOwnedRequest(onAuthorizationError) { repo.api.notifications(fid) }
+        }
+    }
+    // Each row previews its OWN push notification, not a single arbitrary pick — a household
+    // with several pending reminders used to show one unrelated "Notification wording" card
+    // regardless of which row you were looking at.
+    fun preview(eventId: String? = null, supplementId: String? = null): String? {
+        val match = notifications?.getOrNull()?.firstOrNull { n ->
+            n.kind == "reminder" && !n.read &&
+                ((eventId != null && n.event_id == eventId) || (supplementId != null && n.supplement_id == supplementId))
+        } ?: return null
+        val (title, body) = notificationDeliveryText(match)
+        return "Notification: " + if (body.isNotBlank()) "$title — $body" else title
+    }
+    val sections = mutableListOf<RecordSection>()
+    val doseRows = doses?.getOrNull().orEmpty()
+        .filter { aggregateRegimenVisible(it, session.selfMemberId, unlocked, false) }
+        .filter { when (it.kind) { "medication" -> session.flag("medications"); "supplement" -> session.flag("supplements"); else -> session.flag("medications") && session.flag("supplements") } }.map { dose ->
+        val times = dose.reminder_times.orEmpty()
+        val state = when { !dose.active || dose.course_complete -> "Inactive"; times.isNotEmpty() -> "On"; dose.reminder_event_id != null -> "Scheduled"; else -> "Off" }
+        val subtitle = listOfNotNull(
+            listOfNotNull(names[dose.member_id], times.takeIf { it.isNotEmpty() }?.joinToString(", ") { fmtTime(it) }).joinToString(" · ").takeIf { it.isNotBlank() },
+            if (dose.exclude_from_processing) "Kept private" else null,
+            dose.dose?.let { "${trim(it)} ${dose.dose_unit.orEmpty()}" },
+            preview(supplementId = dose.id),
+        ).joinToString("\n")
+        RecordRow(dose.name, subtitle,
+            RowTrail.Tag(state, if (state == "On" || state == "Scheduled") Tone.TEAL else Tone.MUTED),
+            { if (dose.kind == "supplement") onOpenSupplements(dose.member_id) else onOpenRegimen(dose.member_id) })
+    }
+    if (doseRows.isNotEmpty()) sections.add(RecordSection("Doses", doseRows))
+    fun eventRows(types: Set<String>) = events.filter {
+        it.event_type in types && isReminderScheduleSourceEvent(it)
+    }.map { event ->
+        val time = event.scheduled_time?.let { raw ->
+            fmtTime(raw)
+        }
+        val subtitle = listOfNotNull(
+            listOfNotNull(names[event.member_id], recurrenceSummary(event), time, fmtDate(event.scheduled_for))
+                .joinToString(" · ").takeIf { it.isNotBlank() },
+            preview(eventId = event.id),
+        ).joinToString("\n")
+        RecordRow(event.title, subtitle,
+            RowTrail.Tag("On", Tone.TEAL), { onOpenEvent(event) },
+            selected = if (selectionEnabled) event.id == selectedEventId else null)
+    }
+    val measurements = eventRows(setOf("measurement"))
+    if (measurements.isNotEmpty()) sections.add(RecordSection("Measurements", measurements))
+    val care = eventRows(setOf("appointment", "procedure", "treatment")) + treatments?.getOrNull().orEmpty().map { treatment ->
+        val subtitle = listOfNotNull(
+            listOfNotNull(names[treatment.member_id], "${treatment.cycle_length_days}-day cycles").joinToString(" · ").takeIf { it.isNotBlank() },
+            preview(eventId = treatment.reminders_event_id),
+        ).joinToString("\n")
+        RecordRow(treatment.regimen, subtitle,
+            RowTrail.Tag(if (treatment.reminders_event_id != null) "On" else "Off", if (treatment.reminders_event_id != null) Tone.TEAL else Tone.MUTED), { onOpenTreatments(treatment.member_id) })
+    }
+    if (care.isNotEmpty()) sections.add(RecordSection("Appointments & treatments", care))
+    val others = eventRows(setOf("sleep", "assessment", "checkin"))
+    if (others.isNotEmpty()) sections.add(RecordSection("Sleep & other reminders", others))
+    RegimenDisplayFeedback(doseRows.isNotEmpty() || events.any { isReminderScheduleSourceEvent(it) && it.supplement_id != null })
+    RecordListBody(sections)
+    if (doses?.isFailure == true) MutedText("Dose schedules couldn't be loaded.")
+    if (treatments?.isFailure == true) MutedText("Treatment reminders couldn't be loaded.")
+    if (notifications?.isFailure == true) MutedText("Notification previews couldn't be loaded.")
+    if (sections.isEmpty() && doses?.isSuccess == true && treatments?.isSuccess == true) MutedText("No reminder schedules set up yet.")
+}

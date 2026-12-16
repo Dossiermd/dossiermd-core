@@ -1,0 +1,370 @@
+@import "../../shared/src/styles/accessibility.css";
+
+/* Brand fonts are SELF-HOSTED — the @font-face rules live in src/fonts.css, imported by
+   main.tsx, and index.html preloads the two latin files. They are deliberately NOT in this
+   file: viewer/src/index.css imports this one WHOLE, and the offline archive viewer opens
+   from file:// where an absolute /fonts/… URL cannot resolve. See src/fonts.css. */
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    /* "Dossier" warm-paper palette (web redesign). The page is a soft warm cream, cards a
+       near-white paper surface, ink a warm near-black, and primary a deep teal. An editorial
+       accent set (sage/clay/ochre/plum/steel, each with a soft tint) carries status + category
+       colour. Mirrors the design export's light theme. */
+    --background: 40 33% 93%;
+    --foreground: 38 13% 12%;
+    --card: 40 60% 98%;
+    --card-foreground: 38 13% 12%;
+    --popover: 40 60% 98%;
+    --popover-foreground: 38 13% 12%;
+    /* Sidebar — a warm greige that shares the page's cream undertone but sits a few steps
+       DARKER than the content, so the menu reads as a distinct, slightly recessed panel
+       (depth gradient: sidebar < cream content < white cards) without going cool. */
+    --sidebar: 39 27% 88%;
+    /* Calendar cells that belong to an adjacent month — a clearly recessed warm shade so
+       leading/trailing (next-month) days read as "not this month". */
+    --calendar-outside: 40 24% 84%;
+    /* surface-2 — sits below the page so chips, segmented controls and headers read as a
+       distinct surface. Muted text (ink-2) clears WCAG AA 4.5:1 on the page. */
+    --muted: 40 32% 89%;
+    /* 40% cleared AA on --card (4.8:1) but not on --muted itself (4.39:1), which is the
+       ground under every Segmented control and range chip — so each unselected chip label
+       sat just under the bar. 38% clears both (4.7:1 on muted, 5.1:1 on card). */
+    --muted-foreground: 42 8% 38%;
+    --primary: 174 74% 25%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 40 32% 89%;
+    --secondary-foreground: 38 13% 12%;
+    --accent: 165 25% 91%;
+    --accent-foreground: 174 74% 25%;
+    --destructive: 7 50% 46%;
+    --destructive-foreground: 0 0% 100%;
+    --success: 104 27% 43%;
+    --success-foreground: 0 0% 100%;
+    --border: 40 26% 87%;
+    /* border-strong — the heavier edge the design uses on inputs, the search bar and modals. */
+    --input: 41 22% 80%;
+    --ring: 174 74% 25%;
+    --radius: 1.125rem;
+    /* Soft layered card lift from the design export. */
+    --shadow-card: 0 1px 2px rgb(45, 38, 22, 0.04), 0 6px 16px -14px rgb(45, 38, 22, 0.12);
+
+    /* Editorial extras (used directly via the `text-ink-3`, `bg-sage-tint`, … Tailwind
+       colours). ink-2 == muted-foreground; ink-3 is the tertiary label tone.
+       ink-3 and the three accents are all TEXT colours (SectionCard labels, verdict
+       headlines, status lines) at 10.5–13px, so each must clear WCAG AA 4.5:1 on --card.
+       ink-3 was 57% (2.9:1 — every card label on every page failed) and the accents 43/52/49%
+       (3.4–3.8:1). Hierarchy against ink-2 is carried by size, weight and tracking, not by
+       fading the text below legibility. The `*-tint` fills are separate tokens and unchanged. */
+    --ink-3: 39 9% 40%;
+    --teal-bright: 173 72% 31%;
+    --sage: 104 30% 34%;
+    --sage-tint: 92 35% 90%;
+    --clay: 16 45% 42%;
+    --clay-tint: 23 51% 91%;
+    --ochre: 38 52% 35%;
+    --ochre-tint: 42 60% 88%;
+    --plum: 306 14% 43%;
+    --plum-tint: 305 24% 91%;
+    --steel: 210 26% 45%;
+    --steel-tint: 208 32% 91%;
+  }
+
+  .dark {
+    /* The logo's reversed colourway on dark surfaces (BrandMark variant="auto"): a paper D, or
+       a cream box with a teal D. */
+    --dm-mark-body: #FDFBF7;
+    --dm-mark-box: #F3EFE7;
+    --dm-mark-box-body: #117067;
+    --background: 30 21% 7%;
+    --foreground: 40 41% 93%;
+    --card: 33 15% 12%;
+    --card-foreground: 40 41% 93%;
+    --popover: 33 15% 12%;
+    --popover-foreground: 40 41% 93%;
+    /* Warm, slightly lifted from the page; shares the page's hue family. */
+    --sidebar: 30 15% 11%;
+    --calendar-outside: 30 12% 5%;
+    --muted: 27 14% 16%;
+    --muted-foreground: 35 13% 64%;
+    --primary: 169 53% 53%;
+    --primary-foreground: 171 66% 8%;
+    --secondary: 27 14% 16%;
+    --secondary-foreground: 40 41% 93%;
+    --accent: 170 41% 15%;
+    --accent-foreground: 169 53% 53%;
+    --destructive: 8 70% 67%;
+    --destructive-foreground: 30 21% 7%;
+    --success: 96 31% 66%;
+    --success-foreground: 171 66% 8%;
+    --border: 30 12% 19%;
+    --input: 33 14% 26%;
+    --ring: 169 53% 53%;
+    --shadow-card: 0 1px 2px rgb(0, 0, 0, 0.45), 0 22px 42px -22px rgb(0, 0, 0, 0.72);
+
+    /* 47% read 3.9:1 on the dark card — same failure as light, opposite direction. Still
+       dimmer than ink-2 (64%), so the tertiary step survives. */
+    --ink-3: 36 10% 55%;
+    --teal-bright: 168 62% 61%;
+    --sage: 96 31% 66%;
+    --sage-tint: 103 27% 13%;
+    --clay: 18 61% 66%;
+    --clay-tint: 20 38% 14%;
+    --ochre: 41 64% 64%;
+    --ochre-tint: 42 42% 13%;
+    --plum: 309 25% 67%;
+    --plum-tint: 311 15% 14%;
+    --steel: 209 34% 66%;
+    --steel-tint: 207 32% 13%;
+  }
+
+  /* Accent themes — override the primary/accent/ring hue. Teal is the default (no
+     attribute). Each accent keeps the same saturation/lightness recipe as teal so it
+     reads consistently in light + dark. Mirrors the Android accent palette. */
+  :root[data-accent="green"] {
+    --primary: 142 64% 34%;
+    --accent: 142 50% 94%;
+    --accent-foreground: 142 64% 22%;
+    --ring: 142 64% 34%;
+  }
+  .dark[data-accent="green"] {
+    --primary: 142 52% 46%;
+    --accent: 142 34% 20%;
+    --accent-foreground: 142 56% 70%;
+    --ring: 142 52% 46%;
+  }
+  :root[data-accent="blue"] {
+    --primary: 217 78% 48%;
+    --accent: 217 60% 95%;
+    --accent-foreground: 217 78% 32%;
+    --ring: 217 78% 48%;
+  }
+  .dark[data-accent="blue"] {
+    --primary: 213 80% 60%;
+    --accent: 217 40% 22%;
+    --accent-foreground: 213 80% 76%;
+    --ring: 213 80% 60%;
+  }
+  :root[data-accent="violet"] {
+    --primary: 263 62% 52%;
+    --accent: 263 56% 95%;
+    --accent-foreground: 263 62% 36%;
+    --ring: 263 62% 52%;
+  }
+  .dark[data-accent="violet"] {
+    --primary: 263 70% 66%;
+    /* Neutral dark on-primary — the teal-tinted base on-teal dips below AA on this lighter hue. */
+    --primary-foreground: 263 32% 10%;
+    --accent: 263 36% 24%;
+    --accent-foreground: 263 70% 80%;
+    --ring: 263 70% 66%;
+  }
+  :root[data-accent="rose"] {
+    --primary: 346 70% 48%;
+    --accent: 346 70% 95%;
+    --accent-foreground: 346 70% 34%;
+    --ring: 346 70% 48%;
+  }
+  .dark[data-accent="rose"] {
+    --primary: 346 74% 60%;
+    /* Neutral dark on-primary — the teal-tinted base on-teal dips below AA on this lighter hue. */
+    --primary-foreground: 346 32% 10%;
+    --accent: 346 40% 24%;
+    --accent-foreground: 346 74% 78%;
+    --ring: 346 74% 60%;
+  }
+  :root[data-accent="orange"] {
+    --primary: 24 80% 46%;
+    --accent: 28 80% 94%;
+    --accent-foreground: 24 80% 32%;
+    --ring: 24 80% 46%;
+  }
+  .dark[data-accent="orange"] {
+    --primary: 28 84% 56%;
+    --accent: 26 44% 22%;
+    --accent-foreground: 30 84% 74%;
+    --ring: 28 84% 56%;
+  }
+
+  /* High-contrast mode (accessibility — visual impairment / colour-blindness). Boosts text,
+     border and focus contrast and removes washed-out muted tones. Stacks with light/dark. */
+  .high-contrast {
+    /* The logo's single-colour version: it takes the text colour beside it (a boxed D is the
+       page colour on a box of the text colour). */
+    --dm-mark-body: currentcolor;
+    --dm-mark-highlight: currentcolor;
+    --dm-mark-box: currentcolor;
+    --dm-mark-box-body: hsl(var(--background));
+    --dm-mark-box-highlight: hsl(var(--background));
+    --primary: var(--accent-foreground);
+    --foreground: 0 0% 0%;
+    --muted-foreground: 0 0% 20%;
+    --ink-3: 0 0% 18%;
+    --border: 0 0% 35%;
+    --input: 0 0% 35%;
+    --ring: 0 0% 0%;
+    --card-foreground: 0 0% 0%;
+    --popover-foreground: 0 0% 0%;
+    --sidebar: 0 0% 100%;
+    --calendar-outside: 0 0% 90%;
+    --shadow-card: none;
+  }
+  /* Match accent specificity: readable primary text/buttons and a stronger focus ring. */
+  .high-contrast[data-accent] {
+    --primary: var(--accent-foreground);
+    --ring: 0 0% 0%;
+  }
+  .high-contrast.dark {
+    --dm-mark-body: currentcolor;
+    --dm-mark-highlight: currentcolor;
+    --dm-mark-box: currentcolor;
+    --dm-mark-box-body: hsl(var(--background));
+    --dm-mark-box-highlight: hsl(var(--background));
+    --primary: var(--accent-foreground);
+    --foreground: 0 0% 100%;
+    --muted-foreground: 0 0% 85%;
+    --ink-3: 0 0% 85%;
+    --border: 0 0% 70%;
+    --input: 0 0% 70%;
+    --ring: 0 0% 100%;
+    --card-foreground: 0 0% 100%;
+    --popover-foreground: 0 0% 100%;
+    --sidebar: 30 15% 11%;
+    --calendar-outside: 0 0% 5%;
+    --shadow-card: none;
+  }
+  /* Thicker, fully-opaque focus ring + stronger borders so structure is unmistakable. */
+  .high-contrast :focus-visible {
+    @apply ring-[3px];
+  }
+  .high-contrast * {
+    border-color: hsl(var(--border)) !important;
+  }
+  /* Kill decorative translucency that reduces legibility (faint backgrounds, dim text). */
+  .high-contrast .text-muted-foreground {
+    color: hsl(var(--muted-foreground));
+  }
+  /* Selected navigation needs a solid, readable pair only in high-contrast mode. */
+  .high-contrast .nav-row.text-primary {
+    color: hsl(var(--accent-foreground));
+  }
+  .high-contrast .nav-row[aria-current="page"] {
+    background-color: hsl(var(--accent));
+  }
+
+  * {
+    @apply border-border;
+  }
+
+  html {
+    font-family: "Hanken Grotesk", ui-sans-serif, system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    /* Set by AppShell to the pinned header's height: anything scrolled or focused into view stops
+       below that header, never under it. 0 on pages without the shell (login, public). */
+    scroll-padding-top: var(--pinned-header-height, 0);
+  }
+
+  body {
+    @apply bg-background text-foreground;
+  }
+
+  /* Visible, consistent keyboard focus everywhere. */
+  :focus-visible {
+    @apply outline-none ring-2 ring-ring ring-offset-2 ring-offset-background;
+  }
+
+  /* Native <select> controls match the warm-paper Input look (rounded, hairline, card
+     surface, custom chevron) instead of browser-default chrome. The open option list
+     stays OS-rendered; utility classes at the call site still win for size overrides. */
+  select {
+    @apply rounded-xl border border-input bg-card py-2 pl-3.5 pr-9 text-sm shadow-sm;
+    -webkit-appearance: none;
+    appearance: none;
+    background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%236b6256' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><polyline points='6 9 12 15 18 9'/></svg>");
+    background-repeat: no-repeat;
+    background-position: right 0.75rem center;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
+
+/* Print: turn the physician report into a clean, portable visit summary (Save as
+   PDF). Force a light palette regardless of theme, drop interactive chrome, and
+   avoid awkward page breaks inside a section/card. */
+@media print {
+  :root,
+  .dark {
+    --background: 0 0% 100%;
+    --foreground: 222 24% 14%;
+    --card: 0 0% 100%;
+    --card-foreground: 222 24% 14%;
+    --muted: 0 0% 96%;
+    --muted-foreground: 220 9% 35%;
+    --border: 220 14% 80%;
+  }
+  body {
+    background: #fff;
+  }
+  .print\:hidden {
+    display: none !important;
+  }
+  section,
+  .rounded-md,
+  .rounded-lg {
+    break-inside: avoid;
+  }
+}
+
+/* Readable rendering of converted .docx HTML. */
+.prose-doc {
+  @apply text-sm leading-relaxed text-foreground;
+}
+.prose-doc h1 {
+  @apply mb-2 mt-4 text-xl font-bold;
+}
+.prose-doc h2 {
+  @apply mb-2 mt-4 text-lg font-semibold;
+}
+.prose-doc h3 {
+  @apply mb-1 mt-3 text-base font-semibold;
+}
+.prose-doc p {
+  @apply my-2;
+}
+.prose-doc ul {
+  @apply my-2 list-disc pl-6;
+}
+.prose-doc ol {
+  @apply my-2 list-decimal pl-6;
+}
+.prose-doc a {
+  @apply text-primary underline;
+}
+.prose-doc table {
+  @apply my-3 w-full border-collapse text-sm;
+}
+.prose-doc th,
+.prose-doc td {
+  @apply border px-2 py-1 text-left;
+}
+.prose-doc img {
+  @apply my-2 max-w-full;
+}
+
+/* Skip-to-content link, visible only when focused. */
+.skip-link {
+  @apply sr-only;
+}
+.skip-link:focus {
+  @apply not-sr-only fixed left-4 top-4 z-50 rounded-md bg-primary px-4 py-2 text-primary-foreground;
+}

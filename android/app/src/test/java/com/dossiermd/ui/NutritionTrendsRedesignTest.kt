@@ -1,0 +1,139 @@
+package com.dossiermd.ui
+
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createComposeRule
+import com.dossiermd.ui.design.HubSubTabs
+import com.dossiermd.ui.design.SCREEN_HEADER_TAG
+import com.dossiermd.ui.design.SubTab
+import com.dossiermd.ui.theme.ThemeMode
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import org.junit.After
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [36], application = android.app.Application::class)
+class NutritionTrendsRedesignTest {
+    @get:Rule val compose = createComposeRule()
+    private lateinit var api: FakeApi
+    private val previousZone = DateFormatPrefs.timeZone
+
+    @Before fun setup() {
+        DateFormatPrefs.timeZone = "UTC"
+        ActivePerson.memberId = null
+        api = FakeApi()
+        api.on("families/$FAMILY_ID/members", """[{"id":"mem-1","display_name":"Maya Ellison","is_self":true}]""")
+        api.on("families/$FAMILY_ID/nutrition-goal", """{"member_id":"mem-1","calorie_target":2000,"protein_g":100,"carbs_g":250,"fat_g":67,"water_target_ml":2000,"dri_preset":"","nutrient_targets":{}}""")
+        val food = listOf(20 to 1800, 24 to 1800, 25 to 1950, 26 to 2000, 27 to 2200, 29 to 2500, 30 to 1600)
+        api.on("families/$FAMILY_ID/food-entries", food.joinToString(prefix = "[", postfix = "]") { (day, calories) ->
+            """{"id":"food-$day","member_id":"mem-1","logged_on":"2026-08-$day","meal":"lunch","name":"Logged meal","quantity":1,"serving_unit":"plate","source":"catalog","nutrients":{"calories":$calories,"protein_g":92,"carbs_g":210,"fat_g":58,"sodium_mg":1500}}"""
+        })
+        val water = listOf(20 to 2000, 24 to 1900, 25 to 2100, 26 to 1200, 27 to 1700, 28 to 900, 29 to 2400, 30 to 1450)
+        api.on("families/$FAMILY_ID/measurements", canonicalReadingsJson(water.joinToString(prefix = "[", postfix = "]") { (day, ml) ->
+            """{"id":"water-$day","member_id":"mem-1","metric_type":"other","custom_metric":"hydration","unit":"ml","value":$ml,"measured_at":"2026-08-${day}T12:00:00Z"}"""
+        }))
+    }
+    @After fun teardown() { api.stop(); DateFormatPrefs.timeZone = previousZone }
+
+    @Test fun `trends phone and nutrient selection`() {
+        render("screen-nutrition-trends")
+        compose.shows("2,008 kcal")
+        compose.onNodeWithText("Protein", substring = false).performClick()
+        // The nutrient-trend SectionLabel is announced in natural case now (Common.kt SectionLabel
+        // a11y fix: `.uppercase()` is visual-only; semantics carry the original string).
+        compose.shows("Protein per day")
+        compose.onNodeWithText("More…", substring = false).performScrollTo().performClick()
+        compose.onNodeWithText("Sodium", substring = false).performClick()
+        compose.shows("Sodium per day")
+    }
+    @Test fun `trends dark phone`() = render("screen-nutrition-trends-dark", ThemeMode.DARK)
+    @Test fun `trends enlarged phone and water axes`() {
+        render("screen-nutrition-trends-large-text", fontScale = 2f)
+        compose.onNodeWithText("Date · dashed line: 2 L target", substring = false).performScrollTo()
+        compose.capture("screen-nutrition-trends-large-text-water")
+        compose.shows("Water volume (ml) · 0–2400")
+        compose.shows("avg 1.66 L")
+    }
+    @Test fun `one selected window drives averages consistency and water`() {
+        render(null)
+        // The window is now the `RangeMenu` pill in the chart card.
+        compose.onNodeWithContentDescription("Time range, 7 days. Change").performClick()
+        compose.onNodeWithText("14 days", substring = false).performClick()
+        compose.awaitText("Logged 7 of 14 days · 5 within calorie target")
+        compose.shows("1,979 kcal")
+        compose.onNodeWithText("Last 14 days", substring = false).performScrollTo()
+        compose.capture("screen-nutrition-trends-14-days")
+    }
+
+    // The header holds at most one row of controls — here the Today/Trends hub
+    // pills passed via `below` in the test harness. The old "Window" label + `TimeRangeChips` row
+    // is gone; the `RangeMenu` pill lives in the chart card instead.
+    @Test fun `header holds only the hub pills — the range control moved into the chart card`() {
+        render(null)
+        // A positive anchor first, so the negative checks below cannot vacuously pass on a
+        // layout that carries no header tag at all.
+        compose.onNode(hasText("Trends") and hasAnyAncestor(hasTestTag(SCREEN_HEADER_TAG))).assertExists()
+        compose.onNode(hasText("Window") and hasAnyAncestor(hasTestTag(SCREEN_HEADER_TAG))).assertDoesNotExist()
+        compose.onNode(
+            hasContentDescription("Time range, 7 days. Change") and hasAnyAncestor(hasTestTag(SCREEN_HEADER_TAG)),
+        ).assertDoesNotExist()
+        compose.onNodeWithContentDescription("Time range, 7 days. Change").assertExists()
+    }
+
+    @Test fun `custom selector sends displayed dates to both food and hydration reads`() {
+        render(null)
+        // The account zone is installed once the screen is up (the window follows the ACCOUNT zone, read when the
+        // custom range is applied); `render` has already waited for the cold-start restore, which clears it.
+        compose.runOnIdle { DateFormatPrefs.timeZone = "Asia/Kathmandu" }
+        compose.waitForIdle()
+        val pickerDay = todayDate()
+        val from = pickerDay.minusDays(14).toString()
+        val to = pickerDay.toString()
+        // The window is now the `RangeMenu` pill in the chart card; "Custom…"
+        // opens a dialog that must be applied, unlike the old inline chip.
+        compose.onNodeWithContentDescription("Time range, 7 days. Change").performClick()
+        compose.onNodeWithText("Custom…", substring = false).performClick()
+        compose.onNodeWithText("Apply", substring = false).performClick()
+        compose.waitForIdle()
+        // The picker uses its actual account day; the screen's fixture day is deliberately different.
+        // Previously these dates were reduced to a span and incorrectly fetched August 16–30.
+        compose.waitUntilShowing(10_000) {
+            val urls = api.requestUrls.map { it.toHttpUrl() }
+            urls.any { it.encodedPath.endsWith("/food-entries") && it.queryParameter("start") == from && it.queryParameter("end") == to } &&
+                urls.any {
+                    it.encodedPath.endsWith("/measurements") && it.queryParameter("member_id") == "mem-1" &&
+                        it.queryParameter("metric_type") == "other" && it.queryParameter("tz") == "Asia/Kathmandu" &&
+                        it.queryParameter("start") == "${pickerDay.minusDays(15)}T18:15:00Z" &&
+                        it.queryParameter("end") == "${pickerDay}T18:15:00Z"
+                }
+        }
+    }
+
+    private fun render(name: String?, theme: ThemeMode = ThemeMode.LIGHT, fontScale: Float = 1f) {
+        val vm = testViewModel(api.repository())
+        // The cold-start restore finds no session and ends in `fallbackToLogin`, which clears
+        // DateFormatPrefs. It runs asynchronously, so it can land after a test has installed its own
+        // account zone; let it settle first and then (re)install the fixture zone.
+        compose.waitForSessionCondition(20_000) { vm.auth == AuthState.LoggedOut }
+        DateFormatPrefs.timeZone = "UTC"
+        compose.renderScreen(heightDp = 900, theme = theme, fontScale = fontScale,
+            below = {
+                HubSubTabs(
+                    activeHubChildren("nutrition/trends") { true }.map { SubTab(it.label, it.route) },
+                    selected = "nutrition/trends", onSelect = {},
+                )
+            },
+        ) {
+            NutritionTrendsScreen(vm, testSession(onboarding = mapOf("nutrition" to "done")), currentDay = "2026-08-30")
+        }
+        compose.awaitText("Logged 6 of 7 days · 4 within calorie target")
+        compose.awaitText("avg 1.66 L")
+        name?.let { compose.capture(it) }
+    }
+}

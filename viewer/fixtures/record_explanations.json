@@ -1,0 +1,1167 @@
+[
+  {
+    "schema_version": 1,
+    "id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+    "family_id": "00000000-0000-4000-8000-0000000000f1",
+    "member_id": "11111111-1111-4111-8111-111111111111",
+    "disposition": "generation_verification_unavailable",
+    "origin": {
+      "schema_version": 1,
+      "family_id": "00000000-0000-4000-8000-0000000000f1",
+      "artifact_id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      "member_id": "11111111-1111-4111-8111-111111111111",
+      "sources": [
+        {
+          "source": {
+            "kind": "document",
+            "id": "0a0b0201-0000-4000-8000-000000000201"
+          },
+          "ordinal": 0
+        },
+        {
+          "source": {
+            "kind": "lab_panel",
+            "id": "aa000000-0000-4000-8000-000000000006"
+          },
+          "ordinal": 1
+        },
+        {
+          "source": {
+            "kind": "record",
+            "id": "0a0b0101-0000-4000-8000-000000000101"
+          },
+          "ordinal": 2
+        },
+        {
+          "source": {
+            "kind": "supplement",
+            "id": "0a0b0701-0000-4000-8000-000000000701"
+          },
+          "ordinal": 3
+        }
+      ],
+      "disposition": "generation_verification_unavailable"
+    },
+    "request": {
+      "generation_identity": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "portable_origin": null,
+      "request": {
+        "source": {
+          "kind": "document",
+          "id": "0a0b0201-0000-4000-8000-000000000201"
+        },
+        "related_sources": [
+          {
+            "kind": "lab_panel",
+            "id": "aa000000-0000-4000-8000-000000000006"
+          },
+          {
+            "kind": "record",
+            "id": "0a0b0101-0000-4000-8000-000000000101"
+          },
+          {
+            "kind": "supplement",
+            "id": "0a0b0701-0000-4000-8000-000000000701"
+          }
+        ],
+        "block_ids": [
+          "document:0a0b0201-0000-4000-8000-000000000201/text/0",
+          "lab_panel:aa000000-0000-4000-8000-000000000006/panel_name/0",
+          "record:0a0b0101-0000-4000-8000-000000000101/id/0",
+          "record:0a0b0101-0000-4000-8000-000000000101/member_id/0",
+          "record:0a0b0101-0000-4000-8000-000000000101/record_type/0",
+          "record:0a0b0101-0000-4000-8000-000000000101/date_precision/0",
+          "record:0a0b0101-0000-4000-8000-000000000101/occurred_on/0",
+          "record:0a0b0101-0000-4000-8000-000000000101/occurred_year/0",
+          "record:0a0b0101-0000-4000-8000-000000000101/occurred_on_approximate/0",
+          "record:0a0b0101-0000-4000-8000-000000000101/ended_on/0",
+          "record:0a0b0101-0000-4000-8000-000000000101/title/0",
+          "record:0a0b0101-0000-4000-8000-000000000101/body/0",
+          "record:0a0b0101-0000-4000-8000-000000000101/exclude_from_processing/0",
+          "record:0a0b0101-0000-4000-8000-000000000101/is_hereditary/0",
+          "record:0a0b0101-0000-4000-8000-000000000101/inheritance_pattern/0",
+          "record:0a0b0101-0000-4000-8000-000000000101/code_system/0",
+          "record:0a0b0101-0000-4000-8000-000000000101/code/0",
+          "record:0a0b0101-0000-4000-8000-000000000101/code_display/0",
+          "record:0a0b0101-0000-4000-8000-000000000101/details/0",
+          "record:0a0b0101-0000-4000-8000-000000000101/catalog_repair_status/0",
+          "supplement:0a0b0701-0000-4000-8000-000000000701/name/0"
+        ],
+        "refresh": false,
+        "mode": "auto"
+      },
+      "selected_block_ids": [
+        "document:0a0b0201-0000-4000-8000-000000000201/text/0",
+        "lab_panel:aa000000-0000-4000-8000-000000000006/panel_name/0",
+        "record:0a0b0101-0000-4000-8000-000000000101/id/0",
+        "record:0a0b0101-0000-4000-8000-000000000101/member_id/0",
+        "record:0a0b0101-0000-4000-8000-000000000101/record_type/0",
+        "record:0a0b0101-0000-4000-8000-000000000101/date_precision/0",
+        "record:0a0b0101-0000-4000-8000-000000000101/occurred_on/0",
+        "record:0a0b0101-0000-4000-8000-000000000101/occurred_year/0",
+        "record:0a0b0101-0000-4000-8000-000000000101/occurred_on_approximate/0",
+        "record:0a0b0101-0000-4000-8000-000000000101/ended_on/0",
+        "record:0a0b0101-0000-4000-8000-000000000101/title/0",
+        "record:0a0b0101-0000-4000-8000-000000000101/body/0",
+        "record:0a0b0101-0000-4000-8000-000000000101/exclude_from_processing/0",
+        "record:0a0b0101-0000-4000-8000-000000000101/is_hereditary/0",
+        "record:0a0b0101-0000-4000-8000-000000000101/inheritance_pattern/0",
+        "record:0a0b0101-0000-4000-8000-000000000101/code_system/0",
+        "record:0a0b0101-0000-4000-8000-000000000101/code/0",
+        "record:0a0b0101-0000-4000-8000-000000000101/code_display/0",
+        "record:0a0b0101-0000-4000-8000-000000000101/details/0",
+        "record:0a0b0101-0000-4000-8000-000000000101/catalog_repair_status/0",
+        "supplement:0a0b0701-0000-4000-8000-000000000701/name/0"
+      ],
+      "revisions": [
+        {
+          "source": {
+            "kind": "document",
+            "id": "0a0b0201-0000-4000-8000-000000000201"
+          },
+          "revision": "fixture"
+        },
+        {
+          "source": {
+            "kind": "lab_panel",
+            "id": "aa000000-0000-4000-8000-000000000006"
+          },
+          "revision": "fixture-lab_panel"
+        },
+        {
+          "source": {
+            "kind": "record",
+            "id": "0a0b0101-0000-4000-8000-000000000101"
+          },
+          "revision": "fixture-record"
+        },
+        {
+          "source": {
+            "kind": "supplement",
+            "id": "0a0b0701-0000-4000-8000-000000000701"
+          },
+          "revision": "fixture-supplement"
+        }
+      ]
+    },
+    "links": [
+      {
+        "source": {
+          "kind": "document",
+          "id": "0a0b0201-0000-4000-8000-000000000201"
+        },
+        "ordinal": 0
+      },
+      {
+        "source": {
+          "kind": "lab_panel",
+          "id": "aa000000-0000-4000-8000-000000000006"
+        },
+        "ordinal": 1
+      },
+      {
+        "source": {
+          "kind": "record",
+          "id": "0a0b0101-0000-4000-8000-000000000101"
+        },
+        "ordinal": 2
+      },
+      {
+        "source": {
+          "kind": "supplement",
+          "id": "0a0b0701-0000-4000-8000-000000000701"
+        },
+        "ordinal": 3
+      }
+    ],
+    "result": {
+      "schema_version": 1,
+      "mode": "explanation",
+      "sources": [
+        {
+          "source": {
+            "kind": "document",
+            "id": "0a0b0201-0000-4000-8000-000000000201"
+          },
+          "family_id": "00000000-0000-4000-8000-0000000000f1",
+          "member_id": "11111111-1111-4111-8111-111111111111",
+          "record_type": null,
+          "title": "Saved report explanation",
+          "occurred_on": "2026-05-06",
+          "canonical": {},
+          "revision": "fixture",
+          "blocks": [
+            {
+              "id": "document:0a0b0201-0000-4000-8000-000000000201/text/0",
+              "source": {
+                "kind": "document",
+                "id": "0a0b0201-0000-4000-8000-000000000201"
+              },
+              "label": "Selected passage",
+              "text": "The report says follow-up is planned.",
+              "field_path": "/text/0"
+            }
+          ],
+          "coverage": {
+            "scope": "selected_passages",
+            "completeness": "partial",
+            "warnings": [],
+            "text_truncated": false,
+            "pages_total": 2,
+            "pages_read": 1
+          }
+        },
+        {
+          "source": {
+            "kind": "lab_panel",
+            "id": "aa000000-0000-4000-8000-000000000006"
+          },
+          "family_id": "00000000-0000-4000-8000-0000000000f1",
+          "member_id": "11111111-1111-4111-8111-111111111111",
+          "record_type": null,
+          "title": "Lipid panel",
+          "occurred_on": null,
+          "canonical": {},
+          "revision": "fixture-lab_panel",
+          "blocks": [
+            {
+              "id": "lab_panel:aa000000-0000-4000-8000-000000000006/panel_name/0",
+              "source": {
+                "kind": "lab_panel",
+                "id": "aa000000-0000-4000-8000-000000000006"
+              },
+              "label": "panel name",
+              "field_path": "/panel_name",
+              "text": "panel_name: Lipid panel"
+            }
+          ],
+          "coverage": {
+            "scope": "selected_passages",
+            "completeness": "partial",
+            "warnings": [],
+            "text_truncated": false
+          }
+        },
+        {
+          "source": {
+            "kind": "record",
+            "id": "0a0b0101-0000-4000-8000-000000000101"
+          },
+          "family_id": "00000000-0000-4000-8000-0000000000f1",
+          "member_id": "11111111-1111-4111-8111-111111111111",
+          "record_type": "condition",
+          "title": "Asthma",
+          "occurred_on": null,
+          "canonical": {
+            "id": "0a0b0101-0000-4000-8000-000000000101",
+            "member_id": "11111111-1111-4111-8111-111111111111",
+            "record_type": "condition",
+            "date_precision": "year",
+            "occurred_on": null,
+            "occurred_year": 2015,
+            "occurred_on_approximate": true,
+            "ended_on": null,
+            "title": "Asthma",
+            "body": "Exercise-induced; blue inhaler as needed.",
+            "exclude_from_processing": false,
+            "is_hereditary": true,
+            "inheritance_pattern": "multifactorial",
+            "code_system": "icd10",
+            "code": "J45.909",
+            "code_display": "Unspecified asthma, uncomplicated",
+            "details": null,
+            "catalog_repair_status": null
+          },
+          "revision": "fixture-record",
+          "blocks": [
+            {
+              "id": "record:0a0b0101-0000-4000-8000-000000000101/id/0",
+              "source": {
+                "kind": "record",
+                "id": "0a0b0101-0000-4000-8000-000000000101"
+              },
+              "label": "id",
+              "field_path": "/id",
+              "text": "id: 0a0b0101-0000-4000-8000-000000000101"
+            },
+            {
+              "id": "record:0a0b0101-0000-4000-8000-000000000101/member_id/0",
+              "source": {
+                "kind": "record",
+                "id": "0a0b0101-0000-4000-8000-000000000101"
+              },
+              "label": "member id",
+              "field_path": "/member_id",
+              "text": "member_id: 11111111-1111-4111-8111-111111111111"
+            },
+            {
+              "id": "record:0a0b0101-0000-4000-8000-000000000101/record_type/0",
+              "source": {
+                "kind": "record",
+                "id": "0a0b0101-0000-4000-8000-000000000101"
+              },
+              "label": "record type",
+              "field_path": "/record_type",
+              "text": "record_type: condition"
+            },
+            {
+              "id": "record:0a0b0101-0000-4000-8000-000000000101/date_precision/0",
+              "source": {
+                "kind": "record",
+                "id": "0a0b0101-0000-4000-8000-000000000101"
+              },
+              "label": "date precision",
+              "field_path": "/date_precision",
+              "text": "date_precision: year"
+            },
+            {
+              "id": "record:0a0b0101-0000-4000-8000-000000000101/occurred_on/0",
+              "source": {
+                "kind": "record",
+                "id": "0a0b0101-0000-4000-8000-000000000101"
+              },
+              "label": "occurred on",
+              "field_path": "/occurred_on",
+              "text": "occurred_on: null"
+            },
+            {
+              "id": "record:0a0b0101-0000-4000-8000-000000000101/occurred_year/0",
+              "source": {
+                "kind": "record",
+                "id": "0a0b0101-0000-4000-8000-000000000101"
+              },
+              "label": "occurred year",
+              "field_path": "/occurred_year",
+              "text": "occurred_year: 2015"
+            },
+            {
+              "id": "record:0a0b0101-0000-4000-8000-000000000101/occurred_on_approximate/0",
+              "source": {
+                "kind": "record",
+                "id": "0a0b0101-0000-4000-8000-000000000101"
+              },
+              "label": "occurred on approximate",
+              "field_path": "/occurred_on_approximate",
+              "text": "occurred_on_approximate: true"
+            },
+            {
+              "id": "record:0a0b0101-0000-4000-8000-000000000101/ended_on/0",
+              "source": {
+                "kind": "record",
+                "id": "0a0b0101-0000-4000-8000-000000000101"
+              },
+              "label": "ended on",
+              "field_path": "/ended_on",
+              "text": "ended_on: null"
+            },
+            {
+              "id": "record:0a0b0101-0000-4000-8000-000000000101/title/0",
+              "source": {
+                "kind": "record",
+                "id": "0a0b0101-0000-4000-8000-000000000101"
+              },
+              "label": "title",
+              "field_path": "/title",
+              "text": "title: Asthma"
+            },
+            {
+              "id": "record:0a0b0101-0000-4000-8000-000000000101/body/0",
+              "source": {
+                "kind": "record",
+                "id": "0a0b0101-0000-4000-8000-000000000101"
+              },
+              "label": "body",
+              "field_path": "/body",
+              "text": "body: Exercise-induced; blue inhaler as needed."
+            },
+            {
+              "id": "record:0a0b0101-0000-4000-8000-000000000101/exclude_from_processing/0",
+              "source": {
+                "kind": "record",
+                "id": "0a0b0101-0000-4000-8000-000000000101"
+              },
+              "label": "exclude from processing",
+              "field_path": "/exclude_from_processing",
+              "text": "exclude_from_processing: false"
+            },
+            {
+              "id": "record:0a0b0101-0000-4000-8000-000000000101/is_hereditary/0",
+              "source": {
+                "kind": "record",
+                "id": "0a0b0101-0000-4000-8000-000000000101"
+              },
+              "label": "is hereditary",
+              "field_path": "/is_hereditary",
+              "text": "is_hereditary: true"
+            },
+            {
+              "id": "record:0a0b0101-0000-4000-8000-000000000101/inheritance_pattern/0",
+              "source": {
+                "kind": "record",
+                "id": "0a0b0101-0000-4000-8000-000000000101"
+              },
+              "label": "inheritance pattern",
+              "field_path": "/inheritance_pattern",
+              "text": "inheritance_pattern: multifactorial"
+            },
+            {
+              "id": "record:0a0b0101-0000-4000-8000-000000000101/code_system/0",
+              "source": {
+                "kind": "record",
+                "id": "0a0b0101-0000-4000-8000-000000000101"
+              },
+              "label": "code system",
+              "field_path": "/code_system",
+              "text": "code_system: icd10"
+            },
+            {
+              "id": "record:0a0b0101-0000-4000-8000-000000000101/code/0",
+              "source": {
+                "kind": "record",
+                "id": "0a0b0101-0000-4000-8000-000000000101"
+              },
+              "label": "code",
+              "field_path": "/code",
+              "text": "code: J45.909"
+            },
+            {
+              "id": "record:0a0b0101-0000-4000-8000-000000000101/code_display/0",
+              "source": {
+                "kind": "record",
+                "id": "0a0b0101-0000-4000-8000-000000000101"
+              },
+              "label": "code display",
+              "field_path": "/code_display",
+              "text": "code_display: Unspecified asthma, uncomplicated"
+            },
+            {
+              "id": "record:0a0b0101-0000-4000-8000-000000000101/details/0",
+              "source": {
+                "kind": "record",
+                "id": "0a0b0101-0000-4000-8000-000000000101"
+              },
+              "label": "details",
+              "field_path": "/details",
+              "text": "details: null"
+            },
+            {
+              "id": "record:0a0b0101-0000-4000-8000-000000000101/catalog_repair_status/0",
+              "source": {
+                "kind": "record",
+                "id": "0a0b0101-0000-4000-8000-000000000101"
+              },
+              "label": "catalog repair status",
+              "field_path": "/catalog_repair_status",
+              "text": "catalog_repair_status: null"
+            }
+          ],
+          "coverage": {
+            "scope": "structured_record",
+            "completeness": "complete",
+            "method": null,
+            "pages_total": null,
+            "pages_read": null,
+            "text_truncated": false,
+            "warnings": []
+          }
+        },
+        {
+          "source": {
+            "kind": "supplement",
+            "id": "0a0b0701-0000-4000-8000-000000000701"
+          },
+          "family_id": "00000000-0000-4000-8000-0000000000f1",
+          "member_id": "11111111-1111-4111-8111-111111111111",
+          "record_type": null,
+          "title": "Metformin",
+          "occurred_on": null,
+          "canonical": {},
+          "revision": "fixture-supplement",
+          "blocks": [
+            {
+              "id": "supplement:0a0b0701-0000-4000-8000-000000000701/name/0",
+              "source": {
+                "kind": "supplement",
+                "id": "0a0b0701-0000-4000-8000-000000000701"
+              },
+              "label": "name",
+              "field_path": "/name",
+              "text": "name: Metformin"
+            }
+          ],
+          "coverage": {
+            "scope": "selected_passages",
+            "completeness": "partial",
+            "warnings": [],
+            "text_truncated": false
+          }
+        }
+      ],
+      "statements": [
+        {
+          "section": "next_steps",
+          "text": "The report says follow-up is planned.",
+          "evidence_ids": [
+            "document:0a0b0201-0000-4000-8000-000000000201/text/0"
+          ]
+        },
+        {
+          "section": "questions",
+          "text": "What follow-up was recorded?",
+          "evidence_ids": [
+            "document:0a0b0201-0000-4000-8000-000000000201/text/0"
+          ]
+        }
+      ],
+      "saved_question_indices": [
+        1
+      ],
+      "terms": [],
+      "references": [],
+      "generated_at": "2026-05-06T12:00:00Z",
+      "historical": true,
+      "provenance": {
+        "generation_identity": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "model": "synthetic",
+        "model_revision": null,
+        "prompt_version": "record-explanation-v1",
+        "profile_version": "fixture",
+        "tokenizer_revision": "fixture",
+        "evidence_builder_version": "1",
+        "reference_versions": {}
+      }
+    }
+  },
+  {
+    "schema_version": 1,
+    "id": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbc",
+    "family_id": "00000000-0000-4000-8000-0000000000f1",
+    "member_id": "11111111-1111-4111-8111-111111111111",
+    "disposition": "source_current_basic",
+    "origin": {
+      "schema_version": 1,
+      "family_id": "00000000-0000-4000-8000-0000000000f1",
+      "artifact_id": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbc",
+      "member_id": "11111111-1111-4111-8111-111111111111",
+      "sources": [
+        {
+          "source": {
+            "kind": "lab_panel",
+            "id": "aa000000-0000-4000-8000-000000000006"
+          },
+          "ordinal": 0
+        },
+        {
+          "source": {
+            "kind": "lab_panel",
+            "id": "d6e06f94-6827-467d-812d-b5f96d6cf547"
+          },
+          "ordinal": 1
+        }
+      ],
+      "disposition": "source_current_basic"
+    },
+    "request": {
+      "generation_identity": null,
+      "portable_origin": null,
+      "request": {
+        "source": {
+          "kind": "lab_panel",
+          "id": "aa000000-0000-4000-8000-000000000006"
+        },
+        "related_sources": [
+          {
+            "kind": "lab_panel",
+            "id": "d6e06f94-6827-467d-812d-b5f96d6cf547"
+          }
+        ],
+        "block_ids": null,
+        "refresh": false,
+        "mode": "basic",
+        "comparison": true
+      },
+      "selected_block_ids": [
+        "lab_panel:aa000000-0000-4000-8000-000000000006/id/0",
+        "lab_panel:aa000000-0000-4000-8000-000000000006/member_id/0",
+        "lab_panel:aa000000-0000-4000-8000-000000000006/document_id/0",
+        "lab_panel:aa000000-0000-4000-8000-000000000006/panel_type/0",
+        "lab_panel:aa000000-0000-4000-8000-000000000006/panel_name/0",
+        "lab_panel:aa000000-0000-4000-8000-000000000006/lab_name/0",
+        "lab_panel:aa000000-0000-4000-8000-000000000006/notes/0",
+        "lab_panel:aa000000-0000-4000-8000-000000000006/collected_on/0",
+        "lab_panel:aa000000-0000-4000-8000-000000000006/fasting/0",
+        "lab_panel:aa000000-0000-4000-8000-000000000006/source/0",
+        "lab_panel:aa000000-0000-4000-8000-000000000006/results/0/0",
+        "lab_panel:aa000000-0000-4000-8000-000000000006/results/1/0",
+        "lab_panel:aa000000-0000-4000-8000-000000000006/results/2/0",
+        "lab_panel:aa000000-0000-4000-8000-000000000006/created_at/0",
+        "lab_panel:aa000000-0000-4000-8000-000000000006/exclude_from_processing/0",
+        "lab_panel:d6e06f94-6827-467d-812d-b5f96d6cf547/id/0",
+        "lab_panel:d6e06f94-6827-467d-812d-b5f96d6cf547/member_id/0",
+        "lab_panel:d6e06f94-6827-467d-812d-b5f96d6cf547/document_id/0",
+        "lab_panel:d6e06f94-6827-467d-812d-b5f96d6cf547/panel_type/0",
+        "lab_panel:d6e06f94-6827-467d-812d-b5f96d6cf547/panel_name/0",
+        "lab_panel:d6e06f94-6827-467d-812d-b5f96d6cf547/lab_name/0",
+        "lab_panel:d6e06f94-6827-467d-812d-b5f96d6cf547/notes/0",
+        "lab_panel:d6e06f94-6827-467d-812d-b5f96d6cf547/collected_on/0",
+        "lab_panel:d6e06f94-6827-467d-812d-b5f96d6cf547/fasting/0",
+        "lab_panel:d6e06f94-6827-467d-812d-b5f96d6cf547/source/0",
+        "lab_panel:d6e06f94-6827-467d-812d-b5f96d6cf547/results/0/0",
+        "lab_panel:d6e06f94-6827-467d-812d-b5f96d6cf547/results/1/0",
+        "lab_panel:d6e06f94-6827-467d-812d-b5f96d6cf547/created_at/0",
+        "lab_panel:d6e06f94-6827-467d-812d-b5f96d6cf547/exclude_from_processing/0"
+      ],
+      "revisions": [
+        {
+          "source": {
+            "kind": "lab_panel",
+            "id": "aa000000-0000-4000-8000-000000000006"
+          },
+          "revision": "284f74461f9ca172789fffa7ee7b727d39ec6fdb15de4cae7f3e3e8eadfea2f6"
+        },
+        {
+          "source": {
+            "kind": "lab_panel",
+            "id": "d6e06f94-6827-467d-812d-b5f96d6cf547"
+          },
+          "revision": "27cead2af5019b8b61cf7996b48d937c4ab6b5f4fd66b3b1ace3a730c40a7d5b"
+        }
+      ]
+    },
+    "links": [
+      {
+        "source": {
+          "kind": "lab_panel",
+          "id": "aa000000-0000-4000-8000-000000000006"
+        },
+        "ordinal": 0
+      },
+      {
+        "source": {
+          "kind": "lab_panel",
+          "id": "d6e06f94-6827-467d-812d-b5f96d6cf547"
+        },
+        "ordinal": 1
+      }
+    ],
+    "result": {
+      "schema_version": 1,
+      "mode": "basic",
+      "sources": [
+        {
+          "source": {
+            "kind": "lab_panel",
+            "id": "aa000000-0000-4000-8000-000000000006"
+          },
+          "family_id": "00000000-0000-4000-8000-0000000000f1",
+          "member_id": "11111111-1111-4111-8111-111111111111",
+          "record_type": null,
+          "title": "Lipid panel",
+          "occurred_on": "2026-05-06",
+          "canonical": {
+            "id": "aa000000-0000-4000-8000-000000000006",
+            "member_id": "11111111-1111-4111-8111-111111111111",
+            "document_id": "0a0b0201-0000-4000-8000-000000000201",
+            "panel_type": "lipid",
+            "panel_name": "Lipid panel",
+            "lab_name": "City Labs",
+            "notes": null,
+            "collected_on": "2026-05-06",
+            "fasting": true,
+            "source": "lab_import",
+            "results": [
+              {
+                "id": "ab000000-0000-4000-8000-000000000001",
+                "analyte": "total_cholesterol",
+                "value": 5.4,
+                "value_text": null,
+                "unit": "mmol/L",
+                "ref_low": null,
+                "ref_high": 5,
+                "ref_text": null,
+                "flag": "high",
+                "notes": null
+              },
+              {
+                "id": "ab000000-0000-4000-8000-000000000002",
+                "analyte": "hdl",
+                "value": 1.6,
+                "value_text": null,
+                "unit": "mmol/L",
+                "ref_low": 1,
+                "ref_high": null,
+                "ref_text": null,
+                "flag": "normal",
+                "notes": null
+              },
+              {
+                "id": "ab000000-0000-4000-8000-000000000003",
+                "analyte": "ldl",
+                "value": 3.2,
+                "value_text": null,
+                "unit": "mmol/L",
+                "ref_low": null,
+                "ref_high": 3,
+                "ref_text": null,
+                "flag": "high",
+                "notes": null
+              }
+            ],
+            "created_at": "2026-07-21T09:15:00+00:00",
+            "exclude_from_processing": false
+          },
+          "revision": "284f74461f9ca172789fffa7ee7b727d39ec6fdb15de4cae7f3e3e8eadfea2f6",
+          "blocks": [
+            {
+              "id": "lab_panel:aa000000-0000-4000-8000-000000000006/id/0",
+              "source": {
+                "kind": "lab_panel",
+                "id": "aa000000-0000-4000-8000-000000000006"
+              },
+              "label": "id",
+              "text": "id: aa000000-0000-4000-8000-000000000006",
+              "field_path": "/id"
+            },
+            {
+              "id": "lab_panel:aa000000-0000-4000-8000-000000000006/member_id/0",
+              "source": {
+                "kind": "lab_panel",
+                "id": "aa000000-0000-4000-8000-000000000006"
+              },
+              "label": "member id",
+              "text": "member_id: 11111111-1111-4111-8111-111111111111",
+              "field_path": "/member_id"
+            },
+            {
+              "id": "lab_panel:aa000000-0000-4000-8000-000000000006/document_id/0",
+              "source": {
+                "kind": "lab_panel",
+                "id": "aa000000-0000-4000-8000-000000000006"
+              },
+              "label": "document id",
+              "text": "document_id: 0a0b0201-0000-4000-8000-000000000201",
+              "field_path": "/document_id"
+            },
+            {
+              "id": "lab_panel:aa000000-0000-4000-8000-000000000006/panel_type/0",
+              "source": {
+                "kind": "lab_panel",
+                "id": "aa000000-0000-4000-8000-000000000006"
+              },
+              "label": "panel type",
+              "text": "panel_type: lipid",
+              "field_path": "/panel_type"
+            },
+            {
+              "id": "lab_panel:aa000000-0000-4000-8000-000000000006/panel_name/0",
+              "source": {
+                "kind": "lab_panel",
+                "id": "aa000000-0000-4000-8000-000000000006"
+              },
+              "label": "panel name",
+              "text": "panel_name: Lipid panel",
+              "field_path": "/panel_name"
+            },
+            {
+              "id": "lab_panel:aa000000-0000-4000-8000-000000000006/lab_name/0",
+              "source": {
+                "kind": "lab_panel",
+                "id": "aa000000-0000-4000-8000-000000000006"
+              },
+              "label": "lab name",
+              "text": "lab_name: City Labs",
+              "field_path": "/lab_name"
+            },
+            {
+              "id": "lab_panel:aa000000-0000-4000-8000-000000000006/notes/0",
+              "source": {
+                "kind": "lab_panel",
+                "id": "aa000000-0000-4000-8000-000000000006"
+              },
+              "label": "notes",
+              "text": "notes: null",
+              "field_path": "/notes"
+            },
+            {
+              "id": "lab_panel:aa000000-0000-4000-8000-000000000006/collected_on/0",
+              "source": {
+                "kind": "lab_panel",
+                "id": "aa000000-0000-4000-8000-000000000006"
+              },
+              "label": "collected on",
+              "text": "collected_on: 2026-05-06",
+              "field_path": "/collected_on"
+            },
+            {
+              "id": "lab_panel:aa000000-0000-4000-8000-000000000006/fasting/0",
+              "source": {
+                "kind": "lab_panel",
+                "id": "aa000000-0000-4000-8000-000000000006"
+              },
+              "label": "fasting",
+              "text": "fasting: true",
+              "field_path": "/fasting"
+            },
+            {
+              "id": "lab_panel:aa000000-0000-4000-8000-000000000006/source/0",
+              "source": {
+                "kind": "lab_panel",
+                "id": "aa000000-0000-4000-8000-000000000006"
+              },
+              "label": "source",
+              "text": "source: lab_import",
+              "field_path": "/source"
+            },
+            {
+              "id": "lab_panel:aa000000-0000-4000-8000-000000000006/results/0/0",
+              "source": {
+                "kind": "lab_panel",
+                "id": "aa000000-0000-4000-8000-000000000006"
+              },
+              "label": "results",
+              "text": "results: {\"analyte\": \"total_cholesterol\", \"flag\": \"high\", \"id\": \"ab000000-0000-4000-8000-000000000001\", \"notes\": null, \"ref_high\": 5, \"ref_low\": null, \"ref_text\": null, \"unit\": \"mmol/L\", \"value\": 5.4, \"value_text\": null}",
+              "field_path": "/results/0"
+            },
+            {
+              "id": "lab_panel:aa000000-0000-4000-8000-000000000006/results/1/0",
+              "source": {
+                "kind": "lab_panel",
+                "id": "aa000000-0000-4000-8000-000000000006"
+              },
+              "label": "results",
+              "text": "results: {\"analyte\": \"hdl\", \"flag\": \"normal\", \"id\": \"ab000000-0000-4000-8000-000000000002\", \"notes\": null, \"ref_high\": null, \"ref_low\": 1, \"ref_text\": null, \"unit\": \"mmol/L\", \"value\": 1.6, \"value_text\": null}",
+              "field_path": "/results/1"
+            },
+            {
+              "id": "lab_panel:aa000000-0000-4000-8000-000000000006/results/2/0",
+              "source": {
+                "kind": "lab_panel",
+                "id": "aa000000-0000-4000-8000-000000000006"
+              },
+              "label": "results",
+              "text": "results: {\"analyte\": \"ldl\", \"flag\": \"high\", \"id\": \"ab000000-0000-4000-8000-000000000003\", \"notes\": null, \"ref_high\": 3, \"ref_low\": null, \"ref_text\": null, \"unit\": \"mmol/L\", \"value\": 3.2, \"value_text\": null}",
+              "field_path": "/results/2"
+            },
+            {
+              "id": "lab_panel:aa000000-0000-4000-8000-000000000006/created_at/0",
+              "source": {
+                "kind": "lab_panel",
+                "id": "aa000000-0000-4000-8000-000000000006"
+              },
+              "label": "created at",
+              "text": "created_at: 2026-07-21T09:15:00+00:00",
+              "field_path": "/created_at"
+            },
+            {
+              "id": "lab_panel:aa000000-0000-4000-8000-000000000006/exclude_from_processing/0",
+              "source": {
+                "kind": "lab_panel",
+                "id": "aa000000-0000-4000-8000-000000000006"
+              },
+              "label": "exclude from processing",
+              "text": "exclude_from_processing: false",
+              "field_path": "/exclude_from_processing"
+            }
+          ],
+          "coverage": {
+            "scope": "structured_record",
+            "completeness": "complete",
+            "method": null,
+            "pages_total": null,
+            "pages_read": null,
+            "text_truncated": false,
+            "warnings": []
+          }
+        },
+        {
+          "source": {
+            "kind": "lab_panel",
+            "id": "d6e06f94-6827-467d-812d-b5f96d6cf547"
+          },
+          "family_id": "00000000-0000-4000-8000-0000000000f1",
+          "member_id": "11111111-1111-4111-8111-111111111111",
+          "record_type": null,
+          "title": "Lipid panel",
+          "occurred_on": "2026-02-06",
+          "canonical": {
+            "id": "d6e06f94-6827-467d-812d-b5f96d6cf547",
+            "member_id": "11111111-1111-4111-8111-111111111111",
+            "document_id": null,
+            "panel_type": "lipid",
+            "panel_name": "Lipid panel",
+            "lab_name": "City Labs",
+            "notes": null,
+            "collected_on": "2026-02-06",
+            "fasting": true,
+            "source": "lab_import",
+            "results": [
+              {
+                "id": "ab000000-0000-4000-8000-000000000005",
+                "analyte": "total_cholesterol",
+                "value": 5.8,
+                "value_text": null,
+                "unit": "mmol/L",
+                "ref_low": null,
+                "ref_high": 5,
+                "ref_text": null,
+                "flag": "high",
+                "notes": null
+              },
+              {
+                "id": "ab000000-0000-4000-8000-000000000006",
+                "analyte": "hdl",
+                "value": 1.6,
+                "value_text": null,
+                "unit": "mmol/L",
+                "ref_low": 1,
+                "ref_high": null,
+                "ref_text": null,
+                "flag": "normal",
+                "notes": null
+              }
+            ],
+            "created_at": "2026-07-21T09:15:00+00:00",
+            "exclude_from_processing": false
+          },
+          "revision": "27cead2af5019b8b61cf7996b48d937c4ab6b5f4fd66b3b1ace3a730c40a7d5b",
+          "blocks": [
+            {
+              "id": "lab_panel:d6e06f94-6827-467d-812d-b5f96d6cf547/id/0",
+              "source": {
+                "kind": "lab_panel",
+                "id": "d6e06f94-6827-467d-812d-b5f96d6cf547"
+              },
+              "label": "id",
+              "text": "id: d6e06f94-6827-467d-812d-b5f96d6cf547",
+              "field_path": "/id"
+            },
+            {
+              "id": "lab_panel:d6e06f94-6827-467d-812d-b5f96d6cf547/member_id/0",
+              "source": {
+                "kind": "lab_panel",
+                "id": "d6e06f94-6827-467d-812d-b5f96d6cf547"
+              },
+              "label": "member id",
+              "text": "member_id: 11111111-1111-4111-8111-111111111111",
+              "field_path": "/member_id"
+            },
+            {
+              "id": "lab_panel:d6e06f94-6827-467d-812d-b5f96d6cf547/document_id/0",
+              "source": {
+                "kind": "lab_panel",
+                "id": "d6e06f94-6827-467d-812d-b5f96d6cf547"
+              },
+              "label": "document id",
+              "text": "document_id: null",
+              "field_path": "/document_id"
+            },
+            {
+              "id": "lab_panel:d6e06f94-6827-467d-812d-b5f96d6cf547/panel_type/0",
+              "source": {
+                "kind": "lab_panel",
+                "id": "d6e06f94-6827-467d-812d-b5f96d6cf547"
+              },
+              "label": "panel type",
+              "text": "panel_type: lipid",
+              "field_path": "/panel_type"
+            },
+            {
+              "id": "lab_panel:d6e06f94-6827-467d-812d-b5f96d6cf547/panel_name/0",
+              "source": {
+                "kind": "lab_panel",
+                "id": "d6e06f94-6827-467d-812d-b5f96d6cf547"
+              },
+              "label": "panel name",
+              "text": "panel_name: Lipid panel",
+              "field_path": "/panel_name"
+            },
+            {
+              "id": "lab_panel:d6e06f94-6827-467d-812d-b5f96d6cf547/lab_name/0",
+              "source": {
+                "kind": "lab_panel",
+                "id": "d6e06f94-6827-467d-812d-b5f96d6cf547"
+              },
+              "label": "lab name",
+              "text": "lab_name: City Labs",
+              "field_path": "/lab_name"
+            },
+            {
+              "id": "lab_panel:d6e06f94-6827-467d-812d-b5f96d6cf547/notes/0",
+              "source": {
+                "kind": "lab_panel",
+                "id": "d6e06f94-6827-467d-812d-b5f96d6cf547"
+              },
+              "label": "notes",
+              "text": "notes: null",
+              "field_path": "/notes"
+            },
+            {
+              "id": "lab_panel:d6e06f94-6827-467d-812d-b5f96d6cf547/collected_on/0",
+              "source": {
+                "kind": "lab_panel",
+                "id": "d6e06f94-6827-467d-812d-b5f96d6cf547"
+              },
+              "label": "collected on",
+              "text": "collected_on: 2026-02-06",
+              "field_path": "/collected_on"
+            },
+            {
+              "id": "lab_panel:d6e06f94-6827-467d-812d-b5f96d6cf547/fasting/0",
+              "source": {
+                "kind": "lab_panel",
+                "id": "d6e06f94-6827-467d-812d-b5f96d6cf547"
+              },
+              "label": "fasting",
+              "text": "fasting: true",
+              "field_path": "/fasting"
+            },
+            {
+              "id": "lab_panel:d6e06f94-6827-467d-812d-b5f96d6cf547/source/0",
+              "source": {
+                "kind": "lab_panel",
+                "id": "d6e06f94-6827-467d-812d-b5f96d6cf547"
+              },
+              "label": "source",
+              "text": "source: lab_import",
+              "field_path": "/source"
+            },
+            {
+              "id": "lab_panel:d6e06f94-6827-467d-812d-b5f96d6cf547/results/0/0",
+              "source": {
+                "kind": "lab_panel",
+                "id": "d6e06f94-6827-467d-812d-b5f96d6cf547"
+              },
+              "label": "results",
+              "text": "results: {\"analyte\": \"total_cholesterol\", \"flag\": \"high\", \"id\": \"ab000000-0000-4000-8000-000000000005\", \"notes\": null, \"ref_high\": 5, \"ref_low\": null, \"ref_text\": null, \"unit\": \"mmol/L\", \"value\": 5.8, \"value_text\": null}",
+              "field_path": "/results/0"
+            },
+            {
+              "id": "lab_panel:d6e06f94-6827-467d-812d-b5f96d6cf547/results/1/0",
+              "source": {
+                "kind": "lab_panel",
+                "id": "d6e06f94-6827-467d-812d-b5f96d6cf547"
+              },
+              "label": "results",
+              "text": "results: {\"analyte\": \"hdl\", \"flag\": \"normal\", \"id\": \"ab000000-0000-4000-8000-000000000006\", \"notes\": null, \"ref_high\": null, \"ref_low\": 1, \"ref_text\": null, \"unit\": \"mmol/L\", \"value\": 1.6, \"value_text\": null}",
+              "field_path": "/results/1"
+            },
+            {
+              "id": "lab_panel:d6e06f94-6827-467d-812d-b5f96d6cf547/created_at/0",
+              "source": {
+                "kind": "lab_panel",
+                "id": "d6e06f94-6827-467d-812d-b5f96d6cf547"
+              },
+              "label": "created at",
+              "text": "created_at: 2026-07-21T09:15:00+00:00",
+              "field_path": "/created_at"
+            },
+            {
+              "id": "lab_panel:d6e06f94-6827-467d-812d-b5f96d6cf547/exclude_from_processing/0",
+              "source": {
+                "kind": "lab_panel",
+                "id": "d6e06f94-6827-467d-812d-b5f96d6cf547"
+              },
+              "label": "exclude from processing",
+              "text": "exclude_from_processing: false",
+              "field_path": "/exclude_from_processing"
+            }
+          ],
+          "coverage": {
+            "scope": "structured_record",
+            "completeness": "complete",
+            "method": null,
+            "pages_total": null,
+            "pages_read": null,
+            "text_truncated": false,
+            "warnings": []
+          }
+        }
+      ],
+      "statements": [],
+      "terms": [
+        {
+          "term": "ref_high",
+          "evidence_ids": [
+            "lab_panel:aa000000-0000-4000-8000-000000000006/results/0/0",
+            "lab_panel:aa000000-0000-4000-8000-000000000006/results/1/0",
+            "lab_panel:aa000000-0000-4000-8000-000000000006/results/2/0",
+            "lab_panel:d6e06f94-6827-467d-812d-b5f96d6cf547/results/0/0",
+            "lab_panel:d6e06f94-6827-467d-812d-b5f96d6cf547/results/1/0"
+          ],
+          "reference_id": "lab.reference_range_fields"
+        },
+        {
+          "term": "flag",
+          "evidence_ids": [
+            "lab_panel:aa000000-0000-4000-8000-000000000006/results/0/0",
+            "lab_panel:aa000000-0000-4000-8000-000000000006/results/1/0",
+            "lab_panel:aa000000-0000-4000-8000-000000000006/results/2/0",
+            "lab_panel:d6e06f94-6827-467d-812d-b5f96d6cf547/results/0/0",
+            "lab_panel:d6e06f94-6827-467d-812d-b5f96d6cf547/results/1/0"
+          ],
+          "reference_id": "lab.reported_flag_field"
+        }
+      ],
+      "references": [
+        {
+          "id": "lab.reference_range_fields",
+          "definition": "These fields preserve the reference limits or reference text recorded with a lab result.",
+          "source_title": "DossierMD LabResultOut schema: ref_low, ref_high and ref_text",
+          "source_url": null,
+          "reviewed_on": "2026-09-21",
+          "version": "1",
+          "review_status": "product_semantics"
+        },
+        {
+          "id": "lab.reported_flag_field",
+          "definition": "This is the result flag DossierMD stores or resolves for the lab result; this explanation feature does not create a new diagnosis from it.",
+          "source_title": "DossierMD lab result schema and resolve_flag service",
+          "source_url": null,
+          "reviewed_on": "2026-09-21",
+          "version": "1",
+          "review_status": "product_semantics"
+        }
+      ],
+      "generated_at": "2026-07-21T10:00:00Z",
+      "historical": false,
+      "provenance": null,
+      "comparison": {
+        "method": "literal_fields_v1",
+        "items": [
+          {
+            "label": "hdl",
+            "status": "same",
+            "reason": null,
+            "left_evidence_ids": [
+              "lab_panel:d6e06f94-6827-467d-812d-b5f96d6cf547/results/1/0"
+            ],
+            "right_evidence_ids": [
+              "lab_panel:aa000000-0000-4000-8000-000000000006/results/1/0"
+            ]
+          },
+          {
+            "label": "ldl",
+            "status": "cannot_compare",
+            "reason": "not_recorded_in_selection",
+            "left_evidence_ids": [],
+            "right_evidence_ids": [
+              "lab_panel:aa000000-0000-4000-8000-000000000006/results/2/0"
+            ]
+          },
+          {
+            "label": "total_cholesterol",
+            "status": "changed",
+            "reason": null,
+            "left_evidence_ids": [
+              "lab_panel:d6e06f94-6827-467d-812d-b5f96d6cf547/results/0/0"
+            ],
+            "right_evidence_ids": [
+              "lab_panel:aa000000-0000-4000-8000-000000000006/results/0/0"
+            ]
+          }
+        ]
+      },
+      "saved_question_indices": []
+    }
+  }
+]

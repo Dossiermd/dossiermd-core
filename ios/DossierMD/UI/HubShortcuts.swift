@@ -1,0 +1,319 @@
+import SwiftUI
+import UIKit
+
+// Twin: android/app/src/main/java/com/dossiermd/ui/HubShortcuts.kt.
+// IDs are opaque; never parse them as hub keys.
+func toggledFavoriteHubs(_ ids: [String], _ id: String, aliases: [String] = []) -> [String] {
+    var seen = Set<String>()
+    let pinned = ids.contains(id) || ids.contains { aliases.contains($0) }
+    let next = pinned ? ids.filter { $0 != id && !aliases.contains($0) } : ids + [id]
+    return Array(next.filter { seen.insert($0).inserted }.prefix(50))
+}
+
+// Server hubs replace client diagnosis matching. Legacy record pins remain readable during migration.
+func pinnedHubs(_ ids: [String], _ hubs: [HubSummaryOut], aliases: [String: String] = [:]) -> [HubSummaryOut] {
+    var seen = Set<String>()
+    return ids.compactMap { id in hubs.first { $0.id == (aliases[id] ?? id) || (aliases[id] == nil && $0.record_id == id) } }
+        .filter { !$0.hidden && seen.insert($0.id).inserted }
+}
+
+/// Launcher labels leave the app: a linked record's privacy must be KNOWN before publishing.
+func launcherHubs(_ ids: [String], _ hubs: [HubSummaryOut], _ records: [RecordOut], _ limit: Int, aliases: [String: String] = [:]) -> [HubSummaryOut] {
+    Array(pinnedHubs(ids, hubs, aliases: aliases).filter { hub in
+        !hub.inherited_private && (hub.record_id == nil || records.first { $0.id == hub.record_id }?.exclude_from_processing == false)
+    }.prefix(max(0, min(limit, 4))))
+}
+
+struct HubFavoriteSnapshot {
+    let hubs: [HubSummaryOut]
+    let aliases: [String: String]
+}
+
+/// A5 redirects a customised virtual id to its new UUID. Resolve only unmatched virtual pins;
+/// ordinary stale ids stay omitted. Legacy record aliases and redirects share the same toggle.
+func resolveHubFavorites(_ api: ApiService, _ familyId: String, _ ids: [String], _ hubs: [HubSummaryOut]) async throws -> HubFavoriteSnapshot {
+    var aliases: [String: String] = [:]
+    for id in Set(ids) {
+        try Task.checkCancellation()
+        if let match = hubs.first(where: { $0.id == id || $0.record_id == id }) {
+            // Identity mappings replace an older redirect when a customised hub is reverted.
+            aliases[id] = match.id
+        } else if id.hasPrefix("r:"), isAllowedPendingRoute(hubRoute(id)) {
+            do {
+                let resolved = try await api.hub(familyId, id)
+                if resolved.id != id { aliases[id] = resolved.id }
+            } catch let error as ApiError where error.status == 404 {
+                // The underlying condition or hub was removed.
+            }
+        }
+    }
+    return HubFavoriteSnapshot(hubs: hubs, aliases: aliases)
+}
+
+func readFamilyHubs(_ repo: DossierMDRepository, _ familyId: String) async throws -> [HubSummaryOut] {
+    let members = try await repo.api.members(familyId)
+    var hubs: [HubSummaryOut] = []
+    for member in members where member.linked_unit_name == nil {
+        hubs += try await repo.api.memberHubs(familyId, member.id)
+    }
+    return hubs
+}
+
+/// Paged shortcut read, like Android readFamilyRecords; hub screens use the vault-capable repo.api.
+@MainActor func readHubShortcutRecords(_ repo: DossierMDRepository, _ familyId: String, admission: (() throws -> Void)? = nil) async throws -> [RecordOut] {
+    try Task.checkCancellation()
+    try admission?()
+    if OfflineState.shared.offline { return try await repo.api.records(familyId) }
+    do {
+        guard let records = try await OfflinePolicy.withDeadline(OfflinePolicy.readDeadline, {
+            var records: [RecordOut] = []
+            var indices: [String: Int] = [:]
+            var offset = 0
+            while true {
+                try await MainActor.run { try admission?() }
+                let page = try await repo.rawApi.records(familyId, limit: 500, offset: offset)
+                try await MainActor.run { try admission?() }
+                for record in page {
+                    if let index = indices[record.id] { records[index] = record }
+                    else { indices[record.id] = records.count; records.append(record) }
+                }
+                offset += page.count
+                if page.count < 500 { return records }
+            }
+        }) else { throw URLError(.timedOut) }
+        try Task.checkCancellation()
+        return records
+    } catch {
+        if Task.isCancelled || error is CancellationError || (error as? URLError)?.code == .cancelled {
+            throw CancellationError()
+        }
+        guard !OfflinePolicy.isSessionRejected(error), OfflinePolicy.isUnreachable(error) else { throw error }
+        try admission?()
+        return try await repo.api.records(familyId)
+    }
+}
+
+/// Foreground selectors use the accepted owner at every page; the background launcher retains
+/// its independent feature/live-session admission below.
+@MainActor func readHubShortcutRecords(_ repo: DossierMDRepository, _ familyId: String,
+    currentSession: @escaping () -> Session?) async throws -> [RecordOut] {
+    guard let session = currentSession(), session.activeFamilyId == familyId else { throw CancellationError() }
+    try session.assertCurrentRead(currentSession: currentSession)
+    let records = try await readHubShortcutRecords(repo, familyId, admission: {
+        try session.assertCurrentRead(currentSession: currentSession)
+    })
+    try session.assertCurrentRead(currentSession: currentSession)
+    return records
+}
+
+/// Whole-list writes share one busy guard and receipt across the header and every list row.
+@MainActor final class HubShortcutFavorites: ObservableObject {
+    static let shared = HubShortcutFavorites()
+    @Published private(set) var ids: [String] = []
+    @Published private(set) var busy = false
+    @Published private(set) var error: String?
+    @Published private var resolvedAliases: [String: String] = [:]
+    private var aliasesFamilyId: String?
+    private var userId: String?
+    private var generation = 0
+    private var readRevision = 0
+    private var hasReceipt = false
+    private var writeSessionEpoch = 0
+
+    @discardableResult func sync(_ session: Session) -> Bool {
+        if userId != session.me.id { clear(); userId = session.me.id }
+        if aliasesFamilyId != session.activeFamilyId {
+            resolvedAliases = [:]
+            aliasesFamilyId = session.activeFamilyId
+        }
+        // An in-flight recovery may have read /me before our PATCH. Keep its receipt until a
+        // read STARTED after the stale publication confirms the current list (Android twin).
+        if hasReceipt && session.me.favorite_hubs != ids { return true }
+        if busy { return false }
+        ids = session.me.favorite_hubs
+        return false
+    }
+
+    func favorites(_ session: Session) -> [String] {
+        userId == session.me.id ? ids : session.me.favorite_hubs
+    }
+
+    func aliases(_ session: Session) -> [String: String] {
+        userId == session.me.id && aliasesFamilyId == session.activeFamilyId ? resolvedAliases : [:]
+    }
+
+    func rememberAliases(_ aliases: [String: String], _ session: Session, epoch: Int) {
+        guard userId == session.me.id, aliasesFamilyId == session.activeFamilyId,
+              epoch == HubLauncherShortcuts.sessionEpoch() else { return }
+        resolvedAliases.merge(aliases, uniquingKeysWith: { _, new in new })
+    }
+
+    func clear() {
+        generation += 1; readRevision += 1; hasReceipt = false
+        userId = nil; ids = []; busy = false; error = nil
+        resolvedAliases = [:]; aliasesFamilyId = nil
+    }
+
+    func begin(_ session: Session) -> Int? {
+        if userId != session.me.id { sync(session) }
+        guard !busy else { return nil }
+        generation += 1; busy = true; error = nil
+        writeSessionEpoch = HubLauncherShortcuts.sessionEpoch()
+        return generation
+    }
+
+    func confirm(_ ticket: Int, _ me: Me) -> Bool {
+        guard ticket == generation, userId == me.id,
+              writeSessionEpoch == HubLauncherShortcuts.sessionEpoch() else { return false }
+        ids = me.favorite_hubs; hasReceipt = true; readRevision += 1
+        return true
+    }
+
+    func finish(_ ticket: Int) { if ticket == generation { busy = false } }
+
+    func refresh(_ repo: DossierMDRepository, _ session: Session) async {
+        guard !busy, !OfflineState.shared.offline else { return }
+        readRevision += 1
+        let ticket = readRevision
+        let epoch = HubLauncherShortcuts.sessionEpoch()
+        guard let me = try? await OfflinePolicy.withDeadline(OfflinePolicy.readDeadline, { try await repo.rawApi.me() }),
+              ticket == readRevision, !busy, userId == session.me.id, me.id == userId,
+              epoch == HubLauncherShortcuts.sessionEpoch() else { return }
+        ids = me.favorite_hubs
+    }
+
+    func toggle(_ repo: DossierMDRepository, _ session: Session, _ recordId: String, aliases: [String] = [], onProfileUpdated: () -> Void) async {
+        guard !OfflineState.shared.offline, let ticket = begin(session) else { return }
+        let next = toggledFavoriteHubs(ids, recordId, aliases: aliases)
+        defer { finish(ticket) }
+        do {
+            let me = try await boundedFormWrite { try await repo.api.updateProfile(ProfileUpdate(favorite_hubs: next)) }
+            guard confirm(ticket, me) else { return }
+            finish(ticket)
+            onProfileUpdated()
+            await HubLauncherShortcuts.rebuild(repo, session, ids: me.favorite_hubs)
+        } catch {
+            if ticket == generation { self.error = formWriteFailureMessage(error, "Could not update shortcuts.") }
+        }
+    }
+}
+
+struct FavoriteHubButton: View {
+    let repo: DossierMDRepository
+    let session: Session
+    let recordId: String
+    var legacyRecordId: String? = nil
+    var memberId: String? = nil
+    @EnvironmentObject private var vm: MainViewModel
+    @ObservedObject private var shortcuts = HubShortcutFavorites.shared
+    @ObservedObject private var connection = OfflineState.shared
+    @State private var aliasRead: LoadState<Bool> = .loading
+    @State private var retry = 0
+
+    private var aliases: [String] {
+        shortcuts.aliases(session).filter { $0.value == recordId }.map(\.key)
+    }
+
+    private var unresolvedLegacyPin: Bool {
+        legacyRecordId.map { shortcuts.favorites(session).contains($0) && shortcuts.aliases(session)[$0] == nil } ?? false
+    }
+
+    var body: some View {
+        let favorite = !Set(shortcuts.favorites(session)).isDisjoint(with: Set([recordId] + aliases))
+        VStack {
+            Button {
+                Task { await shortcuts.toggle(repo, session, recordId, aliases: aliases, onProfileUpdated: { vm.reloadSession() }) }
+            } label: {
+                Image(systemName: favorite ? "star.fill" : "star")
+                    .frame(minWidth: 44, minHeight: 44)
+            }
+            .buttonStyle(.plain)
+            .disabled(shortcuts.busy || connection.offline || unresolvedLegacyPin)
+            .accessibilityLabel(favorite ? "Remove from shortcuts" : "Add to shortcuts")
+            .accessibilityAddTraits(favorite ? .isSelected : [])
+            if let error = shortcuts.error { MutedText(error) }
+            if aliasRead.error != nil && unresolvedLegacyPin {
+                MutedText("Couldn't load this shortcut's hub.")
+                Button("Try again") { retry += 1 }
+            }
+        }
+        .loadTask(id: "\(session.me.id)|\(session.activeFamilyId)|\(legacyRecordId ?? "")|\(memberId ?? "")|\(shortcuts.favorites(session))|\(retry)|\(connection.offline)|hub-pin-alias", into: $aliasRead) {
+            guard unresolvedLegacyPin, let memberId, let legacyRecordId else { return true }
+            let epoch = HubLauncherShortcuts.sessionEpoch()
+            let list = try await repo.api.memberHubs(session.activeFamilyId, memberId)
+            let resolved = try await resolveHubFavorites(repo.api, session.activeFamilyId, [legacyRecordId], list)
+            try Task.checkCancellation()
+            await MainActor.run { shortcuts.rememberAliases(resolved.aliases, session, epoch: epoch) }
+            return true
+        }
+    }
+}
+
+/// One publication fence with teardown: a records read finishing after sign-out cannot restore PHI.
+enum HubLauncherShortcuts {
+    private static let lock = NSLock()
+    private static var revision = 0
+    private static var teardownRevision = 0
+
+    static func sessionEpoch() -> Int {
+        lock.lock(); defer { lock.unlock() }
+        return teardownRevision
+    }
+
+    private static func nextRevision() -> Int {
+        lock.lock(); defer { lock.unlock() }
+        revision += 1
+        return revision
+    }
+
+    @MainActor @discardableResult private static func publish(_ items: [UIApplicationShortcutItem], _ ticket: Int) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        guard ticket == revision else { return false }
+        UIApplication.shared.shortcutItems = items
+        return true
+    }
+
+    static func clear() {
+        lock.lock(); teardownRevision += 1; lock.unlock()
+        let ticket = nextRevision()
+        DispatchQueue.main.async {
+            if publish([], ticket) { HubShortcutFavorites.shared.clear() }
+        }
+    }
+
+    @MainActor static func removeLabels() { publish([], nextRevision()) }
+
+    @MainActor static func rebuild(_ repo: DossierMDRepository, _ session: Session, ids: [String]? = nil) async {
+        let ticket = nextRevision()
+        publish([], ticket)
+        let ids = ids ?? session.me.favorite_hubs
+        guard session.flag("condition_hubs"), !ids.isEmpty else { return }
+        let epoch = sessionEpoch()
+        guard let snapshot = try? await OfflinePolicy.withDeadline(OfflinePolicy.readDeadline, {
+            let hubs = try await readFamilyHubs(repo, session.activeFamilyId)
+            let resolved = try await resolveHubFavorites(repo.api, session.activeFamilyId, ids, hubs)
+            let records = try await readHubShortcutRecords(repo, session.activeFamilyId)
+            return (resolved, records)
+        }), !Task.isCancelled else { return }
+        HubShortcutFavorites.shared.rememberAliases(snapshot.0.aliases, session, epoch: epoch)
+        let items = launcherHubs(ids, snapshot.0.hubs, snapshot.1, 4, aliases: snapshot.0.aliases).map { hub in
+            UIApplicationShortcutItem(type: "hub", localizedTitle: hub.title,
+                localizedSubtitle: nil, icon: UIApplicationShortcutIcon(type: .favorite),
+                userInfo: ["route": hubRoute(hub.id) as NSString])
+        }
+        publish(items, ticket)
+    }
+}
+
+@MainActor final class HubShortcutsRefresh: ObservableObject {
+    static let shared = HubShortcutsRefresh()
+    @Published var version = 0
+    func bump() { version += 1 }
+}
+
+func hubShortcutRoute(_ type: String, _ route: String?) -> String? {
+    guard type == "hub", let route,
+          !route.contains("?"), isAllowedPendingRoute(route),
+          route.hasPrefix("condition/") || route.hasPrefix(HUB_ROUTE_PREFIX) else { return nil }
+    return route
+}

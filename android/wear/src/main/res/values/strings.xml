@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Dossier MD</string>
+
+    <!-- Names shown in the watch face complication picker and the tile carousel. Kept generic:
+         the picker list itself is visible over someone's shoulder. -->
+    <string name="complication_readiness">Readiness</string>
+    <string name="complication_doses">Doses today</string>
+    <string name="complication_next">Next due</string>
+    <string name="complication_reading">Latest reading</string>
+    <string name="complication_water">Water</string>
+    <string name="tile_label">Dossier MD</string>
+</resources>

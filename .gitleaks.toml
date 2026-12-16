@@ -1,0 +1,27 @@
+# Rules for the secret scan on pull requests (.github/workflows/secret-scan.yml).
+#
+# These are gitleaks' own rules with one switched off. `generic-api-key` reports any long
+# random-looking string next to a word such as "key", "token" or "secret". This repository
+# holds many of those on purpose: crypto test vectors, hashes, fixture ids. On 30 recent
+# commits the rule reported 32 of them and no secret; over the whole tree it reports more
+# than a hundred, every one a character alphabet, an idempotency key, a test vector or a
+# fixture value. A check that fails for no reason is soon ignored. The rules for named
+# providers and for private keys stay on.
+#
+# The weekly TruffleHog scan (.github/workflows/security.yml) is the second layer: it reads
+# the whole history and checks each finding against the provider.
+#
+# A false positive from one of the remaining rules gets an `[[allowlists]]` entry in this
+# file. Do not switch off another rule for it. An entry:
+#
+#   - gives the reason in `description`;
+#   - names the rule it is for in `targetRules`;
+#   - matches the false positive by what it says (`stopwords` or `regexes`), never by where
+#     it is (`paths`, `commits`). A path entry would exempt the whole file, real secrets
+#     included.
+#
+# The scan does not honour `gitleaks:allow` comments or a `.gitleaksignore` file.
+
+[extend]
+useDefault = true
+disabledRules = ["generic-api-key"]

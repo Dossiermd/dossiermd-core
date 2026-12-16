@@ -1,0 +1,299 @@
+import { FeatureFlagProvider } from "@/lib/featureFlags";
+import { UnitContext } from "@/providers/UnitProvider";
+import { demoMe, demoUnit } from "../../.storybook/withApp";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import userEvent from "@testing-library/user-event";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { toast } from "sonner";
+import { api, ApiError, sessionEpoch } from "@/lib/api";
+import type { ExportJob } from "@/lib/types";
+import { BackgroundExports } from "./BackgroundExports";
+import { passwordHashAccount } from "@/test/accountMode";
+import { beforeEach as beforeEachAccountMode } from "vitest";
+// These suites describe a password-hash account: the form sends its password as before.
+beforeEachAccountMode(() => { passwordHashAccount(); });
+
+vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+vi.mock("@/providers/AuthProvider", async original => ({
+  ...await original<typeof import("@/providers/AuthProvider")>(),
+  useAuth: () => ({ user: demoMe, refreshUser: vi.fn() }),
+}));
+// Mutable so a test can render as a viewer (read-only: no Prepare buttons).
+const role = vi.hoisted(() => ({ canEdit: true }));
+vi.mock("@/lib/roles", () => ({
+  useUnitRole: () => ({
+    canEdit: role.canEdit,
+    canManage: role.canEdit,
+    isOwner: false,
+    role: role.canEdit ? "admin" : "viewer",
+  }),
+}));
+// Keep the real ApiError so the component's `instanceof` mapping is exercised as in production.
+vi.mock("@/lib/api", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/api")>();
+  return {
+    ...actual,
+    api: { ...actual.api, listExports: vi.fn(), downloadExportJob: vi.fn() },
+  };
+});
+
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+  vi.unstubAllGlobals();
+  role.canEdit = true;
+});
+
+const HOUR = 60 * 60 * 1000;
+
+describe("BackgroundExports deletion", () => {
+  it.each(["ready", "expired"] as const)("shows cleanup retry toast and keeps Delete available after JSON 503 (%s)", async (status) => {
+    const fetcher = vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ detail: "artifact_cleanup_deferred" }), {
+        status: 503, headers: { "Content-Type": "application/json" },
+      }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }));
+    vi.stubGlobal("fetch", fetcher);
+    renderWith([job({ status })]);
+    await userEvent.click(await screen.findByRole("button", { name: "Delete export" }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledExactlyOnceWith(
+      "We couldn't delete this export yet; please try again shortly.",
+    ));
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(screen.getByText("archive")).toBeTruthy();
+    expect(screen.queryByText(/artifact_cleanup_deferred/)).toBeNull();
+    const retry = screen.getByRole("button", { name: "Delete export" });
+    expect(retry.hasAttribute("disabled")).toBe(false);
+    vi.mocked(api.listExports).mockResolvedValue([]);
+    await userEvent.click(retry);
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Delete export" })).toBeNull());
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    for (const [url, options] of fetcher.mock.calls) {
+      expect(String(url)).toMatch(/\/families\/fam_1\/exports\/job_1$/);
+      expect(options.method).toBe("DELETE");
+    }
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [500, "artifact_cleanup_deferred"],
+    [503, "artifact_cleanup_deferred_extra"],
+  ])("uses the ordinary deletion fallback for %s/%s", async (status, detail) => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({ detail }), {
+      status: Number(status), headers: { "Content-Type": "application/json" },
+    })));
+    renderWith([job({})]);
+    await userEvent.click(await screen.findByRole("button", { name: "Delete export" }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledExactlyOnceWith("Could not delete the export."));
+    expect(screen.getByRole("button", { name: "Delete export" })).toBeTruthy();
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+});
+
+const job = (over: Partial<ExportJob>): ExportJob => ({
+  id: "job_1",
+  kind: "archive",
+  status: "ready",
+  filename: "dossiermd-archive.zip",
+  byte_size: 2048,
+  result: null,
+  error: null,
+  created_at: new Date(Date.now() - 2 * HOUR).toISOString(),
+  expires_at: new Date(Date.now() + 22 * HOUR).toISOString(),
+  ...over,
+});
+
+function renderWith(jobs: ExportJob[]) {
+  vi.spyOn(api,"twofaStatus").mockResolvedValue({enabled:false,recovery_acknowledged:false,recovery_codes_remaining:0});
+  vi.spyOn(api,"stepUp").mockResolvedValue({step_up_token:"sentinel",expires_at:"2099-01-01T00:00:00Z"});
+  vi.mocked(api.listExports).mockResolvedValue(jobs);
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  qc.setQueryData(["feature-flags", demoMe.id, sessionEpoch(), "fam_1"], {});
+  render(
+    <QueryClientProvider client={qc}><UnitContext.Provider value={{units: [demoUnit], activeUnit: {...demoUnit, id: "fam_1"}, setActiveUnitId: () => {}}}><FeatureFlagProvider>
+      <BackgroundExports familyId="fam_1" />
+    </FeatureFlagProvider></UnitContext.Provider></QueryClientProvider>,
+  );
+}
+
+describe("BackgroundExports download availability", () => {
+  it("keeps completed import results and claim controls while source cleanup is overdue", async () => {
+    renderWith([job({ kind: "import", expires_at: new Date(Date.now() - HOUR).toISOString(),
+      result: { members: 3 }, suggested_self_member_id: "member_1" })]);
+    expect(await screen.findByText("Imported 3 items")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Is this you?" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Delete export" })).toBeTruthy();
+    expect(screen.queryByText(/expired/i)).toBeNull();
+    expect(screen.getByLabelText("ready")).toBeTruthy();
+  });
+  it("offers Download for a ready export inside its 24-hour window", async () => {
+    renderWith([job({})]);
+    expect(await screen.findByRole("button", { name: /download/i })).toBeTruthy();
+    expect(screen.queryByText(/expired/i)).toBeNull();
+  });
+
+  // The server refuses a download past `expires_at` (409 "export is expired") while the row
+  // stays "ready" until the nightly prune — an earlier migration expired every pre-fix archive this
+  // way at deploy. A Download button there can only fail.
+  it("hides Download for a ready export whose expiry has passed and says what to do", async () => {
+    renderWith([job({ expires_at: new Date(Date.now() - HOUR).toISOString() })]);
+    expect(await screen.findByText("Expired — prepare a new one")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /download/i })).toBeNull();
+    // The status dot must not announce "ready" for a job that can't be downloaded.
+    expect(screen.getByLabelText("expired")).toBeTruthy();
+    expect(screen.queryByLabelText("ready")).toBeNull();
+  });
+
+  it("treats an expiry of exactly now as expired, matching the server's <= check", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date("2026-09-25T12:00:00Z"));
+      renderWith([job({ expires_at: "2026-09-25T12:00:00Z" })]);
+      expect(await screen.findByText("Expired — prepare a new one")).toBeTruthy();
+      expect(screen.queryByRole("button", { name: /download/i })).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("shows the same copy for a job the prune has already marked expired", async () => {
+    renderWith([job({ status: "expired", expires_at: new Date(Date.now() - HOUR).toISOString() })]);
+    expect(await screen.findByText("Expired — prepare a new one")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /download/i })).toBeNull();
+  });
+
+  it("leaves a ready import (no expiry) alone", async () => {
+    renderWith([job({ kind: "import", expires_at: null, result: { members: 3 } })]);
+    expect(await screen.findByText("Imported 3 items")).toBeTruthy();
+    expect(screen.queryByText(/expired/i)).toBeNull();
+    expect(screen.getByLabelText("ready")).toBeTruthy();
+  });
+});
+
+describe("BackgroundExports failed job copy", () => {
+  // A failed row never shows its stored error verbatim (an older row may hold raw
+  // exception text); unknown values, and none at all, read as one fixed sentence.
+  it.each([
+    ["RuntimeError: Alex's archive member 3 is corrupt", "This couldn't be completed. Try again."],
+    [null, "This couldn't be completed. Try again."],
+    ["kms_busy", "This is busy. Try again shortly."],
+    ["policy_denied", "This action is no longer available for this family."],
+    ["recovery_cancelled", "Cancelled during a service restore. Try again."],
+  ])("renders stored error %j as fixed copy", async (error, copy) => {
+    renderWith([job({ kind: "import", status: "failed", error, byte_size: null })]);
+    expect(await screen.findByText(copy)).toBeTruthy();
+    expect(screen.queryByText(/RuntimeError|Alex/)).toBeNull();
+  });
+});
+
+describe("BackgroundExports download failure copy", () => {
+  it.each([
+    ["private_source", "Private files cannot be shared or exported."],
+    ["file_scan_pending", "This file is still being checked. It'll be ready in a minute or two."],
+    ["file_blocked", "This file was removed because it didn't pass the security check."],
+  ])("keeps %s distinct from expiry", async (code, message) => {
+    vi.mocked(api.downloadExportJob).mockRejectedValue(new ApiError(code === "file_blocked" ? 410 : 409, message, {code}));
+    renderWith([job({})]);
+    fireEvent.click(await screen.findByRole("button", { name: /download/i }));
+    await userEvent.type(await screen.findByLabelText("Current password"), "secret");
+    await userEvent.click(screen.getByRole("button", {name: "Confirm"}));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(message));
+    expect(screen.queryByText(/expired/i)).toBeNull();
+  });
+
+  it("asks for a new archive when access changed without claiming it expired", async () => {
+    vi.mocked(api.downloadExportJob).mockRejectedValue(new ApiError(409, "export_authority_changed"));
+    renderWith([job({})]);
+    fireEvent.click(await screen.findByRole("button", { name: /download/i }));
+    await userEvent.type(await screen.findByLabelText("Current password"), "secret");
+    await userEvent.click(screen.getByRole("button", { name: "Confirm" }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Prepare a new archive."));
+    expect(await screen.findByText("Prepare a new archive.")).toBeTruthy();
+    expect(screen.queryByText(/expired/i)).toBeNull();
+    expect(screen.queryByRole("button", { name: /download/i })).toBeNull();
+    expect(screen.getByRole("button", { name: "Delete export" })).toBeTruthy();
+  });
+  // A job can cross its expiry while the page is open: the click then gets the server's 409.
+  it("explains a 409 in plain language instead of the raw server text", async () => {
+    vi.mocked(api.downloadExportJob).mockRejectedValue(new ApiError(409, "export is expired"));
+    renderWith([job({})]);
+    fireEvent.click(await screen.findByRole("button", { name: /download/i }));
+    await userEvent.type(await screen.findByLabelText("Current password"),"secret");
+    await userEvent.click(screen.getByRole("button",{name:"Confirm"}));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1));
+    const shown = vi.mocked(toast.error).mock.calls[0][0];
+    expect(shown).toBe("This export has expired — prepare a new one.");
+    expect(String(shown)).not.toContain("export is");
+  });
+
+  // Between its TTL and the nightly prune the server still lists the job as "ready" with the
+  // same expires_at, so the refetch after a 409 is deep-equal to what's cached. The row must
+  // still redraw as expired, or the button stays and every click repeats the same toast.
+  it("redraws the row as expired after a 409 for a job that expired on an open page", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date("2026-09-25T12:00:00Z"));
+      vi.mocked(api.downloadExportJob).mockRejectedValue(new ApiError(409, "export is expired"));
+      renderWith([job({ expires_at: "2026-09-25T13:00:00Z" })]);
+      const button = await screen.findByRole("button", { name: /download/i });
+      vi.setSystemTime(new Date("2026-09-25T14:00:00Z"));
+      fireEvent.click(button);
+      await userEvent.type(await screen.findByLabelText("Current password"),"secret");
+      await userEvent.click(screen.getByRole("button",{name:"Confirm"}));
+      await waitFor(() => expect(api.listExports).toHaveBeenCalledTimes(2));
+      expect(await screen.findByText("Expired — prepare a new one")).toBeTruthy();
+      expect(screen.queryByRole("button", { name: /download/i })).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  // This device's clock can lag the server's (or a naive SQLite timestamp reads as local
+  // time): the 409 is the server's word that the job is gone, whatever the clock here says.
+  it("keeps a 409-refused row expired even when this device's clock says it's fresh", async () => {
+    vi.mocked(api.downloadExportJob).mockRejectedValue(new ApiError(409, "export is expired"));
+    renderWith([job({})]);
+    fireEvent.click(await screen.findByRole("button", { name: /download/i }));
+    await userEvent.type(await screen.findByLabelText("Current password"),"secret");
+    await userEvent.click(screen.getByRole("button",{name:"Confirm"}));
+    await waitFor(() => expect(api.listExports).toHaveBeenCalledTimes(2));
+    expect(await screen.findByText("Expired — prepare a new one")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /download/i })).toBeNull();
+    expect(screen.getByLabelText("expired")).toBeTruthy();
+  });
+
+  it("never shows raw server text for any other failed download", async () => {
+    vi.mocked(api.downloadExportJob).mockRejectedValue(new ApiError(404, "export job not found"));
+    renderWith([job({})]);
+    fireEvent.click(await screen.findByRole("button", { name: /download/i }));
+    await userEvent.type(await screen.findByLabelText("Current password"),"secret");
+    await userEvent.click(screen.getByRole("button",{name:"Confirm"}));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(toast.error).mock.calls[0][0]).toBe("Could not download.");
+  });
+});
+
+describe("BackgroundExports expired copy for a viewer", () => {
+  // A viewer can list and download a family backup but can't prepare one (the Prepare
+  // buttons are write-gated; the server wants member+), so "prepare a new one" isn't theirs.
+  it("tells a viewer the export expired without asking them to prepare one", async () => {
+    role.canEdit = false;
+    renderWith([job({ kind: "backup", expires_at: new Date(Date.now() - HOUR).toISOString() })]);
+    expect(await screen.findByText("Expired")).toBeTruthy();
+    expect(screen.queryByText(/prepare a new one/i)).toBeNull();
+    expect(screen.queryByRole("button", { name: /download/i })).toBeNull();
+  });
+
+  it("gives a viewer the 409 toast without the prepare instruction", async () => {
+    role.canEdit = false;
+    vi.mocked(api.downloadExportJob).mockRejectedValue(new ApiError(409, "export is expired"));
+    renderWith([job({ kind: "backup" })]);
+    fireEvent.click(await screen.findByRole("button", { name: /download/i }));
+    await userEvent.type(await screen.findByLabelText("Current password"),"secret");
+    await userEvent.click(screen.getByRole("button",{name:"Confirm"}));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(toast.error).mock.calls[0][0]).toBe("This export has expired.");
+  });
+});

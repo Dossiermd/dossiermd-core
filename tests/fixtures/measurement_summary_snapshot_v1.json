@@ -1,0 +1,66 @@
+{
+  "fixture_version": 1,
+  "note": "Vault key vectors: Android data/offline/MeasurementSummarySnapshot.kt summaryKeyPreimage/summaryDatasetName <-> iOS Data/Offline/MeasurementSummarySnapshot.swift. Instants are decimal UTC epoch microseconds; Z and +00:00 spellings give one key.",
+  "cases": [
+    {
+      "name": "custom_name_with_amp_slash_micro_z",
+      "family_id": "fam-1",
+      "member_id": "mem-1",
+      "metric_type": "other",
+      "custom_metric": "Water & µ/day",
+      "unit": "L",
+      "window_start": "2026-10-02T23:00:00Z",
+      "window_end_exclusive": "2026-10-16T23:00:00Z",
+      "tz": "Europe/London",
+      "hist_bins": 12,
+      "agp_slots": 0,
+      "preimage": "[\"fam-1\",\"mem-1\",\"other\",\"Water & µ/day\",\"L\",\"1790982000000000\",\"1792191600000000\",\"Europe/London\",1,1,12,0]",
+      "dataset": "measurement_summary_v1_3f0dfc62438fccd0a8234209313f5d34ae6d81aac8cc5647c2039a21679ac791"
+    },
+    {
+      "name": "custom_name_with_amp_slash_micro_offset",
+      "family_id": "fam-1",
+      "member_id": "mem-1",
+      "metric_type": "other",
+      "custom_metric": "Water & µ/day",
+      "unit": "L",
+      "window_start": "2026-10-02T23:00:00+00:00",
+      "window_end_exclusive": "2026-10-16T23:00:00+00:00",
+      "tz": "Europe/London",
+      "hist_bins": 12,
+      "agp_slots": 0,
+      "preimage": "[\"fam-1\",\"mem-1\",\"other\",\"Water & µ/day\",\"L\",\"1790982000000000\",\"1792191600000000\",\"Europe/London\",1,1,12,0]",
+      "dataset": "measurement_summary_v1_3f0dfc62438fccd0a8234209313f5d34ae6d81aac8cc5647c2039a21679ac791"
+    },
+    {
+      "name": "glucose_profile_48",
+      "family_id": "fam-1",
+      "member_id": "mem-1",
+      "metric_type": "blood_glucose",
+      "custom_metric": null,
+      "unit": "mmol/L",
+      "window_start": "2026-10-02T23:00:00Z",
+      "window_end_exclusive": "2026-10-16T23:00:00Z",
+      "tz": "Europe/London",
+      "hist_bins": 12,
+      "agp_slots": 48,
+      "preimage": "[\"fam-1\",\"mem-1\",\"blood_glucose\",null,\"mmol/L\",\"1790982000000000\",\"1792191600000000\",\"Europe/London\",1,1,12,48]",
+      "dataset": "measurement_summary_v1_6f41b3ed1cf8195093f84dfe196b0f112f3fb28c558133c68382f0a425658fd6"
+    },
+    {
+      "name": "glucose_label_0",
+      "family_id": "fam-1",
+      "member_id": "mem-1",
+      "metric_type": "blood_glucose",
+      "custom_metric": null,
+      "unit": "mmol/L",
+      "window_start": "2026-10-02T23:00:00Z",
+      "window_end_exclusive": "2026-10-16T23:00:00Z",
+      "tz": "Europe/London",
+      "hist_bins": 12,
+      "agp_slots": 0,
+      "preimage": "[\"fam-1\",\"mem-1\",\"blood_glucose\",null,\"mmol/L\",\"1790982000000000\",\"1792191600000000\",\"Europe/London\",1,1,12,0]",
+      "dataset": "measurement_summary_v1_a4c4beaadd62ef00de686a0336ceaa127028248c39495ea0f0c7b505731a03de"
+    }
+  ]
+}

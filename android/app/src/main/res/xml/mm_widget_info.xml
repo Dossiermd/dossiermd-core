@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Calendar / Reminders / Latest readings. RESPONSIVE: the Glance widget declares
+     SizeMode.Responsive over 2x1, 2x2, 4x2 and 4x4, so one provider covers every footprint in the
+     design instead of four near-duplicate entries in the widget picker. minResize is set to the
+     2x1 strip so the user can genuinely drag it down that far.
+
+     widgetCategory stays "home_screen": Android 16's lock-screen panel is opt-OUT and we
+     deliberately do NOT opt out — the widgets redact themselves on the keyguard instead
+     (see WidgetData.widgetMode). -->
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:minWidth="180dp"
+    android:minHeight="56dp"
+    android:targetCellWidth="4"
+    android:targetCellHeight="2"
+    android:minResizeWidth="180dp"
+    android:minResizeHeight="56dp"
+    android:maxResizeWidth="400dp"
+    android:maxResizeHeight="400dp"
+    android:updatePeriodMillis="0"
+    android:initialLayout="@layout/glance_default_loading_layout"
+    android:resizeMode="horizontal|vertical"
+    android:widgetCategory="home_screen"
+    android:description="@string/widget_description" />

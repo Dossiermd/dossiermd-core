@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>com.apple.developer.associated-domains</key>
+	<array>
+		<string>webcredentials:eu.dossiermd.com</string>
+		<string>webcredentials:us.dossiermd.com</string>
+		<string>webcredentials:app.eu.dossiermd.com</string>
+		<string>webcredentials:app.us.dossiermd.com</string>
+	</array>
+	<key>com.apple.developer.healthkit</key>
+	<true/>
+	<key>com.apple.developer.healthkit.access</key>
+	<array/>
+	<!-- Wakes the app when a CGM app writes a glucose sample (Health/GlucoseObserver.swift).
+	     Xcode's HealthKit capability calls this "Background Delivery"; there is NO UIBackgroundModes
+	     value for HealthKit, this entitlement IS the mechanism. Must be mirrored in project.yml —
+	     XcodeGen regenerates this file from its `entitlements.properties`. The App ID must carry
+	     the same capability or signing fails. -->
+	<key>com.apple.developer.healthkit.background-delivery</key>
+	<true/>
+	<!-- Shared with the widget extension. The app writes one snapshot blob here after an
+	     authenticated refresh; the extension has no session and reads only that. Must match
+	     DossierMDWidgets/DossierMDWidgets.entitlements or the widgets silently render empty. -->
+	<key>com.apple.security.application-groups</key>
+	<array>
+		<string>group.com.dossiermd.app</string>
+	</array>
+</dict>
+</plist>

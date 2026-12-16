@@ -1,0 +1,377 @@
+{
+  "DM_ENVIRONMENT": {
+    "type": "literal",
+    "options": [
+      "development",
+      "test",
+      "staging",
+      "production"
+    ]
+  },
+  "DM_DEPLOYMENT_KIND": {
+    "type": "literal",
+    "options": [
+      "hosted",
+      "self_hosted"
+    ]
+  },
+  "DM_DEBUG": {
+    "type": "bool"
+  },
+  "DM_DEVELOPMENT_DOCS": {
+    "type": "bool"
+  },
+  "DM_PASSWORD_HIBP_ENABLED": {
+    "type": "bool"
+  },
+  "DM_SQL_ECHO": {
+    "type": "bool"
+  },
+  "DM_AUTO_CREATE_SCHEMA": {
+    "type": "bool"
+  },
+  "DM_DB_POOL_SIZE": {
+    "type": "int"
+  },
+  "DM_DB_MAX_OVERFLOW": {
+    "type": "int"
+  },
+  "DM_DB_POOL_TIMEOUT": {
+    "type": "float"
+  },
+  "DM_DB_LOCK_TIMEOUT_MS": {
+    "type": "int"
+  },
+  "DM_DB_IDLE_IN_TXN_TIMEOUT_MS": {
+    "type": "int"
+  },
+  "DM_REDIS_MAX_CONNECTIONS": {
+    "type": "int"
+  },
+  "DM_AUDIT_RETENTION_DAYS": {
+    "type": "int"
+  },
+  "DM_AUDIT_RETENTION_DAYS_ROUTINE": {
+    "type": "int"
+  },
+  "DM_BACKUP_MAX_DAYS": {
+    "type": "int"
+  },
+  "DM_AUDIT_RETENTION_DAYS_SECURITY": {
+    "type": "int"
+  },
+  "DM_AUDIT_SINK_OBJECT_LOCK_DAYS": {
+    "type": "int"
+  },
+  "DM_ACCESS_TOKEN_TTL_SECONDS": {
+    "type": "int"
+  },
+  "DM_REFRESH_TOKEN_TTL_SECONDS": {
+    "type": "int"
+  },
+  "DM_SESSION_MODE": {
+    "type": "literal",
+    "options": [
+      "prepare",
+      "enforce"
+    ]
+  },
+  "DM_TNO_MODE": {
+    "type": "literal",
+    "options": [
+      "compat",
+      "enforce"
+    ]
+  },
+  "DM_AUTH_DEPLOYMENT_EPOCH": {
+    "type": "uuid"
+  },
+  "DM_LEGACY_REGIONAL_KEYS_ATTESTED": {
+    "type": "bool"
+  },
+  "DM_BROWSER_USER_ORIGINS": {
+    "type": "json_list"
+  },
+  "DM_BROWSER_ADMIN_ORIGINS": {
+    "type": "json_list"
+  },
+  "DM_BROWSER_COOKIE_MODE": {
+    "type": "literal",
+    "options": [
+      "secure",
+      "loopback"
+    ]
+  },
+  "DM_SESSION_IDLE_TTL_SECONDS": {
+    "type": "int"
+  },
+  "DM_SESSION_ABSOLUTE_TTL_SECONDS": {
+    "type": "int"
+  },
+  "DM_ADMIN_ACCESS_TOKEN_TTL_SECONDS": {
+    "type": "int"
+  },
+  "DM_ADMIN_SESSION_IDLE_TTL_SECONDS": {
+    "type": "int"
+  },
+  "DM_ADMIN_SESSION_ABSOLUTE_TTL_SECONDS": {
+    "type": "int"
+  },
+  "DM_ADMIN_PRIVATE": {
+    "type": "bool"
+  },
+  "DM_ADMIN_WEBAUTHN_ORIGINS": {
+    "type": "json_list"
+  },
+  "DM_KMS_SERVICE_TIMEOUT_SECONDS": {
+    "type": "float"
+  },
+  "DM_VAULT_TIMEOUT_SECONDS": {
+    "type": "float"
+  },
+  "DM_ALLOW_LOCAL_KMS_IN_PROD": {
+    "type": "bool"
+  },
+  "DM_PARSER_SANDBOX": {
+    "type": "bool"
+  },
+  "DM_PARSER_SANDBOX_TIMEOUT_SECONDS": {
+    "type": "float"
+  },
+  "DM_EGRESS_ALLOWLIST_MODE": {
+    "type": "literal",
+    "options": [
+      "off",
+      "log",
+      "enforce"
+    ]
+  },
+  "DM_AI_EXTERNAL_ENABLED": {
+    "type": "bool"
+  },
+  "DM_EMBEDDING_DIM": {
+    "type": "int"
+  },
+  "DM_AI_REQUEST_TIMEOUT": {
+    "type": "float"
+  },
+  "DM_AI_MAX_TOKENS": {
+    "type": "int"
+  },
+  "DM_AI_RATE_PER_MINUTE": {
+    "type": "int"
+  },
+  "DM_AI_RATE_PER_DAY": {
+    "type": "int"
+  },
+  "DM_AI_OCR_TIMEOUT": {
+    "type": "float"
+  },
+  "DM_AI_EXTRACT_TIMEOUT": {
+    "type": "float"
+  },
+  "DM_AI_TRANSCRIBE_TIMEOUT": {
+    "type": "float"
+  },
+  "DM_AI_VOICE_TIMEOUT": {
+    "type": "float"
+  },
+  "DM_AI_VISION_TIMEOUT": {
+    "type": "float"
+  },
+  "DM_API_RATE_PER_MINUTE": {
+    "type": "int"
+  },
+  "DM_API_RATE_PER_DAY": {
+    "type": "int"
+  },
+  "DM_API_TOKEN_MAX_PER_USER": {
+    "type": "int"
+  },
+  "DM_LIBREVIEW_ENABLED": {
+    "type": "bool"
+  },
+  "DM_DEXCOM_USE_SANDBOX": {
+    "type": "bool"
+  },
+  "DM_WEATHER_SYNC_ENABLED": {
+    "type": "bool"
+  },
+  "DM_MEASUREMENT_COMPACT_AFTER_DAYS": {
+    "type": "int"
+  },
+  "DM_MEASUREMENT_COMPACT_MAX_GROUPS": {
+    "type": "int"
+  },
+  "DM_MEASUREMENT_EXPLODE_CAP": {
+    "type": "int"
+  },
+  "DM_ROLLUP_DEFAULT_WINDOW_DAYS": {
+    "type": "int"
+  },
+  "DM_ROLLUP_MAX_DAYS": {
+    "type": "int"
+  },
+  "DM_ROLLUP_MAX_ROWS": {
+    "type": "int"
+  },
+  "DM_HUB_DECRYPT_BUDGET": {
+    "type": "int"
+  },
+  "DM_ROLLUP_BACKFILL_MAX_FAMILIES": {
+    "type": "int"
+  },
+  "DM_ROLLUP_BACKFILL_PACE_MS": {
+    "type": "int"
+  },
+  "DM_SEARCH_CACHE_TTL_SECONDS": {
+    "type": "int"
+  },
+  "DM_SEARCH_CACHE_MAX_FAMILIES": {
+    "type": "int"
+  },
+  "DM_SEARCH_CACHE_MAX_ROWS": {
+    "type": "int"
+  },
+  "DM_SEARCH_CACHE_PER_TYPE_LIMIT": {
+    "type": "int"
+  },
+  "DM_SEARCH_CACHE_MAX_HAYSTACK_BYTES": {
+    "type": "int"
+  },
+  "DM_SEARCH_FIELD_CAP": {
+    "type": "int"
+  },
+  "DM_SEARCH_DOC_TEXT_CAP": {
+    "type": "int"
+  },
+  "DM_SEARCH_CACHE_MAX_DOC_BODIES": {
+    "type": "int"
+  },
+  "DM_SEARCH_CACHE_MAX_CONCURRENT_BUILDS": {
+    "type": "int"
+  },
+  "DM_OFF_SYNC_ENABLED": {
+    "type": "bool"
+  },
+  "DM_USDA_DUMP_URLS": {
+    "type": "json_list"
+  },
+  "DM_CATALOG_RELEASE_CHECK_ENABLED": {
+    "type": "bool"
+  },
+  "DM_BLOB_COMPRESSION": {
+    "type": "bool"
+  },
+  "DM_MAX_UPLOAD_MB": {
+    "type": "int"
+  },
+  "DM_MAX_ZIP_FILES": {
+    "type": "int"
+  },
+  "DM_MAX_UNPACKED_MB": {
+    "type": "int"
+  },
+  "DM_CLAMAV_PORT": {
+    "type": "int"
+  },
+  "DM_MALWARE_SCAN_TIMEOUT": {
+    "type": "float"
+  },
+  "DM_MALWARE_SCAN_FAIL_CLOSED": {
+    "type": "bool"
+  },
+  "DM_MALWARE_WARM_CONNECT_TIMEOUT": {
+    "type": "float"
+  },
+  "DM_SCAN_SWEEP_STALE_SECONDS": {
+    "type": "int"
+  },
+  "DM_SCAN_STUCK_ALARM_SECONDS": {
+    "type": "int"
+  },
+  "DM_MAX_ARCHIVE_MB": {
+    "type": "int"
+  },
+  "DM_ARCHIVE_IMPORT_ENABLED": {
+    "type": "bool"
+  },
+  "DM_ARCHIVE_DICOM_PREVIEWS_MAX": {
+    "type": "int"
+  },
+  "DM_DEFAULT_MEMBER_SEATS": {
+    "type": "int"
+  },
+  "DM_DEFAULT_USER_SEATS": {
+    "type": "int"
+  },
+  "DM_DEFAULT_STORAGE_MB": {
+    "type": "int"
+  },
+  "DM_CORS_ORIGINS": {
+    "type": "json_list"
+  },
+  "DM_TRUST_PROXY_HEADERS": {
+    "type": "bool"
+  },
+  "DM_CLIENT_IP_MODE": {
+    "type": "literal",
+    "options": [
+      "direct",
+      "caddy",
+      "app_platform",
+      "tailnet",
+      "unverified_proxy"
+    ]
+  },
+  "DM_SHARE_LINK_DEFAULT_DAYS": {
+    "type": "int"
+  },
+  "DM_ACCOUNT_TERMS_VERSION": {
+    "type": "str",
+    "min": 1,
+    "max": 20
+  },
+  "DM_ACCOUNT_PRIVACY_VERSION": {
+    "type": "str",
+    "min": 1,
+    "max": 20
+  },
+  "DM_ACCOUNT_HEALTH_CONSENT_VERSION": {
+    "type": "str",
+    "min": 1,
+    "max": 20
+  },
+  "DM_EMAIL_VERIFICATION": {
+    "type": "bool"
+  },
+  "DM_SMTP_PORT": {
+    "type": "int"
+  },
+  "DM_SMTP_USE_TLS": {
+    "type": "bool"
+  },
+  "DM_INBOUND_MAX_MB": {
+    "type": "int"
+  },
+  "DM_INBOUND_WEBHOOK_MAX_MB": {
+    "type": "int"
+  },
+  "DM_INBOUND_IMAP_PORT": {
+    "type": "int"
+  },
+  "DM_INBOUND_PROVIDER_RETENTION_DAYS": {
+    "type": "int",
+    "emptyOk": true
+  },
+  "DM_SECOPS_ENABLED": {
+    "type": "bool"
+  },
+  "DM_SIGNUP_MODE": {
+    "type": "literal",
+    "options": [
+      "open",
+      "invite"
+    ]
+  }
+}

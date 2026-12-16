@@ -1,0 +1,869 @@
+{
+  "schema_version": 1,
+  "cases": [
+    {
+      "name": "incompatible_source_kinds",
+      "sources": [
+        {
+          "source": {"kind": "document", "id": "10000000-0000-4000-8000-000000000101"},
+          "family_id": "20000000-0000-4000-8000-000000000001",
+          "member_id": "30000000-0000-4000-8000-000000000001",
+          "record_type": null,
+          "title": "Current letter",
+          "occurred_on": "2026-08-15",
+          "canonical": {"document_type": "report", "text": "Current wording"},
+          "revision": "fixture-current-document",
+          "blocks": [
+            {"id": "document:10000000-0000-4000-8000-000000000101/text/0", "source": {"kind": "document", "id": "10000000-0000-4000-8000-000000000101"}, "label": "text", "field_path": "/text", "text": "text: Current wording"}
+          ],
+          "coverage": {"scope": "extracted_text", "completeness": "complete", "method": "text", "pages_total": 1, "pages_read": 1, "text_truncated": false, "warnings": []}
+        },
+        {
+          "source": {"kind": "lab_panel", "id": "10000000-0000-4000-8000-000000000102"},
+          "family_id": "20000000-0000-4000-8000-000000000001",
+          "member_id": "30000000-0000-4000-8000-000000000001",
+          "record_type": null,
+          "title": "Earlier panel",
+          "occurred_on": "2025-08-15",
+          "canonical": {"panel_type": "lipid", "results": [{"analyte": "LDL", "unit": "mmol/L", "value": 3.4}]},
+          "revision": "fixture-earlier-panel",
+          "blocks": [
+            {"id": "lab_panel:10000000-0000-4000-8000-000000000102/results/0/0", "source": {"kind": "lab_panel", "id": "10000000-0000-4000-8000-000000000102"}, "label": "results", "field_path": "/results/0", "text": "results: {\"analyte\": \"LDL\", \"unit\": \"mmol/L\", \"value\": 3.4}"}
+          ],
+          "coverage": {"scope": "structured_record", "completeness": "complete", "method": null, "pages_total": null, "pages_read": null, "text_truncated": false, "warnings": []}
+        }
+      ],
+      "expected": {"method": "literal_fields_v1", "items": [{"label": "Selected records", "status": "cannot_compare", "reason": "incompatible_sources", "left_evidence_ids": ["lab_panel:10000000-0000-4000-8000-000000000102/results/0/0"], "right_evidence_ids": ["document:10000000-0000-4000-8000-000000000101/text/0"]}]}
+    },
+    {
+      "name": "unequal_record_values",
+      "sources": [
+        {
+          "source": {"kind": "record", "id": "10000000-0000-4000-8000-000000000201"}, "family_id": "20000000-0000-4000-8000-000000000001", "member_id": "30000000-0000-4000-8000-000000000001", "record_type": "condition", "title": "Asthma", "occurred_on": "2026-08-15", "canonical": {"status": "inactive", "title": "Asthma"}, "revision": "fixture-current-record",
+          "blocks": [
+            {"id": "record:10000000-0000-4000-8000-000000000201/status/0", "source": {"kind": "record", "id": "10000000-0000-4000-8000-000000000201"}, "label": "status", "field_path": "/status", "text": "status: inactive"},
+            {"id": "record:10000000-0000-4000-8000-000000000201/title/0", "source": {"kind": "record", "id": "10000000-0000-4000-8000-000000000201"}, "label": "title", "field_path": "/title", "text": "title: Asthma"}
+          ], "coverage": {"scope": "structured_record", "completeness": "complete", "method": null, "pages_total": null, "pages_read": null, "text_truncated": false, "warnings": []}
+        },
+        {
+          "source": {"kind": "record", "id": "10000000-0000-4000-8000-000000000202"}, "family_id": "20000000-0000-4000-8000-000000000001", "member_id": "30000000-0000-4000-8000-000000000001", "record_type": "condition", "title": "Asthma", "occurred_on": "2025-08-15", "canonical": {"status": "active", "title": "Asthma"}, "revision": "fixture-earlier-record",
+          "blocks": [
+            {"id": "record:10000000-0000-4000-8000-000000000202/status/0", "source": {"kind": "record", "id": "10000000-0000-4000-8000-000000000202"}, "label": "status", "field_path": "/status", "text": "status: active"},
+            {"id": "record:10000000-0000-4000-8000-000000000202/title/0", "source": {"kind": "record", "id": "10000000-0000-4000-8000-000000000202"}, "label": "title", "field_path": "/title", "text": "title: Asthma"}
+          ], "coverage": {"scope": "structured_record", "completeness": "complete", "method": null, "pages_total": null, "pages_read": null, "text_truncated": false, "warnings": []}
+        }
+      ],
+      "expected": {"method": "literal_fields_v1", "items": [
+        {"label": "Status", "status": "changed", "reason": null, "left_evidence_ids": ["record:10000000-0000-4000-8000-000000000202/status/0"], "right_evidence_ids": ["record:10000000-0000-4000-8000-000000000201/status/0"]},
+        {"label": "Title", "status": "same", "reason": null, "left_evidence_ids": ["record:10000000-0000-4000-8000-000000000202/title/0"], "right_evidence_ids": ["record:10000000-0000-4000-8000-000000000201/title/0"]}
+      ]}
+    },
+    {
+      "name": "unknown_chronology",
+      "sources": [
+        {
+          "source": {"kind": "record", "id": "10000000-0000-4000-8000-000000000301"}, "family_id": "20000000-0000-4000-8000-000000000001", "member_id": "30000000-0000-4000-8000-000000000001", "record_type": "condition", "title": "Asthma", "occurred_on": "2026-08-15", "canonical": {"title": "Asthma"}, "revision": "fixture-current-unknown-date",
+          "blocks": [{"id": "record:10000000-0000-4000-8000-000000000301/title/0", "source": {"kind": "record", "id": "10000000-0000-4000-8000-000000000301"}, "label": "title", "field_path": "/title", "text": "title: Asthma"}], "coverage": {"scope": "structured_record", "completeness": "complete", "method": null, "pages_total": null, "pages_read": null, "text_truncated": false, "warnings": []}
+        },
+        {
+          "source": {"kind": "record", "id": "10000000-0000-4000-8000-000000000302"}, "family_id": "20000000-0000-4000-8000-000000000001", "member_id": "30000000-0000-4000-8000-000000000001", "record_type": "condition", "title": "Asthma", "occurred_on": null, "canonical": {"title": "Asthma"}, "revision": "fixture-earlier-unknown-date",
+          "blocks": [{"id": "record:10000000-0000-4000-8000-000000000302/title/0", "source": {"kind": "record", "id": "10000000-0000-4000-8000-000000000302"}, "label": "title", "field_path": "/title", "text": "title: Asthma"}], "coverage": {"scope": "structured_record", "completeness": "complete", "method": null, "pages_total": null, "pages_read": null, "text_truncated": false, "warnings": []}
+        }
+      ],
+      "expected": {"method": "literal_fields_v1", "items": [{"label": "Selected records", "status": "cannot_compare", "reason": "chronology_unknown", "left_evidence_ids": ["record:10000000-0000-4000-8000-000000000302/title/0"], "right_evidence_ids": ["record:10000000-0000-4000-8000-000000000301/title/0"]}]}
+    },
+    {
+      "name": "partial_coverage",
+      "sources": [
+        {
+          "source": {"kind": "record", "id": "10000000-0000-4000-8000-000000000401"}, "family_id": "20000000-0000-4000-8000-000000000001", "member_id": "30000000-0000-4000-8000-000000000001", "record_type": "condition", "title": "Asthma", "occurred_on": "2026-08-15", "canonical": {"title": "Asthma"}, "revision": "fixture-current-partial",
+          "blocks": [{"id": "record:10000000-0000-4000-8000-000000000401/title/0", "source": {"kind": "record", "id": "10000000-0000-4000-8000-000000000401"}, "label": "title", "field_path": "/title", "text": "title: Asthma"}], "coverage": {"scope": "structured_record", "completeness": "partial", "method": null, "pages_total": null, "pages_read": null, "text_truncated": false, "warnings": []}
+        },
+        {
+          "source": {"kind": "record", "id": "10000000-0000-4000-8000-000000000402"}, "family_id": "20000000-0000-4000-8000-000000000001", "member_id": "30000000-0000-4000-8000-000000000001", "record_type": "condition", "title": "Asthma", "occurred_on": "2025-08-15", "canonical": {"title": "Asthma"}, "revision": "fixture-earlier-partial",
+          "blocks": [{"id": "record:10000000-0000-4000-8000-000000000402/title/0", "source": {"kind": "record", "id": "10000000-0000-4000-8000-000000000402"}, "label": "title", "field_path": "/title", "text": "title: Asthma"}], "coverage": {"scope": "structured_record", "completeness": "complete", "method": null, "pages_total": null, "pages_read": null, "text_truncated": false, "warnings": []}
+        }
+      ],
+      "expected": {"method": "literal_fields_v1", "items": [{"label": "Selected records", "status": "cannot_compare", "reason": "partial_coverage", "left_evidence_ids": ["record:10000000-0000-4000-8000-000000000402/title/0"], "right_evidence_ids": ["record:10000000-0000-4000-8000-000000000401/title/0"]}]}
+    },
+    {
+      "name": "lab_qualifier_and_reference_change",
+      "sources": [
+        {
+          "source": {"kind": "lab_panel", "id": "10000000-0000-4000-8000-000000000501"}, "family_id": "20000000-0000-4000-8000-000000000001", "member_id": "30000000-0000-4000-8000-000000000001", "record_type": null, "title": "Current lipid panel", "occurred_on": "2026-08-15", "canonical": {"panel_type": "lipid", "results": [{"analyte": "LDL", "flag": "normal", "id": "current-result", "ref_high": 4, "ref_low": 0, "ref_text": "Expected below 4", "unit": "mmol/L", "value": 3.4, "value_text": "3.4 calculated"}]}, "revision": "fixture-current-lab",
+          "blocks": [{"id": "lab_panel:10000000-0000-4000-8000-000000000501/results/0/0", "source": {"kind": "lab_panel", "id": "10000000-0000-4000-8000-000000000501"}, "label": "results", "field_path": "/results/0", "text": "results: {\"analyte\": \"LDL\", \"flag\": \"normal\", \"id\": \"current-result\", \"ref_high\": 4, \"ref_low\": 0, \"ref_text\": \"Expected below 4\", \"unit\": \"mmol/L\", \"value\": 3.4, \"value_text\": \"3.4 calculated\"}"}], "coverage": {"scope": "structured_record", "completeness": "complete", "method": null, "pages_total": null, "pages_read": null, "text_truncated": false, "warnings": []}
+        },
+        {
+          "source": {"kind": "lab_panel", "id": "10000000-0000-4000-8000-000000000502"}, "family_id": "20000000-0000-4000-8000-000000000001", "member_id": "30000000-0000-4000-8000-000000000001", "record_type": null, "title": "Earlier lipid panel", "occurred_on": "2025-08-15", "canonical": {"panel_type": "lipid", "results": [{"analyte": "LDL", "flag": "normal", "id": "earlier-result", "ref_high": 3, "ref_low": 0, "ref_text": "Target below 3", "unit": "mmol/L", "value": 3.4, "value_text": "3.4 fasting"}]}, "revision": "fixture-earlier-lab",
+          "blocks": [{"id": "lab_panel:10000000-0000-4000-8000-000000000502/results/0/0", "source": {"kind": "lab_panel", "id": "10000000-0000-4000-8000-000000000502"}, "label": "results", "field_path": "/results/0", "text": "results: {\"analyte\": \"LDL\", \"flag\": \"normal\", \"id\": \"earlier-result\", \"ref_high\": 3, \"ref_low\": 0, \"ref_text\": \"Target below 3\", \"unit\": \"mmol/L\", \"value\": 3.4, \"value_text\": \"3.4 fasting\"}"}], "coverage": {"scope": "structured_record", "completeness": "complete", "method": null, "pages_total": null, "pages_read": null, "text_truncated": false, "warnings": []}
+        }
+      ],
+      "expected": {"method": "literal_fields_v1", "items": [{"label": "LDL", "status": "changed", "reason": null, "left_evidence_ids": ["lab_panel:10000000-0000-4000-8000-000000000502/results/0/0"], "right_evidence_ids": ["lab_panel:10000000-0000-4000-8000-000000000501/results/0/0"]}]}
+    },
+    {
+      "name": "typed_numeric_representation_same",
+      "sources": [
+        {"source": {"kind": "record", "id": "10000000-0000-4000-8000-000000000601"}, "family_id": "20000000-0000-4000-8000-000000000001", "member_id": "30000000-0000-4000-8000-000000000001", "record_type": "condition", "title": "Current metric", "occurred_on": "2026-08-15", "canonical": {"status": 1, "title": "Metric X"}, "revision": "fixture-current-numeric-format", "blocks": [{"id": "record:10000000-0000-4000-8000-000000000601/status/0", "source": {"kind": "record", "id": "10000000-0000-4000-8000-000000000601"}, "label": "status", "field_path": "/status", "text": "status: 1.0 \n"}, {"id": "record:10000000-0000-4000-8000-000000000601/title/0", "source": {"kind": "record", "id": "10000000-0000-4000-8000-000000000601"}, "label": "title", "field_path": "/title", "text": "title: Metric X"}], "coverage": {"scope": "structured_record", "completeness": "complete", "method": null, "pages_total": null, "pages_read": null, "text_truncated": false, "warnings": []}},
+        {"source": {"kind": "record", "id": "10000000-0000-4000-8000-000000000602"}, "family_id": "20000000-0000-4000-8000-000000000001", "member_id": "30000000-0000-4000-8000-000000000001", "record_type": "condition", "title": "Earlier metric", "occurred_on": "2025-08-15", "canonical": {"status": 1.0, "title": "Metric X"}, "revision": "fixture-earlier-numeric-format", "blocks": [{"id": "record:10000000-0000-4000-8000-000000000602/status/0", "source": {"kind": "record", "id": "10000000-0000-4000-8000-000000000602"}, "label": "status", "field_path": "/status", "text": "status: 1 \t"}, {"id": "record:10000000-0000-4000-8000-000000000602/title/0", "source": {"kind": "record", "id": "10000000-0000-4000-8000-000000000602"}, "label": "title", "field_path": "/title", "text": "title: Metric X"}], "coverage": {"scope": "structured_record", "completeness": "complete", "method": null, "pages_total": null, "pages_read": null, "text_truncated": false, "warnings": []}}
+      ],
+      "expected": {"method": "literal_fields_v1", "items": [{"label": "Status", "status": "same", "reason": null, "left_evidence_ids": ["record:10000000-0000-4000-8000-000000000602/status/0"], "right_evidence_ids": ["record:10000000-0000-4000-8000-000000000601/status/0"]}, {"label": "Title", "status": "same", "reason": null, "left_evidence_ids": ["record:10000000-0000-4000-8000-000000000602/title/0"], "right_evidence_ids": ["record:10000000-0000-4000-8000-000000000601/title/0"]}]}
+    },
+    {
+      "name": "typed_boolean_number_changed",
+      "sources": [
+        {"source": {"kind": "record", "id": "10000000-0000-4000-8000-000000000701"}, "family_id": "20000000-0000-4000-8000-000000000001", "member_id": "30000000-0000-4000-8000-000000000001", "record_type": "condition", "title": "Current metric", "occurred_on": "2026-08-15", "canonical": {"status": 0, "title": "Metric X"}, "revision": "fixture-current-zero", "blocks": [{"id": "record:10000000-0000-4000-8000-000000000701/status/0", "source": {"kind": "record", "id": "10000000-0000-4000-8000-000000000701"}, "label": "status", "field_path": "/status", "text": "status: 0"}, {"id": "record:10000000-0000-4000-8000-000000000701/title/0", "source": {"kind": "record", "id": "10000000-0000-4000-8000-000000000701"}, "label": "title", "field_path": "/title", "text": "title: Metric X"}], "coverage": {"scope": "structured_record", "completeness": "complete", "method": null, "pages_total": null, "pages_read": null, "text_truncated": false, "warnings": []}},
+        {"source": {"kind": "record", "id": "10000000-0000-4000-8000-000000000702"}, "family_id": "20000000-0000-4000-8000-000000000001", "member_id": "30000000-0000-4000-8000-000000000001", "record_type": "condition", "title": "Earlier metric", "occurred_on": "2025-08-15", "canonical": {"status": false, "title": "Metric X"}, "revision": "fixture-earlier-false", "blocks": [{"id": "record:10000000-0000-4000-8000-000000000702/status/0", "source": {"kind": "record", "id": "10000000-0000-4000-8000-000000000702"}, "label": "status", "field_path": "/status", "text": "status: false"}, {"id": "record:10000000-0000-4000-8000-000000000702/title/0", "source": {"kind": "record", "id": "10000000-0000-4000-8000-000000000702"}, "label": "title", "field_path": "/title", "text": "title: Metric X"}], "coverage": {"scope": "structured_record", "completeness": "complete", "method": null, "pages_total": null, "pages_read": null, "text_truncated": false, "warnings": []}}
+      ],
+      "expected": {"method": "literal_fields_v1", "items": [{"label": "Status", "status": "changed", "reason": null, "left_evidence_ids": ["record:10000000-0000-4000-8000-000000000702/status/0"], "right_evidence_ids": ["record:10000000-0000-4000-8000-000000000701/status/0"]}, {"label": "Title", "status": "same", "reason": null, "left_evidence_ids": ["record:10000000-0000-4000-8000-000000000702/title/0"], "right_evidence_ids": ["record:10000000-0000-4000-8000-000000000701/title/0"]}]}
+    },
+    {
+      "name": "typed_string_whitespace_changed",
+      "sources": [
+        {"source": {"kind": "record", "id": "10000000-0000-4000-8000-000000000801"}, "family_id": "20000000-0000-4000-8000-000000000001", "member_id": "30000000-0000-4000-8000-000000000001", "record_type": "condition", "title": "Current metric", "occurred_on": "2026-08-15", "canonical": {"status": "active ", "title": "Metric X"}, "revision": "fixture-current-string-space", "blocks": [{"id": "record:10000000-0000-4000-8000-000000000801/status/0", "source": {"kind": "record", "id": "10000000-0000-4000-8000-000000000801"}, "label": "status", "field_path": "/status", "text": "status: active "}, {"id": "record:10000000-0000-4000-8000-000000000801/title/0", "source": {"kind": "record", "id": "10000000-0000-4000-8000-000000000801"}, "label": "title", "field_path": "/title", "text": "title: Metric X"}], "coverage": {"scope": "structured_record", "completeness": "complete", "method": null, "pages_total": null, "pages_read": null, "text_truncated": false, "warnings": []}},
+        {"source": {"kind": "record", "id": "10000000-0000-4000-8000-000000000802"}, "family_id": "20000000-0000-4000-8000-000000000001", "member_id": "30000000-0000-4000-8000-000000000001", "record_type": "condition", "title": "Earlier metric", "occurred_on": "2025-08-15", "canonical": {"status": "active", "title": "Metric X"}, "revision": "fixture-earlier-string", "blocks": [{"id": "record:10000000-0000-4000-8000-000000000802/status/0", "source": {"kind": "record", "id": "10000000-0000-4000-8000-000000000802"}, "label": "status", "field_path": "/status", "text": "status: active"}, {"id": "record:10000000-0000-4000-8000-000000000802/title/0", "source": {"kind": "record", "id": "10000000-0000-4000-8000-000000000802"}, "label": "title", "field_path": "/title", "text": "title: Metric X"}], "coverage": {"scope": "structured_record", "completeness": "complete", "method": null, "pages_total": null, "pages_read": null, "text_truncated": false, "warnings": []}}
+      ],
+      "expected": {"method": "literal_fields_v1", "items": [{"label": "Status", "status": "changed", "reason": null, "left_evidence_ids": ["record:10000000-0000-4000-8000-000000000802/status/0"], "right_evidence_ids": ["record:10000000-0000-4000-8000-000000000801/status/0"]}, {"label": "Title", "status": "same", "reason": null, "left_evidence_ids": ["record:10000000-0000-4000-8000-000000000802/title/0"], "right_evidence_ids": ["record:10000000-0000-4000-8000-000000000801/title/0"]}]}
+    },
+    {
+      "name": "canonical_evidence_mismatch",
+      "sources": [
+        {"source": {"kind": "record", "id": "10000000-0000-4000-8000-000000000901"}, "family_id": "20000000-0000-4000-8000-000000000001", "member_id": "30000000-0000-4000-8000-000000000001", "record_type": "condition", "title": "Current metric", "occurred_on": "2026-08-15", "canonical": {"status": 2, "title": "Metric X"}, "revision": "fixture-current-mismatch", "blocks": [{"id": "record:10000000-0000-4000-8000-000000000901/status/0", "source": {"kind": "record", "id": "10000000-0000-4000-8000-000000000901"}, "label": "status", "field_path": "/status", "text": "status: 3"}, {"id": "record:10000000-0000-4000-8000-000000000901/title/0", "source": {"kind": "record", "id": "10000000-0000-4000-8000-000000000901"}, "label": "title", "field_path": "/title", "text": "title: Metric X"}], "coverage": {"scope": "structured_record", "completeness": "complete", "method": null, "pages_total": null, "pages_read": null, "text_truncated": false, "warnings": []}},
+        {"source": {"kind": "record", "id": "10000000-0000-4000-8000-000000000902"}, "family_id": "20000000-0000-4000-8000-000000000001", "member_id": "30000000-0000-4000-8000-000000000001", "record_type": "condition", "title": "Earlier metric", "occurred_on": "2025-08-15", "canonical": {"status": 1, "title": "Metric X"}, "revision": "fixture-earlier-match", "blocks": [{"id": "record:10000000-0000-4000-8000-000000000902/status/0", "source": {"kind": "record", "id": "10000000-0000-4000-8000-000000000902"}, "label": "status", "field_path": "/status", "text": "status: 1"}, {"id": "record:10000000-0000-4000-8000-000000000902/title/0", "source": {"kind": "record", "id": "10000000-0000-4000-8000-000000000902"}, "label": "title", "field_path": "/title", "text": "title: Metric X"}], "coverage": {"scope": "structured_record", "completeness": "complete", "method": null, "pages_total": null, "pages_read": null, "text_truncated": false, "warnings": []}}
+      ],
+      "expected": {"method": "literal_fields_v1", "items": [{"label": "Status", "status": "cannot_compare", "reason": "not_recorded_in_selection", "left_evidence_ids": ["record:10000000-0000-4000-8000-000000000902/status/0"], "right_evidence_ids": ["record:10000000-0000-4000-8000-000000000901/status/0"]}, {"label": "Title", "status": "same", "reason": null, "left_evidence_ids": ["record:10000000-0000-4000-8000-000000000902/title/0"], "right_evidence_ids": ["record:10000000-0000-4000-8000-000000000901/title/0"]}]}
+    },
+    {
+      "name": "safe_integer_boundary_changed",
+      "sources": [
+        {"source": {"kind": "record", "id": "10000000-0000-4000-8000-000000001001"}, "family_id": "20000000-0000-4000-8000-000000000001", "member_id": "30000000-0000-4000-8000-000000000001", "record_type": "condition", "title": "Current metric", "occurred_on": "2026-08-15", "canonical": {"status": 9007199254740991, "title": "Metric X"}, "revision": "fixture-current-safe-boundary", "blocks": [{"id": "record:10000000-0000-4000-8000-000000001001/status/0", "source": {"kind": "record", "id": "10000000-0000-4000-8000-000000001001"}, "label": "status", "field_path": "/status", "text": "status: 9007199254740991"}, {"id": "record:10000000-0000-4000-8000-000000001001/title/0", "source": {"kind": "record", "id": "10000000-0000-4000-8000-000000001001"}, "label": "title", "field_path": "/title", "text": "title: Metric X"}], "coverage": {"scope": "structured_record", "completeness": "complete", "method": null, "pages_total": null, "pages_read": null, "text_truncated": false, "warnings": []}},
+        {"source": {"kind": "record", "id": "10000000-0000-4000-8000-000000001002"}, "family_id": "20000000-0000-4000-8000-000000000001", "member_id": "30000000-0000-4000-8000-000000000001", "record_type": "condition", "title": "Earlier metric", "occurred_on": "2025-08-15", "canonical": {"status": 9007199254740990, "title": "Metric X"}, "revision": "fixture-earlier-safe-boundary", "blocks": [{"id": "record:10000000-0000-4000-8000-000000001002/status/0", "source": {"kind": "record", "id": "10000000-0000-4000-8000-000000001002"}, "label": "status", "field_path": "/status", "text": "status: 9007199254740990"}, {"id": "record:10000000-0000-4000-8000-000000001002/title/0", "source": {"kind": "record", "id": "10000000-0000-4000-8000-000000001002"}, "label": "title", "field_path": "/title", "text": "title: Metric X"}], "coverage": {"scope": "structured_record", "completeness": "complete", "method": null, "pages_total": null, "pages_read": null, "text_truncated": false, "warnings": []}}
+      ],
+      "expected": {"method": "literal_fields_v1", "items": [{"label": "Status", "status": "changed", "reason": null, "left_evidence_ids": ["record:10000000-0000-4000-8000-000000001002/status/0"], "right_evidence_ids": ["record:10000000-0000-4000-8000-000000001001/status/0"]}, {"label": "Title", "status": "same", "reason": null, "left_evidence_ids": ["record:10000000-0000-4000-8000-000000001002/title/0"], "right_evidence_ids": ["record:10000000-0000-4000-8000-000000001001/title/0"]}]}
+    },
+    {
+      "name": "unsupported_numeric_precision",
+      "sources": [
+        {"source": {"kind": "record", "id": "10000000-0000-4000-8000-000000001101"}, "family_id": "20000000-0000-4000-8000-000000000001", "member_id": "30000000-0000-4000-8000-000000000001", "record_type": "condition", "title": "Current metric", "occurred_on": "2026-08-15", "canonical": {"status": 9007199254740993, "title": "Metric X"}, "revision": "fixture-current-unsupported-precision", "blocks": [{"id": "record:10000000-0000-4000-8000-000000001101/status/0", "source": {"kind": "record", "id": "10000000-0000-4000-8000-000000001101"}, "label": "status", "field_path": "/status", "text": "status: 9007199254740993"}, {"id": "record:10000000-0000-4000-8000-000000001101/title/0", "source": {"kind": "record", "id": "10000000-0000-4000-8000-000000001101"}, "label": "title", "field_path": "/title", "text": "title: Metric X"}], "coverage": {"scope": "structured_record", "completeness": "complete", "method": null, "pages_total": null, "pages_read": null, "text_truncated": false, "warnings": []}},
+        {"source": {"kind": "record", "id": "10000000-0000-4000-8000-000000001102"}, "family_id": "20000000-0000-4000-8000-000000000001", "member_id": "30000000-0000-4000-8000-000000000001", "record_type": "condition", "title": "Earlier metric", "occurred_on": "2025-08-15", "canonical": {"status": 9007199254740992, "title": "Metric X"}, "revision": "fixture-earlier-unsupported-precision", "blocks": [{"id": "record:10000000-0000-4000-8000-000000001102/status/0", "source": {"kind": "record", "id": "10000000-0000-4000-8000-000000001102"}, "label": "status", "field_path": "/status", "text": "status: 9007199254740992"}, {"id": "record:10000000-0000-4000-8000-000000001102/title/0", "source": {"kind": "record", "id": "10000000-0000-4000-8000-000000001102"}, "label": "title", "field_path": "/title", "text": "title: Metric X"}], "coverage": {"scope": "structured_record", "completeness": "complete", "method": null, "pages_total": null, "pages_read": null, "text_truncated": false, "warnings": []}}
+      ],
+      "expected": {"method": "literal_fields_v1", "items": [{"label": "Selected records", "status": "cannot_compare", "reason": "unsupported_numeric_precision", "left_evidence_ids": ["record:10000000-0000-4000-8000-000000001102/status/0", "record:10000000-0000-4000-8000-000000001102/title/0"], "right_evidence_ids": ["record:10000000-0000-4000-8000-000000001101/status/0", "record:10000000-0000-4000-8000-000000001101/title/0"]}]}
+    },
+    {
+      "name": "nested_numeric_overflow_mismatch",
+      "sources": [
+        {"source": {"kind": "record", "id": "10000000-0000-4000-8000-000000001201"}, "family_id": "20000000-0000-4000-8000-000000000001", "member_id": "30000000-0000-4000-8000-000000000001", "record_type": "condition", "title": "Current metric", "occurred_on": "2026-08-15", "canonical": {"details": {"negative": null, "positive": null}, "title": "Metric X"}, "revision": "fixture-current-overflow-mismatch", "blocks": [{"id": "record:10000000-0000-4000-8000-000000001201/details/0", "source": {"kind": "record", "id": "10000000-0000-4000-8000-000000001201"}, "label": "details", "field_path": "/details", "text": "details: {\"negative\":-1e999,\"positive\":1e999}"}, {"id": "record:10000000-0000-4000-8000-000000001201/title/0", "source": {"kind": "record", "id": "10000000-0000-4000-8000-000000001201"}, "label": "title", "field_path": "/title", "text": "title: Metric X"}], "coverage": {"scope": "structured_record", "completeness": "complete", "method": null, "pages_total": null, "pages_read": null, "text_truncated": false, "warnings": []}},
+        {"source": {"kind": "record", "id": "10000000-0000-4000-8000-000000001202"}, "family_id": "20000000-0000-4000-8000-000000000001", "member_id": "30000000-0000-4000-8000-000000000001", "record_type": "condition", "title": "Earlier metric", "occurred_on": "2025-08-15", "canonical": {"details": {"negative": 0, "positive": 0}, "title": "Metric X"}, "revision": "fixture-earlier-overflow-match", "blocks": [{"id": "record:10000000-0000-4000-8000-000000001202/details/0", "source": {"kind": "record", "id": "10000000-0000-4000-8000-000000001202"}, "label": "details", "field_path": "/details", "text": "details: {\"negative\":0,\"positive\":0}"}, {"id": "record:10000000-0000-4000-8000-000000001202/title/0", "source": {"kind": "record", "id": "10000000-0000-4000-8000-000000001202"}, "label": "title", "field_path": "/title", "text": "title: Metric X"}], "coverage": {"scope": "structured_record", "completeness": "complete", "method": null, "pages_total": null, "pages_read": null, "text_truncated": false, "warnings": []}}
+      ],
+      "expected": {"method": "literal_fields_v1", "items": [{"label": "Details", "status": "cannot_compare", "reason": "not_recorded_in_selection", "left_evidence_ids": ["record:10000000-0000-4000-8000-000000001202/details/0"], "right_evidence_ids": ["record:10000000-0000-4000-8000-000000001201/details/0"]}, {"label": "Title", "status": "same", "reason": null, "left_evidence_ids": ["record:10000000-0000-4000-8000-000000001202/title/0"], "right_evidence_ids": ["record:10000000-0000-4000-8000-000000001201/title/0"]}]}
+    },
+    {
+      "name": "precision_metadata_omitted",
+      "sources": [
+        {
+          "source": {
+            "kind": "record",
+            "id": "10000000-0000-4000-8000-000000001302"
+          },
+          "family_id": "20000000-0000-4000-8000-000000000001",
+          "member_id": "30000000-0000-4000-8000-000000000001",
+          "record_type": "condition",
+          "title": "Condition X",
+          "occurred_on": "2021-01-01",
+          "canonical": {
+            "title": "Condition X",
+            "code_system": "icd10",
+            "code": "X",
+            "status": "resolved",
+            "date_precision": "day",
+            "occurred_year": null
+          },
+          "revision": "fixture-precision-current",
+          "blocks": [
+            {
+              "id": "record:10000000-0000-4000-8000-000000001302/title/0",
+              "source": {
+                "kind": "record",
+                "id": "10000000-0000-4000-8000-000000001302"
+              },
+              "label": "title",
+              "text": "title: Condition X",
+              "field_path": "/title"
+            },
+            {
+              "id": "record:10000000-0000-4000-8000-000000001302/code_system/0",
+              "source": {
+                "kind": "record",
+                "id": "10000000-0000-4000-8000-000000001302"
+              },
+              "label": "code system",
+              "text": "code_system: icd10",
+              "field_path": "/code_system"
+            },
+            {
+              "id": "record:10000000-0000-4000-8000-000000001302/code/0",
+              "source": {
+                "kind": "record",
+                "id": "10000000-0000-4000-8000-000000001302"
+              },
+              "label": "code",
+              "text": "code: X",
+              "field_path": "/code"
+            },
+            {
+              "id": "record:10000000-0000-4000-8000-000000001302/status/0",
+              "source": {
+                "kind": "record",
+                "id": "10000000-0000-4000-8000-000000001302"
+              },
+              "label": "status",
+              "text": "status: resolved",
+              "field_path": "/status"
+            },
+            {
+              "id": "record:10000000-0000-4000-8000-000000001302/date_precision/0",
+              "source": {
+                "kind": "record",
+                "id": "10000000-0000-4000-8000-000000001302"
+              },
+              "label": "date precision",
+              "text": "date_precision: day",
+              "field_path": "/date_precision"
+            },
+            {
+              "id": "record:10000000-0000-4000-8000-000000001302/occurred_year/0",
+              "source": {
+                "kind": "record",
+                "id": "10000000-0000-4000-8000-000000001302"
+              },
+              "label": "occurred year",
+              "text": "occurred_year: null",
+              "field_path": "/occurred_year"
+            }
+          ],
+          "coverage": {
+            "scope": "structured_record",
+            "completeness": "complete",
+            "method": null,
+            "pages_total": null,
+            "pages_read": null,
+            "text_truncated": false,
+            "warnings": []
+          }
+        },
+        {
+          "source": {
+            "kind": "record",
+            "id": "10000000-0000-4000-8000-000000001301"
+          },
+          "family_id": "20000000-0000-4000-8000-000000000001",
+          "member_id": "30000000-0000-4000-8000-000000000001",
+          "record_type": "condition",
+          "title": "Condition X",
+          "occurred_on": "2020-01-01",
+          "canonical": {
+            "title": "Condition X",
+            "code_system": "icd10",
+            "code": "X",
+            "status": "active",
+            "date_precision": "day",
+            "occurred_year": null
+          },
+          "revision": "fixture-precision-earlier",
+          "blocks": [
+            {
+              "id": "record:10000000-0000-4000-8000-000000001301/title/0",
+              "source": {
+                "kind": "record",
+                "id": "10000000-0000-4000-8000-000000001301"
+              },
+              "label": "title",
+              "text": "title: Condition X",
+              "field_path": "/title"
+            },
+            {
+              "id": "record:10000000-0000-4000-8000-000000001301/code_system/0",
+              "source": {
+                "kind": "record",
+                "id": "10000000-0000-4000-8000-000000001301"
+              },
+              "label": "code system",
+              "text": "code_system: icd10",
+              "field_path": "/code_system"
+            },
+            {
+              "id": "record:10000000-0000-4000-8000-000000001301/code/0",
+              "source": {
+                "kind": "record",
+                "id": "10000000-0000-4000-8000-000000001301"
+              },
+              "label": "code",
+              "text": "code: X",
+              "field_path": "/code"
+            },
+            {
+              "id": "record:10000000-0000-4000-8000-000000001301/status/0",
+              "source": {
+                "kind": "record",
+                "id": "10000000-0000-4000-8000-000000001301"
+              },
+              "label": "status",
+              "text": "status: active",
+              "field_path": "/status"
+            },
+            {
+              "id": "record:10000000-0000-4000-8000-000000001301/date_precision/0",
+              "source": {
+                "kind": "record",
+                "id": "10000000-0000-4000-8000-000000001301"
+              },
+              "label": "date precision",
+              "text": "date_precision: day",
+              "field_path": "/date_precision"
+            },
+            {
+              "id": "record:10000000-0000-4000-8000-000000001301/occurred_year/0",
+              "source": {
+                "kind": "record",
+                "id": "10000000-0000-4000-8000-000000001301"
+              },
+              "label": "occurred year",
+              "text": "occurred_year: null",
+              "field_path": "/occurred_year"
+            }
+          ],
+          "coverage": {
+            "scope": "structured_record",
+            "completeness": "complete",
+            "method": null,
+            "pages_total": null,
+            "pages_read": null,
+            "text_truncated": false,
+            "warnings": []
+          }
+        }
+      ],
+      "expected": {
+        "method": "literal_fields_v1",
+        "items": [
+          {
+            "label": "Status",
+            "status": "changed",
+            "reason": null,
+            "left_evidence_ids": [
+              "record:10000000-0000-4000-8000-000000001301/status/0"
+            ],
+            "right_evidence_ids": [
+              "record:10000000-0000-4000-8000-000000001302/status/0"
+            ]
+          },
+          {
+            "label": "Title",
+            "status": "same",
+            "reason": null,
+            "left_evidence_ids": [
+              "record:10000000-0000-4000-8000-000000001301/title/0"
+            ],
+            "right_evidence_ids": [
+              "record:10000000-0000-4000-8000-000000001302/title/0"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "year_chronology_unknown",
+      "sources": [
+        {
+          "source": {
+            "kind": "record",
+            "id": "10000000-0000-4000-8000-000000001402"
+          },
+          "family_id": "20000000-0000-4000-8000-000000000001",
+          "member_id": "30000000-0000-4000-8000-000000000001",
+          "record_type": "condition",
+          "title": "Condition X",
+          "occurred_on": null,
+          "canonical": {
+            "title": "Condition X",
+            "date_precision": "year",
+            "occurred_year": 2015,
+            "occurred_on_approximate": false
+          },
+          "revision": "fixture-year_chronology_unknown-current",
+          "blocks": [
+            {
+              "id": "record:10000000-0000-4000-8000-000000001402/title/0",
+              "source": {
+                "kind": "record",
+                "id": "10000000-0000-4000-8000-000000001402"
+              },
+              "label": "title",
+              "text": "title: Condition X",
+              "field_path": "/title"
+            },
+            {
+              "id": "record:10000000-0000-4000-8000-000000001402/date_precision/0",
+              "source": {
+                "kind": "record",
+                "id": "10000000-0000-4000-8000-000000001402"
+              },
+              "label": "date precision",
+              "text": "date_precision: year",
+              "field_path": "/date_precision"
+            },
+            {
+              "id": "record:10000000-0000-4000-8000-000000001402/occurred_year/0",
+              "source": {
+                "kind": "record",
+                "id": "10000000-0000-4000-8000-000000001402"
+              },
+              "label": "occurred year",
+              "text": "occurred_year: 2015",
+              "field_path": "/occurred_year"
+            },
+            {
+              "id": "record:10000000-0000-4000-8000-000000001402/occurred_on_approximate/0",
+              "source": {
+                "kind": "record",
+                "id": "10000000-0000-4000-8000-000000001402"
+              },
+              "label": "occurred on approximate",
+              "text": "occurred_on_approximate: false",
+              "field_path": "/occurred_on_approximate"
+            }
+          ],
+          "coverage": {
+            "scope": "structured_record",
+            "completeness": "complete",
+            "method": null,
+            "pages_total": null,
+            "pages_read": null,
+            "text_truncated": false,
+            "warnings": []
+          }
+        },
+        {
+          "source": {
+            "kind": "record",
+            "id": "10000000-0000-4000-8000-000000001401"
+          },
+          "family_id": "20000000-0000-4000-8000-000000000001",
+          "member_id": "30000000-0000-4000-8000-000000000001",
+          "record_type": "condition",
+          "title": "Condition X",
+          "occurred_on": null,
+          "canonical": {
+            "title": "Condition X",
+            "date_precision": "year",
+            "occurred_year": 2015,
+            "occurred_on_approximate": false
+          },
+          "revision": "fixture-year_chronology_unknown-earlier",
+          "blocks": [
+            {
+              "id": "record:10000000-0000-4000-8000-000000001401/title/0",
+              "source": {
+                "kind": "record",
+                "id": "10000000-0000-4000-8000-000000001401"
+              },
+              "label": "title",
+              "text": "title: Condition X",
+              "field_path": "/title"
+            },
+            {
+              "id": "record:10000000-0000-4000-8000-000000001401/date_precision/0",
+              "source": {
+                "kind": "record",
+                "id": "10000000-0000-4000-8000-000000001401"
+              },
+              "label": "date precision",
+              "text": "date_precision: year",
+              "field_path": "/date_precision"
+            },
+            {
+              "id": "record:10000000-0000-4000-8000-000000001401/occurred_year/0",
+              "source": {
+                "kind": "record",
+                "id": "10000000-0000-4000-8000-000000001401"
+              },
+              "label": "occurred year",
+              "text": "occurred_year: 2015",
+              "field_path": "/occurred_year"
+            },
+            {
+              "id": "record:10000000-0000-4000-8000-000000001401/occurred_on_approximate/0",
+              "source": {
+                "kind": "record",
+                "id": "10000000-0000-4000-8000-000000001401"
+              },
+              "label": "occurred on approximate",
+              "text": "occurred_on_approximate: false",
+              "field_path": "/occurred_on_approximate"
+            }
+          ],
+          "coverage": {
+            "scope": "structured_record",
+            "completeness": "complete",
+            "method": null,
+            "pages_total": null,
+            "pages_read": null,
+            "text_truncated": false,
+            "warnings": []
+          }
+        }
+      ],
+      "expected": {
+        "method": "literal_fields_v1",
+        "items": [
+          {
+            "label": "Selected records",
+            "status": "cannot_compare",
+            "reason": "chronology_unknown",
+            "left_evidence_ids": [
+              "record:10000000-0000-4000-8000-000000001401/title/0",
+              "record:10000000-0000-4000-8000-000000001401/date_precision/0",
+              "record:10000000-0000-4000-8000-000000001401/occurred_year/0",
+              "record:10000000-0000-4000-8000-000000001401/occurred_on_approximate/0"
+            ],
+            "right_evidence_ids": [
+              "record:10000000-0000-4000-8000-000000001402/title/0",
+              "record:10000000-0000-4000-8000-000000001402/date_precision/0",
+              "record:10000000-0000-4000-8000-000000001402/occurred_year/0",
+              "record:10000000-0000-4000-8000-000000001402/occurred_on_approximate/0"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "approximate_year_chronology_unknown",
+      "sources": [
+        {
+          "source": {
+            "kind": "record",
+            "id": "10000000-0000-4000-8000-000000001412"
+          },
+          "family_id": "20000000-0000-4000-8000-000000000001",
+          "member_id": "30000000-0000-4000-8000-000000000001",
+          "record_type": "condition",
+          "title": "Condition X",
+          "occurred_on": null,
+          "canonical": {
+            "title": "Condition X",
+            "date_precision": "year",
+            "occurred_year": 2015,
+            "occurred_on_approximate": true
+          },
+          "revision": "fixture-approximate_year_chronology_unknown-current",
+          "blocks": [
+            {
+              "id": "record:10000000-0000-4000-8000-000000001412/title/0",
+              "source": {
+                "kind": "record",
+                "id": "10000000-0000-4000-8000-000000001412"
+              },
+              "label": "title",
+              "text": "title: Condition X",
+              "field_path": "/title"
+            },
+            {
+              "id": "record:10000000-0000-4000-8000-000000001412/date_precision/0",
+              "source": {
+                "kind": "record",
+                "id": "10000000-0000-4000-8000-000000001412"
+              },
+              "label": "date precision",
+              "text": "date_precision: year",
+              "field_path": "/date_precision"
+            },
+            {
+              "id": "record:10000000-0000-4000-8000-000000001412/occurred_year/0",
+              "source": {
+                "kind": "record",
+                "id": "10000000-0000-4000-8000-000000001412"
+              },
+              "label": "occurred year",
+              "text": "occurred_year: 2015",
+              "field_path": "/occurred_year"
+            },
+            {
+              "id": "record:10000000-0000-4000-8000-000000001412/occurred_on_approximate/0",
+              "source": {
+                "kind": "record",
+                "id": "10000000-0000-4000-8000-000000001412"
+              },
+              "label": "occurred on approximate",
+              "text": "occurred_on_approximate: true",
+              "field_path": "/occurred_on_approximate"
+            }
+          ],
+          "coverage": {
+            "scope": "structured_record",
+            "completeness": "complete",
+            "method": null,
+            "pages_total": null,
+            "pages_read": null,
+            "text_truncated": false,
+            "warnings": []
+          }
+        },
+        {
+          "source": {
+            "kind": "record",
+            "id": "10000000-0000-4000-8000-000000001411"
+          },
+          "family_id": "20000000-0000-4000-8000-000000000001",
+          "member_id": "30000000-0000-4000-8000-000000000001",
+          "record_type": "condition",
+          "title": "Condition X",
+          "occurred_on": null,
+          "canonical": {
+            "title": "Condition X",
+            "date_precision": "year",
+            "occurred_year": 2015,
+            "occurred_on_approximate": true
+          },
+          "revision": "fixture-approximate_year_chronology_unknown-earlier",
+          "blocks": [
+            {
+              "id": "record:10000000-0000-4000-8000-000000001411/title/0",
+              "source": {
+                "kind": "record",
+                "id": "10000000-0000-4000-8000-000000001411"
+              },
+              "label": "title",
+              "text": "title: Condition X",
+              "field_path": "/title"
+            },
+            {
+              "id": "record:10000000-0000-4000-8000-000000001411/date_precision/0",
+              "source": {
+                "kind": "record",
+                "id": "10000000-0000-4000-8000-000000001411"
+              },
+              "label": "date precision",
+              "text": "date_precision: year",
+              "field_path": "/date_precision"
+            },
+            {
+              "id": "record:10000000-0000-4000-8000-000000001411/occurred_year/0",
+              "source": {
+                "kind": "record",
+                "id": "10000000-0000-4000-8000-000000001411"
+              },
+              "label": "occurred year",
+              "text": "occurred_year: 2015",
+              "field_path": "/occurred_year"
+            },
+            {
+              "id": "record:10000000-0000-4000-8000-000000001411/occurred_on_approximate/0",
+              "source": {
+                "kind": "record",
+                "id": "10000000-0000-4000-8000-000000001411"
+              },
+              "label": "occurred on approximate",
+              "text": "occurred_on_approximate: true",
+              "field_path": "/occurred_on_approximate"
+            }
+          ],
+          "coverage": {
+            "scope": "structured_record",
+            "completeness": "complete",
+            "method": null,
+            "pages_total": null,
+            "pages_read": null,
+            "text_truncated": false,
+            "warnings": []
+          }
+        }
+      ],
+      "expected": {
+        "method": "literal_fields_v1",
+        "items": [
+          {
+            "label": "Selected records",
+            "status": "cannot_compare",
+            "reason": "chronology_unknown",
+            "left_evidence_ids": [
+              "record:10000000-0000-4000-8000-000000001411/title/0",
+              "record:10000000-0000-4000-8000-000000001411/date_precision/0",
+              "record:10000000-0000-4000-8000-000000001411/occurred_year/0",
+              "record:10000000-0000-4000-8000-000000001411/occurred_on_approximate/0"
+            ],
+            "right_evidence_ids": [
+              "record:10000000-0000-4000-8000-000000001412/title/0",
+              "record:10000000-0000-4000-8000-000000001412/date_precision/0",
+              "record:10000000-0000-4000-8000-000000001412/occurred_year/0",
+              "record:10000000-0000-4000-8000-000000001412/occurred_on_approximate/0"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "unknown_date_chronology_unknown",
+      "sources": [
+        {
+          "source": {
+            "kind": "record",
+            "id": "10000000-0000-4000-8000-000000001422"
+          },
+          "family_id": "20000000-0000-4000-8000-000000000001",
+          "member_id": "30000000-0000-4000-8000-000000000001",
+          "record_type": "condition",
+          "title": "Condition X",
+          "occurred_on": null,
+          "canonical": {
+            "title": "Condition X",
+            "date_precision": "unknown",
+            "occurred_year": null,
+            "occurred_on_approximate": false
+          },
+          "revision": "fixture-unknown_date_chronology_unknown-current",
+          "blocks": [
+            {
+              "id": "record:10000000-0000-4000-8000-000000001422/title/0",
+              "source": {
+                "kind": "record",
+                "id": "10000000-0000-4000-8000-000000001422"
+              },
+              "label": "title",
+              "text": "title: Condition X",
+              "field_path": "/title"
+            },
+            {
+              "id": "record:10000000-0000-4000-8000-000000001422/date_precision/0",
+              "source": {
+                "kind": "record",
+                "id": "10000000-0000-4000-8000-000000001422"
+              },
+              "label": "date precision",
+              "text": "date_precision: unknown",
+              "field_path": "/date_precision"
+            },
+            {
+              "id": "record:10000000-0000-4000-8000-000000001422/occurred_year/0",
+              "source": {
+                "kind": "record",
+                "id": "10000000-0000-4000-8000-000000001422"
+              },
+              "label": "occurred year",
+              "text": "occurred_year: null",
+              "field_path": "/occurred_year"
+            },
+            {
+              "id": "record:10000000-0000-4000-8000-000000001422/occurred_on_approximate/0",
+              "source": {
+                "kind": "record",
+                "id": "10000000-0000-4000-8000-000000001422"
+              },
+              "label": "occurred on approximate",
+              "text": "occurred_on_approximate: false",
+              "field_path": "/occurred_on_approximate"
+            }
+          ],
+          "coverage": {
+            "scope": "structured_record",
+            "completeness": "complete",
+            "method": null,
+            "pages_total": null,
+            "pages_read": null,
+            "text_truncated": false,
+            "warnings": []
+          }
+        },
+        {
+          "source": {
+            "kind": "record",
+            "id": "10000000-0000-4000-8000-000000001421"
+          },
+          "family_id": "20000000-0000-4000-8000-000000000001",
+          "member_id": "30000000-0000-4000-8000-000000000001",
+          "record_type": "condition",
+          "title": "Condition X",
+          "occurred_on": null,
+          "canonical": {
+            "title": "Condition X",
+            "date_precision": "unknown",
+            "occurred_year": null,
+            "occurred_on_approximate": false
+          },
+          "revision": "fixture-unknown_date_chronology_unknown-earlier",
+          "blocks": [
+            {
+              "id": "record:10000000-0000-4000-8000-000000001421/title/0",
+              "source": {
+                "kind": "record",
+                "id": "10000000-0000-4000-8000-000000001421"
+              },
+              "label": "title",
+              "text": "title: Condition X",
+              "field_path": "/title"
+            },
+            {
+              "id": "record:10000000-0000-4000-8000-000000001421/date_precision/0",
+              "source": {
+                "kind": "record",
+                "id": "10000000-0000-4000-8000-000000001421"
+              },
+              "label": "date precision",
+              "text": "date_precision: unknown",
+              "field_path": "/date_precision"
+            },
+            {
+              "id": "record:10000000-0000-4000-8000-000000001421/occurred_year/0",
+              "source": {
+                "kind": "record",
+                "id": "10000000-0000-4000-8000-000000001421"
+              },
+              "label": "occurred year",
+              "text": "occurred_year: null",
+              "field_path": "/occurred_year"
+            },
+            {
+              "id": "record:10000000-0000-4000-8000-000000001421/occurred_on_approximate/0",
+              "source": {
+                "kind": "record",
+                "id": "10000000-0000-4000-8000-000000001421"
+              },
+              "label": "occurred on approximate",
+              "text": "occurred_on_approximate: false",
+              "field_path": "/occurred_on_approximate"
+            }
+          ],
+          "coverage": {
+            "scope": "structured_record",
+            "completeness": "complete",
+            "method": null,
+            "pages_total": null,
+            "pages_read": null,
+            "text_truncated": false,
+            "warnings": []
+          }
+        }
+      ],
+      "expected": {
+        "method": "literal_fields_v1",
+        "items": [
+          {
+            "label": "Selected records",
+            "status": "cannot_compare",
+            "reason": "chronology_unknown",
+            "left_evidence_ids": [
+              "record:10000000-0000-4000-8000-000000001421/title/0",
+              "record:10000000-0000-4000-8000-000000001421/date_precision/0",
+              "record:10000000-0000-4000-8000-000000001421/occurred_year/0",
+              "record:10000000-0000-4000-8000-000000001421/occurred_on_approximate/0"
+            ],
+            "right_evidence_ids": [
+              "record:10000000-0000-4000-8000-000000001422/title/0",
+              "record:10000000-0000-4000-8000-000000001422/date_precision/0",
+              "record:10000000-0000-4000-8000-000000001422/occurred_year/0",
+              "record:10000000-0000-4000-8000-000000001422/occurred_on_approximate/0"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

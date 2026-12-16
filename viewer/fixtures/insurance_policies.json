@@ -1,0 +1,19 @@
+[
+  {
+    "id": "0a0b0401-0000-4000-8000-000000000401",
+    "member_id": "11111111-1111-4111-8111-111111111111",
+    "insurer": "Helvetia Health",
+    "plan_name": "Standard",
+    "policy_number": "HH-4471902",
+    "group_number": null,
+    "member_number": "4471902-01",
+    "coverage_type": "health",
+    "renewal_date": "2027-01-01",
+    "premium": 412.5,
+    "deductible": 2500,
+    "out_of_pocket_max": 5000,
+    "currency": "CHF",
+    "coverage_notes": null,
+    "created_at": "2026-07-21T09:15:00+00:00"
+  }
+]

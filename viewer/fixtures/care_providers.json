@@ -1,0 +1,16 @@
+[
+  {
+    "id": "0a0b0004-0000-4000-8000-000000000004",
+    "member_id": "11111111-1111-4111-8111-111111111111",
+    "name": "Dr Anwar Hassan",
+    "specialty": "General practice",
+    "phone": "+44 20 7946 0100",
+    "email": "reception@bergpraxis.example",
+    "address": "Bergstrasse 4, 8001 Zürich",
+    "notes": "Asthma reviews every spring.",
+    "record_ids": [
+      "0a0b0101-0000-4000-8000-000000000101"
+    ],
+    "created_at": "2026-07-21T09:15:00+00:00"
+  }
+]

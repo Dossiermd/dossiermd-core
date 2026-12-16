@@ -1,0 +1,28 @@
+[
+  {
+    "id": "0a0b0008-0000-4000-8000-000000000008",
+    "member_id": "11111111-1111-4111-8111-111111111111",
+    "started_on": "2026-06-01",
+    "cycle_length_days": 21,
+    "cycles_planned": 6,
+    "status": "active",
+    "regimen": "Allergy immunotherapy",
+    "notes": null,
+    "created_at": "2026-07-21T09:15:00+00:00",
+    "exclude_from_processing": false,
+    "reminders_event_id": null
+  },
+  {
+    "id": "0a0b0008-0000-4000-8000-000000000009",
+    "member_id": "11111111-1111-4111-8111-111111111111",
+    "started_on": "2026-01-05",
+    "cycle_length_days": 28,
+    "cycles_planned": 4,
+    "status": "completed",
+    "regimen": "Private regimen",
+    "notes": null,
+    "exclude_from_processing": true,
+    "reminders_event_id": null,
+    "created_at": "2026-01-05T09:15:00+00:00"
+  }
+]

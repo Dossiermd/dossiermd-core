@@ -1,0 +1,2 @@
+# CI audit tool only; the generator constrains it to the reviewed dev lock.
+pip-audit>=2.9

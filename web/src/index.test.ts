@@ -1,0 +1,110 @@
+import { afterEach, describe, expect, it } from "vitest";
+import { buttonVariants } from "@/components/ui/button";
+import { accents, contrast, declarations, luminance, modes, paintedContrast, stylesheet, tokens } from "./test/themeContrast";
+
+afterEach(() => {
+  document.documentElement.className = "";
+  document.documentElement.removeAttribute("data-accent");
+  document.body.replaceChildren();
+});
+
+describe("high-contrast theme", () => {
+  it("gives every high-contrast override an explicit dark counterpart", () => {
+    const properties = (selector: string) => {
+      const names: string[] = [];
+      stylesheet.walkRules((rule) => {
+        if (rule.selectors.includes(selector)) rule.walkDecls(/^--/, ({ prop }) => { names.push(prop); });
+      });
+      return names.sort();
+    };
+    expect(properties(".high-contrast.dark")).toEqual(properties(".high-contrast"));
+  });
+
+  for (const mode of modes) {
+    it.each(accents)(`keeps ${mode.dark ? "dark" : "light"} high-contrast %s surfaces and text readable`, (accent) => {
+      const theme = tokens(mode.dark, mode.highContrast, accent);
+      for (const background of ["background", "card", "popover", "muted", "sidebar"]) {
+        expect(luminance(theme[background]), background)[mode.dark ? "toBeLessThan" : "toBeGreaterThan"](0.5);
+        for (const foreground of ["foreground", "muted-foreground", "ink-3"]) {
+          expect(contrast(theme[foreground], theme[background]), `${foreground} on ${background}`)
+            .toBeGreaterThanOrEqual(7);
+        }
+      }
+      expect(luminance(theme["calendar-outside"]))[mode.dark ? "toBeLessThan" : "toBeGreaterThan"](0.5);
+      for (const [foreground, background] of [
+        ["card-foreground", "card"], ["popover-foreground", "popover"],
+        ["secondary-foreground", "secondary"], ["accent-foreground", "accent"],
+      ]) {
+        expect(contrast(theme[foreground], theme[background]), `${foreground} on ${background}`).toBeGreaterThanOrEqual(4.5);
+      }
+      for (const background of ["background", "card", "popover", "muted", "sidebar"]) {
+        for (const edge of ["border", "input"]) {
+          expect(contrast(theme[edge], theme[background]), `${edge} on ${background}`).toBeGreaterThanOrEqual(3);
+        }
+        expect(contrast(theme.ring, theme[background]), `focus ring on ${background}`).toBeGreaterThanOrEqual(7);
+      }
+      expect(theme["shadow-card"]).toBe("none");
+    });
+
+    it.each(accents)(`keeps the default/primary button readable in ${mode.dark ? "dark" : "light"} high contrast for %s`, (accent) => {
+      const theme = tokens(mode.dark, true, accent);
+      const button = document.createElement("button");
+      button.className = buttonVariants();
+      document.body.append(button);
+      expect(paintedContrast(button, theme)).toBeGreaterThanOrEqual(4.5);
+    });
+
+    it.each(accents)(`uses readable text on the selected ${mode.dark ? "dark" : "light"} high-contrast nav row for %s`, (accent) => {
+      const theme = tokens(mode.dark, true, accent);
+      const row = document.createElement("a");
+      row.className = "nav-row text-primary";
+      row.setAttribute("aria-current", "page");
+      document.body.append(row);
+      const selected = declarations(row);
+      const resolve = (value: string) => theme[value.match(/var\(--([\w-]+)\)/)![1]];
+      expect(selected.color).toBeDefined();
+      expect(selected["background-color"]).toBeDefined();
+      expect(contrast(resolve(selected.color), resolve(selected["background-color"]))).toBeGreaterThanOrEqual(4.5);
+      row.removeAttribute("aria-current");
+      expect(declarations(row)["background-color"]).toBeUndefined();
+      expect(declarations(row).color).toBeDefined();
+      expect(contrast(resolve(declarations(row).color), theme.sidebar)).toBeGreaterThanOrEqual(4.5);
+      tokens(mode.dark, false, accent);
+      expect(declarations(row).color).toBeUndefined();
+      expect(declarations(row)["background-color"]).toBeUndefined();
+    });
+  }
+
+  // A new user saw a near-white side menu with dark mode AND high contrast both on: the
+  // `.high-contrast` block's white `--sidebar` outranked `.dark`. `.high-contrast.dark` now
+  // restores the dark surface; this pins all four light/dark x normal/high-contrast pairings
+  // (the drawer uses the same `bg-sidebar` token) for every accent.
+  for (const dark of [false, true]) {
+    for (const highContrast of [false, true]) {
+      it.each(accents)(`paints a ${dark ? "dark" : "light"} sidebar with AA text (${highContrast ? "high" : "normal"} contrast, %s)`, (accent) => {
+        const theme = tokens(dark, highContrast, accent);
+        expect(luminance(theme.sidebar)).toSatisfy((l: number) => (dark ? l < 0.5 : l > 0.5));
+        // Normal contrast: body + muted text only. Light-theme `ink-3` (4.27:1) and some accents'
+        // `primary` (2.96-4.23:1) on the sidebar sit under AA — a known gap (tracked as an issue).
+        const inks = highContrast ? ["foreground", "muted-foreground", "ink-3", "primary"] : ["foreground", "muted-foreground"];
+        for (const ink of inks) {
+          expect(contrast(theme[ink], theme.sidebar), `${ink} on sidebar`).toBeGreaterThanOrEqual(4.5);
+        }
+      });
+    }
+  }
+
+  it("retains stronger focus outlines and reduced-motion protection", () => {
+    let focus = "";
+    stylesheet.walkRules(".high-contrast :focus-visible", (rule) => { focus = rule.toString(); });
+    expect(focus).toContain("ring-[3px]");
+    const motion: Record<string, string> = {};
+    stylesheet.walkAtRules("media", (rule) => {
+      if (rule.params === "(prefers-reduced-motion: reduce)") {
+        rule.walkDecls(({ prop, value, important }) => { motion[prop] = `${value}${important ? " !important" : ""}`; });
+      }
+    });
+    expect(motion["animation-duration"]).toBe("0.01ms !important");
+    expect(motion["transition-duration"]).toBe("0.01ms !important");
+  });
+});

@@ -1,0 +1,162 @@
+---
+title: "Config lab"
+sidebar_label: "Config lab"
+sidebar_position: 2
+description: "Build a complete .env for a self-hosted DossierMD with new secrets, and check any .env against the checks the server runs when it starts."
+---
+
+import ConfigLab from "@site/src/components/playground/config/ConfigLab";
+
+# Config lab
+
+This lab writes the `.env` file for a self-hosted DossierMD and checks a `.env` against the
+start-up checks. Answer the questions, copy the file, and continue
+[Install DossierMD on a server](../how-to/self-hosting/install-on-a-server.md) or
+[Run DossierMD on your computer](../tutorials/run-locally.md). If you already have a `.env`,
+paste it into the checker to see what the server would refuse, and why.
+
+The secrets are made in this page by your browser's random number generator
+(`crypto.getRandomValues`). The page makes no network requests and stores nothing: not in the
+browser's storage, not in the address bar and not in the console. The secrets exist only in this
+tab, and they are hidden on screen until you choose to show them. If you would sooner make them
+on the server, the commands are [below](#make-the-secrets-yourself).
+
+:::danger[Keep a copy of the master key away from the server]
+`DM_MASTER_KEY` wraps the data key of every family whose key the server holds, and the KMS
+derives the OPAQUE sign-in keys from it. If the server's disk is lost and the key with it, those
+families' data in the database and every database dump become unreadable, and OPAQUE accounts
+can no longer sign in. Only each family's encrypted backup and recovery phrase can then bring
+their data back. Store the key in a password manager or on paper,
+not only in `.env`.
+:::
+
+<ConfigLab />
+
+## What the generator writes
+
+The file is the repository's `.env.example`, read when this site was built, with your answers
+applied. Each answer replaces the line of the same name; a commented-out example such as
+`# DM_CLAMAV_HOST=clamav` is switched on in place, and a setting with no line in the example is
+added at the end. Every other line, and every explanation, stays as the example has it.
+
+For a server, the file sets what step 2 of the install guide tells you to write by hand:
+
+| Setting | Value |
+| --- | --- |
+| `DM_ENVIRONMENT`, `DM_AUTO_CREATE_SCHEMA` | `production`, `false` |
+| `DM_MASTER_KEY` | 32 random bytes, base64 |
+| `DM_JWT_SECRET`, `DM_KMS_SERVICE_TOKEN`, `DM_KMS_WORKER_TOKEN`, `DM_KMS_PROBE_TOKEN` | Four different values, each 48 random bytes in URL-safe base64, as `secrets.token_urlsafe(48)` makes them |
+| `DM_SESSION_MODE`, `DM_BROWSER_COOKIE_MODE` | `enforce`, `secure` |
+| `DM_AUTH_DEPLOYMENT_EPOCH` | A random UUID |
+| `DM_AUTH_REGION` and the four issuer and audience settings | Your installation name and your two addresses |
+| `DM_WEB_BASE_URL`, the browser origins, `DM_ADMIN_CONSOLE_ORIGIN`, `DM_CORS_ORIGINS`, `DM_WEBAUTHN_RP_ID`, `DM_WEBAUTHN_ORIGINS` | Your web app and operator console addresses |
+| `DM_CLIENT_IP_MODE`, `DM_TRUSTED_PROXY_PEERS` | `caddy`, `service:edge`, for the proxy the install guide sets up |
+| The email settings | Your SMTP server, or `console` with `DM_EMAIL_VERIFICATION=false` and `DM_SIGNUP_MODE=invite` |
+| `DM_ACCOUNT_POLICY_CONTROLLER`, `DM_ACCOUNT_TERMS_URL`, `DM_ACCOUNT_PRIVACY_URL` | Your name and documents, if you give them |
+
+`DM_SESSION_MODE=enforce` matters even on your own computer: the web app and the operator console
+cannot sign anyone in with `prepare`, the value `.env.example` ships with. Once anyone has signed
+in, the API refuses to start with `prepare` again.
+
+If you choose to keep the master key in the API process, the file also sets
+`DM_KMS_BACKEND=local` and `DM_ALLOW_LOCAL_KMS_IN_PROD=true`, and the lab shows the
+`docker-compose.override.yml` addition from
+[Keep the master key in the KMS sidecar](../how-to/self-hosting/run-the-kms-sidecar.md#use-another-backend).
+Without that override, Compose runs the key service whatever `.env` says.
+
+## Make the secrets yourself
+
+These commands produce the same formats as the lab:
+
+```bash
+# DM_MASTER_KEY: 32 random bytes, base64
+python3 -c "import os,base64;print(base64.b64encode(os.urandom(32)).decode())"
+
+# DM_JWT_SECRET and each DM_KMS_*_TOKEN: run once for each; all four must differ
+python3 -c "import secrets;print(secrets.token_urlsafe(48))"
+
+# DM_AUTH_DEPLOYMENT_EPOCH: set once, never change it
+python3 -c "import uuid;print(uuid.uuid4())"
+```
+
+On your own computer, `python3 scripts/make_env.py --dev` copies `.env.example` and fills in the master key and six secrets in one step. Without `--dev` it also switches the file to production settings for a server.
+
+## How Docker Compose changes what each part sees
+
+The checker reads your file the way the installation will, so it first works out what each part
+receives. Under Compose, the `api` and `worker` services load the whole `.env`, then the
+`environment:` block of [`docker-compose.yml`](gh:docker-compose.yml) wins over it. That block
+fixes the database, Redis and AI addresses, sets `DM_KMS_BACKEND=service`, and blanks
+`DM_MASTER_KEY` on both. The worker's `DM_KMS_SERVICE_TOKEN` is filled from your
+`DM_KMS_WORKER_TOKEN`. The `kms` container gets only its own block, including the master key.
+
+Where `.env` leaves a key-service token empty, Compose fills it with a published development
+value. That works on your own computer. Staging and production refuse it, and the checker says
+which token to set. [Configure your installation](../how-to/self-hosting/configure.md#how-dossiermd-reads-settings)
+lists the settings Compose fixes.
+
+Choose **Without Compose** in the checker to see what the API refuses when it reads the file as
+it is, as it does when you run `uvicorn` yourself.
+
+## What the checker covers
+
+The checker runs the checks a self-hoster can hit, in the order the server runs them, and
+stops each part at its first failing round, as the server does:
+
+- **Loading the settings** ([`Settings`](gh:app/config.py#L112), every environment). Values the
+  server cannot read: yes/no values, numbers, the deployment epoch's UUID, the fixed word lists
+  such as `DM_SESSION_MODE`, and JSON lists such as `DM_BROWSER_USER_ORIGINS`. Then the rules on
+  values: origins must be exact, the web app and the console need different origins, loopback
+  cookies only in development on `localhost`, the client address profile and its trusted proxies,
+  the compaction floor of 7 days, and the length of the terms versions.
+- **The secrets check** ([`validate_startup_secrets`](gh:app/config.py#L1163-L1189), in every
+  other environment, development included). An empty, published or weak (under 32 bytes of entropy)
+  `DM_JWT_SECRET`, and a degenerate `DM_MASTER_KEY` (fewer than 8 different byte values, such as all zeros).
+- **The production check** ([`validate_for_production`](gh:app/config.py#L1191), in `staging`
+  and `production`). Every rule in it that applies to a self-hosted installation: the JWT secret,
+  the master key, the key backend and its tokens, the sign-in token settings (the two issuers and
+  the two audiences must differ), the session lifetimes, the schema,
+  SQL logging, the web address, email and email verification, file storage, the Email in clean-up
+  setting, and the passkey host and origins.
+- **The readiness token and the master key** ([the API's start-up](gh:app/main.py#L220-L230), every
+  environment). `DM_KMS_PROBE_TOKEN` with the key service, and `DM_MASTER_KEY` with the `local`
+  backend.
+- **The key service** ([`kms/main.py`](gh:kms/main.py#L160-L257), every environment). The master
+  key, the three tokens, the alert settings, the canary list and the rate limit.
+- **Operator sign-in.** The API starts with a mismatched console address, but the console cannot
+  sign anyone in. The checker applies the same rules as
+  [`operator_console`](gh:app/config.py#L1080-L1130).
+
+It also notes things that do not stop the start-up but are worth knowing: `prepare` sessions, a
+`DM_ENVIRONMENT` value the server does not recognise (none of the production checks run then), terms
+that still name the hosted service, a setting Compose overrides, and lines it could not read.
+
+## What it leaves to the server
+
+[`validate_for_production`](gh:app/config.py#L1191) and the start-up code are the authority. The
+lab does not check:
+
+- settings for the project's hosted service (`DM_DEPLOYMENT_KIND=hosted`, billing, the inbound mail
+  webhook), which a self-hosted installation leaves alone
+- the security operations settings, regional backups and the legacy session cut-off dates
+- trusted proxy peers given as IP addresses or ranges; it checks `service:` names only
+- anything that depends on the database or the network: whether Redis, the database and the key
+  service answer, whether anyone has already signed in (which makes `prepare` refuse to start),
+  and the erasure and restore checks the API runs before it serves
+
+If the API still refuses to start, `docker compose logs api` lists every refused setting under
+`Insecure production configuration:`, and [Troubleshooting](../how-to/self-hosting/troubleshooting.md)
+explains each message.
+
+## How the lab stays true to the code
+
+The lab's rules are a TypeScript copy of the server's. One fixture,
+[`cases.json`](gh:devdocs/src/components/playground/config/cases.json), holds each case as a set of
+settings and the settings the checks must refuse. Two suites read it: the lab's own tests run the
+copy, and [`tests/test_devdocs_playground_config.py`](gh:tests/test_devdocs_playground_config.py)
+runs the real `Settings`, `validate_for_production`, the API's start-up checks and the key
+service's own code. Both must name the same settings. The fixture includes the generator's
+production output, built with fixed test secrets, as a case that must pass, and the Python suite
+checks that output against the settings in the install guide. The same suite checks the lab's
+copies of the Compose environment blocks, the setting types and the defaults against their
+sources, so a change on either side fails a test.

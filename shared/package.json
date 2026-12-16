@@ -1,0 +1,29 @@
+{
+  "name": "@dossiermd/shared",
+  "private": true,
+  "license": "LicenseRef-PolyForm-Shield-1.0.0",
+  "version": "0.2.0",
+  "type": "module",
+  "description": "Shared, app-agnostic UI primitives + the Help Center, used by web/, admin/, and the marketing site. DUAL-CONSUMED: each app's Vite bundles the .tsx SOURCE (alias @dossiermd/shared -> ../shared/src, with resolve.dedupe pinning ONE React), while each app's tsc type-checks against the COMPILED declarations here (tsconfig paths @dossiermd/shared/* -> ../shared/dist/*). That split is what keeps a single @types/react across apps without hoisting node_modules (so web/admin stay pristine). Run `npm run build` here to (re)emit dist/*.d.ts after changing shared source. shared has its own node_modules purely to build.",
+  "scripts": {
+    "build": "node scripts/generate-help-serving.mjs --check && tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.build.json --noEmit"
+  },
+  "devDependencies": {
+    "@radix-ui/react-dialog": "^1.3.2",
+    "@radix-ui/react-dropdown-menu": "^2.2.2",
+    "@radix-ui/react-label": "^2.1.18",
+    "@radix-ui/react-switch": "^1.4.2",
+    "@radix-ui/react-tabs": "^1.2.2",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "class-variance-authority": "^0.7.0",
+    "clsx": "^2.1.1",
+    "lucide-react": "^1.88.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-router-dom": "^7.18.7",
+    "tailwind-merge": "^3.7.3",
+    "typescript": "^5.6.3"
+  }
+}

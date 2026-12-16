@@ -1,0 +1,73 @@
+import Foundation
+
+// Twins: web/src/lib/readFailure.ts ↔ Android ui/ReadFailure.kt.
+enum ReadFailureKind: Equatable, Sendable { case connection, server, unavailable, denied, removed }
+struct ReadFailure: Equatable, Sendable {
+    let kind: ReadFailureKind
+    let requestId: String?
+
+    init(kind: ReadFailureKind, requestId: String? = nil) {
+        self.kind = kind
+        self.requestId = requestId
+    }
+}
+
+func sanitizeRequestId(_ value: String?) -> String? {
+    guard let value, value.utf8.count == 36,
+          value.range(of: #"^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"#, options: .regularExpression) != nil else { return nil }
+    return value
+}
+
+func readFailure(_ error: Error) -> ReadFailure {
+    if let api = error as? ApiError {
+        let status = api.status
+        guard api.contentType?.range(of: "json", options: .caseInsensitive) != nil else {
+            return ReadFailure(kind: status >= 500 || status == 401 || status == 403 ? .connection : .unavailable)
+        }
+        let kind: ReadFailureKind = status >= 500 ? .server :
+            status == 401 || status == 403 ? .denied :
+            status == 404 || status == 410 ? .removed : .unavailable
+        return ReadFailure(kind: kind, requestId: sanitizeRequestId(api.requestId))
+    }
+    return ReadFailure(kind: OfflinePolicy.isTransportFailure(error) ? .connection : .unavailable)
+}
+
+final class ReadObservation: @unchecked Sendable {
+    @TaskLocal static var current: ReadObservation?
+    private let lock = NSLock()
+    private var savedFailure: ReadFailure?
+    private var savedAt: Int64?
+    var failure: ReadFailure? { lock.withLock { savedFailure } }
+    var syncedAt: Int64? { lock.withLock { savedAt } }
+    func record(failure: ReadFailure, syncedAt: Int64? = nil) {
+        lock.withLock { savedFailure = failure; savedAt = syncedAt }
+    }
+}
+
+struct ObservedRead<T: Sendable>: Sendable {
+    let value: T
+    let observation: ReadObservation
+}
+
+func withReadObservation<T: Sendable>(
+    _ operation: @escaping @Sendable () async throws -> T
+) async rethrows -> ObservedRead<T> {
+    let observation = ReadObservation()
+    return try await ReadObservation.$current.withValue(observation) {
+        ObservedRead(value: try await operation(), observation: observation)
+    }
+}
+
+// Fixed copy twins: web/src/lib/readState.ts ↔ Android ui/ReadFailure.kt.
+func retainedReadMessage(_ subject: String) -> String {
+    "Couldn't refresh \(subject). Showing the last information that loaded."
+}
+func readFailureMessage(_ failure: ReadFailure) -> String {
+    switch failure.kind {
+    case .connection: return "Couldn't reach DossierMD. Check your connection and try again."
+    case .server: return "DossierMD couldn't load this information. Try again."
+    case .unavailable: return "This information couldn't be loaded. Try again."
+    case .denied: return "You don't have access to this information."
+    case .removed: return "This information is no longer available."
+    }
+}

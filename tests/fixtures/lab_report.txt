@@ -1,0 +1,9 @@
+Example Pathology — synthetic report
+Collected: 05/06/2025
+Test                         Result    Unit       Reference range
+HbA1c                        42        mmol/mol   20 - 41
+Total cholesterol            5.4       mmol/L     0 - 5
+Haemoglobin                  142       g/L        120 - 170
+White blood cell count       6.1       10^9/L     4 - 11
+Platelets                    250       10^9/L     150 - 400
+Creatinine                   82        umol/L     60 - 110

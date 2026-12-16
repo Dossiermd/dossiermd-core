@@ -1,0 +1,84 @@
+{
+ "created_at": "2026-11-10T23:03:08.717890+00:00",
+ "documents": [],
+ "encrypted": true,
+ "family": {
+  "id": "5b472f9a-0569-4d69-8433-cfeae380d166",
+  "name": "Synthetic Unit"
+ },
+ "format": "dossiermd.backup.v1",
+ "key": {
+  "recovery_salt": "5ioUuMyg82NmYXhzG9ZTKw==",
+  "recovery_wrapped_dek": "AYgefS8CbFY8Qvv2SBtE/djC2nw630LChE1gkLL1bUjORp48i9G7vQ0ubOOODDeuVOan+XB/0g9CQHgrFA=="
+ },
+ "members": [
+  {
+   "display_name": "Synthetic Patient",
+   "id": "9acb6457-6647-4cce-8074-5c9f77cd4d45",
+   "relationship_label": null
+  }
+ ],
+ "record_document_links": [],
+ "records": [
+  {
+   "body_ciphertext": null,
+   "code_system": "icd10",
+   "concept_ciphertext": "Ai3uV5c56Exe8/DFXfMNKJdGjQQA9SOI7wKvYyinNmaSRuv7sO+n1I/zygxqSHfDGCDSmsLms7aZSVa5dkrClRI69XajeNltUFMWU/B+UQPAtFY=",
+   "content_version": 1,
+   "exclude_from_processing": false,
+   "id": "1ef2ebe3-05b3-4430-b60f-6e268e4de947",
+   "member_id": "9acb6457-6647-4cce-8074-5c9f77cd4d45",
+   "occurred_on": "2020-04-03",
+   "record_type": "condition",
+   "title_ciphertext": "AuJ/xdeLQqRrLmJVyvTTrtpCEATUWNy82au6V/YSy0YKmXUikZVdSNDiDZ6JtF/ZHU4R"
+  },
+  {
+   "body_ciphertext": "AuyhPXEUO6XIJNrNrIH5Z+ehwQPX0g1AOjUsQ8hpFXkub5PI3Il+JRhs9zSrrAi2",
+   "code_system": null,
+   "concept_ciphertext": null,
+   "content_version": 1,
+   "exclude_from_processing": false,
+   "id": "a55a0f17-de6c-4059-b881-d1d092cb4553",
+   "member_id": "9acb6457-6647-4cce-8074-5c9f77cd4d45",
+   "occurred_on": null,
+   "record_type": "note",
+   "title_ciphertext": "AiUD8COn6i0OP/L48Ez06gsTjkSWlGJgDtxEcsMEDkr0erKq+eSXru92aRqVxUpv"
+  },
+  {
+   "body_ciphertext": null,
+   "code_system": null,
+   "concept_ciphertext": null,
+   "content_version": 1,
+   "exclude_from_processing": true,
+   "id": "d8d2f53d-1245-43cc-a02b-8ab10a1ed3cc",
+   "member_id": "9acb6457-6647-4cce-8074-5c9f77cd4d45",
+   "occurred_on": "2026-03-29",
+   "record_type": "condition",
+   "title_ciphertext": "Anq37Qrmr1VRIspp4l+qQSUPG4eh0SHy0NJinRYjTKuEGbFhEQ3OmCTq4Lpr3kLte1/eXA=="
+  },
+  {
+   "body_ciphertext": null,
+   "code_system": null,
+   "concept_ciphertext": null,
+   "content_version": 1,
+   "exclude_from_processing": false,
+   "id": "f09be70b-b758-4b24-85ec-c644174d5d5c",
+   "member_id": "9acb6457-6647-4cce-8074-5c9f77cd4d45",
+   "occurred_on": "2020-04-03",
+   "record_type": "condition",
+   "title_ciphertext": "AimoeYVp7Zd5Fx2P6G10YLrL+DimUcyDPE7iyUqNEAgIFlm4z34A7A9Nus8aahFZpEt0"
+  },
+  {
+   "body_ciphertext": null,
+   "code_system": null,
+   "concept_ciphertext": null,
+   "content_version": 1,
+   "exclude_from_processing": false,
+   "id": "fc5bff8f-70eb-44c0-801f-1bbea585de9f",
+   "member_id": "9acb6457-6647-4cce-8074-5c9f77cd4d45",
+   "occurred_on": "2015-01-01",
+   "record_type": "condition",
+   "title_ciphertext": "AmnmO9JMFachgjvFuqXISK8ztDYAPFWOVZkKH6rspSi7Hq7SjRAoFC7dpwzXfCQ="
+  }
+ ]
+}

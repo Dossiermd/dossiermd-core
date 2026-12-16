@@ -1,0 +1,73 @@
+import SwiftUI
+
+/// Twin: web DecimalInput.tsx ↔ Android ui/DecimalField.kt. Domain validators own bounds.
+struct DecimalField: View {
+    let label: String
+    @Binding var text: String
+    var placeholder: String = ""
+    var enabled: Bool = true
+    var error: String? = nil
+    var showHint: Bool = true // Visual only; grouped fields retain their accessible hint.
+    var compact: Bool = false
+    let onChange: (String, Double?) -> Void
+
+    init(_ label: String, text: Binding<String>, placeholder: String = "", enabled: Bool = true,
+         error: String? = nil, showHint: Bool = true, compact: Bool = false,
+         onChange: @escaping (String, Double?) -> Void) {
+        self.label = label
+        self._text = text
+        self.placeholder = placeholder
+        self.enabled = enabled
+        self.error = error
+        self.showHint = showHint
+        self.compact = compact
+        self.onChange = onChange
+    }
+
+    private var fieldHint: String {
+        if let error, error != DECIMAL_HINT { return "\(error) \(DECIMAL_HINT)" }
+        return DECIMAL_HINT
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if compact {
+                Text(label).font(.caption2).foregroundStyle(Color.brandMutedFg)
+                TextField(label, text: Binding(get: { text }, set: { raw in
+                    text = raw; onChange(raw, parseNumber(raw))
+                }))
+                .keyboardType(.decimalPad)
+                .multilineTextAlignment(.leading)
+                .padding(.horizontal, 8).padding(.vertical, 8)
+                .background(RoundedRectangle(cornerRadius: 8).fill(Color.brandCard))
+                .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.brandBorder, lineWidth: 1))
+                .accessibilityLabel(label)
+                .accessibilityHint(fieldHint)
+            } else {
+                Field(label, text: Binding(get: { text }, set: { raw in
+                    text = raw; onChange(raw, parseNumber(raw))
+                }), placeholder: placeholder, keyboard: .decimalPad)
+                    .accessibilityLabel(label)
+                    .accessibilityHint(fieldHint)
+            }
+            if let message = error ?? (showHint ? DECIMAL_HINT : nil) {
+                Text(message)
+                    .font(.caption)
+                    .foregroundStyle(error == nil ? Color.brandMutedFg : Color.brandDestructive)
+                    .accessibilityHidden(true)
+            }
+        }
+        .disabled(!enabled)
+    }
+}
+
+/// Full-width guidance for a compact group; each DecimalField already announces it.
+struct DecimalGroupHint: View {
+    var body: some View {
+        Text(DECIMAL_HINT)
+            .font(.caption)
+            .foregroundStyle(Color.brandMutedFg)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityHidden(true)
+    }
+}

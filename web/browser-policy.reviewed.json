@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "surface": "patient",
+  "scripts": [
+    {
+      "sha256": "sha256-KFWDCaU2JJGfsCP1lY5cZzE1yC1GLm9zNy4yuGJL2K0=",
+      "count": 1,
+      "purpose": "Apply saved theme, accent and high contrast before first paint; reads only local preferences and changes root classes/attributes."
+    }
+  ]
+}

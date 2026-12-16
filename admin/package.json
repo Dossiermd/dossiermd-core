@@ -1,0 +1,40 @@
+{
+  "name": "dossiermd-admin",
+  "private": true,
+  "license": "LicenseRef-PolyForm-Shield-1.0.0",
+  "version": "0.2.0",
+  "type": "module",
+  "imports": {
+    "#extension/admin": "./src/ee-stub/index.ts"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "node ../shared/scripts/clientExtension.mjs typecheck admin && vite build && node ../deploy/edge/browser-policy.mjs --surface admin --dist dist --review browser-policy.reviewed.json --out dist-policy",
+    "preview": "vite preview",
+    "typecheck": "node ../shared/scripts/clientExtension.mjs typecheck admin",
+    "lint:css": "stylelint \"src/**/*.css\"",
+    "gen:api": "openapi-typescript ${DM_OPENAPI_URL:-../openapi.json} -o src/lib/api.gen.ts",
+    "test": "../web/node_modules/.bin/vitest run --config vitest.config.ts",
+    "build:community": "DM_EDITION=community npm run build"
+  },
+  "dependencies": {
+    "lucide-react": "^1.85.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-router-dom": "^7.18.7"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.0",
+    "autoprefixer": "^10.7.1",
+    "openapi-typescript": "^7.13.0",
+    "postcss": "^8.5.33",
+    "stylelint": "^18.0.0",
+    "stylelint-config-standard": "^41.0.0",
+    "stylelint-config-tailwindcss": "^1.0.1",
+    "tailwindcss": "^3.4.17",
+    "typescript": "^5.9.3",
+    "vite": "^8.4.0"
+  }
+}

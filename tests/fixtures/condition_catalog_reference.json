@@ -1,0 +1,1709 @@
+{
+  "status": "reviewed_staged_extracts",
+  "reviewed_on": "2026-10-19",
+  "scope": "Curated candidates reviewed against CMS order descriptions and HL7 lookup status. Curated choices may use broader categories; this is not an official ICD/SNOMED equivalence map or clinical sign-off. Unsupported mappings are empty. No runtime or CI terminology lookup.",
+  "icd10_release": "FY2027",
+  "icd10_source_url": "https://www.cms.gov/files/zip/2027-code-descriptions-tabular-order.zip",
+  "icd10_source_sha256": "91c6c9d1117764ce72375a0f3a5493b1725dafbc1ab283b55799076c9e194965",
+  "sources": {
+    "cms": {
+      "source_url": "https://www.cms.gov/files/zip/2027-code-descriptions-tabular-order.zip",
+      "index_url": "https://www.cms.gov/medicare/coding-billing/icd-10-codes",
+      "edition": "FY2027 ICD-10-CM",
+      "captured_on": "2026-10-19",
+      "http_status": 200,
+      "bytes": 2208022,
+      "sha256": "91c6c9d1117764ce72375a0f3a5493b1725dafbc1ab283b55799076c9e194965",
+      "member": "Code Descriptions/icd10cm_order_2027.txt",
+      "capture_evidence": "Download metadata recorded at capture; digest independently computed from the ZIP bytes."
+    },
+    "snomed": {
+      "source_url": "https://tx.fhir.org/r4",
+      "edition": "SNOMED CT International Edition",
+      "version": "http://snomed.info/sct/900000000000207008/version/20250201",
+      "captured_on": "2026-10-19",
+      "capture_count": 35,
+      "manifest_sha256": "bb723a0f9f607b16074c11f74f655769f76d6f4a23a09c086e86e503c4158992",
+      "evidence_kind": "Dated HL7 tx.fhir.org FHIR $lookup evidence of the named International Edition; not an official SNOMED International browser capture. Raw-response hashes computed and checked against the capture manifest. Only status and locators are kept from the lookups.",
+      "gps_scope": "Restricted to concepts in the SNOMED CT Global Patient Set (CC BY-ND 4.0), checked against HL7 Terminology ValueSet snomed-intl-gps 20200930 on 2026-12-14. Each display is the concept's GPS Fully Specified Name, unchanged, from snomed_gps_evidence.json; the International Edition descriptions returned by the lookups are not kept. Lookups of concepts outside the GPS were removed; 197507 and 300909009 stay because the lookup found no concept. The lookup of the latex-allergy candidate was removed too: that concept is inactive in the captured edition, so it is outside the current GPS."
+    }
+  },
+  "background_citations": [
+    {
+      "source_url": "https://publications.aap.org/codingnews/article/19/10/10/197507/You-Code-It-Answers-Food-Allergy-Follow-up",
+      "published_on": "2024-07-01",
+      "status": "Background reading, not captured; CMS supplies the code evidence. 197507 is an article number, not a SNOMED candidate."
+    },
+    {
+      "source_url": "https://docs.snomed.org/snomed-ct-specifications/snomed-ct-editorial-guide/readme/authoring/general-naming-conventions/descriptions/synonym",
+      "status": "Background reading on synonyms, not captured; it gives no status evidence for 22298006. The myocardial infarction aliases remain; the unsupported code is empty."
+    }
+  ],
+  "icd10_extracts": {
+    "C18": {
+      "line_number": 1411,
+      "line": "01411 C18     0 Malignant neoplasm of colon                                  Malignant neoplasm of colon",
+      "description": "Malignant neoplasm of colon",
+      "billable": false
+    },
+    "C19": {
+      "line_number": 1422,
+      "line": "01422 C19     1 Malignant neoplasm of rectosigmoid junction                  Malignant neoplasm of rectosigmoid junction",
+      "description": "Malignant neoplasm of rectosigmoid junction",
+      "billable": true
+    },
+    "C20": {
+      "line_number": 1423,
+      "line": "01423 C20     1 Malignant neoplasm of rectum                                 Malignant neoplasm of rectum",
+      "description": "Malignant neoplasm of rectum",
+      "billable": true
+    },
+    "C50": {
+      "line_number": 1816,
+      "line": "01816 C50     0 Malignant neoplasm of breast                                 Malignant neoplasm of breast",
+      "description": "Malignant neoplasm of breast",
+      "billable": false
+    },
+    "C61": {
+      "line_number": 1952,
+      "line": "01952 C61     1 Malignant neoplasm of prostate                               Malignant neoplasm of prostate",
+      "description": "Malignant neoplasm of prostate",
+      "billable": true
+    },
+    "D64": {
+      "line_number": 3637,
+      "line": "03637 D64     0 Other anemias                                                Other anemias",
+      "description": "Other anemias",
+      "billable": false
+    },
+    "D64.9": {
+      "line_number": 3646,
+      "line": "03646 D649    1 Anemia, unspecified                                          Anemia, unspecified",
+      "description": "Anemia, unspecified",
+      "billable": true
+    },
+    "E03": {
+      "line_number": 3905,
+      "line": "03905 E03     0 Other hypothyroidism                                         Other hypothyroidism",
+      "description": "Other hypothyroidism",
+      "billable": false
+    },
+    "E03.9": {
+      "line_number": 3913,
+      "line": "03913 E039    1 Hypothyroidism, unspecified                                  Hypothyroidism, unspecified",
+      "description": "Hypothyroidism, unspecified",
+      "billable": true
+    },
+    "E05": {
+      "line_number": 3920,
+      "line": "03920 E05     0 Thyrotoxicosis [hyperthyroidism]                             Thyrotoxicosis [hyperthyroidism]",
+      "description": "Thyrotoxicosis [hyperthyroidism]",
+      "billable": false
+    },
+    "E10": {
+      "line_number": 4189,
+      "line": "04189 E10     0 Type 1 diabetes mellitus                                     Type 1 diabetes mellitus",
+      "description": "Type 1 diabetes mellitus",
+      "billable": false
+    },
+    "E11": {
+      "line_number": 4306,
+      "line": "04306 E11     0 Type 2 diabetes mellitus                                     Type 2 diabetes mellitus",
+      "description": "Type 2 diabetes mellitus",
+      "billable": false
+    },
+    "E66": {
+      "line_number": 4754,
+      "line": "04754 E66     0 Overweight and obesity                                       Overweight and obesity",
+      "description": "Overweight and obesity",
+      "billable": false
+    },
+    "E78.5": {
+      "line_number": 5000,
+      "line": "05000 E785    1 Hyperlipidemia, unspecified                                  Hyperlipidemia, unspecified",
+      "description": "Hyperlipidemia, unspecified",
+      "billable": true
+    },
+    "F32": {
+      "line_number": 5943,
+      "line": "05943 F32     0 Depressive episode                                           Depressive episode",
+      "description": "Depressive episode",
+      "billable": false
+    },
+    "F32.A": {
+      "line_number": 5954,
+      "line": "05954 F32A    1 Depression, unspecified                                      Depression, unspecified",
+      "description": "Depression, unspecified",
+      "billable": true
+    },
+    "F41": {
+      "line_number": 6006,
+      "line": "06006 F41     0 Other anxiety disorders                                      Other anxiety disorders",
+      "description": "Other anxiety disorders",
+      "billable": false
+    },
+    "F41.9": {
+      "line_number": 6011,
+      "line": "06011 F419    1 Anxiety disorder, unspecified                                Anxiety disorder, unspecified",
+      "description": "Anxiety disorder, unspecified",
+      "billable": true
+    },
+    "G40": {
+      "line_number": 6466,
+      "line": "06466 G40     0 Epilepsy and recurrent seizures                              Epilepsy and recurrent seizures",
+      "description": "Epilepsy and recurrent seizures",
+      "billable": false
+    },
+    "G43": {
+      "line_number": 6560,
+      "line": "06560 G43     0 Migraine                                                     Migraine",
+      "description": "Migraine",
+      "billable": false
+    },
+    "I10": {
+      "line_number": 11589,
+      "line": "11589 I10     1 Essential (primary) hypertension                             Essential (primary) hypertension",
+      "description": "Essential (primary) hypertension",
+      "billable": true
+    },
+    "I21.9": {
+      "line_number": 11635,
+      "line": "11635 I219    1 Acute myocardial infarction, unspecified                     Acute myocardial infarction, unspecified",
+      "description": "Acute myocardial infarction, unspecified",
+      "billable": true
+    },
+    "I25": {
+      "line_number": 11663,
+      "line": "11663 I25     0 Chronic ischemic heart disease                               Chronic ischemic heart disease",
+      "description": "Chronic ischemic heart disease",
+      "billable": false
+    },
+    "I25.2": {
+      "line_number": 11672,
+      "line": "11672 I252    1 Old myocardial infarction                                    Old myocardial infarction",
+      "description": "Old myocardial infarction",
+      "billable": true
+    },
+    "I48": {
+      "line_number": 11887,
+      "line": "11887 I48     0 Atrial fibrillation and flutter                              Atrial fibrillation and flutter",
+      "description": "Atrial fibrillation and flutter",
+      "billable": false
+    },
+    "I50": {
+      "line_number": 11916,
+      "line": "11916 I50     0 Heart failure                                                Heart failure",
+      "description": "Heart failure",
+      "billable": false
+    },
+    "I63": {
+      "line_number": 12000,
+      "line": "12000 I63     0 Cerebral infarction                                          Cerebral infarction",
+      "description": "Cerebral infarction",
+      "billable": false
+    },
+    "J30.1": {
+      "line_number": 13495,
+      "line": "13495 J301    1 Allergic rhinitis due to pollen                              Allergic rhinitis due to pollen",
+      "description": "Allergic rhinitis due to pollen",
+      "billable": true
+    },
+    "J44": {
+      "line_number": 13589,
+      "line": "13589 J44     0 Other chronic obstructive pulmonary disease                  Other chronic obstructive pulmonary disease",
+      "description": "Other chronic obstructive pulmonary disease",
+      "billable": false
+    },
+    "J45": {
+      "line_number": 13601,
+      "line": "13601 J45     0 Asthma                                                       Asthma",
+      "description": "Asthma",
+      "billable": false
+    },
+    "K21": {
+      "line_number": 14090,
+      "line": "14090 K21     0 Gastro-esophageal reflux disease                             Gastro-esophageal reflux disease",
+      "description": "Gastro-esophageal reflux disease",
+      "billable": false
+    },
+    "K50": {
+      "line_number": 14311,
+      "line": "14311 K50     0 Crohn's disease [regional enteritis]                         Crohn's disease [regional enteritis]",
+      "description": "Crohn's disease [regional enteritis]",
+      "billable": false
+    },
+    "K51": {
+      "line_number": 14348,
+      "line": "14348 K51     0 Ulcerative colitis                                           Ulcerative colitis",
+      "description": "Ulcerative colitis",
+      "billable": false
+    },
+    "K90.0": {
+      "line_number": 14860,
+      "line": "14860 K900    1 Celiac disease                                               Celiac disease",
+      "description": "Celiac disease",
+      "billable": true
+    },
+    "L20": {
+      "line_number": 15191,
+      "line": "15191 L20     0 Atopic dermatitis                                            Atopic dermatitis",
+      "description": "Atopic dermatitis",
+      "billable": false
+    },
+    "L40": {
+      "line_number": 15280,
+      "line": "15280 L40     0 Psoriasis                                                    Psoriasis",
+      "description": "Psoriasis",
+      "billable": false
+    },
+    "M06": {
+      "line_number": 16770,
+      "line": "16770 M06     0 Other rheumatoid arthritis                                   Other rheumatoid arthritis",
+      "description": "Other rheumatoid arthritis",
+      "billable": false
+    },
+    "M06.9": {
+      "line_number": 16903,
+      "line": "16903 M069    1 Rheumatoid arthritis, unspecified                            Rheumatoid arthritis, unspecified",
+      "description": "Rheumatoid arthritis, unspecified",
+      "billable": true
+    },
+    "M19": {
+      "line_number": 18212,
+      "line": "18212 M19     0 Other and unspecified osteoarthritis                         Other and unspecified osteoarthritis",
+      "description": "Other and unspecified osteoarthritis",
+      "billable": false
+    },
+    "M80": {
+      "line_number": 21668,
+      "line": "21668 M80     0 Osteoporosis with current pathological fracture              Osteoporosis with current pathological fracture",
+      "description": "Osteoporosis with current pathological fracture",
+      "billable": false
+    },
+    "M81": {
+      "line_number": 22065,
+      "line": "22065 M81     0 Osteoporosis without current pathological fracture           Osteoporosis without current pathological fracture",
+      "description": "Osteoporosis without current pathological fracture",
+      "billable": false
+    },
+    "N18": {
+      "line_number": 25032,
+      "line": "25032 N18     0 Chronic kidney disease (CKD)                                 Chronic kidney disease (CKD)",
+      "description": "Chronic kidney disease (CKD)",
+      "billable": false
+    },
+    "Z88.0": {
+      "line_number": 98020,
+      "line": "98020 Z880    1 Allergy status to penicillin                                 Allergy status to penicillin",
+      "description": "Allergy status to penicillin",
+      "billable": true
+    },
+    "Z88.6": {
+      "line_number": 98026,
+      "line": "98026 Z886    1 Allergy status to analgesic agent                            Allergy status to analgesic agent",
+      "description": "Allergy status to analgesic agent",
+      "billable": true
+    },
+    "Z91.010": {
+      "line_number": 98136,
+      "line": "98136 Z91010  1 Allergy to peanuts                                           Allergy to peanuts",
+      "description": "Allergy to peanuts",
+      "billable": true
+    },
+    "Z91.011": {
+      "line_number": 98137,
+      "line": "98137 Z91011  0 Allergy to milk products                                     Allergy to milk products",
+      "description": "Allergy to milk products",
+      "billable": false
+    },
+    "Z91.012": {
+      "line_number": 98141,
+      "line": "98141 Z91012  0 Allergy to eggs                                              Allergy to eggs",
+      "description": "Allergy to eggs",
+      "billable": false
+    },
+    "Z91.013": {
+      "line_number": 98145,
+      "line": "98145 Z91013  1 Allergy to seafood                                           Allergy to seafood",
+      "description": "Allergy to seafood",
+      "billable": true
+    },
+    "Z91.018": {
+      "line_number": 98147,
+      "line": "98147 Z91018  1 Allergy to other foods                                       Allergy to other foods",
+      "description": "Allergy to other foods",
+      "billable": true
+    },
+    "Z91.030": {
+      "line_number": 98150,
+      "line": "98150 Z91030  1 Bee allergy status                                           Bee allergy status",
+      "description": "Bee allergy status",
+      "billable": true
+    },
+    "Z91.040": {
+      "line_number": 98153,
+      "line": "98153 Z91040  1 Latex allergy status                                         Latex allergy status",
+      "description": "Latex allergy status",
+      "billable": true
+    }
+  },
+  "snomed_captures": {
+    "13645005": {
+      "source_uri": "http://snomed.info/id/13645005",
+      "lookup_url": "https://tx.fhir.org/r4/CodeSystem/$lookup?system=http://snomed.info/sct&code=13645005",
+      "captured_at": "2026-10-19T20:44:25+00:00",
+      "http_status": 200,
+      "sha256": "96cbf83633391289656065bb997eae35cbf0aed88192ae7cff86b02b58c78b05",
+      "raw_file": "snomed/13645005.json",
+      "display": "Chronic obstructive lung disease (disorder)",
+      "inactive": false,
+      "inactive_locator": "/parameter/6/part/1/valueBoolean",
+      "display_source": "snomed_gps_evidence.json#/concepts/13645005"
+    },
+    "195967001": {
+      "source_uri": "http://snomed.info/id/195967001",
+      "lookup_url": "https://tx.fhir.org/r4/CodeSystem/$lookup?system=http://snomed.info/sct&code=195967001",
+      "captured_at": "2026-10-19T20:44:25+00:00",
+      "http_status": 200,
+      "sha256": "2ba2ab4ab53e21b66e2c775ce181e723a71e87a4b2d16055458ee5aabcd83a1c",
+      "raw_file": "snomed/195967001.json",
+      "display": "Asthma (disorder)",
+      "inactive": false,
+      "inactive_locator": "/parameter/6/part/1/valueBoolean",
+      "display_source": "snomed_gps_evidence.json#/concepts/195967001"
+    },
+    "197480006": {
+      "source_uri": "http://snomed.info/id/197480006",
+      "lookup_url": "https://tx.fhir.org/r4/CodeSystem/$lookup?system=http://snomed.info/sct&code=197480006",
+      "captured_at": "2026-10-19T20:44:25+00:00",
+      "http_status": 200,
+      "sha256": "9e8225eddbbc90b7527b07a3e2b949dab60b678d84b77d4ba70357018793f570",
+      "raw_file": "snomed/197480006.json",
+      "display": "Anxiety disorder (disorder)",
+      "inactive": false,
+      "inactive_locator": "/parameter/6/part/1/valueBoolean",
+      "display_source": "snomed_gps_evidence.json#/concepts/197480006"
+    },
+    "197507": {
+      "source_uri": "http://snomed.info/id/197507",
+      "lookup_url": "https://tx.fhir.org/r4/CodeSystem/$lookup?system=http://snomed.info/sct&code=197507",
+      "captured_at": "2026-10-19T20:44:26+00:00",
+      "http_status": 404,
+      "sha256": "cd95b174f0802cf7839643d9ad874e5aa769b4eb23257a369bf7a49bca48b3f0",
+      "raw_file": "snomed/197507.json",
+      "outcome": [
+        "Unknown code '197507' in the CodeSystem 'http://snomed.info/sct' version 'http://snomed.info/sct/900000000000207008/version/20250201' (International Edition)"
+      ],
+      "outcome_locator": "/issue/0/details/text"
+    },
+    "21719001": {
+      "source_uri": "http://snomed.info/id/21719001",
+      "lookup_url": "https://tx.fhir.org/r4/CodeSystem/$lookup?system=http://snomed.info/sct&code=21719001",
+      "captured_at": "2026-10-19T20:44:28+00:00",
+      "http_status": 200,
+      "sha256": "1b2050a85afcd58acc04aff1942badecd9fa8b9e1b46df271e5fe68130e7935b",
+      "raw_file": "snomed/21719001.json",
+      "display": "Allergic rhinitis caused by pollen (disorder)",
+      "inactive": false,
+      "inactive_locator": "/parameter/6/part/1/valueBoolean",
+      "display_source": "snomed_gps_evidence.json#/concepts/21719001"
+    },
+    "230690007": {
+      "source_uri": "http://snomed.info/id/230690007",
+      "lookup_url": "https://tx.fhir.org/r4/CodeSystem/$lookup?system=http://snomed.info/sct&code=230690007",
+      "captured_at": "2026-10-19T20:44:28+00:00",
+      "http_status": 200,
+      "sha256": "667f9749a735c340c35b9ebbf9b08febf910f3e8d764c431d2b851bc619ade23",
+      "raw_file": "snomed/230690007.json",
+      "display": "Cerebrovascular accident (disorder)",
+      "inactive": false,
+      "inactive_locator": "/parameter/6/part/1/valueBoolean",
+      "display_source": "snomed_gps_evidence.json#/concepts/230690007"
+    },
+    "235595009": {
+      "source_uri": "http://snomed.info/id/235595009",
+      "lookup_url": "https://tx.fhir.org/r4/CodeSystem/$lookup?system=http://snomed.info/sct&code=235595009",
+      "captured_at": "2026-10-19T20:44:28+00:00",
+      "http_status": 200,
+      "sha256": "8c83c1009e1dd6cbe37c103c3818d5560a85e7886f5e5846bdd7ff5084431e49",
+      "raw_file": "snomed/235595009.json",
+      "display": "Gastroesophageal reflux disease (disorder)",
+      "inactive": false,
+      "inactive_locator": "/parameter/6/part/1/valueBoolean",
+      "display_source": "snomed_gps_evidence.json#/concepts/235595009"
+    },
+    "24079001": {
+      "source_uri": "http://snomed.info/id/24079001",
+      "lookup_url": "https://tx.fhir.org/r4/CodeSystem/$lookup?system=http://snomed.info/sct&code=24079001",
+      "captured_at": "2026-10-19T20:44:29+00:00",
+      "http_status": 200,
+      "sha256": "f3665b48d1a6463c2838f7479ca1023496394a8438b075ab6721eef55b277076",
+      "raw_file": "snomed/24079001.json",
+      "display": "Atopic dermatitis (disorder)",
+      "inactive": false,
+      "inactive_locator": "/parameter/6/part/1/valueBoolean",
+      "display_source": "snomed_gps_evidence.json#/concepts/24079001"
+    },
+    "254837009": {
+      "source_uri": "http://snomed.info/id/254837009",
+      "lookup_url": "https://tx.fhir.org/r4/CodeSystem/$lookup?system=http://snomed.info/sct&code=254837009",
+      "captured_at": "2026-10-19T20:44:29+00:00",
+      "http_status": 200,
+      "sha256": "3f6ccfecd06c75b8d12066117635b1ad86125fc017ea3782cea206a639634cd0",
+      "raw_file": "snomed/254837009.json",
+      "display": "Malignant neoplasm of breast (disorder)",
+      "inactive": false,
+      "inactive_locator": "/parameter/6/part/1/valueBoolean",
+      "display_source": "snomed_gps_evidence.json#/concepts/254837009"
+    },
+    "271737000": {
+      "source_uri": "http://snomed.info/id/271737000",
+      "lookup_url": "https://tx.fhir.org/r4/CodeSystem/$lookup?system=http://snomed.info/sct&code=271737000",
+      "captured_at": "2026-10-19T20:44:30+00:00",
+      "http_status": 200,
+      "sha256": "83b2d5893b63365df7f3ceace5cd17c17650ca47b19d67731a1c31d3b8aded34",
+      "raw_file": "snomed/271737000.json",
+      "display": "Anemia (disorder)",
+      "inactive": false,
+      "inactive_locator": "/parameter/6/part/1/valueBoolean",
+      "display_source": "snomed_gps_evidence.json#/concepts/271737000"
+    },
+    "293586001": {
+      "source_uri": "http://snomed.info/id/293586001",
+      "lookup_url": "https://tx.fhir.org/r4/CodeSystem/$lookup?system=http://snomed.info/sct&code=293586001",
+      "captured_at": "2026-10-19T20:44:30+00:00",
+      "http_status": 200,
+      "sha256": "a6c8ba38b38872e88ccf5fa852a7a22a21e18e5f7673fc0fb058e70ed5f92cab",
+      "raw_file": "snomed/293586001.json",
+      "display": "Allergy to aspirin (finding)",
+      "inactive": false,
+      "inactive_locator": "/parameter/6/part/1/valueBoolean",
+      "display_source": "snomed_gps_evidence.json#/concepts/293586001"
+    },
+    "300909009": {
+      "source_uri": "http://snomed.info/id/300909009",
+      "lookup_url": "https://tx.fhir.org/r4/CodeSystem/$lookup?system=http://snomed.info/sct&code=300909009",
+      "captured_at": "2026-10-19T20:44:32+00:00",
+      "http_status": 404,
+      "sha256": "756a6938f1a9552e892b97b6749d2230a11f8eaf3908b97991f3cfa706a2181f",
+      "raw_file": "snomed/300909009.json",
+      "outcome": [
+        "Unknown code '300909009' in the CodeSystem 'http://snomed.info/sct' version 'http://snomed.info/sct/900000000000207008/version/20250201' (International Edition)"
+      ],
+      "outcome_locator": "/issue/0/details/text"
+    },
+    "34000006": {
+      "source_uri": "http://snomed.info/id/34000006",
+      "lookup_url": "https://tx.fhir.org/r4/CodeSystem/$lookup?system=http://snomed.info/sct&code=34000006",
+      "captured_at": "2026-10-19T20:44:33+00:00",
+      "http_status": 200,
+      "sha256": "d5602059bc69747ddb4dd613314184f98ba63b5e6f987fc69df49110186bd5d2",
+      "raw_file": "snomed/34000006.json",
+      "display": "Crohn's disease (disorder)",
+      "inactive": false,
+      "inactive_locator": "/parameter/6/part/1/valueBoolean",
+      "display_source": "snomed_gps_evidence.json#/concepts/34000006"
+    },
+    "34486009": {
+      "source_uri": "http://snomed.info/id/34486009",
+      "lookup_url": "https://tx.fhir.org/r4/CodeSystem/$lookup?system=http://snomed.info/sct&code=34486009",
+      "captured_at": "2026-10-19T20:44:33+00:00",
+      "http_status": 200,
+      "sha256": "2bb181175a330ce54c664288b9deedbfc366e5b99027e998e884eeb643b8cfd0",
+      "raw_file": "snomed/34486009.json",
+      "display": "Hyperthyroidism (disorder)",
+      "inactive": false,
+      "inactive_locator": "/parameter/6/part/1/valueBoolean",
+      "display_source": "snomed_gps_evidence.json#/concepts/34486009"
+    },
+    "35489007": {
+      "source_uri": "http://snomed.info/id/35489007",
+      "lookup_url": "https://tx.fhir.org/r4/CodeSystem/$lookup?system=http://snomed.info/sct&code=35489007",
+      "captured_at": "2026-10-19T20:44:34+00:00",
+      "http_status": 200,
+      "sha256": "7d2da761dc66204268759089c09760cd5be6d22060b940d4e09ebc05681a3b74",
+      "raw_file": "snomed/35489007.json",
+      "display": "Depressive disorder (disorder)",
+      "inactive": false,
+      "inactive_locator": "/parameter/6/part/1/valueBoolean",
+      "display_source": "snomed_gps_evidence.json#/concepts/35489007"
+    },
+    "37796009": {
+      "source_uri": "http://snomed.info/id/37796009",
+      "lookup_url": "https://tx.fhir.org/r4/CodeSystem/$lookup?system=http://snomed.info/sct&code=37796009",
+      "captured_at": "2026-10-19T20:44:34+00:00",
+      "http_status": 200,
+      "sha256": "c2a118673e84977164f25b6a2f2374c3c3959baaafd008f96b3b07cb13653610",
+      "raw_file": "snomed/37796009.json",
+      "display": "Migraine (disorder)",
+      "inactive": false,
+      "inactive_locator": "/parameter/6/part/1/valueBoolean",
+      "display_source": "snomed_gps_evidence.json#/concepts/37796009"
+    },
+    "396275006": {
+      "source_uri": "http://snomed.info/id/396275006",
+      "lookup_url": "https://tx.fhir.org/r4/CodeSystem/$lookup?system=http://snomed.info/sct&code=396275006",
+      "captured_at": "2026-10-19T20:44:35+00:00",
+      "http_status": 200,
+      "sha256": "7c2fb9dee10336eb4fab1fa7d069544a8f6e71aa662deb8cf1f39ede39888076",
+      "raw_file": "snomed/396275006.json",
+      "display": "Osteoarthritis (disorder)",
+      "inactive": false,
+      "inactive_locator": "/parameter/6/part/1/valueBoolean",
+      "display_source": "snomed_gps_evidence.json#/concepts/396275006"
+    },
+    "396331005": {
+      "source_uri": "http://snomed.info/id/396331005",
+      "lookup_url": "https://tx.fhir.org/r4/CodeSystem/$lookup?system=http://snomed.info/sct&code=396331005",
+      "captured_at": "2026-10-19T20:44:35+00:00",
+      "http_status": 200,
+      "sha256": "38345f08484eac8171816ec28c059a2879e958fbaeb67b5ee01b8c0c25e53e39",
+      "raw_file": "snomed/396331005.json",
+      "display": "Celiac disease (disorder)",
+      "inactive": false,
+      "inactive_locator": "/parameter/6/part/1/valueBoolean",
+      "display_source": "snomed_gps_evidence.json#/concepts/396331005"
+    },
+    "399068003": {
+      "source_uri": "http://snomed.info/id/399068003",
+      "lookup_url": "https://tx.fhir.org/r4/CodeSystem/$lookup?system=http://snomed.info/sct&code=399068003",
+      "captured_at": "2026-10-19T20:44:35+00:00",
+      "http_status": 200,
+      "sha256": "720b14957bf7dddefba0d8336b48d771627e928860248c674bc0dc9c93c4f435",
+      "raw_file": "snomed/399068003.json",
+      "display": "Malignant tumor of prostate (disorder)",
+      "inactive": false,
+      "inactive_locator": "/parameter/6/part/1/valueBoolean",
+      "display_source": "snomed_gps_evidence.json#/concepts/399068003"
+    },
+    "40930008": {
+      "source_uri": "http://snomed.info/id/40930008",
+      "lookup_url": "https://tx.fhir.org/r4/CodeSystem/$lookup?system=http://snomed.info/sct&code=40930008",
+      "captured_at": "2026-10-19T20:44:36+00:00",
+      "http_status": 200,
+      "sha256": "e5f4cd3cf1c69698ba832df1c5040284307be0fb770ab28ec1dc5c6b851f4b2d",
+      "raw_file": "snomed/40930008.json",
+      "display": "Hypothyroidism (disorder)",
+      "inactive": false,
+      "inactive_locator": "/parameter/6/part/1/valueBoolean",
+      "display_source": "snomed_gps_evidence.json#/concepts/40930008"
+    },
+    "414916001": {
+      "source_uri": "http://snomed.info/id/414916001",
+      "lookup_url": "https://tx.fhir.org/r4/CodeSystem/$lookup?system=http://snomed.info/sct&code=414916001",
+      "captured_at": "2026-10-19T20:44:36+00:00",
+      "http_status": 200,
+      "sha256": "8743e98d40d162179c4a4c4eae1a451b1460e56b1323b707ad7e711c9ac37bc1",
+      "raw_file": "snomed/414916001.json",
+      "display": "Obesity (disorder)",
+      "inactive": false,
+      "inactive_locator": "/parameter/6/part/1/valueBoolean",
+      "display_source": "snomed_gps_evidence.json#/concepts/414916001"
+    },
+    "44054006": {
+      "source_uri": "http://snomed.info/id/44054006",
+      "lookup_url": "https://tx.fhir.org/r4/CodeSystem/$lookup?system=http://snomed.info/sct&code=44054006",
+      "captured_at": "2026-10-19T20:44:37+00:00",
+      "http_status": 200,
+      "sha256": "6e1725d2b6e8b82525a695954d10d3b68fca2544de9763d7f9afa058d8a88cbc",
+      "raw_file": "snomed/44054006.json",
+      "display": "Diabetes mellitus type 2 (disorder)",
+      "inactive": false,
+      "inactive_locator": "/parameter/6/part/1/valueBoolean",
+      "display_source": "snomed_gps_evidence.json#/concepts/44054006"
+    },
+    "46635009": {
+      "source_uri": "http://snomed.info/id/46635009",
+      "lookup_url": "https://tx.fhir.org/r4/CodeSystem/$lookup?system=http://snomed.info/sct&code=46635009",
+      "captured_at": "2026-10-19T20:44:37+00:00",
+      "http_status": 200,
+      "sha256": "c183cb8fcc7410e704bd4ee1bb1999d3eddbf21d14aee920a98f0dad466cfcdc",
+      "raw_file": "snomed/46635009.json",
+      "display": "Diabetes mellitus type 1 (disorder)",
+      "inactive": false,
+      "inactive_locator": "/parameter/6/part/1/valueBoolean",
+      "display_source": "snomed_gps_evidence.json#/concepts/46635009"
+    },
+    "49436004": {
+      "source_uri": "http://snomed.info/id/49436004",
+      "lookup_url": "https://tx.fhir.org/r4/CodeSystem/$lookup?system=http://snomed.info/sct&code=49436004",
+      "captured_at": "2026-10-19T20:44:38+00:00",
+      "http_status": 200,
+      "sha256": "c24a11ef2c61dc7959725ebbb9bccbda32c2c9b2c631b96f27a77c91799f3ea8",
+      "raw_file": "snomed/49436004.json",
+      "display": "Atrial fibrillation (disorder)",
+      "inactive": false,
+      "inactive_locator": "/parameter/6/part/1/valueBoolean",
+      "display_source": "snomed_gps_evidence.json#/concepts/49436004"
+    },
+    "53741008": {
+      "source_uri": "http://snomed.info/id/53741008",
+      "lookup_url": "https://tx.fhir.org/r4/CodeSystem/$lookup?system=http://snomed.info/sct&code=53741008",
+      "captured_at": "2026-10-19T20:44:38+00:00",
+      "http_status": 200,
+      "sha256": "88fa28e4f4467a47629a9d3e992be3304208fcebcd6d28bc356aa0713a5fc728",
+      "raw_file": "snomed/53741008.json",
+      "display": "Coronary arteriosclerosis (disorder)",
+      "inactive": false,
+      "inactive_locator": "/parameter/6/part/1/valueBoolean",
+      "display_source": "snomed_gps_evidence.json#/concepts/53741008"
+    },
+    "55822004": {
+      "source_uri": "http://snomed.info/id/55822004",
+      "lookup_url": "https://tx.fhir.org/r4/CodeSystem/$lookup?system=http://snomed.info/sct&code=55822004",
+      "captured_at": "2026-10-19T20:44:38+00:00",
+      "http_status": 200,
+      "sha256": "f798628f70203a3f22e606abaf15c678dbd832da2f01eb1cb5eb416f7547e1ae",
+      "raw_file": "snomed/55822004.json",
+      "display": "Hyperlipidemia (disorder)",
+      "inactive": false,
+      "inactive_locator": "/parameter/6/part/1/valueBoolean",
+      "display_source": "snomed_gps_evidence.json#/concepts/55822004"
+    },
+    "59621000": {
+      "source_uri": "http://snomed.info/id/59621000",
+      "lookup_url": "https://tx.fhir.org/r4/CodeSystem/$lookup?system=http://snomed.info/sct&code=59621000",
+      "captured_at": "2026-10-19T20:44:39+00:00",
+      "http_status": 200,
+      "sha256": "86569703811e6d7fa8d05bc59d665cc19918a12df597e20de1fe1a64b0358b26",
+      "raw_file": "snomed/59621000.json",
+      "display": "Essential hypertension (disorder)",
+      "inactive": false,
+      "inactive_locator": "/parameter/6/part/1/valueBoolean",
+      "display_source": "snomed_gps_evidence.json#/concepts/59621000"
+    },
+    "64766004": {
+      "source_uri": "http://snomed.info/id/64766004",
+      "lookup_url": "https://tx.fhir.org/r4/CodeSystem/$lookup?system=http://snomed.info/sct&code=64766004",
+      "captured_at": "2026-10-19T20:44:39+00:00",
+      "http_status": 200,
+      "sha256": "bcb8e45610448bdde30e639b695c966f584644e3abbb561c9941118b10c83b87",
+      "raw_file": "snomed/64766004.json",
+      "display": "Ulcerative colitis (disorder)",
+      "inactive": false,
+      "inactive_locator": "/parameter/6/part/1/valueBoolean",
+      "display_source": "snomed_gps_evidence.json#/concepts/64766004"
+    },
+    "64859006": {
+      "source_uri": "http://snomed.info/id/64859006",
+      "lookup_url": "https://tx.fhir.org/r4/CodeSystem/$lookup?system=http://snomed.info/sct&code=64859006",
+      "captured_at": "2026-10-19T20:44:39+00:00",
+      "http_status": 200,
+      "sha256": "2c54ab52d7be6ee4a67d70eff011639b5c28bc44ce59d27f87cb9d7f1a21f37a",
+      "raw_file": "snomed/64859006.json",
+      "display": "Osteoporosis (disorder)",
+      "inactive": false,
+      "inactive_locator": "/parameter/6/part/1/valueBoolean",
+      "display_source": "snomed_gps_evidence.json#/concepts/64859006"
+    },
+    "69896004": {
+      "source_uri": "http://snomed.info/id/69896004",
+      "lookup_url": "https://tx.fhir.org/r4/CodeSystem/$lookup?system=http://snomed.info/sct&code=69896004",
+      "captured_at": "2026-10-19T20:44:39+00:00",
+      "http_status": 200,
+      "sha256": "a718d3c7f5f8b9686bc7e530974fdb4d258b94e7515ddfacaab9bca4985aa22d",
+      "raw_file": "snomed/69896004.json",
+      "display": "Rheumatoid arthritis (disorder)",
+      "inactive": false,
+      "inactive_locator": "/parameter/6/part/1/valueBoolean",
+      "display_source": "snomed_gps_evidence.json#/concepts/69896004"
+    },
+    "709044004": {
+      "source_uri": "http://snomed.info/id/709044004",
+      "lookup_url": "https://tx.fhir.org/r4/CodeSystem/$lookup?system=http://snomed.info/sct&code=709044004",
+      "captured_at": "2026-10-19T20:44:40+00:00",
+      "http_status": 200,
+      "sha256": "0b5db2a3ed7eaa581973a5855b2fc373e85c895e9f49fb53464bafabc283ea97",
+      "raw_file": "snomed/709044004.json",
+      "display": "Chronic kidney disease (disorder)",
+      "inactive": false,
+      "inactive_locator": "/parameter/6/part/1/valueBoolean",
+      "display_source": "snomed_gps_evidence.json#/concepts/709044004"
+    },
+    "84114007": {
+      "source_uri": "http://snomed.info/id/84114007",
+      "lookup_url": "https://tx.fhir.org/r4/CodeSystem/$lookup?system=http://snomed.info/sct&code=84114007",
+      "captured_at": "2026-10-19T20:44:40+00:00",
+      "http_status": 200,
+      "sha256": "285a40ca8b3217958b03df6a94ba0fd601a1437b369fb76f8f6b77268f153029",
+      "raw_file": "snomed/84114007.json",
+      "display": "Heart failure (disorder)",
+      "inactive": false,
+      "inactive_locator": "/parameter/6/part/1/valueBoolean",
+      "display_source": "snomed_gps_evidence.json#/concepts/84114007"
+    },
+    "84757009": {
+      "source_uri": "http://snomed.info/id/84757009",
+      "lookup_url": "https://tx.fhir.org/r4/CodeSystem/$lookup?system=http://snomed.info/sct&code=84757009",
+      "captured_at": "2026-10-19T20:44:41+00:00",
+      "http_status": 200,
+      "sha256": "bbd070e50dace8078d2166b2636507028505b5ad7ebf265d6009e5a3e006e695",
+      "raw_file": "snomed/84757009.json",
+      "display": "Epilepsy (disorder)",
+      "inactive": false,
+      "inactive_locator": "/parameter/6/part/1/valueBoolean",
+      "display_source": "snomed_gps_evidence.json#/concepts/84757009"
+    },
+    "9014002": {
+      "source_uri": "http://snomed.info/id/9014002",
+      "lookup_url": "https://tx.fhir.org/r4/CodeSystem/$lookup?system=http://snomed.info/sct&code=9014002",
+      "captured_at": "2026-10-19T20:44:41+00:00",
+      "http_status": 200,
+      "sha256": "70decd25d933c1318ef116a763d52fb3db61e9c132011fd0772c0d557aade6ad",
+      "raw_file": "snomed/9014002.json",
+      "display": "Psoriasis (disorder)",
+      "inactive": false,
+      "inactive_locator": "/parameter/6/part/1/valueBoolean",
+      "display_source": "snomed_gps_evidence.json#/concepts/9014002"
+    },
+    "91935009": {
+      "source_uri": "http://snomed.info/id/91935009",
+      "lookup_url": "https://tx.fhir.org/r4/CodeSystem/$lookup?system=http://snomed.info/sct&code=91935009",
+      "captured_at": "2026-10-19T20:44:42+00:00",
+      "http_status": 200,
+      "sha256": "f9e9b7780fba22b7cfcedf70799b235f31c03e4a21ff9d23e3447045d9953e37",
+      "raw_file": "snomed/91935009.json",
+      "display": "Allergy to peanut (finding)",
+      "inactive": false,
+      "inactive_locator": "/parameter/6/part/1/valueBoolean",
+      "display_source": "snomed_gps_evidence.json#/concepts/91935009"
+    }
+  },
+  "mappings": {
+    "Type 2 diabetes mellitus": {
+      "icd10": {
+        "code": "E11",
+        "reviewed_on": "2026-10-19",
+        "description": "Type 2 diabetes mellitus",
+        "source_url": "https://www.cms.gov/files/zip/2027-code-descriptions-tabular-order.zip",
+        "locator": "Code Descriptions/icd10cm_order_2027.txt:4306",
+        "evidence_kind": "CMS FY2027 order-file description",
+        "rationale": "Description supports the curated choice at its existing code/category level; no new subtype inferred.",
+        "decision": "retained"
+      },
+      "snomed": {
+        "code": "44054006",
+        "reviewed_on": "2026-10-19",
+        "description": "Diabetes mellitus type 2 (disorder)",
+        "source_url": "https://tx.fhir.org/r4/CodeSystem/$lookup?system=http://snomed.info/sct&code=44054006",
+        "concept_uri": "http://snomed.info/id/44054006",
+        "locator": "snomed_gps_evidence.json#/concepts/44054006",
+        "evidence_kind": "Dated HL7 tx.fhir.org lookup status; display is the GPS Fully Specified Name",
+        "rationale": "The active concept's GPS name supports the curated label; spelling/abbreviation differences do not imply an official crosswalk.",
+        "decision": "retained"
+      }
+    },
+    "Type 1 diabetes mellitus": {
+      "icd10": {
+        "code": "E10",
+        "reviewed_on": "2026-10-19",
+        "description": "Type 1 diabetes mellitus",
+        "source_url": "https://www.cms.gov/files/zip/2027-code-descriptions-tabular-order.zip",
+        "locator": "Code Descriptions/icd10cm_order_2027.txt:4189",
+        "evidence_kind": "CMS FY2027 order-file description",
+        "rationale": "Description supports the curated choice at its existing code/category level; no new subtype inferred.",
+        "decision": "retained"
+      },
+      "snomed": {
+        "code": "46635009",
+        "reviewed_on": "2026-10-19",
+        "description": "Diabetes mellitus type 1 (disorder)",
+        "source_url": "https://tx.fhir.org/r4/CodeSystem/$lookup?system=http://snomed.info/sct&code=46635009",
+        "concept_uri": "http://snomed.info/id/46635009",
+        "locator": "snomed_gps_evidence.json#/concepts/46635009",
+        "evidence_kind": "Dated HL7 tx.fhir.org lookup status; display is the GPS Fully Specified Name",
+        "rationale": "The active concept's GPS name supports the curated label; spelling/abbreviation differences do not imply an official crosswalk.",
+        "decision": "retained"
+      }
+    },
+    "Essential hypertension": {
+      "icd10": {
+        "code": "I10",
+        "reviewed_on": "2026-10-19",
+        "description": "Essential (primary) hypertension",
+        "source_url": "https://www.cms.gov/files/zip/2027-code-descriptions-tabular-order.zip",
+        "locator": "Code Descriptions/icd10cm_order_2027.txt:11589",
+        "evidence_kind": "CMS FY2027 order-file description",
+        "rationale": "Description supports the curated choice at its existing code/category level; no new subtype inferred.",
+        "decision": "retained"
+      },
+      "snomed": {
+        "code": "59621000",
+        "reviewed_on": "2026-10-19",
+        "description": "Essential hypertension (disorder)",
+        "source_url": "https://tx.fhir.org/r4/CodeSystem/$lookup?system=http://snomed.info/sct&code=59621000",
+        "concept_uri": "http://snomed.info/id/59621000",
+        "locator": "snomed_gps_evidence.json#/concepts/59621000",
+        "evidence_kind": "Dated HL7 tx.fhir.org lookup status; display is the GPS Fully Specified Name",
+        "rationale": "The active concept's GPS name supports the curated label; spelling/abbreviation differences do not imply an official crosswalk.",
+        "decision": "retained"
+      }
+    },
+    "Asthma": {
+      "icd10": {
+        "code": "J45",
+        "reviewed_on": "2026-10-19",
+        "description": "Asthma",
+        "source_url": "https://www.cms.gov/files/zip/2027-code-descriptions-tabular-order.zip",
+        "locator": "Code Descriptions/icd10cm_order_2027.txt:13601",
+        "evidence_kind": "CMS FY2027 order-file description",
+        "rationale": "Description supports the curated choice at its existing code/category level; no new subtype inferred.",
+        "decision": "retained"
+      },
+      "snomed": {
+        "code": "195967001",
+        "reviewed_on": "2026-10-19",
+        "description": "Asthma (disorder)",
+        "source_url": "https://tx.fhir.org/r4/CodeSystem/$lookup?system=http://snomed.info/sct&code=195967001",
+        "concept_uri": "http://snomed.info/id/195967001",
+        "locator": "snomed_gps_evidence.json#/concepts/195967001",
+        "evidence_kind": "Dated HL7 tx.fhir.org lookup status; display is the GPS Fully Specified Name",
+        "rationale": "The active concept's GPS name supports the curated label; spelling/abbreviation differences do not imply an official crosswalk.",
+        "decision": "retained"
+      }
+    },
+    "COPD": {
+      "icd10": {
+        "code": "J44",
+        "reviewed_on": "2026-10-19",
+        "description": "Other chronic obstructive pulmonary disease",
+        "source_url": "https://www.cms.gov/files/zip/2027-code-descriptions-tabular-order.zip",
+        "locator": "Code Descriptions/icd10cm_order_2027.txt:13589",
+        "evidence_kind": "CMS FY2027 order-file description",
+        "rationale": "Retain the Other chronic obstructive pulmonary disease category for COPD.",
+        "decision": "retained"
+      },
+      "snomed": {
+        "code": "13645005",
+        "reviewed_on": "2026-10-19",
+        "description": "Chronic obstructive lung disease (disorder)",
+        "source_url": "https://tx.fhir.org/r4/CodeSystem/$lookup?system=http://snomed.info/sct&code=13645005",
+        "concept_uri": "http://snomed.info/id/13645005",
+        "locator": "snomed_gps_evidence.json#/concepts/13645005",
+        "evidence_kind": "Dated HL7 tx.fhir.org lookup status; display is the GPS Fully Specified Name",
+        "rationale": "The active concept's GPS name supports the curated label; spelling/abbreviation differences do not imply an official crosswalk.",
+        "decision": "retained"
+      }
+    },
+    "Coronary artery disease": {
+      "icd10": {
+        "code": "I25",
+        "reviewed_on": "2026-10-19",
+        "description": "Chronic ischemic heart disease",
+        "source_url": "https://www.cms.gov/files/zip/2027-code-descriptions-tabular-order.zip",
+        "locator": "Code Descriptions/icd10cm_order_2027.txt:11663",
+        "evidence_kind": "CMS FY2027 order-file description",
+        "rationale": "Broader Chronic ischemic heart disease category retained for coronary artery disease; not an exact cross-system equivalence.",
+        "decision": "retained"
+      },
+      "snomed": {
+        "code": "53741008",
+        "reviewed_on": "2026-10-19",
+        "description": "Coronary arteriosclerosis (disorder)",
+        "source_url": "https://tx.fhir.org/r4/CodeSystem/$lookup?system=http://snomed.info/sct&code=53741008",
+        "concept_uri": "http://snomed.info/id/53741008",
+        "locator": "snomed_gps_evidence.json#/concepts/53741008",
+        "evidence_kind": "Dated HL7 tx.fhir.org lookup status; display is the GPS Fully Specified Name",
+        "rationale": "Active Coronary arteriosclerosis supports the curated coronary-artery-disease choice; the ICD category remains broader.",
+        "decision": "retained"
+      }
+    },
+    "Atrial fibrillation": {
+      "icd10": {
+        "code": "I48",
+        "reviewed_on": "2026-10-19",
+        "description": "Atrial fibrillation and flutter",
+        "source_url": "https://www.cms.gov/files/zip/2027-code-descriptions-tabular-order.zip",
+        "locator": "Code Descriptions/icd10cm_order_2027.txt:11887",
+        "evidence_kind": "CMS FY2027 order-file description",
+        "rationale": "Broader Atrial fibrillation and flutter category retained for atrial fibrillation.",
+        "decision": "retained"
+      },
+      "snomed": {
+        "code": "49436004",
+        "reviewed_on": "2026-10-19",
+        "description": "Atrial fibrillation (disorder)",
+        "source_url": "https://tx.fhir.org/r4/CodeSystem/$lookup?system=http://snomed.info/sct&code=49436004",
+        "concept_uri": "http://snomed.info/id/49436004",
+        "locator": "snomed_gps_evidence.json#/concepts/49436004",
+        "evidence_kind": "Dated HL7 tx.fhir.org lookup status; display is the GPS Fully Specified Name",
+        "rationale": "The active concept's GPS name supports the curated label; spelling/abbreviation differences do not imply an official crosswalk.",
+        "decision": "retained"
+      }
+    },
+    "Heart failure": {
+      "icd10": {
+        "code": "I50",
+        "reviewed_on": "2026-10-19",
+        "description": "Heart failure",
+        "source_url": "https://www.cms.gov/files/zip/2027-code-descriptions-tabular-order.zip",
+        "locator": "Code Descriptions/icd10cm_order_2027.txt:11916",
+        "evidence_kind": "CMS FY2027 order-file description",
+        "rationale": "Description supports the curated choice at its existing code/category level; no new subtype inferred.",
+        "decision": "retained"
+      },
+      "snomed": {
+        "code": "84114007",
+        "reviewed_on": "2026-10-19",
+        "description": "Heart failure (disorder)",
+        "source_url": "https://tx.fhir.org/r4/CodeSystem/$lookup?system=http://snomed.info/sct&code=84114007",
+        "concept_uri": "http://snomed.info/id/84114007",
+        "locator": "snomed_gps_evidence.json#/concepts/84114007",
+        "evidence_kind": "Dated HL7 tx.fhir.org lookup status; display is the GPS Fully Specified Name",
+        "rationale": "The active concept's GPS name supports the curated label; spelling/abbreviation differences do not imply an official crosswalk.",
+        "decision": "retained"
+      }
+    },
+    "Chronic kidney disease": {
+      "icd10": {
+        "code": "N18",
+        "reviewed_on": "2026-10-19",
+        "description": "Chronic kidney disease (CKD)",
+        "source_url": "https://www.cms.gov/files/zip/2027-code-descriptions-tabular-order.zip",
+        "locator": "Code Descriptions/icd10cm_order_2027.txt:25032",
+        "evidence_kind": "CMS FY2027 order-file description",
+        "rationale": "Description supports the curated choice at its existing code/category level; no new subtype inferred.",
+        "decision": "retained"
+      },
+      "snomed": {
+        "code": "709044004",
+        "reviewed_on": "2026-10-19",
+        "description": "Chronic kidney disease (disorder)",
+        "source_url": "https://tx.fhir.org/r4/CodeSystem/$lookup?system=http://snomed.info/sct&code=709044004",
+        "concept_uri": "http://snomed.info/id/709044004",
+        "locator": "snomed_gps_evidence.json#/concepts/709044004",
+        "evidence_kind": "Dated HL7 tx.fhir.org lookup status; display is the GPS Fully Specified Name",
+        "rationale": "The active concept's GPS name supports the curated label; spelling/abbreviation differences do not imply an official crosswalk.",
+        "decision": "retained"
+      }
+    },
+    "Hypothyroidism": {
+      "icd10": {
+        "code": "E03",
+        "reviewed_on": "2026-10-19",
+        "description": "Other hypothyroidism",
+        "source_url": "https://www.cms.gov/files/zip/2027-code-descriptions-tabular-order.zip",
+        "locator": "Code Descriptions/icd10cm_order_2027.txt:3905",
+        "evidence_kind": "CMS FY2027 order-file description",
+        "rationale": "Retain the residual category; it includes E03.9 Hypothyroidism, unspecified. No specific aetiology is inferred.",
+        "decision": "retained"
+      },
+      "snomed": {
+        "code": "40930008",
+        "reviewed_on": "2026-10-19",
+        "description": "Hypothyroidism (disorder)",
+        "source_url": "https://tx.fhir.org/r4/CodeSystem/$lookup?system=http://snomed.info/sct&code=40930008",
+        "concept_uri": "http://snomed.info/id/40930008",
+        "locator": "snomed_gps_evidence.json#/concepts/40930008",
+        "evidence_kind": "Dated HL7 tx.fhir.org lookup status; display is the GPS Fully Specified Name",
+        "rationale": "The active concept's GPS name supports the curated label; spelling/abbreviation differences do not imply an official crosswalk.",
+        "decision": "retained"
+      }
+    },
+    "Hyperthyroidism": {
+      "icd10": {
+        "code": "E05",
+        "reviewed_on": "2026-10-19",
+        "description": "Thyrotoxicosis [hyperthyroidism]",
+        "source_url": "https://www.cms.gov/files/zip/2027-code-descriptions-tabular-order.zip",
+        "locator": "Code Descriptions/icd10cm_order_2027.txt:3920",
+        "evidence_kind": "CMS FY2027 order-file description",
+        "rationale": "Hyperthyroidism is explicitly named in the category description; retain category level.",
+        "decision": "retained"
+      },
+      "snomed": {
+        "code": "34486009",
+        "reviewed_on": "2026-10-19",
+        "description": "Hyperthyroidism (disorder)",
+        "source_url": "https://tx.fhir.org/r4/CodeSystem/$lookup?system=http://snomed.info/sct&code=34486009",
+        "concept_uri": "http://snomed.info/id/34486009",
+        "locator": "snomed_gps_evidence.json#/concepts/34486009",
+        "evidence_kind": "Dated HL7 tx.fhir.org lookup status; display is the GPS Fully Specified Name",
+        "rationale": "The active concept's GPS name supports the curated label; spelling/abbreviation differences do not imply an official crosswalk.",
+        "decision": "retained"
+      }
+    },
+    "Hyperlipidaemia": {
+      "icd10": {
+        "code": "E78.5",
+        "reviewed_on": "2026-10-19",
+        "description": "Hyperlipidemia, unspecified",
+        "source_url": "https://www.cms.gov/files/zip/2027-code-descriptions-tabular-order.zip",
+        "locator": "Code Descriptions/icd10cm_order_2027.txt:5000",
+        "evidence_kind": "CMS FY2027 order-file description",
+        "rationale": "Unspecified hyperlipidaemia matches the unqualified label; no subtype inferred.",
+        "decision": "retained"
+      },
+      "snomed": {
+        "code": "55822004",
+        "reviewed_on": "2026-10-19",
+        "description": "Hyperlipidemia (disorder)",
+        "source_url": "https://tx.fhir.org/r4/CodeSystem/$lookup?system=http://snomed.info/sct&code=55822004",
+        "concept_uri": "http://snomed.info/id/55822004",
+        "locator": "snomed_gps_evidence.json#/concepts/55822004",
+        "evidence_kind": "Dated HL7 tx.fhir.org lookup status; display is the GPS Fully Specified Name",
+        "rationale": "The active concept's GPS name supports the curated label; spelling/abbreviation differences do not imply an official crosswalk.",
+        "decision": "retained"
+      }
+    },
+    "Obesity": {
+      "icd10": {
+        "code": "E66",
+        "reviewed_on": "2026-10-19",
+        "description": "Overweight and obesity",
+        "source_url": "https://www.cms.gov/files/zip/2027-code-descriptions-tabular-order.zip",
+        "locator": "Code Descriptions/icd10cm_order_2027.txt:4754",
+        "evidence_kind": "CMS FY2027 order-file description",
+        "rationale": "Broader Overweight and obesity category; retain the supported category, not a billable leaf.",
+        "decision": "retained"
+      },
+      "snomed": {
+        "code": "414916001",
+        "reviewed_on": "2026-10-19",
+        "description": "Obesity (disorder)",
+        "source_url": "https://tx.fhir.org/r4/CodeSystem/$lookup?system=http://snomed.info/sct&code=414916001",
+        "concept_uri": "http://snomed.info/id/414916001",
+        "locator": "snomed_gps_evidence.json#/concepts/414916001",
+        "evidence_kind": "Dated HL7 tx.fhir.org lookup status; display is the GPS Fully Specified Name",
+        "rationale": "The active concept's GPS name supports the curated label; spelling/abbreviation differences do not imply an official crosswalk.",
+        "decision": "retained"
+      }
+    },
+    "Depression": {
+      "icd10": {
+        "code": "F32",
+        "reviewed_on": "2026-10-19",
+        "description": "Depressive episode",
+        "source_url": "https://www.cms.gov/files/zip/2027-code-descriptions-tabular-order.zip",
+        "locator": "Code Descriptions/icd10cm_order_2027.txt:5943",
+        "evidence_kind": "CMS FY2027 order-file description",
+        "rationale": "Retain the category; it includes F32.A Depression, unspecified. No severity or episode subtype is inferred.",
+        "decision": "retained"
+      },
+      "snomed": {
+        "code": "35489007",
+        "reviewed_on": "2026-10-19",
+        "description": "Depressive disorder (disorder)",
+        "source_url": "https://tx.fhir.org/r4/CodeSystem/$lookup?system=http://snomed.info/sct&code=35489007",
+        "concept_uri": "http://snomed.info/id/35489007",
+        "locator": "snomed_gps_evidence.json#/concepts/35489007",
+        "evidence_kind": "Dated HL7 tx.fhir.org lookup status; display is the GPS Fully Specified Name",
+        "rationale": "The active concept's GPS name supports the curated label; spelling/abbreviation differences do not imply an official crosswalk.",
+        "decision": "retained"
+      }
+    },
+    "Anxiety disorder": {
+      "icd10": {
+        "code": "F41",
+        "reviewed_on": "2026-10-19",
+        "description": "Other anxiety disorders",
+        "source_url": "https://www.cms.gov/files/zip/2027-code-descriptions-tabular-order.zip",
+        "locator": "Code Descriptions/icd10cm_order_2027.txt:6006",
+        "evidence_kind": "CMS FY2027 order-file description",
+        "rationale": "Retain the residual category; it includes F41.9 Anxiety disorder, unspecified. No specific anxiety subtype is inferred.",
+        "decision": "retained"
+      },
+      "snomed": {
+        "code": "197480006",
+        "reviewed_on": "2026-10-19",
+        "description": "Anxiety disorder (disorder)",
+        "source_url": "https://tx.fhir.org/r4/CodeSystem/$lookup?system=http://snomed.info/sct&code=197480006",
+        "concept_uri": "http://snomed.info/id/197480006",
+        "locator": "snomed_gps_evidence.json#/concepts/197480006",
+        "evidence_kind": "Dated HL7 tx.fhir.org lookup status; display is the GPS Fully Specified Name",
+        "rationale": "The active concept's GPS name supports the curated label; spelling/abbreviation differences do not imply an official crosswalk.",
+        "decision": "retained"
+      }
+    },
+    "Migraine": {
+      "icd10": {
+        "code": "G43",
+        "reviewed_on": "2026-10-19",
+        "description": "Migraine",
+        "source_url": "https://www.cms.gov/files/zip/2027-code-descriptions-tabular-order.zip",
+        "locator": "Code Descriptions/icd10cm_order_2027.txt:6560",
+        "evidence_kind": "CMS FY2027 order-file description",
+        "rationale": "Description supports the curated choice at its existing code/category level; no new subtype inferred.",
+        "decision": "retained"
+      },
+      "snomed": {
+        "code": "37796009",
+        "reviewed_on": "2026-10-19",
+        "description": "Migraine (disorder)",
+        "source_url": "https://tx.fhir.org/r4/CodeSystem/$lookup?system=http://snomed.info/sct&code=37796009",
+        "concept_uri": "http://snomed.info/id/37796009",
+        "locator": "snomed_gps_evidence.json#/concepts/37796009",
+        "evidence_kind": "Dated HL7 tx.fhir.org lookup status; display is the GPS Fully Specified Name",
+        "rationale": "The active concept's GPS name supports the curated label; spelling/abbreviation differences do not imply an official crosswalk.",
+        "decision": "retained"
+      }
+    },
+    "Epilepsy": {
+      "icd10": {
+        "code": "G40",
+        "reviewed_on": "2026-10-19",
+        "description": "Epilepsy and recurrent seizures",
+        "source_url": "https://www.cms.gov/files/zip/2027-code-descriptions-tabular-order.zip",
+        "locator": "Code Descriptions/icd10cm_order_2027.txt:6466",
+        "evidence_kind": "CMS FY2027 order-file description",
+        "rationale": "Broader Epilepsy and recurrent seizures category retained for epilepsy.",
+        "decision": "retained"
+      },
+      "snomed": {
+        "code": "84757009",
+        "reviewed_on": "2026-10-19",
+        "description": "Epilepsy (disorder)",
+        "source_url": "https://tx.fhir.org/r4/CodeSystem/$lookup?system=http://snomed.info/sct&code=84757009",
+        "concept_uri": "http://snomed.info/id/84757009",
+        "locator": "snomed_gps_evidence.json#/concepts/84757009",
+        "evidence_kind": "Dated HL7 tx.fhir.org lookup status; display is the GPS Fully Specified Name",
+        "rationale": "The active concept's GPS name supports the curated label; spelling/abbreviation differences do not imply an official crosswalk.",
+        "decision": "retained"
+      }
+    },
+    "Osteoarthritis": {
+      "icd10": {
+        "code": "M19",
+        "reviewed_on": "2026-10-19",
+        "description": "Other and unspecified osteoarthritis",
+        "source_url": "https://www.cms.gov/files/zip/2027-code-descriptions-tabular-order.zip",
+        "locator": "Code Descriptions/icd10cm_order_2027.txt:18212",
+        "evidence_kind": "CMS FY2027 order-file description",
+        "rationale": "Retain Other and unspecified osteoarthritis at the category level; no site inferred.",
+        "decision": "retained"
+      },
+      "snomed": {
+        "code": "396275006",
+        "reviewed_on": "2026-10-19",
+        "description": "Osteoarthritis (disorder)",
+        "source_url": "https://tx.fhir.org/r4/CodeSystem/$lookup?system=http://snomed.info/sct&code=396275006",
+        "concept_uri": "http://snomed.info/id/396275006",
+        "locator": "snomed_gps_evidence.json#/concepts/396275006",
+        "evidence_kind": "Dated HL7 tx.fhir.org lookup status; display is the GPS Fully Specified Name",
+        "rationale": "The active concept's GPS name supports the curated label; spelling/abbreviation differences do not imply an official crosswalk.",
+        "decision": "retained"
+      }
+    },
+    "Rheumatoid arthritis": {
+      "icd10": {
+        "code": "M06",
+        "reviewed_on": "2026-10-19",
+        "description": "Other rheumatoid arthritis",
+        "source_url": "https://www.cms.gov/files/zip/2027-code-descriptions-tabular-order.zip",
+        "locator": "Code Descriptions/icd10cm_order_2027.txt:16770",
+        "evidence_kind": "CMS FY2027 order-file description",
+        "rationale": "Retain the residual category; it includes M06.9 Rheumatoid arthritis, unspecified. No serostatus is inferred.",
+        "decision": "retained"
+      },
+      "snomed": {
+        "code": "69896004",
+        "reviewed_on": "2026-10-19",
+        "description": "Rheumatoid arthritis (disorder)",
+        "source_url": "https://tx.fhir.org/r4/CodeSystem/$lookup?system=http://snomed.info/sct&code=69896004",
+        "concept_uri": "http://snomed.info/id/69896004",
+        "locator": "snomed_gps_evidence.json#/concepts/69896004",
+        "evidence_kind": "Dated HL7 tx.fhir.org lookup status; display is the GPS Fully Specified Name",
+        "rationale": "The active concept's GPS name supports the curated label; spelling/abbreviation differences do not imply an official crosswalk.",
+        "decision": "retained"
+      }
+    },
+    "Osteoporosis": {
+      "icd10": {
+        "code": "",
+        "reviewed_on": "2026-10-19",
+        "description": "Osteoporosis without current pathological fracture",
+        "source_url": "https://www.cms.gov/files/zip/2027-code-descriptions-tabular-order.zip",
+        "locator": "Code Descriptions/icd10cm_order_2027.txt:22065",
+        "evidence_kind": "CMS FY2027 order-file description",
+        "rationale": "M81 specifies without current pathological fracture; M80 separately covers with current pathological fracture. The generic label supplies no fracture status.",
+        "candidate_code": "M81",
+        "decision": "empty"
+      },
+      "snomed": {
+        "code": "64859006",
+        "reviewed_on": "2026-10-19",
+        "description": "Osteoporosis (disorder)",
+        "source_url": "https://tx.fhir.org/r4/CodeSystem/$lookup?system=http://snomed.info/sct&code=64859006",
+        "concept_uri": "http://snomed.info/id/64859006",
+        "locator": "snomed_gps_evidence.json#/concepts/64859006",
+        "evidence_kind": "Dated HL7 tx.fhir.org lookup status; display is the GPS Fully Specified Name",
+        "rationale": "The active concept's GPS name supports the curated label; spelling/abbreviation differences do not imply an official crosswalk.",
+        "decision": "retained"
+      }
+    },
+    "Gastro-oesophageal reflux disease": {
+      "icd10": {
+        "code": "K21",
+        "reviewed_on": "2026-10-19",
+        "description": "Gastro-esophageal reflux disease",
+        "source_url": "https://www.cms.gov/files/zip/2027-code-descriptions-tabular-order.zip",
+        "locator": "Code Descriptions/icd10cm_order_2027.txt:14090",
+        "evidence_kind": "CMS FY2027 order-file description",
+        "rationale": "Description supports the curated choice at its existing code/category level; no new subtype inferred.",
+        "decision": "retained"
+      },
+      "snomed": {
+        "code": "235595009",
+        "reviewed_on": "2026-10-19",
+        "description": "Gastroesophageal reflux disease (disorder)",
+        "source_url": "https://tx.fhir.org/r4/CodeSystem/$lookup?system=http://snomed.info/sct&code=235595009",
+        "concept_uri": "http://snomed.info/id/235595009",
+        "locator": "snomed_gps_evidence.json#/concepts/235595009",
+        "evidence_kind": "Dated HL7 tx.fhir.org lookup status; display is the GPS Fully Specified Name",
+        "rationale": "The active concept's GPS name supports the curated label; spelling/abbreviation differences do not imply an official crosswalk.",
+        "decision": "retained"
+      }
+    },
+    "Coeliac disease": {
+      "icd10": {
+        "code": "K90.0",
+        "reviewed_on": "2026-10-19",
+        "description": "Celiac disease",
+        "source_url": "https://www.cms.gov/files/zip/2027-code-descriptions-tabular-order.zip",
+        "locator": "Code Descriptions/icd10cm_order_2027.txt:14860",
+        "evidence_kind": "CMS FY2027 order-file description",
+        "rationale": "Description supports the curated choice at its existing code/category level; no new subtype inferred.",
+        "decision": "retained"
+      },
+      "snomed": {
+        "code": "396331005",
+        "reviewed_on": "2026-10-19",
+        "description": "Celiac disease (disorder)",
+        "source_url": "https://tx.fhir.org/r4/CodeSystem/$lookup?system=http://snomed.info/sct&code=396331005",
+        "concept_uri": "http://snomed.info/id/396331005",
+        "locator": "snomed_gps_evidence.json#/concepts/396331005",
+        "evidence_kind": "Dated HL7 tx.fhir.org lookup status; display is the GPS Fully Specified Name",
+        "rationale": "The active concept's GPS name supports the curated label; spelling/abbreviation differences do not imply an official crosswalk.",
+        "decision": "retained"
+      }
+    },
+    "Crohn's disease": {
+      "icd10": {
+        "code": "K50",
+        "reviewed_on": "2026-10-19",
+        "description": "Crohn's disease [regional enteritis]",
+        "source_url": "https://www.cms.gov/files/zip/2027-code-descriptions-tabular-order.zip",
+        "locator": "Code Descriptions/icd10cm_order_2027.txt:14311",
+        "evidence_kind": "CMS FY2027 order-file description",
+        "rationale": "Description supports the curated choice at its existing code/category level; no new subtype inferred.",
+        "decision": "retained"
+      },
+      "snomed": {
+        "code": "34000006",
+        "reviewed_on": "2026-10-19",
+        "description": "Crohn's disease (disorder)",
+        "source_url": "https://tx.fhir.org/r4/CodeSystem/$lookup?system=http://snomed.info/sct&code=34000006",
+        "concept_uri": "http://snomed.info/id/34000006",
+        "locator": "snomed_gps_evidence.json#/concepts/34000006",
+        "evidence_kind": "Dated HL7 tx.fhir.org lookup status; display is the GPS Fully Specified Name",
+        "rationale": "The active concept's GPS name supports the curated label; spelling/abbreviation differences do not imply an official crosswalk.",
+        "decision": "retained"
+      }
+    },
+    "Ulcerative colitis": {
+      "icd10": {
+        "code": "K51",
+        "reviewed_on": "2026-10-19",
+        "description": "Ulcerative colitis",
+        "source_url": "https://www.cms.gov/files/zip/2027-code-descriptions-tabular-order.zip",
+        "locator": "Code Descriptions/icd10cm_order_2027.txt:14348",
+        "evidence_kind": "CMS FY2027 order-file description",
+        "rationale": "Description supports the curated choice at its existing code/category level; no new subtype inferred.",
+        "decision": "retained"
+      },
+      "snomed": {
+        "code": "64766004",
+        "reviewed_on": "2026-10-19",
+        "description": "Ulcerative colitis (disorder)",
+        "source_url": "https://tx.fhir.org/r4/CodeSystem/$lookup?system=http://snomed.info/sct&code=64766004",
+        "concept_uri": "http://snomed.info/id/64766004",
+        "locator": "snomed_gps_evidence.json#/concepts/64766004",
+        "evidence_kind": "Dated HL7 tx.fhir.org lookup status; display is the GPS Fully Specified Name",
+        "rationale": "The active concept's GPS name supports the curated label; spelling/abbreviation differences do not imply an official crosswalk.",
+        "decision": "retained"
+      }
+    },
+    "Anaemia": {
+      "icd10": {
+        "code": "D64",
+        "reviewed_on": "2026-10-19",
+        "description": "Other anemias",
+        "source_url": "https://www.cms.gov/files/zip/2027-code-descriptions-tabular-order.zip",
+        "locator": "Code Descriptions/icd10cm_order_2027.txt:3637",
+        "evidence_kind": "CMS FY2027 order-file description",
+        "rationale": "Retain the residual category; it includes D64.9 Anemia, unspecified. No anaemia subtype inferred.",
+        "decision": "retained"
+      },
+      "snomed": {
+        "code": "271737000",
+        "reviewed_on": "2026-10-19",
+        "description": "Anemia (disorder)",
+        "source_url": "https://tx.fhir.org/r4/CodeSystem/$lookup?system=http://snomed.info/sct&code=271737000",
+        "concept_uri": "http://snomed.info/id/271737000",
+        "locator": "snomed_gps_evidence.json#/concepts/271737000",
+        "evidence_kind": "Dated HL7 tx.fhir.org lookup status; display is the GPS Fully Specified Name",
+        "rationale": "The active concept's GPS name supports the curated label; spelling/abbreviation differences do not imply an official crosswalk.",
+        "decision": "retained"
+      }
+    },
+    "Breast cancer": {
+      "icd10": {
+        "code": "C50",
+        "reviewed_on": "2026-10-19",
+        "description": "Malignant neoplasm of breast",
+        "source_url": "https://www.cms.gov/files/zip/2027-code-descriptions-tabular-order.zip",
+        "locator": "Code Descriptions/icd10cm_order_2027.txt:1816",
+        "evidence_kind": "CMS FY2027 order-file description",
+        "rationale": "Description supports the curated choice at its existing code/category level; no new subtype inferred.",
+        "decision": "retained"
+      },
+      "snomed": {
+        "code": "254837009",
+        "reviewed_on": "2026-10-19",
+        "description": "Malignant neoplasm of breast (disorder)",
+        "source_url": "https://tx.fhir.org/r4/CodeSystem/$lookup?system=http://snomed.info/sct&code=254837009",
+        "concept_uri": "http://snomed.info/id/254837009",
+        "locator": "snomed_gps_evidence.json#/concepts/254837009",
+        "evidence_kind": "Dated HL7 tx.fhir.org lookup status; display is the GPS Fully Specified Name",
+        "rationale": "The active concept's GPS name supports the curated label; spelling/abbreviation differences do not imply an official crosswalk.",
+        "decision": "retained"
+      }
+    },
+    "Colorectal cancer": {
+      "icd10": {
+        "code": "",
+        "reviewed_on": "2026-10-19",
+        "description": "Malignant neoplasm of colon",
+        "source_url": "https://www.cms.gov/files/zip/2027-code-descriptions-tabular-order.zip",
+        "locator": "Code Descriptions/icd10cm_order_2027.txt:1411",
+        "evidence_kind": "CMS FY2027 order-file description",
+        "rationale": "C18 covers colon only; C19/C20 separately cover rectosigmoid junction/rectum. The generic label supplies no site. No single evidenced equivalent is selected.",
+        "candidate_code": "C18",
+        "decision": "empty"
+      },
+      "snomed": {
+        "code": "",
+        "reviewed_on": "2026-10-19",
+        "description": "No concept chosen.",
+        "source_url": "https://www.snomed.org/gps",
+        "locator": "Not kept",
+        "evidence_kind": "Rejected candidate outside the SNOMED CT Global Patient Set; not kept",
+        "rationale": "The reviewed candidate was a colon-only concept, narrower than colorectal cancer, and it is outside the Global Patient Set. No replacement concept was reviewed.",
+        "decision": "empty"
+      }
+    },
+    "Prostate cancer": {
+      "icd10": {
+        "code": "C61",
+        "reviewed_on": "2026-10-19",
+        "description": "Malignant neoplasm of prostate",
+        "source_url": "https://www.cms.gov/files/zip/2027-code-descriptions-tabular-order.zip",
+        "locator": "Code Descriptions/icd10cm_order_2027.txt:1952",
+        "evidence_kind": "CMS FY2027 order-file description",
+        "rationale": "Description supports the curated choice at its existing code/category level; no new subtype inferred.",
+        "decision": "retained"
+      },
+      "snomed": {
+        "code": "399068003",
+        "reviewed_on": "2026-10-19",
+        "description": "Malignant tumor of prostate (disorder)",
+        "source_url": "https://tx.fhir.org/r4/CodeSystem/$lookup?system=http://snomed.info/sct&code=399068003",
+        "concept_uri": "http://snomed.info/id/399068003",
+        "locator": "snomed_gps_evidence.json#/concepts/399068003",
+        "evidence_kind": "Dated HL7 tx.fhir.org lookup status; display is the GPS Fully Specified Name",
+        "rationale": "The active concept's GPS name supports the curated label; spelling/abbreviation differences do not imply an official crosswalk.",
+        "decision": "retained"
+      }
+    },
+    "Stroke": {
+      "icd10": {
+        "code": "",
+        "reviewed_on": "2026-10-19",
+        "description": "Cerebral infarction",
+        "source_url": "https://www.cms.gov/files/zip/2027-code-descriptions-tabular-order.zip",
+        "locator": "Code Descriptions/icd10cm_order_2027.txt:12000",
+        "evidence_kind": "CMS FY2027 order-file description",
+        "rationale": "I63 is Cerebral infarction. Stroke alone does not establish infarction rather than haemorrhage; no replacement is selected.",
+        "candidate_code": "I63",
+        "decision": "empty"
+      },
+      "snomed": {
+        "code": "230690007",
+        "reviewed_on": "2026-10-19",
+        "description": "Cerebrovascular accident (disorder)",
+        "source_url": "https://tx.fhir.org/r4/CodeSystem/$lookup?system=http://snomed.info/sct&code=230690007",
+        "concept_uri": "http://snomed.info/id/230690007",
+        "locator": "snomed_gps_evidence.json#/concepts/230690007",
+        "evidence_kind": "Dated HL7 tx.fhir.org lookup status; display is the GPS Fully Specified Name",
+        "rationale": "Active Cerebrovascular accident supports the generic Stroke label without inferring infarction.",
+        "decision": "retained"
+      }
+    },
+    "Eczema (atopic dermatitis)": {
+      "icd10": {
+        "code": "L20",
+        "reviewed_on": "2026-10-19",
+        "description": "Atopic dermatitis",
+        "source_url": "https://www.cms.gov/files/zip/2027-code-descriptions-tabular-order.zip",
+        "locator": "Code Descriptions/icd10cm_order_2027.txt:15191",
+        "evidence_kind": "CMS FY2027 order-file description",
+        "rationale": "Description supports the curated choice at its existing code/category level; no new subtype inferred.",
+        "decision": "retained"
+      },
+      "snomed": {
+        "code": "24079001",
+        "reviewed_on": "2026-10-19",
+        "description": "Atopic dermatitis (disorder)",
+        "source_url": "https://tx.fhir.org/r4/CodeSystem/$lookup?system=http://snomed.info/sct&code=24079001",
+        "concept_uri": "http://snomed.info/id/24079001",
+        "locator": "snomed_gps_evidence.json#/concepts/24079001",
+        "evidence_kind": "Dated HL7 tx.fhir.org lookup status; display is the GPS Fully Specified Name",
+        "rationale": "The active concept's GPS name supports the curated label; spelling/abbreviation differences do not imply an official crosswalk.",
+        "decision": "retained"
+      }
+    },
+    "Psoriasis": {
+      "icd10": {
+        "code": "L40",
+        "reviewed_on": "2026-10-19",
+        "description": "Psoriasis",
+        "source_url": "https://www.cms.gov/files/zip/2027-code-descriptions-tabular-order.zip",
+        "locator": "Code Descriptions/icd10cm_order_2027.txt:15280",
+        "evidence_kind": "CMS FY2027 order-file description",
+        "rationale": "Description supports the curated choice at its existing code/category level; no new subtype inferred.",
+        "decision": "retained"
+      },
+      "snomed": {
+        "code": "9014002",
+        "reviewed_on": "2026-10-19",
+        "description": "Psoriasis (disorder)",
+        "source_url": "https://tx.fhir.org/r4/CodeSystem/$lookup?system=http://snomed.info/sct&code=9014002",
+        "concept_uri": "http://snomed.info/id/9014002",
+        "locator": "snomed_gps_evidence.json#/concepts/9014002",
+        "evidence_kind": "Dated HL7 tx.fhir.org lookup status; display is the GPS Fully Specified Name",
+        "rationale": "The active concept's GPS name supports the curated label; spelling/abbreviation differences do not imply an official crosswalk.",
+        "decision": "retained"
+      }
+    },
+    "Penicillin allergy": {
+      "icd10": {
+        "code": "Z88.0",
+        "reviewed_on": "2026-10-19",
+        "description": "Allergy status to penicillin",
+        "source_url": "https://www.cms.gov/files/zip/2027-code-descriptions-tabular-order.zip",
+        "locator": "Code Descriptions/icd10cm_order_2027.txt:98020",
+        "evidence_kind": "CMS FY2027 order-file description",
+        "rationale": "Description supports the curated choice at its existing code/category level; no new subtype inferred.",
+        "decision": "retained"
+      },
+      "snomed": {
+        "code": "",
+        "reviewed_on": "2026-10-19",
+        "description": "No concept chosen.",
+        "source_url": "https://www.snomed.org/gps",
+        "locator": "Not kept",
+        "evidence_kind": "Rejected candidate outside the SNOMED CT Global Patient Set; not kept",
+        "rationale": "The reviewed candidate was an allergy to one specific penicillin, not generic penicillin allergy, and it is outside the Global Patient Set. No replacement concept was reviewed.",
+        "decision": "empty"
+      }
+    },
+    "Peanut allergy": {
+      "icd10": {
+        "code": "Z91.010",
+        "reviewed_on": "2026-10-19",
+        "description": "Allergy to peanuts",
+        "source_url": "https://www.cms.gov/files/zip/2027-code-descriptions-tabular-order.zip",
+        "locator": "Code Descriptions/icd10cm_order_2027.txt:98136",
+        "evidence_kind": "CMS FY2027 order-file description",
+        "rationale": "Description supports the curated choice at its existing code/category level; no new subtype inferred.",
+        "decision": "retained"
+      },
+      "snomed": {
+        "code": "91935009",
+        "reviewed_on": "2026-10-19",
+        "description": "Allergy to peanut (finding)",
+        "source_url": "https://tx.fhir.org/r4/CodeSystem/$lookup?system=http://snomed.info/sct&code=91935009",
+        "concept_uri": "http://snomed.info/id/91935009",
+        "locator": "snomed_gps_evidence.json#/concepts/91935009",
+        "evidence_kind": "Dated HL7 tx.fhir.org lookup status; display is the GPS Fully Specified Name",
+        "rationale": "The active concept's GPS name supports the curated label; spelling/abbreviation differences do not imply an official crosswalk.",
+        "decision": "retained"
+      }
+    },
+    "Tree nut allergy": {
+      "icd10": {
+        "code": "Z91.018",
+        "reviewed_on": "2026-10-19",
+        "description": "Allergy to other foods",
+        "source_url": "https://www.cms.gov/files/zip/2027-code-descriptions-tabular-order.zip",
+        "locator": "Code Descriptions/icd10cm_order_2027.txt:98147",
+        "evidence_kind": "CMS FY2027 order-file description",
+        "rationale": "Broader Allergy to other foods code, not a tree-nut-specific code. CMS release evidence supports the spec correction from milk Z91.011.",
+        "decision": "retained"
+      }
+    },
+    "Shellfish allergy": {
+      "icd10": {
+        "code": "Z91.013",
+        "reviewed_on": "2026-10-19",
+        "description": "Allergy to seafood",
+        "source_url": "https://www.cms.gov/files/zip/2027-code-descriptions-tabular-order.zip",
+        "locator": "Code Descriptions/icd10cm_order_2027.txt:98145",
+        "evidence_kind": "CMS FY2027 order-file description",
+        "rationale": "Broader seafood allergy code retained for shellfish; not a shellfish-specific ICD code.",
+        "decision": "retained"
+      }
+    },
+    "Egg allergy": {
+      "icd10": {
+        "code": "Z91.012",
+        "reviewed_on": "2026-10-19",
+        "description": "Allergy to eggs",
+        "source_url": "https://www.cms.gov/files/zip/2027-code-descriptions-tabular-order.zip",
+        "locator": "Code Descriptions/icd10cm_order_2027.txt:98141",
+        "evidence_kind": "CMS FY2027 order-file description",
+        "rationale": "Egg-allergy category retained at the category level; no new billable leaf inferred.",
+        "decision": "retained"
+      }
+    },
+    "Milk allergy": {
+      "icd10": {
+        "code": "Z91.011",
+        "reviewed_on": "2026-10-19",
+        "description": "Allergy to milk products",
+        "source_url": "https://www.cms.gov/files/zip/2027-code-descriptions-tabular-order.zip",
+        "locator": "Code Descriptions/icd10cm_order_2027.txt:98137",
+        "evidence_kind": "CMS FY2027 order-file description",
+        "rationale": "Milk-products category retained at the category level; no milk subtype or new billable leaf inferred.",
+        "decision": "retained"
+      }
+    },
+    "Pollen allergy (hay fever)": {
+      "icd10": {
+        "code": "J30.1",
+        "reviewed_on": "2026-10-19",
+        "description": "Allergic rhinitis due to pollen",
+        "source_url": "https://www.cms.gov/files/zip/2027-code-descriptions-tabular-order.zip",
+        "locator": "Code Descriptions/icd10cm_order_2027.txt:13495",
+        "evidence_kind": "CMS FY2027 order-file description",
+        "rationale": "Description supports the curated choice at its existing code/category level; no new subtype inferred.",
+        "decision": "retained"
+      },
+      "snomed": {
+        "code": "21719001",
+        "reviewed_on": "2026-10-19",
+        "description": "Allergic rhinitis caused by pollen (disorder)",
+        "source_url": "https://tx.fhir.org/r4/CodeSystem/$lookup?system=http://snomed.info/sct&code=21719001",
+        "concept_uri": "http://snomed.info/id/21719001",
+        "locator": "snomed_gps_evidence.json#/concepts/21719001",
+        "evidence_kind": "Dated HL7 tx.fhir.org lookup status; display is the GPS Fully Specified Name",
+        "rationale": "The active concept's GPS name supports the curated label; spelling/abbreviation differences do not imply an official crosswalk.",
+        "decision": "retained"
+      }
+    },
+    "Latex allergy": {
+      "icd10": {
+        "code": "Z91.040",
+        "reviewed_on": "2026-10-19",
+        "description": "Latex allergy status",
+        "source_url": "https://www.cms.gov/files/zip/2027-code-descriptions-tabular-order.zip",
+        "locator": "Code Descriptions/icd10cm_order_2027.txt:98153",
+        "evidence_kind": "CMS FY2027 order-file description",
+        "rationale": "Description supports the curated choice at its existing code/category level; no new subtype inferred.",
+        "decision": "retained"
+      },
+      "snomed": {
+        "code": "",
+        "reviewed_on": "2026-10-19",
+        "description": "No staged display/status evidence.",
+        "evidence_kind": "Dated HL7 tx.fhir.org lookup display/status",
+        "rationale": "The candidate concept is inactive in the captured edition. No active replacement concept lookup was staged.",
+        "decision": "empty"
+      }
+    },
+    "Aspirin allergy": {
+      "icd10": {
+        "code": "Z88.6",
+        "reviewed_on": "2026-10-19",
+        "description": "Allergy status to analgesic agent",
+        "source_url": "https://www.cms.gov/files/zip/2027-code-descriptions-tabular-order.zip",
+        "locator": "Code Descriptions/icd10cm_order_2027.txt:98026",
+        "evidence_kind": "CMS FY2027 order-file description",
+        "rationale": "Broader analgesic-agent allergy status code retained for aspirin; not an aspirin-specific ICD code.",
+        "decision": "retained"
+      },
+      "snomed": {
+        "code": "293586001",
+        "reviewed_on": "2026-10-19",
+        "description": "Allergy to aspirin (finding)",
+        "source_url": "https://tx.fhir.org/r4/CodeSystem/$lookup?system=http://snomed.info/sct&code=293586001",
+        "concept_uri": "http://snomed.info/id/293586001",
+        "locator": "snomed_gps_evidence.json#/concepts/293586001",
+        "evidence_kind": "Dated HL7 tx.fhir.org lookup status; display is the GPS Fully Specified Name",
+        "rationale": "The active concept's GPS name supports the curated label; spelling/abbreviation differences do not imply an official crosswalk.",
+        "decision": "retained"
+      }
+    },
+    "Bee sting allergy": {
+      "icd10": {
+        "code": "Z91.030",
+        "reviewed_on": "2026-10-19",
+        "description": "Bee allergy status",
+        "source_url": "https://www.cms.gov/files/zip/2027-code-descriptions-tabular-order.zip",
+        "locator": "Code Descriptions/icd10cm_order_2027.txt:98150",
+        "evidence_kind": "CMS FY2027 order-file description",
+        "rationale": "Bee allergy status supports the intended bee-sting-allergy row; the unsupported SNOMED candidate is separately rejected.",
+        "decision": "retained"
+      },
+      "snomed": {
+        "code": "",
+        "reviewed_on": "2026-10-19",
+        "description": "Unknown code '300909009' in the CodeSystem 'http://snomed.info/sct' version 'http://snomed.info/sct/900000000000207008/version/20250201' (International Edition)",
+        "source_url": "https://tx.fhir.org/r4/CodeSystem/$lookup?system=http://snomed.info/sct&code=300909009",
+        "concept_uri": "http://snomed.info/id/300909009",
+        "locator": "snomed/300909009.json#/issue/0/details/text",
+        "evidence_kind": "Dated HL7 tx.fhir.org lookup display/status",
+        "rationale": "300909009 returned HTTP 404 Unknown code in the captured edition. The row intends bee-sting allergy (ICD Z91.030); no replacement concept lookup was staged.",
+        "candidate_code": "300909009",
+        "decision": "empty"
+      }
+    },
+    "Myocardial infarction": {
+      "snomed": {
+        "code": "",
+        "reviewed_on": "2026-10-19",
+        "description": "No staged display/status evidence.",
+        "source_url": "http://snomed.info/id/22298006",
+        "locator": "Absent from staged snomed-captures.json",
+        "evidence_kind": "Evidence absent; rejected",
+        "candidate_code": "22298006",
+        "decision": "empty",
+        "rationale": "22298006 has no staged lookup status evidence, and unsupported identifiers stay empty. Retain the canonical label and heart attack alias without inventing coding."
+      }
+    },
+    "Acute myocardial infarction": {
+      "icd10": {
+        "code": "I21.9",
+        "reviewed_on": "2026-10-19",
+        "description": "Acute myocardial infarction, unspecified",
+        "source_url": "https://www.cms.gov/files/zip/2027-code-descriptions-tabular-order.zip",
+        "locator": "Code Descriptions/icd10cm_order_2027.txt:11635",
+        "evidence_kind": "CMS FY2027 order-file description",
+        "rationale": "Acute MI is explicitly selected; unspecified infarction subtype does not infer acuity for the generic heart attack alias.",
+        "decision": "retained"
+      }
+    },
+    "Previous myocardial infarction": {
+      "icd10": {
+        "code": "I25.2",
+        "reviewed_on": "2026-10-19",
+        "description": "Old myocardial infarction",
+        "source_url": "https://www.cms.gov/files/zip/2027-code-descriptions-tabular-order.zip",
+        "locator": "Code Descriptions/icd10cm_order_2027.txt:11672",
+        "evidence_kind": "CMS FY2027 order-file description",
+        "rationale": "Old myocardial infarction supports the explicitly previous-MI choice; no acuity is inferred for the generic heart attack alias.",
+        "decision": "retained"
+      }
+    }
+  }
+}

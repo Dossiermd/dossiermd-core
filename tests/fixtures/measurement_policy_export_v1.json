@@ -1,0 +1,534 @@
+{
+  "fixture_version": 1,
+  "note": "The resolved policies an archive must carry for the clinical fixture's person (Type 2 diabetes, glucose). Compared with a real export by tests/test_measurement_policy_export.py; the viewer reducer tests read the report scope.",
+  "member_id": "00000000-0000-0000-0000-000000000064",
+  "ranges": {
+    "policy_version": 1,
+    "generated_at": "2026-10-16T09:01:00+00:00",
+    "app": [
+      {
+        "member_id": "00000000-0000-0000-0000-000000000064",
+        "metric_type": "blood_glucose",
+        "custom_metric": null,
+        "unit": "mmol/L",
+        "policy": {
+          "policy_version": 1,
+          "canonical_version": 1,
+          "resolved_range": {
+            "unit": "mmol/L",
+            "low": 3.9,
+            "high": 10.0,
+            "target": null,
+            "value2_low": null,
+            "value2_high": null,
+            "sources": {
+              "low": "personal",
+              "high": "personal",
+              "target": "none",
+              "value2_low": "none",
+              "value2_high": "none"
+            },
+            "states": {
+              "low": "available",
+              "high": "available",
+              "target": "absent",
+              "value2_low": "absent",
+              "value2_high": "absent"
+            },
+            "lo_inclusive": true,
+            "hi_inclusive": true,
+            "lo2_inclusive": false,
+            "hi2_inclusive": false,
+            "label": "Personal target"
+          },
+          "suggested_range": null,
+          "cumulative": false,
+          "sparse_readings": 5,
+          "prompts": [],
+          "suppressed": [],
+          "consensus_bands": {
+            "mmol/L": [
+              {
+                "key": "very_low",
+                "unit": "mmol/L",
+                "lo": null,
+                "hi": 3.0,
+                "lo_inclusive": false,
+                "hi_inclusive": false
+              },
+              {
+                "key": "low",
+                "unit": "mmol/L",
+                "lo": 3.0,
+                "hi": 3.9,
+                "lo_inclusive": true,
+                "hi_inclusive": false
+              },
+              {
+                "key": "target",
+                "unit": "mmol/L",
+                "lo": 3.9,
+                "hi": 10.0,
+                "lo_inclusive": true,
+                "hi_inclusive": true
+              },
+              {
+                "key": "high",
+                "unit": "mmol/L",
+                "lo": 10.0,
+                "hi": 13.9,
+                "lo_inclusive": false,
+                "hi_inclusive": true
+              },
+              {
+                "key": "very_high",
+                "unit": "mmol/L",
+                "lo": 13.9,
+                "hi": null,
+                "lo_inclusive": false,
+                "hi_inclusive": false
+              }
+            ],
+            "mg/dL": [
+              {
+                "key": "very_low",
+                "unit": "mg/dL",
+                "lo": null,
+                "hi": 54.0,
+                "lo_inclusive": false,
+                "hi_inclusive": false
+              },
+              {
+                "key": "low",
+                "unit": "mg/dL",
+                "lo": 54.0,
+                "hi": 70.0,
+                "lo_inclusive": true,
+                "hi_inclusive": false
+              },
+              {
+                "key": "target",
+                "unit": "mg/dL",
+                "lo": 70.0,
+                "hi": 180.0,
+                "lo_inclusive": true,
+                "hi_inclusive": true
+              },
+              {
+                "key": "high",
+                "unit": "mg/dL",
+                "lo": 180.0,
+                "hi": 250.0,
+                "lo_inclusive": false,
+                "hi_inclusive": true
+              },
+              {
+                "key": "very_high",
+                "unit": "mg/dL",
+                "lo": 250.0,
+                "hi": null,
+                "lo_inclusive": false,
+                "hi_inclusive": false
+              }
+            ]
+          }
+        }
+      }
+    ],
+    "report": [
+      {
+        "member_id": "00000000-0000-0000-0000-000000000064",
+        "metric_type": "blood_glucose",
+        "custom_metric": null,
+        "unit": "mmol/L",
+        "policy": {
+          "policy_version": 1,
+          "canonical_version": 1,
+          "resolved_range": {
+            "unit": "mmol/L",
+            "low": 3.9,
+            "high": 10.0,
+            "target": null,
+            "value2_low": null,
+            "value2_high": null,
+            "sources": {
+              "low": "shared",
+              "high": "shared",
+              "target": "none",
+              "value2_low": "none",
+              "value2_high": "none"
+            },
+            "states": {
+              "low": "available",
+              "high": "available",
+              "target": "absent",
+              "value2_low": "absent",
+              "value2_high": "absent"
+            },
+            "lo_inclusive": true,
+            "hi_inclusive": true,
+            "lo2_inclusive": false,
+            "hi2_inclusive": false,
+            "label": "Shared target"
+          },
+          "suggested_range": null,
+          "cumulative": false,
+          "sparse_readings": 5,
+          "prompts": [],
+          "suppressed": [],
+          "consensus_bands": {
+            "mmol/L": [
+              {
+                "key": "very_low",
+                "unit": "mmol/L",
+                "lo": null,
+                "hi": 3.0,
+                "lo_inclusive": false,
+                "hi_inclusive": false
+              },
+              {
+                "key": "low",
+                "unit": "mmol/L",
+                "lo": 3.0,
+                "hi": 3.9,
+                "lo_inclusive": true,
+                "hi_inclusive": false
+              },
+              {
+                "key": "target",
+                "unit": "mmol/L",
+                "lo": 3.9,
+                "hi": 10.0,
+                "lo_inclusive": true,
+                "hi_inclusive": true
+              },
+              {
+                "key": "high",
+                "unit": "mmol/L",
+                "lo": 10.0,
+                "hi": 13.9,
+                "lo_inclusive": false,
+                "hi_inclusive": true
+              },
+              {
+                "key": "very_high",
+                "unit": "mmol/L",
+                "lo": 13.9,
+                "hi": null,
+                "lo_inclusive": false,
+                "hi_inclusive": false
+              }
+            ],
+            "mg/dL": [
+              {
+                "key": "very_low",
+                "unit": "mg/dL",
+                "lo": null,
+                "hi": 54.0,
+                "lo_inclusive": false,
+                "hi_inclusive": false
+              },
+              {
+                "key": "low",
+                "unit": "mg/dL",
+                "lo": 54.0,
+                "hi": 70.0,
+                "lo_inclusive": true,
+                "hi_inclusive": false
+              },
+              {
+                "key": "target",
+                "unit": "mg/dL",
+                "lo": 70.0,
+                "hi": 180.0,
+                "lo_inclusive": true,
+                "hi_inclusive": true
+              },
+              {
+                "key": "high",
+                "unit": "mg/dL",
+                "lo": 180.0,
+                "hi": 250.0,
+                "lo_inclusive": false,
+                "hi_inclusive": true
+              },
+              {
+                "key": "very_high",
+                "unit": "mg/dL",
+                "lo": 250.0,
+                "hi": null,
+                "lo_inclusive": false,
+                "hi_inclusive": false
+              }
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "unaccepted_ranges": {
+    "policy_version": 1,
+    "generated_at": "2026-10-16T09:01:00+00:00",
+    "app": [
+      {
+        "member_id": "00000000-0000-0000-0000-000000000064",
+        "metric_type": "blood_glucose",
+        "custom_metric": null,
+        "unit": "mmol/L",
+        "policy": {
+          "policy_version": 1,
+          "canonical_version": 1,
+          "resolved_range": {
+            "unit": "mmol/L",
+            "low": null,
+            "high": null,
+            "target": null,
+            "value2_low": null,
+            "value2_high": null,
+            "sources": {
+              "low": "none",
+              "high": "none",
+              "target": "none",
+              "value2_low": "none",
+              "value2_high": "none"
+            },
+            "states": {
+              "low": "absent",
+              "high": "absent",
+              "target": "absent",
+              "value2_low": "absent",
+              "value2_high": "absent"
+            },
+            "lo_inclusive": false,
+            "hi_inclusive": false,
+            "lo2_inclusive": false,
+            "hi2_inclusive": false,
+            "label": "No reference"
+          },
+          "suggested_range": null,
+          "cumulative": false,
+          "sparse_readings": 5,
+          "prompts": [],
+          "suppressed": [],
+          "consensus_bands": {
+            "mmol/L": [
+              {
+                "key": "very_low",
+                "unit": "mmol/L",
+                "lo": null,
+                "hi": 3.0,
+                "lo_inclusive": false,
+                "hi_inclusive": false
+              },
+              {
+                "key": "low",
+                "unit": "mmol/L",
+                "lo": 3.0,
+                "hi": 3.9,
+                "lo_inclusive": true,
+                "hi_inclusive": false
+              },
+              {
+                "key": "target",
+                "unit": "mmol/L",
+                "lo": 3.9,
+                "hi": 10.0,
+                "lo_inclusive": true,
+                "hi_inclusive": true
+              },
+              {
+                "key": "high",
+                "unit": "mmol/L",
+                "lo": 10.0,
+                "hi": 13.9,
+                "lo_inclusive": false,
+                "hi_inclusive": true
+              },
+              {
+                "key": "very_high",
+                "unit": "mmol/L",
+                "lo": 13.9,
+                "hi": null,
+                "lo_inclusive": false,
+                "hi_inclusive": false
+              }
+            ],
+            "mg/dL": [
+              {
+                "key": "very_low",
+                "unit": "mg/dL",
+                "lo": null,
+                "hi": 54.0,
+                "lo_inclusive": false,
+                "hi_inclusive": false
+              },
+              {
+                "key": "low",
+                "unit": "mg/dL",
+                "lo": 54.0,
+                "hi": 70.0,
+                "lo_inclusive": true,
+                "hi_inclusive": false
+              },
+              {
+                "key": "target",
+                "unit": "mg/dL",
+                "lo": 70.0,
+                "hi": 180.0,
+                "lo_inclusive": true,
+                "hi_inclusive": true
+              },
+              {
+                "key": "high",
+                "unit": "mg/dL",
+                "lo": 180.0,
+                "hi": 250.0,
+                "lo_inclusive": false,
+                "hi_inclusive": true
+              },
+              {
+                "key": "very_high",
+                "unit": "mg/dL",
+                "lo": 250.0,
+                "hi": null,
+                "lo_inclusive": false,
+                "hi_inclusive": false
+              }
+            ]
+          }
+        }
+      }
+    ],
+    "report": [
+      {
+        "member_id": "00000000-0000-0000-0000-000000000064",
+        "metric_type": "blood_glucose",
+        "custom_metric": null,
+        "unit": "mmol/L",
+        "policy": {
+          "policy_version": 1,
+          "canonical_version": 1,
+          "resolved_range": {
+            "unit": "mmol/L",
+            "low": null,
+            "high": null,
+            "target": null,
+            "value2_low": null,
+            "value2_high": null,
+            "sources": {
+              "low": "none",
+              "high": "none",
+              "target": "none",
+              "value2_low": "none",
+              "value2_high": "none"
+            },
+            "states": {
+              "low": "absent",
+              "high": "absent",
+              "target": "absent",
+              "value2_low": "absent",
+              "value2_high": "absent"
+            },
+            "lo_inclusive": false,
+            "hi_inclusive": false,
+            "lo2_inclusive": false,
+            "hi2_inclusive": false,
+            "label": "No reference"
+          },
+          "suggested_range": null,
+          "cumulative": false,
+          "sparse_readings": 5,
+          "prompts": [],
+          "suppressed": [],
+          "consensus_bands": {
+            "mmol/L": [
+              {
+                "key": "very_low",
+                "unit": "mmol/L",
+                "lo": null,
+                "hi": 3.0,
+                "lo_inclusive": false,
+                "hi_inclusive": false
+              },
+              {
+                "key": "low",
+                "unit": "mmol/L",
+                "lo": 3.0,
+                "hi": 3.9,
+                "lo_inclusive": true,
+                "hi_inclusive": false
+              },
+              {
+                "key": "target",
+                "unit": "mmol/L",
+                "lo": 3.9,
+                "hi": 10.0,
+                "lo_inclusive": true,
+                "hi_inclusive": true
+              },
+              {
+                "key": "high",
+                "unit": "mmol/L",
+                "lo": 10.0,
+                "hi": 13.9,
+                "lo_inclusive": false,
+                "hi_inclusive": true
+              },
+              {
+                "key": "very_high",
+                "unit": "mmol/L",
+                "lo": 13.9,
+                "hi": null,
+                "lo_inclusive": false,
+                "hi_inclusive": false
+              }
+            ],
+            "mg/dL": [
+              {
+                "key": "very_low",
+                "unit": "mg/dL",
+                "lo": null,
+                "hi": 54.0,
+                "lo_inclusive": false,
+                "hi_inclusive": false
+              },
+              {
+                "key": "low",
+                "unit": "mg/dL",
+                "lo": 54.0,
+                "hi": 70.0,
+                "lo_inclusive": true,
+                "hi_inclusive": false
+              },
+              {
+                "key": "target",
+                "unit": "mg/dL",
+                "lo": 70.0,
+                "hi": 180.0,
+                "lo_inclusive": true,
+                "hi_inclusive": true
+              },
+              {
+                "key": "high",
+                "unit": "mg/dL",
+                "lo": 180.0,
+                "hi": 250.0,
+                "lo_inclusive": false,
+                "hi_inclusive": true
+              },
+              {
+                "key": "very_high",
+                "unit": "mg/dL",
+                "lo": 250.0,
+                "hi": null,
+                "lo_inclusive": false,
+                "hi_inclusive": false
+              }
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "unaccepted_note": "User-owned ranges: the same person (Type 2 diabetes) with NO personal range. Both scopes carry label 'No reference' and no edges; the condition-based suggestion (3.9-10) is never archived."
+}

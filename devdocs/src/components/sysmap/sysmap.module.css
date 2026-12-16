@@ -1,0 +1,260 @@
+/* The system map and the egress map. Colours are the diagram language's --dg-* tokens,
+   which the enclosing <Diagram> plate defines for light and dark mode; nothing here sets a
+   colour of its own. Layout reflows by the map's own width (container queries), so the page
+   never scrolls sideways. Meanings follow src/components/diagram/README.md: dashed is a
+   boundary, grey lines are data moving, teal is the selection. */
+
+/* ---------- Shared pieces ---------- */
+
+.chevron {
+  display: block;
+  flex: none;
+}
+.chevronDown {
+  transform: rotate(90deg);
+}
+
+.bound {
+  position: relative;
+  min-width: 0;
+  padding: 22px 14px 14px;
+  border: 1.5px dashed var(--dg-boundary);
+  border-radius: 16px;
+}
+.boundLabel,
+.zoneLabel {
+  font: 650 11px/1.2 var(--dg-font);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--dg-muted);
+}
+.boundLabel {
+  position: absolute;
+  top: -0.62em;
+  left: 12px;
+  max-width: calc(100% - 24px);
+  padding: 0 6px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  background: var(--dg-plate);
+}
+.zoneLabel {
+  display: block;
+  margin: 0 0 8px 2px;
+}
+
+/* A connector in the page flow: shaft and chevron, label to its right. */
+.down {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  grid-template-areas: ". shaft label";
+  align-items: center;
+  min-height: 44px;
+  padding: 4px 0;
+  color: var(--dg-line);
+}
+.downShaft {
+  grid-area: shaft;
+  position: relative;
+  display: block;
+  width: 1.5px;
+  min-height: 34px;
+  height: 100%;
+  background: currentColor;
+  border-radius: 1px;
+}
+.downShaft > .chevron {
+  position: absolute;
+  bottom: -3px;
+  left: 50%;
+  margin-left: -4.5px;
+}
+.downLabel {
+  grid-area: label;
+  justify-self: start;
+  margin-left: 9px;
+  font: 500 12px/1.35 var(--dg-font);
+  color: var(--dg-muted);
+}
+.downSmall {
+  min-height: 34px;
+}
+.downSmall .downShaft {
+  min-height: 24px;
+}
+
+/* ---------- The system map ---------- */
+
+.frame {
+  container: sysmap / inline-size;
+  padding: 16px 2px 4px;
+}
+.sysmap {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+}
+
+/* A cell holds one library <Node> and lets it fill its grid track. */
+.cell {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  min-width: 0;
+}
+.cell > * {
+  width: 100%;
+  max-width: none;
+}
+
+.zone {
+  position: relative;
+  min-width: 0;
+}
+.clients,
+.tier,
+.internal,
+.outside {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.defnet {
+  display: flex;
+  flex-direction: column;
+}
+.internal {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 22px;
+}
+.net {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.net > .down {
+  margin: -6px 0;
+}
+/* The key service and the recovery service share the middle column. */
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  min-width: 0;
+}
+
+@container sysmap (max-width: 359px) {
+  .clients,
+  .tier,
+  .outside {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Wide: three columns that line up from the default network down to the internal networks
+   and the outside row, and a right-hand gutter in the server for the connector that leaves. */
+@container sysmap (min-width: 640px) {
+  .clients,
+  .tier,
+  .internal,
+  .outside {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .server {
+    padding-right: 36px;
+  }
+  .internal {
+    align-items: start;
+    column-gap: 30px;
+    padding-inline: 15.5px;
+  }
+  .outside {
+    padding-left: 31px;
+    padding-right: 53px;
+  }
+  .outside > :first-child {
+    grid-column: 2;
+  }
+}
+@container sysmap (min-width: 1000px) {
+  .clients {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+}
+
+/* Drawn: the SVG layer carries the links, the in-flow connectors only keep the gaps. */
+.drawn .down {
+  visibility: hidden;
+}
+.drawn .downFlowOnly {
+  display: none;
+}
+.lines {
+  position: absolute;
+  top: 0;
+  left: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+.line {
+  fill: none;
+  stroke: var(--dg-line);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.lineOn {
+  stroke: var(--dg-accent);
+  stroke-width: 2.25;
+}
+.head {
+  stroke: var(--dg-line);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.headOn {
+  stroke: var(--dg-accent);
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.lineLabel {
+  position: absolute;
+  z-index: 2;
+  padding: 1px 8px;
+  font: 500 12px/1.4 var(--dg-font);
+  white-space: nowrap;
+  color: var(--dg-muted);
+  background: var(--dg-plate);
+  border: 1px solid var(--dg-stroke);
+  border-radius: 999px;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+.lineLabelOn {
+  color: var(--dg-ink);
+  border-color: var(--dg-accent);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .line,
+  .lineLabel {
+    transition:
+      stroke 120ms ease,
+      stroke-width 120ms ease,
+      border-color 120ms ease;
+  }
+}
+@media print {
+  .lines,
+  .lineLabel {
+    display: none;
+  }
+  .drawn .down {
+    visibility: visible;
+  }
+  .drawn .downFlowOnly {
+    display: grid;
+  }
+}

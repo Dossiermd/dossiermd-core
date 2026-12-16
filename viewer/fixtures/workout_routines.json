@@ -1,0 +1,35 @@
+[
+  {
+    "id": "0a0b0501-0000-4000-8000-000000000501",
+    "member_id": null,
+    "name": "Push day",
+    "activity_type": "strength_training",
+    "notes": null,
+    "exercises": [
+      {
+        "catalog_item_id": null,
+        "name": "Bench Press",
+        "measurement_type": "weight_reps",
+        "superset_group": null,
+        "rest_seconds": 120,
+        "sets": [
+          {
+            "set_type": "working",
+            "weight": 47.5,
+            "reps": 6,
+            "distance_m": null,
+            "duration_seconds": null
+          },
+          {
+            "set_type": "working",
+            "weight": 47.5,
+            "reps": 6,
+            "distance_m": null,
+            "duration_seconds": null
+          }
+        ]
+      }
+    ],
+    "shared": false
+  }
+]

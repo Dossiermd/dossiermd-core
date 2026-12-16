@@ -1,0 +1,26 @@
+.page {
+  max-width: 40rem;
+}
+.title {
+  font-size: clamp(2.2rem, 5vw, 3.2rem);
+  letter-spacing: -0.02em;
+}
+.lead {
+  font-size: 1.15rem;
+  color: var(--dm-muted);
+}
+.links {
+  margin: 1.5rem 0 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--dm-border);
+}
+.links li {
+  margin: 0;
+  border-bottom: 1px solid var(--dm-border);
+}
+.links a {
+  display: block;
+  padding: 0.7rem 0;
+  font-weight: 500;
+}

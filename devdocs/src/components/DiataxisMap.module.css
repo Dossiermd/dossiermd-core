@@ -1,0 +1,138 @@
+/* A 2 × 2 map with axis labels:
+
+              learning      working
+     doing   [Tutorials ][How-to   ]
+   underst.  [Explanat. ][Reference]
+
+   The quadrants are divided by one teal cross, not boxed. */
+.map {
+  --cross: color-mix(in srgb, var(--ifm-color-primary) 55%, transparent);
+  display: grid;
+  grid-template-columns: 2rem 1fr 1fr;
+  grid-template-rows: auto 1fr 1fr;
+  margin: 1.5rem 0 1.25rem;
+}
+.colLabel,
+.rowLabel {
+  font-size: 0.86rem;
+  font-weight: 500;
+  color: var(--dm-muted);
+}
+.colLabel {
+  grid-row: 1;
+  padding: 0 1.5rem 0.6rem;
+}
+.colLabel:nth-of-type(1) {
+  grid-column: 2;
+}
+.colLabel:nth-of-type(2) {
+  grid-column: 3;
+}
+.rowLabel {
+  grid-column: 1;
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+  justify-self: start;
+  align-self: center;
+}
+.rowLabel:nth-of-type(3) {
+  grid-row: 2;
+}
+.rowLabel:nth-of-type(4) {
+  grid-row: 3;
+}
+
+.quadrant {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  padding: 1.5rem 1.5rem 1.6rem;
+  color: var(--ifm-font-color-base);
+  text-decoration: none;
+  transition: background-color 120ms ease;
+}
+.quadrant:hover {
+  color: var(--ifm-font-color-base);
+  text-decoration: none;
+  background: var(--dm-hover);
+}
+.quadrant:hover .title {
+  color: var(--ifm-color-primary);
+}
+.quadrant:focus-visible {
+  outline: 2px solid var(--ifm-color-primary);
+  outline-offset: -2px;
+}
+/* Order in the DOM: tutorials, how-to, explanation, reference. */
+.quadrant:nth-of-type(1) {
+  grid-area: 2 / 2;
+  border-right: 1.5px solid var(--cross);
+  border-bottom: 1.5px solid var(--cross);
+}
+.quadrant:nth-of-type(2) {
+  grid-area: 2 / 3;
+  border-bottom: 1.5px solid var(--cross);
+}
+.quadrant:nth-of-type(3) {
+  grid-area: 3 / 2;
+  border-right: 1.5px solid var(--cross);
+}
+.quadrant:nth-of-type(4) {
+  grid-area: 3 / 3;
+}
+.title {
+  font-family: var(--ifm-heading-font-family);
+  font-size: 1.85rem;
+  font-weight: 400;
+  line-height: 1.1;
+  letter-spacing: -0.03em;
+  color: var(--dm-forest);
+}
+.text {
+  max-width: 22rem;
+  line-height: 1.55;
+  color: var(--dm-muted);
+}
+/* The axes say where each quadrant sits; the sentence is for screen readers and phones. */
+.place {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .quadrant {
+    transition: none;
+  }
+}
+
+@media (max-width: 640px) {
+  .map {
+    grid-template-columns: 1fr;
+    grid-template-rows: none;
+    border-top: 1.5px solid var(--cross);
+  }
+  .colLabel,
+  .rowLabel {
+    display: none;
+  }
+  .quadrant:nth-of-type(n) {
+    grid-area: auto;
+    border-right: none;
+    border-bottom: 1px solid var(--dm-border);
+    padding: 1.1rem 0.25rem 1.2rem;
+  }
+  .place {
+    position: static;
+    width: auto;
+    height: auto;
+    overflow: visible;
+    clip-path: none;
+    font-size: 0.86rem;
+    font-weight: 500;
+    color: var(--dm-muted);
+  }
+}
