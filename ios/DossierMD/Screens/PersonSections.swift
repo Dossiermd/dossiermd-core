@@ -1671,7 +1671,7 @@ struct DosesSection: View {
         }
         // A person switch hides an unresolved dose (restored, same key, when
         // that person is shown again); the session boundary erases every one.
-        .retainsCreateSubmit(owner: doseOwner) { _ in addOpen = false; receipt = nil }
+        .retainsCreateSubmit(owner: doseOwner, onShow: { _ in addOpen = false; receipt = nil })
         .onReceive(NotificationCenter.default.publisher(for: TokenStore.sessionBoundaryChanged, object: repo.tokens).receive(on: DispatchQueue.main)) { _ in
             addOpen = false; receipt = nil
         }

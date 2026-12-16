@@ -491,10 +491,10 @@ private struct RegimenScreenContent: View {
         // Another person never SEES a retained "Log earlier" attempt: a switch hides every one of the
         // person left behind (any regimen) and returning restores them;
         // another unit or the session boundary erases them (CreateSubmitStore).
-        .retainsCreateSubmit(owner: formWriteOwner(repo, fid, memberId, "supplements/log", userId: session.me.id)) { _ in
+        .retainsCreateSubmit(owner: formWriteOwner(repo, fid, memberId, "supplements/log", userId: session.me.id), onShow: { _ in
             logEarlierTarget = nil
             stockTarget = nil
-        }
+        })
         .onReceive(NotificationCenter.default.publisher(for: TokenStore.sessionBoundaryChanged, object: repo.tokens).receive(on: DispatchQueue.main)) { _ in
             logEarlierTarget = nil
             stockTarget = nil

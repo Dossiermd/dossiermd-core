@@ -805,10 +805,10 @@ struct CycleScreen: View {
         // A person switch hides the reminder and day attempts; returning restores them, and the
         // editor moves to the day the retained attempt was for (CreateSubmitStore).
         .retainsCreateSubmit(owner: reminderOwner(memberId ?? ""), row: Self.reminderRow)
-        .retainsCreateSubmit(owner: dayOwner(memberId ?? ""), row: Self.dayRow) { restored in
+        .retainsCreateSubmit(owner: dayOwner(memberId ?? ""), row: Self.dayRow, onShow: { restored in
             if let sent = try? restored?.decoded(CycleLogCreate.self) { date = sent.logged_on }
             dayError = nil
-        }
+        })
         // Quick add → "Cycle day": the day editor is always on screen here, so landing on it means
         // putting it on TODAY (not a day picked earlier) for this person. Twin: Android
         // ConsumeQuickAdd("cycle"), which opens its collapsible editor on today. Inline: no

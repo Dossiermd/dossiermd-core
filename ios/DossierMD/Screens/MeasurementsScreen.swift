@@ -1001,9 +1001,9 @@ struct MeasurementsScreen: View {
         }
         // A person switch hides that person's notes (CreateSubmitStore); the shown person's held
         // note for this series reseeds the editor, else it starts afresh.
-        .retainsCreateSubmit(owner: noteOwner(fid, memberId), row: activeKey) { _ in
+        .retainsCreateSubmit(owner: noteOwner(fid, memberId), row: activeKey, onShow: { _ in
             if !reseedNote(noteOwner(fid, memberId), activeKey) { noteText = ""; noteDate = today() }
-        }
+        })
         .onChange(of: activeKey) { _, next in
             // Kotlin remember(activeMetric/activeKey): metric switch resets disclosure + notes; each
             // series keeps its own held note.
