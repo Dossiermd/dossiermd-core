@@ -93,7 +93,7 @@ or Android, it changes here in the same unit of work, or the gap is recorded.
   for the ported tests
 - [android/app/src/main/java/com/dossiermd/](gh:android/app/src/main/java/com/dossiermd/):
   the Kotlin source it mirrors
-- [.github/workflows/ios-build.yml](gh:.github/workflows/ios-build.yml): the manual build
-  workflow
+- [.github/workflows/ios-gate.yml](gh:.github/workflows/ios-gate.yml): the build and XCTest
+  gate (it replaced the original manual build workflow)
 - [The web, Android and iOS clients](../explanation/architecture/clients.md) and
   [Cross-platform parity and shared logic](../explanation/design/cross-platform-parity.md)

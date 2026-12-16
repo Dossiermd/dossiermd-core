@@ -12,7 +12,8 @@ repository wrappers so they queue offline, and a new vaulted dataset is added to
 `VaultSync` on BOTH mobile clients (full detail in `app/CLAUDE.md` → "Architecture:
 login security (devices) & offline vault").
 
-**Tests.** CI builds the iOS app but does not run its unit tests (XCTest) yet.
+**Tests.** The pre-merge iOS gate (`.github/workflows/ios-gate.yml` → `ios.yml`, macOS) builds the
+app and runs every `DossierMDTests` XCTest with coverage; the UI tests are compiled, not run.
 
 **Screens for optional server services.** The store app serves every server, so this code also
 holds plan status, referral, promotion, support and feedback screens. Each stays behind its gate:

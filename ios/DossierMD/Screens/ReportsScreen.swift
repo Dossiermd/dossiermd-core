@@ -211,7 +211,8 @@ final class ReportScheduleWrites: ObservableObject {
                 let send: @Sendable (String?) async throws -> ReportScheduleCreated = { stepUp in
                     try await repo.api.createReportSchedule(sending.owner.familyId, idempotencyKey: sending.key, bodyJson: sending.bodyJson, stepUpToken: stepUp)
                 }
-                let answer = try await (sharing?.runSharing(repo, send: send) ?? send(nil))
+                let answer: ReportScheduleCreated
+                if let sharing { answer = try await sharing.runSharing(repo, send: send) } else { answer = try await send(nil) }
                 await MainActor.run { if self.submit.attempt == attempt && self.submit.snapshot == frozen { self.created = answer } }
                 return .SYNCED
             }

@@ -210,15 +210,9 @@ including `TwinLogicTest.kt`, run in the Android workflow on pull requests. The 
 suite runs in the main CI workflow after each merge to `main`.
 
 The iOS app was ported from the Android sources and its Swift tests mirror the Kotlin ones,
-reading the same fixtures. iOS builds and tests need macOS and Xcode. The repository has a
-manually triggered [iOS build workflow](gh:.github/workflows/ios-build.yml) that generates the
-Xcode project and compiles the app for the simulator, and can run a small selection of XCTest
-suites. Until the iOS suites run regularly, the web and Android halves are the ones CI verifies.
-
-:::note
-If you can build on a Mac, running `xcodebuild test` against the iOS project
-(see [`ios/README.md`](gh:ios/README.md)) is one of the most useful contributions you can make.
-:::
+reading the same fixtures. The [iOS gate](gh:.github/workflows/ios-gate.yml) generates the Xcode
+project, compiles the app for the simulator and runs every XCTest in `DossierMDTests` on a macOS
+runner for each pull request that touches the iOS app, so all three halves of a twin run in CI.
 
 ## Deliberate divergences
 

@@ -46,6 +46,7 @@ The project's rule is that every pre-merge gate that runs must pass before merge
 | Pre-merge / Backend (lint + types + tests + coverage) | `backend-gate.yml` → `backend.yml` | pull request | yes | yes |
 | Pre-merge PostgreSQL / Security races and foundation admission | `backend-gate.yml` → `backend-pg-security.yml` | pull request | no | yes |
 | Pre-merge / Android (lint + unit tests + coverage + assemble) | `android-gate.yml` → `android.yml` | pull request | yes | yes |
+| Pre-merge / iOS (build + unit tests + coverage) | `ios-gate.yml` → `ios.yml` | pull request | yes | yes |
 | Pre-merge / Web SPA (lint + build + coverage + storybook) | `web-gate.yml` → `web.yml` | pull request | yes | yes |
 | Pre-merge / Web built browser | `web-browser-gate.yml` → `web-browser.yml` | pull request | no | yes |
 | Clinical correctness (mixed units across outputs) | `clinical-correctness-gate.yml` | pull request | no | yes |
@@ -56,7 +57,6 @@ The project's rule is that every pre-merge gate that runs must pass before merge
 | Docs site (links + prose + types + lab tests + build) | `docs-gate.yml` | pull request | yes | yes |
 | Security scans | `security.yml` | weekly, manual | no | no |
 | Semgrep | `sast.yml` | manual | no | no |
-| iOS build (compile shakeout, manual) | `ios-build.yml` | manual | no | no |
 | Clinical correctness (real-stack browser) | `clinical-browser-gate.yml` | manual | no | no |
 | Catalog releases | `catalog-releases.yml` | monthly, manual | no | no |
 
@@ -138,6 +138,22 @@ Workflow: [android-gate.yml](gh:.github/workflows/android-gate.yml), which calls
   the phone and watch apps, and the screenshot tests against the committed goldens.
 - **Run locally:** the same Gradle command in `android/`, and the two Python scripts from the
   repository root.
+
+### iOS
+
+Workflow: [ios-gate.yml](gh:.github/workflows/ios-gate.yml), which calls
+[ios.yml](gh:.github/workflows/ios.yml), on a macOS runner.
+
+- **Scope:** runs when the pull request changes `ios/`, `tests/fixtures/` (the test bundle reads
+  them), `shared/tno-pins.json`, `NOTICE` or the iOS workflows.
+- **Runs:** `xcodegen generate` with a pinned, checksum-verified XcodeGen release, then
+  `xcodebuild build-for-testing` for an installed iPhone simulator with signing off (the app, the
+  widget extension and both test bundles), then `xcodebuild test-without-building
+  -only-testing:DossierMDTests` with code coverage. The job summary lists the test counts, any
+  failures and per-target coverage. The UI tests (`DossierMDUITests`) are compiled but not run:
+  they need a live server and a disposable account.
+- **Run locally:** on a Mac, the `xcodebuild test` command in
+  [Run the tests](../how-to/contributing/run-the-tests.md).
 
 ### Web SPA
 
@@ -264,11 +280,8 @@ Workflow: [docs-gate.yml](gh:.github/workflows/docs-gate.yml).
 | [security.yml](gh:.github/workflows/security.yml) | Mondays 05:00 UTC, manual | `pip-audit --strict --require-hashes` over the Python locks (the app, the AI and key-service sidecars, and the build, SAST, audit and catalogue tools); `npm audit --omit=dev --audit-level=high` in `web`, `admin`, `viewer` and `shared`; a Trivy filesystem scan for vulnerabilities, misconfigurations and secrets (HIGH and CRITICAL fail); a TruffleHog secret scan |
 | [image-scan.yml](gh:.github/workflows/image-scan.yml) | Mondays 05:30 UTC, manual | a Trivy scan, by digest, of every image the newest recorded release lists and of every image `docker-compose.yml` pins, and of each image the repository's own Dockerfiles build, built fresh on its own runner; a CRITICAL finding that has a fix, or a base system past its end of support, fails |
 | [sast.yml](gh:.github/workflows/sast.yml) | manual | Semgrep (`semgrep ci`) with the `p/default` and `p/secrets` rulesets; it uploads nothing |
-| [ios-build.yml](gh:.github/workflows/ios-build.yml) | manual, on macOS | `xcodegen generate`, then `xcodebuild build` for the iOS Simulator with signing off; optionally a named subset of XCTests |
 | [clinical-browser-gate.yml](gh:.github/workflows/clinical-browser-gate.yml) | manual | the clinical correctness fixture through the built web app against a real stack, and the viewer over archives the server produced |
 | [catalog-releases.yml](gh:.github/workflows/catalog-releases.yml) | the 3rd of each month, manual | checks that the default catalogue download URLs in `app/config.py` are the newest releases, and opens or updates an issue if not |
-
-iOS tests are not part of any pull-request gate.
 
 ## Git hooks
 
