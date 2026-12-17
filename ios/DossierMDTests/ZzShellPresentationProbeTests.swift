@@ -32,7 +32,7 @@ import UIKit
         try await h.activate("Menu"); try await h.activate("Settings"); try await h.activate("Profile")
         try await h.activate("Add"); await record(h, &log, "add", seconds: 1)
         try await h.activate("Intimacy"); await record(h, &log, "intimacy")
-        XCTFail("clean: seen=\(h.containsText("View intimacy history")) \(log)")
+        XCTFail("clean: seen=\(h.containsText("View intimacy history")) \(log) labels=\(h.visibleLabels())")
     }
     func testIntimacyFromDirtySettings() async throws {
         let h = try await SettingsShellHarness.open(usageCase: "family", hidden: [])
@@ -43,7 +43,7 @@ import UIKit
         try await h.edit("Display name", value: "Draft name")
         try await h.activate("Add"); await record(h, &log, "add", seconds: 1)
         try await h.activate("Intimacy"); await record(h, &log, "intimacy")
-        XCTFail("dirty: seen=\(h.containsText("View intimacy history")) \(log)")
+        XCTFail("dirty: seen=\(h.containsText("View intimacy history")) \(log) labels=\(h.visibleLabels())")
     }
     func testDirtyMenuExit() async throws {
         let h = try await SettingsShellHarness.open(usageCase: "family", hidden: [])
@@ -52,8 +52,11 @@ import UIKit
         try await h.activate("Menu"); try await h.activate("Settings"); try await h.activate("Profile")
         try await h.edit("Display name", value: "Draft name")
         log.append("edited \(chain(h))")
-        try await h.activate("Menu"); await record(h, &log, "menu", seconds: 1)
-        try await h.activate("Dashboard"); await record(h, &log, "dashboard")
-        XCTFail("menu: alert=\(h.containsText("Keep editing")) \(log)")
+        do { try await h.activate("Menu") } catch { log.append("menu failed") }
+        await record(h, &log, "menu", seconds: 1)
+        log.append("labels \(h.visibleLabels())")
+        do { try await h.activate("Dashboard") } catch { log.append("dashboard failed") }
+        await record(h, &log, "dashboard")
+        XCTFail("menu: alert=\(h.containsText("Keep editing")) \(log) labels=\(h.visibleLabels())")
     }
 }

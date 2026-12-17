@@ -140,6 +140,8 @@ struct LiveSettingsShell: View {
         return result.filter { !$0.accessibilityElementsHidden &&
             !$0.accessibilityFrame.isEmpty && $0.accessibilityFrame.intersects(window.frame) }
     }
+    /// The labels VoiceOver would read now (top sheet only), for failure messages.
+    func visibleLabels() -> [String] { nodes().compactMap(\.accessibilityLabel) }
     func containsText(_ label: String) -> Bool {
         nodes().contains { labelMatches($0, label) }
     }
