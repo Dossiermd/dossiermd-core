@@ -1365,7 +1365,7 @@ struct AddLabPanelDialog: View {
                             LabRowEditor(
                                 row: r,
                                 catalogEntry: r.key.isEmpty ? nil : analyteMap[r.key],
-                                onChange: { rows[i] = $0 },
+                                onChange: { edit in if rows.indices.contains(i) { rows[i] = edit(rows[i]) } },
                                 onRemove: { rows.remove(at: i) }
                             )
                         }
@@ -1451,31 +1451,37 @@ private struct LabRowEditor: View {
     let row: LabRow
     /// The row's catalogue entry, which a still-suggested range is re-stated from on a unit edit.
     let catalogEntry: AnalyteCatalogEntry?
-    let onChange: (LabRow) -> Void
+    /// Applies an edit to the row as it is NOW: a field's binding can outlive the render it was
+    /// made in, and writing back that render's whole row would undo a quicker edit to another field.
+    let onChange: (@escaping (LabRow) -> LabRow) -> Void
     let onRemove: () -> Void
 
     private func bind(_ get: @escaping (LabRow) -> String, _ set: @escaping (inout LabRow, String) -> Void) -> Binding<String> {
         Binding(
             get: { get(row) },
             set: { text in
-                var r = row
-                set(&r, text)
-                onChange(r)
+                onChange { current in
+                    var r = current
+                    set(&r, text)
+                    return r
+                }
             }
         )
     }
 
     /// The range fields: any change makes the range the person's own (`LabRow.withRange`).
     private func rangeBinding(_ get: @escaping (LabRow) -> String, _ edit: @escaping (LabRow, String) -> LabRow) -> Binding<String> {
-        Binding(get: { get(row) }, set: { onChange(edit(row, $0)) })
+        Binding(get: { get(row) }, set: { text in onChange { edit($0, text) } })
     }
 
     /// "Flag on the report": "" stands for Not marked (nil) so the menu needs no optional tags.
     private var reportFlagBinding: Binding<String> {
         Binding(get: { row.reportFlag ?? "" }, set: { choice in
-            var r = row
-            r.reportFlag = choice.isEmpty ? nil : choice
-            onChange(r)
+            onChange { current in
+                var r = current
+                r.reportFlag = choice.isEmpty ? nil : choice
+                return r
+            }
         })
     }
 
@@ -1536,7 +1542,7 @@ private struct LabRowEditor: View {
                     DecimalField("Value", text: bind({ $0.value }, { $0.value = $1 }),
                         error: valueError, showHint: false) { _, _ in }
                         .accessibilityHint(valueError.map { "\(DECIMAL_HINT) \($0)" } ?? DECIMAL_HINT)
-                    Field("Unit", text: Binding(get: { row.unit }, set: { onChange(row.withUnit($0, catalogEntry)) }))
+                    Field("Unit", text: Binding(get: { row.unit }, set: { text in onChange { $0.withUnit(text, catalogEntry) } }))
                 }
                 HStack(spacing: 8) {
                     DecimalField("Ref. low", text: rangeBinding({ $0.refLow }, { $0.withRange(low: $1) }),

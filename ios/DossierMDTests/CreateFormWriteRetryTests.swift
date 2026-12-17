@@ -991,8 +991,17 @@ final class CreateFormWriteRetryTests: XCTestCase {
     }
     @MainActor private func activate(_ label: String, in root: UIView) async throws {
         try await waitFor { self.accessible(root).contains { $0.accessibilityLabel == label && !$0.accessibilityTraits.contains(.notEnabled) } }
-        let control = try XCTUnwrap(accessible(root).first { $0.accessibilityLabel == label && !$0.accessibilityTraits.contains(.notEnabled) })
-        XCTAssertTrue(control.accessibilityActivate(), label)
+        // A toolbar button's text label and the button itself share the name; only the button
+        // activates (VoiceOver focuses the button). Try buttons first, then any match.
+        let matches = accessible(root).filter { $0.accessibilityLabel == label && !$0.accessibilityTraits.contains(.notEnabled) }
+        let ordered = matches.filter { $0.accessibilityTraits.contains(.button) } + matches.filter { !$0.accessibilityTraits.contains(.button) }
+        var activated = ordered.contains { $0.accessibilityActivate() }
+        if !activated, let view = ordered.compactMap({ $0 as? UIView }).first {
+            var ancestor: UIView? = view
+            while let current = ancestor, !(current is UIControl) { ancestor = current.superview }
+            if let control = ancestor as? UIControl { control.sendActions(for: .touchUpInside); activated = true }
+        }
+        XCTAssertTrue(activated, "\(label): \(matches.map { "\(type(of: $0)) traits \($0.accessibilityTraits.rawValue)" })")
     }
     @MainActor private func descendant<T: UIView>(_ root: UIView, _ type: T.Type) -> T? {
         if let result = root as? T { return result }
