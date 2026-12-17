@@ -145,7 +145,8 @@ struct LiveSettingsShell: View {
             scroll(window)
             try await Task.sleep(nanoseconds: 20_000_000)
         }
-        XCTFail("Expected one accessible \(label), found \(matches.count)")
+        let seen = nodes().compactMap { node in node.accessibilityLabel.map { "\($0) \(node.accessibilityTraits.contains(.header) ? "[h]" : "")" } }
+        XCTFail("Expected one accessible \(label), found \(matches.count). On screen: \(seen.prefix(80))")
         throw NSError(domain: "SettingsShellHarness", code: 1)
     }
     func activate(_ label: String) async throws {

@@ -92,6 +92,10 @@ import UIKit
         field.selectedTextRange = field.textRange(from: field.beginningOfDocument, to: field.endOfDocument)
         if text.isEmpty {
             field.deleteBackward()
+        } else if text.unicodeScalars.contains(where: { $0.properties.isWhitespace && $0 != " " }) {
+            // UIKit turns a pasted no-break space into a plain space; type it instead, so the
+            // form sees the exact characters the vector names.
+            field.insertText(text)
         } else {
             UIPasteboard.general.string = text
             field.paste(nil)
