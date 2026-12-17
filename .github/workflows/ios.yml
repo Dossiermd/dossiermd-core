@@ -104,23 +104,26 @@ jobs:
         if: steps.scope.outputs.run == 'true'
         id: simulator
         working-directory: ios
+        # The runtime must match the SDK the app is built with: the image also carries newer iOS
+        # runtimes, where UIKit and SwiftUI behave differently from what the app and tests target.
         run: |
           xcrun simctl list devices available --json > available-simulators.json
-          python3 - <<'PY'
+          SDK_VERSION=$(xcrun --sdk iphonesimulator --show-sdk-version) python3 - <<'PY'
           import json
           import os
           from pathlib import Path
 
+          sdk = os.environ["SDK_VERSION"].strip()
+          runtime_id = "com.apple.CoreSimulator.SimRuntime.iOS-" + "-".join(sdk.split(".")[:2])
           devices = json.loads(Path("available-simulators.json").read_text())["devices"]
           available = [
               device["udid"]
-              for runtime, entries in sorted(devices.items(), reverse=True)
-              if ".iOS-" in runtime
-              for device in entries
+              for device in devices.get(runtime_id, [])
               if device.get("isAvailable") and device["name"].startswith("iPhone")
           ]
           if not available:
-              raise SystemExit("No installed available iPhone simulator; no runtime will be downloaded")
+              raise SystemExit(f"No available iPhone simulator for {runtime_id}; no runtime will be downloaded")
+          print(f"Using {runtime_id}")
           with open(os.environ["GITHUB_OUTPUT"], "a") as output:
               output.write(f"udid={available[0]}\n")
           PY
@@ -240,23 +243,26 @@ jobs:
         if: steps.scope.outputs.run == 'true'
         id: simulator
         working-directory: ios
+        # The runtime must match the SDK the app is built with: the image also carries newer iOS
+        # runtimes, where UIKit and SwiftUI behave differently from what the app and tests target.
         run: |
           xcrun simctl list devices available --json > available-simulators.json
-          python3 - <<'PY'
+          SDK_VERSION=$(xcrun --sdk iphonesimulator --show-sdk-version) python3 - <<'PY'
           import json
           import os
           from pathlib import Path
 
+          sdk = os.environ["SDK_VERSION"].strip()
+          runtime_id = "com.apple.CoreSimulator.SimRuntime.iOS-" + "-".join(sdk.split(".")[:2])
           devices = json.loads(Path("available-simulators.json").read_text())["devices"]
           available = [
               device["udid"]
-              for runtime, entries in sorted(devices.items(), reverse=True)
-              if ".iOS-" in runtime
-              for device in entries
+              for device in devices.get(runtime_id, [])
               if device.get("isAvailable") and device["name"].startswith("iPhone")
           ]
           if not available:
-              raise SystemExit("No installed available iPhone simulator; no runtime will be downloaded")
+              raise SystemExit(f"No available iPhone simulator for {runtime_id}; no runtime will be downloaded")
+          print(f"Using {runtime_id}")
           with open(os.environ["GITHUB_OUTPUT"], "a") as output:
               output.write(f"udid={available[0]}\n")
           PY

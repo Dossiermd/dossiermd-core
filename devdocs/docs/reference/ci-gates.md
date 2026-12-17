@@ -149,7 +149,8 @@ Workflow: [ios-gate.yml](gh:.github/workflows/ios-gate.yml), which calls
   them), `shared/tno-pins.json`, `NOTICE` or the iOS workflows.
 - **Runs:** two jobs, each after `xcodegen generate` with a pinned, checksum-verified XcodeGen
   release. Both build with ad-hoc signing for the simulator (no team or profile), so the test host
-  has its keychain and app group.
+  has its keychain and app group, and both use an iPhone simulator on the iOS version of the
+  Xcode SDK, never a newer runtime the image also carries.
   - **iOS (build)**, the required check: `xcodebuild build-for-testing` for an installed iPhone
     simulator (the app, the widget extension and both test bundles). The job summary lists every
     compile error.
