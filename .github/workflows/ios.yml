@@ -9,7 +9,7 @@ name: iOS
 # no second gate, because the pre-merge check would attest something the post-merge run no longer
 # runs.
 #
-# What it attests, on a real macOS toolchain with signing disabled:
+# What it attests, on a real macOS toolchain, ad-hoc signed for the simulator (no team, no profile):
 #   1. XcodeGen generates the project from ios/project.yml (pinned release, checked by SHA-256).
 #   2. The app and its widget extension compile for the iOS Simulator.
 #   3. Every DossierMDTests XCTest passes on an installed iPhone simulator, with code coverage.
@@ -127,7 +127,9 @@ jobs:
       # reuses it. `-continue-building-after-errors` compiles every file even after one fails, so a
       # broken build lists all of its errors at once. Full log to a file, the tail to the console;
       # the failure step extracts the actual `error:` lines.
-      - name: Build the app, widgets and unit tests (signing disabled)
+      # Ad-hoc signing ("-") with no team: the simulator needs no profile, and a signed test host
+      # gets its keychain and app group, which the token store and widget snapshot tests use.
+      - name: Build the app, widgets and unit tests (ad-hoc signed)
         if: steps.scope.outputs.run == 'true'
         working-directory: ios
         env:
@@ -140,7 +142,7 @@ jobs:
             -destination "platform=iOS Simulator,id=$SIMULATOR_UDID" \
             -derivedDataPath DerivedData \
             -enableCodeCoverage YES \
-            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER= \
             'OTHER_SWIFT_FLAGS=$(inherited) -continue-building-after-errors' \
             2>&1 | tee build.log | tail -40
 
@@ -166,7 +168,7 @@ jobs:
             -maximum-test-execution-time-allowance 120 \
             -enableCodeCoverage YES \
             -resultBundlePath UnitTests.xcresult \
-            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER= \
             2>&1 | tee unit-tests.log | tail -60
 
       - name: Check the test counts and summarise
