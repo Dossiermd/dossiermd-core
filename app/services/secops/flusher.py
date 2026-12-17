@@ -50,7 +50,9 @@ _HLL_KINDS = frozenset({SignalKind.LOGIN_SUCCESS.value, SignalKind.SESSION_NETWO
 _DAY = timedelta(days=1)
 _SKETCH_DAYS = HLL_TTL_S // 86400
 _LIMITS = (
+    # nosemgrep: avoid-sqlalchemy-text -- an integer constant; SET cannot take a bound parameter
     text(f"SET LOCAL statement_timeout = {FLUSH_STATEMENT_TIMEOUT_MS}"),
+    # nosemgrep: avoid-sqlalchemy-text -- an integer constant; SET cannot take a bound parameter
     text(f"SET LOCAL lock_timeout = {FLUSH_LOCK_TIMEOUT_MS}"),
 )
 

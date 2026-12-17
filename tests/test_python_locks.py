@@ -373,8 +373,8 @@ def test_security_audits_are_strict_and_include_public_torch_version(tmp_path):
         "PYSEC-2026-2286",
         "PYSEC-2026-1856",  # the same advisory as PYSEC-2026-2286
     }
-    # Each ignore names its reason in a comment; the scanner-only MCP/OpenTelemetry ones wait
-    # for semgrep, which pins mcp==1.29.0 and opentelemetry ~=1.37.0 exactly.
+    # Each ignore names its reason in a comment; the scanner-only MCP and wcmatch ones wait
+    # for semgrep, which pins mcp==1.29.0 exactly and wcmatch ~=8.3.
     assert set(re.findall(r"--ignore-vuln (\S+)", audits[4])) == {
         "PYSEC-2026-3481",
         "PYSEC-2026-3482",
@@ -385,7 +385,8 @@ def test_security_audits_are_strict_and_include_public_torch_version(tmp_path):
         "CVE-2026-116684",
         "CVE-2026-116685",
         "CVE-2026-116686",
-        "CVE-2026-114603",
+        "CVE-2026-115563",
+        "CVE-2026-132276",
     }
     for script in (audits[1], audits[4]):
         for vuln in re.findall(r"--ignore-vuln (\S+)", script):

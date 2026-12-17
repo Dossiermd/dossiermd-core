@@ -199,6 +199,8 @@ async def gather_optional(**calls: Any) -> dict[str, Any]:
     out: dict[str, Any] = {}
     for key, result in zip(keys, results, strict=True):
         if isinstance(result, DossierMDScopeError):
+            # Semgrep: logs the server's scope refusal, never the token.
+            # nosemgrep: python-logger-credential-disclosure
             _LOGGER.debug("dossiermd: token lacks the scope for %s (%s)", key, result)
             out[key] = None
         elif isinstance(result, BaseException):

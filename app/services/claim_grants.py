@@ -254,4 +254,5 @@ async def revoke_person_claim_grants(
         .values(revoked_at=_now())
         .returning(ClaimGrant.id)
     )
+    # nosemgrep: len-all-count -- counts the rows an UPDATE ... RETURNING changed
     return len(result.all())
