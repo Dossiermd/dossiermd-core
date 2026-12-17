@@ -46,7 +46,7 @@ def test_the_coverage_report_merges_every_shard_without_rerunning_tests() -> Non
     assert "-x :app:testDebugUnitTest -x :wear:testDebugUnitTest" in report
 
 
-def test_every_gradle_run_uses_the_build_cache() -> None:
+def test_every_gradle_run_but_the_tests_uses_the_build_cache() -> None:
     runs = [
         line.strip()
         for job in WORKFLOW["jobs"].values()
@@ -55,4 +55,8 @@ def test_every_gradle_run_uses_the_build_cache() -> None:
         if line.strip().startswith("./gradlew")
     ]
     assert len(runs) == 5
-    assert all("--build-cache" in run for run in runs), runs
+    # A test reads files its task does not declare (the web twins, fonts), so a cached pass could
+    # survive a change to the file it checks: the test run never reads or writes the build cache.
+    test_runs = [run for run in runs if "-Pdm.testShard=" in run]
+    assert len(test_runs) == 1 and "--build-cache" not in test_runs[0]
+    assert all("--build-cache" in run for run in runs if run not in test_runs), runs

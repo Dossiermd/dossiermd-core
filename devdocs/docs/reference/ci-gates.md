@@ -154,7 +154,7 @@ Workflow: [android.yml](gh:.github/workflows/android.yml).
   debug build of the phone and watch apps), and the JVM unit tests (including `TwinLogicTest`)
   with the screenshot tests against the committed goldens (`verifyRoborazziDebug`), split by test
   class into six jobs with `-Pdm.testShard=N/6`. A last job merges the shards' coverage data into
-  one JaCoCo report. Every Gradle run uses the build cache, which `cache-warm.yml` keeps filled
+  one JaCoCo report. Every Gradle run but the tests' uses the build cache, which `cache-warm.yml` keeps filled
   from the default branch.
 - **Run locally:** `./gradlew lintDebug createDebugUnitTestCoverageReport assembleDebug verifyRoborazziDebug`
   in `android/` (without `-Pdm.testShard` every test class runs), and the two Python scripts from

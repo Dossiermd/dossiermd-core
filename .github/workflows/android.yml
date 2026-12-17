@@ -20,7 +20,7 @@ name: Android
 #                 in shard 1.
 #   * coverage  — the JaCoCo report over every shard's execution data.
 #
-# Every Gradle run uses the build cache (--build-cache). setup-gradle restores the Gradle home that
+# Every Gradle run but the tests' uses the build cache (--build-cache). setup-gradle restores the Gradle home that
 # cache-warm.yml saves on the default branch, build cache included, so a pull request that leaves
 # the Android sources alone takes the compiled app from that cache instead of compiling it again.
 # SHARDS is kept modest: the organisation runs at most 20 jobs at once across every lane.
@@ -253,7 +253,9 @@ jobs:
           # coverage job, which then needs no compile of its own.
           touch "$RUNNER_TEMP/cache-mark"
           ./gradlew --no-daemon --build-cache $compile
-          ./gradlew --no-daemon --build-cache "-Pdm.testShard=$SHARD/6" $tasks
+          # No --build-cache here: several tests read files their task does not declare as inputs
+          # (web twins, fonts), so a cached pass could outlive a change to what they check.
+          ./gradlew --no-daemon "-Pdm.testShard=$SHARD/6" $tasks
       # The build reruns a failed test once on CI (org.gradle.test-retry in app/ and wear/). List what
       # passed on retry (flaky) and what failed twice as annotations and in the job summary.
       - name: Report flaky tests (passed on retry)
