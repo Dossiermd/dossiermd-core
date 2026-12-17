@@ -1,0 +1,267 @@
+# Release: on a version tag pushed to the public repository, build every image the repository
+# makes for linux/amd64 and linux/arm64, push them to GHCR, scan them, sign them, and publish a
+# signed map of the release (the tag, its commit and every image digest) on the GitHub release
+# as release-envelope.zip. The decision is ADR-0068; the check a self-hoster runs is
+# devdocs/docs/how-to/security/verify-a-release.md.
+#
+# Each image is built on a runner of its own architecture, pushed by digest only, and scanned
+# by that digest (Trivy, blocking on CRITICAL with a fix). The two digests are joined into one
+# multi-architecture index, which is signed with cosign in keyless mode and named in the map.
+# BuildKit attaches an SBOM and build provenance to every image. Version tags (X.Y.Z, X.Y,
+# latest) are added only after every image and the map are signed and verified, so a version
+# tag never names an unsigned image.
+#
+# Run by hand (workflow_dispatch) it is a dry run: it builds and scans every image on both
+# architectures from the chosen branch, and pushes, signs and publishes nothing. A run
+# anywhere but this repository publishes nothing either.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch: {}
+
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  REGISTRY: ghcr.io/dossiermd
+
+jobs:
+  verify:
+    name: Check the tag and the version files
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      publish: ${{ steps.mode.outputs.publish }}
+      version: ${{ steps.mode.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Publish or dry run
+        id: mode
+        env:
+          REPO: ${{ github.repository }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = push ] && [ "$REPO" = Dossiermd/dossiermd-core ]; then
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+            echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+          else
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Dry run: images are built and scanned; nothing is pushed, signed or published."
+          fi
+      # Publish only reviewed code: a v* tag on a commit that never reached the default branch
+      # (a feature branch, say) is refused. The "release tags" ruleset is the other half: only
+      # the maintainers can create a v* tag.
+      - name: Refuse a tag whose commit is not on the default branch
+        if: steps.mode.outputs.publish == 'true'
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          git fetch --no-tags origin "refs/heads/$DEFAULT_BRANCH"
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" FETCH_HEAD; then
+            echo "::error::$GITHUB_REF_NAME names $GITHUB_SHA, which is not on $DEFAULT_BRANCH"
+            exit 1
+          fi
+      - name: Every version file states the tag
+        if: steps.mode.outputs.publish == 'true'
+        run: python3 scripts/release_version.py check "$GITHUB_REF_NAME"
+
+  build:
+    name: Build and scan ${{ matrix.image }} (${{ matrix.arch }})
+    needs: verify
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    timeout-minutes: 120
+    permissions:
+      contents: read
+      packages: write # push the image by digest (publish only)
+    strategy:
+      fail-fast: false
+      # Every image of BUILT in scripts/scan_images.py (a test keeps the two in step).
+      matrix:
+        image: [ai, api, kms, parser-broker, parser-runner, recovery-hsm, restore-runner]
+        arch: [amd64, arm64]
+    env:
+      IMAGE: ${{ matrix.image }}
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The ai image takes 16 GB to build and the stock runner has 15 GB free.
+      - name: Free hosted-runner disk for the image build
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/share/boost /usr/share/swift
+          df -h /
+      - name: "Dry run: build and scan the image"
+        if: needs.verify.outputs.publish != 'true'
+        run: python3 scripts/scan_images.py --built "$IMAGE" --cache "$RUNNER_TEMP/trivy-cache"
+      - name: Dockerfile and target
+        if: needs.verify.outputs.publish == 'true'
+        id: source
+        run: python3 scripts/scan_images.py --dockerfile "$IMAGE" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        if: needs.verify.outputs.publish == 'true'
+        with:
+          driver: docker-container
+          # BuildKit v0.34.0, pinned by digest: never the action's moving default.
+          driver-opts: |
+            image=docker.io/moby/buildkit@sha256:b059f8d7226d0b326bc871af489a5dddf65e36af4d20d14251b072974d9ee87c
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        if: needs.verify.outputs.publish == 'true'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      # Pushed by digest only: no tag names this image until the publish job has signed it.
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        if: needs.verify.outputs.publish == 'true'
+        id: build
+        with:
+          context: .
+          file: ${{ steps.source.outputs.dockerfile }}
+          target: ${{ steps.source.outputs.target }}
+          platforms: linux/${{ matrix.arch }}
+          outputs: type=image,name=${{ env.REGISTRY }}/dossiermd-${{ matrix.image }},push-by-digest=true,name-canonical=true,push=true
+          sbom: true
+          provenance: mode=max
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.version=${{ needs.verify.outputs.version }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.licenses=PolyForm-Shield-1.0.0
+      - name: Scan the pushed image by digest
+        if: needs.verify.outputs.publish == 'true'
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          jq -n --arg name "$IMAGE" --arg ref "$REGISTRY/dossiermd-$IMAGE@$DIGEST" \
+            '{components: {($name): $ref}}' > "$RUNNER_TEMP/one.json"
+          python3 scripts/scan_images.py --release-json "$RUNNER_TEMP/one.json" --cache "$RUNNER_TEMP/trivy-cache"
+          mkdir -p digests
+          echo "$DIGEST" > "digests/$IMAGE-$ARCH"
+      # One artifact per leg: a matrix job output would keep only the last leg's value.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: needs.verify.outputs.publish == 'true'
+        with:
+          name: digest-${{ matrix.image }}-${{ matrix.arch }}
+          path: digests/
+          if-no-files-found: error
+
+  publish:
+    name: Sign the images and the map, tag, and publish the release
+    needs: [verify, build]
+    if: needs.verify.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write # create the GitHub release and attach the envelope
+      packages: write # join the per-architecture images and add the version tags
+      id-token: write # the OIDC token cosign signs with
+    env:
+      VERSION: ${{ needs.verify.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: digest-*
+          path: digests
+          merge-multiple: true
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          driver: docker-container
+          driver-opts: |
+            image=docker.io/moby/buildkit@sha256:b059f8d7226d0b326bc871af489a5dddf65e36af4d20d14251b072974d9ee87c
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      # The index is created under a commit tag only. Its digest is the one image authority
+      # from here on: the signature, the map and the version tags all use it.
+      - name: Join each image's architectures into one index and sign it
+        run: |
+          set -euo pipefail
+          components='{}'
+          for image in $(python3 scripts/scan_images.py --names); do
+            repo="$REGISTRY/dossiermd-$image"
+            docker buildx imagetools create -t "$repo:sha-$GITHUB_SHA" \
+              "$repo@$(cat "digests/$image-amd64")" "$repo@$(cat "digests/$image-arm64")"
+            digest=$(docker buildx imagetools inspect "$repo:sha-$GITHUB_SHA" --format '{{json .Manifest}}' | jq -r .digest)
+            [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+            cosign sign --yes "$repo@$digest"
+            components=$(jq -c --arg name "$image" --arg ref "$repo@$digest" '. + {($name): $ref}' <<<"$components")
+          done
+          mkdir envelope
+          jq -n --arg version "$GITHUB_REF_NAME" --arg source_sha "$GITHUB_SHA" --argjson components "$components" \
+            '{version: $version, source_sha: $source_sha, components: $components}' > envelope/release.json
+          cat envelope/release.json
+      - name: Sign release.json (cosign keyless blob)
+        run: cosign sign-blob --yes --bundle envelope/release.sigstore.json envelope/release.json
+      # The same policy the verify-a-release page gives a self-hoster, applied before any version
+      # tag or release exists: an identity that check would refuse fails the release here.
+      - name: Verify the map and every image as a self-hoster will
+        run: |
+          set -euo pipefail
+          signer="https://github.com/$GITHUB_REPOSITORY/.github/workflows/release.yml@$GITHUB_REF"
+          issuer=https://token.actions.githubusercontent.com
+          cosign verify-blob --bundle envelope/release.sigstore.json \
+            --certificate-identity "$signer" --certificate-oidc-issuer "$issuer" \
+            --certificate-github-workflow-repository "$GITHUB_REPOSITORY" \
+            --certificate-github-workflow-ref "$GITHUB_REF" \
+            --certificate-github-workflow-sha "$GITHUB_SHA" \
+            envelope/release.json
+          for ref in $(jq -r '.components[]' envelope/release.json); do
+            cosign verify "$ref" \
+              --certificate-identity "$signer" --certificate-oidc-issuer "$issuer" \
+              --certificate-github-workflow-repository "$GITHUB_REPOSITORY" \
+              --certificate-github-workflow-ref "$GITHUB_REF" \
+              --certificate-github-workflow-sha "$GITHUB_SHA" > /dev/null
+            echo "  verified  $ref"
+          done
+      # X.Y.Z always. X.Y and latest only when this is the newest release, so a fix to an
+      # older line can never move them backwards.
+      - name: Add the version tags
+        run: |
+          set -euo pipefail
+          tags=("$VERSION")
+          newest=$(git tag -l 'v*' | sort -V | tail -n1)
+          if [ "$newest" = "$GITHUB_REF_NAME" ]; then
+            tags+=("${VERSION%.*}" latest)
+          fi
+          jq -r '.components | to_entries[] | "\(.key) \(.value)"' envelope/release.json |
+            while read -r image ref; do
+              repo="$REGISTRY/dossiermd-$image"
+              args=()
+              for tag in "${tags[@]}"; do args+=(-t "$repo:$tag"); done
+              docker buildx imagetools create "${args[@]}" "$ref"
+              resolved=$(docker buildx imagetools inspect "$repo:$VERSION" --format '{{json .Manifest}}' | jq -r .digest)
+              [ "$repo@$resolved" = "$ref" ] || { echo "::error::$repo:$VERSION does not name $ref"; exit 1; }
+              echo "  tagged  $repo: ${tags[*]}"
+            done
+      - name: Publish the GitHub release with the envelope
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          (cd envelope && zip -q ../release-envelope.zip release.json release.sigstore.json)
+          sum=$(sha256sum envelope/release.json | cut -d' ' -f1)
+          images=$(jq -r '.components | to_entries[] | "- `\(.value)`"' envelope/release.json)
+          notes="Release notes: https://github.com/$GITHUB_REPOSITORY/tree/$GITHUB_REF_NAME/devdocs/docs/release-notes
+          Built from commit $GITHUB_SHA.
+          release.json sha256 $sum
+
+          Images (linux/amd64 and linux/arm64, tag $VERSION):
+          $images"
+          gh release create "$GITHUB_REF_NAME" release-envelope.zip \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --title "$GITHUB_REF_NAME" --notes "$notes"

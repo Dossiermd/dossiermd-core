@@ -2,7 +2,7 @@
 
 * every first-party Python image takes Debian's security fixes, and its code stays root's
 * secret files never enter a build context
-* release signing refuses a tag whose commit is not on the default branch
+* the release refuses a tag whose commit is not on the default branch
 * workflows keep no git credential, install npm packages without their scripts, and pin xcodegen
 """
 
@@ -47,12 +47,14 @@ def test_secret_files_never_enter_a_build_context() -> None:
 
 
 def test_release_signing_needs_the_tag_on_the_default_branch() -> None:
-    steps = yaml.safe_load((WORKFLOWS / "release-sign.yml").read_text())["jobs"]["sign"]["steps"]
+    jobs = yaml.safe_load((WORKFLOWS / "release.yml").read_text())["jobs"]
+    steps = jobs["verify"]["steps"]
     assert steps[0]["with"]["fetch-depth"] == 0
     guard = next(i for i, s in enumerate(steps) if "merge-base --is-ancestor" in s.get("run", ""))
-    sign = next(i for i, s in enumerate(steps) if "cosign sign-blob" in s.get("run", ""))
-    assert guard < sign
     assert steps[guard]["env"]["DEFAULT_BRANCH"] == "${{ github.event.repository.default_branch }}"
+    # Nothing is built or signed before the guard has passed.
+    assert jobs["build"]["needs"] == "verify"
+    assert "verify" in jobs["publish"]["needs"]
 
 
 def _steps():

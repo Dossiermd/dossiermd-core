@@ -971,8 +971,8 @@ item says what does not work or is simplified and, where there is one, the worka
   them needs a `rewrap-master` run with both reachable. If you use Vault, it becomes a hard
   dependency for reading data and must stay available. The key service sidecar runs as a single
   instance. See [Run the KMS sidecar](../how-to/self-hosting/run-the-kms-sidecar.md).
-- A Docker Compose installation builds its images from the source checkout. The project publishes
-  no prebuilt images and no automatic updates; a release is a signed tag. See
+- Nothing updates an installation by itself. Each release publishes signed images for amd64 and
+  arm64, and the Compose file in the repository still builds its images from the checkout. See
   [Upgrade](../how-to/self-hosting/upgrade.md) and
   [Verify a release](../how-to/security/verify-a-release.md).
 - Upgrade the API, the worker and the CLI together, and stop old workers first. Writers of
