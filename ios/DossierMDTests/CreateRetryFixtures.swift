@@ -118,11 +118,29 @@ enum CreateRetryFixtures {
         enum Failure: Error { case missingControl(String), activation(String) }
 
         func wait(_ description: String, _ condition: () -> Bool) async throws {
-            for _ in 0..<500 {
+            for attempt in 0..<500 {
                 if condition() { return }
+                // A lazy list or stack builds only the rows near its visible part, as on a phone:
+                // walk every scroll view down a half page at a time, from the top every 40 tries.
+                if attempt % 10 == 9 {
+                    let step = (attempt / 10) % 4
+                    func scroll(_ view: UIView) {
+                        if let s = view as? UIScrollView, s.contentSize.height > s.bounds.height {
+                            let top = -s.adjustedContentInset.top
+                            let end = max(top, s.contentSize.height - s.bounds.height + s.adjustedContentInset.bottom)
+                            s.setContentOffset(CGPoint(x: s.contentOffset.x, y: step == 0 ? top : min(end, s.contentOffset.y + s.bounds.height / 2)), animated: false)
+                        }
+                        view.subviews.forEach(scroll)
+                    }
+                    scroll(window)
+                }
                 try await Task.sleep(nanoseconds: 20_000_000)
             }
-            throw Failure.missingControl("\(id): \(description)")
+            let shown = elements().compactMap { object -> String? in
+                guard object.isAccessibilityElement, let text = object.accessibilityLabel, !text.isEmpty else { return nil }
+                return text
+            }
+            throw Failure.missingControl("\(id): \(description). On screen: \(shown.prefix(60))")
         }
 
         func elements() -> [NSObject] {

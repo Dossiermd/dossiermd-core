@@ -132,10 +132,15 @@ struct LiveSettingsShell: View {
     }
     private func find(_ label: String, actionable: Bool = false, heading: Bool = false, file: StaticString = #filePath, line: UInt = #line) async throws -> NSObject {
         var matches: [NSObject] = []
+        var everSeen: [String] = []
         for attempt in 0..<100 {
-            matches = nodes().filter { labelMatches($0, label) &&
-                (!actionable || !$0.accessibilityTraits.contains(.header)) &&
-                (!heading || $0.accessibilityTraits.contains(.header)) }
+            let visible = nodes()
+            for node in visible { if let text = node.accessibilityLabel, !everSeen.contains(text) { everSeen.append(text) } }
+            let named = visible.filter { labelMatches($0, label) && (!heading || $0.accessibilityTraits.contains(.header)) }
+            // An actionable lookup prefers a control; a list disclosure row (a menu hub) is exposed
+            // as a header and is still activated by VoiceOver.
+            let controls = named.filter { !$0.accessibilityTraits.contains(.header) }
+            matches = actionable && !controls.isEmpty ? controls : named
             if matches.count == 1 { return matches[0] }
             if matches.count > 1 { break }
             func scroll(_ view: UIView) {
@@ -149,7 +154,7 @@ struct LiveSettingsShell: View {
             try await Task.sleep(nanoseconds: 20_000_000)
         }
         let seen = nodes().compactMap { node in node.accessibilityLabel.map { "\($0) \(node.accessibilityTraits.contains(.header) ? "[h]" : "")" } }
-        XCTFail("Expected one accessible \(label), found \(matches.count)\(where_(file, line)). On screen: \(seen.prefix(80))", file: file, line: line)
+        XCTFail("Expected one accessible \(label), found \(matches.count)\(where_(file, line)). On screen: \(seen.prefix(80)). Seen while scrolling: \(everSeen.prefix(120))", file: file, line: line)
         throw NSError(domain: "SettingsShellHarness", code: 1)
     }
     func activate(_ label: String, file: StaticString = #filePath, line: UInt = #line) async throws {
