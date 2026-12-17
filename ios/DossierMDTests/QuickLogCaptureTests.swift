@@ -141,7 +141,7 @@ final class QuickLogCaptureTests: XCTestCase {
         }.value
         XCTAssertTrue(cancelled)
         let captures = await queued()
-        XCTAssertTrue(captures.isEmpty())
+        XCTAssertTrue(captures.isEmpty)
         XCTAssertTrue(RepoStubURLProtocol.requests(pathSuffix: "/measurements").isEmpty)
     }
 
@@ -194,7 +194,7 @@ final class QuickLogCaptureTests: XCTestCase {
         do { _ = try await repo.logMeasurement("family-1", weight()); XCTFail("failed storage is not capture") }
         catch is CaptureStorageError {}
         let absent = await queued()
-        XCTAssertTrue(absent.isEmpty())
+        XCTAssertTrue(absent.isEmpty)
         XCTAssertTrue(RepoStubURLProtocol.requests(pathSuffix: "/measurements").isEmpty)
         keyAvailable = true
         RepoStubURLProtocol.respond { _ in
