@@ -19,7 +19,7 @@ const config: Config = {
   tagline: "Run it yourself, check how it protects your data, and help build it.",
   favicon: "img/favicon.ico",
 
-  // Placeholder until the site has a host (tracked as an issue).
+  // Published on GitHub Pages under this custom domain (.github/workflows/docs-pages.yml).
   url: "https://docs.dossiermd.com",
   baseUrl: "/",
 
