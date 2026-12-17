@@ -760,16 +760,6 @@ struct ReadingImportBatch: Codable, Equatable {
     func reset() { confirmed = []; saved = 0; queued = 0 }
 }
 
-// Twin: Android ParseDocumentScreen.kt. A confirmed save stays saved while a re-read catches up.
-struct DocumentLabReview {
-    let documentId: String
-    var panels: [LabPanelOut]? = nil
-    var confirmed: LabPanelOut? = nil
-    var savedPanel: LabPanelOut? { confirmed ?? panels?.first { $0.document_id == documentId } }
-    var canCreate: Bool { panels != nil && savedPanel == nil }
-    mutating func saved(_ panel: LabPanelOut) { confirmed = panel }
-}
-
 /// A reviewed reading's instant: an aware ISO stamp as is, a naive one in the account zone.
 func documentInstant(_ iso: String?) -> String? {
     guard let iso, !iso.isEmpty else { return nil }
