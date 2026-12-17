@@ -138,7 +138,7 @@ jobs:
             setsid "${command[@]}" > "$RUNNER_TEMP/portability/$service.log" 2>&1 &
             echo "$!" > "$RUNNER_TEMP/portability/$service.pid"
           done
-          for attempt in $(seq 1 60); do
+          for _ in $(seq 1 60); do
             if curl --silent --fail http://localhost:7400/health/ready > /dev/null && curl --silent --fail http://localhost:7401 > /dev/null; then
               exit 0
             fi

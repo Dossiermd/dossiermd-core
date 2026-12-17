@@ -153,8 +153,10 @@ jobs:
                   out.write(f"dossiermd-parser-remap:{start}:65536\n")
           PYSETUP
           sudo mkdir -p /run/dossiermd-parser-engine
+          # The log stays the runner's own file, so the redirect deliberately runs without sudo.
+          # shellcheck disable=SC2024
           sudo dockerd --config-file deploy/parser-runner/daemon.json --data-root /var/lib/dossiermd-parser-test --exec-root /run/dossiermd-parser-engine/exec --pidfile /run/dossiermd-parser-engine/pid --bridge=none --iptables=false --ip-forward=false --ip-masq=false > /tmp/parser-daemon.log 2>&1 &
-          for attempt in $(seq 1 60); do
+          for _ in $(seq 1 60); do
             if sudo docker --host unix:///run/dossiermd-parser-engine/docker.sock info > /dev/null 2>&1; then break; fi
             sleep 1
           done

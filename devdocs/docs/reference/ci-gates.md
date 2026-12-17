@@ -62,6 +62,7 @@ Every lane below runs inside `ci.yml`, so each check on a pull request is shown 
 | Clinical correctness | `clinical-correctness-gate.yml` | no |
 | Sharing portability browser | `sharing-portability-browser-gate.yml` | yes |
 | Secret scan | `secret-scan.yml` | no |
+| Workflow lint (actionlint, zizmor) | `lint.yml` | no |
 | OpenAPI compatibility | `api-compat-gate.yml` | no |
 | Docs site | `docs-gate.yml` | yes |
 | **CI passed** (the required check) | `ci.yml` | no |
@@ -225,6 +226,19 @@ Workflow: [sharing-portability-browser-gate.yml](gh:.github/workflows/sharing-po
   `web/e2e`.
 - **Run locally:** `npx playwright test --project=sharing-portability-browser` in `web/e2e`,
   against a running disposable stack.
+
+### Lint
+
+Workflow: [lint.yml](gh:.github/workflows/lint.yml).
+
+- **Runs:** [actionlint](https://github.com/rhysd/actionlint) over every workflow, with
+  shellcheck's warnings and errors for each `run:` step, and
+  [zizmor](https://docs.zizmor.sh/), the GitHub Actions security linter, with its online audits.
+  Both are pinned by version and checksum. zizmor's settings are in
+  [.github/zizmor.yml](gh:.github/zizmor.yml); a finding that is safe by design is suppressed on
+  its own line with `# zizmor: ignore[<rule>]` and a comment saying why.
+- **Run locally:** `SHELLCHECK_OPTS=--severity=warning actionlint` and `zizmor .` from the
+  repository root.
 
 ### Secret scan
 
