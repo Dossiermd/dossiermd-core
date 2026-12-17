@@ -167,7 +167,7 @@ jobs:
         run: npx playwright test --project=sharing-portability-browser
       - name: Fictional screenshots only
         if: always() && steps.scope.outputs.run == 'true'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sharing-portability-fictional-screenshots
           if-no-files-found: ignore
@@ -178,7 +178,7 @@ jobs:
       # Traces exist only for a failed test (retain-on-failure); fictional data, short-lived.
       - name: Failure traces
         if: always() && steps.scope.outputs.run == 'true'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sharing-portability-failure-traces
           if-no-files-found: ignore
