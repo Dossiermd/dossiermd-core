@@ -38,7 +38,7 @@ def test_a_change_the_app_never_runs_skips_the_browser_lanes(changed):
         ["shared/src/brand/BrandMark.tsx"],
         ["migrations/versions/0001_baseline.py"],
         ["docker-compose.yml"],
-        ["requirements.txt"],
+        ["uv.lock"],
         ["LICENSE"],
         ["NOTICE"],
         # The lanes' own definitions and runners.

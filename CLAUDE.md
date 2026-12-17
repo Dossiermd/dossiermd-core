@@ -335,9 +335,11 @@ Compose UI equally.
 The hash locks support Python 3.14 on Linux only (amd64/arm64). On macOS or Windows,
 prefer Docker; native development falls back to `pip install -e ".[dev,s3]"` in a
 virtual environment, without locked versions or hash verification. Do not install
-these Linux locks on those platforms. `python-lock.toml` records the artifact cutoff;
-ordinary generation/checks retain it, and only `--upgrade` advances it to seven days
-before the current UTC time.
+these Linux locks on those platforms. The Python dependencies are a uv workspace: the
+root `pyproject.toml` plus `kms/` and `ai/`, with one hash lock, `uv.lock` (the SAST
+scanner has its own project and lock in `scripts/sast/`). `[tool.uv] exclude-newer`
+records the artifact cutoff; ordinary generation/checks retain it, and only `--upgrade`
+advances it to seven days before the current UTC time.
 
 ```bash
 docker compose up --build              # full stack: api + worker + postgres(pgvector) + redis + web(SPA) + admin(console)
@@ -357,12 +359,11 @@ docker compose exec -T api python scripts/export_openapi.py   # → openapi.json
 cd web && npm run gen:api   # → web/src/lib/api.gen.ts
 python scripts/gen_android_models.py   # → android/generated/ApiModels.generated.kt (diff vs data/ApiModels.kt)
 
-# Python 3.14 on Linux (amd64/arm64), matching the images and backend CI.
-pip install --require-hashes --no-deps -r requirements-build.txt
-pip install --require-hashes --no-deps --no-build-isolation -r requirements-dev.txt
-pip install --no-deps --no-build-isolation -e .       # local dev install
-# Exact generator pin; preserves existing pins unless --upgrade is passed.
-pip install --require-hashes --no-deps -r requirements-lock-tools.txt
+# Python 3.14 on Linux (amd64/arm64), matching the images and backend CI. Needs uv at
+# pyproject.toml's [tool.uv] required-version; it installs into .venv.
+uv sync --locked --only-group build                 # build backends first (no build isolation)
+uv sync --locked --extra dev --extra s3 --group build --no-build-isolation   # local dev install
+# Preserves existing pins unless --upgrade is passed.
 python scripts/lock_python.py                       # after changing dependency inputs
 python scripts/lock_python.py --upgrade             # refresh pins and the 7-day cutoff
 python scripts/lock_python.py --check               # CI's read-only freshness check

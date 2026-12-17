@@ -1,0 +1,18 @@
+# The key service (kms/Dockerfile; recovery_hsm/Dockerfile installs the same set). Its
+# versions are locked in the workspace's uv.lock.
+[project]
+name = "dossiermd-kms"
+version = "0.2.0"
+requires-python = ">=3.12"
+# Deliberately tiny. This process holds the master key, so every dependency is attack surface —
+# no database driver, no document parsers, no ML stack. Pinned exactly (supply chain).
+dependencies = [
+    "fastapi==0.142.2",
+    "uvicorn[standard]==0.54.0",
+    "pydantic==2.13.5",
+    "cryptography==50.0.2",
+]
+
+[tool.uv]
+# The image copies the service's files; only its dependencies are installed.
+package = false

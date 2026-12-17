@@ -2,13 +2,13 @@ name: Warm CI caches
 
 # Pull request jobs can restore only the caches their own pull request saved and those saved on
 # the default branch, and no CI lane runs on the default branch. So until this workflow existed
-# every pull request started from an empty pip, npm and Gradle cache, and the Gradle one was
+# every pull request started from an empty Python, npm and Gradle cache, and the Gradle one was
 # never saved at all (setup-gradle saves only on the default branch).
 #
 # This saves each cache on the default branch, under the key the pull request jobs ask for:
 #
-#   * pip  — setup-python's key: Python 3.14 and the hash of requirements*.txt (backend.yml and
-#            the other Python lanes use the same `cache-dependency-path`).
+#   * uv   — setup-uv's key: Python 3.14 and the hash of every uv.lock (backend.yml and the
+#            other Python lanes use the same `cache-dependency-glob`).
 #   * npm  — setup-node's key: the hash of the exact `cache-dependency-path` list. One entry per
 #            list the lanes use (web.yml; viewer-gate.yml and clinical-correctness-gate.yml).
 #            devdocs' is saved by docs-pages.yml, which already runs on the default branch.
@@ -23,7 +23,7 @@ on:
   push:
     branches: [main]
     paths:
-      - "requirements*.txt"
+      - "**/uv.lock"
       - "**/package-lock.json"
       - "android/**/*.kts"
       - "android/gradle/**"
@@ -40,8 +40,8 @@ permissions:
   contents: read
 
 jobs:
-  pip:
-    name: pip
+  uv:
+    name: uv
     # This job reads no secrets — keep it that way.
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -52,11 +52,15 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.14"
-          cache: pip
-          cache-dependency-path: requirements*.txt
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.14"
+          activate-environment: true
+          require-checksums: true
+          cache-dependency-glob: "**/uv.lock"
       - run: |
-          pip install --require-hashes --no-deps -r requirements-build.txt
-          pip install --require-hashes --no-deps -r requirements-dev.txt --no-build-isolation
+          uv sync --locked --only-group build
+          uv sync --locked --extra dev --extra s3 --group build --no-build-isolation --no-install-project
 
   npm:
     name: npm (${{ matrix.name }})
