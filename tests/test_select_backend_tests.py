@@ -21,6 +21,12 @@ from scripts.select_backend_tests import CLIENT_ROOTS, ROOT, select
         ["web/src/lib/sleep.ts", "tests/fixtures/account_format_v1.json"],
         ["android/app/src/main/java/A.kt", "openapi.json"],
         ["webapp/x.ts"],
+        # The workflows that run this suite, and the Python its lanes import.
+        [".github/workflows/backend.yml"],
+        [".github/workflows/backend-pg-security.yml"],
+        [".github/workflows/ci.yml", "web/src/lib/sleep.ts"],
+        [".github/scripts/saved_image_id.py"],
+        [".github/workflows/sast.yml", "app/main.py"],
     ],
 )
 def test_anything_beyond_client_paths_runs_everything(changed):
@@ -74,6 +80,23 @@ def test_a_markdown_change_selects_only_its_readers(tmp_path):
         "tests/test_guide.py",
     ]
     assert select(["guides/ISSUE_GUIDE.md", "app/main.py"], root) is None
+
+
+def test_a_ci_change_selects_the_tests_that_read_ci_files(tmp_path):
+    root = _tree(
+        tmp_path,
+        {
+            "tests/test_globs.py": 'WORKFLOWS = ROOT / ".github" / "workflows"\n',
+            "tests/test_cla.py": 'SCRIPT = "cla.cjs"\n',
+            "tests/test_other.py": "x = 1\n",
+            "tests/test_client.py": 'ROOT / "web/src/x.ts"\n',
+        },
+    )
+    assert select([".github/scripts/cla.cjs"], root) == ["tests/test_cla.py", "tests/test_globs.py"]
+    assert select([".github/workflows/sast.yml", "web/src/x.ts"], root) == [
+        "tests/test_client.py",
+        "tests/test_globs.py",
+    ]
 
 
 def test_every_test_naming_a_client_path_is_selected():

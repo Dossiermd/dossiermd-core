@@ -348,9 +348,9 @@ Record source revision, API/worker/parser immutable image IDs, browser version, 
 counts, zero selected skips, exit codes and synthetic screenshot references. The strict
 PG/Redis/runtime and Android/Apple gates run separately.
 
-## Built-browser gate (required check `Pre-merge / Web built browser`)
+## Built-browser gate (a lane of `ci.yml`, counted by the required check `CI passed`)
 
-`.github/workflows/web-browser-gate.yml` (ready PRs) and any post-merge caller both call
+`.github/workflows/ci.yml` (ready PRs) and any post-merge caller both call
 `web-browser.yml`, which runs `.github/scripts/web-browser-gate.sh`
 from the repository root. The script:
 

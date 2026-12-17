@@ -10,18 +10,18 @@ permissions:
   contents: read
 
 jobs:
-  # The strict selection (about 5,850 tests, 1 h 44 min serially) is split round-robin over four
-  # runners; each shard uploads its evidence and the `security` job below merges it. The merge
+  # The strict selection (about 5,850 tests, 1 h 44 min serially) is split round-robin over eight
+  # runners (four took ~30 min of tests each, the slowest lane of a pull request); each shard uploads its evidence and the `security` job below merges it. The merge
   # applies every whole-selection check the single run made (tests/security_foundation_merge.py).
   # The shards build the parser and restore images and start a dedicated `sudo dockerd`.
   shard:
-    name: Security foundation shard ${{ matrix.shard }}/4
+    name: Security foundation shard ${{ matrix.shard }}/8
     runs-on: ubuntu-latest
     timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
     services:
       db:
         image: pgvector/pgvector:pg16@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f
@@ -70,6 +70,8 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.14"
+          cache: pip
+          cache-dependency-path: requirements*.txt
       - name: Install hash-locked test environment
         run: |
           pip install --require-hashes --no-deps -r requirements-build.txt
@@ -81,8 +83,12 @@ jobs:
       # The hosted runner image left 7.5 GB free, and every restore reserves its 10 GiB spool with
       # posix_fallocate before a container starts, so all 28 restore cases refused with
       # runner_unavailable. Remove preinstalled toolchains this job never uses (no network).
+      # It takes about three minutes, so it runs in the background while the images build; the
+      # free-space check below waits for it.
       - name: Free hosted-runner disk for the 10 GiB restore cases
-        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/share/boost /usr/share/swift
+        run: |
+          sudo rm -f /tmp/disk-freed
+          setsid nohup sudo sh -c 'rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/share/boost /usr/share/swift; touch /tmp/disk-freed' > /dev/null 2>&1 < /dev/null &
       # The 10 GiB streamed case leaves gigabytes of dirty page cache on the runner's slow disk
       # when it is refused, and the runner's 5 s container cleanup then waits behind that
       # writeback, so the refusal reads runner_unavailable. Small dirty limits keep writeback
@@ -179,6 +185,7 @@ jobs:
       # 2-hour lane without 24 GiB free, rather than fail every restore case with runner_unavailable.
       - name: Report free disk space
         run: |
+          for _ in $(seq 1 600); do [ -f /tmp/disk-freed ] && break; sleep 1; done
           df -h / /tmp /var/lib
           free_kib="$(df --output=avail -k /tmp | tail -1)"
           if [ "$free_kib" -lt $((24 * 1024 * 1024)) ]; then
@@ -190,7 +197,7 @@ jobs:
         run: >-
           python -m pytest -p no:cacheprovider -W ignore -rf --durations=25
           -m 'pg_race or foundation_redis or security_foundation or parser_runtime' --require-security-foundation --require-parser-runtime
-          --security-shard=${{ matrix.shard }}/4 --security-evidence-out="$RUNNER_TEMP/security-shard-${{ matrix.shard }}.json"
+          --security-shard=${{ matrix.shard }}/8 --security-evidence-out="$RUNNER_TEMP/security-shard-${{ matrix.shard }}.json"
       - name: Upload shard evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -269,6 +276,8 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.14"
+          cache: pip
+          cache-dependency-path: requirements*.txt
       - name: Install hash-locked test environment
         run: |
           pip install --require-hashes --no-deps -r requirements-build.txt

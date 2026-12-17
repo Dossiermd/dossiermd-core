@@ -26,9 +26,23 @@ def _workflow() -> dict:
 
 def test_runs_on_every_ready_pull_request_with_no_path_filter():
     on = _workflow()[True]  # YAML 1.1 reads the bare `on` key as True
-    assert on["pull_request"]["types"] == ["opened", "synchronize", "reopened", "ready_for_review"]
-    assert "paths" not in on["pull_request"] and "paths-ignore" not in on["pull_request"]
-    assert "workflow_dispatch" in on
+    assert "workflow_call" in on and "workflow_dispatch" in on
+    # ci.yml calls it on every ready pull request, with no path filter and no `changes` gate.
+    ci = yaml.safe_load((WORKFLOW.parent / "ci.yml").read_text())
+    assert ci[True]["pull_request"]["types"] == [
+        "opened",
+        "synchronize",
+        "reopened",
+        "ready_for_review",
+    ]
+    assert "paths" not in ci[True]["pull_request"]
+    (caller,) = [
+        job
+        for job in ci["jobs"].values()
+        if job.get("uses") == "./.github/workflows/clinical-correctness-gate.yml"
+    ]
+    assert caller["if"] == "github.event_name != 'pull_request' || !github.event.pull_request.draft"
+    assert "needs" not in caller
 
 
 def test_one_named_job_skips_only_drafts():
@@ -36,7 +50,7 @@ def test_one_named_job_skips_only_drafts():
     assert list(jobs) == ["clinical"]
     job = jobs["clinical"]
     assert job["name"] == CHECK_NAME
-    assert job["if"] == "github.event_name != 'pull_request' || !github.event.pull_request.draft"
+    assert "if" not in job
 
 
 def test_no_bypass_and_pinned_actions():

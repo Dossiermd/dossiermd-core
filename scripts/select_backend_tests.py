@@ -15,6 +15,11 @@ Markdown files ride along because tests can only READ them: a client pull reques
 edits a Markdown doc, and that alone used to cost the whole suite. A changed Markdown
 file selects the tests that name its file name.
 
+CI files (``.github/``) ride along the same way: a changed one selects the tests that name its file
+name or read ``.github`` at all (the workflow guards glob the whole folder). The exceptions run
+everything: the workflows that run this suite (``backend*.yml``, ``ci.yml``) and the Python helpers
+under ``.github/scripts/`` that the suite's own lanes import.
+
 A test file is selected when its source names a client path — a string starting with a client
 root and ``/``, a ``Path / "web"`` or ``join(…, "web")`` component, or a client source extension
 (``"*.kt"``, ``".swift"``, ``".tsx"`` …) — or when it names a helper module (``tests/*.py``,
@@ -50,8 +55,15 @@ READS_CLIENT = re.compile(
 SAFE_TEST_PATH = re.compile(r"^tests/[A-Za-z0-9_/]+\.py$")
 
 
+CI_RUNS_EVERYTHING = re.compile(r"^\.github/(workflows/(backend[^/]*|ci)\.yml|scripts/[^/]*\.py)$")
+
+
 def is_client_path(path: str) -> bool:
     return path.startswith(tuple(f"{root}/" for root in CLIENT_ROOTS))
+
+
+def is_ci_path(path: str) -> bool:
+    return path.startswith(".github/") and not CI_RUNS_EVERYTHING.match(path)
 
 
 def _uses(stems: set[str]) -> re.Pattern[str]:
@@ -98,9 +110,13 @@ def readers(reads: re.Pattern[str], root: Path = ROOT) -> list[str]:
 def select(changed: list[str], root: Path = ROOT) -> list[str] | None:
     """None means run everything."""
     changed = [path for path in changed if path]
-    if not changed or not all(is_client_path(p) or p.endswith(".md") for p in changed):
+    if not changed or not all(
+        is_client_path(p) or is_ci_path(p) or p.endswith(".md") for p in changed
+    ):
         return None
     patterns = [re.escape(Path(path).name) for path in changed if not is_client_path(path)]
+    if any(is_ci_path(path) for path in changed):
+        patterns.append(r"\.github")
     if any(is_client_path(path) for path in changed):
         patterns.append(READS_CLIENT.pattern)
     return readers(re.compile("|".join(sorted(set(patterns)))), root)
