@@ -131,6 +131,12 @@ jobs:
     if: needs.changes.outputs.app == 'true'
     uses: ./.github/workflows/browser-session-policy.yml
 
+  selfhost:
+    name: Production Compose sign-in
+    needs: changes
+    if: needs.changes.outputs.app == 'true'
+    uses: ./.github/workflows/selfhost.yml
+
   clinical:
     # No path scope: it reconciles summary consumers on every platform, phones included.
     name: Clinical correctness
@@ -153,6 +159,7 @@ jobs:
       - sharing-portability
       - web-browser
       - browser-session-policy
+      - selfhost
       - clinical
     # Runs after a failure too (a failed lane would otherwise SKIP this job, and a skipped required
     # check passes). Only a draft skips it, and a draft cannot be merged.
