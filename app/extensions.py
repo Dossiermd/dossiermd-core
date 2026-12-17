@@ -379,6 +379,8 @@ def extension_names(raw: str) -> tuple[str, ...]:
 
 def _load(name: str) -> Extension:
     try:
+        # Semgrep: extension names come from operator configuration, not requests.
+        # nosemgrep: non-literal-import
         module = importlib.import_module(name)
     except ImportError as exc:
         raise ExtensionError(f"extension {name!r} could not be imported: {exc}") from exc
@@ -407,6 +409,8 @@ def log_loaded_extensions() -> None:
 def import_extension_models() -> None:
     for _, extension in loaded_extensions():
         for module in extension.model_modules:
+            # Semgrep: module names come from a loaded extension's own declaration.
+            # nosemgrep: non-literal-import
             importlib.import_module(module)
 
 
@@ -529,6 +533,7 @@ def extension_operation_policy_modules() -> dict[str, str]:
     found = {}
     for name, extension in loaded_extensions():
         if extension.operation_policies is not None:
+            # nosemgrep: non-literal-import -- imports an extension that is already loaded
             module = importlib.import_module(name)
             found[name] = str(Path(module.__file__ or "").resolve().parent / "route_policy.py")
     return found

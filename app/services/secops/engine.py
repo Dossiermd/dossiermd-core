@@ -49,6 +49,7 @@ logger = logging.getLogger(__name__)
 
 Heartbeat = Callable[[], Awaitable[bool]]
 
+# nosemgrep: avoid-sqlalchemy-text -- an integer constant; SET cannot take a bound parameter
 _RULE_TIMEOUT = text(f"SET LOCAL statement_timeout = {RULE_STATEMENT_TIMEOUT_MS}")
 _ACCOUNT = "account"
 _AUDIT_TAMPER = "insider.audit_tamper"

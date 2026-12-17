@@ -237,6 +237,8 @@ async def new_request(
             .values(**values)
             .on_conflict_do_nothing(
                 index_elements=["scope", target],
+                # Semgrep: scope is the literal family or person from this module's callers.
+                # nosemgrep: avoid-sqlalchemy-text
                 index_where=text(
                     f"completed_at IS NULL AND scope = '{scope}' AND requested_via <> 'reapply'"
                 ),

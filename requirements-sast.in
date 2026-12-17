@@ -1,2 +1,2 @@
 # Scanner tooling has its own environment; it is not an API runtime dependency.
-semgrep==1.179.0
+semgrep==1.189.0

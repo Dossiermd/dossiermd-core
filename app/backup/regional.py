@@ -378,6 +378,8 @@ async def inventory(conn: AsyncConnection) -> list[tuple[str, str]]:
     refs: dict[str, str] = {}
     for table, backend_col, ref_col in BLOB_COLUMNS:
         rows = await conn.execute(
+            # Semgrep: table and column names come from the BLOB_COLUMNS constant.
+            # nosemgrep: avoid-sqlalchemy-text
             text(
                 f"SELECT {ref_col}, {backend_col} FROM {table} "  # noqa: S608 - reviewed constants
                 f"WHERE {ref_col} IS NOT NULL AND {backend_col} IN ('fs', 's3')"
@@ -760,6 +762,9 @@ async def _report_missing(source: Source, missing: list[str]) -> None:
             batch = missing[start : start + 500]
             for table, _backend, ref_col in BLOB_COLUMNS:
                 rows = await conn.execute(
+                    # Semgrep: table and column names come from the BLOB_COLUMNS constant; refs are
+                    # bound.
+                    # nosemgrep: avoid-sqlalchemy-text
                     text(
                         f"SELECT {ref_col} FROM {table} WHERE {ref_col} IN :refs"  # noqa: S608
                     ).bindparams(bindparam("refs", expanding=True)),

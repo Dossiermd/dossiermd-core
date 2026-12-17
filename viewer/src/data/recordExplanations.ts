@@ -24,6 +24,8 @@ function matches(v: unknown, s: Node, depth = 0): boolean {
     if (typeof v !== "string") return false;
     const length = [...v].length;
     if (length < (s.minLength ?? 0) || length > (s.maxLength ?? Infinity)) return false;
+    // Semgrep: patterns come from the bundled schema, never from the archive.
+    // nosemgrep: detect-non-literal-regexp
     if (s.pattern && !new RegExp(s.pattern).test(v)) return false;
     if (s.format === "uuid" && !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(v)) return false;
     if ((s.format === "date" || s.format === "date-time") && !Number.isFinite(Date.parse(v))) return false;

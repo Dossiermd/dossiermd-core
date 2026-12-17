@@ -557,6 +557,8 @@ SECURITY_ACTIVITY_ACTIONS: tuple[AuditAction, ...] = (
 
 def _action_predicate(actions: tuple[AuditAction, ...]) -> Any:
     listed = ", ".join(f"'{action.value}'" for action in actions)
+    # Semgrep: the literal list is AuditAction enum values, so it matches the partial index.
+    # nosemgrep: avoid-sqlalchemy-text
     return text(f"action IN ({listed})")
 
 

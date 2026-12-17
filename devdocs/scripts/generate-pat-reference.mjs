@@ -47,6 +47,8 @@ function reachableComponents(schema, value) {
       let target = schema;
       for (const token of tokens) {
         if (!owns(target, token)) fail("broken_local_ref");
+        // Semgrep: reads only; owns() refuses inherited keys, over our own openapi.json.
+        // nosemgrep: prototype-pollution-loop
         target = target[token];
       }
       const [, category, name] = tokens;

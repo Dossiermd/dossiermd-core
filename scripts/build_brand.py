@@ -30,6 +30,7 @@ RASTERS: list[dict] = []
 
 
 def load_paths(name: str) -> list[dict]:
+    # nosemgrep: use-defused-xml-parse -- parses tracked brand artwork only
     root = ET.parse(BRAND / "source" / name).getroot()  # noqa: S314 — trusted, tracked artwork
     return [element.attrib for element in root if element.tag.endswith("path")]
 

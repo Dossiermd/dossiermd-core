@@ -76,6 +76,7 @@ const warningTemplates = [
   "skipped {} reading(s) already imported",
 ];
 const warningPatterns = warningTemplates.map((template) =>
+  // nosemgrep: detect-non-literal-regexp -- templates are fixed strings and are regex-escaped
   new RegExp("^" + template.split("{}").map((s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
     .join("([1-9][0-9]{0,4})") + "$"));
 
