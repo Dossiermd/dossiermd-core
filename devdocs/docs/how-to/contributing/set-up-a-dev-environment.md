@@ -38,31 +38,31 @@ Node 24, and a different major version can produce different bytes. See
    cd dossiermd
    ```
 
-2. Turn on the repository's git hooks. Do this once per clone:
+2. Install the root repository tools (Biome and [lefthook](https://lefthook.dev), pinned in
+   the root `package-lock.json`; this needs Node 24 and npm) and turn on the git hooks. Do this
+   once per clone, from the repository root:
 
    ```bash
-   git config core.hooksPath .githooks
+   npm ci --ignore-scripts
+   npx lefthook install
    ```
 
-3. Check the setting:
+The hooks, defined in [lefthook.yml](gh:lefthook.yml), run fast versions of some CI checks on
+your machine. Each step runs only when matching files are staged:
 
-   ```bash
-   git config core.hooksPath
-   ```
-
-   The command prints `.githooks`.
-
-The hooks in [.githooks/](gh:.githooks/) run fast versions of some CI checks on your machine:
-
-- **pre-commit** runs `ruff check` and `ruff format --check` on staged Python, inside a small
-  Docker image built from the ruff version pinned in `uv.lock`. It also checks staged
-  Kotlin files (package name matches the folder, no binary bytes) and runs stylelint on staged
-  CSS in `web/`, `admin/` and `viewer/`. If you stage a change to an offline-viewer input without
+- **pre-commit** runs `ruff check` and `ruff format --check` when Python is staged, inside a small
+  Docker image built from the ruff version pinned in `uv.lock`. It lints staged
+  JavaScript and TypeScript with Biome, checks staged Kotlin files (package name matches the
+  folder, no binary bytes), runs stylelint on staged CSS in `web/`, `admin/` and `viewer/`, and
+  runs actionlint on staged workflows when it is installed. If you stage a change to an offline-viewer input without
   the rebuilt viewer, it prints a reminder but does not block the commit.
 - **pre-push** runs only when the pushed commits change `migrations/`. It applies the whole
   migration chain to a throwaway PostgreSQL in Docker
   ([scripts/check_migrations.sh](gh:scripts/check_migrations.sh)). To skip it for one push, set
   `SKIP_MIGRATION_CHECK=1`. CI runs the same check after merge.
+
+To skip every hook for one commit, set `LEFTHOOK=0`; to skip one step, name it in
+`LEFTHOOK_EXCLUDE`, for example `LEFTHOOK_EXCLUDE=ruff git commit`.
 
 ## Run the stack with Docker
 

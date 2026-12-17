@@ -103,8 +103,7 @@ def _known_backend_test_inputs(root: Path, tracked: set[str]) -> set[str]:
     # Check tracked path literals in reader tests, explicitly listed constructed
     # paths, and source/font scan folders. This does not discover every joined path.
     paths = {
-        ".githooks/pre-commit",
-        ".githooks/pre-push",
+        "scripts/hooks/ruff.sh",
         *_HOSTED_TEST_INPUTS,
         *[
             f"integrations/home-assistant/custom_components/dossiermd/{name}"

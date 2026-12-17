@@ -1,0 +1,51 @@
+# Git hooks for contributors, run by lefthook (https://lefthook.dev). Turn them on once per clone,
+# from the repository root:
+#
+#     npm ci --ignore-scripts && npx lefthook install
+#
+# Each pre-commit step runs only when matching files are staged, and the steps run in parallel.
+# They are fast versions of CI checks; CI still runs the full ones. Skip the hooks for one commit
+# with `LEFTHOOK=0 git commit …`, or one step with `LEFTHOOK_EXCLUDE=ruff git commit …`.
+pre-commit:
+  parallel: true
+  commands:
+    ruff:
+      # Whole-tree ruff in a pinned Docker image, as CI runs it (scripts/hooks/ruff.sh).
+      glob: "*.py"
+      run: scripts/hooks/ruff.sh
+    kotlin:
+      # Each staged .kt file's package matches its directory and holds no NUL bytes; both
+      # pass a grep but break the Android build. Mirrors CI's "Kotlin source sanity" step.
+      glob: "*.kt"
+      run: python3 scripts/check_kotlin_sources.py {staged_files}
+    biome:
+      # JavaScript and TypeScript lint (biome.json).
+      glob: "*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"
+      run: npx --no-install biome lint --error-on-warnings --no-errors-on-unmatched {staged_files}
+    stylelint-web:
+      root: "web/"
+      glob: "*.css"
+      run: '[ -x node_modules/.bin/stylelint ] || { echo "web/node_modules not installed: skipping stylelint (CI still checks)"; exit 0; }; node_modules/.bin/stylelint {staged_files}'
+    stylelint-admin:
+      root: "admin/"
+      glob: "*.css"
+      run: '[ -x node_modules/.bin/stylelint ] || { echo "admin/node_modules not installed: skipping stylelint (CI still checks)"; exit 0; }; node_modules/.bin/stylelint {staged_files}'
+    stylelint-viewer:
+      root: "viewer/"
+      glob: "*.css"
+      run: '[ -x node_modules/.bin/stylelint ] || { echo "viewer/node_modules not installed: skipping stylelint (CI still checks)"; exit 0; }; node_modules/.bin/stylelint {staged_files}'
+    actionlint:
+      # Only when actionlint is installed; the Lint lane in CI always runs it.
+      glob: ".github/workflows/*.{yml,yaml}"
+      run: 'command -v actionlint >/dev/null || { echo "actionlint not installed: skipping (CI still checks)"; exit 0; }; SHELLCHECK_OPTS=--severity=warning actionlint {staged_files}'
+    viewer-dist:
+      # Advisory only: viewer inputs staged without the committed dist.
+      run: scripts/hooks/viewer-dist-reminder.sh
+
+pre-push:
+  commands:
+    migrations:
+      # When the pushed commits change migrations/, apply the whole chain to a fresh PostgreSQL.
+      # SKIP_MIGRATION_CHECK=1 git push skips it for one push.
+      run: scripts/hooks/check-pushed-migrations.sh
+      use_stdin: true

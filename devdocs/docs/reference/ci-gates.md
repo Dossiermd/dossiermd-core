@@ -8,7 +8,7 @@ description: "Every automated check in the repository: what it runs, when it run
 # Tests and CI gates
 
 This page lists the automated checks defined in [.github/workflows/](gh:.github/workflows/) and the
-git hooks in [.githooks/](gh:.githooks/). For each one it gives what it runs, its trigger, whether
+git hooks in [lefthook.yml](gh:lefthook.yml). For each one it gives what it runs, its trigger, whether
 it can block a merge, and the local command. The commands themselves are explained in
 [Run the tests](../how-to/contributing/run-the-tests.md).
 
@@ -311,9 +311,11 @@ iOS tests are not part of any pull-request gate.
 
 ## Git hooks
 
-Activate them once per clone with `git config core.hooksPath .githooks`.
+The hooks are defined in [lefthook.yml](gh:lefthook.yml). Turn them on once per clone with
+`npm ci --ignore-scripts && npx lefthook install`. Each step runs only when matching files are
+staged; `LEFTHOOK=0` skips every hook for one commit.
 
 | Hook | Runs | Skips or degrades |
 | --- | --- | --- |
-| [pre-commit](gh:.githooks/pre-commit) | `ruff check` and `ruff format --check` in a Docker image with the pinned ruff; the Kotlin source check on staged `.kt` files; stylelint on staged CSS in `web/`, `admin/` and `viewer/`; a reminder when viewer inputs are staged without the dist | skips ruff when no Python is staged, and fails if Python is staged and Docker is missing; skips the Kotlin check without `python3`; skips stylelint for a project without `node_modules`; the viewer reminder never blocks |
-| [pre-push](gh:.githooks/pre-push) | [scripts/check_migrations.sh](gh:scripts/check_migrations.sh): `python -m app.cli migrate` on a fresh PostgreSQL, then the downgrade round-trip of up to 10 migrations | runs only when the pushed commits change `migrations/`; fails if Docker is missing; `SKIP_MIGRATION_CHECK=1` skips it for one push |
+| pre-commit | [scripts/hooks/ruff.sh](gh:scripts/hooks/ruff.sh): `ruff check` and `ruff format --check` in a Docker image with the pinned ruff; the Kotlin source check on staged `.kt` files; Biome on staged JavaScript and TypeScript; stylelint on staged CSS in `web/`, `admin/` and `viewer/`; actionlint on staged workflows; a reminder when viewer inputs are staged without the dist | skips ruff when no Python is staged, and fails if Python is staged and Docker is missing; skips stylelint for a project without `node_modules`; skips actionlint when it is not installed; the viewer reminder never blocks |
+| pre-push | [scripts/hooks/check-pushed-migrations.sh](gh:scripts/hooks/check-pushed-migrations.sh), which runs [scripts/check_migrations.sh](gh:scripts/check_migrations.sh): `python -m app.cli migrate` on a fresh PostgreSQL, then the downgrade round-trip of up to 10 migrations | runs only when the pushed commits change `migrations/`; fails if Docker is missing; `SKIP_MIGRATION_CHECK=1` skips it for one push |

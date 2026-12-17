@@ -127,7 +127,7 @@ def test_backend_scope_separates_dependency_changes_and_fails_open(tmp_path) -> 
         # The workflow that runs every lane runs the whole suite; other CI files run a subset
         # (test_backend_scope_runs_only_client_readers_for_a_client_only_change).
         (".github/workflows/ci.yml", "true", "pull_request", False, "true", "false"),
-        (".githooks/pre-commit", "true", "pull_request", False, "true", "false"),
+        ("lefthook.yml", "true", "pull_request", False, "true", "false"),
         ("sha-local-artifact", "true", "pull_request", False, "true", "false"),
         ("unrelated/sha-local-artifact", "true", "pull_request", False, "false", "false"),
     ]

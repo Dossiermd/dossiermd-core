@@ -47,7 +47,7 @@ _FORBIDDEN = {
 
 # The pre-push hook falls back to an older clone's origin/master; the secret-scan test drives
 # the workflow with whatever base branch a repository happens to have.
-_OLD_BRANCH_OK = {".githooks/pre-push", "tests/test_secret_scan_workflow.py"}
+_OLD_BRANCH_OK = {"scripts/hooks/check-pushed-migrations.sh", "tests/test_secret_scan_workflow.py"}
 
 
 def _public_paths() -> list[str]:

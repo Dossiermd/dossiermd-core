@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
-# Pre-push hook: when a push includes migration changes, verify the WHOLE chain
-# applies on a fresh database before it reaches GitHub — catching the fresh-DB-only
+# Pre-push hook step (lefthook.yml passes it git's stdin): when a push includes migration
+# changes, verify the WHOLE chain applies on a fresh database before it reaches GitHub — catching the fresh-DB-only
 # bug class (a non-idempotent migration colliding with the create_all baseline, or a
 # bad seed) that the SQLite test suite can't see.
 #
@@ -9,7 +9,6 @@
 # against a throwaway Postgres). Only fires when migrations/ actually changed in the
 # pushed commits, so non-migration pushes stay instant.
 #
-# Activate once per clone:   git config core.hooksPath .githooks
 # Skip a single push:        SKIP_MIGRATION_CHECK=1 git push
 set -euo pipefail
 
@@ -33,7 +32,7 @@ while read -r _local_ref local_sha _remote_ref remote_sha; do
     base="$remote_sha"
   fi
   if [ -n "$base" ]; then
-    if git diff --name-only "$base..$local_sha" -- migrations/ 2>/dev/null | grep -q .; then
+    if [ -n "$(git diff --name-only "$base..$local_sha" -- migrations/ 2>/dev/null)" ]; then
       changed=1
     fi
   else
