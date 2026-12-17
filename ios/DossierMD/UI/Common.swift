@@ -618,6 +618,8 @@ struct ExpandSection<Content: View>: View {
             }
             .buttonStyle(.plain)
             .accessibilityAddTraits(.isButton)
+            // VoiceOver names the section, not the disclosure glyph; the value says open or closed.
+            .accessibilityLabel(label)
             .accessibilityValue(open ? "Expanded" : "Collapsed")
             if open { content() }
         }
@@ -1130,13 +1132,23 @@ struct RowItem<Leading: View, Trailing: View>: View {
 
     @ViewBuilder private var rowCore: some View {
         let tappable = onClick != nil || onLongClick != nil
+        let text = VStack(alignment: .leading, spacing: 2) {
+            Text(title).font(.body)
+            MutedText(subtitle)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
         let row = HStack(spacing: 12) {
             if let leading { leading }
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.body)
-                MutedText(subtitle)
+            if tappable {
+                // VoiceOver reaches a tappable row as ONE button that reads its title and subtitle
+                // and runs the row's own action (a tap gesture alone answers no activation).
+                text
+                    .accessibilityElement(children: .combine)
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityAction { if let onClick { onClick() } else { onLongClick?() } }
+            } else {
+                text
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
             if let trailing {
                 // An optional trailing action (e.g. snooze); takes the place of the chevron.
                 trailing
@@ -1155,11 +1167,9 @@ struct RowItem<Leading: View, Trailing: View>: View {
             row
                 .onTapGesture { onClick?() }
                 .onLongPressGesture { onLongClick() }
-                .accessibilityAddTraits(.isButton)
         } else if let onClick {
             row
                 .onTapGesture { onClick() }
-                .accessibilityAddTraits(.isButton)
         } else {
             row
         }

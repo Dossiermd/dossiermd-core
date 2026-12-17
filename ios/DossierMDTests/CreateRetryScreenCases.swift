@@ -13,12 +13,16 @@ import SwiftUI
             view: { AnyView(AllergiesScreen(repo: $0.repo, session: $0.session, preselectMemberId: "m")) }),
         Spec(ids: ["ios:ios/DossierMD/Screens/MedicalHistoryScreen.swift:MedicalHistoryScreen:createRecord:1"],
             group: "people", endpoint: "/records", response: record,
+            // A first record marks the "records" onboarding step done (PATCH /me).
+            followingPatches: ["/me": Context.me],
             prepare: [.tap("Add a record")], fill: [.text("Title", "Fixture condition")], submit: "Save",
             view: { AnyView(MedicalHistoryScreen(vm: $0.vm, session: $0.session, preselectMemberId: "m")) }),
         // The person and their relationship are ONE POST /members (no edge request follows).
         Spec(ids: ["ios:ios/DossierMD/Screens/TreeScreen.swift:TreeScreen:createMember:1"],
             group: "people", endpoint: "/members", response: #"{"id":"new-member","display_name":"Fixture relative","journal_visibility":"private"}"#,
             // The tree passes no anchor: "…of" starts empty and is chosen deliberately.
+            // A first person marks the "people" onboarding step done (PATCH /me).
+            followingPatches: ["/me": Context.me],
             prepare: [.tap("Add person")], fill: [.tap("Fixture Person")] + newPersonFields, submit: "Save",
             view: { AnyView(TreeScreen(vm: $0.vm, session: $0.session, onOpenPerson: { _ in })) }),
         Spec(ids: ["ios:ios/DossierMD/Screens/CalendarScreen.swift:EventAgenda:createEvent:2"],

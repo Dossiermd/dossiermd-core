@@ -162,6 +162,9 @@ enum CreateRetryFixtures {
             var top: UIViewController? = window.rootViewController
             while let next = top?.presentedViewController, !next.isBeingDismissed { top = next }
             if let top, top !== window.rootViewController, let view = top.viewIfLoaded { collect(view) } else { collect(window) }
+            // A menu (SwiftUI Menu → UIContextMenu) presents a controller whose own view is empty:
+            // its actions are drawn in the window's transition container above the page.
+            if !result.contains(where: { $0.isAccessibilityElement && !($0.accessibilityLabel ?? "").isEmpty }) { collect(window) }
             return result
         }
 
@@ -322,6 +325,9 @@ enum CreateRetryFixtures {
                     if request.httpMethod == "GET", let body = reads[path] ?? reads[path.replacingOccurrences(of: "/api/v1", with: "")] {
                         return .init(status: 200, contentType: "application/json", body: body)
                     }
+                    if request.httpMethod == "GET", notComputed.contains(path.replacingOccurrences(of: "/api/v1", with: "")) {
+                        return .init(status: 404, contentType: "application/json", body: #"{"detail":"Not available"}"#)
+                    }
                     if request.httpMethod == "POST", let response = spec.precedingWrites.first(where: { path.hasSuffix($0.key) }) {
                         return .init(status: 201, contentType: "application/json", body: response.value)
                     }
@@ -428,6 +434,9 @@ enum CreateRetryFixtures {
     static let routine = #"{"id":"routine-1","name":"Fixture routine","activity_type":"running","exercises":[],"shared":true}"#
 
     /// Only known read endpoints are supplied. An unexpected request gets 404 above.
+    /// Reads the server answers 404 for a fixture person, as it does for a real one with too little data.
+    static let notComputed: Set<String> = ["/families/family-1/members/m/biological-age"]
+
     static let baseReads: [String: String] = {
         var reads = Dictionary(uniqueKeysWithValues: [
             "records", "events", "care-providers", "genetic-variants", "treatment-cycles", "lab-panels",
@@ -443,6 +452,8 @@ enum CreateRetryFixtures {
         reads["/families/family-1/members/m"] = member
         reads["/families/family-1/usage"] = #"{"members_used":1,"member_seats":10,"storage_used_bytes":0,"storage_quota_bytes":1000000,"preferred_taxonomy":"none"}"#
         reads["/families/family-1/lab-catalog"] = #"{"analytes":[],"panels":[]}"#
+        // The record editors' condition picker reads the curated set when it opens.
+        reads["/families/family-1/condition-catalog"] = #"{"concepts":[]}"#
         reads["/families/family-1/orthostatic-summary"] = #"{"count":0,"threshold":30,"trend":[]}"#
         reads["/families/family-1/members/m/orthostatic-summary"] = #"{"count":0,"threshold":30,"trend":[]}"#
         reads["/families/family-1/hub-templates"] = "[]"

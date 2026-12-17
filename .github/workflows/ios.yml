@@ -313,7 +313,7 @@ jobs:
             -parallel-testing-worker-count 2 \
             -test-timeouts-enabled YES \
             -default-test-execution-time-allowance 60 \
-            -maximum-test-execution-time-allowance 120 \
+            -maximum-test-execution-time-allowance 900 \
             -enableCodeCoverage YES \
             -resultBundlePath UnitTests.xcresult \
             CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER= \

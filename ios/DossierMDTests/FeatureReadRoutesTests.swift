@@ -529,7 +529,7 @@ import XCTest
             defer { shell.close() }
             RecoveryURLProtocol.route("/members/member-1", .init(body: #"{"id":"member-1","display_name":"Sam Rivera","is_self":true,"journal_visibility":"private"}"#))
             RecoveryURLProtocol.route("/condition-catalog", .init(body: #"{"concepts":[]}"#))
-            PendingNav.shared.route = route
+            shell.go(route)
             try await shell.activate(action)
             let before = RecoveryURLProtocol.count("/condition-catalog")
             try await shell.edit("Title", value: "asthma")
@@ -544,7 +544,7 @@ import XCTest
         RecoveryURLProtocol.route("/documents/doc-1", .init(body: documentMetadata))
         RecoveryURLProtocol.route("/extract", .init(body: #"{"member_id":"member-1","candidates":[],"text_preview":"Synthetic review"}"#))
         RecoveryURLProtocol.route("/lab-extract", .init(body: #"{"member_id":"member-1","candidates":[]}"#))
-        PendingNav.shared.route = "documents"
+        shell.go("documents")
         try await shell.activate("Extract measurements from a document")
         try await shell.activate("report.txt")
         try await waitUntil { RecoveryURLProtocol.count("/lab-extract") == 1 }
@@ -1032,7 +1032,7 @@ import XCTest
         RecoveryURLProtocol.route("/me", .init(body: String(decoding: try JSONEncoder().encode(session.me), as: UTF8.self)),
             .init(body: String(decoding: try JSONEncoder().encode(restored), as: UTF8.self)))
         let before = RecoveryURLProtocol.count("/lab-panels")
-        PendingNav.shared.route = "labs/member-1"
+        shell.go("labs/member-1")
         let label = try XCTUnwrap(HIDEABLE_FEATURES.first { $0.key == "labs" }?.label)
         try await shell.assertText("\(label) is switched off")
         XCTAssertEqual(RecoveryURLProtocol.count("/lab-panels"), before)
@@ -1051,7 +1051,7 @@ import XCTest
         try queue.enqueueNow(.init(idempotencyKey: "s07-policy-kept", kind: "measurement", familyId: "family-1",
             pathSuffix: "measurements", bodyJson: "{}", capturedAtEpochMs: 1, failureStatus: 409))
         RecoveryURLProtocol.route("/genetic-variants", .init(status: 404, body: #"{"detail":"feature not available"}"#))
-        PendingNav.shared.route = "genetics"
+        shell.go("genetics")
         try await waitUntil { RecoveryURLProtocol.count("/genetic-variants") == 1 }
         for _ in 0..<40 { await Task.yield() }
         guard case .LoggedIn = shell.vm.auth else { return XCTFail("A product-policy 404 ended the session") }
@@ -1084,7 +1084,7 @@ import XCTest
         window.makeKeyAndVisible(); window.layoutIfNeeded()
         let shell = SettingsShellHarness(fixture: fixture, vm: vm, window: window)
         defer { shell.close() }
-        PendingNav.shared.route = "labs/member-1"
+        shell.go("labs/member-1")
         try await shell.assertText("Couldn't check which pages are available. Try again.")
         XCTAssertEqual(RecoveryURLProtocol.count("/lab-panels"), 0)
         let flags = RecoveryResponseGate()

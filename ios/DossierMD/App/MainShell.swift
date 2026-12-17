@@ -473,6 +473,13 @@ struct MainShell: View {
             }
             pendingNav.route = nil
         }
+        #if DEBUG
+        .onChange(of: pendingNav.inAppRoute, initial: true) { _, target in
+            guard let target else { return }
+            navigate(target)
+            pendingNav.inAppRoute = nil
+        }
+        #endif
         // Live updates over SSE while the app is foregrounded: a `notifications` event
         // pushes immediately (refreshes the bell + local notifications) instead of
         // waiting for the background poll, which stays as the fallback.

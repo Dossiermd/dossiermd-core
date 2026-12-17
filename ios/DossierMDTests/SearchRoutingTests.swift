@@ -266,7 +266,7 @@ final class SearchRoutingTests: XCTestCase {
             h.vm.onAppBackgrounded()
             RecoveryURLProtocol.route("/search", .init(body: #"{"query":"fixture","hits":[{"kind":"supplement","regimen_kind":"\#(kind)","id":"target","member_id":"member-2","title":"Fixture result"}]}"#))
             RecoveryURLProtocol.route("/supplements", .init(body: #"[{"id":"first","member_id":"member-2","kind":"\#(kind)","name":"Same name","started_on":"2026-09-01"},{"id":"target","member_id":"member-2","kind":"\#(kind)","name":"Same name","active":false,"started_on":"2026-09-01","ended_on":"2026-09-06"}]"#))
-            PendingNav.shared.route = "search"
+            h.go("search")
             try await h.edit("Search or jump to…", value: "fixture")
             try await h.activate("Fixture result")
             try await h.assertText("\(title) is switched off")

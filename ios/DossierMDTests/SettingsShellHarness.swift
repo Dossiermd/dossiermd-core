@@ -23,7 +23,7 @@ struct LiveSettingsShell: View {
         RecoveryURLProtocol.reset()
         OfflineState.shared.markOnline()
         ActivePerson.shared.clear()
-        PendingNav.shared.route = nil
+        PendingNav.shared.route = nil; PendingNav.shared.inAppRoute = nil
         let url = try XCTUnwrap(Bundle(for: SettingsSectionsTests.self)
             .url(forResource: "settings_navigation_v1", withExtension: "json"))
         let json = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
@@ -96,6 +96,9 @@ struct LiveSettingsShell: View {
         } catch { vm.onAppBackgrounded(); fixture.tearDown(); throw error }
     }
     var requests: [URLRequest] { RecoveryURLProtocol.requests() }
+    /// Opens `route` as the shell's own navigation does. A notification deep link goes through
+    /// `PendingNav.route` instead, whose allowlist admits only the routes notifications emit.
+    func go(_ route: String) { PendingNav.shared.inAppRoute = route }
     var recordedMethods: [String] { requests.map { $0.httpMethod ?? "GET" } }
     var confirmedHidden: [String] {
         if case .LoggedIn(let session) = vm.auth { return session.me.hidden_features }
@@ -188,8 +191,11 @@ struct LiveSettingsShell: View {
             func scroll(_ view: UIView) {
                 if let s = view as? UIScrollView, s.contentSize.height > s.bounds.height {
                     let end = max(0, s.contentSize.height - s.bounds.height + s.adjustedContentInset.bottom)
-                    // Back to the top every eighth try: a page still settling may have grown since.
-                    s.setContentOffset(CGPoint(x: 0, y: attempt % 8 == 0 ? -s.adjustedContentInset.top : min(end, s.contentOffset.y + s.bounds.height / 2)), animated: false)
+                    // Down half a page at a time, and back to the top once the end is reached: a page
+                    // still settling may have grown since, and a long list (the sidebar at large
+                    // text) needs more than a few half pages to reach its last rows.
+                    let atEnd = s.contentOffset.y >= end - 1
+                    s.setContentOffset(CGPoint(x: 0, y: atEnd ? -s.adjustedContentInset.top : min(end, s.contentOffset.y + s.bounds.height / 2)), animated: false)
                 }
                 view.subviews.forEach(scroll)
             }

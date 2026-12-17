@@ -194,7 +194,19 @@ final class CreateFormWriteRetryTests: XCTestCase {
         spec.prepare = [.tap("Fixture supplement")]
         spec.fill = [.text("Dose", "2 tablets")]
         spec.view = { AnyView(QuickDoseSheet(repo: $0.repo, session: $0.session, defaultMemberId: "m", onDismiss: {}, onAddNew: { _, _ in })) }
-        try await runCase { window, repo in CreateRetryFixtures.make(spec, id: spec.ids[0], window: window, repo: repo) }
+        try await runCase(journey: { window, _, site in
+            site.lossAfterCommit(); try await site.submit()
+            // The sheet hands the frozen body to the checklist's sender and clears its form at
+            // once: the held attempt and its Retry live in the undo bar, not in editable fields.
+            XCTAssertFalse(self.accessible(window).contains { ($0 as? UITextField)?.placeholder == "Dose" })
+            let first = site.wire()
+            try await self.activate("Retry", in: window)
+            try await self.waitFor { site.wire().count == 2 }
+            site.releaseResponse()
+            try await self.waitFor { !self.accessible(window).contains { $0.accessibilityLabel == "Retry" } }
+            XCTAssertEqual(site.wire().first, first.first); XCTAssertEqual(site.wire().first, site.wire().last)
+            XCTAssertEqual(site.savedCount(), 1)
+        }) { window, repo in CreateRetryFixtures.make(spec, id: spec.ids[0], window: window, repo: repo) }
     }
     @MainActor func testPeopleRecoversTheCommittedOriginal() async throws { try await run("people") }
     // Twin: Android recordPrivacyRetry and web AddRecordDialog's privacy matrix.
@@ -246,6 +258,7 @@ final class CreateFormWriteRetryTests: XCTestCase {
         "/assessments", "/pregnancies", "/measurement-annotations",
     ]
     @MainActor func testClinicalRefusalsPreserveDraftAndLogin() async throws {
+        executionTimeAllowance = Self.groupAllowance
         for spec in CreateRetryFixtures.specs where Self.clinicalEndpoints.contains(spec.endpoint) && spec.initialRejections == 0 {
             for status in [403, 404, 409, 422, 429, 503] {
                 try await runCase(journey: { window, repo, site in
@@ -905,7 +918,12 @@ final class CreateFormWriteRetryTests: XCTestCase {
         try await recoverAfterReopen(id: "ios:ios/DossierMD/Screens/PersonScreen.swift:create:inviteMember:1", launcher: "Give login access", beforeReopen: "More")
     }
 
+    /// A group test drives every registered site of its group in turn, so it outlives the
+    /// one-minute per-test default; the CI cap (ios.yml) allows this much.
+    static let groupAllowance: TimeInterval = 900
+
     @MainActor private func run(_ group: String) async throws {
+        executionTimeAllowance = Self.groupAllowance
         let factories: [(String, (UIWindow, DossierMDRepository) -> CreateRetryCase)] =
             CreateRetryFixtures.specs.filter { $0.group == group }.flatMap { spec in
                 spec.ids.map { id in (id, { window, repo in CreateRetryFixtures.make(spec, id: id, window: window, repo: repo) }) }
@@ -957,16 +975,17 @@ final class CreateFormWriteRetryTests: XCTestCase {
         XCTAssertEqual(site.savedCount(), 1, site.id); site.assertFieldsLocked(); site.assertRecoveryVisible()
         if let reopen {
             let first = site.wire()
-            try await activate(close, in: window)
-            try await activate("Leave form", in: window)
-            try await waitFor { !self.accessible(window).contains { $0.accessibilityLabel == "Retry" } }
-            if let beforeReopen { try await activate(beforeReopen, in: window) }
-            try await activate(reopen, in: window)
-            try await waitFor { self.accessible(window).contains { $0.accessibilityLabel == "Retry" } }
+            try await stage("close") { try await activate(close, in: window) }
+            try await stage("leave") { try await activate("Leave form", in: window) }
+            try await stage("hidden") { try await waitFor { !self.accessible(window).contains { $0.accessibilityLabel == "Retry" } } }
+            if let beforeReopen { try await stage("before reopen") { try await activate(beforeReopen, in: window) } }
+            try await stage("reopen") { try await activate(reopen, in: window) }
+            try await stage("reopened") { try await waitFor { self.accessible(window).contains { $0.accessibilityLabel == "Retry" } } }
             site.assertFieldsLocked(); site.assertRecoveryVisible()
             XCTAssertEqual(site.wire(), first, "Reopening must not resend")
         }
-        site.changeLiveContext(); await Task.yield(); site.assertFieldsLocked(); try await site.retry()
+        site.changeLiveContext(); await Task.yield(); site.assertFieldsLocked()
+        try await stage("retry") { try await site.retry() }
         let sent = site.wire()
         XCTAssertEqual(sent.count, 2, site.id)
         XCTAssertFalse(try XCTUnwrap(sent.first).key.isEmpty, site.id)
@@ -991,12 +1010,16 @@ final class CreateFormWriteRetryTests: XCTestCase {
     }
     @MainActor private func activate(_ label: String, in root: UIView) async throws {
         // An enabled control, not just a container that shares its name (a toolbar item's host).
+        // A row reads its title first ("Fixture appointment, Scheduled · …"), as VoiceOver says it.
+        func named(_ object: NSObject) -> Bool {
+            object.accessibilityLabel == label || object.accessibilityLabel?.hasPrefix(label + ", ") == true
+        }
         func enabled() -> [NSObject] {
-            accessible(root).filter { $0.accessibilityLabel == label && !$0.accessibilityTraits.contains(.notEnabled) }
+            accessible(root).filter { named($0) && !$0.accessibilityTraits.contains(.notEnabled) }
         }
         func usable() -> Bool { enabled().contains { $0.isAccessibilityElement } || AlertActions.presentedAlert()?.actions.contains { $0.title == label && $0.isEnabled } == true }
         do { try await waitFor { usable() } } catch {
-            let all = accessible(root).filter { $0.accessibilityLabel == label }
+            let all = accessible(root).filter(named)
             XCTFail("\(label) never became an enabled control: \(all.map { "\(type(of: $0)) element \($0.isAccessibilityElement) traits \($0.accessibilityTraits.rawValue)" })")
             throw error
         }
@@ -1012,7 +1035,7 @@ final class CreateFormWriteRetryTests: XCTestCase {
             while let current = ancestor, !(current is UIControl) { ancestor = current.superview }
             if let control = ancestor as? UIControl { control.sendActions(for: .touchUpInside); activated = true }
         }
-        let all = accessible(root).filter { $0.accessibilityLabel == label }
+        let all = accessible(root).filter(named)
         XCTAssertTrue(activated, "\(label): \(all.map { "\(type(of: $0)) element \($0.isAccessibilityElement) traits \($0.accessibilityTraits.rawValue)" })")
     }
     @MainActor private func descendant<T: UIView>(_ root: UIView, _ type: T.Type) -> T? {
