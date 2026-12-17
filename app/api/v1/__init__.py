@@ -151,6 +151,20 @@ async def _stable_error_shape(request: Request, exc: StarletteHTTPException) -> 
             },
             headers={"Cache-Control": "no-store"},
         )
+    headers = getattr(exc, "headers", None) or {}
+    if (
+        exc.status_code == 428
+        and isinstance(exc.detail, dict)
+        and isinstance(exc.detail.get("code"), str)
+        and isinstance(exc.detail.get("message"), str)
+    ):
+        # The key boundary's refusals (app/security/grant_context.py) name why the family
+        # could not be opened; keep that code and its sentence rather than a stringified dict.
+        return JSONResponse(
+            status_code=428,
+            content={"error": {"code": exc.detail["code"], "message": exc.detail["message"]}},
+            headers={**headers, "Cache-Control": "no-store"},
+        )
     code = {
         401: "unauthorized",
         403: "forbidden",
@@ -161,7 +175,6 @@ async def _stable_error_shape(request: Request, exc: StarletteHTTPException) -> 
         422: "validation_error",
         429: "rate_limited",
     }.get(exc.status_code, "error")
-    headers = getattr(exc, "headers", None) or {}
     return JSONResponse(
         status_code=exc.status_code,
         content={"error": {"code": code, "message": str(exc.detail)}},

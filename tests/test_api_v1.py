@@ -739,6 +739,39 @@ async def test_a_history_refusal_keeps_its_published_code_on_v1(client):
     assert refused.headers["cache-control"] == "no-store"
 
 
+@pytest.mark.asyncio
+async def test_a_vault_refusal_keeps_its_code_and_sentence_on_v1(client, monkeypatch):
+    """A 428 from the key boundary answers its own code and plain message, not ``error`` and a
+    stringified dict."""
+    import app.api.v1.measurements as v1_measurements
+    from app.security.grant_context import vault_pending_batches_exception
+
+    session_token, unit_id, member_id = await _ctx(client, "vault-428@example.com")
+    pat = await _mint(client, session_token, ["write"])
+
+    async def refuse(**_kwargs):
+        raise vault_pending_batches_exception(
+            family_id=uuid.UUID(unit_id),
+            message="Too many pending one-way vault batches; unlock the vault to fold them.",
+        )
+
+    monkeypatch.setattr(v1_measurements.measurement_api, "log_measurement", refuse)
+    r = await client.post(
+        "/api/v1/measurements",
+        json={"member_id": member_id, "metric_type": "weight", "value": 70.0, "unit": "kg"},
+        headers=_auth(pat),
+    )
+    assert r.status_code == 428, r.text
+    assert r.json() == {
+        "error": {
+            "code": "vault_pending_batches",
+            "message": "Too many pending one-way vault batches; unlock the vault to fold them.",
+        }
+    }
+    assert r.headers["cache-control"] == "no-store"
+    assert "x-vault-epoch" in r.headers
+
+
 # --- documents: Tier-0 metadata filter + private-download block --------------
 
 
