@@ -6,7 +6,8 @@ import XCTest
 /// Android `MeasurementBackEntryTest.kt`.
 final class MeasurementBackEntryTests: XCTestCase {
     private let london = TimeZone(identifier: "Europe/London")!
-    private let now = Int64(1_792_152_000_000) // 2026-10-16T12:00:00Z
+    // Noon on the day London leaves summer time, so its repeated 01:30 is already past.
+    private let now = Int64(1_792_929_600_000) // 2026-10-25T12:00:00Z
 
     func testDayRowPreflightRefusesInVisualOrderAndNeverNormalisesAGap() {
         var row = DayRowDraft(id: "r1")
@@ -22,7 +23,7 @@ final class MeasurementBackEntryTests: XCTestCase {
         XCTAssertNil(dayRowError(row, date: "2026-10-25", metric: "heart_rate", unit: "bpm", paired: false, zone: london, nowMs: now))
         XCTAssertEqual(dayRowInstant(row, date: "2026-10-25", zone: london), 1_792_891_800_000)
         row.time = "23:00"
-        XCTAssertEqual(dayRowError(row, date: "2026-10-16", metric: "heart_rate", unit: "bpm", paired: false, zone: london, nowMs: now),
+        XCTAssertEqual(dayRowError(row, date: "2026-10-25", metric: "heart_rate", unit: "bpm", paired: false, zone: london, nowMs: now),
                        MEASUREMENT_FUTURE_TIME)
     }
 

@@ -416,7 +416,7 @@ final class CreateFormWriteRetryTests: XCTestCase {
         for failure in [0, -1, 403] {
             try await runCase(journey: { window, _, site in
                 defer { site.releaseResponse() }
-                func assertHelp() throws {
+                @MainActor func assertHelp() throws {
                     let help = try XCTUnwrap(self.accessible(window).first { $0.accessibilityLabel == "Find a helpline near you" })
                     XCTAssertFalse(help.accessibilityTraits.contains(.notEnabled))
                 }
@@ -918,11 +918,19 @@ final class CreateFormWriteRetryTests: XCTestCase {
         }
     }
 
+    /// Names the step a thrown error came from, so a failure says where it happened.
+    @MainActor private func stage(_ name: String, _ body: () async throws -> Void) async throws {
+        do { try await body() } catch {
+            XCTFail("\(name) threw: \(error)")
+            throw error
+        }
+    }
+
     @MainActor private func runCase(reopen: String? = nil, close: String = "Cancel", beforeReopen: String? = nil,
         journey: ((UIWindow, DossierMDRepository, CreateRetryCase) async throws -> Void)? = nil,
         _ factory: (UIWindow, DossierMDRepository) -> CreateRetryCase) async throws {
         let tokens = TokenStore()
-        tokens.clear(); try tokens.save(TokenPair(access_token: "access", refresh_token: "refresh", token_type: "bearer"))
+        tokens.clear(); try await stage("tokens") { try tokens.save(TokenPair(access_token: "access", refresh_token: "refresh", token_type: "bearer")) }
         RepoStubURLProtocol.reset(); OfflineState.shared.markOnline(); ActivePerson.shared.clear(); DoseLogState.shared.reset()
         CreateSubmitStore.shared.clearAll()
         let clipboard = UIPasteboard.general.items
@@ -942,9 +950,10 @@ final class CreateFormWriteRetryTests: XCTestCase {
         let api = ApiService(tokens: tokens, session: RepoStubURLProtocol.session())
         let repo = DossierMDRepository(api: api, rawApi: api, tokens: tokens, health: CreateRetryFixtures.Health())
         let site = factory(window, repo)
-        try await site.mount(); try await site.fill()
-        if let journey { try await journey(window, repo, site); return }
-        site.lossAfterCommit(); try await site.submit()
+        try await stage("mount") { try await site.mount() }
+        try await stage("fill") { try await site.fill() }
+        if let journey { try await stage("journey") { try await journey(window, repo, site) }; return }
+        site.lossAfterCommit(); try await stage("submit") { try await site.submit() }
         XCTAssertEqual(site.savedCount(), 1, site.id); site.assertFieldsLocked(); site.assertRecoveryVisible()
         if let reopen {
             let first = site.wire()
@@ -981,9 +990,30 @@ final class CreateFormWriteRetryTests: XCTestCase {
             userInfo: [NSLocalizedDescriptionKey: "Timed out waiting for the real editor"])
     }
     @MainActor private func activate(_ label: String, in root: UIView) async throws {
-        try await waitFor { self.accessible(root).contains { $0.accessibilityLabel == label && !$0.accessibilityTraits.contains(.notEnabled) } }
-        let control = try XCTUnwrap(accessible(root).first { $0.accessibilityLabel == label && !$0.accessibilityTraits.contains(.notEnabled) })
-        XCTAssertTrue(control.accessibilityActivate(), label)
+        // An enabled control, not just a container that shares its name (a toolbar item's host).
+        func enabled() -> [NSObject] {
+            accessible(root).filter { $0.accessibilityLabel == label && !$0.accessibilityTraits.contains(.notEnabled) }
+        }
+        func usable() -> Bool { enabled().contains { $0.isAccessibilityElement } || AlertActions.presentedAlert()?.actions.contains { $0.title == label && $0.isEnabled } == true }
+        do { try await waitFor { usable() } } catch {
+            let all = accessible(root).filter { $0.accessibilityLabel == label }
+            XCTFail("\(label) never became an enabled control: \(all.map { "\(type(of: $0)) element \($0.isAccessibilityElement) traits \($0.accessibilityTraits.rawValue)" })")
+            throw error
+        }
+        // An alert or confirmation dialog's action is chosen as UIKit chooses it.
+        if AlertActions.choose(label) { await Task.yield(); return }
+        // A toolbar button's text label and the button itself share the name; only the button
+        // activates (VoiceOver focuses the button). Try buttons first, then any match.
+        let matches = enabled().filter(\.isAccessibilityElement)
+        let ordered = matches.filter { $0.accessibilityTraits.contains(.button) } + matches.filter { !$0.accessibilityTraits.contains(.button) }
+        var activated = ordered.contains { $0.accessibilityActivate() }
+        if !activated, let view = ordered.compactMap({ $0 as? UIView }).first {
+            var ancestor: UIView? = view
+            while let current = ancestor, !(current is UIControl) { ancestor = current.superview }
+            if let control = ancestor as? UIControl { control.sendActions(for: .touchUpInside); activated = true }
+        }
+        let all = accessible(root).filter { $0.accessibilityLabel == label }
+        XCTAssertTrue(activated, "\(label): \(all.map { "\(type(of: $0)) element \($0.isAccessibilityElement) traits \($0.accessibilityTraits.rawValue)" })")
     }
     @MainActor private func descendant<T: UIView>(_ root: UIView, _ type: T.Type) -> T? {
         if let result = root as? T { return result }

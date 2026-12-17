@@ -605,6 +605,7 @@ struct CycleScreen: View {
         }
     }
 
+    @ViewBuilder
     private var cycleBody: some View {
         // HealthKit cycle import (the Health Connect substitution): available whenever the
         // device has a health store. iOS keeps read-permission status opaque, so the manager
@@ -805,10 +806,10 @@ struct CycleScreen: View {
         // A person switch hides the reminder and day attempts; returning restores them, and the
         // editor moves to the day the retained attempt was for (CreateSubmitStore).
         .retainsCreateSubmit(owner: reminderOwner(memberId ?? ""), row: Self.reminderRow)
-        .retainsCreateSubmit(owner: dayOwner(memberId ?? ""), row: Self.dayRow) { restored in
+        .retainsCreateSubmit(owner: dayOwner(memberId ?? ""), row: Self.dayRow, onShow: { restored in
             if let sent = try? restored?.decoded(CycleLogCreate.self) { date = sent.logged_on }
             dayError = nil
-        }
+        })
         // Quick add → "Cycle day": the day editor is always on screen here, so landing on it means
         // putting it on TODAY (not a day picked earlier) for this person. Twin: Android
         // ConsumeQuickAdd("cycle"), which opens its collapsible editor on today. Inline: no
@@ -1478,14 +1479,18 @@ struct CycleCalendarCard: View {
                 }
             }
         }
-        .onChange(of: anchor) { _, _ in
-            let start = anchor.atDay(1).description
-            let end = anchor.atDay(1).plusMonths(1).minusDays(1).description
-            activeDate = dateGridFallback(activeDate ?? cycleTodayIso(), start, end)
-            if focusedDate != nil { focusedDate = activeDate }
-            // TWIN: Android CycleCalendarCard's polite live region; web/viewer Cycle use MonthGrid.
-            UIAccessibility.post(notification: .announcement, argument: "Visible dates: \(fmtDate(start)) to \(fmtDate(end)). Active date: \(fmtDate(activeDate ?? start)).")
-        }
+        .onChange(of: anchor) { _, _ in monthChanged() }
+    }
+
+    private func monthChanged() {
+        let start: String = anchor.atDay(1).description
+        let end: String = anchor.atDay(1).plusMonths(1).minusDays(1).description
+        let active: String = dateGridFallback(activeDate ?? cycleTodayIso(), start, end)
+        activeDate = active
+        if focusedDate != nil { focusedDate = active }
+        // TWIN: Android CycleCalendarCard's polite live region; web/viewer Cycle use MonthGrid.
+        let announcement: String = "Visible dates: \(fmtDate(start)) to \(fmtDate(end)). Active date: \(fmtDate(active))."
+        UIAccessibility.post(notification: .announcement, argument: announcement)
     }
 
     @ViewBuilder
@@ -1493,7 +1498,12 @@ struct CycleCalendarCard: View {
         let mark = classifyDay(iso, logByDay, stats)
         let isSel = iso == selected
         let isFuture = daysBetween(iso, today) > 0
-        let dayNum = Int(iso.suffix(2)).map(String.init) ?? String(iso.suffix(2))
+        let dayNum: String = Int(iso.suffix(2)).map(String.init) ?? String(iso.suffix(2))
+        let monthStart: String = anchor.atDay(1).description
+        let monthEnd: String = anchor.atDay(1).plusMonths(1).minusDays(1).description
+        let tabStop: String = activeDate ?? dateGridFallback(today, monthStart, monthEnd)
+        let ring: Color = isSel ? Color.brandPrimary : (iso == today ? Color.brandBorder : Color.clear)
+        let label: String = dayCellLabel(iso, mark: mark, selected: isSel)
         Button {
             // A day can't be logged before it happens — the month picker reaches future
             // months, and a future-dated flow entry forges a phantom period start.
@@ -1518,32 +1528,32 @@ struct CycleCalendarCard: View {
         .buttonStyle(.plain)
         .overlay(
             RoundedRectangle(cornerRadius: 8)
-                .stroke(
-                    isSel ? Color.brandPrimary : (iso == today ? Color.brandBorder : Color.clear),
-                    lineWidth: isSel ? 2 : 1
-                )
+                .stroke(ring, lineWidth: isSel ? 2 : 1)
         )
         // TWIN: Android CycleCalendarCard keeps future dates visibly and semantically disabled.
         .disabled(isFuture)
-        .focusable((activeDate ?? dateGridFallback(today, anchor.atDay(1).description, anchor.atDay(1).plusMonths(1).minusDays(1).description)) == iso)
+        .focusable(tabStop == iso)
         .focused($focusedDate, equals: iso)
         .overlay(RoundedRectangle(cornerRadius: 8).stroke(focusedDate == iso ? Color.primary : Color.clear, lineWidth: 2))
         .modifier(DateGridKeys { key in
-            let next = dateGridMove(iso, key, "month", anchor.atDay(1).description, anchor.atDay(1).plusMonths(1).minusDays(1).description, 0)
+            let next = dateGridMove(iso, key, "month", monthStart, monthEnd, 0)
             activeDate = next
             if key.hasPrefix("Page"), let date = LocalDate.parse(next) { anchor = YearMonth.from(date) }
             focusedDate = next
         })
         // Colour is the visual channel; the label carries the same meaning for VoiceOver
         // ("Period, logged", "Fertile window", …).
-        .accessibilityLabel(
-            fmtDate(iso)
-                + (mark.map {
-                    ", \(markStyle($0).label)"
-                        + ($0 != .LOGGED && logByDay[iso] != nil ? ", logged" : "")
-                } ?? "")
-                + (isSel ? ", selected" : "")
-        )
+        .accessibilityLabel(label)
+    }
+
+    private func dayCellLabel(_ iso: String, mark: DayMark?, selected: Bool) -> String {
+        var label = fmtDate(iso)
+        if let mark {
+            label += ", \(markStyle(mark).label)"
+            if mark != .LOGGED && logByDay[iso] != nil { label += ", logged" }
+        }
+        if selected { label += ", selected" }
+        return label
     }
 }
 
@@ -1878,6 +1888,15 @@ private struct IntimacyHistory: View {
     @StateObject private var captures = PendingCaptures()
     @State private var logOpen = false
 
+    private var pendingIntimacy: [OfflineQueue.PendingWrite] {
+        let saved: Set<String> = Set((logsState.value ?? []).map(\.id))
+        return captures.current(vm.repo).writes.filter { (write: OfflineQueue.PendingWrite) -> Bool in
+            guard write.familyId == session.activeFamilyId, write.kind == "intimacy" else { return false }
+            guard let confirmed = write.confirmedId else { return true }
+            return !saved.contains(confirmed)
+        }
+    }
+
     var body: some View {
         ScreenColumn("Intimacy") {
             MutedText("Your logged intimacy days.")
@@ -1885,10 +1904,7 @@ private struct IntimacyHistory: View {
             if canEdit(session), memberId != nil {
                 Button("Log intimacy") { logOpen = true }
             }
-            ForEach(captures.current(vm.repo).writes.filter { write in
-                write.familyId == session.activeFamilyId && write.kind == "intimacy" &&
-                    !(logsState.value ?? []).contains(where: { day in day.id == write.confirmedId })
-            }, id: \.idempotencyKey) { write in
+            ForEach(pendingIntimacy, id: \.idempotencyKey) { write in
                 if let day = try? JSONDecoder().decode(IntimacyLogCreate.self, from: Data(write.bodyJson.utf8)),
                    day.member_id == memberId {
                     SectionCard(intimacyCaptureStatus(write)) {

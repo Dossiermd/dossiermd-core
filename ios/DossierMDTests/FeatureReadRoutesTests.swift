@@ -465,7 +465,7 @@ import XCTest
             session: s, currentSession: { owner.session }, preselectDocumentId: "doc-1")) }
         try await waitUntil { RecoveryURLProtocol.count("/lab-extract") == 1 }
         try await shell.edit("Value", value: "72.5")
-        OfflineState.shared.markOffline(); OfflineState.shared.markOnline()
+        OfflineState.shared.markOffline(nil); OfflineState.shared.markOnline()
         try await waitUntil { refreshed.isPending }
         try await shell.assertFieldValue("Value", "72.5")
         refreshed.release()
@@ -484,7 +484,7 @@ import XCTest
             session: s, currentSession: { owner.session }, preselectDocumentId: "doc-1")) }
         try await shell.activate("Review 1 lab result")
         try await shell.edit("Value", value: "144")
-        OfflineState.shared.markOffline(); OfflineState.shared.markOnline()
+        OfflineState.shared.markOffline(nil); OfflineState.shared.markOnline()
         try await waitUntil { refreshed.isPending }
         try await shell.assertFieldValue("Value", "144")
         refreshed.release()

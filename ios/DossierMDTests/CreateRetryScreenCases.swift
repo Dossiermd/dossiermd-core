@@ -25,12 +25,18 @@ import SwiftUI
             group: "people", endpoint: "/events", response: event,
             prepare: [.tap("Add event")], fill: [.text("Title", "Fixture appointment")], submit: "Save",
             view: { AnyView(CalendarScreen(repo: $0.repo, session: $0.session, preselectMemberId: "m", onOpenReminders: {})) }),
-        Spec(ids: ["ios:ios/DossierMD/Screens/Onboarding.swift:save:createMember:1"],
+        // The relationship rides the same POST /members (the manifest's onboarding relationship
+        // site forwards to this sender), so one rendered case covers both ids.
+        Spec(ids: ["ios:ios/DossierMD/Screens/Onboarding.swift:save:createMember:1",
+                   "ios:ios/DossierMD/Screens/Onboarding.swift:save:createRelationship:1"],
             group: "people", endpoint: "/members", response: #"{"id":"new-member","display_name":"Fixture relative","journal_visibility":"private"}"#,
+            // Setup records each finished step on the account.
+            followingPatches: ["/me": Context.me],
             prepare: [.tap("Next")], fill: [.text("Their name", "Fixture relative"), .tap("Father")], submit: "Save",
             view: { onboarding($0) }),
         Spec(ids: ["ios:ios/DossierMD/Screens/Onboarding.swift:OnboardRecordForm:createRecord:1"],
             group: "people", endpoint: "/records", response: record,
+            followingPatches: ["/me": Context.me],
             prepare: [.tap("Next"), .tap("Skip step")], fill: [.text("What is it? (e.g. Asthma)", "Fixture asthma")], submit: "Save",
             view: { onboarding($0) }),
     ] }
@@ -135,17 +141,17 @@ import SwiftUI
             group: "clinical", endpoint: "/insurance-policies",
             response: #"{"id":"saved-1","insurer":"Fixture insurer","created_at":"2026-10-20T12:00:00Z"}"#,
             prepare: [.tap("Policies"), .tap("Add policy")], fill: [.text("e.g. Aegis Health", "Fixture insurer")], submit: "Add policy",
-            view: { AnyView(InsuranceScreen(repo: $0.repo, session: $0.session)) }),
+            view: { AnyView(InsuranceScreen(repo: $0.repo, session: $0.session, onOpenDocument: { _ in })) }),
         Spec(ids: ["ios:ios/DossierMD/Screens/InsuranceScreen.swift:ClaimsTab:createInsuranceClaim:1"],
             group: "clinical", endpoint: "/insurance-claims",
             response: #"{"id":"saved-1","provider":"Fixture clinic","status":"submitted","created_at":"2026-10-20T12:00:00Z"}"#,
             prepare: [.tap("Claims"), .tap("Add claim")], fill: [.text("Provider (who billed)", "Fixture clinic")], submit: "Add claim",
-            view: { AnyView(InsuranceScreen(repo: $0.repo, session: $0.session)) }),
+            view: { AnyView(InsuranceScreen(repo: $0.repo, session: $0.session, onOpenDocument: { _ in })) }),
         Spec(ids: ["ios:ios/DossierMD/Screens/InsuranceScreen.swift:ExpensesTab:createMedicalExpense:1"],
             group: "clinical", endpoint: "/medical-expenses",
             response: #"{"id":"saved-1","expense_date":"2026-10-20","category":"other","reimbursable":false,"amount":42.5,"created_at":"2026-10-20T12:00:00Z"}"#,
             prepare: [.tap("Expenses"), .tap("Add expense")], fill: [.text("Amount", "42.50")], submit: "Add expense",
-            view: { AnyView(InsuranceScreen(repo: $0.repo, session: $0.session)) }),
+            view: { AnyView(InsuranceScreen(repo: $0.repo, session: $0.session, onOpenDocument: { _ in })) }),
     ] }
 
     private static var tracking: [Spec] { [
@@ -294,7 +300,7 @@ import SwiftUI
         ], group: "clinical", endpoint: "/events", response: event,
             reads: ["/families/family-1/insurance-policies": #"[{"id":"policy-1","member_id":"m","renewal_date":"2026-11-01","insurer":"Fixture insurer","created_at":"2026-10-20T12:00:00Z"}]"#],
             prepare: [.tap("Policies")], submit: "Add a renewal reminder for Fixture insurer",
-            view: { AnyView(InsuranceScreen(repo: $0.repo, session: $0.session)) }),
+            view: { AnyView(InsuranceScreen(repo: $0.repo, session: $0.session, onOpenDocument: { _ in })) }),
         Spec(ids: ["ios:ios/DossierMD/Screens/SleepScreen.swift:createReminder:createEvent:1"],
             group: "tracking", endpoint: "/events", response: event, submit: "Set reminder",
             view: { AnyView(SleepScreen(repo: $0.repo, session: $0.session, preselectMemberId: "m")) }),
@@ -348,7 +354,7 @@ import SwiftUI
         AnyView(PersonScreen(vm: c.vm, session: c.session, memberId: "m", onBack: {}))
     }
     private static func personSections(_ c: Context) -> AnyView {
-        AnyView(PersonHealthSections(repo: c.repo, explanationSession: c.session, fid: "family-1", memberId: "m", memberName: "Fixture Person", editable: true,
+        AnyView(PersonHealthSections(repo: c.repo, session: c.session, currentSession: { c.session }, memberId: "m", memberName: "Fixture Person", editable: true,
             onOpenCollection: { _ in }, onOpenSleep: {}, onOpenCycle: {}, onOpenNutrition: {}, onOpenExercise: {}, onOpenMeasurements: {}, onOpenLabs: {}, labsEnabled: true))
     }
 
@@ -514,12 +520,12 @@ import SwiftUI
         ], group: "exercise_uploads", endpoint: "/measurements", response: marker, responseStatus: 200,
             reads: ["/families/family-1/documents": "[\(document)]"], precedingWrites: extractionWrites, followingPatches: ["/documents/doc-1": document],
             prepare: [.tap("fixture.txt")], submit: "Import 1 reading(s)",
-            view: { AnyView(ParseDocumentScreen(repo: $0.repo, session: $0.session)) }),
+            view: { c in AnyView(ParseDocumentScreen(repo: c.repo, session: c.session, currentSession: { c.session })) }),
         Spec(ids: ["ios:ios/DossierMD/Screens/ParseDocumentScreen.swift:ExtractSection:createLabPanel:1"],
             group: "exercise_uploads", endpoint: "/lab-panels", response: lab,
             reads: ["/families/family-1/documents": "[\(document)]"], precedingWrites: extractionWrites, followingPatches: ["/documents/doc-1": document],
             prepare: [.tap("fixture.txt"), .tap("Review 1 lab result")], fill: [.text("Panel name", "Fixture panel")], submit: "Save results",
-            view: { AnyView(ParseDocumentScreen(repo: $0.repo, session: $0.session)) }),
+            view: { c in AnyView(ParseDocumentScreen(repo: c.repo, session: c.session, currentSession: { c.session })) }),
         Spec(ids: ["ios:ios/DossierMD/Screens/VoiceAssistant.swift:confirm:voiceIntentApplyBatch:1"],
             group: "people", endpoint: "/voice-intent/apply-batch", response: #"{"results":[],"idempotent_replay":true}"#, responseStatus: 200,
             precedingWrites: ["/voice-intent": #"{"kind":"measurement","confidence":1,"transcript":"Weight 72.5 kilograms","member_id":"m","member_name":"Fixture Person","summary":"Weight 72.5 kg","metric_type":"weight","value":72.5,"unit":"kg"}"#],

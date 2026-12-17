@@ -46,7 +46,7 @@ import UIKit
     var hasWindowScene: Bool { window.windowScene != nil }
 
     /// Discover lazily published SwiftUI controls and bring their full frame into view.
-    func reveal(_ label: String) async throws {
+    func reveal(_ label: String, file: StaticString = #filePath, line: UInt = #line) async throws {
         var initialized = Set<ObjectIdentifier>()
         for _ in 0..<100 {
             window.layoutIfNeeded()
@@ -67,12 +67,12 @@ import UIKit
             }
             try await Task.sleep(nanoseconds: 20_000_000)
         }
-        XCTFail("Control did not render: \(label)")
+        XCTFail("Control did not render: \(label)\(where_(file, line))", file: file, line: line)
         throw NSError(domain: "DecimalFormHost.reveal", code: 1)
     }
 
-    func toggle(_ label: String) async throws {
-        try await reveal(label)
+    func toggle(_ label: String, file: StaticString = #filePath, line: UInt = #line) async throws {
+        try await reveal(label, file: file, line: line)
         let element = try XCTUnwrap(accessibleObjects.first { $0.accessibilityLabel == label && ($0 is UISwitch || $0.accessibilityValue != nil) })
         if let control = element as? UISwitch {
             control.setOn(!control.isOn, animated: false)
@@ -80,31 +80,35 @@ import UIKit
         } else { XCTAssertTrue(element.accessibilityActivate()) }
     }
 
-    func field(_ label: String) throws -> UITextField {
+    func field(_ label: String, file: StaticString = #filePath, line: UInt = #line) throws -> UITextField {
         let matches = fields.filter { $0.accessibilityLabel == label || $0.placeholder == label }
-        XCTAssertEqual(matches.count, 1, "Expected one field labelled \(label)")
+        XCTAssertEqual(matches.count, 1, "Expected one field labelled \(label)\(where_(file, line))", file: file, line: line)
         guard matches.count == 1 else { throw NSError(domain: "DecimalFormHost.field", code: 1) }
         return matches[0]
     }
 
-    func paste(_ text: String, into field: UITextField) async throws {
+    func paste(_ text: String, into field: UITextField, file: StaticString = #filePath, line: UInt = #line) async throws {
         XCTAssertTrue(field.becomeFirstResponder())
         field.selectedTextRange = field.textRange(from: field.beginningOfDocument, to: field.endOfDocument)
         if text.isEmpty {
             field.deleteBackward()
+        } else if text.unicodeScalars.contains(where: { $0.properties.isWhitespace && $0 != " " }) {
+            // UIKit turns a pasted no-break space into a plain space; type it instead, so the
+            // form sees the exact characters the vector names.
+            field.insertText(text)
         } else {
             UIPasteboard.general.string = text
             field.paste(nil)
         }
-        try await waitFor { field.text == text }
+        try await waitFor(file: file, line: line) { field.text == text }
         field.resignFirstResponder()
-        XCTAssertEqual(field.text, text)
+        XCTAssertEqual(field.text, text, "after resigning\(where_(file, line))", file: file, line: line)
     }
 
-    func activate(_ label: String) async throws {
-        try await waitFor { self.accessibleObjects.contains { $0.accessibilityLabel == label && $0.accessibilityTraits.contains(.button) && !$0.accessibilityTraits.contains(.notEnabled) } }
+    func activate(_ label: String, file: StaticString = #filePath, line: UInt = #line) async throws {
+        try await waitFor(file: file, line: line) { self.accessibleObjects.contains { $0.accessibilityLabel == label && $0.accessibilityTraits.contains(.button) && !$0.accessibilityTraits.contains(.notEnabled) } }
         let matches = accessibleObjects.filter { $0.accessibilityLabel == label && $0.accessibilityTraits.contains(.button) }
-        XCTAssertEqual(matches.count, 1, "Expected one button labelled \(label)")
+        XCTAssertEqual(matches.count, 1, "Expected one button labelled \(label)\(where_(file, line))", file: file, line: line)
         guard matches.count == 1 else { throw NSError(domain: "DecimalFormHost.activate", code: 1) }
         let button = matches[0]
         XCTAssertFalse(button.accessibilityTraits.contains(.notEnabled))
@@ -112,12 +116,12 @@ import UIKit
         else { XCTAssertTrue(button.accessibilityActivate()) }
     }
 
-    func waitFor(_ predicate: () -> Bool) async throws {
+    func waitFor(file: StaticString = #filePath, line: UInt = #line, _ predicate: () -> Bool) async throws {
         for _ in 0..<100 {
             if predicate() { return }
             try await Task.sleep(nanoseconds: 20_000_000)
         }
-        XCTFail("Decimal form did not settle within two seconds")
+        XCTFail("Decimal form did not settle within two seconds\(where_(file, line))", file: file, line: line)
         throw NSError(domain: "DecimalFormHost.waitFor", code: 1)
     }
 
@@ -128,4 +132,9 @@ import UIKit
         window.isHidden = true
         previousWindow?.makeKeyAndVisible()
     }
+}
+
+/// " (File.swift:12)", so a failure from a shared helper names the test line that called it.
+func where_(_ file: StaticString, _ line: UInt) -> String {
+    " (\(("\(file)" as NSString).lastPathComponent):\(line))"
 }

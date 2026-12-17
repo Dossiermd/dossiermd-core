@@ -105,6 +105,27 @@ struct LiveSettingsShell: View {
         let actual = node.accessibilityLabel ?? ""
         return actual == label || actual.hasPrefix(label + ", ") || actual.hasPrefix(label + "\n")
     }
+    private func inBar(_ node: NSObject) -> Bool {
+        var current: Any? = node
+        for _ in 0..<40 {
+            if current is UINavigationBar || current is UIToolbar || current is UITabBar { return true }
+            if let view = current as? UIView { current = view.superview; continue }
+            // A SwiftUI element is no view; its container is (UIAccessibilityElement's getter).
+            let getter = NSSelectorFromString("accessibilityContainer")
+            guard let object = current as? NSObject, object.responds(to: getter) else { return false }
+            current = object.perform(getter)?.takeUnretainedValue()
+            if current == nil { return false }
+        }
+        return false
+    }
+    private func transitioning() -> Bool {
+        var controller = window.rootViewController
+        while let next = controller?.presentedViewController {
+            if next.isBeingPresented || next.isBeingDismissed { return true }
+            controller = next
+        }
+        return false
+    }
     private func nodes() -> [NSObject] {
         window.layoutIfNeeded()
         var seen = Set<ObjectIdentifier>(); var result: [NSObject] = []
@@ -120,38 +141,77 @@ struct LiveSettingsShell: View {
                 if let object = child as? NSObject { walk(object) }
             }
         }
-        walk(window)
+        // VoiceOver reads only the topmost presented sheet, not the screen under it.
+        var top: UIViewController? = window.rootViewController
+        while let next = top?.presentedViewController, !next.isBeingDismissed { top = next }
+        if let top, top !== window.rootViewController, let view = top.viewIfLoaded { walk(view) } else { walk(window) }
         return result.filter { !$0.accessibilityElementsHidden &&
             !$0.accessibilityFrame.isEmpty && $0.accessibilityFrame.intersects(window.frame) }
     }
+    /// The labels VoiceOver would read now (top sheet only), for failure messages.
+    func visibleLabels() -> [String] { nodes().compactMap(\.accessibilityLabel) }
     func containsText(_ label: String) -> Bool {
         nodes().contains { labelMatches($0, label) }
     }
-    private func find(_ label: String, actionable: Bool = false, heading: Bool = false) async throws -> NSObject {
+    private func find(_ label: String, actionable: Bool = false, heading: Bool = false, file: StaticString = #filePath, line: UInt = #line) async throws -> NSObject {
         var matches: [NSObject] = []
-        for attempt in 0..<100 {
-            matches = nodes().filter { labelMatches($0, label) &&
-                (!actionable || !$0.accessibilityTraits.contains(.header)) &&
-                (!heading || $0.accessibilityTraits.contains(.header)) }
+        var everSeen: [String] = []
+        let deadline = Date().addingTimeInterval(8)
+        var attempt = -1
+        // Until a deadline, not a try count: a busy simulator can take seconds over a transition.
+        while attempt < 100 || Date() < deadline {
+            attempt += 1
+            // Leave a sheet or alert alone while it is coming or going: reading and scrolling the
+            // screen mid-transition is not what a person can do, and only slows it down.
+            if transitioning() { try await Task.sleep(nanoseconds: 50_000_000); continue }
+            let visible = nodes()
+            for node in visible { if let text = node.accessibilityLabel, !everSeen.contains(text) { everSeen.append(text) } }
+            let named = visible.filter { labelMatches($0, label) && (!heading || $0.accessibilityTraits.contains(.header)) }
+            // An actionable lookup prefers a control; a list disclosure row (a menu hub) is exposed
+            // as a header and is still activated by VoiceOver.
+            let controls = named.filter { !$0.accessibilityTraits.contains(.header) }
+            matches = actionable && !controls.isEmpty ? controls : named
+            // The top bar's bell and a page's own "Notifications" row lead to the same page;
+            // a journey names the one on the page.
+            if matches.count > 1 {
+                let onPage = matches.filter { !inBar($0) }
+                if onPage.count == 1 { return onPage[0] }
+                // An alert's action is a button; its title or a text echo is not.
+                let buttons = matches.filter { $0.accessibilityTraits.contains(.button) }
+                if actionable && buttons.count == 1 { return buttons[0] }
+                // The menu lists a favourite again under its own group: the same destination twice.
+                // VoiceOver reaches the first one first.
+                if actionable && buttons.count == matches.count { return matches[0] }
+            }
             if matches.count == 1 { return matches[0] }
             if matches.count > 1 { break }
             func scroll(_ view: UIView) {
                 if let s = view as? UIScrollView, s.contentSize.height > s.bounds.height {
                     let end = max(0, s.contentSize.height - s.bounds.height + s.adjustedContentInset.bottom)
-                    s.setContentOffset(CGPoint(x: 0, y: attempt == 0 ? -s.adjustedContentInset.top : min(end, s.contentOffset.y + s.bounds.height / 2)), animated: false)
+                    // Back to the top every eighth try: a page still settling may have grown since.
+                    s.setContentOffset(CGPoint(x: 0, y: attempt % 8 == 0 ? -s.adjustedContentInset.top : min(end, s.contentOffset.y + s.bounds.height / 2)), animated: false)
                 }
                 view.subviews.forEach(scroll)
             }
             scroll(window)
             try await Task.sleep(nanoseconds: 20_000_000)
         }
-        XCTFail("Expected one accessible \(label), found \(matches.count)")
+        func chain(_ root: UIViewController?) -> String {
+            var names: [String] = []; var next = root
+            while let controller = next { names.append(String(describing: type(of: controller))); next = controller.presentedViewController }
+            return names.joined(separator: " > ")
+        }
+        let windows = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows)
+            .map { "\($0 === window ? "test" : "other")\($0.isKeyWindow ? " key" : ""): \(chain($0.rootViewController))" }
+        let seen = nodes().compactMap { node in node.accessibilityLabel.map { "\($0) \(node.accessibilityTraits.contains(.header) ? "[h]" : "")" } }
+        XCTFail("Expected one accessible \(label), found \(matches.count)\(where_(file, line)). On screen: \(seen.prefix(80)). Seen while scrolling: \(everSeen.prefix(120)). Windows: \(windows)", file: file, line: line)
         throw NSError(domain: "SettingsShellHarness", code: 1)
     }
-    func activate(_ label: String) async throws {
-        let element = try await find(label, actionable: true)
-        guard element.accessibilityActivate() else {
-            XCTFail("Element did not activate: \(label)")
+    func activate(_ label: String, file: StaticString = #filePath, line: UInt = #line) async throws {
+        let element = try await find(label, actionable: true, file: file, line: line)
+        // An alert or confirmation dialog's action is chosen as UIKit chooses it.
+        guard element.accessibilityActivate() || AlertActions.choose(label) else {
+            XCTFail("Element did not activate: \(label)\(where_(file, line))", file: file, line: line)
             throw NSError(domain: "SettingsShellHarness", code: 2)
         }
         await Task.yield()
@@ -215,6 +275,8 @@ struct LiveSettingsShell: View {
     }
     func close() {
         guard !closed else { return }; closed = true
+        // A sheet or alert left up must not outlive its test.
+        window.rootViewController?.dismiss(animated: false)
         window.isHidden = true; window.rootViewController = nil
         vm.onAppBackgrounded(); fixture.tearDown()
         ActivePerson.shared.clear(); PendingNav.shared.route = nil

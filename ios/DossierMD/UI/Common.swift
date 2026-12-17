@@ -53,6 +53,8 @@ struct SectionLabel: View {
             .fontWeight(.semibold)
             .tracking(1.3)
             .foregroundStyle(tone == .TEAL ? Color.brandPrimary : Color.brandMutedFg)
+            // Capitals are styling: VoiceOver reads the title as written, not letter-shouted.
+            .accessibilityLabel(text)
     }
 }
 

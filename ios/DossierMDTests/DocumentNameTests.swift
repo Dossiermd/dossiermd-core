@@ -62,7 +62,8 @@ final class DocumentNameTests: XCTestCase {
             ("Screens/CdaViewer.swift", [".navigationTitle(doc.displayName)"]),
             ("Screens/RecordExplanation.swift", ["title:doc.displayName"]),
             ("Screens/DocumentsScreen.swift", [".accessibilityLabel(doc.displayName)", #"PDF preview of \(doc.displayName)"#, #"Downloaded \(d.displayName)"#]),
-            ("UI/DocumentDownload.swift", [#"Downloaded \(doc.displayName)"#, "defaultFilename: doc.filename"]),
+            // The saved file takes the file-safety name (safeFileName), never the uploaded one.
+            ("UI/DocumentDownload.swift", [#"Downloaded \(doc.displayName)"#, "defaultFilename: pending?.filename"]),
         ]
         for (path, required) in labels {
             let source = try String(contentsOf: root.appendingPathComponent(path), encoding: .utf8)

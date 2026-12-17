@@ -56,6 +56,7 @@ Every lane below runs inside `ci.yml`, so each check on a pull request is shown 
 | Offline archive viewer | `viewer-gate.yml` | yes |
 | Backend, including the PostgreSQL security lane | `backend.yml` → `backend-pg-security.yml` | yes |
 | Android | `android.yml` | yes |
+| iOS | `ios.yml` | yes |
 | Web SPA, unit test shards and coverage | `web.yml` | yes |
 | Web built browser | `web-browser.yml` | yes (Changes job) |
 | Browser session policy | `browser-session-policy.yml` | yes (Changes job) |
@@ -156,6 +157,29 @@ Workflow: [android.yml](gh:.github/workflows/android.yml).
   the phone and watch apps, and the screenshot tests against the committed goldens.
 - **Run locally:** the same Gradle command in `android/`, and the two Python scripts from the
   repository root.
+
+### iOS
+
+Workflow: [ios.yml](gh:.github/workflows/ios.yml), called from `ci.yml`, on a macOS runner.
+
+- **Scope:** runs when the pull request changes `ios/`, `tests/fixtures/` (the test bundle reads
+  them), `shared/tno-pins.json`, `NOTICE` or the iOS workflows.
+- **Runs:** two jobs, each after `xcodegen generate` with a pinned, checksum-verified XcodeGen
+  release. Both build with ad-hoc signing for the simulator (no team or profile), so the test host
+  has its keychain and app group, and both use an iPhone simulator on the iOS version of the
+  Xcode SDK, never a newer runtime the image also carries.
+  - **iOS (build)**: `xcodebuild build-for-testing` for an installed iPhone
+    simulator (the app, the widget extension and both test bundles). The job summary lists every
+    compile error.
+  - **iOS (unit tests + coverage)**: the same build, then `xcodebuild test-without-building
+    -only-testing:DossierMDTests` with code coverage, two parallel simulator clones and a time
+    limit for each test. The job summary lists the test counts, any failures and per-target
+    coverage.
+  - Both jobs block a merge through **CI passed**.
+  - The UI tests (`DossierMDUITests`) are compiled but not run: they need a live server and a
+    disposable account.
+- **Run locally:** on a Mac, the `xcodebuild test` command in
+  [Run the tests](../how-to/contributing/run-the-tests.md).
 
 ### Web SPA
 
@@ -281,11 +305,8 @@ Workflow: [docs-gate.yml](gh:.github/workflows/docs-gate.yml).
 | [security.yml](gh:.github/workflows/security.yml) | Mondays 05:00 UTC, manual | `pip-audit --strict --require-hashes` over the Python locks (the app, the AI and key-service sidecars, and the build, SAST, audit and catalogue tools); `npm audit --omit=dev --audit-level=high` in `web`, `admin`, `viewer` and `shared`; a Trivy filesystem scan for vulnerabilities, misconfigurations and secrets (HIGH and CRITICAL fail); a TruffleHog secret scan |
 | [image-scan.yml](gh:.github/workflows/image-scan.yml) | Mondays 05:30 UTC, manual | a Trivy scan, by digest, of every image the newest recorded release lists and of every image `docker-compose.yml` pins, and of each image the repository's own Dockerfiles build, built fresh on its own runner; a CRITICAL finding that has a fix, or a base system past its end of support, fails |
 | [sast.yml](gh:.github/workflows/sast.yml) | manual | Semgrep (`semgrep ci`) with the `p/default` and `p/secrets` rulesets; it uploads nothing |
-| [ios-build.yml](gh:.github/workflows/ios-build.yml) | manual, on macOS | `xcodegen generate`, then `xcodebuild build` for the iOS Simulator with signing off; optionally a named subset of XCTests |
 | [clinical-browser-gate.yml](gh:.github/workflows/clinical-browser-gate.yml) | manual | the clinical correctness fixture through the built web app against a real stack, and the viewer over archives the server produced |
 | [catalog-releases.yml](gh:.github/workflows/catalog-releases.yml) | the 3rd of each month, manual | checks that the default catalogue download URLs in `app/config.py` are the newest releases, and opens or updates an issue if not |
-
-iOS tests are not part of any pull-request gate.
 
 ## Git hooks
 

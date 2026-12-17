@@ -10,8 +10,6 @@ import SwiftUI
 // UI/Nutrients.swift — never redefined here.
 
 fileprivate extension String {
-    var trimmed: String { trimmingCharacters(in: .whitespacesAndNewlines) }
-    var isBlank: Bool { trimmed.isEmpty }
     /// Kotlin `.trim().ifBlank { null }`.
     var blankToNil: String? {
         let t = trimmed
@@ -420,6 +418,7 @@ struct AddFoodDialog: View {
 
     init(
         repo: DossierMDRepository,
+        photoPolicyAllowed: Bool = false,
         familyId: String,
         memberId: String,
         day: String,
@@ -429,6 +428,7 @@ struct AddFoodDialog: View {
         onLogged: @escaping (FoodEntryBatch?) -> Void
     ) {
         self.repo = repo
+        self.photoPolicyAllowed = photoPolicyAllowed
         self.familyId = familyId
         self.memberId = memberId
         self.day = day

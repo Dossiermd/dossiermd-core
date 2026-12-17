@@ -64,8 +64,8 @@ enum CreateRetryFixtures {
                     "nutrition", "nutrition_photo", "supplements", "medications", "sleep", "journal",
                     "cycle", "intimacy_log", "pregnancy", "immunizations", "newborn", "genetics",
                     "treatments", "exercise", "exercise_classes", "documents", "lab_extraction",
-                    "voice", "family_history",
-                ].map { ($0, true) }), role: "owner")
+                    "voice", "family_history", "screening",
+                ].map { ($0, true) }), role: "owner", flagResolution: .resolved)
         }
         static let me = #"{"id":"user-1","email":"fixture@example.test","display_name":"Fixture","country":"GB","timezone":"UTC","disclaimer_acknowledged_at":"2026-10-20T12:00:00Z","units":[]}"#
     }
@@ -73,7 +73,8 @@ enum CreateRetryFixtures {
     private struct Host: View {
         @ObservedObject var context: Context
         let build: (Context) -> AnyView
-        var body: some View { build(context) }
+        // The shell's route builder supplies the live owner; read at call time, like the shell.
+        var body: some View { build(context).environment(\.currentFeatureSession, { [context] in context.session }) }
     }
 
     /// This is the server-side receipt store. The first response is lost only after commit.
@@ -118,11 +119,29 @@ enum CreateRetryFixtures {
         enum Failure: Error { case missingControl(String), activation(String) }
 
         func wait(_ description: String, _ condition: () -> Bool) async throws {
-            for _ in 0..<500 {
+            for attempt in 0..<500 {
                 if condition() { return }
+                // A lazy list or stack builds only the rows near its visible part, as on a phone:
+                // walk every scroll view down a half page at a time, from the top every 40 tries.
+                if attempt % 10 == 9 {
+                    let step = (attempt / 10) % 4
+                    func scroll(_ view: UIView) {
+                        if let s = view as? UIScrollView, s.contentSize.height > s.bounds.height {
+                            let top = -s.adjustedContentInset.top
+                            let end = max(top, s.contentSize.height - s.bounds.height + s.adjustedContentInset.bottom)
+                            s.setContentOffset(CGPoint(x: s.contentOffset.x, y: step == 0 ? top : min(end, s.contentOffset.y + s.bounds.height / 2)), animated: false)
+                        }
+                        view.subviews.forEach(scroll)
+                    }
+                    scroll(window)
+                }
                 try await Task.sleep(nanoseconds: 20_000_000)
             }
-            throw Failure.missingControl("\(id): \(description)")
+            let shown = elements().compactMap { object -> String? in
+                guard object.isAccessibilityElement, let text = object.accessibilityLabel, !text.isEmpty else { return nil }
+                return text
+            }
+            throw Failure.missingControl("\(id): \(description). On screen: \(shown.prefix(60))")
         }
 
         func elements() -> [NSObject] {
@@ -138,7 +157,11 @@ enum CreateRetryFixtures {
                     }
                 }
             }
-            collect(window)
+            // VoiceOver reaches only the topmost sheet, never the page under it, where a button
+            // of the same name ("Add claim") would otherwise be tapped instead.
+            var top: UIViewController? = window.rootViewController
+            while let next = top?.presentedViewController, !next.isBeingDismissed { top = next }
+            if let top, top !== window.rootViewController, let view = top.viewIfLoaded { collect(view) } else { collect(window) }
             return result
         }
 
@@ -151,7 +174,7 @@ enum CreateRetryFixtures {
             if let control = controls()[index] as? UISwitch {
                 control.setOn(!control.isOn, animated: false); control.sendActions(for: .valueChanged)
             } else {
-                guard controls()[index].accessibilityActivate() else { throw Failure.activation("\(id): \(label)") }
+                guard controls()[index].accessibilityActivate() || (index == 0 && AlertActions.choose(label)) else { throw Failure.activation("\(id): \(label)") }
             }
             await Task.yield()
         }
@@ -263,8 +286,8 @@ enum CreateRetryFixtures {
             if context.completions > 0 { return true }
             if let editor, editor !== window.rootViewController, editor.presentingViewController == nil { return true }
             if !inputs.isEmpty {
-                return inputs.allSatisfy { view, _ in
-                    if view.window == nil { return true }
+                return inputs.allSatisfy { label, _ in
+                    guard let view = input(label), view.window != nil else { return true }
                     if let field = view as? UITextField { return field.isEnabled }
                     if let field = view as? UITextView { return field.isEditable }
                     return false
@@ -358,7 +381,8 @@ enum CreateRetryFixtures {
                 me.display_name = "Changed parent display"
                 context.session = Session(me: me, activeFamilyId: context.session.activeFamilyId,
                     selfMemberId: context.session.selfMemberId, featureFlags: context.session.featureFlags,
-                    role: context.session.role, usage: context.session.usage)
+                    role: context.session.role, usage: context.session.usage,
+                    flagResolution: context.session.flagResolution)
                 MembersRefresh.shared.bump()
             }, assertRecoveryVisible: { driver.assertRecovery() },
             submitRaw: { try await driver.perform(spec.submitActions ?? [.tap(spec.submit)]) },
@@ -440,6 +464,9 @@ enum CreateRetryFixtures {
         reads["/families/family-1/nutrition-goal"] = #"{"member_id":"m","calorie_target":2000,"water_target_ml":2000}"#
         reads["/families/family-1/workout-goal"] = #"{"member_id":"m","weekly_sessions_target":3,"weekly_active_minutes_target":150}"#
         reads["/families/family-1/cycle-preference"] = #"{"member_id":"m","suppresses_ovulation":false}"#
+        // The person page's lifestyle cards read these; a member with none recorded.
+        reads["/families/family-1/members/m/weight-goal"] = "null"
+        reads["/families/family-1/members/m/social-history"] = #"{"member_id":"m"}"#
         reads["/families/family-1/food-estimate/status"] = #"{"text":true,"photo":false,"external":false}"#
         reads["/me"] = Context.me
         return reads
