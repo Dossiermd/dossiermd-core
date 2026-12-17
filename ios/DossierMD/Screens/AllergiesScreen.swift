@@ -72,6 +72,14 @@ struct AllergiesScreen: View {
         return 2
     }
 
+    private func deleteRecord(_ rec: RecordOut) {
+        Task {
+            try? await repo.api.deleteRecord(fid, rec.id)
+            edit = nil
+            refresh += 1
+        }
+    }
+
     private func activeBySeverity(_ shown: [RecordOut]) -> [RecordOut] {
         let open: [RecordOut] = shown.filter { $0.ended_on == nil }
         let ranked: [(offset: Int, element: RecordOut)] = Array(open.enumerated())
@@ -216,13 +224,7 @@ struct AllergiesScreen: View {
                 },
                 preferredTaxonomy: preferred,
                 existing: rec,
-                onDelete: {
-                    Task { @MainActor () -> Void in
-                        _ = try? await repo.api.deleteRecord(fid, rec.id)
-                        edit = nil
-                        refresh += 1
-                    }
-                },
+                onDelete: { deleteRecord(rec) },
                 onRepairCatalogCode: editable ? {
                     _ = try await repo.repairCatalogRecord(fid, rec.id)
                     try Task.checkCancellation()
