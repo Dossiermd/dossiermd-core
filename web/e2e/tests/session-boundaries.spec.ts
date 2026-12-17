@@ -2,6 +2,7 @@ import { registerBrowserCoordinationCases } from "./session-coordination.cases";
 import { registerSessionBoundaryCases } from "./session-boundary.cases";
 import { sessionCase, withCleanup } from "./session-helpers";
 import { registerReleaseCases } from "./session-release.cases";
+import { demoEntranceBuilt } from "../session-matrix";
 registerBrowserCoordinationCases(sessionCase);
 registerSessionBoundaryCases("user");
 if (process.env.DM_SESSION_E2E_PROFILE === "release") registerReleaseCases("user");
@@ -75,7 +76,7 @@ test("[adapter] patient: delayed SSE ticket never opens a stream after logout", 
   }, () => c.dispose());
 });
 
-test("[adapter] patient: a cookie arriving while demo intent waits under the lock preserves the record", async ({ browser }) => {
+if (demoEntranceBuilt()) test("[adapter] patient: a cookie arriving while demo intent waits under the lock preserves the record", async ({ browser }) => {
   const c = await sessionCase(browser, { realm: "user", profile: "adapter" });
   let gate: Awaited<ReturnType<typeof c.holdMutationLock>> | undefined;
   await withCleanup(async () => {
@@ -89,7 +90,7 @@ test("[adapter] patient: a cookie arriving while demo intent waits under the loc
     expect((await c.control.readSafeState()).liveSessionCount).toBe(1);
   }, () => gate?.release(), () => c.dispose());
 });
-test("[adapter] patient: both demo entrances preserve an unverified cookie identity", async ({ browser }) => {
+if (demoEntranceBuilt()) test("[adapter] patient: both demo entrances preserve an unverified cookie identity", async ({ browser }) => {
   const c = await sessionCase(browser, { realm: "user", profile: "adapter" });
   await withCleanup(async () => {
     await c.seedCommittedCookieSession(); await c.control.enableDemoEntrance();

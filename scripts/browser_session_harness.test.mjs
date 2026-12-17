@@ -104,16 +104,30 @@ test('static serving confines files to built assets and never exposes source/con
   }
 });
 
-import { requiredSessionTitles, sessionSelectionIsComplete } from '../web/e2e/session-matrix.ts';
+import { demoEntranceBuilt, requiredSessionTitles, sessionSelectionIsComplete } from '../web/e2e/session-matrix.ts';
 test('both full profiles and loopback require every reviewed title exactly once', () => {
-  for (const [profile, loopback] of [['adapter', false], ['adapter', true], ['release', false]]) {
-    const titles = requiredSessionTitles(profile, loopback);
-    assert.equal(sessionSelectionIsComplete(titles, profile, loopback), true);
-    for (const incomplete of [[], titles.slice(1), [...titles, titles[0]]]) {
-      assert.equal(sessionSelectionIsComplete(incomplete, profile, loopback), false);
+  for (const demo of [false, true]) {
+    for (const [profile, loopback] of [['adapter', false], ['adapter', true], ['release', false]]) {
+      const titles = requiredSessionTitles(profile, loopback, demo);
+      assert.equal(sessionSelectionIsComplete(titles, profile, loopback, demo), true);
+      for (const incomplete of [[], titles.slice(1), [...titles, titles[0]]]) {
+        assert.equal(sessionSelectionIsComplete(incomplete, profile, loopback, demo), false);
+      }
     }
+    assert.equal(sessionSelectionIsComplete(requiredSessionTitles('adapter', false, demo), 'release', false, demo), false);
   }
-  assert.equal(sessionSelectionIsComplete(requiredSessionTitles('adapter', false), 'release', false), false);
+});
+
+test('demo cases are required only when a client extension provides the demo entrance', () => {
+  assert.equal(demoEntranceBuilt({}), false);
+  assert.equal(demoEntranceBuilt({ DM_CLIENT_EXTENSION: ' ' }), false);
+  assert.equal(demoEntranceBuilt({ DM_CLIENT_EXTENSION: 'ext', DM_EDITION: 'community' }), false);
+  assert.equal(demoEntranceBuilt({ DM_CLIENT_EXTENSION: 'ext' }), true);
+  const isDemo = title => title.includes(' demo ');
+  for (const profile of ['adapter', 'release']) {
+    assert.equal(requiredSessionTitles(profile, false, false).some(isDemo), false);
+    assert.equal(requiredSessionTitles(profile, false, true).filter(isDemo).length, profile === 'release' ? 4 : 2);
+  }
 });
 
 import { fixtureTotp } from '../web/e2e/fixture-totp.mjs';
@@ -130,7 +144,7 @@ test('loopback smoke can never substitute for candidate release acceptance', () 
 test('actual suite collection includes every adapter and release case at collection time', () => {
   const require = createRequire(import.meta.url);
   const ts = require('../web/node_modules/typescript');
-  for (const [profile, loopback] of [['adapter', false], ['adapter', true], ['release', false]]) {
+  for (const [profile, loopback, extension] of [['adapter', false], ['adapter', true], ['release', false], ['adapter', false, 'ext'], ['release', false, 'ext']]) {
     const titles = [];
     const cache = new Map();
     function load(filename) {
@@ -147,14 +161,14 @@ test('actual suite collection includes every adapter and release case at collect
         return createRequire(filename)(specifier);
       };
       vm.runInNewContext(code, { require: scopedRequire, module, exports: module.exports,
-        process: { env: { DM_SESSION_E2E_PROFILE: profile, DM_SESSION_E2E_LOOPBACK: loopback ? '1' : undefined } },
+        process: { env: { DM_SESSION_E2E_PROFILE: profile, DM_SESSION_E2E_LOOPBACK: loopback ? '1' : undefined, DM_CLIENT_EXTENSION: extension } },
       }, { filename });
       return module.exports;
     }
     for (const file of loopback ? ['session-loopback'] : ['session-boundaries', 'operator-session']) {
       load(resolve('web/e2e/tests/' + file + '.spec.ts'));
     }
-    assert.deepEqual([...titles].sort(), requiredSessionTitles(profile, loopback).sort());
+    assert.deepEqual([...titles].sort(), requiredSessionTitles(profile, loopback, Boolean(extension)).sort());
   }
 });
 
@@ -235,6 +249,7 @@ test('the independent-demo release case sends its denied write through the loopb
       if (name === '../session-playwright') return { test: (title, run) => cases.set(title, run), expect: browserExpect };
       if (name === './session-helpers') return { sessionCase: async () => visitor(), withCleanup: async (body, ...cleanups) => { await body(); for (const cleanup of cleanups) await cleanup(); } };
       if (name === '../fixture-totp.mjs') return { fixtureTotp };
+      if (name === '../session-matrix') return { demoEntranceBuilt: () => true };
       return require(name);
     },
   });

@@ -17,7 +17,11 @@ const adapterVectors = [
   "a delayed domain query cannot render or refetch after logout",
   "delayed mutation completion cannot restore PHI or refetch after logout",
 ];
-export function requiredSessionTitles(profile: string, loopback: boolean): string[] {
+/** The demo entrance is part of a client extension's build; a core build has none to test. */
+export function demoEntranceBuilt(env: Record<string, string | undefined> = process.env): boolean {
+  return env.DM_EDITION !== "community" && (env.DM_CLIENT_EXTENSION ?? "").trim() !== "";
+}
+export function requiredSessionTitles(profile: string, loopback: boolean, demo = demoEntranceBuilt()): string[] {
   if (loopback && profile === "release") throw new Error("Release acceptance requires the full HTTPS matrix");
   if (loopback) return ["[adapter] explicit loopback proxy uses separate development cookies in both realms"];
   const release = [
@@ -29,16 +33,18 @@ export function requiredSessionTitles(profile: string, loopback: boolean): strin
       `[release] ${realm}: late credential change cannot undo logout and the changed credential signs in explicitly`,
     ]),
     "[release] operator: a fresh UV step-up authorizes exactly one privileged change; cancelling sends nothing",
-    "[release] patient: both demo entrances protect a live record and explicit demo stays read-only",
+    ...(demo ? ["[release] patient: both demo entrances protect a live record and explicit demo stays read-only"] : []),
     "[release] patient: real registration keeps recovery in its initiating tab",
     "[release] patient: real passkey completion and enrolled TOTP publish one cookie session",
-    "[release] patient: independent demo visitors remain read-only when the other signs out",
+    ...(demo ? ["[release] patient: independent demo visitors remain read-only when the other signs out"] : []),
   ];
   return [
     ...(profile === "release" ? release : []),
     "simultaneous first-load migration preserves both tabs through reload",
-    "[adapter] patient: a cookie arriving while demo intent waits under the lock preserves the record",
-    "[adapter] patient: both demo entrances preserve an unverified cookie identity",
+    ...(demo ? [
+      "[adapter] patient: a cookie arriving while demo intent waits under the lock preserves the record",
+      "[adapter] patient: both demo entrances preserve an unverified cookie identity",
+    ] : []),
     ...[0, 1].map(tab => `[adapter] patient: one legacy copy in tab ${tab} adopts without a second reservation`),
     "[adapter] patient: first-cookie crash without a memory candidate requires explicit sign-in",
     "[adapter] patient: delayed SSE ticket never opens a stream after logout",
@@ -48,8 +54,8 @@ export function requiredSessionTitles(profile: string, loopback: boolean): strin
     ...["user", "admin"].flatMap(realm => adapterVectors.map(vector => `[adapter] ${realm}: ${vector}`)),
   ];
 }
-export function sessionSelectionIsComplete(titles: string[], profile: string, loopback: boolean): boolean {
+export function sessionSelectionIsComplete(titles: string[], profile: string, loopback: boolean, demo = demoEntranceBuilt()): boolean {
   const selected = new Set(titles);
-  const required = requiredSessionTitles(profile, loopback);
+  const required = requiredSessionTitles(profile, loopback, demo);
   return selected.size === titles.length && selected.size === required.length && required.every(title => selected.has(title));
 }

@@ -59,24 +59,3 @@ test("portability admission reset accepts only a container id and targets db 15"
     rmSync(bin, { recursive: true, force: true });
   }
 });
-    }
-    process.env.PATH = `${bin}:${path ?? ""}`;
-    process.env.E2E_PORTABILITY_REDIS_LOCAL = "1";
-    // The hosted-only container id is empty on the self-hosted runner, and is never used there.
-    process.env.E2E_PORTABILITY_REDIS_CONTAINER = "";
-    await expect(registerFreshUser({} as APIRequestContext))
-      .rejects.toMatchObject({ status: 71 });
-    const args = readFileSync(join(bin, "args"), "utf8").split("\n");
-    expect(args.slice(0, 2)).toEqual(["sh", "-ec"]);
-    expect(args.at(-2)).toBe(PORTABILITY_ADMISSION_RESET);
-    expect(args).toHaveLength(4);
-  } finally {
-    if (local === undefined) delete process.env.E2E_PORTABILITY_REDIS_LOCAL;
-    else process.env.E2E_PORTABILITY_REDIS_LOCAL = local;
-    if (container === undefined) delete process.env.E2E_PORTABILITY_REDIS_CONTAINER;
-    else process.env.E2E_PORTABILITY_REDIS_CONTAINER = container;
-    if (path === undefined) delete process.env.PATH;
-    else process.env.PATH = path;
-    rmSync(bin, { recursive: true, force: true });
-  }
-});
