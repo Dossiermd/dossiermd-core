@@ -197,7 +197,7 @@ class LabsReadStateTest {
         compose.awaitText(KEYED_WRITE_UNKNOWN)
         Assert.assertEquals(
             JsonParser.parseString(
-                """{"member_id":"mem-1","panel_type":"custom","panel_name":"Test panel","collected_on":"$collectedOn","fasting":false,"source":"lab_import","exclude_from_processing":false,"results":[{"analyte":"account_draft_secret","value":6.8}]}""",
+                """{"member_id":"mem-1","panel_type":"custom","panel_name":"Test panel","collected_on":"$collectedOn","fasting":false,"source":"lab_import","results":[{"analyte":"account_draft_secret","value":6.8}]}""",
             ),
             JsonParser.parseString(
                 api.requestBodies.single { (method, path, _) ->
