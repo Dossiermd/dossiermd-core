@@ -22,6 +22,13 @@ test("the pull request author and each commit author are needed once; bots never
   assert.deepEqual(unlinked, []);
 });
 
+test("the owners' coding agent account needs no signature, by id not login", () => {
+  const agent = { id: 81847, login: "claude", type: "User" };
+  const impostor = { id: 4, login: "claude-helper", type: "User" };
+  const { people } = cla.requiredSigners(alice, [commit(agent), commit({ ...agent, login: "renamed" }), commit(impostor)]);
+  assert.deepEqual(people.map((p) => p.login), ["alice", "claude-helper"]);
+});
+
 test("a commit with no linked account is listed by its author name", () => {
   const { unlinked } = cla.requiredSigners(alice, [commit(null, "Pat Example"), commit(null, "Pat Example")]);
   assert.deepEqual(unlinked, ["Pat Example"]);
