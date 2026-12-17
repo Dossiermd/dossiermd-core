@@ -118,6 +118,12 @@ jobs:
         if: steps.scope.outputs.run == 'true'
         working-directory: web
         run: npm run build
+      # The one unit test that reads the build output (dist/, dist-policy/), so it runs here,
+      # after the build, and the shards below leave it out.
+      - name: Built browser policy test
+        if: steps.scope.outputs.run == 'true'
+        working-directory: web
+        run: npx vitest run src/browserPolicy.test.ts
       # Page-story smoke + a11y: every patient PAGE renders in jsdom via composeStories
       # (withApp supplies mock Query/Router/Auth/Unit context + a seeded offline cache).
       # Full-page trees are memory-heavy, so this runs as its own high-memory process,
@@ -172,7 +178,7 @@ jobs:
           # held once over the merged report (vitest.config.ts).
           DM_VITEST_SHARD: "1"
           SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
-        run: npx vitest run --coverage --exclude src/stories.pages.test.tsx --shard="$SHARD" --reporter=blob
+        run: npx vitest run --coverage --exclude src/stories.pages.test.tsx --exclude src/browserPolicy.test.ts --shard="$SHARD" --reporter=blob
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
@@ -217,4 +223,4 @@ jobs:
           path: web/.vitest/blob
       - name: Merge the shards' reports and hold the coverage floors
         working-directory: web
-        run: npx vitest run --merge-reports=.vitest/blob --coverage --exclude src/stories.pages.test.tsx
+        run: npx vitest run --merge-reports=.vitest/blob --coverage --exclude src/stories.pages.test.tsx --exclude src/browserPolicy.test.ts

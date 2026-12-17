@@ -65,6 +65,27 @@ def test_the_unit_suite_runs_in_shards_and_holds_the_floors_once_over_all_of_the
     assert not any("DM_VITEST_SHARD" in s.get("env", {}) for s in coverage["steps"])
 
 
+def test_unit_tests_that_read_the_build_run_after_the_build_not_in_a_shard() -> None:
+    # A shard installs and tests without building, so a test that reads dist/ or dist-policy/
+    # failed there with ENOENT (the first sharded run). Each such test runs in the web job,
+    # after `npm run build`, and every shard and the merge leave it out.
+    web_src = WORKFLOWS.parents[1] / "web" / "src"
+    readers = sorted(
+        str(path.relative_to(web_src.parent))
+        for path in web_src.rglob("*.test.ts*")
+        if "dist-policy/" in path.read_text() or '"dist/' in path.read_text()
+    )
+    assert readers == ["src/browserPolicy.test.ts"]
+    jobs = _load("web.yml")["jobs"]
+    runs = [step.get("run", "") for step in jobs["web"]["steps"]]
+    built = runs.index("npm run build")
+    for reader in readers:
+        assert runs.index(f"npx vitest run {reader}") > built
+        shard = next(s for s in jobs["unit"]["steps"] if s.get("name") == "Unit tests (this shard)")
+        assert f"--exclude {reader}" in shard["run"]
+        assert f"--exclude {reader}" in jobs["coverage"]["steps"][-1]["run"]
+
+
 def test_every_expensive_step_waits_for_the_scope_decision() -> None:
     steps = _load("web.yml")["jobs"]["web"]["steps"]
     scope = next(i for i, step in enumerate(steps) if step.get("id") == "scope")
