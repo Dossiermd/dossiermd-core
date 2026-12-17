@@ -1,0 +1,67 @@
+import Foundation
+import XCTest
+import SwiftUI
+import UIKit
+
+/// The test bundle's principal class (`NSPrincipalClass`), created by XCTest before any test runs.
+///
+/// SwiftUI publishes a hosted view's accessibility tree only while an assistive technology or UI
+/// automation is on. A Mac running Xcode or Accessibility Inspector usually has it on; a fresh CI
+/// simulator does not, so every test that finds controls by their accessible label saw an empty
+/// tree. Turning automation on here gives every run the same tree.
+@objc(DossierMDTestBundleSetup) final class TestBundleSetup: NSObject {
+    override init() {
+        super.init()
+        TestBundleSetup.enableAccessibilityAutomation()
+    }
+
+    static func enableAccessibilityAutomation() {
+        guard let handle = dlopen("/usr/lib/libAccessibility.dylib", RTLD_NOW),
+              let symbol = dlsym(handle, "_AXSSetAutomationEnabled") else { return }
+        typealias SetEnabled = @convention(c) (Int32) -> Void
+        unsafeBitCast(symbol, to: SetEnabled.self)(1)
+    }
+}
+
+/// Guards the harness above: a hosted SwiftUI view must expose its labels, or every hosted-view
+/// test fails with "did not settle" instead of saying why.
+@MainActor final class HostedAccessibilityTests: XCTestCase {
+    private struct Probe: View {
+        var body: some View {
+            VStack {
+                Text("Probe label")
+                Button("Probe button") {}
+            }
+        }
+    }
+
+    private func labels(_ root: NSObject) -> [String] {
+        var seen = Set<ObjectIdentifier>()
+        func walk(_ object: NSObject) -> [String] {
+            guard seen.insert(ObjectIdentifier(object)).inserted else { return [] }
+            var out = object.accessibilityLabel.map { [$0] } ?? []
+            if let view = object as? UIView { out += view.subviews.flatMap { walk($0) } }
+            let count = object.accessibilityElementCount()
+            if count > 0 && count != NSNotFound {
+                for i in 0..<count { if let child = object.accessibilityElement(at: i) as? NSObject { out += walk(child) } }
+            }
+            return out
+        }
+        return walk(root)
+    }
+
+    func testHostedSwiftUIViewsExposeTheirAccessibleLabels() async throws {
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+        window.rootViewController = UIHostingController(rootView: Probe())
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+        for _ in 0..<100 {
+            window.layoutIfNeeded()
+            if labels(window).contains("Probe button") { break }
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+        let found = labels(window)
+        XCTAssertTrue(found.contains("Probe label"), "Accessible labels: \(found)")
+        XCTAssertTrue(found.contains("Probe button"), "Accessible labels: \(found)")
+    }
+}
