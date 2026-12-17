@@ -9389,8 +9389,8 @@ export interface paths {
          * @description Check that a saved recovery phrase actually unwraps this unit's key — read-only, it
          *     changes nothing. This is the phrase's redemption path in-app: it lets a user confirm the
          *     words they wrote down are correct (and current) instead of discovering a typo only during
-         *     a real disaster restore. Rate-limited so it can't be used to grind guesses (moot at 256-bit
-         *     entropy, but defence in depth).
+         *     a real disaster restore. Rate-limited so it can't be used to grind guesses (moot at 144 or
+         *     256 bits of entropy, but defence in depth).
          */
         post: operations["verify_unit_recovery_phrase_units__family_id__recovery_phrase_verify_post"];
         delete?: never;

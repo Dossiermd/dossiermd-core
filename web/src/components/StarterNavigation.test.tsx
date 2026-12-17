@@ -3,12 +3,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { demoMe } from "../../.storybook/withApp";
 import { fixture, renderNavigationFixture } from "@/test/settingsHarness";
 import userEvent from "@testing-library/user-event";
+import { eeWeb } from "#extension/web";
+
+// Contact support is the hosted extension's slot (eeWeb.SupportLink): a build without it has no
+// support page to reach, so that journey runs only where the slot exists.
+const webLeaves = fixture.leaves.filter(row => row.web !== null && (row.id !== "support" || eeWeb.SupportLink !== null));
 
 beforeEach(() => { vi.useFakeTimers({toFake: ["Date"]}); vi.setSystemTime(new Date("2026-10-19T12:00:00Z")); });
 afterEach(() => { vi.useRealTimers(); });
 
 describe("real shell utility navigation", () => {
-  it.each(fixture.leaves.filter(row => row.web !== null))("everyPrePackageFeatureIsReachable: $id", async row => {
+  it.each(webLeaves)("everyPrePackageFeatureIsReachable: $id", async row => {
     const h = await renderNavigationFixture({hidden: []}, "family");
     await h.followJourney(row.web_steps!);
     expect(h.location()).toBe(row.web_destination ?? row.web);
@@ -16,6 +21,14 @@ describe("real shell utility navigation", () => {
     expect(h.profilePatch).not.toHaveBeenCalled();
     expect(screen.queryByText("Unexpected Application Error!")).toBeNull();
     expect(screen.queryByRole("heading", {name: "Something went wrong on this page"})).toBeNull();
+  });
+
+  it.skipIf(eeWeb.SupportLink !== null)("a build without the support slot offers no Contact support link", async () => {
+    const h = await renderNavigationFixture({hidden: []}, "family");
+    await h.followJourney(["Help center"]);
+    expect(h.location()).toBe("/help");
+    expect(screen.queryByRole("link", {name: "Contact support"})).toBeNull();
+    expect(screen.queryByRole("button", {name: "Contact support"})).toBeNull();
   });
 
   it("showsTheIntimacyMenuRowOnlyWhileIntimacyLogIsOn", async () => {

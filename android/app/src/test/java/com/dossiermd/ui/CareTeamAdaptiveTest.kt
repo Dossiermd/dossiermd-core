@@ -484,6 +484,8 @@ class CareTeamAdaptiveTest {
     }
 
     private fun assertFirstRealDetail() {
+        // The linked condition comes from a separate records read that can land after the provider.
+        compose.awaitText("Treats $FIRST_CONDITION")
         compose.onNodeWithText("Contact & details", ignoreCase = true).assertExists()
         compose.onNodeWithText(FIRST_PHONE, substring = false).assertExists()
         compose.onNodeWithText(FIRST_EMAIL, substring = false).assertExists()

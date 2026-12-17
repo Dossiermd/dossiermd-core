@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.os.StrictMode
 import com.dossiermd.data.ApiEnvironment
+import com.dossiermd.data.PinLock
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assume
@@ -73,6 +74,9 @@ class DebugStrictModeTest {
         Assume.assumeTrue("StrictMode is armed in debug builds only", BuildConfig.DEBUG)
         StrictMode.setThreadPolicy(StrictMode.ThreadPolicy.LAX)
         val previousEnvironment = ApiEnvironment.current
+        // onCreate also installs the Keystore PIN wrap, a process-wide object. The JVM has no
+        // AndroidKeyStore, so leaving it behind breaks every later PIN test in this sandbox.
+        val previousPinWrap = PinLock.outer
         // The real Application, given the Robolectric one as its base context (the harness's
         // `realApp` pattern) — so this is `DossierMDApp.onCreate` itself, not the helper it calls.
         val app = DossierMDApp()
@@ -82,7 +86,10 @@ class DebugStrictModeTest {
         )
         // The rest of onCreate schedules WorkManager, which Robolectric never initialises, so it
         // throws further down. The line under test runs before anything that can.
-        try { runCatching { app.onCreate() } } finally { ApiEnvironment.set(previousEnvironment) }
+        try { runCatching { app.onCreate() } } finally {
+            ApiEnvironment.set(previousEnvironment)
+            PinLock.outer = previousPinWrap
+        }
 
         assertEquals(
             "DossierMDApp.onCreate no longer arms StrictMode before the rest of startup",

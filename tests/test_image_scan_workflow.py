@@ -195,6 +195,8 @@ def _run(tmp_path: Path, components: dict[str, str], plan: dict[str, str], compo
         "FAKE_LOG": str(log),
         "FAKE_PLAN": json.dumps(plan),
         "GITHUB_STEP_SUMMARY": str(summary),
+        # The script reads its namespace from the owner; give it the one OWN was built from.
+        "GITHUB_REPOSITORY_OWNER": scan_images._OWNER,
     }
     result = subprocess.run(  # noqa: S603 — fixed argv, never a shell
         [

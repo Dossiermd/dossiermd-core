@@ -20,14 +20,17 @@ const config: StorybookConfig = {
   addons: ["@storybook/addon-a11y"],
   framework: { name: "@storybook/react-vite", options: {} },
   core: { disableTelemetry: true },
-  // The framework picks up the app's vite.config.ts by default, which carries two things
-  // that are wrong for Storybook: (1) the `mm-csp-meta` plugin injects a `script-src 'self'`
-  // CSP into the built HTML, which would break the static Storybook bundle; (2) the heavy
-  // Cornerstone3D optimizeDeps (DICOM viewer) that no story needs. Strip both here, and
+  // The framework picks up the app's vite.config.ts by default, which carries things that
+  // are wrong for Storybook: (1) the `mm-csp-meta` plugin injects a `script-src 'self'`
+  // CSP into the built HTML, which would break the static Storybook bundle; (2) the
+  // third-party licence notice is for the shipped app, and Storybook's own packages publish
+  // no licence file, so it would refuse this never-shipped bundle; (3) the heavy
+  // Cornerstone3D optimizeDeps (DICOM viewer) that no story needs. Strip them here, and
   // re-assert the `@` alias so component imports resolve.
   async viteFinal(vite) {
+    const appOnly = new Set(["mm-csp-meta", "dmd-third-party-licences"]);
     vite.plugins = (vite.plugins ?? []).filter(
-      (p) => !p || typeof p !== "object" || (p as { name?: string }).name !== "mm-csp-meta",
+      (p) => !p || typeof p !== "object" || !appOnly.has((p as { name?: string }).name ?? ""),
     );
     vite.resolve = {
       ...(vite.resolve ?? {}),

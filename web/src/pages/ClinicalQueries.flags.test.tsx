@@ -155,6 +155,7 @@ function stubReads() {
   vi.spyOn(api, "listRelationships").mockResolvedValue([]);
   vi.spyOn(api, "getMeasurementReference").mockResolvedValue({metrics: {}} as never);
   vi.spyOn(api, "listAssessments").mockResolvedValue([]);
+  vi.spyOn(api, "getQuestionnaireCatalog").mockResolvedValue({questionnaires: []} as never); // the caregiver card's screen rows
   vi.spyOn(api, "getInboundAddress").mockResolvedValue({enabled: false, setup_available: false, address: null} as never);
   vi.spyOn(api, "listTrustedSenders").mockResolvedValue([]);
   vi.spyOn(api, "downloadDocument").mockResolvedValue(new Blob(["Synthetic document"], {type: "text/plain"}));
