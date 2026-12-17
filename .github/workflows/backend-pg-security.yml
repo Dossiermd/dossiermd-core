@@ -83,6 +83,12 @@ jobs:
       # runner_unavailable. Remove preinstalled toolchains this job never uses (no network).
       - name: Free hosted-runner disk for the 10 GiB restore cases
         run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/share/boost /usr/share/swift
+      # The 10 GiB streamed case leaves gigabytes of dirty page cache on the runner's slow disk
+      # when it is refused, and the runner's 5 s container cleanup then waits behind that
+      # writeback, so the refusal reads runner_unavailable. Small dirty limits keep writeback
+      # steady while the case writes.
+      - name: Keep dirty page cache small for the 10 GiB restore cases
+        run: sudo sysctl -w vm.dirty_background_bytes=16777216 vm.dirty_bytes=67108864
       - name: Provision separate migration PostgreSQL database
         env:
           PG_SERVICE_ID: ${{ job.services.db.id }}

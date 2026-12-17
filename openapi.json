@@ -98495,7 +98495,7 @@
     },
     "/units/{family_id}/recovery-phrase/verify": {
       "post": {
-        "description": "Check that a saved recovery phrase actually unwraps this unit's key \u2014 read-only, it\nchanges nothing. This is the phrase's redemption path in-app: it lets a user confirm the\nwords they wrote down are correct (and current) instead of discovering a typo only during\na real disaster restore. Rate-limited so it can't be used to grind guesses (moot at 256-bit\nentropy, but defence in depth).",
+        "description": "Check that a saved recovery phrase actually unwraps this unit's key \u2014 read-only, it\nchanges nothing. This is the phrase's redemption path in-app: it lets a user confirm the\nwords they wrote down are correct (and current) instead of discovering a typo only during\na real disaster restore. Rate-limited so it can't be used to grind guesses (moot at 144 or\n256 bits of entropy, but defence in depth).",
         "operationId": "verify_unit_recovery_phrase_units__family_id__recovery_phrase_verify_post",
         "parameters": [
           {

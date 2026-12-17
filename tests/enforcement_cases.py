@@ -32,6 +32,7 @@ from tests.test_auth_session_end import PASSWORD, _register
 from tests.test_session_enforcement_http import NEW_PASSWORD, _auth, _login
 
 RESET_INVALID = {"code": "reset_invalid", "message": password_reset.RESET_INVALID}
+TOTP_SECRET = "A" * 32
 
 
 def _digest(value: str) -> str:
@@ -96,9 +97,15 @@ class ResetCase:
         )
 
     async def change_email(self, address: str):
+        import time
+
+        from app.security import totp
+
+        # The account has TOTP on (``reset_case``): an email change asks for the factor too.
+        code = totp._hotp(TOTP_SECRET, int(time.time()) // 30)
         reply = await self.client.post(
             "/auth/change-email",
-            json={"new_email": address, "current_password": PASSWORD},
+            json={"new_email": address, "current_password": PASSWORD, "totp_code": code},
             headers=_auth(self.pair["access_token"]),
         )
         if reply.status_code == 204:
@@ -189,7 +196,7 @@ async def reset_case(pg_client, pg_race, mail):
             select(Membership.family_id).where(Membership.user_id == user.id)
         )
         # TOTP on: a passkey alone holds the reset.
-        user.totp_enabled, user.totp_secret = True, "A" * 32
+        user.totp_enabled, user.totp_secret = True, TOTP_SECRET
         s.add_all(
             [
                 PersonalAccessToken(

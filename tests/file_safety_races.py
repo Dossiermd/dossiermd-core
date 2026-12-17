@@ -20,7 +20,7 @@ from app.models.document import ScanStatus
 from app.models.family import Family
 from app.models.family_key import FamilyKey
 from app.models.user import User
-from app.services import file_snapshot, photo
+from app.services import file_scan, file_snapshot, photo
 from app.services.blobstore import FsBlobStore
 from app.services.file_scan import (
     ScanVerdict,
@@ -114,8 +114,10 @@ async def file_race(pg_race, monkeypatch, tmp_path):
             store = FsBlobStore(str(tmp_path / "photo-race"))
             if backend == "fs":
                 monkeypatch.setattr(photo, "get_blob_store", lambda: store)
-                monkeypatch.setattr(file_snapshot, "get_blob_store", lambda: store)
                 monkeypatch.setattr(storage, "get_blob_store", lambda: store)
+                # Reads open the store the row names, not the configured default.
+                for module in (photo, file_snapshot, file_scan):
+                    monkeypatch.setattr(module, "blob_store_for", lambda backend: store)
             monkeypatch.setattr(get_settings(), "clamav_host", "synthetic-scanner")
             async with pg_race.observer() as session:
                 seed, current = await seed_upload(session)
