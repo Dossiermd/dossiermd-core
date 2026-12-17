@@ -605,6 +605,7 @@ struct CycleScreen: View {
         }
     }
 
+    @ViewBuilder
     private var cycleBody: some View {
         // HealthKit cycle import (the Health Connect substitution): available whenever the
         // device has a health store. iOS keeps read-permission status opaque, so the manager
@@ -1497,7 +1498,12 @@ struct CycleCalendarCard: View {
         let mark = classifyDay(iso, logByDay, stats)
         let isSel = iso == selected
         let isFuture = daysBetween(iso, today) > 0
-        let dayNum = Int(iso.suffix(2)).map(String.init) ?? String(iso.suffix(2))
+        let dayNum: String = Int(iso.suffix(2)).map(String.init) ?? String(iso.suffix(2))
+        let monthStart: String = anchor.atDay(1).description
+        let monthEnd: String = anchor.atDay(1).plusMonths(1).minusDays(1).description
+        let tabStop: String = activeDate ?? dateGridFallback(today, monthStart, monthEnd)
+        let ring: Color = isSel ? Color.brandPrimary : (iso == today ? Color.brandBorder : Color.clear)
+        let label: String = dayCellLabel(iso, mark: mark, selected: isSel)
         Button {
             // A day can't be logged before it happens — the month picker reaches future
             // months, and a future-dated flow entry forges a phantom period start.
@@ -1522,32 +1528,32 @@ struct CycleCalendarCard: View {
         .buttonStyle(.plain)
         .overlay(
             RoundedRectangle(cornerRadius: 8)
-                .stroke(
-                    isSel ? Color.brandPrimary : (iso == today ? Color.brandBorder : Color.clear),
-                    lineWidth: isSel ? 2 : 1
-                )
+                .stroke(ring, lineWidth: isSel ? 2 : 1)
         )
         // TWIN: Android CycleCalendarCard keeps future dates visibly and semantically disabled.
         .disabled(isFuture)
-        .focusable((activeDate ?? dateGridFallback(today, anchor.atDay(1).description, anchor.atDay(1).plusMonths(1).minusDays(1).description)) == iso)
+        .focusable(tabStop == iso)
         .focused($focusedDate, equals: iso)
         .overlay(RoundedRectangle(cornerRadius: 8).stroke(focusedDate == iso ? Color.primary : Color.clear, lineWidth: 2))
         .modifier(DateGridKeys { key in
-            let next = dateGridMove(iso, key, "month", anchor.atDay(1).description, anchor.atDay(1).plusMonths(1).minusDays(1).description, 0)
+            let next = dateGridMove(iso, key, "month", monthStart, monthEnd, 0)
             activeDate = next
             if key.hasPrefix("Page"), let date = LocalDate.parse(next) { anchor = YearMonth.from(date) }
             focusedDate = next
         })
         // Colour is the visual channel; the label carries the same meaning for VoiceOver
         // ("Period, logged", "Fertile window", …).
-        .accessibilityLabel(
-            fmtDate(iso)
-                + (mark.map {
-                    ", \(markStyle($0).label)"
-                        + ($0 != .LOGGED && logByDay[iso] != nil ? ", logged" : "")
-                } ?? "")
-                + (isSel ? ", selected" : "")
-        )
+        .accessibilityLabel(label)
+    }
+
+    private func dayCellLabel(_ iso: String, mark: DayMark?, selected: Bool) -> String {
+        var label = fmtDate(iso)
+        if let mark {
+            label += ", \(markStyle(mark).label)"
+            if mark != .LOGGED && logByDay[iso] != nil { label += ", logged" }
+        }
+        if selected { label += ", selected" }
+        return label
     }
 }
 
