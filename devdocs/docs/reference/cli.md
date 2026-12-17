@@ -72,15 +72,19 @@ Checks a running installation and prints one line per check: `PASS`, or `FAIL` w
 python -m app.cli bootstrap-owner
 ```
 
-Prints a link, built from `DM_WEB_BASE_URL`, that opens the sign-up page for the installation's first owner, even while `DM_SIGNUP_MODE=invite` closes sign-up. The link works once and expires after an hour; a new link replaces the previous one. Refuses, and the link stops working, once any account owns a family: that owner invites everyone else. Issuing and using a link are both recorded in the audit log. Only a digest of the link is stored.
+Prints a link, built from `DM_WEB_BASE_URL`, that opens the sign-up page for the installation's first owner, even while `DM_SIGNUP_MODE=invite` closes sign-up. The link works once and expires after an hour; a new link replaces the previous one. Refuses, and the link stops working, once any account owns a family: that owner invites everyone else. Issuing and using a link are both recorded in the audit log. The token is in the link's fragment, so it never reaches a server or proxy log, and only its digest is stored.
 
 ### `server-fingerprint`
 
 ```bash
-python -m app.cli server-fingerprint
+python -m app.cli server-fingerprint [--api-url <url>]
 ```
 
-Prints what the apps' **Verify server security keys** dialog shows: the server's key, or, when the 72-hour recovery escrow is on, a fingerprint in groups of four characters. Compare it with the dialog before you select **Trust this server**.
+| Flag | Required | Meaning |
+| --- | --- | --- |
+| `--api-url` | no | The running API to ask. Default: `http://localhost:8000`, the API inside the `api` container |
+
+Asks the running API for its keys and prints what the apps' **Verify server security keys** dialog shows: the server's key, or, when the 72-hour recovery escrow is on, a fingerprint in groups of four characters. Compare it with the dialog before you select **Trust this server**.
 
 ## Keys
 

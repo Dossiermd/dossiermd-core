@@ -27,12 +27,29 @@ async def _passing(args):
     return None
 
 
-async def test_server_fingerprint_matches_what_the_apps_show(client, capsys):
-    epoch = (await client.get("/auth/vault-epoch")).json()
+async def test_server_fingerprint_matches_what_the_apps_show(client, capsys, monkeypatch):
+    asked: list[str] = []
+
+    async def from_api(api_url):
+        asked.append(api_url)
+        return (await client.get("/auth/vault-epoch")).json()
+
+    monkeypatch.setattr(selfhost_cli, "_vault_epoch", from_api)
+    epoch = await from_api("first")
     issuer = b64u_decode(epoch["epoch"]["issuer_public_key"])
     pub_recovery = b64u_decode(epoch["pub_recovery"]) if epoch["pub_recovery"] else None
-    await selfhost_cli.server_fingerprint(_args())
+    await selfhost_cli.server_fingerprint(_args(api_url="http://localhost:8000"))
     assert capsys.readouterr().out.strip() == server_key_dialog_value(issuer, pub_recovery)
+    assert asked[-1] == "http://localhost:8000"
+
+
+async def test_server_fingerprint_with_no_api_says_so(monkeypatch):
+    async def down(api_url):
+        raise httpx.ConnectError("refused")
+
+    monkeypatch.setattr(selfhost_cli, "_vault_epoch", down)
+    with pytest.raises(selfhost_cli.SelfHostCliError, match="is it running"):
+        await selfhost_cli.server_fingerprint(_args(api_url="http://localhost:8000"))
 
 
 async def test_doctor_passes_when_every_check_passes(monkeypatch, capsys):

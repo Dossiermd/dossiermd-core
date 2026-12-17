@@ -663,18 +663,19 @@ async def opaque_register_start(
     to the inbox, and nothing is created until ``/finish`` proves it. Verification off (a
     self-host without mail): the ceremony completes at ``/finish`` with no code. A first-owner
     setup link opens it while sign-up is closed; ``/finish`` spends the link."""
-    setup_digest = (
-        await owner_setup.check(session, req.setup_token) if req.setup_token is not None else None
-    )
-    if setup_digest is None:
+    if req.setup_token is None:
         require_open_signup()
     validate_account_acceptance(req.acceptance)
     email = req.email.strip().lower()
     verify_first = ev.verification_enabled()
     reservation = None
+    setup_digest = None
     async with auth_store_transaction():
         await admit_request(redis, request, "register", email=email)
-        if verify_first:
+    if req.setup_token is not None:  # the database is read only once the request is admitted
+        setup_digest = await owner_setup.check(session, req.setup_token)
+    if verify_first:
+        async with auth_store_transaction():
             try:
                 reservation = await reserve_auth_email(
                     MailIntent("verification", email, str(uuid4())), redis=redis

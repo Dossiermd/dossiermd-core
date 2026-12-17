@@ -39,8 +39,8 @@ async def _link(capsys) -> str:
     out = capsys.readouterr()
     assert "expires in 60 minutes" in out.err
     url = out.out.strip()
-    assert url.startswith("https://app.example.org/register?setup=")
-    return parse_qs(urlparse(url).query)["setup"][0]
+    assert url.startswith("https://app.example.org/register#setup=")
+    return parse_qs(urlparse(url).fragment)["setup"][0]
 
 
 async def _sign_up(client, email: str, token: str | None):

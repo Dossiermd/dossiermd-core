@@ -14,6 +14,7 @@ import importlib.metadata
 import sys
 from collections.abc import Awaitable, Callable
 from pathlib import Path
+from typing import Any
 
 import httpx
 
@@ -29,22 +30,29 @@ class SelfHostCliError(Exception):
 # ---------------------------------------------------------------------------- server-fingerprint
 
 
-async def server_fingerprint(args: argparse.Namespace) -> None:
-    from fastapi import HTTPException
+async def _vault_epoch(api_url: str) -> dict[str, Any]:
+    async with httpx.AsyncClient(follow_redirects=False, timeout=10) as client:
+        response = await client.get(api_url.rstrip("/") + "/auth/vault-epoch")
+    response.raise_for_status()
+    body: dict[str, Any] = response.json()
+    return body
 
-    from app.security.grant_context import EPOCH_STORE
+
+async def server_fingerprint(args: argparse.Namespace) -> None:
+    """Asks the running API, so the value is the one the apps were given."""
+    from app.security.opaque import b64u_decode
     from app.security.vault_grant import server_key_dialog_value
-    from app.services.recovery_hsm_client import get_recovery_hsm_client
 
     try:
-        await EPOCH_STORE.sync_from_khs_if_needed()
-        pub_recovery = await get_recovery_hsm_client().get_pub_recovery()
-        epoch = EPOCH_STORE.current_epoch()
-    except HTTPException:
+        epoch = await _vault_epoch(args.api_url)
+        issuer = b64u_decode(epoch["epoch"]["issuer_public_key"])
+        pub_recovery = epoch.get("pub_recovery")
+        value = server_key_dialog_value(issuer, b64u_decode(pub_recovery) if pub_recovery else None)
+    except (httpx.HTTPError, KeyError, TypeError, ValueError):
         raise SelfHostCliError(
-            "the server's keys are unavailable; check the key service and recovery key service"
+            f"the API at {args.api_url} did not give its keys; is it running? (--api-url)"
         ) from None
-    print(server_key_dialog_value(epoch.issuer_public_key, pub_recovery))
+    print(value)
 
 
 # ------------------------------------------------------------------------------- bootstrap-owner
@@ -73,7 +81,8 @@ async def bootstrap_owner(args: argparse.Namespace) -> None:
         "minutes:",
         file=sys.stderr,
     )
-    print(f"{base}/register?setup={token}")
+    # In the fragment, so the token never reaches a server or proxy log.
+    print(f"{base}/register#setup={token}")
 
 
 # ---------------------------------------------------------------------------------------- doctor
@@ -255,9 +264,14 @@ async def doctor(args: argparse.Namespace) -> None:
 
 def add_parsers(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     """Register server-fingerprint, bootstrap-owner and doctor."""
-    sub.add_parser(
+    fingerprint = sub.add_parser(
         "server-fingerprint",
         help="print what the apps' 'Verify server security keys' dialog shows",
+    )
+    fingerprint.add_argument(
+        "--api-url",
+        default="http://localhost:8000",
+        help="the running API to ask (default: http://localhost:8000, the api container)",
     )
     sub.add_parser(
         "bootstrap-owner",
