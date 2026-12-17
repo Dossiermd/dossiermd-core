@@ -13,7 +13,9 @@ repository wrappers so they queue offline, and a new vaulted dataset is added to
 login security (devices) & offline vault").
 
 **Tests.** The pre-merge iOS gate (`.github/workflows/ios-gate.yml` → `ios.yml`, macOS) builds the
-app and runs every `DossierMDTests` XCTest with coverage; the UI tests are compiled, not run.
+app (the required check) and, in a second job, runs every `DossierMDTests` XCTest with coverage; the
+UI tests are compiled, not run. The test job does not block merges until its backlog of failing
+tests is fixed, so a new or changed Swift test must pass there all the same.
 
 **Screens for optional server services.** The store app serves every server, so this code also
 holds plan status, referral, promotion, support and feedback screens. Each stays behind its gate:

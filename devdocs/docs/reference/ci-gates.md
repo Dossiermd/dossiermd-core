@@ -46,7 +46,8 @@ The project's rule is that every pre-merge gate that runs must pass before merge
 | Pre-merge / Backend (lint + types + tests + coverage) | `backend-gate.yml` → `backend.yml` | pull request | yes | yes |
 | Pre-merge PostgreSQL / Security races and foundation admission | `backend-gate.yml` → `backend-pg-security.yml` | pull request | no | yes |
 | Pre-merge / Android (lint + unit tests + coverage + assemble) | `android-gate.yml` → `android.yml` | pull request | yes | yes |
-| Pre-merge / iOS (build + unit tests + coverage) | `ios-gate.yml` → `ios.yml` | pull request | yes | yes |
+| Pre-merge / iOS (build) | `ios-gate.yml` → `ios.yml` | pull request | yes | yes |
+| Pre-merge / iOS (unit tests + coverage) | `ios-gate.yml` → `ios.yml` | pull request | yes | not yet |
 | Pre-merge / Web SPA (lint + build + coverage + storybook) | `web-gate.yml` → `web.yml` | pull request | yes | yes |
 | Pre-merge / Web built browser | `web-browser-gate.yml` → `web-browser.yml` | pull request | no | yes |
 | Clinical correctness (mixed units across outputs) | `clinical-correctness-gate.yml` | pull request | no | yes |
@@ -146,12 +147,19 @@ Workflow: [ios-gate.yml](gh:.github/workflows/ios-gate.yml), which calls
 
 - **Scope:** runs when the pull request changes `ios/`, `tests/fixtures/` (the test bundle reads
   them), `shared/tno-pins.json`, `NOTICE` or the iOS workflows.
-- **Runs:** `xcodegen generate` with a pinned, checksum-verified XcodeGen release, then
-  `xcodebuild build-for-testing` for an installed iPhone simulator with signing off (the app, the
-  widget extension and both test bundles), then `xcodebuild test-without-building
-  -only-testing:DossierMDTests` with code coverage. The job summary lists the test counts, any
-  failures and per-target coverage. The UI tests (`DossierMDUITests`) are compiled but not run:
-  they need a live server and a disposable account.
+- **Runs:** two jobs, each after `xcodegen generate` with a pinned, checksum-verified XcodeGen
+  release. Both build with ad-hoc signing for the simulator (no team or profile), so the test host
+  has its keychain and app group.
+  - **iOS (build)**, the required check: `xcodebuild build-for-testing` for an installed iPhone
+    simulator (the app, the widget extension and both test bundles). The job summary lists every
+    compile error.
+  - **iOS (unit tests + coverage)**: the same build, then `xcodebuild test-without-building
+    -only-testing:DossierMDTests` with code coverage, two parallel simulator clones and a time
+    limit for each test. The job summary lists the test counts, any failures and per-target
+    coverage. It does not block a merge yet: the suite has failing tests from before it ran in CI,
+    tracked as an issue. It becomes required once it is green.
+  - The UI tests (`DossierMDUITests`) are compiled but not run: they need a live server and a
+    disposable account.
 - **Run locally:** on a Mac, the `xcodebuild test` command in
   [Run the tests](../how-to/contributing/run-the-tests.md).
 

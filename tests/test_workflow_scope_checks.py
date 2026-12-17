@@ -441,11 +441,19 @@ def test_ios_scope_runs_only_for_ios_inputs_and_fails_open(tmp_path) -> None:
     gate = yaml.safe_load((WORKFLOWS / "ios-gate.yml").read_text())
     assert gate["jobs"]["ios"]["uses"] == "./.github/workflows/ios.yml"
     assert gate["jobs"]["ios"]["with"] == {"scope_to_changes": True}
-    steps = yaml.safe_load((WORKFLOWS / "ios.yml").read_text())["jobs"]["ios"]["steps"]
-    scope = next(step for step in steps if step.get("id") == "scope")
-    # Every step after the scope check is skipped with it; the scope step itself always runs.
-    assert "if" not in scope
-    assert all("steps.scope.outputs.run == 'true'" in step["if"] for step in steps[steps.index(scope) + 1 :])
+    jobs = yaml.safe_load((WORKFLOWS / "ios.yml").read_text())["jobs"]
+    assert set(jobs) == {"build", "unit-tests"}
+    scopes = []
+    for job in jobs.values():
+        steps = job["steps"]
+        scope = next(step for step in steps if step.get("id") == "scope")
+        # Every step after the scope check is skipped with it; the scope step itself always runs.
+        assert "if" not in scope
+        assert all("steps.scope.outputs.run == 'true'" in step["if"] for step in steps[steps.index(scope) + 1 :])
+        scopes.append(scope)
+    # Both jobs decide on the same paths, so neither skips a change the other runs for.
+    assert scopes[0] == scopes[1]
+    scope = scopes[0]
     cases = [
         ("ios/DossierMD/Screens/GrowthScreen.swift", "pull_request", False, "true"),
         ("ios/DossierMDTests/TwinLogicTests.swift", "pull_request", False, "true"),
