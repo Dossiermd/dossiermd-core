@@ -102,4 +102,45 @@ extension UIWindow {
         XCTAssertTrue(field.becomeFirstResponder())
         field.resignFirstResponder()
     }
+
+    @MainActor private final class Chain: ObservableObject {
+        @Published var first = false
+        @Published var second = false
+        @Published var alert = false
+        var dismissals = 0
+    }
+    private struct ChainHost: View {
+        @ObservedObject var chain: Chain
+        var body: some View {
+            Text("Chain root")
+                .sheet(isPresented: $chain.first, onDismiss: { chain.dismissals += 1; chain.second = true }) { Text("First sheet") }
+                .background { Color.clear.frame(width: 0, height: 0).sheet(isPresented: $chain.second) { Text("Second sheet") } }
+                .alert("Chain alert", isPresented: $chain.alert) { Button("Chain OK") {} }
+        }
+    }
+
+    /// The shell opens a sheet or alert from the previous sheet's onDismiss; the harness must
+    /// show it as a phone does.
+    func testAPresentationOpenedWhenASheetHasGoneIsShown() async throws {
+        let chain = Chain()
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+        let root = UIHostingController(rootView: ChainHost(chain: chain))
+        window.rootViewController = root
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+        func top() -> UIViewController? { var c: UIViewController? = root; while let n = c?.presentedViewController { c = n }; return c }
+        func until(_ what: String, _ condition: () -> Bool) async throws {
+            for _ in 0..<500 { if condition() { return }; try await Task.sleep(nanoseconds: 20_000_000) }
+            XCTFail("\(what): dismissals \(chain.dismissals), top \(String(describing: top().map { type(of: $0) })), labels \(labels(window))")
+        }
+        chain.first = true
+        try await until("first sheet") { labels(window).contains("First sheet") }
+        chain.first = false
+        try await until("onDismiss ran") { chain.dismissals == 1 }
+        try await until("second sheet") { labels(window).contains("Second sheet") }
+        chain.second = false
+        try await until("second gone") { root.presentedViewController == nil }
+        chain.alert = true
+        try await until("alert") { labels(window).contains("Chain OK") }
+    }
 }

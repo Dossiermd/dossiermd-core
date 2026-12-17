@@ -146,7 +146,11 @@ struct LiveSettingsShell: View {
     private func find(_ label: String, actionable: Bool = false, heading: Bool = false, file: StaticString = #filePath, line: UInt = #line) async throws -> NSObject {
         var matches: [NSObject] = []
         var everSeen: [String] = []
-        for attempt in 0..<100 {
+        let deadline = Date().addingTimeInterval(8)
+        var attempt = -1
+        // Until a deadline, not a try count: a busy simulator can take seconds over a transition.
+        while attempt < 100 || Date() < deadline {
+            attempt += 1
             let visible = nodes()
             for node in visible { if let text = node.accessibilityLabel, !everSeen.contains(text) { everSeen.append(text) } }
             let named = visible.filter { labelMatches($0, label) && (!heading || $0.accessibilityTraits.contains(.header)) }
@@ -159,6 +163,9 @@ struct LiveSettingsShell: View {
             if matches.count > 1 {
                 let onPage = matches.filter { !inBar($0) }
                 if onPage.count == 1 { return onPage[0] }
+                // An alert's action is a button; its title or a text echo is not.
+                let buttons = matches.filter { $0.accessibilityTraits.contains(.button) }
+                if actionable && buttons.count == 1 { return buttons[0] }
             }
             if matches.count == 1 { return matches[0] }
             if matches.count > 1 { break }
