@@ -18,7 +18,7 @@ def workflow(name):
 
 
 def test_ready_pr_requires_the_same_built_browser_runner_as_ci():
-    gate = workflow("web-browser-gate.yml")
+    gate = workflow("ci.yml")
     assert gate["on"]["pull_request"]["types"] == [
         "opened",
         "synchronize",
@@ -26,9 +26,12 @@ def test_ready_pr_requires_the_same_built_browser_runner_as_ci():
         "ready_for_review",
     ]
     assert "paths" not in gate["on"]["pull_request"]
-    caller = gate["jobs"]["browser"]
-    assert caller["name"] == "Pre-merge"
-    assert "!github.event.pull_request.draft" in caller["if"]
+    caller = gate["jobs"]["web-browser"]
+    # Skipped only for a draft (through `changes`) or a change the app never runs
+    # (scripts/ci_changes.py, pinned by tests/test_ci_changes.py).
+    assert caller["needs"] == "changes"
+    assert caller["if"] == "needs.changes.outputs.app == 'true'"
+    assert "!github.event.pull_request.draft" in gate["jobs"]["changes"]["if"]
     runner = "./.github/workflows/web-browser.yml"
     assert caller["uses"] == runner
     built = workflow("web-browser.yml")

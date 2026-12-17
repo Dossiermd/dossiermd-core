@@ -2,19 +2,21 @@ name: Backend
 
 # The backend lint/type/test job, in ONE definition, called by:
 #
-#   * backend-gate.yml — the pre-merge gate on every pull request
+#   * ci.yml — the pre-merge checks on every pull request
 #   * any post-merge run on the default branch that must cover the backend
 #
 # It is a reusable workflow rather than a copy in each because a drifted copy is worse than
 # no second gate: the pre-merge check would attest something the post-merge alarm no longer
 # runs.
 #
-# The work is split over four kinds of job:
+# The work is split over five kinds of job:
 #
 #   * scope   — decides what to run (seconds).
 #   * checks  — lint, format, types, the `timing` tests and the hash locks.
 #   * shard   — the SQLite suite, split by tests/ci_shard.py into the matrix's shards so they
 #               run side by side. On one machine the whole suite took ~49 min in one job.
+#   * postgresql — the PostgreSQL security foundation lane (backend-pg-security.yml), only
+#               when the whole suite runs.
 #   * backend — the reported check: refuses unless every job above succeeded, then combines
 #               the coverage of all of them, holds the global floor and runs diff-cover.
 #
@@ -22,10 +24,9 @@ name: Backend
 
 # `scope_to_changes` is what keeps the gate affordable: the gate asks the work to short-circuit
 # when a pull request touches no backend files, and a client-only change runs only the test
-# files that read client sources. Only `checks` and `shard` skip as whole jobs. The `backend`
-# job always runs (`!cancelled()`) and always reports: a job that does not run produces no
-# check run, and a required check that never appears leaves the PR waiting on a status
-# forever — the same trap viewer-gate.yml documents for workflow_dispatch.
+# files that read client sources. Only `checks`, `shard` and `postgresql` skip as whole jobs. The `backend`
+# job always runs (`!cancelled()`) and always reports, so the coverage and the result are in
+# one place; ci.yml's "CI passed" reads its result.
 
 on:
   workflow_call:
@@ -63,7 +64,7 @@ jobs:
       - name: Patient date and clock formatting boundary
         run: python3 scripts/check_patient_formatting.py
 
-      # Always runs, so the check run always exists and can be a required check.
+      # Always runs: it decides whether the rest of the job does.
       - name: Decide whether this change can affect the backend
         id: scope
         env:
@@ -262,6 +263,15 @@ jobs:
           path: coverage-shard-${{ matrix.shard }}.data
           if-no-files-found: ignore
           retention-days: 3
+
+  postgresql:
+    # The PostgreSQL security foundation lane (~25 min on four to eight runners). It reads only the
+    # server, so it runs when the scope job runs the WHOLE suite and skips for a client-only or
+    # workflow-only change, whose subset holds none of its tests.
+    name: PostgreSQL
+    needs: scope
+    if: needs.scope.outputs.run == 'true' && needs.scope.outputs.tests == ''
+    uses: ./.github/workflows/backend-pg-security.yml
 
   backend:
     name: Backend (lint + types + tests + coverage)
