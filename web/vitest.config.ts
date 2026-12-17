@@ -89,7 +89,9 @@ export default defineConfig({
       // floor here (which is why there is deliberately no global threshold — a global bar
       // at today's ~4% would be meaningless). Floors sit just below current; ratchet up as
       // more twins get tests. Glob-matched files are excluded from any global threshold.
-      thresholds: {
+      // CI runs the suite in shards (web.yml) and holds the floors once, over the merged
+      // report: one shard's slice of the coverage would always fall short of them.
+      thresholds: process.env.DM_VITEST_SHARD ? {} : {
         "src/lib/**": {
           // Floors sit just below current coverage; ratchet up as more twins get tests (see
           // note above). Branch % is on vitest-4 / @vitest/coverage-v8-4's basis, which counts

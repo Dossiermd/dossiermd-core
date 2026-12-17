@@ -1,7 +1,7 @@
 """The web SPA suite must run before merge, from one reusable definition.
 
 The vitest suite once ran only after merge, so a web dependency bump passed every pull-request
-check and broke the default branch. web-gate.yml now runs web.yml on pull requests; any other
+check and broke the default branch. ci.yml now runs web.yml on pull requests; any other
 caller uses the same file, so the two cannot drift.
 """
 
@@ -23,20 +23,46 @@ def _load(name: str) -> dict:
 
 
 def test_the_gate_and_the_alarm_call_the_same_definition() -> None:
-    gate = _load("web-gate.yml")
+    ci = _load("ci.yml")
     # PyYAML reads the bare `on:` key as True.
-    assert set(gate[True]["pull_request"]["types"]) >= {"opened", "synchronize", "ready_for_review"}
-    job = gate["jobs"]["web"]
-    # The required check's name is "<calling job> / <called job>".
-    assert job["name"] == "Pre-merge"
+    assert set(ci[True]["pull_request"]["types"]) >= {"opened", "synchronize", "ready_for_review"}
+    job = ci["jobs"]["web"]
     assert job["uses"] == "./.github/workflows/web.yml"
     assert job["with"] == {"scope_to_changes": True}
     assert "draft" in job["if"]
-    web = _load("web.yml")["jobs"]["web"]
-    assert web["name"] == "Web SPA (lint + build + coverage + storybook)"
+    jobs = _load("web.yml")["jobs"]
+    web = jobs["web"]
+    assert web["name"] == "Web SPA (lint + build + pages + storybook)"
     runs = [step.get("run", "") for step in web["steps"]]
-    for command in ("npm run test:coverage", "npm run test:pages", "npm run build"):
+    for command in ("npm run test:pages", "npm run build"):
         assert command in runs, command
+
+
+def test_the_unit_suite_runs_in_shards_and_holds_the_floors_once_over_all_of_them() -> None:
+    jobs = _load("web.yml")["jobs"]
+    unit, coverage = jobs["unit"], jobs["coverage"]
+    # The shards run only when the scope step said so, and fail on a failed test.
+    assert unit["needs"] == "web" and unit["if"] == "needs.web.outputs.run == 'true'"
+    assert jobs["web"]["outputs"] == {"run": "${{ steps.scope.outputs.run }}"}
+    assert unit["strategy"]["fail-fast"] is False
+    assert unit["strategy"]["matrix"]["shard"] == [1, 2, 3, 4]
+    shard = next(s for s in unit["steps"] if s.get("name") == "Unit tests (this shard)")
+    assert "--coverage" in shard["run"] and '--shard="$SHARD"' in shard["run"]
+    assert "--reporter=blob" in shard["run"] and "continue-on-error" not in shard
+    # Only the shards skip the floors (vitest.config.ts); the merge holds them.
+    assert shard["env"]["DM_VITEST_SHARD"] == "1"
+    config = (WORKFLOWS.parents[1] / "web" / "vitest.config.ts").read_text()
+    assert "thresholds: process.env.DM_VITEST_SHARD ? {} : {" in config
+    # The merge runs after a failed shard too, and then fails.
+    assert coverage["needs"] == ["web", "unit"]
+    assert coverage["if"] == "needs.web.outputs.run == 'true' && !cancelled()"
+    guard = coverage["steps"][0]
+    assert guard["env"] == {"SHARDS": "${{ needs.unit.result }}"}
+    assert guard["run"] == 'test "$SHARDS" = success'
+    merge = coverage["steps"][-1]
+    assert "--merge-reports=.vitest/blob" in merge["run"] and "--coverage" in merge["run"]
+    assert "DM_VITEST_SHARD" not in merge.get("env", {})
+    assert not any("DM_VITEST_SHARD" in s.get("env", {}) for s in coverage["steps"])
 
 
 def test_every_expensive_step_waits_for_the_scope_decision() -> None:

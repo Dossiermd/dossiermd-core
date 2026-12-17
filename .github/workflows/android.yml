@@ -2,7 +2,7 @@ name: Android
 
 # The Android lint/test/screenshot/assemble job, in ONE definition, called by:
 #
-#   * android-gate.yml — the pre-merge gate on every pull request
+#   * ci.yml — the pre-merge checks on every pull request
 #   * any post-merge run on the default branch that must cover Android
 #
 # Reusable rather than copied for the reason backend.yml gives: a drifted copy is worse than no
@@ -10,9 +10,7 @@ name: Android
 # runs.
 #
 # `scope_to_changes` keeps the gate affordable (~7 min, nearly all Gradle). The skip is a
-# STEP-level condition, never a job-level one: a job that does not run produces no check run, and
-# a required check that never appears leaves the pull request waiting on a status forever — the
-# trap viewer-gate.yml documents for workflow_dispatch.
+# step-level condition, because the always-run boundary checks share the job.
 
 on:
   workflow_call:
@@ -47,7 +45,7 @@ jobs:
       - name: Patient date and clock formatting boundary
         run: python3 scripts/check_patient_formatting.py
 
-      # Always runs, so the check run always exists and can be a required check.
+      # Always runs: it decides whether the rest of the job does.
       - name: Decide whether this change can affect Android
         id: scope
         env:

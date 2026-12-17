@@ -161,7 +161,7 @@ archive (`ARCHIVE_TABLES` / `_DATA_KEYS` — the mapper-walk drift tests in
 excluded with a written reason, by the viewer (the coverage gates:
 `tests/test_viewer_assets.py`, `web/src/lib/viewerCoverage.test.ts`, and the
 `viewer-gate.yml` workflow's "Committed viewer dist is fresh (rebuild-and-diff)" step —
-the required check on main, pull_request-triggered so it actually reports on PRs).
+a lane of `ci.yml`, whose "CI passed" job is the required check on main).
 Can't do both? File
 an issue for the gap. The viewer has no writes, no network and no accounts —
 write-path/auth parity doesn't apply to it; `admin/` stays exempt entirely.
@@ -380,8 +380,9 @@ pytest --cov=app --cov-report=term-missing   # with coverage (config in [tool.co
 ruff check . && ruff format .          # lint + format
 mypy app                               # type check (strict)
 
-# Test coverage & quality gates (run in CI by the pull_request-triggered *-gate.yml workflows —
-# among them viewer-gate.yml, backend-gate.yml (which calls backend.yml) and api-compat-gate.yml
+# Test coverage & quality gates (run in CI by ci.yml, the one pull_request workflow, which calls
+# each lane and ends in the one required check "CI passed" — among them viewer-gate.yml,
+# backend.yml and api-compat-gate.yml
 # (scripts/check_openapi_compat.py: openapi.json must stay compatible for released clients, or
 # the break is listed with a reason in openapi-compat-allowlist.json) — and the pre-commit hook
 # stylelints staged CSS). Thresholds still to raise are tracked as issues.
