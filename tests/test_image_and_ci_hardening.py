@@ -47,7 +47,7 @@ def test_secret_files_never_enter_a_build_context() -> None:
 
 
 def test_release_signing_needs_the_tag_on_the_default_branch() -> None:
-    jobs = yaml.safe_load((WORKFLOWS / "release.yml").read_text())["jobs"]
+    jobs = yaml.safe_load((WORKFLOWS / "publish-release.yml").read_text())["jobs"]
     steps = jobs["verify"]["steps"]
     assert steps[0]["with"]["fetch-depth"] == 0
     guard = next(i for i, s in enumerate(steps) if "merge-base --is-ancestor" in s.get("run", ""))

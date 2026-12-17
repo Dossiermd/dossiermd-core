@@ -214,7 +214,7 @@ jobs:
       - name: Verify the map and every image as a self-hoster will
         run: |
           set -euo pipefail
-          signer="https://github.com/$GITHUB_REPOSITORY/.github/workflows/release.yml@$GITHUB_REF"
+          signer="https://github.com/$GITHUB_REPOSITORY/.github/workflows/publish-release.yml@$GITHUB_REF"
           issuer=https://token.actions.githubusercontent.com
           cosign verify-blob --bundle envelope/release.sigstore.json \
             --certificate-identity "$signer" --certificate-oidc-issuer "$issuer" \

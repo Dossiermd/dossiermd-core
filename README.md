@@ -43,7 +43,7 @@ VERSION=v0.2.0   # the release you want
 gh release download "$VERSION" --repo Dossiermd/dossiermd-core --pattern release-envelope.zip
 unzip release-envelope.zip -d envelope
 SOURCE_SHA=$(jq -r .source_sha envelope/release.json)
-SIGNER=https://github.com/Dossiermd/dossiermd-core/.github/workflows/release.yml@refs/tags/$VERSION
+SIGNER=https://github.com/Dossiermd/dossiermd-core/.github/workflows/publish-release.yml@refs/tags/$VERSION
 ISSUER=https://token.actions.githubusercontent.com
 
 # The map was signed by the release workflow for that tag, at that commit:

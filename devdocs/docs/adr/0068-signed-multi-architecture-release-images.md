@@ -44,7 +44,7 @@ added last, as a convenience.
 
 A `vX.Y.Z` tag on the public repository publishes signed multi-architecture images.
 
-- `release.yml` (renamed from `release-sign.yml`) runs on the tag push, in the public repository
+- `publish-release.yml` (renamed from `release-sign.yml`) runs on the tag push, in the public repository
   only. It first refuses a tag whose commit is not on the default branch, and a tag that any
   version file (`pyproject.toml`, every `package.json` and its lock file) disagrees with.
 - It builds every image the repository makes (`scripts/scan_images.py` `BUILT`) for amd64 and
@@ -53,7 +53,7 @@ A `vX.Y.Z` tag on the public repository publishes signed multi-architecture imag
 - Each pushed digest is scanned with Trivy and fails the release on a CRITICAL finding that has a
   fix, as the hosted release does ([ADR-0030](/adr/0030-signed-digest-pinned-releases)).
 - The two digests of each image are joined into one index, which is signed with `cosign sign`
-  under the identity of `release.yml` at the tag. `release.json` gains a `components` map of
+  under the identity of `publish-release.yml` at the tag. `release.json` gains a `components` map of
   every index digest and is signed as before.
 - The workflow verifies the map and every image with the commands a self-hoster runs. Only then
   does it add the tags `X.Y.Z`, and `X.Y` and `latest` when this is the newest release, and
@@ -69,7 +69,7 @@ signed, on either architecture, and check that with one command.
 
 - A self-hoster pulls images instead of building them, and can verify each one with cosign
   against the map. The steps are in [Verify a release](/how-to/security/verify-a-release).
-- The signing identity is now `release.yml` at the tag. Releases signed by `release-sign.yml`
+- The signing identity is now `publish-release.yml` at the tag. Releases signed by `release-sign.yml`
   (none were published) would need the old identity.
 - A release takes longer and uses more runner time: fourteen image builds, half of them on arm64
   runners. The dry run lets a maintainer find an architecture-specific failure before tagging.
@@ -81,6 +81,6 @@ signed, on either architecture, and check that with one command.
 
 ## Where it lives
 
-- The release workflow: [`release.yml`](gh:.github/workflows/release.yml)
+- The release workflow: [`publish-release.yml`](gh:.github/workflows/publish-release.yml)
 - The version check and the Android version code: [`scripts/release_version.py`](gh:scripts/release_version.py)
 - The image list and the scanner: [`scripts/scan_images.py`](gh:scripts/scan_images.py)

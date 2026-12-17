@@ -1,6 +1,6 @@
 """The release workflow: what a v* tag publishes, in what order, and what a dry run does not do.
 
-release.yml builds every image of ``scan_images.BUILT`` for two architectures, scans each by its
+publish-release.yml builds every image of ``scan_images.BUILT`` for two architectures, scans each by its
 pushed digest, signs one multi-architecture index per image and the release map, and only then
 adds version tags and publishes the GitHub release (ADR-0068).
 """
@@ -14,7 +14,7 @@ from pathlib import Path
 import yaml
 
 REPO = Path(__file__).resolve().parent.parent
-WORKFLOW = REPO / ".github/workflows/release.yml"
+WORKFLOW = REPO / ".github/workflows/publish-release.yml"
 
 sys.path.insert(0, str(REPO / "scripts"))
 import scan_images  # noqa: E402

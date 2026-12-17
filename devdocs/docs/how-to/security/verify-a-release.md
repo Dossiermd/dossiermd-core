@@ -15,7 +15,7 @@ behind this is [ADR-0068](/adr/0068-signed-multi-architecture-release-images).
 ## What a release carries
 
 When a tag `vX.Y.Z` is pushed to the public repository, the release workflow
-([`release.yml`](gh:.github/workflows/release.yml)):
+([`publish-release.yml`](gh:.github/workflows/publish-release.yml)):
 
 1. refuses the tag unless its commit is on the default branch and every version file states the
    same version
@@ -76,7 +76,7 @@ You should see `release.json` and `release.sigstore.json` in `envelope/`.
 
    ```bash
    SOURCE_SHA=$(jq -r .source_sha envelope/release.json)
-   SIGNER=https://github.com/Dossiermd/dossiermd-core/.github/workflows/release.yml@refs/tags/$VERSION
+   SIGNER=https://github.com/Dossiermd/dossiermd-core/.github/workflows/publish-release.yml@refs/tags/$VERSION
    ISSUER=https://token.actions.githubusercontent.com
    ```
 
