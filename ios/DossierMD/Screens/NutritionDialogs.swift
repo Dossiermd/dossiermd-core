@@ -418,6 +418,7 @@ struct AddFoodDialog: View {
 
     init(
         repo: DossierMDRepository,
+        photoPolicyAllowed: Bool = false,
         familyId: String,
         memberId: String,
         day: String,
@@ -427,6 +428,7 @@ struct AddFoodDialog: View {
         onLogged: @escaping (FoodEntryBatch?) -> Void
     ) {
         self.repo = repo
+        self.photoPolicyAllowed = photoPolicyAllowed
         self.familyId = familyId
         self.memberId = memberId
         self.day = day
