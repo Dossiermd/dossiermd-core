@@ -844,7 +844,9 @@ final class QuickLogCaptureTests: XCTestCase {
         if let python = try? String(contentsOf: source, encoding: .utf8) {
             // Supplement creation also has a server queue receipt for legacy clients,
             // but the shipped native editor is an online form (no native queue wrapper).
-            XCTAssertEqual(Self.queueKinds(in: python), Self.backendQueueKinds.union(["supplement"]),
+            // The mcp_* kinds are the patient MCP connector's retried writes, not a phone queue.
+            XCTAssertEqual(Self.queueKinds(in: python),
+                           Self.backendQueueKinds.union(["supplement", "mcp_measurement", "mcp_dose"]),
                            "QUEUE_KINDS changed in app/services/idempotency.py: add the repository wrapper")
         }
 

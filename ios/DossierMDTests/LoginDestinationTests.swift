@@ -2,18 +2,27 @@ import XCTest
 @testable import DossierMD
 
 final class LoginDestinationTests: XCTestCase {
+    private struct ReturnVectors: Decodable {
+        struct Row: Decodable { let input: String; let ios: String }
+        let version: Int
+        let origin: String
+        let cases: [Row]
+    }
+
     func testReturnDestinationVectors() throws {
         let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "return_destinations_v1", withExtension: "json"))
-        let data = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
-        let origin = try XCTUnwrap(data["origin"] as? String)
-        XCTAssertEqual(data["version"] as? Int, 1)
+        // JSONDecoder, not JSONSerialization: the NSString bridge drops a leading U+FEFF, and one
+        // vector is a byte-order mark in front of a valid path.
+        let data = try JSONDecoder().decode(ReturnVectors.self, from: Data(contentsOf: url))
+        let origin = data.origin
+        XCTAssertEqual(data.version, 1)
         XCTAssertEqual(safeAppPath(nil, origin: origin), "/")
-        let rows = try XCTUnwrap(data["cases"] as? [[String: String]])
+        let rows = data.cases
         XCTAssertGreaterThan(rows.count, 200)
         for row in rows {
-            let input = try XCTUnwrap(row["input"])
+            let input = row.input
             let safe = safeAppPath(input, origin: origin)
-            XCTAssertEqual(safe, row["ios"], input)
+            XCTAssertEqual(safe, row.ios, input)
             XCTAssertLessThanOrEqual(safe.utf8.count, 2048)
             XCTAssertEqual(safeAppPath(safe, origin: origin), safe)
         }

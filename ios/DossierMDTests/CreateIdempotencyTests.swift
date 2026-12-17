@@ -13,7 +13,8 @@ import XCTest
 ///
 /// Xcode-only like the rest of DossierMDTests (see ApiServiceAuthTests); uses its `AuthStubURLProtocol`.
 final class CreateIdempotencyTests: XCTestCase {
-    private let tokens = TokenStore()
+    // The refresh is sent only to the base the tokens were minted for, so both use one base.
+    private let tokens = TokenStore(apiBase: { "http://localhost/" })
     private var api: ApiService!
 
     override func setUp() {
