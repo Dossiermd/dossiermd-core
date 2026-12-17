@@ -223,7 +223,10 @@ private struct NutritionBody: View {
         }
     }
 
-    var body: some View {
+    /// The day page and its reads. Split from `body` (which adds the sheets and alerts)
+    /// because as one expression it passed the type checker's time limit.
+    @ViewBuilder
+    private var page: some View {
         let repo = vm.repo
         let captureRead = captures.current(repo)
         let editable = canEdit(session) // read-only viewers get no write affordances
@@ -479,6 +482,13 @@ private struct NutritionBody: View {
                 tz: waterWindow.tz
             )
         }
+    }
+
+    var body: some View {
+        let repo = vm.repo
+        let imperial = usage.value?.nutrition_units == "imperial"
+        let g = goal.value
+        return page
         .sheet(isPresented: $goalsOpen, onDismiss: { focusHost?.dismissed(targetsSheet) }) {
             NutritionTargetsDialog(
                 goal: g,
