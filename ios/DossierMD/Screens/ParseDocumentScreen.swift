@@ -196,7 +196,6 @@ struct ExtractSection: View {
     @State private var labReview = DocumentLabReview(documentId: "")
     @State private var panelReadError: String?
     @State private var refresh = 0
-    @State private var showSavedPanel = false
     @State private var editSavedPanel: LabPanelOut?
     @State private var labReadError: String?
     @State private var labDialogTicket = UUID()
@@ -255,17 +254,23 @@ struct ExtractSection: View {
                     labReview.saved(saved)
                 }
             }
-            if session.flag("labs"), let panel = labReview.savedPanel {
-                MutedText("Saved as a lab panel")
-                Button("Open saved panel") { showSavedPanel.toggle() }.buttonStyle(.bordered)
-                if showSavedPanel {
-                    LabPanelRow(panel: panel, catalog: labCatalog.value,
-                        onEdit: editable ? { editSavedPanel = panel } : nil)
+            if session.flag("labs") {
+                DocumentLabPanelList(review: labReview, editable: editable && processing.denial == nil, catalog: labCatalog.value) { panel in
+                    guard admitted(ticket, labs: true) else { return }
+                    editSavedPanel = panel
                 }
             }
             if let panelReadError {
                 Text(panelReadError).foregroundStyle(Color.brandDestructive)
-                if processing.denial == nil { Button("Retry extraction") { guard admitted(ticket) else { return }; refresh += 1 }.buttonStyle(.bordered) }
+                // Re-reads only the panel list, never the extraction.
+                Button("Try again") { Task { await readLinkedPanels(ticket) } }.buttonStyle(.bordered)
+            }
+            if processing.denial == nil, editable, session.flag("labs"), labReview.canAddAnother, let doc, !doc.exclude_from_processing {
+                DocumentLabPanelButton(repo: repo, fid: fid, doc: doc, session: session, currentSession: currentSession, label: ADD_ANOTHER_LAB_PANEL) { saved in
+                    guard admitted(ticket, labs: true, write: true) else { return }
+                    resultMessage = panelSavedMessage(reviewedAt: (review.doc ?? doc)?.extraction_reviewed_at)
+                    labReview.saved(saved)
+                }
             }
             if let labReadError { Text(labReadError).foregroundStyle(Color.brandDestructive) }
             if session.flag("labs"), labReview.canCreate, panelReadError == nil, let labs = processing.labResults, !labs.candidates.isEmpty {
@@ -308,7 +313,7 @@ struct ExtractSection: View {
                     .foregroundStyle(Color.brandDestructive)
             } else if processing.extract == nil || processing.rows.isEmpty {
                 MutedText(refusedReadings.isEmpty ?
-                    (labReview.savedPanel != nil ? "Lab results are saved in the linked panel above." : processing.labResults?.candidates.isEmpty == false ? "Lab results are ready to review above." : labReadError != nil ? "You can read the original document and add lab results by hand." : "No results recognised. You can read the original document and add lab results by hand.") : "Review the refused reading above.")
+                    (!labReview.linked.isEmpty ? "Lab results are saved in the linked panel above." : processing.labResults?.candidates.isEmpty == false ? "Lab results are ready to review above." : labReadError != nil ? "You can read the original document and add lab results by hand." : "No results recognised. You can read the original document and add lab results by hand.") : "Review the refused reading above.")
             } else if let result = processing.extract {
                 MutedText(
                     editable
@@ -445,13 +450,8 @@ struct ExtractSection: View {
             await repinReview(ticket)
             guard !Task.isCancelled, admitted(ticket), processing.denial == nil else { return }
             if session.flag("labs") {
-                do {
-                    guard admitted(ticket, labs: true) else { return }
-                    let panels = try await previewRead(ticket, labs: true) { try await repo.api.labPanelHistory(fid, memberId: doc?.member_id).items }
-                    guard admitted(ticket, labs: true) else { return }
-                    labReview.panels = panels
-                } catch is CancellationError { return }
-                catch { guard admitted(ticket, labs: true) else { return }; panelReadError = "Couldn't check saved lab panels. Try again." }
+                await readLinkedPanels(ticket)
+                guard !Task.isCancelled else { return }
             }
             do {
                 guard admitted(ticket), processing.accepts(request) else { return }
@@ -571,6 +571,22 @@ struct ExtractSection: View {
         }) else { throw URLError(.timedOut) }
         guard processing.denial == nil, admitted(ticket, labs: labs) else { throw CancellationError() }
         return value
+    }
+
+    /// The family's WHOLE panel history (never one person's); an incomplete read is a failure,
+    /// which offers no create. Also the panel-only "Try again": it never re-reads the extraction.
+    @MainActor private func readLinkedPanels(_ ticket: UUID) async {
+        guard admitted(ticket, labs: true) else { return }
+        panelReadError = nil
+        do {
+            let api = repo.api, family = fid
+            guard let panels = try await OfflinePolicy.withDeadline(OfflinePolicy.readDeadline, {
+                try await api.labPanelHistory(family).completeOrThrow()
+            }) else { throw URLError(.timedOut) }
+            guard admitted(ticket, labs: true) else { return }
+            labReview.panels = panels
+        } catch is CancellationError { return }
+        catch { guard admitted(ticket, labs: true) else { return }; panelReadError = SAVED_PANELS_READ_FAILED }
     }
 
     private func admitted(_ ticket: UUID, labs: Bool = false, write: Bool = false) -> Bool {

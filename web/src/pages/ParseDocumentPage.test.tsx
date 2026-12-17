@@ -23,6 +23,7 @@ const state = vi.hoisted(() => ({
   createMeasurement: vi.fn(),
   updateDocument: vi.fn(),
   createLabPanel: vi.fn(),
+  updateLabPanel: vi.fn(),
   getLabCatalog: vi.fn(),
   listLabPanels: vi.fn(),
   getDocument: vi.fn(),
@@ -63,6 +64,7 @@ vi.mock("@/lib/api", async original => ({
     createMeasurement: state.createMeasurement,
     updateDocument: state.updateDocument,
     createLabPanel: state.createLabPanel,
+    updateLabPanel: state.updateLabPanel,
   },
 }));
 vi.mock("@/components/WriteGate", () => ({
@@ -98,6 +100,7 @@ afterEach(() => {
   state.createMeasurement.mockReset();
   state.updateDocument.mockReset();
   state.createLabPanel.mockReset();
+  state.updateLabPanel.mockReset();
   state.getLabCatalog.mockReset();
   state.listLabPanels.mockReset();
   state.getDocument.mockReset();
@@ -307,7 +310,7 @@ describe("ParseDocumentPage lab report review", () => {
       member_id: "person-1", panel_type_guess: "custom", collected_on: "2025-06-05",
       candidates: [{ analyte: "hba1c", analyte_label: "HbA1c", value: 35, unit: "mmol/mol" }],
     });
-    const saved = { id: "panel-1", member_id: "person-1", document_id: "document-1", results: [] };
+    const saved = { id: "panel-1", member_id: "person-1", document_id: "document-1", panel_name: "Bloods", results: [] };
     state.createLabPanel.mockResolvedValue(saved);
     const view = renderLabReview();
     fireEvent.click(await screen.findByRole("button", { name: "Review 1 lab result" }));
@@ -316,8 +319,7 @@ describe("ParseDocumentPage lab report review", () => {
     expect(screen.queryByRole("button", { name: "Review 1 lab result" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Extract lab results" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Add lab results by hand" })).toBeNull();
-    expect(screen.getByRole("link", { name: "Open saved panel" }).getAttribute("href"))
-      .toBe("/labs/person-1?panel=panel-1");
+    expect(screen.getByRole("button", { name: "Edit saved panel: Bloods" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Refresh suggestions" }));
     await waitFor(() => expect(state.extractDocument).toHaveBeenCalledTimes(2));
     expect(screen.queryByRole("button", { name: "Review 1 lab result" })).toBeNull();
@@ -328,6 +330,62 @@ describe("ParseDocumentPage lab report review", () => {
     expect(await screen.findByText("Saved as a lab panel")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Review 1 lab result" })).toBeNull();
     expect(state.createLabPanel).toHaveBeenCalledTimes(1);
+  });
+
+  const linkedPanel = (id: string, name: string, documentId: string, memberId = "person-1") => ({
+    id, member_id: memberId, document_id: documentId, panel_type: "custom", panel_name: name,
+    collected_on: "2025-06-05", fasting: false, lab_name: null, notes: null,
+    exclude_from_processing: false,
+    results: [{ analyte: "hba1c", value: 40, unit: "mmol/mol", ref_low: null, ref_high: null }],
+  });
+
+  it("lists every panel linked to the document, from the whole family, and edits each by its own id", async () => {
+    state.listLabPanels.mockResolvedValue(historyPageOf([
+      linkedPanel("panel-1", "Lipids", "document-1"),
+      linkedPanel("panel-2", "Kidney", "document-1", "person-2"),
+      linkedPanel("panel-3", "Elsewhere", "document-2"),
+    ]));
+    state.updateLabPanel.mockImplementation(async (_f: string, id: string, body: object) => ({ ...linkedPanel(id, "Kidney", "document-1", "person-2"), ...body }));
+    renderLabReview();
+    expect(await screen.findByRole("button", { name: "Edit saved panel: Lipids" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Edit saved panel: Kidney" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Edit saved panel: Elsewhere" })).toBeNull();
+    // One family-wide read, never keyed to the document's person.
+    expect(state.listLabPanels).toHaveBeenCalledWith("family-1", undefined, expect.anything());
+    expect(screen.queryByRole("button", { name: "Extract lab results" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Add lab results by hand" })).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit saved panel: Kidney" }));
+    expect(await screen.findByRole("heading", { name: "Edit test results" })).toBeTruthy();
+    expect(screen.getByDisplayValue("Kidney")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(state.updateLabPanel).toHaveBeenCalledWith(
+      "family-1", "panel-2", expect.objectContaining({ member_id: "person-2", panel_name: "Kidney" }),
+    ));
+    expect(state.createLabPanel).not.toHaveBeenCalled();
+    expect(state.adoptMember).not.toHaveBeenCalledWith("person-2");
+  });
+
+  it("adds another panel only as a blank manual draft once the list has loaded", async () => {
+    state.listLabPanels.mockResolvedValue(historyPageOf([linkedPanel("panel-1", "Lipids", "document-1")]));
+    state.labExtractDocument.mockResolvedValue({ member_id: "person-1", panel_type_guess: "custom", candidates: [
+      { analyte: "hba1c", analyte_label: "HbA1c", value: 35, unit: "mmol/mol" },
+    ] });
+    renderLabReview();
+    fireEvent.click(await screen.findByRole("button", { name: "Add another lab panel" }));
+    expect(await screen.findByRole("heading", { name: "Record test results" })).toBeTruthy();
+    expect(screen.queryByDisplayValue("35")).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Review \d+ lab result/ })).toBeNull();
+  });
+
+  it("offers Retry and no create when the linked-panel read fails", async () => {
+    state.listLabPanels.mockRejectedValue(new NetworkError());
+    renderLabReview();
+    expect(await screen.findByText("Couldn't check saved lab panels. Try again.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Add another lab panel" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Add lab results by hand" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Extract lab results" })).toBeNull();
   });
 
   it("does not offer another panel while the existing-panel lookup fails", async () => {

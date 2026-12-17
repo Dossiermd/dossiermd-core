@@ -117,7 +117,7 @@ export function DocumentRow({
     (doc.parse_status === "skipped" || doc.parse_status === "failed");
 
   const meta = `${doc.document_date ? `${formatDate(doc.document_date)} · ` : ""}${formatBytes(doc.size_bytes)} · ${PARSE_STATUS_LABELS[doc.parse_status]}`;
-  const extractionNote = servable ? documentExtractionNote(doc, flag("lab_extraction")) : null;
+  const extractionNote = servable ? documentExtractionNote(doc) : null;
 
   return (
     <Card className="overflow-hidden">
