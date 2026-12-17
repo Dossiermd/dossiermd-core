@@ -263,8 +263,8 @@ enum CreateRetryFixtures {
             if context.completions > 0 { return true }
             if let editor, editor !== window.rootViewController, editor.presentingViewController == nil { return true }
             if !inputs.isEmpty {
-                return inputs.allSatisfy { view, _ in
-                    if view.window == nil { return true }
+                return inputs.allSatisfy { label, _ in
+                    guard let view = input(label), view.window != nil else { return true }
                     if let field = view as? UITextField { return field.isEnabled }
                     if let field = view as? UITextView { return field.isEditable }
                     return false

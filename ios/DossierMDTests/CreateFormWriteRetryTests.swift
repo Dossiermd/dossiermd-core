@@ -416,7 +416,7 @@ final class CreateFormWriteRetryTests: XCTestCase {
         for failure in [0, -1, 403] {
             try await runCase(journey: { window, _, site in
                 defer { site.releaseResponse() }
-                func assertHelp() throws {
+                @MainActor func assertHelp() throws {
                     let help = try XCTUnwrap(self.accessible(window).first { $0.accessibilityLabel == "Find a helpline near you" })
                     XCTAssertFalse(help.accessibilityTraits.contains(.notEnabled))
                 }
