@@ -1,10 +1,16 @@
 name: iOS build (compile shakeout, manual)
 # TEMPORARY on this branch only: lets the new ios.yml job be dispatched before ios-gate.yml is on main.
 on:
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      only_testing:
+        type: string
+        default: DossierMDTests
 permissions:
   contents: read
 jobs:
   ios:
     name: Iterate
     uses: ./.github/workflows/ios.yml
+    with:
+      only_testing: ${{ inputs.only_testing }}

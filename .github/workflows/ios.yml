@@ -32,6 +32,10 @@ on:
           pull_request (a push or a manual run always runs in full).
         type: boolean
         default: false
+      only_testing:
+        description: TEMPORARY (iteration only, removed before merge) - the -only-testing target.
+        type: string
+        default: DossierMDTests
 
 permissions:
   contents: read
@@ -296,15 +300,18 @@ jobs:
         timeout-minutes: 60
         env:
           SIMULATOR_UDID: ${{ steps.simulator.outputs.udid }}
+          ONLY_TESTING: ${{ inputs.only_testing }}
         run: |
           set -o pipefail
+          only=()
+          for t in $ONLY_TESTING; do only+=("-only-testing:$t"); done
           xcodebuild test-without-building \
             -project DossierMD.xcodeproj \
             -scheme DossierMD \
             -destination "platform=iOS Simulator,id=$SIMULATOR_UDID" \
             -destination-timeout 120 \
             -derivedDataPath DerivedData \
-            -only-testing:DossierMDTests \
+            "${only[@]}" \
             -parallel-testing-enabled YES \
             -parallel-testing-worker-count 2 \
             -test-timeouts-enabled YES \
