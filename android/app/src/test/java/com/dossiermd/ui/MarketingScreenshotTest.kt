@@ -304,6 +304,8 @@ class MarketingScreenshotTest {
         }
         compose.awaitText("Meridian Labs")
         compose.awaitText("Free T4")
+        // The trend loads after the panels, and its range chips show only once the chart has points.
+        compose.waitUntilShowing(20_000) { compose.onAllNodesWithText("All").fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithText("All").performClick()
         compose.waitUntil(20_000) { compose.onAllNodesWithText("Add another reading", substring = true).fetchSemanticsNodes().isEmpty() }
         compose.waitForIdle()

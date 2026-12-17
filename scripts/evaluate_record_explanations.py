@@ -81,6 +81,8 @@ def _load_generator(path: str) -> CandidateGenerator:
     module_name, separator, attribute = path.partition(":")
     if not separator or not module_name or not attribute:
         raise ValueError("generator must use module:function syntax")
+    # Semgrep: developer tool; the generator is named on its own command line.
+    # nosemgrep: non-literal-import
     generator = getattr(importlib.import_module(module_name), attribute)
     if not callable(generator):
         raise TypeError("generator entry point must be callable")

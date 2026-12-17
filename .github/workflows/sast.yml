@@ -42,7 +42,15 @@ jobs:
         #   workflow in the same repository — no third-party callee, no trust boundary.
         # - python37-compatibility: pyproject pins requires-python >= 3.12; py3.6
         #   backwards-compatibility advice does not apply.
+        # - gcm-detection: matches the text "GCM" and asks for a nonce review. Every AES-GCM
+        #   seal draws a fresh random 12-byte nonce; a fixed one is passed only by the shared test
+        #   vectors.
+        # - uv-missing-dependency-cooldown: the release cooldown lives in python-lock.toml and
+        #   is applied by scripts/lock_python.py, not in pyproject's [tool.uv].
+        # Single findings judged safe carry a `nosemgrep: <rule> -- <reason>` comment.
         run: >
           semgrep ci
           --exclude-rule yaml.github-actions.security.secrets-inherit.secrets-inherit
           --exclude-rule python.lang.compatibility.python37.python37-compatibility-importlib2
+          --exclude-rule kotlin.lang.security.gcm-detection.gcm-detection
+          --exclude-rule package_managers.uv.uv-missing-dependency-cooldown.uv-missing-dependency-cooldown

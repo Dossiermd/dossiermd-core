@@ -71,6 +71,10 @@ class ChangeEmailSessionTest {
         MockResponse().setResponseCode(code).setHeader("Content-Type", "application/json").setBody(body)
 
     /** A real repository over [server], answered by [answer]; FakeApi cannot drop a socket. */
+    // The dialog reads the 2FA status for the passkey re-auth rule; that read is not an account action.
+    private fun nextAction(timeoutMs: Long = 2_000): RecordedRequest? =
+        generateSequence { server.takeRequest(timeoutMs, TimeUnit.MILLISECONDS) }.firstOrNull { it.path != "/auth/2fa/status" }
+
     private fun repoOver(vault: OfflineVault? = null, answer: (RecordedRequest) -> MockResponse): DossierMDRepository {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse = answer(request)
@@ -249,8 +253,8 @@ class ChangeEmailSessionTest {
         compose.onNodeWithContentDescription("6-digit code").performTextInput(" 012-345 ")
         compose.onNodeWithText("Confirm").performClick()
         compose.waitUntil(5_000) { changed == 1 }
-        assertEquals("/auth/change-email", server.takeRequest(2, TimeUnit.SECONDS)?.path)
-        val confirm = requireNotNull(server.takeRequest(2, TimeUnit.SECONDS))
+        assertEquals("/auth/change-email", nextAction()?.path)
+        val confirm = requireNotNull(nextAction())
         assertEquals("/auth/email/confirm", confirm.path)
         assertEquals("012345", Gson().fromJson(confirm.body.readUtf8(), com.dossiermd.data.ConfirmEmailRequest::class.java).code)
     }
@@ -349,7 +353,7 @@ class ChangeEmailSessionTest {
         compose.onNodeWithText("Confirm").assertIsNotEnabled()
         compose.onNodeWithText(RESEND_COPY).assertIsNotEnabled()
         compose.onNodeWithContentDescription("6-digit code").assertIsNotEnabled()
-        assertEquals(0, server.requestCount)
+        assertNull(nextAction(timeoutMs = 200))
     }
 
     @Test fun codeConfirmationAndResendAreDisabledOffline() {
@@ -362,7 +366,7 @@ class ChangeEmailSessionTest {
         compose.onNodeWithText("Confirm").assertIsNotEnabled()
         compose.onNodeWithText(RESEND_COPY).assertIsNotEnabled()
         compose.onNodeWithContentDescription("6-digit code").assertIsNotEnabled()
-        assertEquals(0, server.requestCount)
+        assertNull(nextAction(timeoutMs = 200))
     }
 
     @Test fun verifyingTheCurrentAddressRefetchesMeAndKeepsTheSession() {

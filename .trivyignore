@@ -1,0 +1,12 @@
+# Reviewed Trivy exceptions for the filesystem scan in .github/workflows/security.yml.
+# Each entry says why the finding cannot reach a user; drop it once the fix ships upstream.
+
+# torch: crafted checkpoint files can corrupt memory under torch.load(weights_only=True).
+# The ai/ sidecar loads only the models fetched at image build time, never an uploaded file.
+# pip-audit carries the same reasoning (PYSEC-2026-2286 / PYSEC-2026-1856).
+CVE-2026-24747
+
+# @faker-js/faker: helpers.fake() templates can run code. postman-collection pins faker 5.5.3
+# exactly and breaks on newer majors; it only runs while building the docs site, over our own
+# openapi.json, and nothing from it ships in the site.
+CVE-2026-73231

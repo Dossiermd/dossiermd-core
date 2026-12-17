@@ -5,3 +5,20 @@
 # no user-controlled data path here; excluding the versions dir from SAST avoids a perennial
 # stream of false positives without losing meaningful coverage.
 migrations/versions/
+
+# Test code and test helpers. Semgrep's own default ignore list skips tests; a custom
+# .semgrepignore replaces that default, so it is restored here. Tests deliberately use weak
+# keys, fixed secrets, raw SQL, pickle and crafted input to exercise refusals, and none of it
+# ships. Secret scanning (TruffleHog, Trivy) still reads these paths.
+tests/
+web/src/test/
+**/e2e/
+android/app/src/test/
+android/app/src/androidTest/
+ios/DossierMDTests/
+ios/DossierMDUITests/
+ios/FoundationRecordExplanationTests/
+*.test.ts
+*.test.tsx
+*.test.mjs
+*.spec.ts

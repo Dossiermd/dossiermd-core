@@ -48,6 +48,8 @@ compose=(docker compose -p "$E2E_CLINICAL_PROJECT"
   -f "$root/web/e2e/docker-compose.clinical.yml")
 
 random_secret() { python3 -c 'import base64, os; print(base64.b64encode(os.urandom(32)).decode())'; }
+# URL-safe, for the tokens and the Postgres password (which sits inside a database URL).
+random_token() { python3 -c 'import secrets; print(secrets.token_urlsafe(32))'; }
 mask() { if [ -n "${GITHUB_ACTIONS:-}" ]; then echo "::add-mask::$1"; fi; }
 
 web_pid=""
@@ -70,11 +72,19 @@ master_key="$(random_secret)"
 jwt_secret="$(random_secret)"
 mask "$master_key"
 mask "$jwt_secret"
+# Compose refuses to start without these (docker-compose.yml's required variables).
+compose_secrets=""
+for name in DM_POSTGRES_PASSWORD DM_KMS_SERVICE_TOKEN DM_KMS_WORKER_TOKEN DM_KMS_PROBE_TOKEN DM_AI_SERVICE_TOKEN; do
+  value="$(random_token)"
+  mask "$value"
+  compose_secrets+="$name=$value"$'\n'
+done
 env_created=1
 {
   printf 'DM_MASTER_KEY=%s\n' "$master_key"
   printf 'DM_JWT_SECRET=%s\n' "$jwt_secret"
   printf 'DM_KMS_BACKEND=local\n'
+  printf '%s' "$compose_secrets"
 } > .env
 chmod 600 .env
 umask 022

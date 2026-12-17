@@ -2,7 +2,7 @@ name: Web SPA
 
 # The patient web SPA's lint/build/unit-test/storybook job, in ONE definition, called by:
 #
-#   * web-gate.yml — the pre-merge gate on every pull request
+#   * ci.yml — the pre-merge checks on every pull request
 #   * any post-merge run on the default branch that must cover the web app
 #
 # Reusable rather than copied for the reason backend.yml and android.yml give: a drifted copy
@@ -11,10 +11,10 @@ name: Web SPA
 # Until the gate existed the web unit tests (vitest) ran only after merge, so a web dependency
 # bump could pass every pull-request check and turn the default branch red (jsdom 31, 2026-12-08).
 #
-# `scope_to_changes` keeps the gate affordable (~45 min on a loaded runner). The skip is a
-# STEP-level condition, never a job-level one: a job that does not run produces no check run,
-# and a required check that never appears leaves the pull request waiting forever — the trap
-# viewer-gate.yml documents.
+# `scope_to_changes` keeps the gate affordable (~45 min on a loaded runner). The `web` job's
+# skip is a step-level condition, because the always-run boundary checks share the job; the
+# unit-test shards and the coverage job skip as whole jobs, which ci.yml's "CI passed" counts
+# as passed.
 
 on:
   workflow_call:
@@ -31,9 +31,11 @@ permissions:
 
 jobs:
   web:
-    name: Web SPA (lint + build + coverage + storybook)
+    name: Web SPA (lint + build + pages + storybook)
     # This job reads no secrets — keep it that way.
     runs-on: ubuntu-latest
+    outputs:
+      run: ${{ steps.scope.outputs.run }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -56,7 +58,7 @@ jobs:
       - name: Patient date and clock formatting boundary
         working-directory: web
         run: npm run check:formatting
-      # Always runs, so the check run always exists and can be a required check.
+      # Always runs: it decides whether the rest of the job does.
       - name: Decide whether this change can affect the web suite
         id: scope
         env:
@@ -81,7 +83,7 @@ jobs:
           # the country policy (app/data/), the viewer's Tailwind config and committed dist,
           # the brand sources, and the boundary scripts. A here-string, not `printf | grep -q`
           # (under pipefail that pipeline can fail on an early match; android.yml explains).
-          pattern='^(web/|shared/|viewer/|brand/|scripts/|tests/fixtures/|app/data/|app/export/viewer_assets/|openapi\.json$|package(-lock)?\.json$|\.github/workflows/(web|web-gate|ci)\.yml$)'
+          pattern='^(web/|shared/|viewer/|brand/|scripts/|tests/fixtures/|app/data/|app/export/viewer_assets/|openapi\.json$|package(-lock)?\.json$|\.github/workflows/(web|ci)\.yml$)'
           if grep -qE "$pattern" <<<"$changed"; then
             echo "run=true" >> "$GITHUB_OUTPUT"
             echo "web-relevant files changed:"
@@ -116,13 +118,12 @@ jobs:
         if: steps.scope.outputs.run == 'true'
         working-directory: web
         run: npm run build
-      # Vitest component + lib tests (jsdom) WITH coverage. The src/lib thresholds
-      # (vitest.config.ts) are BLOCKING, so the drift-prone client-logic twins can't
-      # regress below their floor. Excludes the page-story file (run separately below).
-      - name: Unit tests with coverage
+      # The one unit test that reads the build output (dist/, dist-policy/), so it runs here,
+      # after the build, and the shards below leave it out.
+      - name: Built browser policy test
         if: steps.scope.outputs.run == 'true'
         working-directory: web
-        run: npm run test:coverage
+        run: npx vitest run src/browserPolicy.test.ts
       # Page-story smoke + a11y: every patient PAGE renders in jsdom via composeStories
       # (withApp supplies mock Query/Router/Auth/Unit context + a seeded offline cache).
       # Full-page trees are memory-heavy, so this runs as its own high-memory process,
@@ -139,3 +140,87 @@ jobs:
         if: steps.scope.outputs.run == 'true'
         working-directory: web
         run: npm run build-storybook
+
+  unit:
+    # The vitest suite (excluding the page stories, run above), split over four runners. It runs
+    # one worker per runner (vitest.config.ts `maxWorkers: 1`), so in one job it took ~23 min.
+    # Each shard writes a blob report; `coverage` merges them.
+    name: Web unit tests ${{ matrix.shard }}/${{ strategy.job-total }}
+    needs: web
+    if: needs.web.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      # Every shard finishes, so one red run shows all its failures.
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Load the extension tree
+        run: python3 scripts/load_extension_env.py
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Build the shared package
+        run: npm --prefix shared ci --ignore-scripts && npm --prefix shared run build
+      - name: Install web dependencies
+        working-directory: web
+        run: npm ci --ignore-scripts
+      - name: Unit tests (this shard)
+        working-directory: web
+        env:
+          # One shard's slice of the coverage would always fall short of the floors, which are
+          # held once over the merged report (vitest.config.ts).
+          DM_VITEST_SHARD: "1"
+          SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
+        run: npx vitest run --coverage --exclude src/stories.pages.test.tsx --exclude src/browserPolicy.test.ts --shard="$SHARD" --reporter=blob
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: web-vitest-blob-${{ matrix.shard }}
+          path: web/.vitest/blob/
+          if-no-files-found: error
+          retention-days: 3
+
+  coverage:
+    # Unit tests + coverage over every shard: the merged report fails on any failed test, and the
+    # `src/lib` floors (vitest.config.ts) are BLOCKING here, so the drift-prone client-logic twins
+    # can't regress below their floor.
+    name: Web unit tests and coverage
+    needs: [web, unit]
+    if: needs.web.outputs.run == 'true' && !cancelled()
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Refuse unless every shard succeeded
+        env:
+          SHARDS: ${{ needs.unit.result }}
+        run: test "$SHARDS" = success
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Load the extension tree
+        run: python3 scripts/load_extension_env.py
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Build the shared package
+        run: npm --prefix shared ci --ignore-scripts && npm --prefix shared run build
+      - name: Install web dependencies
+        working-directory: web
+        run: npm ci --ignore-scripts
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: web-vitest-blob-*
+          merge-multiple: true
+          path: web/.vitest/blob
+      - name: Merge the shards' reports and hold the coverage floors
+        working-directory: web
+        run: npx vitest run --merge-reports=.vitest/blob --coverage --exclude src/stories.pages.test.tsx --exclude src/browserPolicy.test.ts

@@ -63,6 +63,8 @@ async def _request_range(prefix: str) -> bytes:
 async def lookup_pwned_password(candidate: str) -> bool | None:
     if get_settings().deployment_kind == "hosted":
         return None
+    # Semgrep: the breached-password range API is keyed by SHA-1; not used for security.
+    # nosemgrep: insecure-hash-algorithm-sha1
     digest = hashlib.sha1(candidate.encode("utf-8"), usedforsecurity=False).hexdigest().upper()
     try:
         body = await _request_range(digest[:5])

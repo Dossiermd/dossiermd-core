@@ -16,6 +16,7 @@ import { api, ApiError, NetworkError } from "@/lib/api";
 import { AuthContext } from "@/providers/AuthProvider";
 import { LoginPage } from "./LoginPage";
 import { accountPolicy } from "@/components/AccountAcceptanceFields.fixtures";
+import { eeWeb } from "#extension/web";
 
 it("holds only password sign-in for the advertised wait and enables explicit Retry", async () => {
   vi.useFakeTimers();
@@ -286,7 +287,8 @@ describe("LoginPage on a network that isn't answering", () => {
     expect(await screen.findByText("forgot password page")).toBeTruthy();
   });
 
-  it("aDemoStartThatCannotReachTheServerSaysSo", async () => {
+  // The demo entrance is the hosted extension's slot (eeWeb.LoginDemoEntry).
+  it.skipIf(eeWeb.LoginDemoEntry === null)("aDemoStartThatCannotReachTheServerSaysSo", async () => {
     vi.spyOn(api, "instanceInfo").mockResolvedValue({ demo_enabled: true } as Awaited<
       ReturnType<typeof api.instanceInfo>
     >);
@@ -435,7 +437,6 @@ describe("LoginPage destination handoff", () => {
     expect((await screen.findByRole("status")).textContent).toBe(
       "/settings#plan",
     );
-    expect(api.instanceInfo).toHaveBeenCalled();
   });
 });
 
@@ -449,7 +450,8 @@ it.each([
   expect(screen.getByRole("status").textContent).toBe(message);
 });
 
-describe("LoginPage demo intent", () => {
+// The demo entrance and its signed-in notice are the hosted extension's slots.
+describe.skipIf(eeWeb.LoginDemoEntry === null)("LoginPage demo intent", () => {
   it.each([{ user: { is_demo: false } as AuthValue["user"] },
     { user: { is_demo: true } as AuthValue["user"] }, { sessionUnverified: true }])(
     "protects a live/demo/unverified identity: %j", async (state) => {
@@ -469,6 +471,16 @@ describe("LoginPage demo intent", () => {
     expect(screen.queryByRole("button", { name: "Sign in" })).toBeNull();
     expect(screen.queryByRole("button", { name: /demo/i })).toBeNull();
   });
+});
+
+it.skipIf(eeWeb.LoginDemoEntry !== null)("a build without the demo slot offers no demo, and a signed-in visitor a way back", async () => {
+  vi.spyOn(api, "instanceInfo").mockResolvedValue({ demo_enabled: true });
+  const mint = vi.spyOn(api, "demoSession");
+  renderLogin(authStub({ user: { is_demo: false } as AuthValue["user"] }));
+  expect(screen.getByRole("link", { name: "Return to my record" }).getAttribute("href")).toBe("/");
+  expect(screen.queryByRole("button", { name: /demo/i })).toBeNull();
+  expect(api.instanceInfo).not.toHaveBeenCalled();
+  expect(mint).not.toHaveBeenCalled();
 });
 
 it.each([false, true])("uses copied owner code through password/factor to /people with ordinary wait = %s", async waiting => {

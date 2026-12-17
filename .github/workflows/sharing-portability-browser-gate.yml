@@ -1,17 +1,12 @@
 name: Sharing portability browser
 on:
-  pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_call: {}
   workflow_dispatch: {}
 permissions:
   contents: read
-concurrency:
-  group: sharing-portability-browser-${{ github.ref }}
-  cancel-in-progress: true
 jobs:
   browser:
     name: sharing-portability-browser
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     # It reads no secret — keep it that way.
     runs-on: ubuntu-latest
     timeout-minutes: 25

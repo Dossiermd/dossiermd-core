@@ -171,6 +171,7 @@ def _incomplete() -> ColumnElement[bool]:
     # index predicate ``ix_restore_replays_incomplete``, so the planner can use it. The
     # parentheses are essential: an OR chain ANDed with a family filter must not bind
     # the filter to its last term only.
+    # nosemgrep: avoid-sqlalchemy-text -- INCOMPLETE_SQL is a module constant
     return text(f"({INCOMPLETE_SQL})")  # type: ignore[return-value]
 
 
@@ -241,6 +242,8 @@ async def acquire_exclusive(connection: AsyncConnection) -> None:
             await connection.begin()
         try:
             await connection.execute(
+                # Semgrep: an integer constant; SET cannot take a bound parameter.
+                # nosemgrep: avoid-sqlalchemy-text
                 text(f"SET LOCAL lock_timeout = '{int(RESTORE_EXCLUSIVE_WAIT_MS)}ms'")
             )
             await connection.execute(_EXCLUSIVE_SQL, _LOCK_PARAMS)

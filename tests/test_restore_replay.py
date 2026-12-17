@@ -346,6 +346,9 @@ async def test_online_sqlite_recovery_is_refused(client, monkeypatch, tmp_path, 
         await cli._restore(args)
         assert f"restored family {case.family_id}" in capsys.readouterr().err
     else:
+        # worker.main bound `SessionLocal` at import: without this its startup reads reach the
+        # real database's engine, whose pooled connection belongs to an earlier test's loop.
+        monkeypatch.setattr(worker, "SessionLocal", db.SessionLocal)
         monkeypatch.setattr(restore, "_sqlite_offline_test_gate", True)
         async with recovery_scope():
             await _restore(backup, case, "v2")

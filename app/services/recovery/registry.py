@@ -706,6 +706,7 @@ def unclassified() -> list[str]:
         if policy is None and any(SCHEDULE_COLUMN.match(c.name) for c in table.c):
             out.append(f"{table.name}:schedule")
     for table_name, (module, attribute) in KIND_SOURCES.items():
+        # nosemgrep: non-literal-import -- module names come from the KIND_SOURCES constant
         for kind in getattr(importlib.import_module(module), attribute):
             if (table_name, kind) not in KIND_POLICIES:
                 out.append(f"{table_name}:kind={kind}")

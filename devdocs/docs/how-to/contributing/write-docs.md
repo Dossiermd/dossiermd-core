@@ -30,6 +30,11 @@ pull request.
    The site is on `http://localhost:7406` and reloads when you save a page. From the repository
    root, `npm run dev:devdocs` does the same.
 
+Every merge to `main` rebuilds the site and publishes it at
+[docs.dossiermd.com](https://docs.dossiermd.com) through the
+[Docs site deploy](gh:.github/workflows/docs-pages.yml) workflow. There is one version for now,
+and it follows `main`.
+
 ## Where a page goes
 
 The site follows [Diátaxis](https://diataxis.fr/). Each page does one of four jobs, and each job

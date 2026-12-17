@@ -63,6 +63,7 @@ class CreateKeyRotationOnDeleteTest {
 
         // The surface is locked on the frozen request: the existing reminder cannot be cleared, the
         // schedule cannot be edited, and a second create is not offered under a new key.
+        compose.awaitText("Clear reminder")
         compose.onNodeWithText("Clear reminder", substring = false).assertIsNotEnabled()
         compose.onNodeWithText("Edit schedule", substring = false).assertIsNotEnabled()
         compose.onNode(hasText("Retry reminder", substring = false) and hasClickAction()).assertExists()

@@ -124,7 +124,9 @@ def test_backend_scope_separates_dependency_changes_and_fails_open(tmp_path) -> 
         ("app/main.py", "false", "pull_request", False, "true", "true"),
         ("unrelated/file.txt", "true", "push", False, "true", "true"),
         ("", "true", "pull_request", True, "true", "true"),
-        (".github/workflows/security.yml", "true", "pull_request", False, "true", "false"),
+        # The workflow that runs every lane runs the whole suite; other CI files run a subset
+        # (test_backend_scope_runs_only_client_readers_for_a_client_only_change).
+        (".github/workflows/ci.yml", "true", "pull_request", False, "true", "false"),
         (".githooks/pre-commit", "true", "pull_request", False, "true", "false"),
         ("sha-local-artifact", "true", "pull_request", False, "true", "false"),
         ("unrelated/sha-local-artifact", "true", "pull_request", False, "false", "false"),
@@ -206,6 +208,8 @@ def test_backend_scope_separates_dependency_changes_and_fails_open(tmp_path) -> 
             "android/app/src/main/java/com/dossiermd/ui/SleepScreen.kt\nguides/ISSUE_GUIDE.md",
             "true",
         ),
+        # A CI-only change runs the tests that read CI files.
+        (".github/workflows/security.yml\n.github/scripts/cla.cjs", "true"),
     ],
 )
 def test_backend_scope_runs_only_client_readers_for_a_client_only_change(tmp_path, changed, run):
@@ -288,7 +292,8 @@ def test_backend_suite_runs_in_hash_shards() -> None:
     # A public workflow runs on GitHub's runners only: a fork pull request must never reach
     # a self-hosted machine.
     for name, job in jobs.items():
-        assert job["runs-on"] == "ubuntu-latest", name
+        if "uses" not in job:
+            assert job["runs-on"] == "ubuntu-latest", name
 
 
 def test_network_lock_gate_runs_after_tests_even_after_failure() -> None:
@@ -389,11 +394,10 @@ def test_viewer_scope_runs_only_for_viewer_inputs_and_fails_open(tmp_path) -> No
     workflow = yaml.safe_load((WORKFLOWS / "viewer-gate.yml").read_text())
     steps = workflow["jobs"]["viewer"]["steps"]
     scope = next(step for step in steps if step.get("id") == "scope")
-    # The job always runs and reports on a ready PR (it is THE required check); only the work is
-    # skipped. Its one job-level condition is the draft skip, which blocks nothing (see below).
-    assert workflow["jobs"]["viewer"]["if"] == (
-        "github.event_name != 'pull_request' || !github.event.pull_request.draft"
-    )
+    # The job always runs on a ready PR; only the work is skipped. Its caller in ci.yml holds the
+    # draft skip, which blocks nothing (see below).
+    assert "if" not in workflow["jobs"]["viewer"]
+    assert ci_caller("viewer-gate.yml")["if"] == DRAFT_SKIP
     after = steps[steps.index(scope) + 1 :]
     assert all(
         step.get("if") in ("steps.scope.outputs.run == 'true'", "failure()") for step in after
@@ -553,20 +557,28 @@ def _run_with_runs(tmp_path: Path, script: str, runs: list[dict], **env: str):
 # Draft pull requests run no gate (Actions-minute cost, pre-launch): work in a draft, mark it
 # ready for the final checks. The skip is job-level so a draft push bills nothing; a draft cannot
 # be merged, so the check it leaves missing blocks nothing; `ready_for_review` re-runs the gate.
-PR_GATES = (
-    "backend-gate.yml",
-    "android-gate.yml",
-    "ios-gate.yml",
-    "viewer-gate.yml",
-    "docs-gate.yml",
-    "api-compat-gate.yml",
-    "browser-session-policy.yml",
-    "sharing-portability-browser-gate.yml",
-    "web-browser-gate.yml",
-    "web-gate.yml",
-    "clinical-correctness-gate.yml",
-    "secret-scan.yml",
-)
+#
+# The core's one pull_request gate is ci.yml: every lane is a reusable workflow it calls, and its
+# `CI passed` job is the one required check.
+PR_GATES = ("ci.yml",)
+# The lanes ci.yml calls. None of them runs on pull_request by itself.
+CI_LANES = {
+    "backend": "backend.yml",
+    "android": "android.yml",
+    "ios": "ios.yml",
+    "web": "web.yml",
+    "viewer": "viewer-gate.yml",
+    "docs": "docs-gate.yml",
+    "api-compat": "api-compat-gate.yml",
+    "secret-scan": "secret-scan.yml",
+    "sharing-portability": "sharing-portability-browser-gate.yml",
+    "web-browser": "web-browser.yml",
+    "browser-session-policy": "browser-session-policy.yml",
+    "clinical": "clinical-correctness-gate.yml",
+}
+# The lanes that start the whole app and skip when scripts/ci_changes.py says nothing the app runs
+# changed. Every other lane decides for itself (its scope step) and only skips drafts here.
+APP_LANES = {"web-browser", "browser-session-policy"}
 # An extension tree's own pull_request gates, listed beside its tests.
 try:
     _EXTENSION_PR_GATES = extension_tests("ci_inputs").PR_GATES
@@ -581,7 +593,14 @@ except ImportError:
     NOT_GATES = {}
 
 
-@pytest.mark.parametrize("filename", PR_GATES)
+def ci_caller(filename: str) -> dict:
+    """The ci.yml job that calls this lane."""
+    jobs = yaml.safe_load((WORKFLOWS / "ci.yml").read_text())["jobs"]
+    (job,) = [job for job in jobs.values() if job.get("uses") == f"./.github/workflows/{filename}"]
+    return job
+
+
+@pytest.mark.parametrize("filename", _EXTENSION_PR_GATES)
 def test_gates_skip_draft_pull_requests_and_run_when_marked_ready(filename: str) -> None:
     check_draft_aware_gate(filename)
 
@@ -600,6 +619,73 @@ def check_draft_aware_gate(filename: str) -> None:
         assert job["if"] == DRAFT_SKIP, (filename, name)
 
 
+def test_ci_runs_every_lane_on_ready_pull_requests_and_skips_drafts() -> None:
+    workflow = yaml.safe_load((WORKFLOWS / "ci.yml").read_text())
+    triggers = workflow[True]
+    assert set(triggers["pull_request"]) == {"types"}, "no path filter on the one gate"
+    assert set(triggers["pull_request"]["types"]) == {
+        "opened",
+        "synchronize",
+        "reopened",
+        "ready_for_review",
+    }
+    assert "workflow_dispatch" in triggers
+    assert workflow["permissions"] == {"contents": "read"}
+    # A new push cancels the run in progress for the same pull request.
+    assert workflow["concurrency"] == {
+        "group": "ci-${{ github.event.pull_request.number || github.ref }}",
+        "cancel-in-progress": True,
+    }
+    jobs = workflow["jobs"]
+    lanes = {name: job["uses"] for name, job in jobs.items() if "uses" in job}
+    assert lanes == {name: f"./.github/workflows/{f}" for name, f in CI_LANES.items()}
+    assert jobs["changes"]["if"] == DRAFT_SKIP
+    for name in CI_LANES:
+        job = jobs[name]
+        assert "continue-on-error" not in job and "secrets" not in job, name
+        if name in APP_LANES:
+            # The draft skip reaches them through `changes`, which a draft skips.
+            assert job["needs"] == "changes", name
+            assert job["if"] == "needs.changes.outputs.app == 'true'", name
+        else:
+            assert job["if"] == DRAFT_SKIP and "needs" not in job, name
+
+
+def test_ci_passed_needs_every_job_and_fails_on_anything_but_success_or_skip() -> None:
+    workflow = yaml.safe_load((WORKFLOWS / "ci.yml").read_text())
+    jobs = workflow["jobs"]
+    passed = jobs["passed"]
+    assert passed["name"] == "CI passed"
+    # A lane missing here could fail without failing the required check.
+    assert set(passed["needs"]) == set(jobs) - {"passed"}
+    # Runs after a failed lane (which would otherwise skip it, and a skipped required check
+    # passes); only a draft skips it.
+    assert passed["if"] == "${{ !cancelled() && (" + DRAFT_SKIP + ") }}"
+    (step,) = passed["steps"]
+    assert step["env"] == {"RESULTS": "${{ toJSON(needs) }}"}
+    for results, code in (
+        ({"a": "success", "b": "skipped"}, 0),
+        ({"a": "success", "b": "failure"}, 1),
+        ({"a": "cancelled"}, 1),
+    ):
+        env = {**os.environ, "RESULTS": json.dumps({k: {"result": v} for k, v in results.items()})}
+        out = subprocess.run(  # noqa: S603 — fixed interpreter, the workflow's own script
+            ["bash", "-c", step["run"]],  # noqa: S607
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert out.returncode == code, (results, out.stdout, out.stderr)
+
+
+def test_ci_lanes_are_reusable_and_run_on_no_pull_request_of_their_own() -> None:
+    for filename in CI_LANES.values():
+        triggers = yaml.safe_load((WORKFLOWS / filename).read_text())[True]
+        assert "workflow_call" in triggers, filename
+        assert "pull_request" not in triggers and "pull_request_target" not in triggers, filename
+
+
 def test_every_pull_request_workflow_is_a_draft_aware_gate() -> None:
     for path in sorted(WORKFLOWS.glob("*.yml")):
         triggers = yaml.safe_load(path.read_text()).get(True)
@@ -615,13 +701,14 @@ def test_api_compat_gate_always_reports_and_compares_with_the_merge_base(tmp_pat
     assert workflow["permissions"] == {"contents": "read"}
     # No path filter and no scope step: the job is seconds long, and a required check must
     # always produce a check run on a ready pull request.
-    assert set(workflow[True]["pull_request"]) == {"types"}
+    assert "pull_request" not in workflow[True]
+    assert ci_caller("api-compat-gate.yml")["if"] == DRAFT_SKIP
     assert workflow[True]["workflow_dispatch"]["inputs"]["base"]["default"] == ""
+    assert workflow[True]["workflow_call"]["inputs"]["base"]["default"] == ""
     assert list(workflow["jobs"]) == ["compat"]
     job = workflow["jobs"]["compat"]
-    # The required-check name the owner adds to branch protection.
     assert job["name"] == "OpenAPI compatibility (released clients)"
-    assert job["if"] == DRAFT_SKIP
+    assert "if" not in job
     assert job["runs-on"] == "ubuntu-latest"
     assert not {"permissions", "continue-on-error", "services", "container"} & job.keys()
     checkout, load, check = job["steps"]
@@ -684,7 +771,8 @@ def test_browser_session_gate_uses_locked_local_harness_and_failure_only_artifac
     workflow = yaml.safe_load((WORKFLOWS / "browser-session-policy.yml").read_text())
     job = workflow["jobs"]["browser"]
     assert job["name"] == "browser-session-policy"
-    assert job["if"] == DRAFT_SKIP
+    assert "if" not in job
+    assert ci_caller("browser-session-policy.yml")["needs"] == "changes"
     assert workflow["permissions"] == {"contents": "read"}
     assert all("@sha256:" in service["image"] for service in job["services"].values())
     steps = job["steps"]
@@ -802,7 +890,8 @@ def test_sharing_browser_gate_env_passes_startup_validation(monkeypatch):
 def test_sharing_browser_scope_and_safe_runtime(tmp_path):
     workflow = yaml.safe_load((WORKFLOWS / "sharing-portability-browser-gate.yml").read_text())
     job = workflow["jobs"]["browser"]
-    assert job["if"] == DRAFT_SKIP
+    assert "if" not in job
+    assert ci_caller("sharing-portability-browser-gate.yml")["if"] == DRAFT_SKIP
     assert workflow["permissions"] == {"contents": "read"}
     assert all("@sha256:" in service["image"] for service in job["services"].values())
     steps = job["steps"]

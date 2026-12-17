@@ -809,6 +809,8 @@ def _run_tick_warnings(st: RecoveryHsmState) -> int:
         else:
             delivered += 1
         with st.lock:
+            # Semgrep: columns is one of two fixed strings; hold_id is bound.
+            # nosemgrep: sqlalchemy-execute-raw-query
             st.conn.execute(
                 f"UPDATE recovery_holds SET {columns} WHERE hold_id = ?",  # noqa: S608 - fixed text
                 (hold_id,),

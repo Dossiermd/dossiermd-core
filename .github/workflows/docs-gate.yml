@@ -19,13 +19,9 @@ name: Docs gate
 # Draft pull requests skip the job, and a pull request touching none of the inputs
 # short-circuits at the scope STEP — both for the reasons written up in viewer-gate.yml.
 on:
-  pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_call: {}
   workflow_dispatch: {}
 
-concurrency:
-  group: docs-gate-${{ github.ref }}
-  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -33,7 +29,6 @@ permissions:
 jobs:
   docs:
     name: Docs site (links + prose + types + lab tests + build)
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     # This job reads no secrets — keep it that way.
     runs-on: ubuntu-latest
     steps:

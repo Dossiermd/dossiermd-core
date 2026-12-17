@@ -24,6 +24,7 @@ def outcomes(directories: list[Path]) -> dict[str, list[bool]]:
     for directory in directories:
         for report in sorted(directory.glob("**/*.xml")):
             try:
+                # nosemgrep: use-defused-xml-parse -- parses this build's own test reports
                 root = ET.parse(report).getroot()  # noqa: S314 — our own build's test reports
             except ET.ParseError:
                 continue

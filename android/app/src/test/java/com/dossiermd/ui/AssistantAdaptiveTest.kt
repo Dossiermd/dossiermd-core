@@ -398,6 +398,11 @@ class AssistantAdaptiveTest {
                 detailReads(api, THREAD_B_ID) > detailBeforeRestore &&
                 compose.countOf(RESTORED_B_ANSWER) > 0
         }
+        // The restored history list can land a frame after the answer on a busy runner.
+        compose.waitUntilShowing(20_000) {
+            compose.onAllNodes(hasText(THREAD_B_TITLE, substring = false) and isSelectable())
+                .fetchSemanticsNodes().isNotEmpty()
+        }
         threadRow(THREAD_B_TITLE).assertIsSelected()
         threadRow(THREAD_A_TITLE).assertIsNotSelected()
         compose.onNodeWithText(RESTORED_B_ANSWER, substring = false).assertExists()

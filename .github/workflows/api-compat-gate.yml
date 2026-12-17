@@ -17,25 +17,23 @@ name: API compatibility gate
 # to compare with.
 #
 # No path scoping: the job is a checkout and a third of a second of standard-library Python, so
-# a scope step would save nothing, and the job always runs on a ready pull request — a job that
-# does not run produces no check run, and a required check would then wait forever
-# (viewer-gate.yml).
+# a scope step would save nothing.
 #
-# TO MAKE THIS A GATE RATHER THAN A SIGNAL it must be added to the branch protection rule for
-# the default branch as a required status check, under exactly this name:
-#
-#     OpenAPI compatibility (released clients)
-#
-# DRAFT PULL REQUESTS DO NOT RUN THIS GATE, for the reasons written up in viewer-gate.yml:
-# mark the pull request ready (`gh pr ready`) for the final checks. To run it on a draft, start
+# ci.yml calls it on every ready pull request; its result counts towards the one required
+# check, "CI passed". Draft pull requests skip it (ci.yml): mark the pull request ready
+# (`gh pr ready`) for the final checks. To run it on a draft, start
 # it by hand. A manual run compares the branch with its merge base on the `base` input, which
 # defaults to the repository's default branch:
 #
 #     gh api -X POST repos/Dossiermd/dossiermd-core/actions/workflows/api-compat-gate.yml/dispatches \
 #       -f ref=<branch> -f 'inputs[base]=<base branch>'
 on:
-  pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_call:
+    inputs:
+      base:
+        description: Branch to compare with. Empty means the repository's default branch.
+        type: string
+        default: ""
   workflow_dispatch:
     inputs:
       base:
@@ -45,9 +43,6 @@ on:
         type: string
         default: ""
 
-concurrency:
-  group: api-compat-gate-${{ github.ref }}
-  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -55,7 +50,6 @@ permissions:
 jobs:
   compat:
     name: OpenAPI compatibility (released clients)
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     # This job reads no secrets — keep it that way. It
     # needs only git and the runner's own python3: the script is standard library only.
     runs-on: ubuntu-latest

@@ -18,7 +18,7 @@ def workflow(name):
 
 
 def test_ready_pr_requires_the_same_built_browser_runner_as_ci():
-    gate = workflow("web-browser-gate.yml")
+    gate = workflow("ci.yml")
     assert gate["on"]["pull_request"]["types"] == [
         "opened",
         "synchronize",
@@ -26,9 +26,12 @@ def test_ready_pr_requires_the_same_built_browser_runner_as_ci():
         "ready_for_review",
     ]
     assert "paths" not in gate["on"]["pull_request"]
-    caller = gate["jobs"]["browser"]
-    assert caller["name"] == "Pre-merge"
-    assert "!github.event.pull_request.draft" in caller["if"]
+    caller = gate["jobs"]["web-browser"]
+    # Skipped only for a draft (through `changes`) or a change the app never runs
+    # (scripts/ci_changes.py, pinned by tests/test_ci_changes.py).
+    assert caller["needs"] == "changes"
+    assert caller["if"] == "needs.changes.outputs.app == 'true'"
+    assert "!github.event.pull_request.draft" in gate["jobs"]["changes"]["if"]
     runner = "./.github/workflows/web-browser.yml"
     assert caller["uses"] == runner
     built = workflow("web-browser.yml")
@@ -165,3 +168,16 @@ def test_browser_runners_start_the_worker_only_after_migrating(script):
     migrate = next(i for i, line in enumerate(lines) if line.endswith("python -m app.cli migrate"))
     worker = next(i for i, line in enumerate(lines) if line.endswith("--wait-timeout 180 worker"))
     assert migrate < worker
+
+
+@pytest.mark.parametrize("script", ["web-browser-gate.sh", "clinical-browser-gate.sh"])
+def test_the_disposable_env_holds_every_variable_compose_requires(script):
+    """Compose refuses to start a stack whose .env lacks a `${NAME:?...}` variable."""
+    required = set(re.findall(r"\$\{(\w+):\?", (ROOT / "docker-compose.yml").read_text()))
+    assert required
+    text = (ROOT / ".github/scripts" / script).read_text()
+    written = set(re.findall(r"printf '(\w+)=", text))
+    loop = re.search(r"for name in ([\w ]+); do", text)
+    assert loop
+    written |= set(loop.group(1).split())
+    assert required <= written, sorted(required - written)

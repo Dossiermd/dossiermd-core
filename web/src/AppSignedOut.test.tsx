@@ -22,10 +22,14 @@ import { api } from "@/lib/api";
 import { browserSession } from "@/lib/browserSession";
 import { access, CONTEXT, json, refusal } from "@/lib/browserSession.fixtures";
 import { accountPolicy } from "@/components/AccountAcceptanceFields.fixtures";
+import { eeWeb } from "#extension/web";
+
+// The demo entrance is the hosted extension's slot: only a build with it reads instance-info.
+const demoEntry = eeWeb.LoginDemoEntry !== null;
 
 afterEach(() => { cleanup(); browserSession.dispose(); vi.unstubAllGlobals(); });
 
-it("boots the signed-out patient app with only public demo availability, and sends no resource read on wake", async () => {
+it("boots the signed-out patient app with only public reads, and sends no resource read on wake", async () => {
   let cookie = true;
   const http = vi.fn(async (url: RequestInfo | URL, _init?: RequestInit) => {
     switch (String(url)) {
@@ -49,15 +53,17 @@ it("boots the signed-out patient app with only public demo availability, and sen
 
   window.history.replaceState(null, "", "/");
   render(<StrictMode><App /></StrictMode>);
-  await screen.findByRole("button", { name: "Open the demo" });
-  expect(screen.getByLabelText("Email")).toBeTruthy();
+  if (demoEntry) await screen.findByRole("button", { name: "Open the demo" });
+  expect(await screen.findByLabelText("Email")).toBeTruthy();
   expect(browserSession.snapshot()).toBeNull();
-  expect(http.mock.calls.map(([url]) => String(url))).toEqual([
-    "/api/auth/browser-context", "/api/auth/refresh", "/api/instance-info",
+  const publicReads = [
+    ...(demoEntry ? ["/api/instance-info"] : []),
     // The sign-in page asks whether this server takes new sign-ups (DM_SIGNUP_MODE).
     "/api/auth/account-policy",
-  ]);
-  for (const path of ["/api/instance-info", "/api/auth/account-policy"]) {
+  ];
+  await vi.waitFor(() => expect(http.mock.calls.map(([url]) => String(url)))
+    .toEqual(["/api/auth/browser-context", "/api/auth/refresh", ...publicReads]));
+  for (const path of publicReads) {
     const publicRead = http.mock.calls.find(([url]) => url === path)!;
     expect(publicRead[1]?.method ?? "GET").toBe("GET");
     expect(new Headers(publicRead[1]?.headers).has("authorization")).toBe(false);

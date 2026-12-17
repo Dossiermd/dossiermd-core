@@ -53,10 +53,12 @@ function inlineScripts(html) {
       }
     }
     if (!["script", "style", "textarea", "title"].includes(tag)) continue;
+    // nosemgrep: detect-non-literal-regexp -- tag is one of four fixed element names
     const closing = new RegExp(`</${tag}(?=[\\s/>])[^>]*>`, "gi");
     closing.lastIndex = tags.lastIndex;
     const end = closing.exec(html);
     if (!end) throw new Error(`unclosed ${tag} element`);
+    // nosemgrep: detect-non-literal-regexp -- tag is one of four fixed element names
     if (!new RegExp(`^</${tag}\\s*>$`, "i").test(end[0])) {
       throw new Error(`unsupported ${tag} closing tag`);
     }

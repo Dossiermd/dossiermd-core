@@ -1,7 +1,7 @@
 name: Web built browser
 
 # ONE definition of the built-browser accessibility checks, called by the pre-merge gate
-# (web-browser-gate.yml) and by any post-merge caller, so the two can never attest different
+# (ci.yml) and by any post-merge caller, so the two can never attest different
 # things. The whole runner is .github/scripts/web-browser-gate.sh: a disposable Compose project
 # (PG + Redis + API + worker, fresh random secrets), built and previewed web/admin, then the focus/target/navigation/scrollbar journeys. Every
 # failure blocks; the script's EXIT trap removes the project and its volumes either way.
