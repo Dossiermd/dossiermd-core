@@ -1,32 +1,59 @@
 import XCTest
+import UIKit
 @testable import DossierMD
 
 // TEMPORARY diagnostic (removed before merge): where do shell presentations go missing?
 @MainActor final class ZzShellPresentationProbeTests: XCTestCase {
-    func testIntimacyOpensWithoutADraft() async throws {
+    private func chain(_ h: SettingsShellHarness) -> String {
+        var parts: [String] = []
+        var vc: UIViewController? = h.window.rootViewController
+        while let next = vc?.presentedViewController {
+            parts.append("\(type(of: next))\(next.isBeingPresented ? "+" : "")\(next.isBeingDismissed ? "-" : "")")
+            vc = next
+        }
+        let g = h.vm.settingsDraftGuard
+        return "[\(parts.joined(separator: ">"))] d=\(g.dirty) p=\(g.pending != nil)"
+    }
+    /// Samples the presentation chain every 100 ms for `seconds`, collapsing repeats.
+    private func record(_ h: SettingsShellHarness, _ log: inout [String], _ tag: String, seconds: Double = 3) async {
+        let start = Date()
+        var last = ""
+        while Date().timeIntervalSince(start) < seconds {
+            let now = chain(h)
+            if now != last { log.append("\(tag)@\(Int(Date().timeIntervalSince(start) * 1000)): \(now)"); last = now }
+            try? await Task.sleep(nanoseconds: 100_000_000)
+        }
+    }
+    func testIntimacyFromCleanSettings() async throws {
         let h = try await SettingsShellHarness.open(usageCase: "family", hidden: [])
         defer { h.close() }
         RecoveryURLProtocol.route("/cycle-logs", .init(body: "[]"))
-        try await h.activate("Add"); try await h.activate("Intimacy")
-        try await h.assertText("View intimacy history")
+        var log: [String] = []
+        try await h.activate("Menu"); try await h.activate("Settings"); try await h.activate("Profile")
+        try await h.activate("Add"); await record(h, &log, "add", seconds: 1)
+        try await h.activate("Intimacy"); await record(h, &log, "intimacy")
+        XCTFail("clean: seen=\(h.containsText("View intimacy history")) \(log)")
     }
-    func testDirtyMenuExitState() async throws {
+    func testIntimacyFromDirtySettings() async throws {
         let h = try await SettingsShellHarness.open(usageCase: "family", hidden: [])
         defer { h.close() }
+        RecoveryURLProtocol.route("/cycle-logs", .init(body: "[]"))
+        var log: [String] = []
         try await h.activate("Menu"); try await h.activate("Settings"); try await h.activate("Profile")
         try await h.edit("Display name", value: "Draft name")
-        let dirtyBefore = h.vm.settingsDraftGuard.dirty
-        try await h.activate("Menu"); try await h.activate("Dashboard")
-        try await Task.sleep(nanoseconds: 3_000_000_000)
-        XCTFail("dirtyBefore=\(dirtyBefore) dirty=\(h.vm.settingsDraftGuard.dirty) pending=\(h.vm.settingsDraftGuard.pending != nil) alert=\(h.containsText("Keep editing"))")
+        try await h.activate("Add"); await record(h, &log, "add", seconds: 1)
+        try await h.activate("Intimacy"); await record(h, &log, "intimacy")
+        XCTFail("dirty: seen=\(h.containsText("View intimacy history")) \(log)")
     }
-    func testDirtyInPageExitState() async throws {
+    func testDirtyMenuExit() async throws {
         let h = try await SettingsShellHarness.open(usageCase: "family", hidden: [])
         defer { h.close() }
+        var log: [String] = []
         try await h.activate("Menu"); try await h.activate("Settings"); try await h.activate("Profile")
         try await h.edit("Display name", value: "Draft name")
-        try await h.activate("Back to settings")
-        try await Task.sleep(nanoseconds: 3_000_000_000)
-        XCTFail("in-page: dirty=\(h.vm.settingsDraftGuard.dirty) pending=\(h.vm.settingsDraftGuard.pending != nil) alert=\(h.containsText("Keep editing"))")
+        log.append("edited \(chain(h))")
+        try await h.activate("Menu"); await record(h, &log, "menu", seconds: 1)
+        try await h.activate("Dashboard"); await record(h, &log, "dashboard")
+        XCTFail("menu: alert=\(h.containsText("Keep editing")) \(log)")
     }
 }

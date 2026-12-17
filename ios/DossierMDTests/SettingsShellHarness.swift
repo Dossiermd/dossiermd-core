@@ -258,6 +258,8 @@ struct LiveSettingsShell: View {
     }
     func close() {
         guard !closed else { return }; closed = true
+        // A sheet or alert left up must not outlive its test.
+        window.rootViewController?.dismiss(animated: false)
         window.isHidden = true; window.rootViewController = nil
         vm.onAppBackgrounded(); fixture.tearDown()
         ActivePerson.shared.clear(); PendingNav.shared.route = nil
