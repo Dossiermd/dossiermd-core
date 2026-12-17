@@ -1,0 +1,54 @@
+name: CodeQL
+
+# GitHub's static analysis (code scanning) for the languages it can read without a build:
+# Python, JavaScript/TypeScript and the workflows themselves. Results appear under the
+# repository's Security tab, not as a pull request check.
+#
+# It runs after each push to main and weekly, never on pull requests: a pull request already
+# waits for the lanes of ci.yml, and three more analysis jobs per push would compete with them
+# for the account's concurrent-job limit. A new alert on main points at the merge that brought it.
+#
+# Not analysed: Kotlin and Swift, which CodeQL reads only from a full Gradle or Xcode build.
+# The Android lane runs Android Lint; the iOS lane builds on macOS.
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "17 4 * * 1"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: codeql-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  analyze:
+    name: Analyze (${{ matrix.language }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      security-events: write  # upload the results to code scanning
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [actions, javascript-typescript, python]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+          # The committed, minified offline-viewer build is generated from viewer/, web/src and
+          # shared/src, which are analysed as source.
+          config: |
+            paths-ignore:
+              - app/export/viewer_assets
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          category: /language:${{ matrix.language }}
