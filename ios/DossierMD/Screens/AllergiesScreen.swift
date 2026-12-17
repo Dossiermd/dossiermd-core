@@ -72,6 +72,42 @@ struct AllergiesScreen: View {
         return 2
     }
 
+    private func activeBySeverity(_ shown: [RecordOut]) -> [RecordOut] {
+        let open: [RecordOut] = shown.filter { $0.ended_on == nil }
+        let ranked: [(offset: Int, element: RecordOut)] = Array(open.enumerated())
+        return ranked.sorted { a, b in
+            let ra = severityOrder(a.element), rb = severityOrder(b.element)
+            return ra != rb ? ra < rb : a.offset < b.offset
+        }.map { $0.element }
+    }
+
+    private func emergencyLine(_ r: RecordOut) -> String {
+        var line = "⚠ \(r.title)"
+        if let reaction = r.details?["reaction"] { line += " · \(reaction)" }
+        if let severity = severityLabel(r.details?["severity"]) { line += " · \(severity)" }
+        return line
+    }
+
+    private func activeSubtitle(_ r: RecordOut) -> String {
+        let parts: [String?] = [
+            r.record_type == "allergy" ? "Allergy" : "Intolerance",
+            allergyPatternLabel(r.details?["pattern"]),
+            r.details?["reaction"],
+            severityLabel(r.details?["severity"]),
+            codedTermLabel(r.code_system, r.code, r.code_display),
+        ]
+        return parts.compactMap { $0 }.joined(separator: " · ")
+    }
+
+    private func resolvedSubtitle(_ r: RecordOut) -> String {
+        let parts: [String?] = [
+            r.record_type == "allergy" ? "Allergy" : "Intolerance",
+            r.ended_on.map { "until \(fmtDate($0))" },
+            codedTermLabel(r.code_system, r.code, r.code_display),
+        ]
+        return parts.compactMap { $0 }.joined(separator: " · ")
+    }
+
     var body: some View {
         let editable = canEdit(session) // read-only viewers get no write affordances
         let preferred = usage.value?.preferred_taxonomy ?? "none"
@@ -82,13 +118,7 @@ struct AllergiesScreen: View {
         let all = (records.value ?? [])
             .filter { $0.record_type == "allergy" || $0.record_type == "intolerance" }
         let shown = memberId == nil ? all : all.filter { $0.member_id == memberId }
-        let active = shown.filter { $0.ended_on == nil }
-            .enumerated()
-            .sorted { a, b in
-                let ra = severityOrder(a.element), rb = severityOrder(b.element)
-                return ra != rb ? ra < rb : a.offset < b.offset
-            }
-            .map { $0.element }
+        let active = activeBySeverity(shown)
         let resolved = shown.filter { $0.ended_on != nil }
         let emergencies = active.filter { isEmergency($0.details?["severity"]) }
 
@@ -105,11 +135,7 @@ struct AllergiesScreen: View {
             if !emergencies.isEmpty {
                 SectionCard("Emergency — severe allergies") {
                     ForEach(emergencies) { r in
-                        MutedText(
-                            "⚠ \(r.title)"
-                                + ((r.details?["reaction"]).map { " · \($0)" } ?? "")
-                                + (severityLabel(r.details?["severity"]).map { " · \($0)" } ?? "")
-                        )
+                        MutedText(emergencyLine(r))
                     }
                 }
             }
@@ -130,13 +156,7 @@ struct AllergiesScreen: View {
                         ForEach(active) { r in
                             RowItem(
                                 title: r.title,
-                                subtitle: [
-                                    r.record_type == "allergy" ? "Allergy" : "Intolerance",
-                                    allergyPatternLabel(r.details?["pattern"]),
-                                    r.details?["reaction"],
-                                    severityLabel(r.details?["severity"]),
-                                    codedTermLabel(r.code_system, r.code, r.code_display),
-                                ].compactMap { $0 }.joined(separator: " · "),
+                                subtitle: activeSubtitle(r),
                                 onClick: editable ? { edit = r } : nil
                             )
                         }
@@ -147,11 +167,7 @@ struct AllergiesScreen: View {
                         ForEach(resolved) { r in
                             RowItem(
                                 title: r.title,
-                                subtitle: [
-                                    r.record_type == "allergy" ? "Allergy" : "Intolerance",
-                                    r.ended_on.map { "until \(fmtDate($0))" },
-                                    codedTermLabel(r.code_system, r.code, r.code_display),
-                                ].compactMap { $0 }.joined(separator: " · "),
+                                subtitle: resolvedSubtitle(r),
                                 onClick: editable ? { edit = r } : nil
                             )
                         }
