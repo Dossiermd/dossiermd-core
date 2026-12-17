@@ -515,7 +515,7 @@ final class OfflineRecoveryTests: XCTestCase {
 ) async throws {
     let end = Date().addingTimeInterval(timeout)
     while !condition(), Date() < end { try await Task.sleep(nanoseconds: 20_000_000) }
-    XCTAssertTrue(condition(), "Did not reach the expected state within \(timeout) s", file: file, line: line)
+    XCTAssertTrue(condition(), "Did not reach the expected state within \(timeout) s (\(("\(file)" as NSString).lastPathComponent):\(line))", file: file, line: line)
 }
 
 /// A wall clock that only moves when a test moves it — for OfflineState's dwell.

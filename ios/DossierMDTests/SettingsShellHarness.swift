@@ -130,7 +130,7 @@ struct LiveSettingsShell: View {
     func containsText(_ label: String) -> Bool {
         nodes().contains { labelMatches($0, label) }
     }
-    private func find(_ label: String, actionable: Bool = false, heading: Bool = false) async throws -> NSObject {
+    private func find(_ label: String, actionable: Bool = false, heading: Bool = false, file: StaticString = #filePath, line: UInt = #line) async throws -> NSObject {
         var matches: [NSObject] = []
         for attempt in 0..<100 {
             matches = nodes().filter { labelMatches($0, label) &&
@@ -149,13 +149,13 @@ struct LiveSettingsShell: View {
             try await Task.sleep(nanoseconds: 20_000_000)
         }
         let seen = nodes().compactMap { node in node.accessibilityLabel.map { "\($0) \(node.accessibilityTraits.contains(.header) ? "[h]" : "")" } }
-        XCTFail("Expected one accessible \(label), found \(matches.count). On screen: \(seen.prefix(80))")
+        XCTFail("Expected one accessible \(label), found \(matches.count)\(where_(file, line)). On screen: \(seen.prefix(80))", file: file, line: line)
         throw NSError(domain: "SettingsShellHarness", code: 1)
     }
-    func activate(_ label: String) async throws {
-        let element = try await find(label, actionable: true)
+    func activate(_ label: String, file: StaticString = #filePath, line: UInt = #line) async throws {
+        let element = try await find(label, actionable: true, file: file, line: line)
         guard element.accessibilityActivate() else {
-            XCTFail("Element did not activate: \(label)")
+            XCTFail("Element did not activate: \(label)\(where_(file, line))", file: file, line: line)
             throw NSError(domain: "SettingsShellHarness", code: 2)
         }
         await Task.yield()
