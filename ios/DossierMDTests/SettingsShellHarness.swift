@@ -118,6 +118,14 @@ struct LiveSettingsShell: View {
         }
         return false
     }
+    private func transitioning() -> Bool {
+        var controller = window.rootViewController
+        while let next = controller?.presentedViewController {
+            if next.isBeingPresented || next.isBeingDismissed { return true }
+            controller = next
+        }
+        return false
+    }
     private func nodes() -> [NSObject] {
         window.layoutIfNeeded()
         var seen = Set<ObjectIdentifier>(); var result: [NSObject] = []
@@ -153,6 +161,9 @@ struct LiveSettingsShell: View {
         // Until a deadline, not a try count: a busy simulator can take seconds over a transition.
         while attempt < 100 || Date() < deadline {
             attempt += 1
+            // Leave a sheet or alert alone while it is coming or going: reading and scrolling the
+            // screen mid-transition is not what a person can do, and only slows it down.
+            if transitioning() { try await Task.sleep(nanoseconds: 50_000_000); continue }
             let visible = nodes()
             for node in visible { if let text = node.accessibilityLabel, !everSeen.contains(text) { everSeen.append(text) } }
             let named = visible.filter { labelMatches($0, label) && (!heading || $0.accessibilityTraits.contains(.header)) }
@@ -168,6 +179,9 @@ struct LiveSettingsShell: View {
                 // An alert's action is a button; its title or a text echo is not.
                 let buttons = matches.filter { $0.accessibilityTraits.contains(.button) }
                 if actionable && buttons.count == 1 { return buttons[0] }
+                // The menu lists a favourite again under its own group: the same destination twice.
+                // VoiceOver reaches the first one first.
+                if actionable && buttons.count == matches.count { return matches[0] }
             }
             if matches.count == 1 { return matches[0] }
             if matches.count > 1 { break }
@@ -195,7 +209,8 @@ struct LiveSettingsShell: View {
     }
     func activate(_ label: String, file: StaticString = #filePath, line: UInt = #line) async throws {
         let element = try await find(label, actionable: true, file: file, line: line)
-        guard element.accessibilityActivate() else {
+        // An alert or confirmation dialog's action is chosen as UIKit chooses it.
+        guard element.accessibilityActivate() || AlertActions.choose(label) else {
             XCTFail("Element did not activate: \(label)\(where_(file, line))", file: file, line: line)
             throw NSError(domain: "SettingsShellHarness", code: 2)
         }

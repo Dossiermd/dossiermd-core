@@ -990,10 +990,21 @@ final class CreateFormWriteRetryTests: XCTestCase {
             userInfo: [NSLocalizedDescriptionKey: "Timed out waiting for the real editor"])
     }
     @MainActor private func activate(_ label: String, in root: UIView) async throws {
-        try await waitFor { self.accessible(root).contains { $0.accessibilityLabel == label && !$0.accessibilityTraits.contains(.notEnabled) } }
+        // An enabled control, not just a container that shares its name (a toolbar item's host).
+        func enabled() -> [NSObject] {
+            accessible(root).filter { $0.accessibilityLabel == label && !$0.accessibilityTraits.contains(.notEnabled) }
+        }
+        func usable() -> Bool { enabled().contains { $0.isAccessibilityElement } || AlertActions.presentedAlert()?.actions.contains { $0.title == label && $0.isEnabled } == true }
+        do { try await waitFor { usable() } } catch {
+            let all = accessible(root).filter { $0.accessibilityLabel == label }
+            XCTFail("\(label) never became an enabled control: \(all.map { "\(type(of: $0)) element \($0.isAccessibilityElement) traits \($0.accessibilityTraits.rawValue)" })")
+            throw error
+        }
+        // An alert or confirmation dialog's action is chosen as UIKit chooses it.
+        if AlertActions.choose(label) { await Task.yield(); return }
         // A toolbar button's text label and the button itself share the name; only the button
         // activates (VoiceOver focuses the button). Try buttons first, then any match.
-        let matches = accessible(root).filter { $0.accessibilityLabel == label && !$0.accessibilityTraits.contains(.notEnabled) }
+        let matches = enabled().filter(\.isAccessibilityElement)
         let ordered = matches.filter { $0.accessibilityTraits.contains(.button) } + matches.filter { !$0.accessibilityTraits.contains(.button) }
         var activated = ordered.contains { $0.accessibilityActivate() }
         if !activated, let view = ordered.compactMap({ $0 as? UIView }).first {
@@ -1001,7 +1012,8 @@ final class CreateFormWriteRetryTests: XCTestCase {
             while let current = ancestor, !(current is UIControl) { ancestor = current.superview }
             if let control = ancestor as? UIControl { control.sendActions(for: .touchUpInside); activated = true }
         }
-        XCTAssertTrue(activated, "\(label): \(matches.map { "\(type(of: $0)) traits \($0.accessibilityTraits.rawValue)" })")
+        let all = accessible(root).filter { $0.accessibilityLabel == label }
+        XCTAssertTrue(activated, "\(label): \(all.map { "\(type(of: $0)) element \($0.isAccessibilityElement) traits \($0.accessibilityTraits.rawValue)" })")
     }
     @MainActor private func descendant<T: UIView>(_ root: UIView, _ type: T.Type) -> T? {
         if let result = root as? T { return result }

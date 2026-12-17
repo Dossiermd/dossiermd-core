@@ -73,7 +73,8 @@ enum CreateRetryFixtures {
     private struct Host: View {
         @ObservedObject var context: Context
         let build: (Context) -> AnyView
-        var body: some View { build(context) }
+        // The shell's route builder supplies the live owner; read at call time, like the shell.
+        var body: some View { build(context).environment(\.currentFeatureSession, { [context] in context.session }) }
     }
 
     /// This is the server-side receipt store. The first response is lost only after commit.
@@ -173,7 +174,7 @@ enum CreateRetryFixtures {
             if let control = controls()[index] as? UISwitch {
                 control.setOn(!control.isOn, animated: false); control.sendActions(for: .valueChanged)
             } else {
-                guard controls()[index].accessibilityActivate() else { throw Failure.activation("\(id): \(label)") }
+                guard controls()[index].accessibilityActivate() || (index == 0 && AlertActions.choose(label)) else { throw Failure.activation("\(id): \(label)") }
             }
             await Task.yield()
         }

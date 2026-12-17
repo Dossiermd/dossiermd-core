@@ -25,7 +25,10 @@ import SwiftUI
             group: "people", endpoint: "/events", response: event,
             prepare: [.tap("Add event")], fill: [.text("Title", "Fixture appointment")], submit: "Save",
             view: { AnyView(CalendarScreen(repo: $0.repo, session: $0.session, preselectMemberId: "m", onOpenReminders: {})) }),
-        Spec(ids: ["ios:ios/DossierMD/Screens/Onboarding.swift:save:createMember:1"],
+        // The relationship rides the same POST /members (the manifest's onboarding relationship
+        // site forwards to this sender), so one rendered case covers both ids.
+        Spec(ids: ["ios:ios/DossierMD/Screens/Onboarding.swift:save:createMember:1",
+                   "ios:ios/DossierMD/Screens/Onboarding.swift:save:createRelationship:1"],
             group: "people", endpoint: "/members", response: #"{"id":"new-member","display_name":"Fixture relative","journal_visibility":"private"}"#,
             // Setup records each finished step on the account.
             followingPatches: ["/me": Context.me],
