@@ -11,11 +11,17 @@ name: Lint
 #     unpinned or impostor actions). Settings and their reasons: .github/zizmor.yml. A finding
 #     that is safe by design is suppressed on its own line with `# zizmor: ignore[<rule>]` and a
 #     comment saying why.
+#   - Biome: the JavaScript and TypeScript linter for every Node project (web, admin, shared,
+#     viewer, devdocs, scripts), configured once in biome.json at the root. Rules the code did not
+#     yet meet when Biome was added are listed there as "off"; every other recommended rule fails
+#     the lane, warnings included. Formatting is off: CSS stays with stylelint.
 #
-# Both tools are pinned by version and checksum. To run them locally:
+# actionlint and zizmor are pinned by version and checksum, Biome by the root package-lock.json.
+# To run them locally, from the repository root:
 #
-#     actionlint                         # from the repository root
+#     SHELLCHECK_OPTS=--severity=warning actionlint
 #     zizmor .                           # GH_TOKEN set enables the online audits too
+#     npm ci --ignore-scripts && npm run lint:js
 on:
   workflow_call: {}
   workflow_dispatch: {}
@@ -25,7 +31,7 @@ permissions:
 
 jobs:
   workflows:
-    name: Workflows (actionlint + zizmor)
+    name: actionlint, zizmor and Biome
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
@@ -60,3 +66,11 @@ jobs:
             -r "$RUNNER_TEMP/zizmor.txt"
           "$RUNNER_TEMP/zizmor/bin/zizmor" --version
           "$RUNNER_TEMP/zizmor/bin/zizmor" --format=github .
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+      - name: Biome (JavaScript and TypeScript)
+        run: |
+          set -euo pipefail
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run lint:js

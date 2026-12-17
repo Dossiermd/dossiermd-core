@@ -379,6 +379,7 @@ pytest --cov=app --cov-report=term-missing   # with coverage (config in [tool.co
 # overrides get_session); no Postgres needed. The pgvector table is skipped there.
 
 ruff check . && ruff format .          # lint + format
+npm ci --ignore-scripts && npm run lint:js   # Biome: JS/TS lint for every Node project (biome.json)
 mypy app                               # type check (strict)
 
 # Test coverage & quality gates (run in CI by ci.yml, the one pull_request workflow, which calls

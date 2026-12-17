@@ -62,7 +62,7 @@ Every lane below runs inside `ci.yml`, so each check on a pull request is shown 
 | Clinical correctness | `clinical-correctness-gate.yml` | no |
 | Sharing portability browser | `sharing-portability-browser-gate.yml` | yes |
 | Secret scan | `secret-scan.yml` | no |
-| Workflow lint (actionlint, zizmor) | `lint.yml` | no |
+| Lint (actionlint, zizmor, Biome) | `lint.yml` | no |
 | OpenAPI compatibility | `api-compat-gate.yml` | no |
 | Docs site | `docs-gate.yml` | yes |
 | **CI passed** (the required check) | `ci.yml` | no |
@@ -241,8 +241,12 @@ Workflow: [lint.yml](gh:.github/workflows/lint.yml).
   Both are pinned by version and checksum. zizmor's settings are in
   [.github/zizmor.yml](gh:.github/zizmor.yml); a finding that is safe by design is suppressed on
   its own line with `# zizmor: ignore[<rule>]` and a comment saying why.
+- **Runs:** [Biome](https://biomejs.dev/) over the JavaScript and TypeScript of every Node
+  project, configured once in [biome.json](gh:biome.json) with Biome's recommended rules. The
+  rules the code did not meet when Biome was added are listed there as `off`; every other rule
+  fails the lane, warnings included. Biome does not format: CSS stays with stylelint.
 - **Run locally:** `SHELLCHECK_OPTS=--severity=warning actionlint` and `zizmor .` from the
-  repository root.
+  repository root, and `npm ci --ignore-scripts && npm run lint:js` for Biome.
 
 ### Secret scan
 
