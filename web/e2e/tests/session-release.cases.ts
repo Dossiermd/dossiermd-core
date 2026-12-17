@@ -4,6 +4,7 @@ import { randomBytes } from "node:crypto";
 import { fixtureTotp } from "../fixture-totp.mjs";
 import { test, expect, type Page } from "../session-playwright";
 import { sessionCase, withCleanup, type SessionCase } from "./session-helpers";
+import { demoEntranceBuilt } from "../session-matrix";
 
 const passwordOverrides: Partial<Record<"user" | "admin", string>> = {};
 const signCounts = { user: 0, admin: 0 };
@@ -189,7 +190,7 @@ export function registerReleaseCases(realm: "user" | "admin") {
         await c.assertPrivateCookies(); expect(await c.persistentCredentialCount()).toBe(0);
       }, () => c.dispose());
     });
-    test("[release] patient: independent demo visitors remain read-only when the other signs out", async ({ browser }) => {
+    if (demoEntranceBuilt()) test("[release] patient: independent demo visitors remain read-only when the other signs out", async ({ browser }) => {
       const first = await sessionCase(browser, { realm, profile: "release" });
       const second = await sessionCase(browser, { realm, profile: "release" });
       await withCleanup(async () => {
@@ -214,7 +215,7 @@ export function registerReleaseCases(realm: "user" | "admin") {
       }, () => first.dispose(), () => second.dispose());
     });
   }
-  if (realm === "user") test("[release] patient: both demo entrances protect a live record and explicit demo stays read-only", async ({ browser }) => {
+  if (realm === "user" && demoEntranceBuilt()) test("[release] patient: both demo entrances protect a live record and explicit demo stays read-only", async ({ browser }) => {
     const c = await sessionCase(browser, { realm, profile: "release" });
     await withCleanup(async () => {
       const page = await c.newPage(); await signIn(c, page);
