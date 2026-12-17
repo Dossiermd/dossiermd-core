@@ -168,14 +168,14 @@ Workflow: [ios.yml](gh:.github/workflows/ios.yml), called from `ci.yml`, on a ma
   release. Both build with ad-hoc signing for the simulator (no team or profile), so the test host
   has its keychain and app group, and both use an iPhone simulator on the iOS version of the
   Xcode SDK, never a newer runtime the image also carries.
-  - **iOS (build)**, the required check: `xcodebuild build-for-testing` for an installed iPhone
+  - **iOS (build)**: `xcodebuild build-for-testing` for an installed iPhone
     simulator (the app, the widget extension and both test bundles). The job summary lists every
     compile error.
   - **iOS (unit tests + coverage)**: the same build, then `xcodebuild test-without-building
     -only-testing:DossierMDTests` with code coverage, two parallel simulator clones and a time
     limit for each test. The job summary lists the test counts, any failures and per-target
-    coverage. It does not block a merge yet: the suite has failing tests from before it ran in CI,
-    tracked as an issue. It becomes required once it is green.
+    coverage.
+  - Both jobs block a merge through **CI passed**.
   - The UI tests (`DossierMDUITests`) are compiled but not run: they need a live server and a
     disposable account.
 - **Run locally:** on a Mac, the `xcodebuild test` command in

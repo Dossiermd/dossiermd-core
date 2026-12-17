@@ -442,9 +442,8 @@ def test_viewer_scope_runs_only_for_viewer_inputs_and_fails_open(tmp_path) -> No
 def test_ios_scope_runs_only_for_ios_inputs_and_fails_open(tmp_path) -> None:
     import os
 
-    gate = yaml.safe_load((WORKFLOWS / "ios-gate.yml").read_text())
-    assert gate["jobs"]["ios"]["uses"] == "./.github/workflows/ios.yml"
-    assert gate["jobs"]["ios"]["with"] == {"scope_to_changes": True}
+    assert ci_caller("ios.yml")["with"] == {"scope_to_changes": True}
+    assert ci_caller("ios.yml")["if"] == DRAFT_SKIP
     jobs = yaml.safe_load((WORKFLOWS / "ios.yml").read_text())["jobs"]
     assert set(jobs) == {"build", "unit-tests"}
     scopes = []

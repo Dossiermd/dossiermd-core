@@ -2,7 +2,7 @@ name: iOS
 
 # The iOS build + unit-test job, in ONE definition, called by:
 #
-#   * ios-gate.yml — the pre-merge gate on every pull request (and its manual dispatch)
+#   * ci.yml — the `ios` lane of the pre-merge checks, under the one required check `CI passed`
 #   * any post-merge run on the default branch that must cover iOS
 #
 # The twin of android.yml, for the same reason that file is reusable: a drifted copy is worse than
@@ -11,10 +11,10 @@ name: iOS
 #
 # What it attests, on a real macOS toolchain, ad-hoc signed for the simulator (no team, no profile):
 #   1. XcodeGen generates the project from ios/project.yml (pinned release, checked by SHA-256).
-#   2. `build` (the required check): the app, its widget extension and the unit-test bundle compile
-#      for the iOS Simulator.
+#   2. `build`: the app, its widget extension and the unit-test bundle compile for the iOS Simulator.
 #   3. `unit-tests`: every DossierMDTests XCTest passes on an installed iPhone simulator, with code
-#      coverage. Reported on every run, not required yet (see the job).
+#      coverage.
+#   Both jobs are required: ci.yml's `CI passed` needs the `ios` lane.
 #      The UI tests (DossierMDUITests) need a live server and a disposable account, so they stay out.
 #
 # `scope_to_changes` keeps the gate cheap: a pull request touching no iOS-relevant file skips the
@@ -179,10 +179,7 @@ jobs:
 
   unit-tests:
     name: iOS (unit tests + coverage)
-    # Not a required check yet: the suite first ran on CI in December 2026 and has a backlog of
-    # failing tests, fixed in follow-up pull requests. It runs and reports on every iOS-relevant
-    # change meanwhile. Make it required once it is green. A fresh runner, so it builds again
-    # (macOS minutes are free on the public repository).
+    # A fresh runner, so it builds again (macOS minutes are free on the public repository).
     runs-on: macos-15
     timeout-minutes: 180
     steps:
