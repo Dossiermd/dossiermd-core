@@ -146,6 +146,39 @@ struct PersonHealthSections: View {
     private let dedicatedTypes = ["allergy", "intolerance"]
 
     // Split into stages: as one expression the page passed the type checker's time limit.
+    private func repairPersonRecord(_ rec: RecordOut) async throws {
+        _ = try await repo.repairCatalogRecord(fid, rec.id)
+        try Task.checkCancellation()
+        guard editRecord?.id == rec.id else { throw CancellationError() }
+        editRecord = nil
+        recRefresh += 1
+        HubsRefresh.shared.bump(.DATA)
+    }
+
+    private func editRecordDialog(_ rec: RecordOut) -> some View {
+        var repair: (@MainActor () async throws -> Void)? = nil
+        if editable { repair = { @MainActor () async throws -> Void in try await repairPersonRecord(rec) } }
+        return AddRecordDialog(
+            memberId: memberId,
+            repo: repo,
+            familyId: fid,
+            session: session, currentSession: currentSession,
+            onDismiss: { editRecord = nil },
+            onSave: { upd, _ in
+                // An edit is a PATCH: no key. A throw keeps the edit open with its reason
+                // instead of closing as if it had saved.
+                _ = try await repo.api.updateRecord(fid, rec.id, upd)
+                editRecord = nil
+                recRefresh += 1
+            },
+            preferredTaxonomy: preferred,
+            existing: rec,
+            onDelete: { deletePersonRecord(rec) },
+            onRepairCatalogCode: repair
+        )
+        .id("\(fid)|\(rec.member_id)|\(rec.id)|\(repo.tokens.displayGeneration())")
+    }
+
     private func deletePersonRecord(_ rec: RecordOut) {
         Task {
             try? await repo.api.deleteRecord(fid, rec.id)
@@ -348,34 +381,7 @@ struct PersonHealthSections: View {
             )
             .id("\(session.me.id)|\(fid)|\(memberId)|addRecordOpen|\(addRecordOpenRevision)")
         }
-        .sheet(item: $editRecord) { rec in
-            AddRecordDialog(
-                memberId: memberId,
-                repo: repo,
-                familyId: fid,
-                session: session, currentSession: currentSession,
-                onDismiss: { editRecord = nil },
-                onSave: { upd, _ in
-                    // An edit is a PATCH: no key. A throw keeps the edit open with its reason
-                    // instead of closing as if it had saved.
-                    _ = try await repo.api.updateRecord(fid, rec.id, upd)
-                    editRecord = nil
-                    recRefresh += 1
-                },
-                preferredTaxonomy: preferred,
-                existing: rec,
-                onDelete: { deletePersonRecord(rec) },
-                onRepairCatalogCode: editable ? {
-                    _ = try await repo.repairCatalogRecord(fid, rec.id)
-                    try Task.checkCancellation()
-                    guard editRecord?.id == rec.id else { throw CancellationError() }
-                    editRecord = nil
-                    recRefresh += 1
-                    HubsRefresh.shared.bump(.DATA)
-                } : nil
-            )
-            .id("\(fid)|\(rec.member_id)|\(rec.id)|\(repo.tokens.displayGeneration())")
-        }
+        .sheet(item: $editRecord) { rec in editRecordDialog(rec) }
         .onChange(of: fid) { _, _ in editRecord = nil }
         .onChange(of: memberId) { _, _ in editRecord = nil }
         .onChange(of: editable) { _, _ in editRecord = nil }
