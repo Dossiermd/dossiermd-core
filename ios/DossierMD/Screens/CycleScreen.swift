@@ -1478,14 +1478,18 @@ struct CycleCalendarCard: View {
                 }
             }
         }
-        .onChange(of: anchor) { _, _ in
-            let start = anchor.atDay(1).description
-            let end = anchor.atDay(1).plusMonths(1).minusDays(1).description
-            activeDate = dateGridFallback(activeDate ?? cycleTodayIso(), start, end)
-            if focusedDate != nil { focusedDate = activeDate }
-            // TWIN: Android CycleCalendarCard's polite live region; web/viewer Cycle use MonthGrid.
-            UIAccessibility.post(notification: .announcement, argument: "Visible dates: \(fmtDate(start)) to \(fmtDate(end)). Active date: \(fmtDate(activeDate ?? start)).")
-        }
+        .onChange(of: anchor) { _, _ in monthChanged() }
+    }
+
+    private func monthChanged() {
+        let start: String = anchor.atDay(1).description
+        let end: String = anchor.atDay(1).plusMonths(1).minusDays(1).description
+        let active: String = dateGridFallback(activeDate ?? cycleTodayIso(), start, end)
+        activeDate = active
+        if focusedDate != nil { focusedDate = active }
+        // TWIN: Android CycleCalendarCard's polite live region; web/viewer Cycle use MonthGrid.
+        let announcement: String = "Visible dates: \(fmtDate(start)) to \(fmtDate(end)). Active date: \(fmtDate(active))."
+        UIAccessibility.post(notification: .announcement, argument: announcement)
     }
 
     @ViewBuilder
@@ -1878,6 +1882,15 @@ private struct IntimacyHistory: View {
     @StateObject private var captures = PendingCaptures()
     @State private var logOpen = false
 
+    private var pendingIntimacy: [OfflineQueue.PendingWrite] {
+        let saved: Set<String> = Set((logsState.value ?? []).map(\.id))
+        return captures.current(vm.repo).writes.filter { (write: OfflineQueue.PendingWrite) -> Bool in
+            guard write.familyId == session.activeFamilyId, write.kind == "intimacy" else { return false }
+            guard let confirmed = write.confirmedId else { return true }
+            return !saved.contains(confirmed)
+        }
+    }
+
     var body: some View {
         ScreenColumn("Intimacy") {
             MutedText("Your logged intimacy days.")
@@ -1885,10 +1898,7 @@ private struct IntimacyHistory: View {
             if canEdit(session), memberId != nil {
                 Button("Log intimacy") { logOpen = true }
             }
-            ForEach(captures.current(vm.repo).writes.filter { write in
-                write.familyId == session.activeFamilyId && write.kind == "intimacy" &&
-                    !(logsState.value ?? []).contains(where: { day in day.id == write.confirmedId })
-            }, id: \.idempotencyKey) { write in
+            ForEach(pendingIntimacy, id: \.idempotencyKey) { write in
                 if let day = try? JSONDecoder().decode(IntimacyLogCreate.self, from: Data(write.bodyJson.utf8)),
                    day.member_id == memberId {
                     SectionCard(intimacyCaptureStatus(write)) {
