@@ -64,8 +64,8 @@ enum CreateRetryFixtures {
                     "nutrition", "nutrition_photo", "supplements", "medications", "sleep", "journal",
                     "cycle", "intimacy_log", "pregnancy", "immunizations", "newborn", "genetics",
                     "treatments", "exercise", "exercise_classes", "documents", "lab_extraction",
-                    "voice", "family_history",
-                ].map { ($0, true) }), role: "owner")
+                    "voice", "family_history", "screening",
+                ].map { ($0, true) }), role: "owner", flagResolution: .resolved)
         }
         static let me = #"{"id":"user-1","email":"fixture@example.test","display_name":"Fixture","country":"GB","timezone":"UTC","disclaimer_acknowledged_at":"2026-10-20T12:00:00Z","units":[]}"#
     }
@@ -156,7 +156,11 @@ enum CreateRetryFixtures {
                     }
                 }
             }
-            collect(window)
+            // VoiceOver reaches only the topmost sheet, never the page under it, where a button
+            // of the same name ("Add claim") would otherwise be tapped instead.
+            var top: UIViewController? = window.rootViewController
+            while let next = top?.presentedViewController, !next.isBeingDismissed { top = next }
+            if let top, top !== window.rootViewController, let view = top.viewIfLoaded { collect(view) } else { collect(window) }
             return result
         }
 
@@ -376,7 +380,8 @@ enum CreateRetryFixtures {
                 me.display_name = "Changed parent display"
                 context.session = Session(me: me, activeFamilyId: context.session.activeFamilyId,
                     selfMemberId: context.session.selfMemberId, featureFlags: context.session.featureFlags,
-                    role: context.session.role, usage: context.session.usage)
+                    role: context.session.role, usage: context.session.usage,
+                    flagResolution: context.session.flagResolution)
                 MembersRefresh.shared.bump()
             }, assertRecoveryVisible: { driver.assertRecovery() },
             submitRaw: { try await driver.perform(spec.submitActions ?? [.tap(spec.submit)]) },
@@ -458,6 +463,9 @@ enum CreateRetryFixtures {
         reads["/families/family-1/nutrition-goal"] = #"{"member_id":"m","calorie_target":2000,"water_target_ml":2000}"#
         reads["/families/family-1/workout-goal"] = #"{"member_id":"m","weekly_sessions_target":3,"weekly_active_minutes_target":150}"#
         reads["/families/family-1/cycle-preference"] = #"{"member_id":"m","suppresses_ovulation":false}"#
+        // The person page's lifestyle cards read these; a member with none recorded.
+        reads["/families/family-1/members/m/weight-goal"] = "null"
+        reads["/families/family-1/members/m/social-history"] = #"{"member_id":"m"}"#
         reads["/families/family-1/food-estimate/status"] = #"{"text":true,"photo":false,"external":false}"#
         reads["/me"] = Context.me
         return reads

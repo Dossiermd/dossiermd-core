@@ -27,10 +27,13 @@ import SwiftUI
             view: { AnyView(CalendarScreen(repo: $0.repo, session: $0.session, preselectMemberId: "m", onOpenReminders: {})) }),
         Spec(ids: ["ios:ios/DossierMD/Screens/Onboarding.swift:save:createMember:1"],
             group: "people", endpoint: "/members", response: #"{"id":"new-member","display_name":"Fixture relative","journal_visibility":"private"}"#,
+            // Setup records each finished step on the account.
+            followingPatches: ["/me": Context.me],
             prepare: [.tap("Next")], fill: [.text("Their name", "Fixture relative"), .tap("Father")], submit: "Save",
             view: { onboarding($0) }),
         Spec(ids: ["ios:ios/DossierMD/Screens/Onboarding.swift:OnboardRecordForm:createRecord:1"],
             group: "people", endpoint: "/records", response: record,
+            followingPatches: ["/me": Context.me],
             prepare: [.tap("Next"), .tap("Skip step")], fill: [.text("What is it? (e.g. Asthma)", "Fixture asthma")], submit: "Save",
             view: { onboarding($0) }),
     ] }

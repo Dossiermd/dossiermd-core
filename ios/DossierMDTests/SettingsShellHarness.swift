@@ -105,6 +105,15 @@ struct LiveSettingsShell: View {
         let actual = node.accessibilityLabel ?? ""
         return actual == label || actual.hasPrefix(label + ", ") || actual.hasPrefix(label + "\n")
     }
+    private func inBar(_ node: NSObject) -> Bool {
+        var current: Any? = node
+        for _ in 0..<40 {
+            if current is UINavigationBar || current is UIToolbar || current is UITabBar { return true }
+            if let view = current as? UIView { current = view.superview } else { current = (current as? NSObject)?.accessibilityContainer }
+            if current == nil { return false }
+        }
+        return false
+    }
     private func nodes() -> [NSObject] {
         window.layoutIfNeeded()
         var seen = Set<ObjectIdentifier>(); var result: [NSObject] = []
@@ -141,20 +150,34 @@ struct LiveSettingsShell: View {
             // as a header and is still activated by VoiceOver.
             let controls = named.filter { !$0.accessibilityTraits.contains(.header) }
             matches = actionable && !controls.isEmpty ? controls : named
+            // The top bar's bell and a page's own "Notifications" row lead to the same page;
+            // a journey names the one on the page.
+            if matches.count > 1 {
+                let onPage = matches.filter { !inBar($0) }
+                if onPage.count == 1 { return onPage[0] }
+            }
             if matches.count == 1 { return matches[0] }
             if matches.count > 1 { break }
             func scroll(_ view: UIView) {
                 if let s = view as? UIScrollView, s.contentSize.height > s.bounds.height {
                     let end = max(0, s.contentSize.height - s.bounds.height + s.adjustedContentInset.bottom)
-                    s.setContentOffset(CGPoint(x: 0, y: attempt == 0 ? -s.adjustedContentInset.top : min(end, s.contentOffset.y + s.bounds.height / 2)), animated: false)
+                    // Back to the top every eighth try: a page still settling may have grown since.
+                    s.setContentOffset(CGPoint(x: 0, y: attempt % 8 == 0 ? -s.adjustedContentInset.top : min(end, s.contentOffset.y + s.bounds.height / 2)), animated: false)
                 }
                 view.subviews.forEach(scroll)
             }
             scroll(window)
             try await Task.sleep(nanoseconds: 20_000_000)
         }
+        func chain(_ root: UIViewController?) -> String {
+            var names: [String] = []; var next = root
+            while let controller = next { names.append(String(describing: type(of: controller))); next = controller.presentedViewController }
+            return names.joined(separator: " > ")
+        }
+        let windows = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows)
+            .map { "\($0 === window ? "test" : "other")\($0.isKeyWindow ? " key" : ""): \(chain($0.rootViewController))" }
         let seen = nodes().compactMap { node in node.accessibilityLabel.map { "\($0) \(node.accessibilityTraits.contains(.header) ? "[h]" : "")" } }
-        XCTFail("Expected one accessible \(label), found \(matches.count)\(where_(file, line)). On screen: \(seen.prefix(80)). Seen while scrolling: \(everSeen.prefix(120))", file: file, line: line)
+        XCTFail("Expected one accessible \(label), found \(matches.count)\(where_(file, line)). On screen: \(seen.prefix(80)). Seen while scrolling: \(everSeen.prefix(120)). Windows: \(windows)", file: file, line: line)
         throw NSError(domain: "SettingsShellHarness", code: 1)
     }
     func activate(_ label: String, file: StaticString = #filePath, line: UInt = #line) async throws {
