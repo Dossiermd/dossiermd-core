@@ -147,6 +147,8 @@ jobs:
       - name: Unit tests + coverage
         if: steps.scope.outputs.run == 'true'
         working-directory: ios
+        # A hung test must fail by itself, leaving time for the summary and the upload below.
+        timeout-minutes: 35
         env:
           SIMULATOR_UDID: ${{ steps.simulator.outputs.udid }}
         run: |
@@ -159,6 +161,9 @@ jobs:
             -derivedDataPath DerivedData \
             -only-testing:DossierMDTests \
             -parallel-testing-enabled NO \
+            -test-timeouts-enabled YES \
+            -default-test-execution-time-allowance 60 \
+            -maximum-test-execution-time-allowance 120 \
             -enableCodeCoverage YES \
             -resultBundlePath UnitTests.xcresult \
             CODE_SIGNING_ALLOWED=NO \
