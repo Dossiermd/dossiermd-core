@@ -741,8 +741,8 @@ async def test_a_history_refusal_keeps_its_published_code_on_v1(client):
 
 @pytest.mark.asyncio
 async def test_a_vault_refusal_keeps_its_code_and_sentence_on_v1(client, monkeypatch):
-    """A 428 from the key boundary answers its own code and plain message, not ``error`` and a
-    stringified dict."""
+    """A 428 from the key boundary answers its own code and a sentence written for a token,
+    not ``error`` and a stringified dict (nor the app-facing "retry with seed")."""
     import app.api.v1.measurements as v1_measurements
     from app.security.grant_context import vault_pending_batches_exception
 
@@ -765,7 +765,10 @@ async def test_a_vault_refusal_keeps_its_code_and_sentence_on_v1(client, monkeyp
     assert r.json() == {
         "error": {
             "code": "vault_pending_batches",
-            "message": "Too many pending one-way vault batches; unlock the vault to fold them.",
+            "message": (
+                "Too much data added without the family key is waiting. "
+                "A member opening the app clears it; do not retry in a loop."
+            ),
         }
     }
     assert r.headers["cache-control"] == "no-store"
