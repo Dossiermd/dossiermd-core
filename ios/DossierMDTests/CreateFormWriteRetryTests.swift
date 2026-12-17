@@ -918,11 +918,19 @@ final class CreateFormWriteRetryTests: XCTestCase {
         }
     }
 
+    /// Names the step a thrown error came from, so a failure says where it happened.
+    @MainActor private func stage(_ name: String, _ body: () async throws -> Void) async throws {
+        do { try await body() } catch {
+            XCTFail("\(name) threw: \(error)")
+            throw error
+        }
+    }
+
     @MainActor private func runCase(reopen: String? = nil, close: String = "Cancel", beforeReopen: String? = nil,
         journey: ((UIWindow, DossierMDRepository, CreateRetryCase) async throws -> Void)? = nil,
         _ factory: (UIWindow, DossierMDRepository) -> CreateRetryCase) async throws {
         let tokens = TokenStore()
-        tokens.clear(); try tokens.save(TokenPair(access_token: "access", refresh_token: "refresh", token_type: "bearer"))
+        tokens.clear(); try await stage("tokens") { try tokens.save(TokenPair(access_token: "access", refresh_token: "refresh", token_type: "bearer")) }
         RepoStubURLProtocol.reset(); OfflineState.shared.markOnline(); ActivePerson.shared.clear(); DoseLogState.shared.reset()
         CreateSubmitStore.shared.clearAll()
         let clipboard = UIPasteboard.general.items
@@ -942,9 +950,10 @@ final class CreateFormWriteRetryTests: XCTestCase {
         let api = ApiService(tokens: tokens, session: RepoStubURLProtocol.session())
         let repo = DossierMDRepository(api: api, rawApi: api, tokens: tokens, health: CreateRetryFixtures.Health())
         let site = factory(window, repo)
-        try await site.mount(); try await site.fill()
-        if let journey { try await journey(window, repo, site); return }
-        site.lossAfterCommit(); try await site.submit()
+        try await stage("mount") { try await site.mount() }
+        try await stage("fill") { try await site.fill() }
+        if let journey { try await stage("journey") { try await journey(window, repo, site) }; return }
+        site.lossAfterCommit(); try await stage("submit") { try await site.submit() }
         XCTAssertEqual(site.savedCount(), 1, site.id); site.assertFieldsLocked(); site.assertRecoveryVisible()
         if let reopen {
             let first = site.wire()

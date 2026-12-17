@@ -120,7 +120,10 @@ struct LiveSettingsShell: View {
                 if let object = child as? NSObject { walk(object) }
             }
         }
-        walk(window)
+        // VoiceOver reads only the topmost presented sheet, not the screen under it.
+        var top: UIViewController? = window.rootViewController
+        while let next = top?.presentedViewController, !next.isBeingDismissed { top = next }
+        if let top, top !== window.rootViewController, let view = top.viewIfLoaded { walk(view) } else { walk(window) }
         return result.filter { !$0.accessibilityElementsHidden &&
             !$0.accessibilityFrame.isEmpty && $0.accessibilityFrame.intersects(window.frame) }
     }
