@@ -109,7 +109,11 @@ struct LiveSettingsShell: View {
         var current: Any? = node
         for _ in 0..<40 {
             if current is UINavigationBar || current is UIToolbar || current is UITabBar { return true }
-            if let view = current as? UIView { current = view.superview } else { current = (current as? NSObject)?.accessibilityContainer }
+            if let view = current as? UIView { current = view.superview; continue }
+            // A SwiftUI element is no view; its container is (UIAccessibilityElement's getter).
+            let getter = NSSelectorFromString("accessibilityContainer")
+            guard let object = current as? NSObject, object.responds(to: getter) else { return false }
+            current = object.perform(getter)?.takeUnretainedValue()
             if current == nil { return false }
         }
         return false
