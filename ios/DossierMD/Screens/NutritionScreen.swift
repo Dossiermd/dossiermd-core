@@ -484,7 +484,7 @@ private struct NutritionBody: View {
         }
     }
 
-    var body: some View {
+    private var pageWithSheets: some View {
         let repo = vm.repo
         let imperial = usage.value?.nutrition_units == "imperial"
         let g = goal.value
@@ -581,6 +581,11 @@ private struct NutritionBody: View {
             )
             .focusPresented(savedMealSheet)
         }
+    }
+
+    var body: some View {
+        let repo = vm.repo
+        return pageWithSheets
         // Another person or day shows its own attempts: the card says the first saved meal with a
         // retained attempt there, if any. A person switch hides this person's attempts (every
         // endpoint, so every meal) and returning restores them; the session boundary erases them.
