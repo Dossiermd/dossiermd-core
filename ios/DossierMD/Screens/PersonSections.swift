@@ -146,6 +146,14 @@ struct PersonHealthSections: View {
     private let dedicatedTypes = ["allergy", "intolerance"]
 
     // Split into stages: as one expression the page passed the type checker's time limit.
+    private func deletePersonRecord(_ rec: RecordOut) {
+        Task {
+            try? await repo.api.deleteRecord(fid, rec.id)
+            editRecord = nil
+            recRefresh += 1
+        }
+    }
+
     private var sections: some View {
         VStack(alignment: .leading, spacing: 12) {
             ExpandSection("Records", defaultOpen: true) { recordsCard }
@@ -356,13 +364,7 @@ struct PersonHealthSections: View {
                 },
                 preferredTaxonomy: preferred,
                 existing: rec,
-                onDelete: {
-                    Task {
-                        try? await repo.api.deleteRecord(fid, rec.id)
-                        editRecord = nil
-                        recRefresh += 1
-                    }
-                },
+                onDelete: { deletePersonRecord(rec) },
                 onRepairCatalogCode: editable ? {
                     _ = try await repo.repairCatalogRecord(fid, rec.id)
                     try Task.checkCancellation()
