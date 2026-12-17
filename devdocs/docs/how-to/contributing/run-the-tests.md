@@ -206,10 +206,11 @@ From `android/`:
 ./gradlew assembleDebug
 ```
 
-The pre-merge gate runs them as one command:
+The pre-merge gate runs the same tasks in parallel jobs, the unit tests split by test class
+across six of them. One slice of that split runs locally too (shard 2 of 6 here):
 
 ```bash
-./gradlew --no-daemon lintDebug createDebugUnitTestCoverageReport assembleDebug verifyRoborazziDebug
+./gradlew :app:verifyRoborazziDebug -Pdm.testShard=2/6
 ```
 
 The unit tests run on the JVM with Robolectric; no emulator is needed. Screenshot goldens live in
