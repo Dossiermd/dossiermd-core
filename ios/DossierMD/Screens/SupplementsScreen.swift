@@ -1440,7 +1440,7 @@ private struct MedChangeCard: View {
             CaptureRefusalNotice(writes: changes, familyId: fid, kinds: ["episode"])
             MutedText("Record a dose change to see how your sleep, mood, energy and heart rate followed.")
             if changes.contains(where: { $0.willReplay }) {
-                MutedText("Pending · \(offline.shortCircuit ? "Saved on this device — it will send when you're back online." : CAPTURE_RECEIPT)")
+                MutedText("Pending · \(offline.shortCircuit ? OFFLINE_RECEIPT : CAPTURE_RECEIPT)")
             }
             if canEdit(session) {
                 Button {

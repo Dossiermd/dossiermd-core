@@ -145,8 +145,8 @@ struct PersonHealthSections: View {
     // and medication/lab-result records remain readable in general clinical history.
     private let dedicatedTypes = ["allergy", "intolerance"]
 
-    var body: some View {
-        let labTicket = labLifetime
+    // Split into stages: as one expression the page passed the type checker's time limit.
+    private var sections: some View {
         VStack(alignment: .leading, spacing: 12) {
             ExpandSection("Records", defaultOpen: true) { recordsCard }
             if hubsEnabled {
@@ -222,6 +222,10 @@ struct PersonHealthSections: View {
             domainCards
             if session.flag("documents") { documentsCard }
         }
+    }
+
+    private var loadedSections: some View {
+        sections
         .loadTask(id: "\(memberId)|\(recRefresh)|records", session: session, flags: [], currentSession: currentSession, into: $records) {
             try await repo.api.records(fid, memberId: memberId)
         }
@@ -289,6 +293,10 @@ struct PersonHealthSections: View {
         .loadTask(id: "\(fid)|nutunits", into: $nutImperial) {
             try await repo.api.usage(fid).nutrition_units == "imperial"
         }
+    }
+
+    private var withRecordSheets: some View {
+        loadedSections
         .background {
             AddRecordDialog(
                 memberId: memberId,
@@ -395,6 +403,11 @@ struct PersonHealthSections: View {
         }
         // One dialog serves create AND edit — `panel` + `onUpdate` switch it to PATCH.
         // TWIN: Android PersonScreen. (The catalog gate lives on the row's `onEdit` above.)
+    }
+
+    var body: some View {
+        let labTicket = labLifetime
+        return withRecordSheets
         .sheet(item: $editLabPanel, onDismiss: { labLifetime = UUID() }) { target in
             AddLabPanelDialog(repo: repo, familyId: fid, 
                 memberId: memberId,
@@ -1439,8 +1452,7 @@ private struct MeasurementsBody: View {
     var body: some View {
         let override = findRangeOverride(overrides, activeMetric, activeCustom)
         let current = deliveredPolicy
-        var policyRange: ResolvedRangeOut? = nil
-        if case .ready(let delivered) = current { policyRange = delivered.resolved_range }
+        let policyRange: ResolvedRangeOut? = { if case .ready(let delivered) = current { return delivered.resolved_range }; return nil }()
         // What the server SUGGESTS where no range is set (canonical unit, as received); nil otherwise.
         let policySuggestion: ResolvedRangeOut? = { if case .ready(let delivered) = current { return delivered.suggested_range }; return nil }()
         // Whether a ready summary arrived at all: only without one does the range editor fall back to the built-in band.
