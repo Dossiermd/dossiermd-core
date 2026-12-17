@@ -10,7 +10,7 @@ description: "Check that a DossierMD release tag names the commit the project's 
 This guide is for self-hosters and auditors who want to confirm that a DossierMD release tag is
 the one the project released. It checks the signed release map with the same identity rules the
 release workflow applies to its own output, and then checks an image you pull. The decision
-behind this is [ADR-0068](/adr/0068-signed-multi-architecture-release-images).
+behind this is [ADR-0069](/adr/0069-signed-multi-architecture-release-images).
 
 ## What a release carries
 
@@ -174,6 +174,6 @@ every third-party action and image by digest
 
 ## Related pages
 
-- [ADR-0068: Public releases publish signed multi-architecture images](/adr/0068-signed-multi-architecture-release-images)
+- [ADR-0069: Public releases publish signed multi-architecture images](/adr/0069-signed-multi-architecture-release-images)
 - [Upgrade to a new release](../self-hosting/upgrade.md)
 - [Report a security vulnerability](report-a-vulnerability.md)

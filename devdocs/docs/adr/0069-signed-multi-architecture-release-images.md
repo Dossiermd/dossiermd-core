@@ -1,13 +1,13 @@
 ---
-title: "ADR-0068: Public releases publish signed multi-architecture images"
-sidebar_label: "0068: Signed release images"
+title: "ADR-0069: Public releases publish signed multi-architecture images"
+sidebar_label: "0069: Signed release images"
 sidebar_position: 68
 sidebar_custom_props:
   area: "Operations and hardening"
 description: "A release tag builds every image for amd64 and arm64, pushes it to GHCR, scans and signs it by digest with an SBOM attached, and names every digest in the signed release map."
 ---
 
-# ADR-0068: Public releases publish signed multi-architecture images
+# ADR-0069: Public releases publish signed multi-architecture images
 
 - **Status:** Accepted
 - **Date:** 2026-12-17

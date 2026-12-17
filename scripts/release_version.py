@@ -4,7 +4,7 @@
     python3 scripts/release_version.py check v0.2.0       # every version file says 0.2.0
     python3 scripts/release_version.py android-code 0.2.0 3   # -> 20003
 
-A release is a ``vX.Y.Z`` tag (ADR-0068). The version is written by hand in ``pyproject.toml``
+A release is a ``vX.Y.Z`` tag (ADR-0069). The version is written by hand in ``pyproject.toml``
 and in every ``package.json`` (and its ``package-lock.json``), so ``check`` refuses a tag that
 any of them disagrees with. The release workflow runs it before it builds anything.
 

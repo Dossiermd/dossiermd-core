@@ -2,7 +2,7 @@
 
 publish-release.yml builds every image of ``scan_images.BUILT`` for two architectures, scans each by its
 pushed digest, signs one multi-architecture index per image and the release map, and only then
-adds version tags and publishes the GitHub release (ADR-0068).
+adds version tags and publishes the GitHub release (ADR-0069).
 """
 
 from __future__ import annotations

@@ -1,7 +1,7 @@
 # Release: on a version tag pushed to the public repository, build every image the repository
 # makes for linux/amd64 and linux/arm64, push them to GHCR, scan them, sign them, and publish a
 # signed map of the release (the tag, its commit and every image digest) on the GitHub release
-# as release-envelope.zip. The decision is ADR-0068; the check a self-hoster runs is
+# as release-envelope.zip. The decision is ADR-0069; the check a self-hoster runs is
 # devdocs/docs/how-to/security/verify-a-release.md.
 #
 # Each image is built on a runner of its own architecture, pushed by digest only, and scanned
