@@ -1930,7 +1930,8 @@ export interface paths {
          * @description Verification on: verify-first, as ``/auth/register`` is. The reply is the same for a
          *     taken address and a new one (the same key-service evaluation either way), the code goes
          *     to the inbox, and nothing is created until ``/finish`` proves it. Verification off (a
-         *     self-host without mail): the ceremony completes at ``/finish`` with no code.
+         *     self-host without mail): the ceremony completes at ``/finish`` with no code. A first-owner
+         *     setup link opens it while sign-up is closed; ``/finish`` spends the link.
          */
         post: operations["opaque_register_start_auth_opaque_register_start_post"];
         delete?: never;
@@ -20494,6 +20495,8 @@ export interface components {
             recovery_hsm_wrapped?: string | null;
             /** Recovery Wrapped */
             recovery_wrapped: string;
+            /** Setup Token */
+            setup_token?: string | null;
             /**
              * Strict Tno
              * @default false
@@ -20524,6 +20527,8 @@ export interface components {
             email: string;
             /** Family Name */
             family_name: string;
+            /** Setup Token */
+            setup_token?: string | null;
         };
         /** OpaqueRegisterStartOut */
         OpaqueRegisterStartOut: {

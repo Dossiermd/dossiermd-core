@@ -24,9 +24,11 @@ import { eeWeb } from "#extension/web";
 
 export function RegisterPage() {
   const accountAcceptance = useAccountAcceptance();
-  const signupClosed = accountAcceptance.policy?.signup_closed_message ?? null;
-  // Referral capture is hosted (`#extension/web`): a build without an extension sends no code and shows no notice.
   const [searchParams] = useSearchParams();
+  // A first-owner setup link (`python -m app.cli bootstrap-owner`) opens a closed sign-up once.
+  const setupToken = searchParams.get("setup");
+  const signupClosed = setupToken ? null : (accountAcceptance.policy?.signup_closed_message ?? null);
+  // Referral capture is hosted (`#extension/web`): a build without an extension sends no code and shows no notice.
   const { signupReferral, signupPlan } = eeWeb;
   const referralCode = signupReferral?.code(searchParams) ?? null;
   const planDestination = signupPlan?.destination(searchParams) ?? "/";
@@ -109,6 +111,7 @@ export function RegisterPage() {
       const res = await api.opaqueRegister({
         ...form,
         acceptance: accountAcceptance.acceptance,
+        setup_token: setupToken,
       });
       retry.clear("register");
       if (isVerificationSent(res)) {
