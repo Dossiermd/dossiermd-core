@@ -13,6 +13,18 @@ import UIKit
     override init() {
         super.init()
         TestBundleSetup.enableAccessibilityAutomation()
+        TestBundleSetup.attachSceneLessWindows()
+    }
+
+    /// Tests host views in `UIWindow(frame:)`. In a scene-based app such a window belongs to no
+    /// scene, so it is never laid out or displayed and none of its controls can become first
+    /// responder. Give it the app's own window scene when it is shown.
+    static func attachSceneLessWindows() {
+        let cls: AnyClass = UIWindow.self
+        guard let original = class_getInstanceMethod(cls, #selector(UIWindow.makeKeyAndVisible)),
+              let replacement = class_getInstanceMethod(cls, #selector(UIWindow.dm_test_makeKeyAndVisible))
+        else { return }
+        method_exchangeImplementations(original, replacement)
     }
 
     static func enableAccessibilityAutomation() {
@@ -20,6 +32,18 @@ import UIKit
               let symbol = dlsym(handle, "_AXSSetAutomationEnabled") else { return }
         typealias SetEnabled = @convention(c) (Int32) -> Void
         unsafeBitCast(symbol, to: SetEnabled.self)(1)
+    }
+}
+
+extension UIWindow {
+    @objc fileprivate func dm_test_makeKeyAndVisible() {
+        if windowScene == nil,
+           let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first {
+            let frame = self.frame
+            windowScene = scene
+            self.frame = frame
+        }
+        dm_test_makeKeyAndVisible() // the original, after the exchange
     }
 }
 
@@ -63,5 +87,19 @@ import UIKit
         let found = labels(window)
         XCTAssertTrue(found.contains("Probe label"), "Accessible labels: \(found)")
         XCTAssertTrue(found.contains("Probe button"), "Accessible labels: \(found)")
+    }
+
+    func testSceneLessWindowsAreShownInTheAppScene() async throws {
+        let field = UITextField(frame: CGRect(x: 0, y: 0, width: 200, height: 44))
+        let controller = UIViewController()
+        controller.view.addSubview(field)
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+        window.rootViewController = controller
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+        XCTAssertNotNil(window.windowScene)
+        XCTAssertEqual(window.frame, CGRect(x: 0, y: 0, width: 390, height: 844))
+        XCTAssertTrue(field.becomeFirstResponder())
+        field.resignFirstResponder()
     }
 }
