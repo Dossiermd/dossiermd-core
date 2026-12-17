@@ -693,3 +693,36 @@ def test_the_api_build_has_the_licence_files_before_installing_the_project():
     assert text.index("COPY LICENSE NOTICE ./") < text.index("--no-build-isolation .")
     pyproject = (ROOT / "pyproject.toml").read_text()
     assert 'license-files = ["LICENSE", "NOTICE"]' in pyproject
+
+
+def test_extension_lock_keeps_what_only_the_dev_tools_pin(tmp_path, monkeypatch):
+    # Regression: trimmed against the dev export, the lock dropped packages that only dev tools
+    # pull in (jinja2, attrs, …), and the image, which installs the runtime and this lock with
+    # --no-deps, then lacked them.
+    _copy_inputs(tmp_path)
+    (tmp_path / "ext/backend").mkdir(parents=True)
+    (tmp_path / "ext/backend/requirements-extension.in").write_text("hostedlib\n")
+    monkeypatch.setattr(lock_python, "ROOT", tmp_path)
+    monkeypatch.setattr(lock_python, "EXTENSION_INPUT", "ext/backend/requirements-extension.in")
+    monkeypatch.setattr(lock_python, "EXTENSION_LOCK", "ext/backend/requirements-extension.txt")
+    monkeypatch.setattr(sys, "argv", ["lock_python.py"])
+    monkeypatch.setattr(shutil, "which", lambda _: "/trusted/uv")
+    runtime = "fastapi==1.0 \\\n    --hash=sha256:aa\n"
+    dev = runtime + "jinja2==3.0 \\\n    --hash=sha256:bb\n"
+
+    def resolve(command, **_kwargs):
+        if command[1] == "export":
+            path = Path(command[command.index("-o") + 1])
+            path.write_text(dev if "dev" in command else runtime)
+        elif command[1:3] == ["pip", "compile"]:
+            assert Path(command[command.index("--constraint") + 1]).read_text() == dev
+            Path(command[command.index("--output-file") + 1]).write_text(
+                dev + "hostedlib==2.0 \\\n    --hash=sha256:cc\n"
+            )
+        return SimpleNamespace(returncode=0)
+
+    monkeypatch.setattr(subprocess, "run", resolve)
+    assert lock_python.main() == 0
+    assert (tmp_path / "ext/backend/requirements-extension.txt").read_text() == (
+        "jinja2==3.0 \\\n    --hash=sha256:bb\nhostedlib==2.0 \\\n    --hash=sha256:cc\n"
+    )

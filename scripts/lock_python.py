@@ -147,14 +147,21 @@ def main() -> int:
         cutoff, packages = cooldown(".")
         target = ROOT / EXTENSION_LOCK
         with tempfile.TemporaryDirectory(prefix="dossiermd-python-lock-") as directory:
+            # Resolved within the dev set (CI installs both), but trimmed only by the runtime
+            # set: the image installs the runtime and this lock, with no dev packages.
             core = Path(directory) / "core.txt"
+            runtime = Path(directory) / "runtime.txt"
             output = Path(directory) / "extension.txt"
-            subprocess.run(  # noqa: S603 — uv from PATH, fixed options and repository inputs
-                [uv, "export", "--quiet", "--frozen", "--extra", "s3", "--extra", "dev"]
-                + ["--no-emit-project", "--no-header", "--no-annotate", "-o", str(core)],
-                cwd=ROOT,
-                check=True,
-            )
+            for extras, path in (
+                (["--extra", "s3", "--extra", "dev"], core),
+                (["--extra", "s3"], runtime),
+            ):
+                subprocess.run(  # noqa: S603 — uv from PATH, fixed options and repository inputs
+                    [uv, "export", "--quiet", "--frozen", *extras]
+                    + ["--no-emit-project", "--no-header", "--no-annotate", "-o", str(path)],
+                    cwd=ROOT,
+                    check=True,
+                )
             if target.exists() and not args.upgrade:
                 seed_lock(target, output)
             command = [uv, "pip", "compile", str(ROOT / EXTENSION_INPUT), "--constraint", str(core)]
@@ -166,7 +173,7 @@ def main() -> int:
             for name in args.upgrade_package:
                 command += ["--upgrade-package", name]
             subprocess.run(command, cwd=ROOT, check=True, stdout=subprocess.DEVNULL)  # noqa: S603
-            text = drop_entries(output.read_text(), core)
+            text = drop_entries(output.read_text(), runtime)
             if args.check:
                 if not target.exists() or target.read_text() != text:
                     stale.append(EXTENSION_LOCK)
