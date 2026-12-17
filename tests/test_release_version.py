@@ -15,13 +15,14 @@ import release_version  # noqa: E402
 
 def _tree(tmp_path: Path, version: str = "1.4.2", lock: str | None = None) -> Path:
     (tmp_path / "pyproject.toml").write_text(f'[project]\nname = "x"\nversion = "{version}"\n')
-    web = tmp_path / "web"
-    web.mkdir()
-    (web / "package.json").write_text(json.dumps({"name": "web", "version": version}))
+    for package in release_version.PACKAGES:
+        (tmp_path / package).mkdir(parents=True, exist_ok=True)
+        (tmp_path / package / "package.json").write_text(json.dumps({"version": version}))
     lock_version = lock or version
-    (web / "package-lock.json").write_text(
+    (tmp_path / "web" / "package-lock.json").write_text(
         json.dumps({"version": lock_version, "packages": {"": {"version": lock_version}}})
     )
+    # A package that does not ship with the release keeps its own version.
     ignored = tmp_path / "web" / "node_modules" / "dep"
     ignored.mkdir(parents=True)
     (ignored / "package.json").write_text(json.dumps({"version": "9.9.9"}))
@@ -40,7 +41,8 @@ def test_a_tag_that_matches_every_file_passes(tmp_path: Path) -> None:
 
 def test_every_file_that_disagrees_is_named(tmp_path: Path) -> None:
     problems = release_version.check("v1.4.3", _tree(tmp_path))
-    assert len(problems) == 4
+    # pyproject.toml, every package.json, and web's lock file (version and packages[''])
+    assert len(problems) == 1 + len(release_version.PACKAGES) + 2
     assert all("the tag says 1.4.3" in problem for problem in problems)
 
 

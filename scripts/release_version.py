@@ -47,6 +47,11 @@ def parse(text: str, pattern: re.Pattern[str] = VERSION) -> tuple[int, int, int]
     return major, minor, patch
 
 
+# The packages that ship as part of a release: their package.json (and its lock file) must
+# state the release version. A new package that ships joins this list.
+PACKAGES = ("", "admin", "devdocs", "shared", "viewer", "web", "web/e2e")
+
+
 def version_files(root: Path) -> dict[str, str | None]:
     """Every file that states the version → the version it states (None when it states none)."""
     found: dict[str, str | None] = {
@@ -54,9 +59,8 @@ def version_files(root: Path) -> dict[str, str | None]:
             "version"
         )
     }
-    for manifest in sorted(root.glob("**/package.json")):
-        if "node_modules" in manifest.parts:
-            continue
+    for package in PACKAGES:
+        manifest = root / package / "package.json"
         found[str(manifest.relative_to(root))] = json.loads(manifest.read_text()).get("version")
         lock = manifest.with_name("package-lock.json")
         if lock.exists():
