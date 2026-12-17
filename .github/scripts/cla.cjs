@@ -1,11 +1,11 @@
 // The CLA check for pull requests (.github/workflows/cla.yml), run by actions/github-script.
 //
 // Every author of a pull request's commits, and the pull request's own author, must have signed
-// CLA.md once, unless they administer the repository or are a bot. Write or maintain access alone
-// exempts nobody: a contractor or community maintainer signs like anyone else. A person signs by
-// commenting SIGN_PHRASE on any pull request; the signature is kept by GitHub user id in
-// signatures.json on the SIGNATURES_BRANCH branch, so it holds for their later pull requests and
-// survives a rename. Each signature records the git blob SHA of the CLA.md it agreed to. The result is the commit status "CLA" on the pull request's head commit,
+// CLA.md once, unless they administer the repository, are a bot or are the owners' coding agent
+// account (AGENT_ACCOUNT_IDS). Write or maintain access alone exempts nobody: a contractor or
+// community maintainer signs like anyone else. A person signs by commenting SIGN_PHRASE on any
+// pull request; the signature is kept by GitHub user id in signatures.json on the
+// SIGNATURES_BRANCH branch, so it holds for their later pull requests and survives a rename. Each signature records the git blob SHA of the CLA.md it agreed to. The result is the commit status "CLA" on the pull request's head commit,
 // with one comment that lists who still has to sign.
 //
 // The workflow never checks out or runs a pull request's code: this file is read from the
@@ -28,13 +28,22 @@ function isBot(user) {
   return Boolean(user) && (user.type === "Bot" || /\[bot\]$/.test(user.login));
 }
 
+// The coding agent the owners work through commits under its own GitHub account (`claude`).
+// Those commits are the owners' work, and an agent cannot sign an agreement, so the account
+// needs no signature. Kept by user id, which survives a rename.
+const AGENT_ACCOUNT_IDS = new Set([81847]);
+
+function needsNoSignature(user) {
+  return isBot(user) || AGENT_ACCOUNT_IDS.has(user.id);
+}
+
 // The people a pull request needs: its author and every commit author with a linked account,
 // once each by user id. A commit whose author email is linked to no account is listed by name.
 function requiredSigners(prAuthor, commits) {
   const people = new Map();
   const unlinked = new Set();
   for (const user of [prAuthor, ...commits.map((c) => c.author)]) {
-    if (user && !isBot(user)) people.set(user.id, { id: user.id, login: user.login });
+    if (user && !needsNoSignature(user)) people.set(user.id, { id: user.id, login: user.login });
   }
   for (const c of commits) {
     if (!c.author) unlinked.add(c.commit?.author?.name || "unknown author");
