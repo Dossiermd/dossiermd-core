@@ -27,10 +27,11 @@ networks](../../reference/services-and-ports.md) describes each one.
 | `ai` | By default | The embedding model and the Whisper speech-to-text models |
 | `ollama` | By default | The chat model you download, and the vision model if you add one |
 | `clamav` | Only with malware scanning | The virus signatures, held in memory |
-| `edge` (your proxy) | Yes, in production | Small |
+| `edge` (the proxy) | Yes, in production | Small |
+| `parser-runner` | Yes, in production | Up to about 5 GB while it reads a large file, and nothing between jobs. `compose.selfhost.yml` caps it at 5 GB |
 
-The isolated parser runner and restore runner are not part of the Compose stack, so their needs do
-not apply to a default installation.
+The restore runner is not part of the Compose stack, so its needs do not apply to a default
+installation.
 
 ## Measured memory figures
 
@@ -71,9 +72,10 @@ No figure exists. These use the most CPU:
 
 ## Building the apps
 
-Building the web app and the console takes several gigabytes of memory for a few minutes. If your
-server is small, build them on another computer and copy the output across, as [Install DossierMD
-on a server](install-on-a-server.md#3-build-the-web-app-and-the-console) describes.
+Building the `edge` image, which builds the web app and the console, takes several gigabytes of
+memory for a few minutes. If your server is small, build the images on another computer and load
+them on the server, or use published images through the `DM_IMAGE_*` settings, as [Install
+DossierMD on a server](install-on-a-server.md#3-build-the-images) describes.
 
 ## Disk
 

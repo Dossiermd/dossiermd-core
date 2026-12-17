@@ -2,23 +2,6 @@
   "_format": "Read by ConfigGenerator.tsx and by tests/test_devdocs_generator.py. A file is a list of parts. A part is used when every key in its `when` equals the answer (a list means any of those values). The used parts' lines are joined with newlines, a final newline is added, and each {{name}} is replaced by that variable's value. Values in angle brackets are placeholders the reader fills in.",
   "questions": [
     {
-      "id": "proxy",
-      "legend": "Reverse proxy",
-      "default": "caddy",
-      "options": [
-        {
-          "value": "caddy",
-          "label": "Caddy, set up for me",
-          "hint": "Adds an edge service that gets certificates from Let's Encrypt, serves both apps and passes API calls on."
-        },
-        {
-          "value": "own",
-          "label": "My own proxy, as a Compose service",
-          "hint": "You add your own proxy to the override; the page lists the rules it must follow instead of a Caddyfile."
-        }
-      ]
-    },
-    {
       "id": "email",
       "legend": "Email",
       "default": "smtp",
@@ -103,14 +86,6 @@
       "hint": "A second DNS name for the console, used only by the people who run the installation."
     },
     {
-      "id": "proxyService",
-      "label": "Your proxy's service name",
-      "default": "edge",
-      "kind": "service",
-      "when": { "proxy": "own" },
-      "hint": "The API trusts the client address only from this Compose service."
-    },
-    {
       "id": "emailFrom",
       "label": "Sender address",
       "default": "dossiermd@example.com",
@@ -182,9 +157,17 @@
   "placeholders": [
     {
       "match": "<secret 1>",
-      "covers": ["<secret 1>", "<secret 2>", "<secret 3>", "<secret 4>", "<secret 5>", "<secret 6>"],
-      "label": "<secret 1> to <secret 6>",
-      "how": "Run this six times and use a different result for each.",
+      "covers": [
+        "<secret 1>",
+        "<secret 2>",
+        "<secret 3>",
+        "<secret 4>",
+        "<secret 5>",
+        "<secret 6>",
+        "<secret 7>"
+      ],
+      "label": "<secret 1> to <secret 7>",
+      "how": "Run this seven times and use a different result for each.",
       "command": "python3 -c \"import secrets;print(secrets.token_urlsafe(48))\""
     },
     {
@@ -226,10 +209,12 @@
       "parts": [
         {
           "lines": [
-            "# DossierMD production settings, from the configuration generator.",
-            "# Replace every value in angle brackets before you start DossierMD.",
-            "DM_ENVIRONMENT=production",
-            "DM_AUTO_CREATE_SCHEMA=false",
+            "# DossierMD production settings for compose.selfhost.yml, from the configuration generator.",
+            "# Replace every value in angle brackets before you start DossierMD. compose.selfhost.yml",
+            "# fixes the production values and builds every address from the two names below.",
+            "COMPOSE_FILE=compose.selfhost.yml",
+            "DM_APP_HOST={{appHost}}",
+            "DM_ADMIN_HOST={{adminHost}}",
             "",
             "# Secrets",
             "DM_MASTER_KEY=<master key>",
@@ -239,32 +224,10 @@
             "DM_KMS_PROBE_TOKEN=<secret 4>",
             "DM_POSTGRES_PASSWORD=<secret 5>",
             "DM_AI_SERVICE_TOKEN=<secret 6>",
-            "",
-            "# Sessions and sign-in tokens",
-            "DM_SESSION_MODE=enforce",
-            "DM_BROWSER_COOKIE_MODE=secure",
-            "DM_AUTH_DEPLOYMENT_EPOCH=<uuid>",
-            "DM_AUTH_REGION=home",
-            "DM_AUTH_USER_ISSUER=https://{{appHost}}",
-            "DM_AUTH_ADMIN_ISSUER=https://{{adminHost}}",
-            "DM_AUTH_USER_AUDIENCE=dossiermd:home:user",
-            "DM_AUTH_ADMIN_AUDIENCE=dossiermd:home:admin",
-            "",
-            "# Public addresses",
-            "DM_WEB_BASE_URL=https://{{appHost}}",
-            "DM_BROWSER_USER_ORIGINS=[\"https://{{appHost}}\"]",
-            "DM_BROWSER_ADMIN_ORIGINS=[\"https://{{adminHost}}\"]",
-            "DM_ADMIN_CONSOLE_ORIGIN=https://{{adminHost}}",
-            "DM_CORS_ORIGINS=[\"https://{{appHost}}\",\"https://{{adminHost}}\"]",
-            "DM_WEBAUTHN_RP_ID={{appHost}}",
-            "DM_WEBAUTHN_ORIGINS=https://{{appHost}}",
-            "",
-            "# The reverse proxy",
-            "DM_CLIENT_IP_MODE=caddy"
+            "DM_PARSER_RUNNER_TOKEN=<secret 7>",
+            "DM_AUTH_DEPLOYMENT_EPOCH=<uuid>"
           ]
         },
-        { "when": { "proxy": "caddy" }, "lines": ["DM_TRUSTED_PROXY_PEERS=service:edge"] },
-        { "when": { "proxy": "own" }, "lines": ["DM_TRUSTED_PROXY_PEERS=service:{{proxyService}}"] },
         {
           "when": { "email": "smtp" },
           "lines": [
@@ -313,252 +276,55 @@
           ]
         },
         {
+          "when": { "ai": "on", "scan": "off" },
+          "lines": [
+            "",
+            "# Optional services Compose starts",
+            "COMPOSE_PROFILES=ai"
+          ]
+        },
+        {
+          "when": { "ai": "on", "scan": "on" },
+          "lines": [
+            "",
+            "# Optional services Compose starts",
+            "COMPOSE_PROFILES=ai,scan"
+          ]
+        },
+        {
+          "when": { "ai": "off", "scan": "on" },
+          "lines": [
+            "",
+            "# Optional services Compose starts",
+            "COMPOSE_PROFILES=scan"
+          ]
+        },
+        {
+          "when": { "ai": "on" },
+          "lines": [
+            "",
+            "# The AI features: the ai and ollama containers",
+            "DM_AI_SERVICE_URL=http://ai:8001",
+            "DM_EMBEDDING_BACKEND=remote"
+          ]
+        },
+        {
           "when": { "scan": "on" },
           "lines": [
             "",
             "# Malware scanning with the local ClamAV container",
-            "DM_CLAMAV_HOST=clamav",
-            "COMPOSE_PROFILES=scan"
+            "DM_CLAMAV_HOST=clamav"
           ]
         },
         {
           "lines": [
             "",
             "# Kept from .env.example",
-            "DM_MEASUREMENT_COMPACTION=on",
-            "DM_TNO_MODE=enforce"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "override",
-      "name": "docker-compose.override.yml",
-      "path": "/srv/dossiermd/docker-compose.override.yml",
-      "language": "yaml",
-      "parts": [
-        {
-          "lines": [
-            "services:",
-            "  api:",
-            "    ports: !reset []",
-            "    restart: unless-stopped",
-            "  worker:",
-            "    restart: unless-stopped",
-            "  kms:",
-            "    restart: unless-stopped",
-            "  recovery-hsm:",
-            "    restart: unless-stopped",
-            "  db:",
-            "    restart: unless-stopped",
-            "  redis:",
-            "    restart: unless-stopped"
-          ]
-        },
-        {
-          "when": { "ai": "on" },
-          "lines": [
-            "  ollama:",
-            "    restart: unless-stopped",
-            "  ai:",
-            "    restart: unless-stopped"
-          ]
-        },
-        {
-          "when": { "ai": "off" },
-          "lines": [
-            "  ollama:",
-            "    profiles: [\"ai\"]",
-            "  ai:",
-            "    profiles: [\"ai\"]"
-          ]
-        },
-        {
-          "when": { "scan": "on" },
-          "lines": [
-            "  clamav:",
-            "    restart: unless-stopped",
-            "  clamav-update:",
-            "    restart: unless-stopped"
-          ]
-        },
-        {
-          "lines": [
-            "  web:",
-            "    profiles: [\"dev\"]",
-            "  admin:",
-            "    profiles: [\"dev\"]"
-          ]
-        },
-        {
-          "when": { "proxy": "caddy" },
-          "lines": [
-            "  edge:",
-            "    image: caddy:2@sha256:4851e54a46b206517c574821bb5cc67f170d2156041e9fbc4c9193b45e84a75b",
-            "    restart: unless-stopped",
-            "    # No capability but binding ports 80 and 443; it writes only /data, /config and /tmp.",
-            "    read_only: true",
-            "    cap_drop: [ALL]",
-            "    cap_add: [NET_BIND_SERVICE]",
-            "    security_opt: [\"no-new-privileges:true\"]",
-            "    tmpfs:",
-            "      - /tmp:size=16m,noexec,nosuid,nodev",
-            "    # recovery_cancel_internal: the one way to the recovery service's public links.",
-            "    networks: [default, recovery_cancel_internal]",
-            "    ports:",
-            "      - \"80:80\"",
-            "      - \"443:443\"",
-            "    volumes:",
-            "      - ./Caddyfile:/etc/caddy/Caddyfile:ro",
-            "      - ./web/dist:/srv/web:ro",
-            "      - ./web/dist-policy:/etc/caddy/policy/patient:ro",
-            "      - ./admin/dist:/srv/admin:ro",
-            "      - ./admin/dist-policy:/etc/caddy/policy/admin:ro",
-            "      - caddy_data:/data",
-            "      - caddy_config:/config",
-            "    depends_on:",
-            "      - api",
-            "",
-            "volumes:",
-            "  caddy_data:",
-            "  caddy_config:"
-          ]
-        },
-        {
-          "when": { "proxy": "own" },
-          "lines": [
-            "  # Add your reverse proxy here, as the service \"{{proxyService}}\". It publishes",
-            "  # ports 80 and 443 and passes API calls to api:8000. proxy-rules.txt lists",
-            "  # everything it must do."
-          ]
-        }
-      ]
-    },
-    {
-      "id": "caddyfile",
-      "name": "Caddyfile",
-      "path": "/srv/dossiermd/Caddyfile",
-      "language": "caddy",
-      "when": { "proxy": "caddy" },
-      "parts": [
-        {
-          "lines": [
-            "import /etc/caddy/policy/patient/browser-policy.caddy",
-            "import /etc/caddy/policy/admin/browser-policy.caddy",
-            "# A CDN or another proxy in front of this one: add its addresses as described in \"A proxy in",
-            "# front of the edge\" in the HTTPS guide, or every visitor shares that proxy's address.",
-            "",
-            "{{appHost}} {",
-            "\t@refused path /api/admin /api/admin/* /api/v1/docs /api/v1/docs/* /api/v1/redoc /api/v1/redoc/* /api/v1/openapi.json /api/v1/openapi.json/* /api/docs /api/docs/* /api/redoc /api/redoc/* /api/openapi.json /api/openapi.json/* /api/api/v1 /api/api/v1/*",
-            "\thandle @refused {",
-            "\t\trespond 404",
-            "\t}",
-            "\t@oauth_discovery path /.well-known/oauth-authorization-server* /.well-known/oauth-protected-resource*",
-            "\thandle @oauth_discovery {",
-            "\t\treverse_proxy api:8000",
-            "\t}",
-            "\thandle_path /recovery-hsm/public/* {",
-            "\t\trewrite * /public{path}",
-            "\t\treverse_proxy recovery-hsm:8003",
-            "\t}",
-            "\thandle_path /api/* {",
-            "\t\t@publicv1 path /v1 /v1/*",
-            "\t\trewrite @publicv1 /api{path}",
-            "\t\treverse_proxy api:8000",
-            "\t}",
-            "\thandle {",
-            "\t\timport patient_html_headers",
-            "\t\troot * /srv/web",
-            "\t\ttry_files {path} /index.html",
-            "\t\tfile_server",
-            "\t}",
-            "\theader Strict-Transport-Security \"max-age=31536000\"",
-            "}",
-            "",
-            "{{adminHost}} {",
-            "\t@refused path /api/v1 /api/v1/* /api/docs /api/docs/* /api/redoc /api/redoc/* /api/openapi.json /api/openapi.json/* /api/api/v1 /api/api/v1/*",
-            "\thandle @refused {",
-            "\t\trespond 404",
-            "\t}",
-            "\thandle_path /api/* {",
-            "\t\treverse_proxy api:8000",
-            "\t}",
-            "\thandle {",
-            "\t\timport admin_html_headers",
-            "\t\troot * /srv/admin",
-            "\t\ttry_files {path} /index.html",
-            "\t\tfile_server",
-            "\t}",
-            "\theader Strict-Transport-Security \"max-age=31536000\"",
-            "}"
-          ]
-        }
-      ]
-    },
-    {
-      "id": "rules",
-      "name": "proxy-rules.txt",
-      "path": "Your proxy's own configuration",
-      "language": "text",
-      "when": { "proxy": "own" },
-      "parts": [
-        {
-          "lines": [
-            "What your reverse proxy must do for DossierMD.",
-            "\"Serve DossierMD over HTTPS\" in the docs explains each rule.",
-            "",
-            "https://{{appHost}}, in this order (the first match wins):",
-            "  /api/admin, /api/api/v1 and the API's documentation:",
-            "  /api/docs, /api/redoc, /api/openapi.json and the same under /api/v1",
-            "      refuse with 404 (each path and everything below it)",
-            "  /.well-known/oauth-authorization-server*",
-            "  /.well-known/oauth-protected-resource*",
-            "  /api/v1 and /api/v1/*",
-            "      to http://api:8000, path unchanged",
-            "  /recovery-hsm/public/*",
-            "      to http://recovery-hsm:8003, with /recovery-hsm removed",
-            "      (no other path of the recovery service)",
-            "  /api/*",
-            "      to http://api:8000, with /api removed",
-            "  everything else",
-            "      the files in web/dist; a path with no file gets /index.html",
-            "  on HTML pages",
-            "      the headers in web/dist-policy/browser-policy.json",
-            "",
-            "https://{{adminHost}}, in this order:",
-            "  /api/v1, /api/api/v1 and /api/docs, /api/redoc, /api/openapi.json",
-            "      refuse with 404 (each path and everything below it)",
-            "  /api/*",
-            "      to http://api:8000, with /api removed",
-            "  everything else",
-            "      the files in admin/dist; a path with no file gets /index.html",
-            "  on HTML pages",
-            "      the headers in admin/dist-policy/browser-policy.json",
-            "",
-            "On every response from both names",
-            "  - Strict-Transport-Security: max-age=31536000",
-            "",
-            "On every request to the API",
-            "  - Replace X-Forwarded-For with the client's address.",
-            "    Do not append to it.",
-            "  - Pass Origin, Cookie and Authorization through unchanged.",
-            "  - Allow request bodies of at least {{bodyLimitMiB}} MiB.",
-            "  - Do not buffer text/event-stream responses,",
-            "    and allow idle reads of more than 20 seconds.",
-            "  - Do not write query strings to the access log.",
-            "",
-            "Where it runs",
-            "  - As the Compose service \"{{proxyService}}\" in",
-            "    docker-compose.override.yml, so that it reaches api:8000",
-            "    and DM_TRUSTED_PROXY_PEERS matches it, on the networks",
-            "    default and recovery_cancel_internal.",
-            "  - With a certificate for both names, on ports 80 and 443."
+            "DM_MEASUREMENT_COMPACTION=on"
           ]
         }
       ]
     }
   ],
-  "constants": {
-    "bodyLimitMiB": "101"
-  }
+  "constants": {}
 }

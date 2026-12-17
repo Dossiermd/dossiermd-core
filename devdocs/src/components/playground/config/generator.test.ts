@@ -19,7 +19,7 @@ describe("secrets", () => {
     const s = makeSecrets();
     expect(atob(s.masterKey)).toHaveLength(32);
     expect(decodedKeyLength(s.masterKey)).toBe(32);
-    for (const t of [s.jwtSecret, s.kmsServiceToken, s.kmsWorkerToken, s.kmsProbeToken, s.aiServiceToken, s.postgresPassword]) {
+    for (const t of [s.jwtSecret, s.kmsServiceToken, s.kmsWorkerToken, s.kmsProbeToken, s.aiServiceToken, s.parserRunnerToken, s.postgresPassword]) {
       expect(t).toMatch(/^[A-Za-z0-9_-]{64}$/);
     }
     expect(new Set([s.kmsServiceToken, s.kmsWorkerToken, s.kmsProbeToken]).size).toBe(3);

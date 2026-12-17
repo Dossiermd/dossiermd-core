@@ -22,7 +22,7 @@ export interface Field {
   id: string;
   label: string;
   default: string;
-  kind: "host" | "service" | "email" | "port" | "text" | "url";
+  kind: "host" | "email" | "port" | "text" | "url";
   derive?: "emailFrom" | "smtpHost" | "termsUrl" | "privacyUrl";
   optional?: boolean;
   when?: When;
@@ -43,7 +43,7 @@ export interface FileTemplate {
   id: string;
   name: string;
   path: string;
-  language: "ini" | "yaml" | "caddy" | "text";
+  language: "ini";
   when?: When;
   parts: Part[];
 }
@@ -60,12 +60,6 @@ export const FIELDS = data.fields as Field[];
 export const PLACEHOLDERS = data.placeholders as Placeholder[];
 const FILES = data.files as FileTemplate[];
 const CONSTANTS = data.constants as Record<string, string>;
-
-/** The Compose services a proxy's service name must not reuse. */
-const COMPOSE_SERVICES = new Set([
-  "api", "worker", "kms", "db", "redis", "ollama", "ai", "web", "admin", "clamav",
-  "clamav-update", "ollama-pull",
-]);
 
 export function defaultAnswers(): Answers {
   return Object.fromEntries(QUESTIONS.map((q) => [q.id, q.default]));
@@ -127,7 +121,6 @@ export function render(answers: Answers, vars: Record<string, string>): Rendered
 }
 
 const HOST = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
-const SERVICE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 const EMAIL = /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/;
 const URL = /^https?:\/\/[^\s"'<>#]+$/;
 
@@ -143,10 +136,6 @@ export function fieldError(field: Field, raw: string, vars: Record<string, strin
       if (field.id === "adminHost" && value === vars.appHost) {
         return "The console needs its own name, different from the web app's.";
       }
-      return null;
-    case "service":
-      if (!SERVICE.test(value)) return "Use lowercase letters, digits and hyphens.";
-      if (COMPOSE_SERVICES.has(value)) return `"${value}" is already a DossierMD service. Choose another name.`;
       return null;
     case "email":
       return EMAIL.test(value) ? null : "Use an address such as dossiermd@example.com.";

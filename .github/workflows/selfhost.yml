@@ -1,0 +1,34 @@
+name: Production Compose sign-in
+
+# Starts compose.selfhost.yml the way the install guide does, every image built from this
+# checkout, and signs a person up and in through the edge over HTTPS. The whole runner is
+# .github/scripts/selfhost-gate.sh; its EXIT trap removes the project and its volumes.
+on:
+  workflow_call: {}
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  signin:
+    name: Production Compose sign-in
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+      - name: Production stack and the sign-in journey
+        run: bash .github/scripts/selfhost-gate.sh
+      # Fictional data only: the run's own synthetic account. Never .env, tokens or logs.
+      - name: Playwright report (failure only)
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.1
+        with:
+          name: selfhost-signin-report
+          if-no-files-found: ignore
+          path: web/e2e/playwright-report/

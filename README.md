@@ -17,7 +17,8 @@ to a tunnel.
 
 - `docker-compose.yml` is for local use on your own computer. It binds ports 7400 to 7402 to
   `127.0.0.1` only and serves plain HTTP, with no TLS. To reach DossierMD from other devices on
-  your network or from the internet, follow the server install, which puts it behind HTTPS.
+  your network or from the internet, follow the server install: it runs `compose.selfhost.yml`,
+  which puts DossierMD behind HTTPS with production settings.
 - Do not forward ports on your router to it, and do not edit the compose file to publish the
   ports on other interfaces: on Linux, Docker's port publishing bypasses host firewalls such as
   `ufw` and `firewalld`.
@@ -156,6 +157,10 @@ computer only. Do not use it for real records; for those, follow
    Every entry with `->` in the `PORTS` column must start with `127.0.0.1:`. One that starts
    with `0.0.0.0:` or `[::]:` means something changed the published ports (for example a
    `docker-compose.override.yml`); stop the stack.
+
+The web app and the console on 7401 and 7402 are built and served by the `edge` container, with
+the same security headers as a server install. Document uploads need the parser runner, which
+only `compose.selfhost.yml` starts.
 
 - API: http://localhost:7400 (its `/docs` page is switched off)
 - Patient web app: http://localhost:7401

@@ -143,10 +143,11 @@ assistant reads goes to that assistant's provider, by the patient's choice.
 </Detail>
 <Detail part="edge" title="Reverse proxy">
 
-In the install guide, a Caddy container named `edge` is the only service with a public port. It
-ends TLS, serves the built web app and console with their browser security headers, and passes
-`/api` to the API. The project does not ship this service: the guide adds it in a
-`docker-compose.override.yml`, which also removes the API's published port.
+A Caddy container named `edge` ([`deploy/edge/`](gh:deploy/edge/)) serves the built web app and
+console with their browser security headers, and passes `/api` to the API. In
+`compose.selfhost.yml` it is the only service with a published port, and it ends TLS with
+automatic certificates. The development file runs the same image on `127.0.0.1:7401` and `:7402`
+over plain HTTP.
 
 <Facts>
 
@@ -349,9 +350,10 @@ OpenAI-compatible API. It downloads nothing itself: its models come from the mod
 </Detail>
 <Detail part="parser" title="Parser runner">
 
-The parser runner reads uploaded documents in throwaway, restricted containers on a separate
-Linux host. No Compose file starts one. The API and the worker call it at `DM_PARSER_RUNNER_URL`,
-which must resolve to a private address. Without it, document uploads, health-data file imports
+The parser runner reads uploaded documents in throwaway, restricted jobs: containers on a
+separate Linux host, or child processes in a locked-down sidecar, which `compose.selfhost.yml`
+starts. The API and the worker call it at `DM_PARSER_RUNNER_URL`, which must resolve to a private
+address. Without it, document uploads, health-data file imports
 and voice logging answer that document processing is unavailable.
 
 <Facts>
@@ -566,8 +568,9 @@ flowchart LR
 - **`ai`** hosts the embedding, speech-to-text and chat models, and **`ollama`** serves the local
   language model. Both sit on a Docker network with no route to the internet.
 - **`clamav`** scans uploaded files. It is behind the `scan` profile and is off by default.
-- **The parser runner** parses untrusted documents in throwaway, restricted containers on a
-  dedicated Linux host. It is not in the compose file.
+- **The parser runner** parses untrusted documents in throwaway, restricted jobs.
+  `compose.selfhost.yml` runs it as a locked-down sidecar; a larger install can run it on a
+  dedicated Linux host instead. The development file does not start it.
 - **The restore runner** is a container the operator CLI starts to check a backup file before
   any of it is written to the database.
 

@@ -2824,13 +2824,13 @@ def test_payload_validation_review_survives_generation_and_is_freshness_checked(
 
 def test_ingress_source_changes_make_reachability_snapshot_stale(tmp_path):
     directory = generator_tree(tmp_path)
-    source = tmp_path / "examples/self-host/Caddyfile"
+    source = tmp_path / "deploy/edge/Caddyfile"
     source.parent.mkdir(parents=True)
     source.write_text("handle_path /api/* { reverse_proxy api:8000 }\n")
     review_path = directory / "route-policy-review.json"
     review = json.loads(review_path.read_text())
     review["reachability_review"] = {
-        "sources": ["examples/self-host/Caddyfile"],
+        "sources": ["deploy/edge/Caddyfile"],
         "duplicate_v1_alias_owner": "synthetic-owner",
         "duplicate_v1_alias_reason": "Source-reviewed existing edge alias, no backend duplicate",
     }
@@ -2838,7 +2838,7 @@ def test_ingress_source_changes_make_reachability_snapshot_stale(tmp_path):
     generate_fixture(tmp_path)
     snapshot = json.loads((directory / "route-policy.json").read_text())
     assert snapshot["reachability"]["review"] == review["reachability_review"]
-    assert snapshot["reachability"]["sources"][0]["path"] == "examples/self-host/Caddyfile"
+    assert snapshot["reachability"]["sources"][0]["path"] == "deploy/edge/Caddyfile"
     source.write_text("respond 404\n")
     with pytest.raises(InventoryError, match="stale_artifact"):
         generate_fixture(tmp_path, write=False)
@@ -3005,14 +3005,14 @@ def test_docs_absence_has_explicit_reachability_classifications():
     assert snapshot["reachability"]["review"] == review["reachability_review"]
 
 
-def test_core_reachability_is_reviewed_against_the_public_self_host_sample():
+def test_core_reachability_is_reviewed_against_the_edge_caddyfile():
     # The core's ingress review names only public edge files; the hosted edge is reviewed in
     # the hosted extension's own review.
     review = json.loads((ROOT / "tests/snapshots/route-policy-review.json").read_text())
-    assert review["reachability_review"]["sources"] == ["examples/self-host/Caddyfile"]
+    assert review["reachability_review"]["sources"] == ["deploy/edge/Caddyfile"]
     # Each host refuses what it should not pass on before any other rule.
-    sample = (ROOT / "examples/self-host/Caddyfile").read_text()
-    app_site, console_site = sample.split("app.example.com {")[1].split("admin.example.com {")
+    sample = (ROOT / "deploy/edge/Caddyfile").read_text()
+    app_site, console_site = sample.split("{$DM_APP_ADDRESS} {")[1].split("{$DM_ADMIN_ADDRESS} {")
     for site, refused in ((app_site, "/api/admin/*"), (console_site, "/api/v1/*")):
         first_rule = site.strip().splitlines()[0]
         assert first_rule.startswith("@refused path ")

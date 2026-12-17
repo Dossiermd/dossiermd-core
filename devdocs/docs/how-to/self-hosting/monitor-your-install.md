@@ -91,7 +91,8 @@ sent, including sign-up codes and invitation links. Keep that log as private as 
 
 The Compose file sets no log options. With Docker's default `json-file` driver and no limit in
 the Docker daemon's settings, container logs grow without end. To cap them, add a `logging` block
-to each service in `docker-compose.override.yml`. For the API:
+to each service in an override file ([Configure your installation](configure.md#how-dossiermd-reads-settings)
+explains how Compose reads one). For the API:
 
 ```yaml
 services:

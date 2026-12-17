@@ -59232,7 +59232,7 @@
     "duplicate_v1_alias_reason": "The sole public developer data-plane prefix is /api/v1. The self-host sample refuses the canonical doubled alias /api/api/v1 and its descendants on both hosts; the backend guard denies normalised docs paths under every prefix.",
     "probe_paths": "The self-host sample does not deny probes: /api/health, /api/healthz, /api/health/ready and /api/readyz reach the API's unauthenticated health routes, which return no data and single-flight the readiness check (app/api/health.py).",
     "sources": [
-      "examples/self-host/Caddyfile"
+      "deploy/edge/Caddyfile"
     ]
   },
   "review_notes": {
@@ -59240,7 +59240,7 @@
       "Each operation is reviewed against its handler body, its effective dependencies, the services it calls and its regression tests. A row under debt_proposals names a cost control the operation does not have yet."
     ],
     "operator-realm": [
-      "Every admin, admin_auth and observability operation belongs to the operator console, in the separate AdminUser realm. The core's reachability review covers examples/self-host/Caddyfile, which refuses /api/admin and /api/admin/* on the patient host and forwards them on the console host.",
+      "Every admin, admin_auth and observability operation belongs to the operator console, in the separate AdminUser realm. The core's reachability review covers deploy/edge/Caddyfile, which refuses /api/admin and /api/admin/* on the patient host and forwards them on the console host.",
       "Operator access is session-bound with user verification. POST /admin/auth/factor/complete is the one operator issuer; sign-in and enrollment steps run behind admin_issuer_guard. Privileged operator actions consume a fresh step-up receipt bound to their purpose and target."
     ],
     "auth-realms": [

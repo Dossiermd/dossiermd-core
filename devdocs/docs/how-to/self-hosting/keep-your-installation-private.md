@@ -28,7 +28,7 @@ A **private tunnel** is software that joins your own devices into one network ov
 connection, for example a VPN built on WireGuard. Only devices you add can reach the server, from
 home or away. The server opens no port to the internet.
 
-## What the Compose file publishes
+## What the Compose files publish
 
 Know this before you run anything. [`docker-compose.yml`](gh:docker-compose.yml) is written for
 development. A plain `docker compose up` publishes three ports, on `127.0.0.1` only, the address
@@ -37,11 +37,13 @@ a computer uses to talk to itself:
 | Port | What answers |
 | --- | --- |
 | 7400 | The API |
-| 7401 | The web app, as a development server |
-| 7402 | The operator console, as a development server |
+| 7401 | The web app, built and served by the `edge` proxy |
+| 7402 | The operator console, built and served by the `edge` proxy |
 
-Other devices, on your home network or on the internet, cannot reach them. The install guide's
-proxy is what publishes a real installation, on ports 80 and 443.
+Other devices, on your home network or on the internet, cannot reach them.
+[`compose.selfhost.yml`](gh:compose.selfhost.yml), the server file the install guide uses,
+publishes only its proxy, on ports 80 and 443, on every network interface unless you set
+`DM_EDGE_BIND`.
 
 :::danger[A host firewall may not protect a published port]
 On Linux, Docker publishes a port with its own firewall rules, and they apply before the rules
@@ -98,14 +100,12 @@ that holds a private address. If the name does not resolve at home, set it in th
 
 ### 2. Publish the proxy on the private address only
 
-In [step 5 of the install guide](install-on-a-server.md#5-write-the-compose-override), the
-`edge` service publishes ports 80 and 443 on every interface. Put the private address in front
-of each port:
+In `compose.selfhost.yml`, the `edge` service publishes ports 80 and 443 on every interface
+unless `DM_EDGE_BIND` names one address. Before [step 4 of the install
+guide](install-on-a-server.md#4-start-dossiermd), add it to `.env`:
 
-```yaml
-    ports:
-      - "192.168.1.20:80:80"
-      - "192.168.1.20:443:443"
+```ini
+DM_EDGE_BIND=192.168.1.20
 ```
 
 Use the server's own private address in place of `192.168.1.20`. Docker then accepts
@@ -125,14 +125,10 @@ The install guide lets Caddy fetch certificates from Let's Encrypt, which connec
 from the internet to check the name. A private server does not answer that connection, so choose
 one of these instead.
 
-**Caddy's own certificate authority.** Add one line to each of the two site blocks in the
-Caddyfile from [step 4 of the install guide](install-on-a-server.md#4-write-the-caddyfile):
+**Caddy's own certificate authority.** Add one line to `.env`:
 
-```text
-app.example.com {
-	tls internal
-	…
-}
+```ini
+DM_EDGE_GLOBAL_OPTIONS=local_certs
 ```
 
 Caddy then signs the certificates itself. A browser accepts them only after its device trusts
@@ -162,7 +158,9 @@ name through a DNS record, which needs no connection to the server. Caddy's stan
 cannot do this: it needs a Caddy build with the module for your DNS provider. Some tunnel
 software issues a certificate for the server's name in the tunnel. If you have a certificate and
 key from either source, give them to Caddy with `tls <certificate file> <key file>` in each site
-block. We do not document a tested setup for either.
+block of your own copy of the Caddyfile, mounted as [Serve DossierMD over
+HTTPS](serve-over-https.md#the-edges-caddyfile) describes, with the files mounted beside it. We
+do not document a tested setup for either.
 
 ## Check it from outside
 

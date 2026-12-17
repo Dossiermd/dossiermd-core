@@ -58,6 +58,7 @@ export interface Secrets {
   kmsWorkerToken: string;
   kmsProbeToken: string;
   aiServiceToken: string;
+  parserRunnerToken: string;
   postgresPassword: string;
   epoch: string;
 }
@@ -106,8 +107,10 @@ export function uuid4(random: Random = browserRandom): string {
  */
 export function makeSecrets(random: Random = browserRandom): Secrets {
   const tokens = new Set<string>();
-  while (tokens.size < 6) tokens.add(tokenUrlsafe(random));
-  const [jwtSecret, kmsServiceToken, kmsWorkerToken, kmsProbeToken, aiServiceToken, postgresPassword] = [...tokens];
+  while (tokens.size < 7) tokens.add(tokenUrlsafe(random));
+  const [jwtSecret, kmsServiceToken, kmsWorkerToken, kmsProbeToken, aiServiceToken, parserRunnerToken, postgresPassword] = [
+    ...tokens,
+  ];
   return {
     masterKey: base64(random(32)),
     jwtSecret,
@@ -115,6 +118,7 @@ export function makeSecrets(random: Random = browserRandom): Secrets {
     kmsWorkerToken,
     kmsProbeToken,
     aiServiceToken,
+    parserRunnerToken,
     postgresPassword,
     epoch: uuid4(random),
   };
@@ -169,6 +173,10 @@ function serverAssignments(a: Answers, s: Secrets, errors: Generated["errors"]):
   const appUrl = app.value ?? "";
   const adminUrl = admin.value ?? "";
   const out: Assignment[] = [
+    // compose.selfhost.yml reads these three itself.
+    ["COMPOSE_FILE", "compose.selfhost.yml"],
+    ["DM_APP_HOST", app.host ?? ""],
+    ["DM_ADMIN_HOST", admin.host ?? ""],
     ["DM_ENVIRONMENT", "production"],
     ["DM_AUTO_CREATE_SCHEMA", "false"],
     ["DM_MASTER_KEY", s.masterKey],
@@ -177,6 +185,7 @@ function serverAssignments(a: Answers, s: Secrets, errors: Generated["errors"]):
     ["DM_KMS_WORKER_TOKEN", s.kmsWorkerToken],
     ["DM_KMS_PROBE_TOKEN", s.kmsProbeToken],
     ["DM_AI_SERVICE_TOKEN", s.aiServiceToken],
+    ["DM_PARSER_RUNNER_TOKEN", s.parserRunnerToken],
     ["DM_POSTGRES_PASSWORD", s.postgresPassword],
     ["DM_SESSION_MODE", "enforce"],
     ["DM_BROWSER_COOKIE_MODE", "secure"],
@@ -278,6 +287,7 @@ export function generateEnv(template: string, answers: Answers, secrets: Secrets
       ["DM_KMS_WORKER_TOKEN", secrets.kmsWorkerToken],
       ["DM_KMS_PROBE_TOKEN", secrets.kmsProbeToken],
       ["DM_AI_SERVICE_TOKEN", secrets.aiServiceToken],
+      ["DM_PARSER_RUNNER_TOKEN", secrets.parserRunnerToken],
       ["DM_POSTGRES_PASSWORD", secrets.postgresPassword],
     ];
   } else {

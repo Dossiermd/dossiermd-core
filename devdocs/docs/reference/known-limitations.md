@@ -936,8 +936,9 @@ item says what does not work or is simplified and, where there is one, the worka
 
 ## Self-hosting and operations
 
-- The default Docker Compose stack does not start the isolated parser runner, so document uploads,
-  health-file and route imports, meal photos and voice logging do not work until you add one.
+- The development Compose stack (`docker-compose.yml`) does not start the isolated parser runner,
+  so document uploads, health-file and route imports, meal photos and voice logging do not work
+  there. The production file, `compose.selfhost.yml`, starts it.
   Restoring an encrypted backup needs a separate restore runner, which Compose does not provide.
   See [Run DossierMD locally](../tutorials/run-locally.md) and
   [Back up and restore](../how-to/self-hosting/back-up-and-restore.md).

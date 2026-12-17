@@ -37,6 +37,16 @@ LABEL org.opencontainers.image.licenses="LicenseRef-PolyForm-Shield-1.0.0"
 USER 10001:10001
 ENTRYPOINT ["/opt/venv/bin/python", "-m", "app.services.sandbox_worker"]
 
+# The broker and its jobs in one locked-down container, for a single-machine install (ADR-0068):
+# compose.selfhost.yml runs it. Each job is a fresh child process of the broker, with the job
+# image's own code, limits and empty environment; there is no container engine.
+FROM runtime AS sidecar
+COPY parser_runner/main.py parser_runner/process_runtime.py parser_runner/observer.py parser_runner/scheduler.py parser_runner/
+COPY app/route_freeze.py app/
+ENV DM_PARSER_RUNTIME=process
+EXPOSE 8004
+ENTRYPOINT ["/opt/venv/bin/uvicorn", "--factory", "parser_runner.main:create_app", "--host", "0.0.0.0", "--port", "8004", "--no-access-log", "--no-server-header"]
+
 FROM runtime AS probe
 COPY tests/parser_probe_worker.py /srv/parser_probe_worker.py
 ENTRYPOINT ["/opt/venv/bin/python", "-m", "parser_probe_worker"]

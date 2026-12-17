@@ -134,6 +134,10 @@ You now have these services running on your computer:
 | `http://localhost:7402` | The operator console, a separate app with its own login |
 | `http://localhost:7400` | The API that both apps call |
 
+The `edge` service builds both apps and serves them, the same way a server install does. To
+work on the web app or the console with live reload, start the Vite dev servers instead:
+stop the edge with `docker compose stop edge`, then run `docker compose --profile dev up web admin`.
+
 The database, Redis, the key service and the AI service have no published port. Only the API and
 the worker can reach them. [Services, ports and networks](../reference/services-and-ports.md)
 lists every service.
@@ -311,7 +315,8 @@ when you want to start from nothing.
 
 :::note[Document uploads need a parser runner that Compose does not start]
 DossierMD reads uploaded files in a separate, isolated parser runner, never inside the API
-process. The Compose file does not start one. Until you have one, uploading a document, importing
+process. The development Compose file does not start one; the production file,
+`compose.selfhost.yml`, does. Until you have one, uploading a document, importing
 a health-data file or a GPS route, and voice logging fail with "Document processing is
 unavailable. Please try again." Meal photos are refused as unreadable. The rest of the app works. [Uploaded files, parsing and malware
 scanning](../explanation/security/files-and-scanning.md) explains why parsing is isolated.

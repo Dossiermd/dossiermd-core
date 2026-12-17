@@ -1,15 +1,13 @@
 """The configuration generator on the docs site writes files that match the code and the guides.
 
-The generator (devdocs/docs/how-to/self-hosting/generate-configuration.mdx) renders a ``.env``, a
-``docker-compose.override.yml`` and a Caddyfile from the templates in
+The generator (devdocs/docs/how-to/self-hosting/generate-configuration.mdx) renders the ``.env``
+that compose.selfhost.yml reads, from the templates in
 devdocs/src/components/generator/templates.json. This test renders the same templates for every
 combination of answers and checks that:
 
-- with the default answers, the override and the Caddyfile are the install guide's own, and the
-  ``.env`` holds every setting the guide sets
-- the AI-off and malware-scanning answers write what their guides say
-- every setting it writes exists, every service it names is in docker-compose.yml, and every image
-  is pinned by digest
+- with the default answers, the ``.env`` holds every setting the install guide sets
+- the AI and malware-scanning answers write what their guides say
+- every setting it writes exists, and every Compose profile it names is in compose.selfhost.yml
 - the ``.env`` keeps every value of ``.env.example`` that differs from the code's default
 - every combination passes the API's and the worker's production start-up check once the
   placeholders are filled in, and fails it while they are not
@@ -41,18 +39,21 @@ TEMPLATES = json.loads(
     (ROOT / "devdocs" / "src" / "components" / "generator" / "templates.json").read_text("utf-8")
 )
 INSTALL = (DOCS / "install-on-a-server.md").read_text("utf-8")
-COMPOSE = (ROOT / "docker-compose.yml").read_text("utf-8")
+COMPOSE = (ROOT / "compose.selfhost.yml").read_text("utf-8")
 
 # Names in .env.example that Settings does not read, with why the generated .env can leave them
 # out. Any other difference between .env.example and the code's defaults must be in the output.
 ENV_EXAMPLE_NOT_NEEDED = {
-    "DM_API_WORKERS": "docker-compose.yml sets it on the api service",
+    "DM_API_WORKERS": "compose.selfhost.yml sets it on the api service",
     "DM_AI_WHISPER_MODEL": "the ai container sets its own value and does not read .env",
 }
 # The names the generator writes that only Compose reads, not a DossierMD setting.
 NON_DM_NAMES = {
-    "COMPOSE_PROFILES",  # makes `docker compose up` start the scan profile
-    "DM_POSTGRES_PASSWORD",  # docker-compose.yml builds DM_DATABASE_URL from it
+    "COMPOSE_FILE",  # makes every `docker compose` command use compose.selfhost.yml
+    "COMPOSE_PROFILES",  # makes `docker compose up` start the optional services chosen
+    "DM_POSTGRES_PASSWORD",  # compose.selfhost.yml builds DM_DATABASE_URL from it
+    "DM_APP_HOST",  # compose.selfhost.yml builds the addresses from these two names
+    "DM_ADMIN_HOST",
 }
 
 PLACEHOLDER = re.compile(r"^<[a-z0-9 ]+>$")
@@ -267,19 +268,6 @@ def test_every_placeholder_is_explained() -> None:
 # ---------- the default answers are the install guide ----------
 
 
-def test_default_caddyfile_is_the_install_guides() -> None:
-    (guide,) = _blocks(_section(INSTALL, "4. Write the Caddyfile"), "text")
-    assert _render(DEFAULTS)["Caddyfile"] == guide
-    # The route-policy review reviews the core's ingress against this copy of the guide's file.
-    sample = (ROOT / "examples" / "self-host" / "Caddyfile").read_text("utf-8")
-    assert sample.split("\n\n", 1)[1] == guide
-
-
-def test_default_override_is_the_install_guides() -> None:
-    (guide,) = _blocks(_section(INSTALL, "5. Write the Compose override"), "yaml")
-    assert _render(DEFAULTS)["docker-compose.override.yml"] == guide
-
-
 def test_default_env_sets_what_the_install_guide_sets() -> None:
     settings, terms, no_smtp = _blocks(_section(INSTALL, "2. Write the production settings"), "ini")
     for answers, guide in (
@@ -299,36 +287,21 @@ def test_default_env_sets_what_the_install_guide_sets() -> None:
     assert not [key for key in without_email if key.startswith("DM_SMTP_")]
 
 
-def test_ai_off_is_what_the_ai_guide_writes() -> None:
+def test_ai_on_is_what_the_ai_guide_writes() -> None:
     guide_doc = (DOCS / "enable-ai-features.md").read_text("utf-8")
-    (block,) = _blocks(_section(guide_doc, "Turn the AI features off"), "yaml")
-    guide = _yaml(block)["services"]
-    generated = _yaml(_render(DEFAULTS | {"ai": "off"})["docker-compose.override.yml"])["services"]
-    for service, spec in guide.items():
-        assert generated[service] == spec
+    guide = _env(_blocks(_section(guide_doc, "Turn the AI features on"), "ini")[0])
+    generated = _env(_render(DEFAULTS | {"ai": "on", "scan": "off"})[".env"])
+    assert guide and guide.items() <= generated.items()
 
 
 def test_scanning_is_what_the_scanning_guide_writes() -> None:
     guide_doc = (DOCS / "enable-malware-scanning.md").read_text("utf-8")
     guide = _env(_blocks(_section(guide_doc, "1. Start ClamAV and point the API at it"), "ini")[0])
-    generated = _env(_render(DEFAULTS | {"scan": "on"})[".env"])
+    generated = _env(_render(DEFAULTS | {"scan": "on", "ai": "off"})[".env"])
     assert guide and guide.items() <= generated.items()
 
 
-def test_proxy_rules_cover_the_paths_the_https_guide_lists() -> None:
-    rules = _render(DEFAULTS | {"proxy": "own"})["proxy-rules.txt"]
-    for path in (
-        "/api/v1",
-        "/.well-known/oauth-authorization-server",
-        "/.well-known/oauth-protected-resource",
-    ):
-        assert path in rules
-    # A .zip collection is the largest body the API accepts by default (serve-over-https.md).
-    max_unpacked = Settings.model_fields["max_unpacked_mb"].default
-    assert TEMPLATES["constants"]["bodyLimitMiB"] == str(max_unpacked + 1)
-
-
-# ---------- every answer: names, services and images ----------
+# ---------- every answer: names and profiles ----------
 
 
 @pytest.mark.parametrize("answers", VARIANTS, ids=_variant_id)
@@ -339,18 +312,12 @@ def test_every_name_it_writes_exists(answers: dict[str, str]) -> None:
 
 
 @pytest.mark.parametrize("answers", VARIANTS, ids=_variant_id)
-def test_every_service_and_image_matches_compose(answers: dict[str, str]) -> None:
-    compose_services = set(_yaml(COMPOSE)["services"])
-    override = _yaml(_render(answers)["docker-compose.override.yml"])
-    for name, spec in override["services"].items():
-        assert name in compose_services | {"edge"}, f"{name} is not a service in docker-compose.yml"
-        if "image" in spec:
-            assert "@sha256:" in spec["image"], f"{name}'s image is not pinned by digest"
-        if name == "api":
-            assert spec["ports"] == [], "the API must not publish a port"
-        elif "ports" in spec:
-            assert name == "edge" and spec["ports"] == ["80:80", "443:443"]
-    assert ("edge" in override["services"]) == (answers["proxy"] == "caddy")
+def test_every_profile_it_names_is_in_compose(answers: dict[str, str]) -> None:
+    profiles = {p for spec in _yaml(COMPOSE)["services"].values() for p in spec.get("profiles", [])}
+    named = _env(_render(answers)[".env"]).get("COMPOSE_PROFILES", "")
+    wanted = {name for name in ("ai", "scan") if answers[name] == "on"}
+    assert set(filter(None, named.split(","))) == wanted
+    assert wanted <= profiles
 
 
 def test_env_keeps_what_env_example_changes() -> None:
@@ -363,8 +330,8 @@ def test_env_keeps_what_env_example_changes() -> None:
         if key in generated or key in ENV_EXAMPLE_NOT_NEEDED:
             continue
         fixed = api.get(key)
-        if fixed is not None and "${" not in str(fixed):
-            continue  # docker-compose.yml sets it on the api whatever .env says
+        if fixed is not None and f"${{{key}" not in str(fixed):
+            continue  # compose.selfhost.yml sets it on the api whatever .env says
         if key in code:
             if not _same(value, code[key]):
                 missing.append(f"{key}={value} (the code's default is {code[key]!r})")
