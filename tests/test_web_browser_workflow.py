@@ -165,3 +165,16 @@ def test_browser_runners_start_the_worker_only_after_migrating(script):
     migrate = next(i for i, line in enumerate(lines) if line.endswith("python -m app.cli migrate"))
     worker = next(i for i, line in enumerate(lines) if line.endswith("--wait-timeout 180 worker"))
     assert migrate < worker
+
+
+@pytest.mark.parametrize("script", ["web-browser-gate.sh", "clinical-browser-gate.sh"])
+def test_the_disposable_env_holds_every_variable_compose_requires(script):
+    """Compose refuses to start a stack whose .env lacks a `${NAME:?...}` variable."""
+    required = set(re.findall(r"\$\{(\w+):\?", (ROOT / "docker-compose.yml").read_text()))
+    assert required
+    text = (ROOT / ".github/scripts" / script).read_text()
+    written = set(re.findall(r"printf '(\w+)=", text))
+    loop = re.search(r"for name in ([\w ]+); do", text)
+    assert loop
+    written |= set(loop.group(1).split())
+    assert required <= written, sorted(required - written)
