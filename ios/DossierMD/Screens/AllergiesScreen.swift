@@ -230,7 +230,8 @@ struct AllergiesScreen: View {
     }
 
     private func editDialog(_ rec: RecordOut, preferred: String, editable: Bool) -> some View {
-        let repair: (@MainActor () async throws -> Void)? = editable ? { try await repairCode(rec) } : nil
+        var repair: (@MainActor () async throws -> Void)? = nil
+        if editable { repair = { @MainActor () async throws -> Void in try await repairCode(rec) } }
         return AddRecordDialog(
             memberId: rec.member_id,
             repo: repo,
