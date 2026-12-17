@@ -217,8 +217,8 @@ struct AllergiesScreen: View {
                 preferredTaxonomy: preferred,
                 existing: rec,
                 onDelete: {
-                    Task {
-                        try? await repo.api.deleteRecord(fid, rec.id)
+                    Task { @MainActor () -> Void in
+                        _ = try? await repo.api.deleteRecord(fid, rec.id)
                         edit = nil
                         refresh += 1
                     }
