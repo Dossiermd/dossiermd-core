@@ -66,14 +66,29 @@ async def _held(pg_client, mail, email: str) -> None:
 
 
 @pytest.mark.pg_race
-async def test_undo_runs_end_to_end(pg_client, pg_race, mail, session_mode):
+async def test_undo_runs_end_to_end(pg_client, pg_race, mail, session_mode, monkeypatch):
     email, moved = _email(), _email()
     registered = await _register(pg_client, email, f"dev-{uuid4().hex[:10]}")
-    await add_passkey(email, age_hours=48)
+    credential = await add_passkey(email, age_hours=48)
+    # An account with a passkey confirms a credential change with it too.
+    headers = _auth(registered["access_token"])
+    family_id = (await pg_client.get("/me", headers=headers)).json()["units"][0]["id"]
+    begin = await pg_client.post(
+        "/auth/step-up/passkey/begin",
+        headers=headers,
+        json={"purpose": "reauth", "family_id": family_id},
+    )
+    assert begin.status_code == 200, begin.text
+    assertions_verify(monkeypatch)
     changed = await pg_client.post(
         "/auth/change-email",
-        headers=_auth(registered["access_token"]),
-        json={"new_email": moved, "current_password": "correct horse battery staple"},
+        headers=headers,
+        json={
+            "new_email": moved,
+            "current_password": "correct horse battery staple",
+            "passkey_handle": begin.json()["handle"],
+            "passkey_assertion": {"id": credential},
+        },
     )
     assert changed.status_code == 204, changed.text
     await add_passkey(moved)  # after the undo link was mailed: the rescue removes it

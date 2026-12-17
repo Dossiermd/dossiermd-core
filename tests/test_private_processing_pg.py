@@ -623,20 +623,13 @@ async def test_voice_hint_source_serializes_privacy(
         return httpx.Response(200, json={"text": "Synthetic capture"})
 
     original_client = httpx.AsyncClient
-    # Replace the voice module's own view of httpx, not the shared module: the effect observers
-    # wrap ``httpx.AsyncClient.send`` itself.
-    monkeypatch.setattr(
-        voice,
-        "httpx",
-        SimpleNamespace(
-            **{
-                **vars(httpx),
-                "AsyncClient": lambda **kwargs: original_client(
-                    **({"transport": httpx.MockTransport(transport)} | kwargs)
-                ),
-            }
-        ),
-    )
+
+    # Transcription reaches the sidecar through ai_service_client; stand in for its pinned
+    # client. The effect observers wrap ``httpx.AsyncClient.send``, which this one still uses.
+    async def transport_client(timeout):
+        return original_client(transport=httpx.MockTransport(transport), timeout=timeout)
+
+    monkeypatch.setattr(voice, "ai_service_client", transport_client)
     first = "mutation" if privacy_first else "operation"
     held, release = asyncio.Event(), asyncio.Event()
     arrived = {key: asyncio.Event() for key in ("operation", "mutation")}
