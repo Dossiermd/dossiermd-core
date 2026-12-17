@@ -72,7 +72,16 @@ struct AllergiesScreen: View {
         return 2
     }
 
-    private func deleteRecord(_ rec: RecordOut) {
+    private func repairCode(_ rec: RecordOut) async throws {
+        _ = try await repo.repairCatalogRecord(fid, rec.id)
+        try Task.checkCancellation()
+        guard edit?.id == rec.id else { throw CancellationError() }
+        edit = nil
+        refresh += 1
+        HubsRefresh.shared.bump(.DATA)
+    }
+
+    private func deleteAllergy(_ rec: RecordOut) {
         Task {
             try? await repo.api.deleteRecord(fid, rec.id)
             edit = nil
@@ -183,64 +192,63 @@ struct AllergiesScreen: View {
                 }
             }
         }
-        .background {
-            if let memberId {
-                AddRecordDialog(
-                    memberId: memberId,
-                    repo: repo,
-                    familyId: fid,
-                    session: session, currentSession: currentSession,
-                    onDismiss: { addOpen = false },
-                    onSave: { create, createKey in
-                        // A throw keeps the form open with its fields, for a retry under the same
-                        // key (a lost response then replays the allergy instead of filing two).
-                        _ = try await repo.api.createRecord(fid, idempotencyKey: createKey, bodyJson: try formWriteBody(create))
-                        try formWriteCheckCurrent(repo)
-                        addOpen = false
-                        addOpenRevision += 1
-                        refresh += 1
-                    },
-                    preferredTaxonomy: preferred,
-                    defaultType: "allergy",
-                    allowedTypes: ["allergy", "intolerance"],
-                    isPresented: $addOpen
-                )
-                .id("\(session.me.id)|\(fid)|\(memberId)|addOpen|\(addOpenRevision)")
-            }
-        }
-        .sheet(item: $edit) { rec in
-            AddRecordDialog(
-                memberId: rec.member_id,
-                repo: repo,
-                familyId: fid,
-                    session: session, currentSession: currentSession,
-                onDismiss: { edit = nil },
-                onSave: { upd, _ in
-                    // An edit is a PATCH: no key. A throw keeps the edit open with its reason
-                    // instead of closing as if it had saved.
-                    _ = try await repo.api.updateRecord(fid, rec.id, upd)
-                    edit = nil
-                    refresh += 1
-                },
-                preferredTaxonomy: preferred,
-                existing: rec,
-                onDelete: { deleteRecord(rec) },
-                onRepairCatalogCode: editable ? {
-                    _ = try await repo.repairCatalogRecord(fid, rec.id)
-                    try Task.checkCancellation()
-                    guard edit?.id == rec.id else { throw CancellationError() }
-                    edit = nil
-                    refresh += 1
-                    HubsRefresh.shared.bump(.DATA)
-                } : nil
-            )
-            .id("\(fid)|\(rec.member_id)|\(rec.id)|\(repo.tokens.displayGeneration())")
-        }
+        .background { addDialog(memberId: memberId, preferred: preferred) }
+        .sheet(item: $edit) { rec in editDialog(rec, preferred: preferred, editable: editable) }
         .onChange(of: fid) { _, _ in edit = nil }
         .onChange(of: memberId) { _, _ in edit = nil }
         .onChange(of: editable) { _, _ in edit = nil }
         .loadTask(id: fid, session: session, flags: [], into: $members) { try await repo.api.members(fid) }
         .loadTask(id: "\(fid)|\(refresh)", session: session, flags: [], into: $records) { try await repo.api.records(fid) }
         .loadTask(id: fid, session: session, flags: [], into: $usage) { try await repo.api.usage(fid) }
+    }
+
+    @ViewBuilder
+    private func addDialog(memberId: String?, preferred: String) -> some View {
+        if let memberId {
+            AddRecordDialog(
+                memberId: memberId,
+                repo: repo,
+                familyId: fid,
+                session: session, currentSession: currentSession,
+                onDismiss: { addOpen = false },
+                onSave: { create, createKey in
+                    // A throw keeps the form open with its fields, for a retry under the same
+                    // key (a lost response then replays the allergy instead of filing two).
+                    _ = try await repo.api.createRecord(fid, idempotencyKey: createKey, bodyJson: try formWriteBody(create))
+                    try formWriteCheckCurrent(repo)
+                    addOpen = false
+                    addOpenRevision += 1
+                    refresh += 1
+                },
+                preferredTaxonomy: preferred,
+                defaultType: "allergy",
+                allowedTypes: ["allergy", "intolerance"],
+                isPresented: $addOpen
+            )
+            .id("\(session.me.id)|\(fid)|\(memberId)|addOpen|\(addOpenRevision)")
+        }
+    }
+
+    private func editDialog(_ rec: RecordOut, preferred: String, editable: Bool) -> some View {
+        let repair: (@MainActor () async throws -> Void)? = editable ? { try await repairCode(rec) } : nil
+        return AddRecordDialog(
+            memberId: rec.member_id,
+            repo: repo,
+            familyId: fid,
+            session: session, currentSession: currentSession,
+            onDismiss: { edit = nil },
+            onSave: { upd, _ in
+                // An edit is a PATCH: no key. A throw keeps the edit open with its reason
+                // instead of closing as if it had saved.
+                _ = try await repo.api.updateRecord(fid, rec.id, upd)
+                edit = nil
+                refresh += 1
+            },
+            preferredTaxonomy: preferred,
+            existing: rec,
+            onDelete: { deleteAllergy(rec) },
+            onRepairCatalogCode: repair
+        )
+        .id("\(fid)|\(rec.member_id)|\(rec.id)|\(repo.tokens.displayGeneration())")
     }
 }
