@@ -30,23 +30,18 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# Production settings with fresh secrets, as the install guide writes them. make_env.py never
-# prints a secret.
+# Production settings with fresh secrets and the answers as flags, as the install guide
+# writes them. make_env.py never prints a secret.
 env_created=1
-python3 scripts/make_env.py > /dev/null
+python3 scripts/make_env.py --app-host app.dossier.test --admin-host admin.dossier.test \
+  --controller "CI" --smtp-host mailpit --smtp-port 1025 --smtp-no-tls \
+  --email-from dossiermd@dossier.test < /dev/null > /dev/null
 if [ -n "${GITHUB_ACTIONS:-}" ]; then
   grep -E '^DM_[A-Z_]*(KEY|SECRET|TOKEN|SEED|PASSWORD)=.' .env | cut -d= -f2- | sed 's/^/::add-mask::/'
 fi
 cat >> .env <<'SETTINGS'
-DM_APP_HOST=app.dossier.test
-DM_ADMIN_HOST=admin.dossier.test
 DM_EDGE_BIND=127.0.0.1
 DM_EDGE_GLOBAL_OPTIONS=local_certs
-DM_EMAIL_BACKEND=smtp
-DM_EMAIL_FROM=dossiermd@dossier.test
-DM_SMTP_HOST=mailpit
-DM_SMTP_PORT=1025
-DM_SMTP_USE_TLS=false
 SETTINGS
 
 "${compose[@]}" build

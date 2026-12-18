@@ -79,7 +79,7 @@ python3 -c "import secrets;print(secrets.token_urlsafe(48))"
 python3 -c "import uuid;print(uuid.uuid4())"
 ```
 
-On your own computer, `python3 scripts/make_env.py --dev` copies `.env.example` and fills in the master key and six secrets in one step. Without `--dev` it also switches the file to production settings for a server.
+On your own computer, `python3 scripts/make_env.py --dev` copies `.env.example` and fills in the master key and six secrets in one step. Without `--dev` it also switches the file to production settings for a server, and asks for your names, your terms and your email settings.
 
 ## How Docker Compose changes what each part sees
 
