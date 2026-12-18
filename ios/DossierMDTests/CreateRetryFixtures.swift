@@ -236,11 +236,20 @@ enum CreateRetryFixtures {
                 try await Task.sleep(nanoseconds: 20_000_000)
             }
             XCTAssertTrue(field.isFirstResponder, "\(id): \(label) must take focus before typing")
-            // Typed over the whole current text, as a keyboard does: a paste lands a run-loop turn
-            // later (or not at all without focus), so a save right after it sent the old value.
+            // Pasted over the whole current text: a SwiftUI field with a custom binding hears a paste
+            // (it asks the delegate) but not a bare insertText, so the form kept nothing. A paste
+            // lands on a later turn of the run loop; a field that never takes it is typed into.
             if let input = field as? UITextInput {
                 input.selectedTextRange = input.textRange(from: input.beginningOfDocument, to: input.endOfDocument)
-                if value.isEmpty { input.deleteBackward() } else { input.insertText(value) }
+                if value.isEmpty { input.deleteBackward() } else {
+                    UIPasteboard.general.string = value
+                    if let text = field as? UITextField { text.paste(nil) } else if let text = field as? UITextView { text.paste(nil) }
+                    for _ in 0..<50 where current() != value { try await Task.sleep(nanoseconds: 20_000_000) }
+                    if current() != value {
+                        input.selectedTextRange = input.textRange(from: input.beginningOfDocument, to: input.endOfDocument)
+                        input.insertText(value)
+                    }
+                }
             }
             for _ in 0..<50 where current() != value { try await Task.sleep(nanoseconds: 20_000_000) }
             XCTAssertEqual(current(), value, "\(id): \(label) must hold what was typed")

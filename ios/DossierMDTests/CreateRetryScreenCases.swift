@@ -529,12 +529,16 @@ import SwiftUI
         Spec(ids: [
             "ios:ios/DossierMD/Screens/ParseDocumentScreen.swift:ExtractSection:logMeasurement:2",
         ], group: "exercise_uploads", endpoint: "/measurements", response: marker, responseStatus: 200,
-            reads: ["/families/family-1/documents": "[\(document)]", "/families/family-1/documents/doc-1": document], precedingWrites: extractionWrites, followingPatches: ["/documents/doc-1": document],
+            reads: ["/families/family-1/documents": "[\(document)]", "/families/family-1/documents/doc-1": document], precedingWrites: extractionWrites,
+            // The onboarding upload case before this one marks its step done (PATCH /me) as it leaves.
+            followingPatches: ["/documents/doc-1": document, "/me": Context.me],
             prepare: [.tap("fixture.txt")], submit: "Import 1 reading(s)",
             view: { c in AnyView(ParseDocumentScreen(repo: c.repo, session: c.session, currentSession: { c.session })) }),
         Spec(ids: ["ios:ios/DossierMD/Screens/ParseDocumentScreen.swift:ExtractSection:createLabPanel:1"],
             group: "exercise_uploads", endpoint: "/lab-panels", response: lab,
-            reads: ["/families/family-1/documents": "[\(document)]", "/families/family-1/documents/doc-1": document], precedingWrites: extractionWrites, followingPatches: ["/documents/doc-1": document],
+            reads: ["/families/family-1/documents": "[\(document)]", "/families/family-1/documents/doc-1": document], precedingWrites: extractionWrites,
+            // The onboarding upload case before this one marks its step done (PATCH /me) as it leaves.
+            followingPatches: ["/documents/doc-1": document, "/me": Context.me],
             prepare: [.tap("fixture.txt"), .tap("Review 1 lab result")], fill: [.text("Panel name", "Fixture panel")], submit: "Save results",
             view: { c in AnyView(ParseDocumentScreen(repo: c.repo, session: c.session, currentSession: { c.session })) }),
         // The day sheet walks its rows in order; one row is one keyed create, recovered by its Retry.
