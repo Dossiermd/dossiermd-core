@@ -177,7 +177,7 @@ lists every service.
 4. In the second terminal, print the server's key:
 
    ```bash
-   curl -s http://localhost:7400/auth/vault-epoch | python3 -c "import json,sys;print(json.load(sys.stdin)['epoch']['issuer_public_key'])"
+   docker compose exec api python -m app.cli server-fingerprint
    ```
 
    If the line matches the one in the dialog exactly, select **Trust this server**. If it does

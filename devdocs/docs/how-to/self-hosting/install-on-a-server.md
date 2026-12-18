@@ -480,6 +480,16 @@ the migrations.
    your installation
    private](keep-your-installation-private.md#3-get-a-certificate-without-opening-a-port).
 
+4. Check the whole installation:
+
+   ```bash
+   docker compose exec api python -m app.cli doctor
+   ```
+
+   Each check prints `PASS`, or `FAIL` with what to fix. Add `--send-to you@example.com` to
+   also send a test email. With Caddy's own certificate authority, copy its root certificate
+   into the container and pass it with `--ca-file`.
+
 If the API does not become healthy, run `docker compose logs api`. A refused setting is listed
 under `Insecure production configuration:`. [Troubleshooting](troubleshooting.md) explains each
 message.
@@ -493,12 +503,20 @@ message.
    the server, print the key to compare:
 
    ```bash
-   docker compose exec api python -c "import json,urllib.request;print(json.load(urllib.request.urlopen('http://localhost:8000/auth/vault-epoch'))['epoch']['issuer_public_key'])"
+   docker compose exec api python -m app.cli server-fingerprint
    ```
 
-   Select **Trust this server** only if the dialog shows the same line. If you turned on the
-   72-hour recovery escrow, the dialog shows a fingerprint in groups of four characters instead,
-   and no command prints it yet.
+   Select **Trust this server** only if the dialog shows the same line.
+
+   If sign-up is already closed (`DM_SIGNUP_MODE=invite`, which the no-email setup sets), the
+   page says so instead of showing the form. Print a one-time link that creates the first owner
+   and open it:
+
+   ```bash
+   docker compose exec api python -m app.cli bootstrap-owner
+   ```
+
+   The link works once, for an hour, and never after an account owns a family.
 
 2. Save the recovery phrase it shows you. Every family that signs up gets its own. The server
    keeps no key for your family, so if you forget your password and no other device of yours is

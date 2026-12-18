@@ -7,7 +7,7 @@ description: "Every command of the operator CLI (python -m app.cli), with its fl
 
 # Operator command line
 
-The operator CLI is the self-hoster's tool for work the apps do not do: generating keys, backups and restores, rotating keys, creating operator accounts, erasing data, importing catalogues and running maintenance. It calls the same code the API uses. This page lists every command and flag, as defined in [`build_parser`](gh:app/cli.py#L1884), [`app/operator_cli.py`](gh:app/operator_cli.py) and [`app/secops_cli.py`](gh:app/secops_cli.py). For step-by-step procedures, follow the [self-hosting how-to guides](../how-to/self-hosting/configure.md).
+The operator CLI is the self-hoster's tool for work the apps do not do: generating keys, backups and restores, rotating keys, creating operator accounts, erasing data, importing catalogues and running maintenance. It calls the same code the API uses. This page lists every command and flag, as defined in [`build_parser`](gh:app/cli.py#L1884), [`app/operator_cli.py`](gh:app/operator_cli.py), [`app/secops_cli.py`](gh:app/secops_cli.py) and [`app/selfhost_cli.py`](gh:app/selfhost_cli.py). For step-by-step procedures, follow the [self-hosting how-to guides](../how-to/self-hosting/configure.md).
 
 ## Running the CLI
 
@@ -39,6 +39,7 @@ The `api` and `worker` containers have a read-only root filesystem. Write output
 
 | Group | Commands |
 | --- | --- |
+| [Setting up a server](#setting-up-a-server) | `doctor`, `bootstrap-owner`, `server-fingerprint` |
 | [Keys](#keys) | `gen-key`, `rewrap-master`, `rotate-dek`, `revoke-active-tno-window`, `create-canary` |
 | [Backup and restore](#backup-and-restore) | `backup`, `restore`, `restore-status`, `reapply-erasures`, `erasure-ledger-index`, `regional-restore` |
 | [Export and archive](#export-and-archive) | `export`, `archive`, `import-archive` |
@@ -49,6 +50,41 @@ The `api` and `worker` containers have a read-only root filesystem. Write output
 | [Data maintenance](#data-maintenance) | `migrate`, `reindex`, `compact`, `backfill-rollups`, `backfill-measurement-canonical`, `backfill-sleep-semantics`, `backfill-condition-catalog`, `backfill-shared-parents`, `rescan`, `repair-audit-log` |
 | [Email in](#email-in) | `ingest-mail` |
 | [Upgrade maintenance](#upgrade-maintenance) | `expire-invite-proofs`, `repair-authority` |
+
+## Setting up a server
+
+### `doctor`
+
+```bash
+python -m app.cli doctor [--send-to <address>] [--ca-file <path>]
+```
+
+| Flag | Required | Meaning |
+| --- | --- | --- |
+| `--send-to` | no | Also send a test email to this address with the configured mail settings |
+| `--ca-file` | no | Trust this certificate authority for the HTTPS checks, for a private CA such as Caddy's own |
+
+Checks a running installation and prints one line per check: `PASS`, or `FAIL` with what to fix. It checks that the production settings pass the start-up checks, that no setting still names `dossiermd.com`, that the database migrations are at head, that every restore replay is complete, that the erasure ledger storage is writable, that every `service:` name in `DM_TRUSTED_PROXY_PEERS` resolves, that `DM_WEB_BASE_URL` answers over HTTPS with a valid certificate, and that the sign-in API answers through the edge. The first line names the installed version. Exits `1` if any check fails.
+
+### `bootstrap-owner`
+
+```bash
+python -m app.cli bootstrap-owner
+```
+
+Prints a link, built from `DM_WEB_BASE_URL`, that opens the sign-up page for the installation's first owner, even while `DM_SIGNUP_MODE=invite` closes sign-up. The link works once and expires after an hour; a new link replaces the previous one. Refuses, and the link stops working, once any account owns a family: that owner invites everyone else. Issuing and using a link are both recorded in the audit log. The token is in the link's fragment, so it never reaches a server or proxy log, and only its digest is stored.
+
+### `server-fingerprint`
+
+```bash
+python -m app.cli server-fingerprint [--api-url <url>]
+```
+
+| Flag | Required | Meaning |
+| --- | --- | --- |
+| `--api-url` | no | The running API to ask. Default: `http://localhost:8000`, the API inside the `api` container |
+
+Asks the running API for its keys and prints what the apps' **Verify server security keys** dialog shows: the server's key, or, when the 72-hour recovery escrow is on, a fingerprint in groups of four characters. Compare it with the dialog before you select **Trust this server**.
 
 ## Keys
 

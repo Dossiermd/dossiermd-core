@@ -434,8 +434,8 @@ export const components = [
     id: "c-cli",
     layer: 1,
     name: "Operator command line",
-    summary: "Key generation and rotation, backup and restore, export, and operator accounts, run on the server.",
-    code: ["app/cli.py", "app/operator_cli.py", "app/secops_cli.py"],
+    summary: "Key generation and rotation, backup and restore, export, operator accounts and server setup checks, run on the server.",
+    code: ["app/cli.py", "app/operator_cli.py", "app/secops_cli.py", "app/selfhost_cli.py"],
     docs: "/reference/cli",
   },
   {

@@ -102488,6 +102488,7 @@
           "app.services.email_verification.is_live",
           "app.services.email_verification.verification_enabled",
           "app.services.measurement.mark_rollups_current",
+          "app.services.owner_setup.consume",
           "app.services.quota.admit_person_creation",
           "app.services.ratelimit.client_identity",
           "app.services.secops.response.unusable_password_hash",
@@ -102708,6 +102709,7 @@
           "app.services.email_verification.spawn_already_registered_mail",
           "app.services.email_verification.spawn_code_mail",
           "app.services.email_verification.verification_enabled",
+          "app.services.owner_setup.check",
           "app.services.ratelimit.auth_store_transaction",
           "app.services.recovery_hsm_client.get_recovery_hsm_client",
           "app.services.secops.response.unusable_password_hash"

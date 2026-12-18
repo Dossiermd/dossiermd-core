@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import base64
-import hashlib
 import json
 import os
 import secrets
@@ -34,6 +33,7 @@ from app.security.opaque import (
     unwrap_user_private_bundle,
     wrap_user_private_bundle,
 )
+from app.security.vault_grant import server_key_dialog_value, server_key_fingerprint
 from app.security.xwing import xwing_keygen, xwing_keygen_derand
 from app.services.erasure.login import execute_login
 from app.services.erasure.outbox import run_due_side_effects
@@ -118,10 +118,10 @@ async def test_recovery_escrow_v4_and_server_key_fingerprint_vectors():
     pub_rec = bytes.fromhex(fp_vec["pub_recovery_hex"])
     assert len(issuer_pk) == 32
     assert len(pub_rec) == 1216
-    digest = hashlib.sha256(b"dm-server-keys-v1|" + issuer_pk + pub_rec).digest()
-    b32 = base64.b32encode(digest).decode("ascii")[:32]
-    fp = "-".join(b32[i : i + 4] for i in range(0, 32, 4))
-    assert fp == fp_vec["fingerprint"]
+    # The helper behind `python -m app.cli server-fingerprint`, against the web twin's vector.
+    assert server_key_fingerprint(issuer_pk, pub_rec) == fp_vec["fingerprint"]
+    assert server_key_dialog_value(issuer_pk, pub_rec) == fp_vec["fingerprint"]
+    assert server_key_dialog_value(issuer_pk, None) == fp_vec["issuer_public_key_b64u"]
 
 
 async def test_strict_tno_both_directions_step_up_escrow_validate_and_audit(client, monkeypatch):
