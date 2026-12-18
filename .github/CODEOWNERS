@@ -1,0 +1,21 @@
+# Who reviews what: https://docs.github.com/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-code-owners
+# The last matching line wins.
+
+# Everything, by default.
+*                       @DavidFricker
+
+# CI, release and repository automation. A change here can reach the repository's tokens and
+# the release signing identity, so it always needs a maintainer's review.
+/.github/               @DavidFricker
+/.github/workflows/     @DavidFricker
+/.github/CODEOWNERS     @DavidFricker
+
+# The encryption model and the paths SECURITY.md names before any change.
+/app/security/          @DavidFricker
+/app/backup/            @DavidFricker
+/app/export/            @DavidFricker
+/app/rag/               @DavidFricker
+/SECURITY.md            @DavidFricker
+/LICENSE                @DavidFricker
+/NOTICE                 @DavidFricker
+/CLA.md                 @DavidFricker

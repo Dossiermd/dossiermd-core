@@ -99,7 +99,7 @@ encryption and auditability as essential architecture, not a feature:
   patient, a self-hoster, and a homelab enthusiast each get a fitting surface
   over one shared core. Crypto is never the price of entry.
 
-Read these before contributing:
+Read these before contributing, then [`CONTRIBUTING.md`](CONTRIBUTING.md):
 - [Design principles](devdocs/docs/explanation/design/design-principles.md) — progressive
   disclosure + backup/export as binding constraints.
 - [`SECURITY.md`](SECURITY.md) — threat model and the deliberate trade-off

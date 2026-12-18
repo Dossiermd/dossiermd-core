@@ -54,11 +54,11 @@ def test_android_retries_once_on_ci_only_and_the_job_reports_them():
         assert 'if (System.getenv("CI") != null)' in build
         assert "maxRetries.set(1)" in build and "maxFailures.set(25)" in build
     workflow = yaml.safe_load((ROOT / ".github" / "workflows" / "android.yml").read_text())
-    steps = workflow["jobs"]["android"]["steps"]
-    gradle = next(s for s in steps if s.get("name", "").startswith("Lint, unit test"))
+    steps = workflow["jobs"]["test"]["steps"]
+    gradle = next(s for s in steps if s.get("name", "").startswith("Unit test"))
     report = next(s for s in steps if s.get("name", "").startswith("Report flaky"))
     assert steps.index(report) == steps.index(gradle) + 1
-    assert report["if"] == "${{ always() && steps.scope.outputs.run == 'true' }}"
+    assert report["if"] == "always()"
     assert "python3 scripts/report_junit_flakes.py" in report["run"]
     assert "android/app/build/test-results" in report["run"]
     assert "android/wear/build/test-results" in report["run"]
