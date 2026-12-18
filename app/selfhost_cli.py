@@ -217,16 +217,18 @@ async def _check_auth_route(args: argparse.Namespace) -> str | None:
 
 
 async def _check_mail(args: argparse.Namespace) -> str | None:
-    from app.services.email import get_email_sender
+    import uuid
 
-    try:
-        await get_email_sender().send(
-            to=args.send_to,
-            subject="DossierMD test message",
-            text="This test message from `python -m app.cli doctor` reached you.",
-        )
-    except Exception:  # noqa: BLE001 — SMTP errors can quote credentials or hosts
-        return "the test message was not sent; check the DM_SMTP_* settings"
+    from app.services.email import MailIntent, send_email
+
+    intent = MailIntent(purpose="secops", to=args.send_to, dedupe_id=f"doctor:{uuid.uuid4()}")
+    result = await send_email(
+        intent,
+        "DossierMD test message",
+        "This test message from `python -m app.cli doctor` reached you.",
+    )
+    if result != "sent":
+        return f"the test message was not sent ({result}); check the DM_SMTP_* settings"
     return None
 
 

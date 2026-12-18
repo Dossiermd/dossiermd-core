@@ -80,19 +80,32 @@ async def test_doctor_fails_with_a_fix_and_never_prints_exception_text(monkeypat
 
 
 async def test_the_test_message_is_sent_only_when_asked(monkeypatch, capsys):
+    from app.services.email import MailResult
+
     sent: list[str] = []
 
-    class Sender:
-        async def send(self, *, to, subject, text):
-            sent.append(to)
+    async def send_email(intent, subject, text):
+        sent.append(intent.to)
+        assert intent.purpose == "secops"
+        return MailResult("sent")
 
-    monkeypatch.setattr("app.services.email.get_email_sender", lambda: Sender())
+    monkeypatch.setattr("app.services.email.send_email", send_email)
     monkeypatch.setattr(selfhost_cli, "CHECKS", [])
     await selfhost_cli.doctor(_args())
     assert sent == []
     await selfhost_cli.doctor(_args(send_to="me@example.org"))
     assert sent == ["me@example.org"]
     assert "PASS  test message sent" in capsys.readouterr().out
+
+
+async def test_an_unsent_test_message_fails(monkeypatch):
+    from app.services.email import MailResult
+
+    async def send_email(intent, subject, text):
+        return MailResult("failed")
+
+    monkeypatch.setattr("app.services.email.send_email", send_email)
+    assert "(failed)" in await selfhost_cli._check_mail(_args(send_to="me@example.org"))
 
 
 async def test_a_development_server_fails_the_production_check(monkeypatch):
