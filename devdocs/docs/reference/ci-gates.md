@@ -71,6 +71,7 @@ Every lane below runs inside `ci.yml`, so each check on a pull request is shown 
 | --- | --- | --- |
 | `security.yml` | weekly, manual | no |
 | `sast.yml` | manual | no |
+| `codeql.yml` (CodeQL: Python, JavaScript/TypeScript, workflows; results in the Security tab) | push to `main`, weekly, manual | no |
 | `ios-build.yml` | manual | no |
 | `clinical-browser-gate.yml` | manual | no |
 | `catalog-releases.yml` | monthly, manual | no |
