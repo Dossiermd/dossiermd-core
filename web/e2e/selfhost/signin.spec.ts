@@ -32,7 +32,10 @@ test("a new account signs up, verifies its email and signs in on the production 
   await page.getByLabel("What should we call your space?").fill("Selfhost family");
   await page.getByLabel("Email", { exact: true }).fill(email);
   await page.getByLabel("Password", { exact: true }).fill(password);
-  for (const box of await page.getByRole("checkbox").all()) await box.check();
+  // The consent boxes render once the account terms load: wait for them, never snapshot an empty list.
+  const consent = page.getByRole("group", { name: "Before creating your account" }).getByRole("checkbox");
+  await expect(consent).toHaveCount(3);
+  for (const box of await consent.all()) await box.check();
   await page.getByRole("button", { name: "Create account" }).click();
 
   const serverKeys = page.getByRole("dialog", { name: "Verify server security keys" });
