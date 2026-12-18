@@ -350,15 +350,16 @@ enum CreateRetryFixtures {
             if let editor, editor !== window.rootViewController, editor.presentingViewController == nil { return true }
             // A field a lazy stack has not built (scrolled away) says nothing either way: judge
             // by the fields on screen, else by the submit control below.
-            // Only a field still holding what was typed counts: the caption fallback can name an
-            // unrelated field once the editor has moved on.
-            let fields = inputs.compactMap { label, value -> UIView? in
+            let fields = inputs.compactMap { label, value -> (UIView, String)? in
                 guard let view = input(label, holding: value), view.window != nil else { return nil }
-                let text = (view as? UITextField)?.text ?? (view as? UITextView)?.text
-                return text == value ? view : nil
+                return (view, value)
             }
+            // A field emptied of what was typed means the editor reset or moved on to its next step.
+            if fields.contains(where: { view, value in
+                !value.isEmpty && ((view as? UITextField)?.text ?? (view as? UITextView)?.text ?? "").isEmpty
+            }) { return true }
             if !fields.isEmpty {
-                return fields.allSatisfy { view in
+                return fields.allSatisfy { view, _ in
                     if let field = view as? UITextField { return field.isEnabled }
                     if let field = view as? UITextView { return field.isEditable }
                     return false

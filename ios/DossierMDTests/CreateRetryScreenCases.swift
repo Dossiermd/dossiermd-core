@@ -379,7 +379,7 @@ import SwiftUI
         Spec(ids: ["ios:ios/DossierMD/Screens/AssessmentsScreen.swift:ScopedAssessmentsPersonSection:createAssessment:1"],
             group: "clinical", endpoint: "/assessments", response: assessment,
             reads: questionnaireReads, prepare: [.tap("Take questionnaire"), .tap("Fixture questionnaire")],
-            fill: [.text("0–10", "3")], submit: "Save",
+            fill: [.text("0–10", "3")], submit: "Save", successLabel: "No thanks",
             view: { AnyView(AssessmentsPersonSection(repo: $0.repo, fid: "family-1", memberId: "m", editable: true)) }),
         Spec(ids: ["ios:ios/DossierMD/Screens/AssessmentsScreen.swift:AssessmentsScreen:createEvent:1"],
             group: "clinical", endpoint: "/events", response: event,
