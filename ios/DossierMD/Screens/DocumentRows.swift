@@ -58,7 +58,7 @@ struct DocumentRow: View {
                 formatBytes(Int64(doc.size_bytes)),
                 linkedCount > 0 ? "\(linkedCount) record\(linkedCount == 1 ? "" : "s")" : nil,
                 // The background parser found candidate readings — review on the Extract screen.
-                scanGateFor(doc) == .OPEN ? extractionNote(doc, enabled: labExtractionEnabled) : nil,
+                scanGateFor(doc) == .OPEN ? extractionNote(doc) : nil,
             ]
             .compactMap { $0 }
             .joined(separator: " · ")
@@ -1090,32 +1090,21 @@ func documentBytes(repo: DossierMDRepository, familyId: String, doc: DocumentOut
     return try await repo.api.documentContent(familyId, doc.id)
 }
 
-/// The parser's candidate readings as a document row's subtitle names them: "found" until someone
-/// reviews them, then "reviewed". An empty parse offers manual entry. Android twin: `extractionNote` in
-/// `ui/Documents.kt`.
-func extractionNote(_ doc: DocumentOut, enabled: Bool = true) -> String? {
+/// What happened to a document: its review first, then whether its text was read. It never claims
+/// a lab result is missing (a suggestion count of zero does not prove a report holds none).
+/// Twins: web components/DocumentExtractionNote.ts ↔ Android `extractionNote` in `ui/Documents.kt`,
+/// all on tests/fixtures/document_extraction_note_v1.json.
+func extractionNote(_ doc: DocumentOut) -> String? {
     if doc.exclude_from_processing { return nil }
-    if doc.extracted_count <= 0 && doc.parse_status != "parsed" { return nil }
-    if doc.extracted_count <= 0 && doc.extraction_reviewed_at != nil { return "Results reviewed" }
-    if !enabled { return "Automatic suggestions aren't available here. You can add lab results by hand." }
-    if doc.extracted_count <= 0 { return "Text read. No results recognised. You can add lab results by hand." }
-    if doc.extraction_reviewed_at != nil { return "\(doc.extracted_count) reading(s) reviewed" }
-    return "\(doc.extracted_count) reading(s) found"
+    if let review = reviewStatusLabel(reviewedAt: doc.extraction_reviewed_at, method: doc.reviewMethod) { return review }
+    if doc.parse_status == "failed" { return doc.document_type == "lab_report" ? LAB_REPORT_UNREADABLE : TEXT_UNREADABLE }
+    if doc.parse_status == "parsed" { return TEXT_READ }
+    return nil
 }
 
-/// The same, as the document detail's pointer to the Extract screen — a review prompt until the
-/// readings are reviewed. Android twin: `extractionPrompt` in `ui/Documents.kt`.
-func extractionPrompt(_ doc: DocumentOut, enabled: Bool = true) -> String? {
-    if doc.exclude_from_processing { return nil }
-    if doc.extracted_count <= 0 && doc.parse_status != "parsed" { return nil }
-    if doc.extracted_count <= 0 && doc.extraction_reviewed_at != nil { return "Results reviewed" }
-    if !enabled { return "Automatic suggestions aren't available here. You can add lab results by hand." }
-    if doc.extracted_count <= 0 { return "Text read. No results recognised. Review this document or add lab results by hand." }
-    if doc.extraction_reviewed_at != nil {
-        return "\(doc.extracted_count) reading(s) reviewed — open Extract to see them again."
-    }
-    return "\(doc.extracted_count) candidate reading(s) — open Extract to review."
-}
+let TEXT_READ = "Text read"
+let TEXT_UNREADABLE = "We couldn't read the text"
+let LAB_REPORT_UNREADABLE = "We couldn't read this document. Try reading it again."
 
 /// A distinct SF Symbol per document type for list rows (twin of web `documentTypeIcon`
 /// / Android `documentTypeIcon` — the ImageVector platform substitution).

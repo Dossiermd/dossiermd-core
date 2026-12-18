@@ -16,6 +16,8 @@ let REVIEW_MARKED_COMPLETE = "Review marked complete"
 let PREVIOUSLY_REVIEWED = "Previously marked reviewed"
 let REOPEN_REVIEW = "Reopen review"
 let REFRESH_SUGGESTIONS = "Refresh suggestions"
+/// The document page's refresh: re-reads the document metadata only, never a suggestion.
+let REFRESH_REVIEW = "Refresh review"
 let REVIEW_HELPER = "This clears the review reminder; it does not save any more results."
 let REVIEW_CHANGED_MESSAGE = "This document changed. Refresh suggestions and review it again."
 let REVIEW_UPGRADE_MESSAGE = "Update the app, then mark review complete."

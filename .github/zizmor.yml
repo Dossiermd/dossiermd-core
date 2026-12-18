@@ -1,0 +1,8 @@
+# zizmor (GitHub Actions security lint) settings. The lint lane in ci.yml runs it on every
+# workflow; https://docs.zizmor.sh/configuration/
+rules:
+  self-repository:
+    # The `uses: $/...` form is newer than the actionlint release the lane pins, and
+    # tests/test_workflow_scope_checks.py pins ci.yml's `./.github/workflows/...` lane calls.
+    # Move to it in one change, with both, rather than per finding.
+    disable: true

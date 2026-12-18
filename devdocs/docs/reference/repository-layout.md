@@ -34,7 +34,7 @@ The repository is one monorepo. The backend is Python. The web app, operator con
 | [`examples/`](gh:examples/) | Small scripts that call the public API |
 | [`devdocs/`](gh:devdocs/) | This documentation site (Docusaurus) |
 | [`.github/`](gh:.github/) | The CI workflows; see [Tests and CI gates](./ci-gates.md) |
-| [`.githooks/`](gh:.githooks/) | Git hooks for contributors, turned on with `git config core.hooksPath .githooks` |
+| [`lefthook.yml`](gh:lefthook.yml) | Git hooks for contributors, turned on with `npm ci --ignore-scripts && npx lefthook install --reset-hooks-path`; their longer steps are in [`scripts/hooks/`](gh:scripts/hooks/) |
 | [`deploy/edge/browser-policy.mjs`](gh:deploy/edge/browser-policy.mjs) | Generates the browser security headers; see [Web hardening](../explanation/security/web-hardening.md) |
 
 Files at the root:

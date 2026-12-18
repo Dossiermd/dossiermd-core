@@ -7,6 +7,7 @@ struct DocumentLabPanelButton: View {
     let doc: DocumentOut
     let session: Session
     let currentSession: () -> Session?
+    var label = "Add lab results by hand"
     @State private var live = true
     @State private var lifetime = UUID()
     var onSaved: (LabPanelOut) -> Void = { _ in }
@@ -15,7 +16,7 @@ struct DocumentLabPanelButton: View {
 
     var body: some View {
         let ticket = lifetime
-        Button("Add lab results by hand") {
+        Button(label) {
             guard allowed(ticket) else { return }; open = true
         }
             .disabled(!allowed(ticket))

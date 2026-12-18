@@ -158,8 +158,7 @@ class PopulatedExtractionRoutesTest {
         compose.awaitText("Saved as a lab panel")
         compose.onAllNodesWithText("Extract lab results").assertCountEquals(0)
         compose.onAllNodesWithText("Review 1 lab result").assertCountEquals(0)
-        compose.onNodeWithText("Open saved panel").performScrollTo().performClick()
-        compose.onNodeWithContentDescription("Edit panel").performScrollTo().performClick()
+        compose.onNodeWithText("Edit saved panel: Reviewed synthetic panel").performScrollTo().performClick()
         compose.awaitText("Save changes")
         compose.onAllNodesWithText("Save results").assertCountEquals(0)
         Assert.assertEquals(2, api.requests.count { it == "POST $base/lab-panels" })
@@ -170,8 +169,7 @@ class PopulatedExtractionRoutesTest {
         api.on("$base/lab-panels", "[$saved]")
         render(direct = true)
         compose.awaitText("Saved as a lab panel")
-        compose.onNodeWithText("Open saved panel").performScrollTo().performClick()
-        compose.onNodeWithContentDescription("Edit panel").performScrollTo().performClick()
+        compose.onNodeWithText("Edit saved panel: Saved bloods").performScrollTo().performClick()
         compose.awaitText("Save changes")
         compose.onNodeWithText("Lab / provider (optional)").performScrollTo().performTextReplacement("")
         compose.onNodeWithText("Notes (optional)").performScrollTo().performTextReplacement("")
@@ -181,7 +179,7 @@ class PopulatedExtractionRoutesTest {
         compose.awaitText("Synthetic validation reason")
         api.onMethod(panelPath, "PATCH", saved.replace("Saved bloods", "Updated bloods"), 200)
         compose.onNodeWithText("Save changes").performClick()
-        compose.awaitText("Updated bloods")
+        compose.awaitText("Edit saved panel: Updated bloods")
         val writes = api.requestBodies.filter { it.first == "PATCH" && it.second == panelPath }
         Assert.assertEquals(2, writes.size)
         writes.forEach { (_, _, json) ->
@@ -258,8 +256,8 @@ class PopulatedExtractionRoutesTest {
         compose.onNodeWithText("Retry", substring = false).performClick()
         compose.awaitText("Saved as a lab panel")
         compose.onAllNodesWithText("Add lab results by hand").assertCountEquals(0)
-        compose.onNodeWithText("Open saved panel").performScrollTo().performClick()
-        compose.awaitText("Manual synthetic panel")
+        compose.awaitText("Edit saved panel: Manual synthetic panel")
+        compose.awaitText(ADD_ANOTHER_LAB_PANEL)
         Assert.assertEquals(2, api.requests.count { it == "POST $base/lab-panels" })
         api.assertOneCreateKey("$base/lab-panels")
     }
@@ -272,8 +270,7 @@ class PopulatedExtractionRoutesTest {
         compose.awaitText("Saved as a lab panel")
         compose.onAllNodesWithText("Review 1 lab result").assertCountEquals(0)
         compose.onAllNodesWithText("Extract lab results").assertCountEquals(0)
-        compose.onNodeWithText("Open saved panel").performScrollTo().performClick()
-        compose.awaitText("Saved bloods")
+        compose.awaitText("Edit saved panel: Saved bloods")
         noImport()
     }
 
@@ -283,9 +280,37 @@ class PopulatedExtractionRoutesTest {
         compose.awaitText("Couldn't check saved lab panels. Try again.")
         compose.onAllNodesWithText("Extract lab results").assertCountEquals(0)
         noImport()
+        val extractions = api.requests.count { it.contains("/extract") }
         api.on("$base/lab-panels", "[]")
-        compose.onNodeWithText("Retry extraction").performScrollTo().performClick()
+        // "Try again" re-reads only the panel list, never the extraction.
+        compose.onNodeWithText("Try again").performScrollTo().performClick()
         compose.awaitText("Extract lab results")
+        Assert.assertEquals(extractions, api.requests.count { it.contains("/extract") })
+        noImport()
+    }
+
+    @Test fun everyPanelLinkedToTheDocumentIsListedAndEditsItsOwnPerson() {
+        val mine = """{"id":"panel-1","member_id":"mem-1","document_id":"review-fixture","panel_type":"custom","panel_name":"Morning bloods","collected_on":"2026-09-01","results":[{"id":"r1","analyte":"synthetic","value":1,"flag":"normal"}]}"""
+        val theirs = """{"id":"panel-2","member_id":"mem-2","document_id":"review-fixture","panel_type":"custom","panel_name":"Partner bloods","collected_on":"2026-09-01","results":[{"id":"r2","analyte":"synthetic","value":2,"flag":"normal"}]}"""
+        val other = """{"id":"panel-3","member_id":"mem-1","document_id":"another","panel_type":"custom","panel_name":"Unrelated bloods","collected_on":"2026-09-01","results":[]}"""
+        api.on("$base/members", """[{"id":"mem-1","display_name":"Robert Ellison","is_self":true},{"id":"mem-2","display_name":"Sam Ellison","is_self":false}]""")
+            .on("$base/lab-panels", "[$mine,$theirs,$other]")
+        render(direct = true)
+        compose.awaitText("Saved as 2 lab panels")
+        compose.awaitText("Edit saved panel: Morning bloods")
+        compose.onAllNodesWithText("Edit saved panel: Unrelated bloods").assertCountEquals(0)
+        compose.onAllNodesWithText("Extract lab results").assertCountEquals(0)
+        // The family-wide list, never one person's.
+        Assert.assertTrue(api.requestUrls.filter { it.contains("/lab-panels?") }.none { it.contains("member_id=") })
+        compose.awaitText(ADD_ANOTHER_LAB_PANEL)
+        val panelPath = "$base/lab-panels/panel-2"
+        api.onMethod(panelPath, "PATCH", theirs.replace("Partner bloods", "Partner bloods updated"), 200)
+        compose.onNodeWithText("Edit saved panel: Partner bloods").performScrollTo().performClick()
+        compose.awaitText("Save changes")
+        compose.onNodeWithText("Save changes").performClick()
+        compose.awaitText("Edit saved panel: Partner bloods updated")
+        Assert.assertEquals(1, api.requests.count { it == "PATCH $panelPath" })
+        Assert.assertEquals("mem-1", ActivePerson.memberId)
         noImport()
     }
     @Test fun accountChangeClearsEditedCandidatesAndRespectsNewProcessingExclusion() {

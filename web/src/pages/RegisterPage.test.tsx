@@ -165,6 +165,23 @@ it("shows the server's sentence instead of the form while sign-up is by invitati
   expect(api.opaqueRegister).not.toHaveBeenCalled();
 });
 
+it("opens a closed sign-up for a first-owner setup link and sends its token", async () => {
+  const closed = "This server creates accounts by invitation only. Ask someone who uses it to invite you.";
+  vi.mocked(api.accountPolicy).mockResolvedValue({ ...accountPolicy, signup_closed_message: closed });
+  vi.mocked(api.opaqueRegister).mockResolvedValue(ceremony as never);
+  const { container } = renderPage("/register#setup=tok-123");
+  fireEvent.change(await screen.findByLabelText("Your name"), { target: { value: "Ada" } });
+  fireEvent.change(screen.getByLabelText("What should we call your space?"), { target: { value: "The Lovelaces" } });
+  fireEvent.change(screen.getByLabelText("Email"), { target: { value: "ada@example.com" } });
+  fireEvent.change(screen.getByLabelText("Password"), { target: { value: "correct-horse-battery" } });
+  await acceptAccountPolicy();
+  expect(screen.queryByTestId("signup-closed")).toBeNull();
+  fireEvent.submit(container.querySelector("form")!);
+  await waitFor(() =>
+    expect(api.opaqueRegister).toHaveBeenLastCalledWith(expect.objectContaining({ setup_token: "tok-123" })),
+  );
+});
+
 it("keeps registration fields and account acceptance through an admission wait", async () => {
   vi.mocked(api.opaqueRegister).mockRejectedValue(new ApiError(429, "raw limit"));
   await renderAndSubmit();

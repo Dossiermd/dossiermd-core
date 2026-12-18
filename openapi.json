@@ -28327,6 +28327,19 @@
             "title": "Recovery Wrapped",
             "type": "string"
           },
+          "setup_token": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Setup Token"
+          },
           "strict_tno": {
             "default": false,
             "title": "Strict Tno",
@@ -28409,6 +28422,19 @@
             "minLength": 1,
             "title": "Family Name",
             "type": "string"
+          },
+          "setup_token": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Setup Token"
           }
         },
         "required": [
@@ -60484,7 +60510,7 @@
     },
     "/auth/opaque/register/start": {
       "post": {
-        "description": "Verification on: verify-first, as ``/auth/register`` is. The reply is the same for a\ntaken address and a new one (the same key-service evaluation either way), the code goes\nto the inbox, and nothing is created until ``/finish`` proves it. Verification off (a\nself-host without mail): the ceremony completes at ``/finish`` with no code.",
+        "description": "Verification on: verify-first, as ``/auth/register`` is. The reply is the same for a\ntaken address and a new one (the same key-service evaluation either way), the code goes\nto the inbox, and nothing is created until ``/finish`` proves it. Verification off (a\nself-host without mail): the ceremony completes at ``/finish`` with no code. A first-owner\nsetup link opens it while sign-up is closed; ``/finish`` spends the link.",
         "operationId": "opaque_register_start_auth_opaque_register_start_post",
         "requestBody": {
           "content": {

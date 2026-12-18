@@ -119,6 +119,11 @@ jobs:
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     uses: ./.github/workflows/sharing-portability-browser-gate.yml
 
+  lint:
+    name: Lint
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    uses: ./.github/workflows/lint.yml
+
   web-browser:
     name: Web browser
     needs: changes
@@ -157,6 +162,7 @@ jobs:
       - api-compat
       - secret-scan
       - sharing-portability
+      - lint
       - web-browser
       - browser-session-policy
       - selfhost
