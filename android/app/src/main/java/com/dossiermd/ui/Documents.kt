@@ -1492,10 +1492,10 @@ private fun ScopedDocumentDetailScreen(
                 // parser actions, so it shows only when at least one of them applies.
                 val parserReady = gate == ScanGate.OPEN && !d.exclude_from_processing
                 val showReview = parserReady && session.flag("lab_extraction")
-                val parsed = parserReady && d.parse_status == "parsed"
-                val parsedNote = if (parsed && !session.flag("lab_extraction")) extractionNote(d, false) else null
-                val showLabPanel = parsed && canEdit(session) && session.flag("labs")
-                if (showReview || parsedNote != null || showLabPanel) SectionCard("In the record") {
+                // What was read, when no review row carries it as its subtitle; a stated review
+                // is the review card's below.
+                val parsedNote = if (parserReady && !showReview && d.extraction_reviewed_at == null) extractionNote(d) else null
+                if (showReview || parsedNote != null) SectionCard("In the record") {
                     if (showReview) {
                         RowItem(
                             title = "Review extracted readings",
@@ -1507,8 +1507,11 @@ private fun ScopedDocumentDetailScreen(
                         )
                     }
                     parsedNote?.let { MutedText(it) }
-                    if (showLabPanel) DocumentLabPanelButton(repo, session, d) { refresh++ }
                 }
+                // The linked panels and the one review section: independent of automatic
+                // extraction, and neither sends an extraction request.
+                key(fid, d.id) { DocumentLinkedPanels(repo, session, d, canEdit(session)) }
+                if (isReviewable(d.parse_status)) key(fid, d.id) { MetadataDocumentReview(repo, session, fid, d, canEdit(session)) }
                 // A RowItem, not a bare text link — matching the linked-record rows one card up;
                 //"lightweight" because it only ever holds this one row.
                 SectionCard("Manage") {
@@ -1697,10 +1700,10 @@ fun DocumentRow(
     val subtitle = if (busy) "Opening…" else listOfNotNull(
         documentPersonLabel(who),
         doc.document_date?.let(::fmtDate),
-        if (gate == ScanGate.OPEN && (doc.extracted_count == 0 || !labExtraction)) extractionNote(doc, labExtraction) else null,
+        if (gate == ScanGate.OPEN) extractionNote(doc) else null,
         when {
             doc.content_type.substringBefore(';').lowercase().startsWith("image/") -> "photo"
-            doc.parse_status == "failed" || doc.parse_status == "skipped" -> "not parsed"
+            doc.parse_status == "skipped" -> "not parsed"
             else -> null
         },
     ).joinToString(" · ")
@@ -2339,35 +2342,22 @@ private fun DocumentLibraryLoadingOverlay(semanticsCurrent: Boolean) {
     }
 }
 
-/** The parser's candidate readings, named: "found" until someone reviews them, then "reviewed".
- *  A parsed document with no candidates offers manual entry. The redesigned library row omits
- *  positive counts but shows empty/disabled-extraction guidance when its scan gate is open;
- *  the detail's "Review extracted readings" row also uses this subtitle. iOS twin:
- *  `extractionNote` in `Screens/DocumentRows.swift`. */
-fun extractionNote(doc: DocumentOut, enabled: Boolean = true): String? = when {
+/** What happened to a document: its review first, then whether its text was read. It never
+ *  claims a lab result is missing (a suggestion count of zero does not prove a report holds
+ *  none). The library row and the detail's "Review extracted readings" row use it. Twins: web
+ *  components/DocumentExtractionNote.ts ↔ iOS `extractionNote` in `Screens/DocumentRows.swift`,
+ *  all on tests/fixtures/document_extraction_note_v1.json. */
+fun extractionNote(doc: DocumentOut): String? = when {
     doc.exclude_from_processing -> null
-    doc.extracted_count <= 0 && doc.parse_status != "parsed" -> null
-    doc.extracted_count <= 0 && doc.extraction_reviewed_at != null -> "Results reviewed"
-    !enabled -> "Automatic suggestions aren't available here. You can add lab results by hand."
-    doc.extracted_count <= 0 -> "Text read. No results recognised. You can add lab results by hand."
-    doc.extraction_reviewed_at != null -> "${doc.extracted_count} reading(s) reviewed"
-    else -> "${doc.extracted_count} reading(s) found"
+    doc.extraction_reviewed_at != null -> reviewStatusLabel(doc.extraction_reviewed_at, doc.reviewMethod)
+    doc.parse_status == "failed" -> if (doc.document_type == "lab_report") LAB_REPORT_UNREADABLE else TEXT_UNREADABLE
+    doc.parse_status == "parsed" -> TEXT_READ
+    else -> null
 }
 
-/** The same, as a prose pointer to the Extract screen — a review prompt until the readings are
- *  reviewed. The redesigned Android detail offers a "Review extracted readings" row instead (with
- *  [extractionNote] as its subtitle), so nothing on Android renders this; it stays as the pinned
- *  twin of iOS `extractionPrompt` in `Screens/DocumentRows.swift` (DocumentExtractionNoteTest). */
-fun extractionPrompt(doc: DocumentOut, enabled: Boolean = true): String? = when {
-    doc.exclude_from_processing -> null
-    doc.extracted_count <= 0 && doc.parse_status != "parsed" -> null
-    doc.extracted_count <= 0 && doc.extraction_reviewed_at != null -> "Results reviewed"
-    !enabled -> "Automatic suggestions aren't available here. You can add lab results by hand."
-    doc.extracted_count <= 0 -> "Text read. No results recognised. Review this document or add lab results by hand."
-    doc.extraction_reviewed_at != null ->
-        "${doc.extracted_count} reading(s) reviewed — open Extract to see them again."
-    else -> "${doc.extracted_count} candidate reading(s) — open Extract to review."
-}
+const val TEXT_READ = "Text read"
+const val TEXT_UNREADABLE = "We couldn't read the text"
+const val LAB_REPORT_UNREADABLE = "We couldn't read this document. Try reading it again."
 
 /** A distinct icon per document type for detail and legacy list contexts (twin of web `documentTypeIcon`). */
 fun documentTypeIcon(type: String): androidx.compose.ui.graphics.vector.ImageVector = when (type) {
