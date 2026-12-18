@@ -97,19 +97,23 @@ You need:
 
 ## 2. Write the production settings
 
-1. Write `.env` with fresh secrets:
+1. Write `.env`:
 
    ```bash
    python3 scripts/make_env.py
    ```
 
-   The script copies `.env.example` to `.env`, readable only by you, and fills in the master
-   key, the sign-in secret, the database password, the key service's three tokens, the AI
-   service's token, the parser runner's token and a new deployment epoch. It never overwrites
-   an existing `.env`.
+   The script asks for:
 
-2. In `.env`, set the following values. Each one replaces the line of the same name that is
-   already in the file, or is added if there is none.
+   - the two names, for example `app.example.com` and `admin.example.com`;
+   - who runs the server, which new accounts see as the data controller. You are the data
+     controller of your own installation, so name yourself;
+   - links to your own terms and privacy notice, if you have them. Without them the sign-up form
+     links to no document;
+   - your SMTP server, the address to send from, and the user name and password. Leave the SMTP
+     server blank to run without email (see below).
+
+   Your answers become these lines in `.env`, with your own names in place of `example.com`:
 
    ```ini
    # Use compose.selfhost.yml for every docker compose command in this directory
@@ -129,17 +133,7 @@ You need:
    DM_SMTP_USE_TLS=true
    ```
 
-   Replace `example.com` with your domain everywhere. `compose.selfhost.yml` builds every
-   address the API needs from the two names: the sign-in issuers and audiences, the browser
-   origins, the passkey domain and the links in emails. It also fixes the production values,
-   such as `DM_ENVIRONMENT=production`, `DM_SESSION_MODE=enforce`, `DM_TNO_MODE=enforce` and the
-   proxy's client-address rules, so a development value left in `.env` cannot reach the API.
-
-   Passkeys are bound to `DM_APP_HOST`. Choose it before anyone adds a passkey: if it changes
-   later, every passkey stops working.
-
-3. Add the terms that new accounts accept. You are the data controller of your own installation,
-   so name yourself and link to your own documents:
+   And the terms that new accounts accept:
 
    ```ini
    DM_ACCOUNT_POLICY_CONTROLLER=The Marshall family
@@ -147,10 +141,42 @@ You need:
    DM_ACCOUNT_PRIVACY_URL=https://example.com/privacy
    ```
 
-   By default the form names DossierMD and links to no document. [Configure your
-   installation](configure.md#the-terms-new-accounts-accept) explains the version settings.
+   The script writes `.env`, readable only by you, with those answers, production settings and
+   fresh secrets: the master key, the sign-in secret, the database password, the key service's
+   three tokens, the AI service's token, the parser runner's token and a new deployment epoch.
+   It never prints a secret, never overwrites an existing `.env`, offers to send a test email,
+   and ends by naming the next commands.
 
-4. If you have no SMTP account, use these three lines instead of the email block:
+   `COMPOSE_FILE` makes every `docker compose` command in this directory use the production
+   file. `compose.selfhost.yml` builds every address the API needs from the two names: the
+   sign-in issuers and audiences, the browser origins, the passkey domain and the links in
+   emails. It also fixes the production values, such as
+   `DM_ENVIRONMENT=production`, `DM_SESSION_MODE=enforce`, `DM_TNO_MODE=enforce` and the
+   proxy's client-address rules, so a development value left in `.env` cannot reach the API.
+
+   Passkeys are bound to the web app's name, `DM_APP_HOST`. Choose it before anyone adds a
+   passkey: if it changes later, every passkey stops working.
+
+2. Without a terminal, for example in a provisioning script, give every answer as a flag. The
+   script stops and names any that is missing:
+
+   ```bash
+   DM_SMTP_PASSWORD='<smtp password>' python3 scripts/make_env.py \
+     --app-host app.example.com --admin-host admin.example.com \
+     --controller "The Marshall family" \
+     --terms-url https://example.com/terms --privacy-url https://example.com/privacy \
+     --smtp-host smtp.example.com --smtp-user <smtp user> --email-from dossiermd@example.com \
+     --test-email you@example.com
+   ```
+
+   `--smtp-port` (default 587) and `--smtp-no-tls` change the connection. The password comes
+   from `DM_SMTP_PASSWORD`, never from a flag, so it stays out of your shell history.
+   `python3 scripts/make_env.py --help` lists every flag. [Configure your
+   installation](configure.md#the-terms-new-accounts-accept) explains the terms' version
+   settings.
+
+3. With no SMTP account, leave the SMTP server blank, or pass `--no-email`. The script then
+   writes:
 
    ```ini
    DM_EMAIL_BACKEND=console
@@ -164,7 +190,7 @@ You need:
    verification off with open sign-up, because anyone who reaches the server could then sign up
    with any address, including yours, without proving it.
 
-5. Check the configuration:
+4. Check the configuration:
 
    ```bash
    docker compose config --quiet
@@ -173,9 +199,11 @@ You need:
    The command prints nothing when `.env` has everything Compose needs. Otherwise it names the
    missing value, for example `set DM_APP_HOST in .env`.
 
-If you cannot run Python on the server, make each secret yourself and write it into `.env`. A
-secret, for `DM_JWT_SECRET`, the three `DM_KMS_*_TOKEN` values, `DM_POSTGRES_PASSWORD`,
-`DM_AI_SERVICE_TOKEN` and `DM_PARSER_RUNNER_TOKEN`, each one different:
+If you cannot run Python on the server, copy `.env.example` to `.env`, make it readable only by
+you (`chmod 600 .env`), and set the lines shown in step 1 yourself (with the three no-email
+lines in place of the email block if you have no SMTP account). Then make each secret and
+write it in. A secret, for `DM_JWT_SECRET`, the three `DM_KMS_*_TOKEN` values,
+`DM_POSTGRES_PASSWORD`, `DM_AI_SERVICE_TOKEN` and `DM_PARSER_RUNNER_TOKEN`, each one different:
 
 ```bash
 python3 -c "import secrets;print(secrets.token_urlsafe(48))"
