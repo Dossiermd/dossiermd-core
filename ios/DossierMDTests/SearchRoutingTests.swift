@@ -284,8 +284,12 @@ final class SearchRoutingTests: XCTestCase {
             try await h.edit("Search or jump to…", value: "fixture")
             try await h.activate("Fixture result")
             try await h.assertText("\(title) is switched off")
-            let lookups = h.requests.filter { $0.url?.path.hasSuffix("/supplements") == true }
-            XCTAssertTrue(lookups.isEmpty, "No regimen lookup while \(title) is off: \(lookups.compactMap(\.url?.query))")
+            // The search target's lookup names its person; the shell's own regimen reads do not.
+            let lookups = h.requests.filter { request in
+                request.url?.path.hasSuffix("/supplements") == true &&
+                    URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems?.contains { $0.name == "member_id" } == true
+            }
+            XCTAssertTrue(lookups.isEmpty, "No target lookup while \(title) is off: \(lookups.compactMap(\.url?.query))")
             guard case .LoggedIn(let session) = h.vm.auth else { return XCTFail("Missing session") }
             var restored = session.me
             restored.hidden_features = []
@@ -367,7 +371,12 @@ final class SearchRoutingTests: XCTestCase {
                 gate.release()
                 await Task.yield()
                 XCTAssertFalse(opened, "Retired \(boundary) result must not navigate")
-                XCTAssertFalse(host.accessibleObjects.contains { ($0.accessibilityLabel ?? "").contains("Fixture result") })
+                // The retired screen redraws on its next pass; give it that pass before judging.
+                for _ in 0..<50 where host.accessibleObjects.contains(where: { ($0.accessibilityLabel ?? "").contains("Fixture result") }) {
+                    try await Task.sleep(nanoseconds: 20_000_000)
+                }
+                XCTAssertFalse(host.accessibleObjects.contains { ($0.accessibilityLabel ?? "").contains("Fixture result") },
+                    "Retired \(boundary) result must leave the screen (pending lookup: \(pendingLookup))")
             }
         }
     }

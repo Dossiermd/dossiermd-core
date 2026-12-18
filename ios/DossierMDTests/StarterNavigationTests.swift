@@ -76,7 +76,9 @@ final class StarterNavigationTests: XCTestCase {
         try await h.assertHeading("Notifications")
         gate.release()
         RecoveryURLProtocol.route("/connections", .init(body: connection("accepted")))
-        try await h.back()
+        // Notifications is a top-level page: it replaces the settings stack, so the way back is
+        // the menu again.
+        for step in ["Menu", "Settings", "Family & access", "Sharing & access"] { try await h.activate(step) }
         try await h.assertEnabled("Revoke")
         try await h.assertAbsent("Disconnect from Other family?")
         try await h.activate("Revoke")
@@ -230,6 +232,8 @@ final class StarterNavigationTests: XCTestCase {
     }
 
     @MainActor func testEveryPrePackageFeatureIsReachable() async throws {
+        // One fresh shell per case: the loop as a whole outlasts the default minute.
+        executionTimeAllowance = 600
         let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "settings_navigation_v1", withExtension: "json"))
         let fixture = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
         let rows = try XCTUnwrap(fixture["leaves"] as? [[String: Any]])
@@ -272,6 +276,8 @@ final class StarterNavigationTests: XCTestCase {
         try await chooseThenOpen("family", role: "viewer")
     }
     @MainActor func testChooserReopensTheTrackerForEveryUsageCase() async throws {
+        // One fresh shell per case: the loop as a whole outlasts the default minute.
+        executionTimeAllowance = 600
         for usage in ["solo", "family", "loading", "people-downgrade", "logins-downgrade"] {
             try await chooseThenOpen(usage, role: "owner")
         }

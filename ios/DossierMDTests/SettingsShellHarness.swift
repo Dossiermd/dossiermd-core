@@ -254,18 +254,6 @@ struct LiveSettingsShell: View {
         }
         XCTAssertFalse(element.accessibilityTraits.contains(.notEnabled), "\(label) stayed disabled")
     }
-    func back() async throws {
-        // Each tab keeps its own stack: go back on the one showing a pushed screen.
-        func navigations(_ controller: UIViewController) -> [UINavigationController] {
-            ((controller as? UINavigationController).map { [$0] } ?? []) + controller.children.flatMap(navigations)
-        }
-        let stacks = window.rootViewController.map(navigations) ?? []
-        let nav = try XCTUnwrap(stacks.first { $0.viewControllers.count > 1 && $0.view.window != nil } ?? stacks.first)
-        XCTAssertGreaterThan(nav.viewControllers.count, 1)
-        // Drive the retained NavigationStack's real Back path, not a new destination.
-        nav.popViewController(animated: false)
-        await Task.yield()
-    }
     func assertText(_ label: String) async throws { _ = try await find(label) }
     func assertAbsent(_ label: String) async throws {
         try await waitUntil { !self.containsText(label) }
