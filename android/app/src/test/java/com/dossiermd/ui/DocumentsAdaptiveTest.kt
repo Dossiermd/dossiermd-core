@@ -168,6 +168,8 @@ class DocumentsAdaptiveTest {
         assertEquals(0, contentReads(api, SHARED_ID))
         compose.onNodeWithContentDescription("Review extracted readings").assertExists()
         compose.onNodeWithText("Review extracted readings", substring = false).assertExists()
+        // The create action waits for the family's linked-panel read to land.
+        compose.awaitText("Add lab results by hand")
         compose.onNodeWithText("Add lab results by hand", substring = false).assertExists()
         compose.capture("documents-adaptive-840-document-pane")
 
