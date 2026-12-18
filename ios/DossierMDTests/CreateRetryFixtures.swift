@@ -187,9 +187,15 @@ enum CreateRetryFixtures {
         /// does not answer accessibilityActivate on a simulator without VoiceOver: select its row
         /// through the collection view's delegate, as a tap does.
         private func selectMenuRow(_ control: NSObject) -> Bool {
+            // An accessibility element names its container through the informal protocol only.
+            func parent(_ object: NSObject) -> NSObject? {
+                if let element = object as? UIAccessibilityElement { return element.accessibilityContainer as? NSObject }
+                guard object.responds(to: NSSelectorFromString("accessibilityContainer")) else { return nil }
+                return object.value(forKey: "accessibilityContainer") as? NSObject
+            }
             var view: UIView? = control as? UIView
-            var container: Any? = control
-            while view == nil, let next = (container as? NSObject)?.accessibilityContainer {
+            var container: NSObject? = control
+            while view == nil, let current = container, let next = parent(current) {
                 view = next as? UIView; container = next
             }
             while let current = view, !(current is UICollectionViewCell) { view = current.superview }
