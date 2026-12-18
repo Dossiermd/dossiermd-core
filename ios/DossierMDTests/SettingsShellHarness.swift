@@ -313,17 +313,22 @@ struct LiveSettingsShell: View {
     }
     while let current = view, !(current is UICollectionViewCell) { view = current.superview }
     guard let cell = view as? UICollectionViewCell else { return false }
-    // A context-menu row carries its UIAction: run it as UIKit does, then close the menu.
+    // A context-menu row carries its UIAction. UIKit closes the menu and runs the action once the
+    // menu has gone: an action that presents a sheet while the menu is still on screen is dropped.
+    // Callers wait for the action's result.
     for key in ["element", "menuElement"] where cell.responds(to: NSSelectorFromString(key)) {
         guard let action = cell.value(forKey: key) as? UIAction else { continue }
         let perform = NSSelectorFromString("performWithSender:target:")
         guard action.responds(to: perform) else { break }
-        action.perform(perform, with: nil, with: nil)
         func close(_ view: UIView) {
             for interaction in view.interactions { (interaction as? UIContextMenuInteraction)?.dismissMenu() }
             view.subviews.forEach(close)
         }
         UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows).forEach(close)
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 600_000_000)
+            action.perform(perform, with: nil, with: nil)
+        }
         return true
     }
     var ancestor = cell.superview

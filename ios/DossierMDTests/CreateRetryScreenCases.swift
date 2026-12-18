@@ -203,6 +203,8 @@ import SwiftUI
     private static var exercise: [Spec] { [
         Spec(ids: ["ios:ios/DossierMD/Screens/ExerciseScreen.swift:content:createWorkoutPlan:1"],
             group: "exercise_uploads", endpoint: "/workout-plans", response: #"{"id":"saved-1","name":"Fixture plan","days":[]}"#,
+            // A plan is built from routines: "New plan" stays off until there is one.
+            reads: ["/families/family-1/workout-routines": #"[{"id":"routine-1","name":"Fixture routine","member_id":"m","exercises":[]}]"#],
             prepare: [.tap("Manage routines, plans & goal"), .tap("New plan")], fill: [.text("Plan name (e.g. PPL)", "Fixture plan")], submit: "Create",
             view: { AnyView(ExerciseScreen(repo: $0.repo, session: $0.session, view: "overview", preselectMemberId: "m")) }),
         Spec(ids: ["ios:ios/DossierMD/Screens/WorkoutEditor.swift:AddWorkoutDialog:createExercise:1"],
