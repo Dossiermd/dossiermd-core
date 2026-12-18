@@ -23,6 +23,7 @@ import os
 import re
 import secrets
 import smtplib
+import ssl
 import sys
 import uuid
 from email.message import EmailMessage
@@ -75,9 +76,19 @@ def production(template: str) -> str:
     return template
 
 
+SAFE = re.compile(r"^[A-Za-z0-9._@:/+,=-]*$")
+
+
+def env_value(value: str) -> str:
+    """A value as Compose reads it back unchanged: single quotes turn off its `$` interpolation
+    and its ` #` comments."""
+    return value if SAFE.match(value) else f"'{value}'"
+
+
 def set_value(text: str, name: str, value: str) -> str:
     """Set one line of the env file: the line itself, else its commented-out example, else a
     new line at the end."""
+    value = env_value(value)
     for pattern in (rf"^{name}=.*$", rf"^# {name}=.*$"):
         line = re.compile(pattern, re.MULTILINE)
         if line.search(text):
@@ -138,6 +149,7 @@ def complete(answers: argparse.Namespace, interactive: bool) -> list[str]:
             problems.append(f"{flag} is required")
 
     need("app_host", "--app-host", "Address of the web app (e.g. app.example.com)")
+    answers.app_host = answers.app_host.lower()
     domain = answers.app_host.split(".", 1)[1] if answers.app_host.count(".") > 1 else ""
     need(
         "admin_host",
@@ -145,8 +157,9 @@ def complete(answers: argparse.Namespace, interactive: bool) -> list[str]:
         "Address of the operator console",
         f"admin.{domain}" if domain else "",
     )
+    answers.admin_host = answers.admin_host.lower()
     for flag, host in (("--app-host", answers.app_host), ("--admin-host", answers.admin_host)):
-        if host and not HOST.match(host.lower()):
+        if host and not HOST.match(host):
             problems.append(f"{flag} must be a host name, like app.example.com")
     if answers.app_host and answers.app_host == answers.admin_host:
         problems.append("--app-host and --admin-host must differ")
@@ -173,6 +186,8 @@ def complete(answers: argparse.Namespace, interactive: bool) -> list[str]:
         answers.smtp_password = os.environ.get("DM_SMTP_PASSWORD")
     if answers.smtp_password is None and answers.smtp_user and interactive:
         answers.smtp_password = _ask("SMTP password", secret=True)
+    if answers.smtp_user and not answers.smtp_password:
+        problems.append("the SMTP password is required: set DM_SMTP_PASSWORD")
     return problems
 
 
@@ -183,16 +198,13 @@ def send_test_email(settings: dict[str, str], to: str) -> str | None:
     message["To"] = to
     message["Subject"] = "DossierMD test message"
     message.set_content("This test message from scripts/make_env.py reached you.")
-    host, port = settings["DM_SMTP_HOST"], int(settings["DM_SMTP_PORT"])
+    # The way the server connects (app/services/email.py): plain, then STARTTLS when set.
     try:
-        smtp = (
-            smtplib.SMTP_SSL(host, port, timeout=20)
-            if port == 465
-            else smtplib.SMTP(host, port, timeout=20)
-        )
-        with smtp:
-            if port != 465 and settings["DM_SMTP_USE_TLS"] == "true":
-                smtp.starttls()
+        with smtplib.SMTP(
+            settings["DM_SMTP_HOST"], int(settings["DM_SMTP_PORT"]), timeout=20
+        ) as smtp:
+            if settings["DM_SMTP_USE_TLS"] == "true":
+                smtp.starttls(context=ssl.create_default_context())
             if settings["DM_SMTP_USERNAME"]:
                 smtp.login(settings["DM_SMTP_USERNAME"], settings["DM_SMTP_PASSWORD"])
             smtp.send_message(message)
@@ -239,6 +251,8 @@ def main(argv: list[str] | None = None, *, interactive: bool | None = None) -> i
         if interactive is None:
             interactive = sys.stdin.isatty()
         problems = complete(answers, interactive)
+        if any(isinstance(a, str) and ("'" in a or "\n" in a) for a in vars(answers).values()):
+            problems.append("an answer cannot hold a single quote or a line break")
         if problems:
             print("Nothing written: " + "; ".join(problems) + ".", file=sys.stderr)
             return 2

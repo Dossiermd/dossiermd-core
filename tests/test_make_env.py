@@ -43,7 +43,9 @@ def test_a_missing_placeholder_is_refused() -> None:
 
 
 def _values(text: str) -> dict[str, str]:
-    return dict(line.split("=", 1) for line in text.splitlines() if "=" in line and line[0] != "#")
+    """The env file as Compose reads it: a single-quoted value is taken literally."""
+    pairs = (line.split("=", 1) for line in text.splitlines() if "=" in line and line[0] != "#")
+    return {k: v[1:-1] if len(v) > 1 and v[0] == v[-1] == "'" else v for k, v in pairs}
 
 
 def test_the_default_is_a_production_env_the_start_up_checks_run_on() -> None:
@@ -60,6 +62,7 @@ def test_the_default_is_a_production_env_the_start_up_checks_run_on() -> None:
 
 
 def test_main_writes_production_by_default_and_development_with_dev(tmp_path, monkeypatch):
+    monkeypatch.setenv("DM_SMTP_PASSWORD", "smtp-pass-123")
     monkeypatch.setattr(make_env, "ROOT", tmp_path)
     (tmp_path / ".env.example").write_text(_EXAMPLE, encoding="utf-8")
     assert make_env.main(FLAGS, interactive=False) == 0
@@ -231,3 +234,76 @@ def test_set_value_replaces_uncomments_or_appends():
     text = make_env.set_value(text, "B", "y")
     text = make_env.set_value(text, "C", "z")
     assert text == "A=x\nB=y\nC=z\n"
+
+
+def test_values_compose_would_change_are_quoted(tmp_path, monkeypatch):
+    monkeypatch.setenv("DM_SMTP_PASSWORD", "pa$$w0rd #1")
+    flags = [*FLAGS, "--controller", "Clinic #2 $HOME"]
+    assert _write(tmp_path, monkeypatch, flags) == 0
+    text = (tmp_path / ".env").read_text()
+    assert "\nDM_SMTP_PASSWORD='pa$$w0rd #1'\n" in text
+    assert "\nDM_ACCOUNT_POLICY_CONTROLLER='Clinic #2 $HOME'\n" in text
+    assert "\nDM_APP_HOST=app.example.org\n" in text
+
+
+def test_host_names_are_written_in_lower_case(tmp_path, monkeypatch):
+    flags = ["--app-host", "App.Example.org", "--admin-host", "APP.example.org"]
+    assert _write(tmp_path, monkeypatch, [*flags, "--controller", "x", "--no-email"]) == 2
+    flags[3] = "Admin.Example.org"
+    assert _write(tmp_path, monkeypatch, [*flags, "--controller", "x", "--no-email"]) == 0
+    values = _values((tmp_path / ".env").read_text())
+    assert (values["DM_APP_HOST"], values["DM_ADMIN_HOST"]) == (
+        "app.example.org",
+        "admin.example.org",
+    )
+
+
+def test_a_user_without_a_password_is_refused(tmp_path, monkeypatch, capsys):
+    monkeypatch.delenv("DM_SMTP_PASSWORD", raising=False)
+    assert _write(tmp_path, monkeypatch, FLAGS) == 2
+    assert "set DM_SMTP_PASSWORD" in capsys.readouterr().err
+
+
+def test_an_answer_with_a_quote_is_refused(tmp_path, monkeypatch, capsys):
+    assert _write(tmp_path, monkeypatch, [*FLAGS[:4], "--controller", "O'Neill", "--no-email"]) == 2
+    assert "single quote" in capsys.readouterr().err
+
+
+def test_the_test_email_connects_the_way_the_server_does(monkeypatch):
+    calls = []
+
+    class Smtp:
+        def __init__(self, host, port, timeout):
+            calls.append(("connect", host, port))
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def starttls(self, *, context):
+            calls.append(("starttls", context.verify_mode == make_env.ssl.CERT_REQUIRED))
+
+        def login(self, user, password):
+            calls.append(("login", user))
+
+        def send_message(self, message):
+            calls.append(("send", message["To"]))
+
+    monkeypatch.setattr(make_env.smtplib, "SMTP", Smtp)
+    settings = {
+        "DM_EMAIL_FROM": "a@example.org",
+        "DM_SMTP_HOST": "smtp.example.org",
+        "DM_SMTP_PORT": "465",
+        "DM_SMTP_USE_TLS": "true",
+        "DM_SMTP_USERNAME": "u",
+        "DM_SMTP_PASSWORD": "p",
+    }
+    assert make_env.send_test_email(settings, "me@example.org") is None
+    assert calls == [
+        ("connect", "smtp.example.org", 465),
+        ("starttls", True),
+        ("login", "u"),
+        ("send", "me@example.org"),
+    ]
