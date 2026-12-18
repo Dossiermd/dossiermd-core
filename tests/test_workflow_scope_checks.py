@@ -511,6 +511,7 @@ CI_LANES = {
     "api-compat": "api-compat-gate.yml",
     "secret-scan": "secret-scan.yml",
     "sharing-portability": "sharing-portability-browser-gate.yml",
+    "lint": "lint.yml",
     "web-browser": "web-browser.yml",
     "browser-session-policy": "browser-session-policy.yml",
     "clinical": "clinical-correctness-gate.yml",
