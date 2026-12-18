@@ -150,12 +150,15 @@ Workflow: [android.yml](gh:.github/workflows/android.yml).
 - **Runs:** [scripts/check_kotlin_sources.py](gh:scripts/check_kotlin_sources.py) (package matches folder,
   no binary bytes, no logcat in shipped code),
   [scripts/check_android_dtos.py](gh:scripts/check_android_dtos.py) (no hand-written DTO field the
-  contract dropped), then one Gradle command on JDK 17:
-  `./gradlew --no-daemon lintDebug createDebugUnitTestCoverageReport assembleDebug verifyRoborazziDebug`.
-  That is lint, the JVM unit tests with coverage (including `TwinLogicTest`), the debug build of
-  the phone and watch apps, and the screenshot tests against the committed goldens.
-- **Run locally:** the same Gradle command in `android/`, and the two Python scripts from the
-  repository root.
+  contract dropped), then parallel Gradle jobs on JDK 17: `lintDebug`, `assembleDebug` (the
+  debug build of the phone and watch apps), and the JVM unit tests (including `TwinLogicTest`)
+  with the screenshot tests against the committed goldens (`verifyRoborazziDebug`), split by test
+  class into six jobs with `-Pdm.testShard=N/6`. A last job merges the shards' coverage data into
+  one JaCoCo report. Every Gradle run but the tests' uses the build cache, which `cache-warm.yml` keeps filled
+  from the default branch.
+- **Run locally:** `./gradlew lintDebug createDebugUnitTestCoverageReport assembleDebug verifyRoborazziDebug`
+  in `android/` (without `-Pdm.testShard` every test class runs), and the two Python scripts from
+  the repository root.
 
 ### Web SPA
 

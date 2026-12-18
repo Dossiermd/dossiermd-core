@@ -12,12 +12,16 @@ name: Warm CI caches
 #   * npm  — setup-node's key: the hash of the exact `cache-dependency-path` list. One entry per
 #            list the lanes use (web.yml; viewer-gate.yml and clinical-correctness-gate.yml).
 #            devdocs' is saved by docs-pages.yml, which already runs on the default branch.
-#   * Gradle — setup-gradle restores the newest entry saved by a job with the same id, so the job
-#            below is named `android` like android.yml's. It resolves the dependencies and
-#            compiles the app and its unit tests, not the ~100 min test run.
+#   * Gradle — setup-gradle restores the newest entry saved by a job with the same id, else the
+#            newest on the same OS, so every Gradle job of android.yml starts from the one saved
+#            here (named `android` like android.yml's first job). It resolves the dependencies,
+#            lints, assembles and compiles the app and its unit tests with the build cache on, so
+#            the Gradle home it saves holds the build cache too (caches/build-cache-1): a pull
+#            request's job takes every task whose inputs it did not change from there.
 #
-# It runs when a lock file changes on the default branch, twice a week (GitHub evicts a cache
-# nobody read for seven days), and by hand.
+# It runs when a lock file or the Android sources change on the default branch (so the build
+# cache follows main), twice a week (GitHub evicts a cache nobody read for seven days), and by
+# hand.
 
 on:
   push:
@@ -25,8 +29,7 @@ on:
     paths:
       - "requirements*.txt"
       - "**/package-lock.json"
-      - "android/**/*.kts"
-      - "android/gradle/**"
+      - "android/**"
       - ".github/workflows/cache-warm.yml"
   schedule:
     - cron: "17 4 * * 1,4"
@@ -93,7 +96,7 @@ jobs:
     # The same job id as android.yml's job: setup-gradle restores by job id.
     name: Gradle
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -107,9 +110,10 @@ jobs:
           # android.yml explains why the retired `tools` package is left out.
           packages: platform-tools
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
-      - name: Resolve dependencies and compile the app and its unit tests
+      - name: Resolve dependencies, lint, assemble and compile the app and its unit tests
         working-directory: android
+        # Separate runs, as in android.yml: together they do not fit the runner's memory.
         run: |
           chmod +x ./gradlew
-          ./gradlew --no-daemon assembleDebug
-          ./gradlew --no-daemon compileDebugUnitTestKotlin
+          ./gradlew --no-daemon --build-cache lintDebug assembleDebug
+          ./gradlew --no-daemon --build-cache compileDebugUnitTestKotlin

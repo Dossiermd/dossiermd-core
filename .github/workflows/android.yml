@@ -1,6 +1,6 @@
 name: Android
 
-# The Android lint/test/screenshot/assemble job, in ONE definition, called by:
+# The Android lint/test/screenshot/assemble jobs, in ONE definition, called by:
 #
 #   * ci.yml — the pre-merge checks on every pull request
 #   * any post-merge run on the default branch that must cover Android
@@ -9,8 +9,21 @@ name: Android
 # second gate, because the pre-merge check would attest something the post-merge alarm no longer
 # runs.
 #
-# `scope_to_changes` keeps the gate affordable (~7 min, nearly all Gradle). The skip is a
-# step-level condition, because the always-run boundary checks share the job.
+# `scope_to_changes` keeps the gate affordable. The first job always runs the boundary checks and
+# decides whether the Gradle jobs run at all. Those run in parallel, so the lane takes as long as
+# its slowest job rather than the sum of them (it took ~105 min as one job):
+#
+#   * lint      — lintDebug
+#   * assemble  — assembleDebug
+#   * test      — the unit tests and screenshot goldens, split by test class into SHARDS jobs
+#                 (-Pdm.testShard, app/build.gradle.kts). The Wear suite is small and runs whole
+#                 in shard 1.
+#   * coverage  — the JaCoCo report over every shard's execution data.
+#
+# Every Gradle run but the tests' uses the build cache (--build-cache). setup-gradle restores the Gradle home that
+# cache-warm.yml saves on the default branch, build cache included, so a pull request that leaves
+# the Android sources alone takes the compiled app from that cache instead of compiling it again.
+# SHARDS is kept modest: the organisation runs at most 20 jobs at once across every lane.
 
 on:
   workflow_call:
@@ -27,9 +40,12 @@ permissions:
 
 jobs:
   android:
-    name: Android (lint + unit tests + coverage + assemble)
+    name: Android (source checks)
     # This job reads no secrets — keep it that way.
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      run: ${{ steps.scope.outputs.run }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -83,7 +99,7 @@ jobs:
             printf '%s\n' "$changed" | grep -E '^(android/|scripts/|web/src/|viewer/src/|shared/src/|ios/(DossierMD|DossierMDWidgets|DossierMDWidgetsShared)/|tests/(fixtures/account_format_v1\.json|test_patient_formatting_gate\.py)$|app/data/country_formats\.v1\.json$|openapi\.json|\.github/workflows/android)'
           else
             echo "run=false" >> "$GITHUB_OUTPUT"
-            echo "no Android-relevant files in this pull request — skipping the ~7 min run."
+            echo "no Android-relevant files in this pull request — skipping the Gradle jobs."
             echo "### Android gate: nothing to build" >> "$GITHUB_STEP_SUMMARY"
             echo "This pull request touches no Android files, so lint/tests/screenshots were skipped." >> "$GITHUB_STEP_SUMMARY"
           fi
@@ -102,13 +118,23 @@ jobs:
       - name: Hand-written Android DTOs match the API contract
         if: steps.scope.outputs.run == 'true'
         run: python3 scripts/check_android_dtos.py
+
+  lint:
+    name: Android lint
+    needs: android
+    if: needs.android.outputs.run == 'true'
+    # This job reads no secrets — keep it that way.
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
-        if: steps.scope.outputs.run == 'true'
         with:
           distribution: temurin
           java-version: "17"
       - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
-        if: steps.scope.outputs.run == 'true'
         with:
           # The action's `packages` default is `tools platform-tools`, and Google RETIRED the
           # `tools` package — sdkmanager answers "Failed to find package 'tools'" and exits 1,
@@ -116,74 +142,152 @@ jobs:
           # and drop the retired one; AGP fetches the platform and build-tools it needs, under
           # the licences this action has already accepted.
           packages: platform-tools
-      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1.6.4.1.6.4.1
-        if: steps.scope.outputs.run == 'true'
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - name: Lint (debug)
+        working-directory: android
+        run: |
+          chmod +x ./gradlew
+          ./gradlew --no-daemon --build-cache lintDebug
+      - name: Upload lint reports on failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-lint-reports
+          path: |
+            android/app/build/reports/
+            android/wear/build/reports/
+          if-no-files-found: ignore
+
+  assemble:
+    name: Android assemble
+    needs: android
+    if: needs.android.outputs.run == 'true'
+    # This job reads no secrets — keep it that way.
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+        with:
+          # Not `tools`: see the lint job.
+          packages: platform-tools
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - name: Assemble (debug)
+        working-directory: android
+        run: |
+          chmod +x ./gradlew
+          ./gradlew --no-daemon --build-cache assembleDebug
+
+  test:
+    name: Android unit tests (${{ matrix.shard }}/6)
+    needs: android
+    if: needs.android.outputs.run == 'true'
+    # This job reads no secrets — keep it that way.
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        # SHARDS = 6. Change the count in the test step's -Pdm.testShard too.
+        shard: [1, 2, 3, 4, 5, 6]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+        with:
+          # Not `tools`: see the lint job.
+          packages: platform-tools
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
       # Robolectric's android-all runtimes are Gradle dependencies used offline (app/wear
       # build.gradle.kts), so setup-gradle's cache above covers them; its own Maven fetch is off.
       # Evidence for the load-sensitive Compose timeouts: what the machine was doing when a
       # 20 s wait ran out. A sample every 15 s (load, memory, top CPU users) beside the test JVM's GC
       # log (app/build.gradle.kts), both uploaded with the failure reports.
       - name: Sample machine load
-        if: steps.scope.outputs.run == 'true'
         run: |
           mkdir -p android/load-samples
           setsid nohup sh -c 'while :; do date -u +%T; uptime; free -m | sed -n 2p; ps -eo pid,pcpu,rss,args --sort=-pcpu | head -6 | cut -c1-150; sleep 15; done' > android/load-samples/samples.log 2>&1 < /dev/null &
           # A test JVM that stops using CPU gets one thread dump (the step's timeout below ends the run).
           setsid nohup sh .github/scripts/android-test-watchdog.sh "$PWD/android/load-samples/thread-dumps.txt" > /dev/null 2>&1 < /dev/null &
-      - name: Lint, unit test + coverage, screenshot verify, assemble (debug)
-        if: steps.scope.outputs.run == 'true'
-        # About 90 min on a 4-vCPU runner with one fork. Without a
-        # bound a deadlocked test JVM held the job for the 6 h default (2026-11-13); this fails it and
-        # still runs the failure-report upload, which carries the watchdog's thread dumps.
-        timeout-minutes: 150
+      - name: Unit test + screenshot verify (debug)
+        # Without a bound a deadlocked test JVM held the job for the 6 h default (2026-11-13); this
+        # fails it and still runs the failure-report upload, which carries the watchdog's thread dumps.
+        timeout-minutes: 75
         working-directory: android
         env:
+          SHARD: ${{ matrix.shard }}
           # Parallel test JVMs, set by the ANDROID_TEST_FORKS repository variable (unset = 1). Four
           # forks need about 12 CPUs and 17-20 GB at once, so raise it only on a machine that has them.
           DM_TEST_FORKS: ${{ vars.ANDROID_TEST_FORKS || '1' }}
         run: |
           chmod +x ./gradlew
-          # createDebugUnitTestCoverageReport runs testDebugUnitTest, then emits the JaCoCo
-          # report (build/reports/coverage/test/debug) — coverage for the Kotlin logic twins
-          # (workouts/metrics/percentiles/analytics), the Android side of the web src/lib twins.
-          # It is UNQUALIFIED, so it covers :wear too (wear/build.gradle.kts enables unit-test
-          # coverage on debug). verifyRoborazziDebug additionally compares the checked-in goldens
-          # against a fresh render — a plain test run captures nothing, so this task is what makes
-          # the screenshots a gate rather than decoration. It is unqualified too, so it covers BOTH
-          # the Wear surfaces (wear/src/test/snapshots) and the redesigned phone screens
-          # (app/src/test/snapshots).
+          # verifyRoborazziDebug runs testDebugUnitTest (which writes the JaCoCo execution data the
+          # coverage job reports on) and compares the checked-in goldens against a fresh render. A
+          # plain test run captures nothing, so this task is what makes the screenshots a gate rather
+          # than decoration. :wear's suite is small and runs whole in shard 1.
           #
-          # THREE Gradle runs, one after another, never one. Asked for together, Gradle (configuration
-          # cache on) overlaps them: lint analysis and dexing inside the 4 GB Gradle JVM, the 4 GB
-          # Kotlin daemon compiling the test sources, and the 4 GB test JVM with Robolectric's native
-          # graphics on top. That is more than a 16 GB runner has: three runs
-          # ended "runner has received a shutdown signal" / "lost communication with the server"
-          # part-way through :app:testDebugUnitTest, with no test result. In sequence each phase has
-          # the machine to itself, and every `--no-daemon` run takes its Kotlin daemon down with it.
-          # Same tasks, same failure behaviour (the first failing phase ends the step).
-          # Measured on a 4-vCPU runner with one fork: 22 min, 5 min, 74 min.
-          ./gradlew --no-daemon lintDebug assembleDebug
-          ./gradlew --no-daemon compileDebugUnitTestKotlin
-          ./gradlew --no-daemon createDebugUnitTestCoverageReport verifyRoborazziDebug
+          # TWO Gradle runs, one after another, never one. Asked for together, Gradle (configuration
+          # cache on) overlaps them: the 4 GB Kotlin daemon compiling the test sources beside the
+          # 4 GB Gradle JVM and the test JVM with Robolectric's native graphics on top. That is more
+          # than a 16 GB runner has: such runs ended "runner has received a shutdown signal" / "lost
+          # communication with the server" part-way through the tests. Every `--no-daemon` run takes
+          # its Kotlin daemon down with it.
+          tasks=":app:verifyRoborazziDebug"
+          compile=":app:compileDebugUnitTestKotlin"
+          if [ "$SHARD" = 1 ]; then
+            tasks="$tasks :wear:verifyRoborazziDebug"
+            compile="$compile :wear:compileDebugUnitTestKotlin"
+          fi
+          # Shard 1's new build-cache entries (the app compiled from this commit) go to the
+          # coverage job, which then needs no compile of its own.
+          touch "$RUNNER_TEMP/cache-mark"
+          ./gradlew --no-daemon --build-cache $compile
+          # No --build-cache here: several tests read files their task does not declare as inputs
+          # (web twins, fonts), so a cached pass could outlive a change to what they check.
+          ./gradlew --no-daemon "-Pdm.testShard=$SHARD/6" $tasks
       # The build reruns a failed test once on CI (org.gradle.test-retry in app/ and wear/). List what
       # passed on retry (flaky) and what failed twice as annotations and in the job summary.
       - name: Report flaky tests (passed on retry)
-        if: ${{ always() && steps.scope.outputs.run == 'true' }}
-        run: python3 scripts/report_junit_flakes.py android/app/build/test-results android/wear/build/test-results
-      - name: Upload Android unit-test coverage report
         if: always()
+        run: python3 scripts/report_junit_flakes.py android/app/build/test-results android/wear/build/test-results
+      - name: Upload coverage data
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: android-coverage
+          name: android-coverage-data-${{ matrix.shard }}
           path: |
-            android/app/build/reports/coverage/test/debug/
-            android/wear/build/reports/coverage/test/debug/
-          if-no-files-found: ignore
+            android/app/build/outputs/unit_test_code_coverage/
+            android/wear/build/outputs/unit_test_code_coverage/
+          if-no-files-found: error
+          retention-days: 1
+      - name: Collect this commit's build-cache entries
+        if: matrix.shard == 1
+        run: |
+          cd ~/.gradle/caches/build-cache-1
+          find . -type f -newer "$RUNNER_TEMP/cache-mark" -print0 | tar -cf "$RUNNER_TEMP/build-cache.tar" --null -T -
+      - name: Upload this commit's build-cache entries
+        if: matrix.shard == 1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-build-cache
+          path: ${{ runner.temp }}/build-cache.tar
+          if-no-files-found: error
+          retention-days: 1
       - name: Upload Android reports on failure
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: android-reports
+          name: android-reports-${{ matrix.shard }}
           # NB: every line under `path: |` is a literal pattern — a `#` line there is treated as a
           # path, not a comment. The roborazzi entry below holds the actual render + side-by-side
           # diff, the only way to see WHY a screenshot gate failed on a machine you don't have.
@@ -196,3 +300,60 @@ jobs:
             android/wear/build/test-results/
             android/wear/build/outputs/roborazzi/
           if-no-files-found: ignore
+
+  coverage:
+    name: Android coverage report
+    needs: test
+    # This job reads no secrets — keep it that way.
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+        with:
+          # Not `tools`: see the lint job.
+          packages: platform-tools
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: android-coverage-data-*
+          path: ${{ runner.temp }}/coverage-data
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: android-build-cache
+          path: ${{ runner.temp }}
+      - name: Merge the shards' execution data
+        env:
+          DATA: ${{ runner.temp }}/coverage-data
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.gradle/caches/build-cache-1
+          tar -xf "$RUNNER_TEMP/build-cache.tar" -C ~/.gradle/caches/build-cache-1
+          # A JaCoCo .exec file is a sequence of sessions, so the shards' files concatenate into one.
+          for module in app wear; do
+            out="android/$module/build/outputs/unit_test_code_coverage/debugUnitTest/testDebugUnitTest.exec"
+            mkdir -p "$(dirname "$out")"
+            find "$DATA" -path "*/$module/build/outputs/unit_test_code_coverage/*" -name '*.exec' -print0 \
+              | sort -z | xargs -0 cat > "$out"
+            test -s "$out"
+          done
+      - name: Coverage report (debug)
+        working-directory: android
+        run: |
+          chmod +x ./gradlew
+          # The tests ran in the shards: -x keeps Gradle from running them again over the merged data.
+          ./gradlew --no-daemon --build-cache createDebugUnitTestCoverageReport -x :app:testDebugUnitTest -x :wear:testDebugUnitTest
+      - name: Upload Android unit-test coverage report
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-coverage
+          path: |
+            android/app/build/reports/coverage/test/debug/
+            android/wear/build/reports/coverage/test/debug/
+          if-no-files-found: error

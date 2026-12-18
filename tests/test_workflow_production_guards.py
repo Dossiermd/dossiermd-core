@@ -24,7 +24,8 @@ def test_setup_android_never_requests_the_retired_tools_package():
                 assert isinstance(packages, str) and packages.strip(), found[-1]
                 assert "tools" not in packages.split(), found[-1]
     # Never vacuous: the Android test gate is checked.
-    assert "android.yml::android" in found, found
+    for job in ("lint", "assemble", "test", "coverage"):
+        assert f"android.yml::{job}" in found, found
 
 
 def test_api_image_carries_the_operator_security_marker():
