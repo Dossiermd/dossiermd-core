@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ReactNode } from "react";
 import { DocumentPage } from "./DocumentPage";
 import { api, ApiError, NetworkError } from "@/lib/api";
+import { historyPageOf } from "@/lib/historyPage";
 import type { DocumentMeta } from "@/lib/types";
 
 vi.mock("@/providers/UnitProvider", async original => ({
@@ -53,6 +54,8 @@ describe("DocumentPage extraction action", () => {
     access.extraction = false;
     access.writes = true;
     const create = vi.spyOn(api, "createLabPanel").mockResolvedValue({} as never);
+    const panels = vi.spyOn(api, "listLabPanels").mockResolvedValue(historyPageOf([]));
+    const pinRead = vi.spyOn(api, "getDocument").mockResolvedValue({ ...document, extracted_count: 0 });
     try {
       const queryClient = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
       queryClient.setQueryData(["document", "family-1", "document-1"], { ...document, extracted_count: 0 });
@@ -62,9 +65,9 @@ describe("DocumentPage extraction action", () => {
       render(<QueryClientProvider client={queryClient}><ResolvedFlagFixture familyId="family-1" userId="user-1" flags={{documents: true, labs: true, lab_extraction: access.extraction, imaging_viewer: true}}><MemoryRouter initialEntries={["/documents/document-1"]}>
         <Routes><Route path="/documents/:documentId" element={<DocumentPage />} /></Routes>
       </MemoryRouter></ResolvedFlagFixture></QueryClientProvider>);
-      expect(screen.getByText(/Automatic suggestions aren't available here/)).toBeTruthy();
+      expect(screen.getByText("Text read")).toBeTruthy();
       expect(screen.queryByRole("button", { name: /Review.*extract/ })).toBeNull();
-      fireEvent.click(screen.getByRole("button", { name: "Add lab results by hand" }));
+      fireEvent.click(await screen.findByRole("button", { name: "Add lab results by hand" }));
       const dialog = await screen.findByRole("dialog");
       expect(create).not.toHaveBeenCalled();
       fireEvent.change(within(dialog).getByPlaceholderText("Analyte name"), { target: { value: "Creatinine" } });
@@ -75,6 +78,8 @@ describe("DocumentPage extraction action", () => {
       access.extraction = true;
       access.writes = false;
       create.mockRestore();
+      panels.mockRestore();
+      pinRead.mockRestore();
     }
   });
 
@@ -188,7 +193,7 @@ describe("DocumentPage when the document read fails", () => {
     const read = vi
       .spyOn(api, "getDocument")
       .mockRejectedValueOnce(new NetworkError())
-      .mockResolvedValueOnce(document);
+      .mockResolvedValue(document);
     renderPage();
 
     expect(await screen.findByText(/couldn.t load this document/i)).toBeTruthy();
@@ -204,7 +209,8 @@ describe("DocumentPage when the document read fails", () => {
     fireEvent.click(retry);
 
     expect(await screen.findByText("results.pdf")).toBeTruthy();
-    expect(read).toHaveBeenCalledTimes(2);
+    // The page read twice; the review section then makes its own live metadata read.
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(3));
   });
 
   it("a server error is not 'couldn't be found' either", async () => {
@@ -321,5 +327,87 @@ describe("DocumentPage record dialog scope and roles", () => {
     expect(await screen.findByRole("button", { name: "Asthma · Date unknown · Alex Morgan" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: /Delete/ })).toBeNull();
     expect(screen.queryByRole("button", { name: /^Share/ })).toBeNull();
+  });
+});
+
+// With automatic extraction off the document page still holds the one review section and the
+// linked panels, and sends no extraction request (/extract, /lab-extract, /reparse).
+describe("DocumentPage review with extraction off", () => {
+  const panel = {
+    id: "panel-2", member_id: "person-3", document_id: "document-1", panel_type: "custom", panel_name: "Partner bloods",
+    collected_on: "2026-09-01", lab_name: null, notes: null,
+    results: [{ id: "r1", analyte: "hba1c", value: 40, unit: "mmol/mol", flag: "normal" }],
+  };
+  function setup(version: number) {
+    access.extraction = false;
+    access.writes = true;
+    const spies = {
+      read: vi.spyOn(api, "getDocument").mockResolvedValue({ ...document, extraction_review_version: version }),
+      update: vi.spyOn(api, "updateDocument"),
+      panels: vi.spyOn(api, "listLabPanels").mockResolvedValue(historyPageOf([panel] as never)),
+      updatePanel: vi.spyOn(api, "updateLabPanel").mockResolvedValue({ ...panel, panel_name: "Partner bloods edited" } as never),
+      extract: vi.spyOn(api, "extractDocument"),
+      labExtract: vi.spyOn(api, "labExtractDocument"),
+      reparse: vi.spyOn(api, "reparseDocument"),
+    };
+    const queryClient = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
+    queryClient.setQueryData(["document", "family-1", "document-1"], { ...document, extraction_review_version: version });
+    queryClient.setQueryData(["records", "family-1"], []);
+    queryClient.setQueryData(["members", "family-1"], [{ id: "person-2", display_name: "Bob" }, { id: "person-3", display_name: "Sam" }]);
+    queryClient.setQueryData(["lab-catalog", "family-1"], { analytes: [{ key: "hba1c", label: "HbA1c", unit: "mmol/mol", category: "diabetes" }], panels: [{ key: "custom", label: "Custom / other", analytes: [] }] });
+    const page = () => <QueryClientProvider client={queryClient}><ResolvedFlagFixture familyId="family-1" userId="user-1" flags={{ documents: true, labs: true, lab_extraction: false, imaging_viewer: true }}><MemoryRouter initialEntries={["/documents/document-1"]}>
+      <Routes><Route path="/documents/:documentId" element={<DocumentPage />} /></Routes>
+    </MemoryRouter></ResolvedFlagFixture></QueryClientProvider>;
+    return { spies, page };
+  }
+  const noExtraction = (spies: ReturnType<typeof setup>["spies"]) => {
+    expect(spies.extract).not.toHaveBeenCalled();
+    expect(spies.labExtract).not.toHaveBeenCalled();
+    expect(spies.reparse).not.toHaveBeenCalled();
+  };
+  afterEach(() => { access.extraction = true; access.writes = false; vi.restoreAllMocks(); });
+
+  it("marks review complete, reopens it after a remount and edits a linked panel", async () => {
+    const { spies, page } = setup(4);
+    spies.update.mockResolvedValueOnce({ ...document, extraction_review_version: 4, extraction_reviewed_at: "2026-09-02T10:00:00Z", extraction_review_method: "explicit" });
+    const view = render(page());
+    const mark = await screen.findByRole("button", { name: "Mark review complete" });
+    await waitFor(() => expect((mark as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(mark);
+    await waitFor(() => expect(spies.update).toHaveBeenCalledWith("family-1", "document-1", { extraction_reviewed: true, review_version: 4 }));
+    expect(await screen.findByText("Review marked complete")).toBeTruthy();
+
+    view.unmount();
+    spies.update.mockResolvedValueOnce({ ...document, extraction_review_version: 5, extraction_reviewed_at: null, extraction_review_method: null });
+    render(page());
+    fireEvent.click(await screen.findByRole("button", { name: "Reopen review" }));
+    await waitFor(() => expect(spies.update).toHaveBeenLastCalledWith("family-1", "document-1", { extraction_reviewed: false }));
+
+    fireEvent.click(await screen.findByRole("button", { name: "Edit saved panel: Partner bloods" }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(spies.updatePanel).toHaveBeenCalledWith("family-1", "panel-2", expect.objectContaining({ member_id: "person-3" })));
+    expect(await screen.findByRole("button", { name: "Edit saved panel: Partner bloods edited" })).toBeTruthy();
+    expect(spies.panels).toHaveBeenCalledWith("family-1", undefined, expect.anything());
+    noExtraction(spies);
+  });
+
+  it("after a changed review, Refresh review re-reads metadata only and then reviews at the new version", async () => {
+    const { spies, page } = setup(4);
+    spies.update.mockRejectedValueOnce(new ApiError(409, "changed", { code: "document_review_changed" }));
+    render(page());
+    const mark = await screen.findByRole("button", { name: "Mark review complete" });
+    await waitFor(() => expect((mark as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(mark);
+    const refresh = await screen.findByRole("button", { name: "Refresh review" });
+    spies.read.mockResolvedValue({ ...document, extraction_review_version: 6 });
+    const reads = spies.read.mock.calls.length;
+    fireEvent.click(refresh);
+    await waitFor(() => expect(spies.read.mock.calls.length).toBe(reads + 1));
+    spies.update.mockResolvedValueOnce({ ...document, extraction_review_version: 6, extraction_reviewed_at: "2026-09-02T10:00:00Z", extraction_review_method: "explicit" });
+    await waitFor(() => expect((screen.getByRole("button", { name: "Mark review complete" }) as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(screen.getByRole("button", { name: "Mark review complete" }));
+    await waitFor(() => expect(spies.update).toHaveBeenLastCalledWith("family-1", "document-1", { extraction_reviewed: true, review_version: 6 }));
+    noExtraction(spies);
   });
 });

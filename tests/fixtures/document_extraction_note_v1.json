@@ -1,0 +1,23 @@
+{
+  "_comment": "Document note twin: web/src/components/DocumentExtractionNote.ts <-> Android ui/Documents.kt extractionNote <-> iOS Screens/DocumentRows.swift extractionNote. The lab-feature flag never changes the note.",
+  "cases": [
+    { "id": "private", "document_type": "lab_report", "parse_status": "parsed", "extracted_count": 0, "exclude_from_processing": true, "reviewed": false, "method": null, "expected": null },
+    { "id": "private reviewed", "document_type": "letter", "parse_status": "parsed", "extracted_count": 2, "exclude_from_processing": true, "reviewed": true, "method": "explicit", "expected": null },
+    { "id": "explicit review", "document_type": "lab_report", "parse_status": "parsed", "extracted_count": 3, "exclude_from_processing": false, "reviewed": true, "method": "explicit", "expected": "Review marked complete" },
+    { "id": "legacy review", "document_type": "letter", "parse_status": "parsed", "extracted_count": 0, "exclude_from_processing": false, "reviewed": true, "method": "legacy_unknown", "expected": "Previously marked reviewed" },
+    { "id": "review with no method", "document_type": "lab_report", "parse_status": "parsed", "extracted_count": 0, "exclude_from_processing": false, "reviewed": true, "method": null, "expected": "Previously marked reviewed" },
+    { "id": "letter, nothing found", "document_type": "letter", "parse_status": "parsed", "extracted_count": 0, "exclude_from_processing": false, "reviewed": false, "method": null, "expected": "Text read" },
+    { "id": "letter, suggestions", "document_type": "letter", "parse_status": "parsed", "extracted_count": 4, "exclude_from_processing": false, "reviewed": false, "method": null, "expected": "Text read" },
+    { "id": "discharge summary", "document_type": "discharge_summary", "parse_status": "parsed", "extracted_count": 0, "exclude_from_processing": false, "reviewed": false, "method": null, "expected": "Text read" },
+    { "id": "insurance", "document_type": "insurance", "parse_status": "parsed", "extracted_count": 0, "exclude_from_processing": false, "reviewed": false, "method": null, "expected": "Text read" },
+    { "id": "email", "document_type": "email", "parse_status": "parsed", "extracted_count": 1, "exclude_from_processing": false, "reviewed": false, "method": null, "expected": "Text read" },
+    { "id": "lab report, nothing found", "document_type": "lab_report", "parse_status": "parsed", "extracted_count": 0, "exclude_from_processing": false, "reviewed": false, "method": null, "expected": "Text read" },
+    { "id": "lab report, suggestions", "document_type": "lab_report", "parse_status": "parsed", "extracted_count": 5, "exclude_from_processing": false, "reviewed": false, "method": null, "expected": "Text read" },
+    { "id": "letter failed", "document_type": "letter", "parse_status": "failed", "extracted_count": 0, "exclude_from_processing": false, "reviewed": false, "method": null, "expected": "We couldn't read the text" },
+    { "id": "other failed", "document_type": "other", "parse_status": "failed", "extracted_count": 0, "exclude_from_processing": false, "reviewed": false, "method": null, "expected": "We couldn't read the text" },
+    { "id": "lab report failed", "document_type": "lab_report", "parse_status": "failed", "extracted_count": 0, "exclude_from_processing": false, "reviewed": false, "method": null, "expected": "We couldn't read this document. Try reading it again." },
+    { "id": "pending", "document_type": "lab_report", "parse_status": "pending", "extracted_count": 0, "exclude_from_processing": false, "reviewed": false, "method": null, "expected": null },
+    { "id": "processing", "document_type": "letter", "parse_status": "processing", "extracted_count": 0, "exclude_from_processing": false, "reviewed": false, "method": null, "expected": null },
+    { "id": "skipped", "document_type": "letter", "parse_status": "skipped", "extracted_count": 0, "exclude_from_processing": false, "reviewed": false, "method": null, "expected": null }
+  ]
+}

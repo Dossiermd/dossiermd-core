@@ -11,7 +11,7 @@ import { useUnitRole } from "@/lib/roles";
 import type { DocumentMeta, LabPanel } from "@/lib/types";
 
 /** Manual entry keeps the report attached, including when automatic suggestions are unavailable. */
-export function DocumentLabPanelButton({ familyId, doc, onSaved }: { familyId: string; doc: DocumentMeta; onSaved?: (panel: LabPanel) => void }) {
+export function DocumentLabPanelButton({ familyId, doc, onSaved, label = "Add lab results by hand" }: { familyId: string; doc: DocumentMeta; onSaved?: (panel: LabPanel) => void; label?: string }) {
   const { canEdit } = useUnitRole();
   const sourceReady = !doc.exclude_from_processing && isFileServable(doc.scan_status, doc.file_available);
   const gate = useFeatureReadGate(["documents", "labs"], `${familyId}|${doc.id}|${doc.member_id}|${sourceReady}|${canEdit}`);
@@ -51,7 +51,7 @@ export function DocumentLabPanelButton({ familyId, doc, onSaved }: { familyId: s
         }
       }}>
         {open && !failed && (!member || !catalog.data) && <Spinner className="size-4" />}
-        Add lab results by hand
+        {label}
       </Button>
       {open && failed && <p role="alert" className="text-sm text-destructive">Couldn't open lab entry. Try again.</p>}
       {canOpen && member && catalog.data && (

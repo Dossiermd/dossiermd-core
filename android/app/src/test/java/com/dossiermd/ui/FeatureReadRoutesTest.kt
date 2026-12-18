@@ -594,7 +594,9 @@ class FeatureReadRoutesTest {
         compose.onAllNodesWithText("88").assertCountEquals(0)
         compose.onNodeWithText("72").assertExists()
         Assert.assertEquals(2, api.requests.count { it == "POST $base/documents/doc-1/extract" })
-        Assert.assertTrue(api.requestUrls.any { it.contains("/lab-panels?") && it.contains("member_id=mem-2") })
+        // Linked panels are read family-wide by document, so a reassignment never narrows the read to one person.
+        Assert.assertTrue(api.requestUrls.any { it.contains("/lab-panels?") })
+        Assert.assertTrue(api.requestUrls.filter { it.contains("/lab-panels?") }.none { it.contains("member_id=") })
 
         compose.runOnIdle { retiredImport() }
         compose.waitForIdle()

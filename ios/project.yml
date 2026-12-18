@@ -155,6 +155,8 @@ targets:
         buildPhase: resources
       - path: ../tests/fixtures/document_review_v1.json
         buildPhase: resources
+      - path: ../tests/fixtures/document_extraction_note_v1.json
+        buildPhase: resources
       - path: ../tests/fixtures/family_relationships_v1.json
         buildPhase: resources
       - path: ../tests/fixtures/account_format_v1.json

@@ -15,6 +15,8 @@ export const REVIEW_MARKED_COMPLETE = "Review marked complete";
 export const PREVIOUSLY_REVIEWED = "Previously marked reviewed";
 export const REOPEN_REVIEW = "Reopen review";
 export const REFRESH_SUGGESTIONS = "Refresh suggestions";
+/** The document page's refresh: re-reads the document metadata only, never a suggestion. */
+export const REFRESH_REVIEW = "Refresh review";
 export const REVIEW_HELPER = "This clears the review reminder; it does not save any more results.";
 export const REVIEW_CHANGED_MESSAGE = "This document changed. Refresh suggestions and review it again.";
 export const REVIEW_UPGRADE_MESSAGE = "Update the app, then mark review complete.";

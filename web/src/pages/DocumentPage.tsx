@@ -11,6 +11,9 @@ import { CornerstoneViewer } from "@/components/CornerstoneViewer";
 import { DocumentPreview } from "@/components/DocumentViewer";
 import { documentExtractionNote } from "@/components/DocumentExtractionNote";
 import { DocumentLabPanelButton } from "@/components/DocumentLabPanelButton";
+import { DocumentLabPanels, useDocumentLabPanels } from "@/components/DocumentLabPanels";
+import { MetadataDocumentReview } from "@/components/DocumentReviewSection";
+import { isReviewable } from "@/lib/documentReview";
 import { UnderstandRecordButton } from "@/components/record-explanations/UnderstandRecordButton";
 import { LinkRecordDialog } from "@/components/LinkRecordDialog";
 import { LinkedRecordChips } from "@/components/LinkedRecordChips";
@@ -113,6 +116,10 @@ export function DocumentPage() {
     setOpened(record ? { documentId, record } : null);
   const saveCurrent = useFileSaveOwner(`${familyId}|${documentId}|${scanStatus}`);
   const documentOwnerId = doc.data?.member_id;
+  // Every lab panel linked to this document, whoever it belongs to (needs `labs`, never
+  // `lab_extraction`).
+  const linkedPanels = useDocumentLabPanels(familyId, documentId ?? "",
+    !!doc.data && isFileServable(doc.data.scan_status, doc.data.file_available) && !doc.data.exclude_from_processing);
 
   const del = useMutation({
     mutationFn: () => api.deleteDocument(familyId!, documentId!),
@@ -281,18 +288,31 @@ export function DocumentPage() {
               </Button>
             </div>
           )}
-          {isFileServable(d.scan_status, d.file_available) && !d.exclude_from_processing && d.parse_status === "parsed" && (
+          {isFileServable(d.scan_status, d.file_available) && !d.exclude_from_processing && (d.parse_status === "parsed" || d.parse_status === "failed") && (
             <SectionCard label="Document results">
-              {documentExtractionNote(d, flag("lab_extraction")) && <p className="mb-3 text-sm text-muted-foreground">
-                {documentExtractionNote(d, flag("lab_extraction"))}
+              {/* The review section below states a review; this note says only what was read. */}
+              {!d.extraction_reviewed_at && documentExtractionNote(d) && <p className="mb-3 text-sm text-muted-foreground">
+                {documentExtractionNote(d)}
               </p>}
-              <div className="flex flex-wrap gap-2">
+              {d.parse_status === "parsed" && <div className="flex flex-wrap gap-2">
                 {flag("lab_extraction") && d.extracted_count === 0 && !d.extraction_reviewed_at && (
                   <Button variant="outline" onClick={() => navigate(documentReviewPath(d.id, d.member_id))}>Review document results</Button>
                 )}
-                {flag("labs") && <DocumentLabPanelButton familyId={familyId} doc={d} />}
-              </div>
+                {/* A create only from a whole read that found no linked panel. */}
+                {flag("labs") && linkedPanels.loaded && linkedPanels.panels.length === 0 && (
+                  <DocumentLabPanelButton familyId={familyId} doc={d} onSaved={linkedPanels.remember} />
+                )}
+              </div>}
             </SectionCard>
+          )}
+          {/* The linked panels and the one review section: independent of automatic extraction,
+              and neither sends an extraction request. */}
+          {isFileServable(d.scan_status, d.file_available) && !d.exclude_from_processing && flag("labs") && (
+            <DocumentLabPanels familyId={familyId} doc={d} state={linkedPanels} />
+          )}
+          {/* Review reads only metadata, so a private or not-yet-servable document has it too. */}
+          {isReviewable(d.parse_status) && (
+            <MetadataDocumentReview familyId={familyId} document={d} panelSaved={linkedPanels.savedThisVisit} />
           )}
 
           {/* Actions */}
