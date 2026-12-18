@@ -6,7 +6,7 @@ requires-python = ">=3.12"
 # Pinned, CPU-only by default. Swap the model via DM_AI_EMBED_MODEL; swap chat backend via
 # DM_AI_CHAT_PROVIDER/DM_AI_CHAT_BASE_URL (OpenAI-compatible, e.g. a local Ollama).
 dependencies = [
-    "torch==2.9.1",
+    "torch==2.13.0",
     "fastapi==0.142.2",
     "uvicorn[standard]==0.54.0",
     "pydantic==2.13.5",
