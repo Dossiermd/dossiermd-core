@@ -312,7 +312,7 @@ iOS tests are not part of any pull-request gate.
 ## Git hooks
 
 The hooks are defined in [lefthook.yml](gh:lefthook.yml). Turn them on once per clone with
-`npm ci --ignore-scripts && npx lefthook install`. Each step runs only when matching files are
+`npm ci --ignore-scripts && npx lefthook install --reset-hooks-path`. Each step runs only when matching files are
 staged; `LEFTHOOK=0` skips every hook for one commit.
 
 | Hook | Runs | Skips or degrades |

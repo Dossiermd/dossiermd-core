@@ -1,7 +1,7 @@
 # Git hooks for contributors, run by lefthook (https://lefthook.dev). Turn them on once per clone,
 # from the repository root:
 #
-#     npm ci --ignore-scripts && npx lefthook install
+#     npm ci --ignore-scripts && npx lefthook install --reset-hooks-path
 #
 # Each pre-commit step runs only when matching files are staged, and the steps run in parallel.
 # They are fast versions of CI checks; CI still runs the full ones. Skip the hooks for one commit

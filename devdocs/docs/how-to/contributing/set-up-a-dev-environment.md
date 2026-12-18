@@ -44,8 +44,11 @@ Node 24, and a different major version can produce different bytes. See
 
    ```bash
    npm ci --ignore-scripts
-   npx lefthook install
+   npx lefthook install --reset-hooks-path
    ```
+
+   `--reset-hooks-path` clears a `core.hooksPath` setting left from the hooks this repository
+   used before, which would otherwise stop lefthook installing.
 
 The hooks, defined in [lefthook.yml](gh:lefthook.yml), run fast versions of some CI checks on
 your machine. Each step runs only when matching files are staged:

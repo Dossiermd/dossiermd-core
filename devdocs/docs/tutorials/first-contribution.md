@@ -42,7 +42,7 @@ has the details.
 
    ```bash
    npm ci --ignore-scripts
-   npx lefthook install
+   npx lefthook install --reset-hooks-path
    ```
 
 3. Create a branch for the change:
