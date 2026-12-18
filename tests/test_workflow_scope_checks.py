@@ -371,6 +371,10 @@ def test_the_backend_check_holds_the_floor_over_every_shard() -> None:
     # The floor is pyproject's fail_under; only a client-only subset turns it off.
     assert '[ -z "$TESTS" ] || floor="--fail-under=0"' in combine["run"]
     assert "coverage report $floor" in combine["run"]
+    # coverage xml exits 2 below fail_under as well, so it must take the same floor,
+    # or every subset run fails on the full-suite floor.
+    assert "coverage xml $floor" in combine["run"]
+    assert re.search(r"^\s*coverage xml\s*$", combine["run"], re.MULTILINE) is None
 
 
 @pytest.mark.parametrize(

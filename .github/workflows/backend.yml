@@ -330,9 +330,11 @@ jobs:
           TESTS: ${{ needs.scope.outputs.tests }}
         run: |
           coverage combine coverage-data/*.data
-          coverage xml
           floor=""
           [ -z "$TESTS" ] || floor="--fail-under=0"
+          # coverage xml applies fail_under too, so it takes the same floor.
+          # shellcheck disable=SC2086 # empty or one flag
+          coverage xml $floor
           # shellcheck disable=SC2086 # empty or one flag
           coverage report $floor
       # Patch (diff) coverage: hold NEW/changed lines to a higher bar without walling off
