@@ -23,7 +23,7 @@ There are three kinds of workflow:
   below as a reusable workflow, so a pull request starts one workflow run.
 - **Scheduled and manual workflows** run on a timer or by hand. They report problems that no
   single pull request introduces, such as a newly published vulnerability.
-- **The cache warmer**, [cache-warm.yml](gh:.github/workflows/cache-warm.yml), fills the pip, npm
+- **The cache warmer**, [cache-warm.yml](gh:.github/workflows/cache-warm.yml), fills the uv, npm
   and Gradle caches on `main`. A pull request can read caches saved on the default branch but
   not those of another pull request, and no lane runs on `main` itself, so without it every
   pull request would start cold.

@@ -10,12 +10,12 @@
 # pyproject's `ruff>=0.16,<0.17`). The first commit builds a tiny ruff image
 # (~10s, one-time); subsequent commits reuse it and run offline.
 #
-# RUFF_VERSION is read from requirements-dev.txt and stays inside pyproject's range;
+# RUFF_VERSION is read from uv.lock and stays inside pyproject's range;
 # tests/test_ruff_pin_drift.py checks both so the hook and CI format identically.
 set -euo pipefail
 
 REPO_ROOT="$(git rev-parse --show-toplevel)"
-RUFF_VERSION="$(sed -n 's/^ruff==\([^ ]*\).*/\1/p' "$REPO_ROOT/requirements-dev.txt")"
+RUFF_VERSION="$(awk '$0 == "name = \"ruff\"" {getline; gsub(/^version = "|"$/, ""); print}' "$REPO_ROOT/uv.lock")"
 IMAGE="dossiermd-ruff:${RUFF_VERSION}"
 
 # Kotlin sanity (pure stdlib, fast): every staged .kt file's package must match its
@@ -81,9 +81,15 @@ if ! docker image inspect "$IMAGE" >/dev/null 2>&1; then
   echo "pre-commit: building $IMAGE (one-time)…" >&2
   docker build -q -t "$IMAGE" -f - "$REPO_ROOT" >/dev/null <<'DOCKERFILE'
 FROM python:3.14-slim@sha256:9aaa474097d094040649f2162a627c0049b408f52138d980916788d80f04802f
-COPY requirements-dev.txt /tmp/requirements-dev.txt
-RUN awk '/^ruff==/{printing=1} printing && /^[^ ]/ && !/^ruff==/{exit} printing{print}' /tmp/requirements-dev.txt > /tmp/ruff.txt \
-    && pip install --no-cache-dir --require-hashes --no-deps -r /tmp/ruff.txt
+COPY --from=ghcr.io/astral-sh/uv:0.12.12@sha256:73d2665b478d8fa2de1cf105c6841f8e9cb6b09e568fc7700440c09f8fcd7ac4 /uv /usr/local/bin/uv
+COPY pyproject.toml uv.lock /tmp/workspace/
+COPY kms/pyproject.toml /tmp/workspace/kms/
+COPY ai/pyproject.toml /tmp/workspace/ai/
+RUN cd /tmp/workspace \
+    && uv export --quiet --frozen --extra dev --no-emit-project --no-annotate -o /tmp/dev.txt \
+    && awk '/^ruff==/{printing=1} printing && /^[^ ]/ && !/^ruff==/{exit} printing{print}' /tmp/dev.txt > /tmp/ruff.txt \
+    && grep -q '^ruff==' /tmp/ruff.txt \
+    && UV_NO_CACHE=1 uv pip install --system --require-hashes --no-deps -r /tmp/ruff.txt
 DOCKERFILE
 fi
 

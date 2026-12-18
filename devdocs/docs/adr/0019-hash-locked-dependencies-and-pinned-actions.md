@@ -9,7 +9,7 @@ description: "Why actions, container images and Python packages are pinned by ha
 
 # ADR-0019: Third-party code is pinned by hash: SHA-pinned actions, digest-pinned images, hash-locked Python
 
-- **Status:** Accepted
+- **Status:** Accepted (Python locks superseded by [ADR-0070](/adr/0070-python-dependencies-in-a-uv-workspace))
 - **Date:** 2026-06-29
 - **Deciders:** Project maintainers
 
@@ -93,9 +93,7 @@ We pin every piece of third-party code by hash.
 - the Dependabot configuration: the update schedule and cooldowns
 - [docker-compose.yml](gh:docker-compose.yml) and [Dockerfile](gh:Dockerfile): digest-pinned
   images and `--require-hashes` installs
-- [python-lock.toml](gh:python-lock.toml) and [scripts/lock_python.py](gh:scripts/lock_python.py):
-  the Python lock generator and its cutoff
-- [requirements.txt](gh:requirements.txt), [kms/requirements.lock.txt](gh:kms/requirements.lock.txt)
-  and [ai/requirements.lock.txt](gh:ai/requirements.lock.txt): the locks
+- [scripts/lock_python.py](gh:scripts/lock_python.py): the Python lock generator; the cutoff
+  and the locks are now the uv workspace's ([ADR-0070](/adr/0070-python-dependencies-in-a-uv-workspace))
 - [tests/test_python_locks.py](gh:tests/test_python_locks.py) and
   [tests/test_ruff_pin_drift.py](gh:tests/test_ruff_pin_drift.py)

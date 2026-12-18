@@ -55,7 +55,7 @@ Node 24, and a different major version can produce different bytes. See
 The hooks in [.githooks/](gh:.githooks/) run fast versions of some CI checks on your machine:
 
 - **pre-commit** runs `ruff check` and `ruff format --check` on staged Python, inside a small
-  Docker image built from the ruff version pinned in `requirements-dev.txt`. It also checks staged
+  Docker image built from the ruff version pinned in `uv.lock`. It also checks staged
   Kotlin files (package name matches the folder, no binary bytes) and runs stylelint on staged
   CSS in `web/`, `admin/` and `viewer/`. If you stage a change to an offline-viewer input without
   the rebuilt viewer, it prints a reminder but does not block the commit.
@@ -132,19 +132,16 @@ The full list of services and networks is in
 The committed hash locks cover Python 3.14 on Linux, amd64 and arm64. CI and the container images
 use the same locks.
 
-1. Create and activate a virtual environment with Python 3.14:
+1. Install [uv](https://docs.astral.sh/uv/) at the version `pyproject.toml` names in
+   `[tool.uv] required-version`. uv refuses to run this project at any other version.
+
+2. Install the build tools, then the locked development dependencies and the app itself, into
+   `.venv` with Python 3.14, and activate it:
 
    ```bash
-   python3.14 -m venv .venv
+   uv sync --locked --python 3.14 --only-group build
+   uv sync --locked --extra dev --extra s3 --group build --no-build-isolation
    source .venv/bin/activate
-   ```
-
-2. Install the build tools, then the locked development dependencies, then the app itself:
-
-   ```bash
-   pip install --require-hashes --no-deps -r requirements-build.txt
-   pip install --require-hashes --no-deps --no-build-isolation -r requirements-dev.txt
-   pip install --no-deps --no-build-isolation -e .
    ```
 
 3. Check the install by running the crypto tests. They need no database:
@@ -174,18 +171,25 @@ different dependency version.
 
 ### Change a Python dependency
 
-The locks are generated, never edited by hand. After you change `pyproject.toml` or a
-`requirements-*.in` file, regenerate them with the pinned lock tool:
+The Python dependencies form a uv workspace: the root `pyproject.toml` (the app, its `dev` and
+`s3` extras, and the `build`, `audit` and `catalog` dependency groups for CI tools), plus
+`kms/pyproject.toml` and `ai/pyproject.toml` for the sidecars. One lock, `uv.lock`, pins and
+hashes all of them. The SAST scanner has its own project and lock in `scripts/sast/`, so its
+exact pins never hold the services back.
+
+The locks are generated, never edited by hand. After you change a `pyproject.toml`, regenerate
+them:
 
 ```bash
-pip install --require-hashes --no-deps -r requirements-lock-tools.txt
 python scripts/lock_python.py           # keeps existing pins
 python scripts/lock_python.py --check   # what CI runs: fails on a stale lock
 ```
 
-`python-lock.toml` records an artifact cutoff date. Only `--upgrade` moves it, to seven days
-before the current time, so a release published in the last week is never locked
-([scripts/lock_python.py](gh:scripts/lock_python.py)).
+`[tool.uv] exclude-newer` in each project records an artifact cutoff date. Only `--upgrade`
+moves it, to seven days before the current time, so a release published in the last week is
+never locked ([scripts/lock_python.py](gh:scripts/lock_python.py)). A fix that cannot wait gets
+a dated exception in `[tool.uv.exclude-newer-package]`, which `--upgrade` drops once the
+cutoff passes it.
 
 ## Set up the frontends outside Docker
 

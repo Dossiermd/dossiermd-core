@@ -1,0 +1,37 @@
+# The SAST scanner (.github/workflows/sast.yml), locked on its own in scripts/sast/uv.lock:
+# semgrep pins click, OpenTelemetry and MCP exactly, and sharing the workspace's resolution
+# would hold the services to those pins. It is not a runtime dependency of anything.
+[project]
+name = "dossiermd-sast"
+version = "0.2.0"
+requires-python = ">=3.12"
+dependencies = ["semgrep==1.189.0"]
+
+[tool.uv]
+package = false
+required-version = "==0.12.12"
+environments = ["sys_platform == 'linux' and python_version == '3.14'"]
+# Release cooldown, kept in step with the workspace's by scripts/lock_python.py.
+exclude-newer = "2026-10-03T13:34:55Z"
+
+# Reviewed 2026-11-09: certifi 2026.10.23 drops the compromised emSign roots
+# (GHSA-6q48-6c7w-9gw2). Reviewed 2026-12-17: semgrep 1.189.0 moves the scanner's
+# OpenTelemetry pins to 1.45.2, past the tracestate/traceparent ReDoS advisories; its
+# OpenTelemetry packages come with it.
+[tool.uv.exclude-newer-package]
+certifi = "2026-11-02T00:00:00Z"
+filelock = "2026-11-23T00:00:00Z"
+opentelemetry-api = "2026-11-02T00:00:00Z"
+opentelemetry-exporter-http-transport = "2026-12-10T00:00:00Z"
+opentelemetry-exporter-otlp-common = "2026-12-10T00:00:00Z"
+opentelemetry-exporter-otlp-proto-common = "2026-12-10T00:00:00Z"
+opentelemetry-exporter-otlp-proto-http = "2026-12-10T00:00:00Z"
+opentelemetry-instrumentation = "2026-12-10T00:00:00Z"
+opentelemetry-instrumentation-logging = "2026-12-10T00:00:00Z"
+opentelemetry-instrumentation-requests = "2026-12-10T00:00:00Z"
+opentelemetry-instrumentation-threading = "2026-12-10T00:00:00Z"
+opentelemetry-proto = "2026-12-10T00:00:00Z"
+opentelemetry-sdk = "2026-12-10T00:00:00Z"
+opentelemetry-semantic-conventions = "2026-12-10T00:00:00Z"
+opentelemetry-util-http = "2026-12-10T00:00:00Z"
+semgrep = "2026-12-10T00:00:00Z"

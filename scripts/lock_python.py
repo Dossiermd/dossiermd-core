@@ -1,4 +1,10 @@
-"""Regenerate or check Python 3.14 hash locks, preserving pins unless upgrading."""
+"""Regenerate or check the uv locks, preserving pins and the release cooldown unless upgrading.
+
+The workspace (pyproject.toml, kms/, ai/) has one lock, uv.lock; the SAST scanner has its own
+(scripts/sast/uv.lock). Each project records the same dated cutoff in [tool.uv]: artifacts
+published after it are invisible to the resolver. Only --upgrade advances it, to seven days
+before the run, and drops the per-package exceptions it has caught up with.
+"""
 
 from __future__ import annotations
 
@@ -8,13 +14,24 @@ import os
 import re
 import shutil
 import subprocess
-import sys
 import tempfile
 import tomllib
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+PROJECTS = (".", "scripts/sast")
+
+# An extension's own lock, in the tree DM_EXTENSION_DIR names: only what it adds to the core.
+_EXTENSION_DIR = os.environ.get("DM_EXTENSION_DIR", "").strip("/")
+EXTENSION_INPUT = f"{_EXTENSION_DIR}/backend/requirements-extension.in" if _EXTENSION_DIR else None
+EXTENSION_LOCK = f"{_EXTENSION_DIR}/backend/requirements-extension.txt" if _EXTENSION_DIR else None
+
+# From the cutoff line to the end of the exceptions table (or of the cutoff line alone).
+_COOLDOWN = re.compile(
+    r'(?ms)^exclude-newer = "[^"\n]*"\n'
+    r"(?:.*?^\[tool\.uv\.exclude-newer-package\]\n(?:[^\n\[]+\n)*)?"
+)
 
 
 def seed_lock(target: Path, output: Path) -> None:
@@ -25,12 +42,6 @@ def seed_lock(target: Path, output: Path) -> None:
         "\n".join(re.sub(r"[ \t]+--hash(?:=|[ \t]+)\S+", "", line).rstrip() for line in lines)
         + "\n"
     )
-
-
-# An extension's own lock, in the tree DM_EXTENSION_DIR names: only what it adds to the core.
-_EXTENSION_DIR = os.environ.get("DM_EXTENSION_DIR", "").strip("/")
-EXTENSION_INPUT = f"{_EXTENSION_DIR}/backend/requirements-extension.in" if _EXTENSION_DIR else None
-EXTENSION_LOCK = f"{_EXTENSION_DIR}/backend/requirements-extension.txt" if _EXTENSION_DIR else None
 
 
 def lock_name(entry: str) -> str:
@@ -51,15 +62,41 @@ def cutoff_datetime(value: str | date | datetime) -> datetime:
     return parsed.replace(tzinfo=UTC) if parsed.tzinfo is None else parsed.astimezone(UTC)
 
 
-def uv_version() -> str:
-    lines = (ROOT / "requirements-lock-tools.in").read_text().splitlines()
-    pin = "\n".join(
-        line.partition("#")[0].strip() for line in lines if line.partition("#")[0].strip()
-    )
-    match = re.fullmatch(r"uv==(\d+\.\d+\.\d+)", pin)
-    if not match:
-        raise ValueError("requirements-lock-tools.in must contain one exact uv version.")
-    return match[1]
+def stamp(value: str | date | datetime) -> str:
+    return cutoff_datetime(value).isoformat().replace("+00:00", "Z")
+
+
+def cooldown(project: str) -> tuple[str, dict[str, str]]:
+    """A project's recorded cutoff and its per-package exceptions."""
+    settings = tomllib.loads((ROOT / project / "pyproject.toml").read_text())["tool"]["uv"]
+    return stamp(settings["exclude-newer"]), {
+        name: stamp(value) for name, value in settings.get("exclude-newer-package", {}).items()
+    }
+
+
+def advance_cooldown(project: str, now: datetime) -> None:
+    """Move the cutoff to seven days before ``now`` (never back) and drop caught-up exceptions."""
+    path = ROOT / project / "pyproject.toml"
+    cutoff, packages = cooldown(project)
+    cutoff = stamp(max(cutoff_datetime(cutoff), now.replace(microsecond=0) - timedelta(days=7)))
+    packages = {
+        name: timestamp
+        for name, timestamp in packages.items()
+        if cutoff_datetime(timestamp) > cutoff_datetime(cutoff)
+    }
+    block = f"exclude-newer = {json.dumps(cutoff)}\n"
+    if packages:
+        block += (
+            "\n# Temporary reviewed release-floor exceptions; removed when the global cutoff "
+            "catches up.\n[tool.uv.exclude-newer-package]\n"
+            + "".join(
+                f"{json.dumps(name)} = {json.dumps(packages[name])}\n" for name in sorted(packages)
+            )
+        )
+    text = path.read_text()
+    if len(_COOLDOWN.findall(text)) != 1:
+        raise ValueError(f"{path}: expected one exclude-newer block in [tool.uv]")
+    path.write_text(_COOLDOWN.sub(lambda _: block, text))
 
 
 def main() -> int:
@@ -80,166 +117,79 @@ def main() -> int:
         help="Upgrade only this package within the recorded cutoffs; repeat for multiple packages.",
     )
     args = parser.parse_args()
-    if sys.version_info[:2] != (3, 14):
-        parser.error("Run the lock generator with Python 3.14 on Linux.")
     if args.check and (args.upgrade or args.upgrade_package):
         parser.error("--check cannot be combined with upgrade options")
     if args.upgrade and args.upgrade_package:
         parser.error("--upgrade and --upgrade-package cannot be combined")
     uv = shutil.which("uv")
     if not uv:
-        parser.error("Install requirements-lock-tools.txt first.")
-    try:
-        expected_version = uv_version()
-    except ValueError as error:
-        parser.error(str(error))
-    version = subprocess.run(  # noqa: S603 — executable from PATH, checked against the exact pin
-        [uv, "--version"], check=True, capture_output=True, text=True
-    ).stdout
-    if version.split()[:2] != ["uv", expected_version]:
-        parser.error(f"Expected uv {expected_version}; install requirements-lock-tools.txt.")
-    cutoff_file = ROOT / "python-lock.toml"
-    cutoff_config = tomllib.loads(cutoff_file.read_text())
-    cutoff = cutoff_datetime(cutoff_config["exclude-newer"]).isoformat().replace("+00:00", "Z")
-    package_cutoffs = {
-        name: cutoff_datetime(timestamp).isoformat().replace("+00:00", "Z")
-        for name, timestamp in cutoff_config.get("exclude-newer-package", {}).items()
-    }
+        # uv itself refuses to run unless it is pyproject.toml's required-version.
+        parser.error("Install uv (pyproject.toml's [tool.uv] required-version) first.")
     if args.upgrade:
-        # Keep the seven-day review window even when dependencies are refreshed.
-        eligible = datetime.now(UTC).replace(microsecond=0) - timedelta(days=7)
-        cutoff = max(cutoff_datetime(cutoff), eligible).isoformat().replace("+00:00", "Z")
-        package_cutoffs = {
-            name: timestamp
-            for name, timestamp in package_cutoffs.items()
-            if cutoff_datetime(timestamp) > cutoff_datetime(cutoff)
-        }
-    common = [
-        uv,
-        "pip",
-        "compile",
-        "--python-version",
-        "3.14",
-        "--universal",
-        "--generate-hashes",
-        "--no-header",
-        "--no-annotate",
-        "--no-strip-markers",
-        "--exclude-newer",
-        cutoff,
-    ]
-    if args.upgrade:
-        common.append("--upgrade")
+        now = datetime.now(UTC)
+        for project in PROJECTS:
+            advance_cooldown(project, now)
+    options = ["--check"] if args.check else ["--upgrade"] if args.upgrade else []
     for name in args.upgrade_package:
-        common.extend(["--upgrade-package", name])
-    for name, timestamp in sorted(package_cutoffs.items()):
-        common.extend(["--exclude-newer-package", f"{name}={timestamp}"])
-    jobs = [
-        ("requirements-lock-tools.txt", ["requirements-lock-tools.in"], []),
-        ("requirements-build.txt", ["requirements-build.in"], []),
-        ("requirements-sast.txt", ["requirements-sast.in"], []),
-        (
-            "requirements.txt",
-            ["pyproject.toml"],
-            ["--extra", "s3", "--no-emit-package", "opencv-python"],
-        ),
-        (
-            "requirements-dev.txt",
-            ["pyproject.toml"],
-            [
-                "--extra",
-                "s3",
-                "--extra",
-                "dev",
-                "--no-emit-package",
-                "opencv-python",
-            ],
-        ),
-        ("kms/requirements.lock.txt", ["kms/requirements.txt"], []),
-        (
-            "ai/requirements.lock.txt",
-            ["ai/requirements.txt"],
-            ["--torch-backend", "cpu"],
-        ),
-        ("requirements-audit.txt", ["requirements-audit.in"], []),
-        ("requirements-catalog.txt", ["requirements-catalog.in"], []),
-    ]
-    # The extension's lock (ADR-0063) holds only what it adds to the core: the core locks
-    # never pin an extension-only dependency.
-    if EXTENSION_INPUT is not None and EXTENSION_LOCK is not None:
-        jobs.append((EXTENSION_LOCK, [EXTENSION_INPUT], []))
+        options.extend(["--upgrade-package", name])
     stale = []
-    # Checks leave the repository untouched, including temporary resolver inputs.
-    with tempfile.TemporaryDirectory(prefix="dossiermd-python-lock-") as directory:
-        temp = Path(directory)
-        build_input = temp / "project-build.in"
-        build_requires = tomllib.loads((ROOT / "pyproject.toml").read_text())["build-system"][
-            "requires"
-        ]
-        build_input.write_text("\n".join(build_requires) + "\n")
-        for filename, sources, options in jobs:
-            target = ROOT / filename
-            output = temp / filename
-            output.parent.mkdir(parents=True, exist_ok=True)
-            if target.exists():
+    for project in PROJECTS:
+        result = subprocess.run(  # noqa: S603 — uv from PATH (version-checked by uv), fixed options
+            [uv, "lock", "--project", str(ROOT / project), *options],
+            cwd=ROOT,
+            check=not args.check,
+        )
+        if result.returncode:
+            stale.append(f"{project}/uv.lock".removeprefix("./"))
+    # The extension's lock (ADR-0063) holds only what it adds to the core: the core lock never
+    # pins an extension-only dependency. A requirements file, so it installs on top of the core.
+    if EXTENSION_INPUT is not None and EXTENSION_LOCK is not None:
+        cutoff, packages = cooldown(".")
+        target = ROOT / EXTENSION_LOCK
+        with tempfile.TemporaryDirectory(prefix="dossiermd-python-lock-") as directory:
+            # Resolved within the dev set (CI installs both), but trimmed only by the runtime
+            # set: the image installs the runtime and this lock, with no dev packages.
+            core = Path(directory) / "core.txt"
+            runtime = Path(directory) / "runtime.txt"
+            output = Path(directory) / "extension.txt"
+            for extras, path in (
+                (["--extra", "s3", "--extra", "dev"], core),
+                (["--extra", "s3"], runtime),
+            ):
+                subprocess.run(  # noqa: S603 — uv from PATH, fixed options and repository inputs
+                    [uv, "export", "--quiet", "--frozen", *extras]
+                    + ["--no-emit-project", "--no-header", "--no-annotate", "-o", str(path)],
+                    cwd=ROOT,
+                    check=True,
+                )
+            if target.exists() and not args.upgrade:
                 seed_lock(target, output)
-            constraints = []
-            if filename == "requirements-build.txt":
-                sources = [*sources, str(build_input)]
-            if filename == "requirements-dev.txt":
-                sources = [*sources, str(temp / "requirements-build.txt")]
-                constraints = ["--constraint", str(temp / "requirements.txt")]
-            if filename in {"requirements-audit.txt", "requirements-catalog.txt", EXTENSION_LOCK}:
-                constraints = ["--constraint", str(temp / "requirements-dev.txt")]
-            subprocess.run(  # noqa: S603 — pinned uv, fixed options and repository inputs
-                [*common, *sources, *options, *constraints, "--output-file", str(output)],
-                cwd=ROOT,
-                check=True,
-                stdout=subprocess.DEVNULL,
-            )
-            if filename == EXTENSION_LOCK:
-                output.write_text(drop_entries(output.read_text(), temp / "requirements.txt"))
-            if filename == "ai/requirements.lock.txt":
-                # uv does not export its dynamic torch index. Both plain pip
-                # and Dependabot need it; an extra index preserves the PyPI default.
-                output.write_text(
-                    "--extra-index-url https://download.pytorch.org/whl/cpu\n\n"
-                    + output.read_text()
-                )
+            command = [uv, "pip", "compile", str(ROOT / EXTENSION_INPUT), "--constraint", str(core)]
+            command += ["--python-version", "3.14", "--universal", "--generate-hashes"]
+            command += ["--no-header", "--no-annotate", "--no-strip-markers"]
+            command += ["--exclude-newer", cutoff, "--output-file", str(output)]
+            for name, timestamp in sorted(packages.items()):
+                command += ["--exclude-newer-package", f"{name}={timestamp}"]
+            for name in args.upgrade_package:
+                command += ["--upgrade-package", name]
+            subprocess.run(command, cwd=ROOT, check=True, stdout=subprocess.DEVNULL)  # noqa: S603
+            text = drop_entries(output.read_text(), runtime)
             if args.check:
-                if not target.exists() or target.read_bytes() != output.read_bytes():
-                    stale.append(filename)
-        if not args.check:
-            # Publish only after every dependency set resolves successfully.
-            for filename, _, _ in jobs:
-                shutil.copyfile(temp / filename, ROOT / filename)
-            if args.upgrade:
-                cutoff_file.write_text(
-                    "# Fixed artifact cutoff; only lock_python.py --upgrade advances it "
-                    "(with a 7-day delay).\n"
-                    f'exclude-newer = "{cutoff}"\n'
-                    + (
-                        "\n# Temporary reviewed release-floor exceptions; removed when "
-                        "the global cutoff catches up.\n"
-                        "[exclude-newer-package]\n"
-                        + "".join(
-                            f"{json.dumps(name)} = {json.dumps(timestamp)}\n"
-                            for name, timestamp in sorted(package_cutoffs.items())
-                        )
-                        if package_cutoffs
-                        else ""
-                    )
-                )
+                if not target.exists() or target.read_text() != text:
+                    stale.append(EXTENSION_LOCK)
+            else:
+                target.write_text(text)
     if stale:
         print("Stale Python locks: " + ", ".join(stale))
         print("Run python scripts/lock_python.py and include the updated locks.")
         print(
             "A Dependabot bump needs --upgrade (refresh all pins and the seven-day cutoff) "
             "or --upgrade-package NAME (keep other pins and the cutoff; a release after the "
-            "recorded cutoff needs a dated [exclude-newer-package] exception (or --upgrade))."
+            "recorded cutoff needs a dated [tool.uv.exclude-newer-package] exception "
+            "(or --upgrade))."
         )
         return 1
-    print("Python hash locks are in sync." if args.check else "Python hash locks updated.")
+    print("Python locks are in sync." if args.check else "Python locks updated.")
     return 0
 
 
