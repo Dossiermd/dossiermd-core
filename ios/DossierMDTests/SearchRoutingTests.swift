@@ -73,7 +73,7 @@ final class SearchRoutingTests: XCTestCase {
         }
     }
 
-    @MainActor private func routeFixture(role: String = "viewer") throws -> (TokenStore, MainViewModel, Session) {
+    @MainActor private func routeFixture(role: String = "viewer", flags: FlagResolution = .pending) throws -> (TokenStore, MainViewModel, Session) {
         // An earlier test in the same process can leave the app known-offline, which answers the
         // search from the short-circuit without a request.
         OfflineState.shared.markOnline()
@@ -83,8 +83,9 @@ final class SearchRoutingTests: XCTestCase {
         let me = try JSONDecoder().decode(Me.self, from: Data(#"{"id":"u1","email":"fixture@example.com","display_name":"Sam","country":"GB"}"#.utf8))
         return (tokens, vm, Session(me: me, activeFamilyId: "family-1", selfMemberId: "mem-1",
                                    featureFlags: ["medications": true, "supplements": true], role: role,
-                                   // Every flagged route waits for a resolved flag read (RequireFlag).
-                                   flagResolution: .resolved))
+                                   // A RouteView test passes .resolved: every flagged route waits for a
+                                   // resolved flag read (RequireFlag).
+                                   flagResolution: flags))
     }
 
     // Twins: Android CaptureSearchIdentityTest / web GlobalSearch.failure.test.tsx.
@@ -186,7 +187,7 @@ final class SearchRoutingTests: XCTestCase {
         for kind in ["medication", "supplement"] {
             for item in ["stopped", "missing"] {
                 RepoStubURLProtocol.reset()
-                let (tokens, vm, session) = try routeFixture()
+                let (tokens, vm, session) = try routeFixture(flags: .resolved)
                 defer { vm.onAppBackgrounded(); tokens.clear(); RepoStubURLProtocol.reset() }
                 RepoStubURLProtocol.respond { request in
                     let body: String
@@ -304,7 +305,7 @@ final class SearchRoutingTests: XCTestCase {
     @MainActor func testOperatorDisabledRegimenRoutesCannotOfferRestore() async throws {
         for (kind, flag) in [("medication", "medications"), ("supplement", "supplements")] {
             RepoStubURLProtocol.reset()
-            let (tokens, vm, base) = try routeFixture()
+            let (tokens, vm, base) = try routeFixture(flags: .resolved)
             var session = base
             session.featureFlags[flag] = false
             var redirect: String?
