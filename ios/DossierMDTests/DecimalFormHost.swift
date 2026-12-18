@@ -44,15 +44,7 @@ import UIKit
     /// Fields a person could see: a lazily recycled or mid-transition copy that SwiftUI keeps
     /// hidden (or outside the window) is not a second field.
     var fields: [UITextField] {
-        accessibleObjects.compactMap { $0 as? UITextField }.filter { field in
-            guard field.window === window else { return false }
-            var view: UIView? = field
-            while let current = view {
-                if current.isHidden || current.alpha < 0.01 { return false }
-                view = current.superview
-            }
-            return true
-        }
+        accessibleObjects.compactMap { $0 as? UITextField }.filter { $0.window === window && isShown($0) }
     }
     var presentedController: UIViewController? { controller.presentedViewController }
     var hasWindowScene: Bool { window.windowScene != nil }
@@ -148,6 +140,18 @@ import UIKit
         window.isHidden = true
         previousWindow?.makeKeyAndVisible()
     }
+}
+
+/// False for a view SwiftUI keeps hidden or transparent, or one no longer in a window: a recycled
+/// or mid-transition copy of a field is not one a person could type into.
+@MainActor func isShown(_ view: UIView) -> Bool {
+    guard view.window != nil else { return false }
+    var current: UIView? = view
+    while let ancestor = current {
+        if ancestor.isHidden || ancestor.alpha < 0.01 { return false }
+        current = ancestor.superview
+    }
+    return true
 }
 
 /// " (File.swift:12)", so a failure from a shared helper names the test line that called it.

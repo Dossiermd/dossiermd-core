@@ -195,7 +195,7 @@ enum CreateRetryFixtures {
                    field.placeholder == label || field.accessibilityLabel == label { return field }
                 if let field = object as? UITextView, field.accessibilityLabel == label { return field }
                 return nil
-            }).sorted { $0.accessibilityFrame.minY < $1.accessibilityFrame.minY }
+            }).filter(isShown).sorted { $0.accessibilityFrame.minY < $1.accessibilityFrame.minY }
             if !named.isEmpty {
                 if let value, let typed = named.first(where: { text($0) == value }) { return typed }
                 return named.first { text($0).isEmpty } ?? named[0]
