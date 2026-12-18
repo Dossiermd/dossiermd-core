@@ -309,7 +309,12 @@ enum CreateRetryFixtures {
 
         /// A disabled multi-line SwiftUI field can keep `isEditable` and refuse touches instead.
         private func frozen(_ field: UITextView) -> Bool {
-            !field.isEditable || !field.isUserInteractionEnabled
+            var view: UIView? = field
+            while let current = view {
+                if !current.isUserInteractionEnabled { return true }
+                view = current.superview
+            }
+            return !field.isEditable
         }
 
         func assertLocked() {
@@ -339,12 +344,6 @@ enum CreateRetryFixtures {
             let retries = all.filter { $0.accessibilityLabel == "Retry" && $0.accessibilityTraits.contains(.button) }
             XCTAssertEqual(retries.count, 1, id)
             XCTAssertFalse(retries.first?.accessibilityTraits.contains(.notEnabled) ?? true, id)
-        }
-
-        func activeController() -> UIViewController? {
-            var controller = window.rootViewController
-            while let next = controller?.presentedViewController { controller = next }
-            return controller
         }
 
         /// A real completion transition, never just the error disappearing at begin().
@@ -443,7 +442,9 @@ enum CreateRetryFixtures {
                 }
             },
             retry: {
-                let editor = driver.activeController()
+                // The sheet the editor lives in: anything presented over it (a picker, a dialog)
+                // comes and goes on its own.
+                let editor = window.rootViewController?.presentedViewController
                 try await driver.tap("Retry")
                 defer { acknowledgement.release() }
                 try await driver.wait("second response held at the transport boundary") { acknowledgement.isPending }
