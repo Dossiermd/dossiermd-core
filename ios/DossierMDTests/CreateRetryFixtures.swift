@@ -118,6 +118,8 @@ enum CreateRetryFixtures {
         var inputs: [(String, String)] = []
         var pickedDates: [(String, String)] = []
         var pickedFiles: [URL] = []
+        /// A menu row whose menu stayed up after it was chosen (see `tap`).
+        var menuNote = ""
         init(_ window: UIWindow, _ id: String) { self.window = window; self.id = id }
         deinit { for url in pickedFiles { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) } }
         enum Failure: Error { case missingControl(String), activation(String) }
@@ -157,7 +159,7 @@ enum CreateRetryFixtures {
             var chain: [String] = []
             var controller = window.rootViewController
             while let next = controller?.presentedViewController { chain.append(String(describing: type(of: next))); controller = next }
-            throw Failure.missingControl("\(id): \(description). Presented: \(chain). Fields: \(held). On screen: \(shown.prefix(60))")
+            throw Failure.missingControl("\(id): \(description). Presented: \(chain). \(menuNote) Reads: \(RepoStubURLProtocol.requests(pathSuffix: "", method: "GET").suffix(12).compactMap { $0.request.url?.path }). Fields: \(held). On screen: \(shown.prefix(60))")
         }
 
         func elements() -> [NSObject] {
@@ -202,6 +204,11 @@ enum CreateRetryFixtures {
                     // menu closes): close it, so the chosen action runs.
                     for _ in 0..<75 where presentedContextMenu() != nil { try await Task.sleep(nanoseconds: 20_000_000) }
                     if let menu = presentedContextMenu() {
+                        // What was activated, for the failure text if the chosen action never runs.
+                        var chain: [String] = []
+                        var view: UIView? = (control as? UIView) ?? ((control as? UIAccessibilityElement)?.accessibilityContainer as? UIView)
+                        while let current = view, chain.count < 8 { chain.append(String(describing: type(of: current))); view = current.superview }
+                        menuNote = "\(label): \(type(of: control)) in \(chain)"
                         await withCheckedContinuation { done in menu.presentingViewController?.dismiss(animated: false) { done.resume() } ?? done.resume() }
                     }
                 }

@@ -533,7 +533,10 @@ final class CreateFormWriteRetryTests: XCTestCase {
 
     @MainActor func testClinicalOwnerResetRestoresInsuranceAndLabDefaults() async throws {
         for endpoint in ["/insurance-claims", "/medical-expenses", "/lab-panels"] {
-            let spec = try XCTUnwrap(CreateRetryFixtures.specs.first { $0.endpoint == endpoint })
+            // The Labs screen's own editor (the onboarding lab step posts to the same endpoint).
+            let spec = try XCTUnwrap(CreateRetryFixtures.specs.first {
+                endpoint == "/lab-panels" ? $0.ids.contains("ios:ios/DossierMD/Screens/LabsScreen.swift:LabsScreen:createLabPanel:1") : $0.endpoint == endpoint
+            })
             try await stage(endpoint) { try await self.runCase(journey: { window, repo, site in
                 NotificationCenter.default.post(name: TokenStore.sessionBoundaryChanged, object: repo.tokens)
                 try await self.stage("closed") { try await self.waitFor { window.rootViewController?.presentedViewController == nil } }
@@ -948,6 +951,12 @@ final class CreateFormWriteRetryTests: XCTestCase {
     /// A group test drives every registered site of its group in turn, so it outlives the
     /// one-minute per-test default; the CI cap (ios.yml) allows this much.
     static let groupAllowance: TimeInterval = 900
+    /// A clone's first test also waits for the cold simulator and test host: one minute is too
+    /// little for a whole form journey there.
+    override func invokeTest() {
+        executionTimeAllowance = 180
+        super.invokeTest()
+    }
 
     @MainActor private func run(_ group: String) async throws {
         executionTimeAllowance = Self.groupAllowance
