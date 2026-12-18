@@ -21,6 +21,8 @@ enum CreateRetryFixtures {
     enum Action {
         case tap(String, Int = 0)
         case text(String, String)
+        /// Typed into a search field that a pick then replaces: not part of the sent form.
+        case search(String, String)
         case toggle(String)
         case date(String)
         case file(String, Data)
@@ -192,8 +194,17 @@ enum CreateRetryFixtures {
                 control.setOn(!control.isOn, animated: false); control.sendActions(for: .valueChanged)
             } else {
                 let control = controls()[index]
+                let fromMenu = presentedContextMenu() != nil
                 // A menu row runs its action once the menu has gone; activating it in place drops a sheet.
                 guard performMenuRow(control) || control.accessibilityActivate() || selectCollectionRow(control) || (index == 0 && AlertActions.choose(label)) else { throw Failure.activation("\(id): \(label)") }
+                if fromMenu {
+                    // A row chosen from a menu that stays up (an activation UIKit runs only once the
+                    // menu closes): close it, so the chosen action runs.
+                    for _ in 0..<75 where presentedContextMenu() != nil { try await Task.sleep(nanoseconds: 20_000_000) }
+                    if let menu = presentedContextMenu() {
+                        await withCheckedContinuation { done in menu.presentingViewController?.dismiss(animated: false) { done.resume() } ?? done.resume() }
+                    }
+                }
             }
             await Task.yield()
         }
@@ -283,6 +294,9 @@ enum CreateRetryFixtures {
                     try await tap(label, index)
                     if repeats { try await wait("a new screen after \(label)") { onScreen() != before } }
                 case let .text(label, value): try await enter(label, value)
+                case let .search(label, value):
+                    try await enter(label, value)
+                    inputs.removeAll { $0.0 == label && $0.1 == value }
                 case let .date(label):
                     try await tap(label)
                     try await tap("OK")
@@ -321,7 +335,11 @@ enum CreateRetryFixtures {
                     let url = directory.appendingPathComponent(name)
                     try bytes.write(to: url); pickedFiles.append(url)
                     controller.delegate?.documentPicker?(controller, didPickDocumentsAt: [url])
-                    controller.dismiss(animated: false)
+                    // Let the dismissal finish, and the picker's service hear it, before going on.
+                    if controller.presentingViewController != nil {
+                        await withCheckedContinuation { done in controller.dismiss(animated: false) { done.resume() } }
+                    }
+                    try await Task.sleep(nanoseconds: 500_000_000)
                 }
             }
         }

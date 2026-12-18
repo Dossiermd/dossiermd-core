@@ -536,15 +536,15 @@ final class CreateFormWriteRetryTests: XCTestCase {
             let spec = try XCTUnwrap(CreateRetryFixtures.specs.first { $0.endpoint == endpoint })
             try await stage(endpoint) { try await self.runCase(journey: { window, repo, site in
                 NotificationCenter.default.post(name: TokenStore.sessionBoundaryChanged, object: repo.tokens)
-                try await self.waitFor { window.rootViewController?.presentedViewController == nil }
+                try await self.stage("closed") { try await self.waitFor { window.rootViewController?.presentedViewController == nil } }
                 let launcher = endpoint == "/insurance-claims" ? "Add claim" : endpoint == "/medical-expenses" ? "Add expense" : "Add lab panel"
-                try await self.activate(launcher, in: window)
+                try await self.stage("reopen") { try await self.activate(launcher, in: window) }
                 if endpoint == "/lab-panels" {
                     try await CreateRetryFixtures.perform([.text("Analyte name", "Fresh analyte"), .text("Value", "7.5")], in: window)
                 } else { try await site.fill() }
                 defer { site.releaseResponse() }
                 try await site.submitRaw()
-                try await self.waitFor { site.wire().count == 1 }
+                try await self.stage("sent") { try await self.waitFor { site.wire().count == 1 } }
                 let body = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(site.wire().first?.body)) as? [String: Any])
                 if endpoint == "/insurance-claims" { XCTAssertEqual(body["status"] as? String, "submitted") }
                 if endpoint == "/medical-expenses" {

@@ -213,7 +213,7 @@ import SwiftUI
         Spec(ids: ["ios:ios/DossierMD/Screens/NutritionDialogs.swift:AddFoodDialog:logFood:1"],
             group: "tracking", endpoint: "/food-entries", response: marker, responseStatus: 200,
             reads: ["/families/family-1/food-catalog": #"[{"id":"food-1","name":"Fixture oats","calories":200,"serving_qty":100,"serving_unit":"g","is_custom":true}]"#],
-            fill: [.text("Search foods", "Fixture oats"), .tap("Fixture oats"), .text("Amount", "2")], submit: "Add to diary",
+            fill: [.search("Search foods", "Fixture oats"), .tap("Fixture oats"), .text("Amount", "2")], submit: "Add to diary",
             view: { food($0) }),
     ] }
 

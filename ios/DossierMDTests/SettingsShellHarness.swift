@@ -307,6 +307,17 @@ struct LiveSettingsShell: View {
     while let current = view, !(current is UICollectionViewCell) { view = current.superview }
     return view as? UICollectionViewCell
 }
+/// The context menu's own controller while one is presented in any window.
+@MainActor func presentedContextMenu() -> UIViewController? {
+    for window in UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).flatMap(\.windows) {
+        var controller = window.rootViewController
+        while let next = controller?.presentedViewController {
+            if NSStringFromClass(type(of: next)).contains("ContextMenu") { return next }
+            controller = next
+        }
+    }
+    return nil
+}
 /// Runs a context-menu row's UIAction once the menu has gone; false when [control] is not one.
 @MainActor func performMenuRow(_ control: NSObject) -> Bool {
     guard let cell = collectionCell(of: control) else { return false }
@@ -324,16 +335,7 @@ struct LiveSettingsShell: View {
         UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows).forEach(close)
         Task { @MainActor in
             // Wait for the menu's own controller to go (a slow simulator takes longer than usual).
-            func menu() -> UIViewController? {
-                for window in UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).flatMap(\.windows) {
-                    var controller = window.rootViewController
-                    while let next = controller?.presentedViewController {
-                        if NSStringFromClass(type(of: next)).contains("ContextMenu") { return next }
-                        controller = next
-                    }
-                }
-                return nil
-            }
+            func menu() -> UIViewController? { presentedContextMenu() }
             try? await Task.sleep(nanoseconds: 600_000_000)
             for _ in 0..<20 where menu() != nil { try? await Task.sleep(nanoseconds: 50_000_000) }
             // A menu that dismissMenu left on screen (an off-screen host window) goes directly.
