@@ -34,6 +34,20 @@ tasks.withType<Test>().configureEach {
     }
 }
 
+// CI splits the unit tests across parallel jobs (.github/workflows/android.yml): with
+// -Pdm.testShard=2/5 a test task runs only the classes whose name hashes to shard 2 of 5, a nested
+// class with its outer class. Without the property every class runs, as before.
+providers.gradleProperty("dm.testShard").orNull?.let { shard ->
+    val (index, count) = shard.split("/").map(String::toInt)
+    require(index in 1..count) { "dm.testShard must be i/n with 1 <= i <= n, got $shard" }
+    tasks.withType<Test>().configureEach {
+        include { element ->
+            element.isDirectory ||
+                Math.floorMod(element.path.substringBefore('$').removeSuffix(".class").hashCode(), count) == index - 1
+        }
+    }
+}
+
 // API base URL, resolved per-machine so no code edit is needed to target a real
 // device. Precedence: `mm.apiBaseUrl` in local.properties (gitignored) > the
 // -Pmm.apiBaseUrl Gradle property > DM_ANDROID_API_BASE_URL > the emulator's host.
