@@ -21,7 +21,7 @@ changes to those apps.
 | Offline archive viewer | `viewer/` | Node 24 and npm (Node 24 exactly; see the warning below) |
 | Android and Wear OS apps | `android/` | Android Studio, Android SDK Platform 37, JDK 17 or newer |
 | iOS app | `ios/` | A Mac with Xcode 15.4 or newer, and [XcodeGen](https://github.com/yonaskolb/XcodeGen) |
-| This documentation site | `devdocs/` | Node 20 or newer and npm |
+| This documentation site | `devdocs/` | Node 24 and npm |
 
 :::warning[Use Node 24 for the viewer]
 The offline viewer's build output is committed and CI checks it byte for byte. CI builds it with
