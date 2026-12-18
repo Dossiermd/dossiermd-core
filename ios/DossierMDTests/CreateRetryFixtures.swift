@@ -71,7 +71,9 @@ enum CreateRetryFixtures {
                     "voice", "family_history", "screening",
                 ].map { ($0, true) }), role: "owner", flagResolution: .resolved)
         }
-        static let me = #"{"id":"user-1","email":"fixture@example.test","display_name":"Fixture","country":"GB","timezone":"UTC","disclaimer_acknowledged_at":"2026-10-20T12:00:00Z","units":[]}"#
+        // Nutrition's first-run setup is done: with an empty diary it would take over the page
+        // once the food read lands, and the water field the spec types into would go with it.
+        static let me = #"{"id":"user-1","email":"fixture@example.test","display_name":"Fixture","country":"GB","timezone":"UTC","disclaimer_acknowledged_at":"2026-10-20T12:00:00Z","units":[],"onboarding":{"nutrition":"done"}}"#
     }
 
     private struct Host: View {
@@ -198,7 +200,7 @@ enum CreateRetryFixtures {
                 let control = controls()[index]
                 let fromMenu = presentedContextMenu() != nil
                 // A menu row runs its action once the menu has gone; activating it in place drops a sheet.
-                guard performMenuRow(control) || control.accessibilityActivate() || selectCollectionRow(control) || (index == 0 && AlertActions.choose(label)) else { throw Failure.activation("\(id): \(label)") }
+                guard performMenuRow(control) || (!inContextMenu(control) && control.accessibilityActivate()) || selectCollectionRow(control) || (index == 0 && AlertActions.choose(label)) else { throw Failure.activation("\(id): \(label)") }
                 if fromMenu {
                     // A row chosen from a menu that stays up (an activation UIKit runs only once the
                     // menu closes): close it, so the chosen action runs.

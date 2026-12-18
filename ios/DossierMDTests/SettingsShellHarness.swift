@@ -318,14 +318,37 @@ struct LiveSettingsShell: View {
     }
     return nil
 }
+/// True when [control] is a row of a presented context menu, where accessibilityActivate reports
+/// success without running the row.
+@MainActor func inContextMenu(_ control: NSObject) -> Bool {
+    collectionCell(of: control).map { NSStringFromClass(type(of: $0)).contains("ContextMenu") } ?? false
+}
 /// Runs a context-menu row's UIAction once the menu has gone; false when [control] is not one.
 @MainActor func performMenuRow(_ control: NSObject) -> Bool {
     guard let cell = collectionCell(of: control) else { return false }
     // A context-menu row carries its UIAction. UIKit closes the menu and runs the action once the
     // menu has gone: an action that presents a sheet while the menu is still on screen is dropped.
     // Callers wait for the action's result.
-    for key in ["element", "menuElement"] where cell.responds(to: NSSelectorFromString(key)) {
-        guard let action = cell.value(forKey: key) as? UIAction else { continue }
+    // The row's UIAction sits in a private ivar of the cell or one of its views (its name moves
+    // between iOS releases), so read every object ivar up the class chain.
+    func actionIn(_ object: NSObject) -> UIAction? {
+        var cls: AnyClass? = object_getClass(object)
+        while let current = cls, current != NSObject.self {
+            var count: UInt32 = 0
+            if let ivars = class_copyIvarList(current, &count) {
+                defer { free(ivars) }
+                for index in 0..<Int(count) {
+                    guard let encoding = ivar_getTypeEncoding(ivars[index]), encoding.pointee == UInt8(ascii: "@") else { continue }
+                    if let action = object_getIvar(object, ivars[index]) as? UIAction { return action }
+                }
+            }
+            cls = class_getSuperclass(current)
+        }
+        return nil
+    }
+    func views(_ view: UIView) -> [UIView] { [view] + view.subviews.flatMap(views) }
+    for candidate in views(cell) {
+        guard let action = actionIn(candidate) else { continue }
         let perform = NSSelectorFromString("performWithSender:target:")
         guard action.responds(to: perform) else { break }
         func close(_ view: UIView) {

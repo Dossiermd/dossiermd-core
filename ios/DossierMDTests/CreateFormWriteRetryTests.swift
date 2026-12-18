@@ -539,7 +539,16 @@ final class CreateFormWriteRetryTests: XCTestCase {
             })
             try await stage(endpoint) { try await self.runCase(journey: { window, repo, site in
                 NotificationCenter.default.post(name: TokenStore.sessionBoundaryChanged, object: repo.tokens)
-                try await self.stage("closed") { try await self.waitFor { window.rootViewController?.presentedViewController == nil } }
+                try await self.stage("closed") {
+                    do { try await self.waitFor { window.rootViewController?.presentedViewController == nil } } catch {
+                        var chain: [String] = []
+                        var shown = window.rootViewController?.presentedViewController
+                        while let current = shown { chain.append(NSStringFromClass(type(of: current))); shown = current.presentedViewController }
+                        let labels = self.accessible(window).compactMap(\.accessibilityLabel).prefix(30)
+                        XCTFail("still presented after the boundary: \(chain); on screen: \(Array(labels))")
+                        throw error
+                    }
+                }
                 let launcher = endpoint == "/insurance-claims" ? "Add claim" : endpoint == "/medical-expenses" ? "Add expense" : "Add lab panel"
                 try await self.stage("reopen") { try await self.activate(launcher, in: window) }
                 if endpoint == "/lab-panels" {
