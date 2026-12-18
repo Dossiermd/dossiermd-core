@@ -233,6 +233,8 @@ import SwiftUI
             // A first person marks the "people" onboarding step done (PATCH /me).
             followingPatches: ["/me": Context.me],
             prepare: [.tap("Add a relative")], fill: newPersonFields, submit: "Save relative",
+            // A saved relative moves the capture on to the condition form.
+            successLabel: "Relevant to blood relatives",
             view: { AnyView(FamilyHistoryScreen(repo: $0.repo, session: $0.session)) }),
         Spec(ids: ["ios:ios/DossierMD/Screens/FamilyHistoryCapture.swift:FamilyHistoryCapture:createRecord:1"],
             group: "people", endpoint: "/records", response: record,

@@ -44,6 +44,8 @@ enum CreateRetryFixtures {
         let submit: String
         var submitActions: [Action]? = nil
         var successLabel: String? = nil
+        /// A line shown only while the attempt is unresolved: its going away is the success.
+        var successWhenGone: String? = nil
         var view: (Context) -> AnyView
     }
 
@@ -358,6 +360,9 @@ enum CreateRetryFixtures {
                 ($0.accessibilityLabel == "Retry" && $0.accessibilityTraits.contains(.button)) }) else { return nil }
             if context.completions > 0 { return "the screen's completion callback ran" }
             if let editor, editor !== window.rootViewController, editor.presentingViewController == nil { return "the editor was dismissed" }
+            if let gone = spec.successWhenGone {
+                return all.contains { $0.accessibilityLabel == gone } ? nil : "\(gone) went away"
+            }
             // A field a lazy stack has not built (scrolled away) says nothing either way: judge
             // by the fields on screen, else by the submit control below.
             let fields = inputs.compactMap { label, value -> (String, UIView, String)? in

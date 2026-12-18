@@ -406,7 +406,12 @@ final class CreateFormWriteRetryTests: XCTestCase {
                 window.layoutIfNeeded()
                 site.lossAfterCommit(); try await site.submit()
                 site.assertRecoveryVisible()
-                func root() -> UIView { window.rootViewController?.presentedViewController?.view ?? window.rootViewController!.view! }
+                // The topmost sheet: an editor can be presented over another presentation.
+                func root() -> UIView {
+                    var controller = window.rootViewController!
+                    while let next = controller.presentedViewController { controller = next }
+                    return controller.view
+                }
                 func scrolls(_ view: UIView) -> [UIScrollView] {
                     (view as? UIScrollView).map { [$0] } ?? view.subviews.flatMap(scrolls)
                 }
@@ -500,8 +505,9 @@ final class CreateFormWriteRetryTests: XCTestCase {
     @MainActor func testClinicalTravelRecoveryNamesTheOriginalPersonAndVaccine() async throws {
         var spec = try XCTUnwrap(CreateRetryFixtures.specs.first { $0.ids.contains("ios:ios/DossierMD/Screens/TravelScreen.swift:record:createImmunization:1") })
         spec.view = { AnyView(TravelScreen(repo: $0.repo, session: $0.session)) }
-        // After the switch the success is the other person's page, whose Record button is back.
-        spec.successLabel = "Record"
+        // After the switch the other person's page is on screen: success is the original
+        // person's pending line going away.
+        spec.successWhenGone = "Fixture Person · Fixture vaccine"
         try await runCase(journey: { window, _, site in
             site.lossAfterCommit(); try await site.submit()
             ActivePerson.shared.memberId = "n"
@@ -989,7 +995,13 @@ final class CreateFormWriteRetryTests: XCTestCase {
             try await stage("hidden") { try await waitFor { !self.accessible(window).contains { $0.accessibilityLabel == "Retry" } } }
             if let beforeReopen { try await stage("before reopen") { try await activate(beforeReopen, in: window) } }
             try await stage("reopen") { try await activate(reopen, in: window) }
-            try await stage("reopened") { try await waitFor { self.accessible(window).contains { $0.accessibilityLabel == "Retry" } } }
+            try await stage("reopened") {
+                do { try await waitFor { self.accessible(window).contains { $0.accessibilityLabel == "Retry" } } }
+                catch {
+                    XCTFail("No Retry after reopening. On screen: \(self.accessible(window).compactMap(\.accessibilityLabel).prefix(40))")
+                    throw error
+                }
+            }
             site.assertFieldsLocked(); site.assertRecoveryVisible()
             XCTAssertEqual(site.wire(), first, "Reopening must not resend")
         }
