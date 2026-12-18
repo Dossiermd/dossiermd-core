@@ -8,6 +8,9 @@ import XCTest
 @MainActor final class FeatureReadRoutesTests: XCTestCase {
     private final class Owner: ObservableObject {
         @Published var session: Session
+        /// Which mount is live. The test sets `session` before it mounts the next screen, so the
+        /// screen it replaces would otherwise re-render with the new session and read once more.
+        @Published var mounted = 0
         init(_ session: Session) { self.session = session }
     }
     private final class DebounceClock {
@@ -20,10 +23,13 @@ import XCTest
     }
     private struct Hosted: View {
         @ObservedObject var owner: Owner
+        let generation: Int
         let content: (Session) -> AnyView
         var body: some View {
-            content(owner.session).environment(\.currentFeatureSession, { owner.session })
-                .environment(\.scenePhase, .active)
+            if owner.mounted == generation {
+                content(owner.session).environment(\.currentFeatureSession, { owner.session })
+                    .environment(\.scenePhase, .active)
+            }
         }
     }
     private func variants(_ base: Session, _ flag: String) throws -> [Session] {
@@ -39,7 +45,8 @@ import XCTest
         return [pending, error, off, hidden, base]
     }
     private func mount(_ shell: SettingsShellHarness, _ owner: Owner, _ content: @escaping (Session) -> AnyView) async {
-        shell.window.rootViewController = UIHostingController(rootView: Hosted(owner: owner, content: content).environmentObject(shell.vm))
+        owner.mounted += 1
+        shell.window.rootViewController = UIHostingController(rootView: Hosted(owner: owner, generation: owner.mounted, content: content).environmentObject(shell.vm))
         shell.window.layoutIfNeeded()
         // Let SwiftUI install every task before inspecting the transport ledger.
         for _ in 0..<40 { await Task.yield() }
@@ -1035,7 +1042,8 @@ import XCTest
                 try await shell.assertText(SAVED_EXPLANATION_BANNER)
                 XCTAssertFalse(shell.containsText("Using this record"),
                     "\(kind) \(unavailable.flagResolution) off=\(unavailable.featureFlags[flag] == false) hidden=\(unavailable.me.hidden_features) — requests: \(shell.requests.map { $0.url?.path ?? "" })")
-                XCTAssertFalse(shell.requests.contains { $0.url?.path.contains("/record-explanations/") == true })
+                XCTAssertFalse(shell.requests.contains { $0.url?.path.contains("/record-explanations/") == true },
+                    "\(kind) \(unavailable.flagResolution) — live explanation requests: \(shell.requests.compactMap { r in r.url.flatMap { $0.path.contains("/record-explanations/") ? "\(r.httpMethod ?? "GET") \($0.path)?\($0.query ?? "")" : nil } })")
             }
             XCTAssertNotNil(try RecordExplanationCache(vault).primary(vault.scopeStamp(), ref))
         }

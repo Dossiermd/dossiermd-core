@@ -177,9 +177,31 @@ enum CreateRetryFixtures {
             if let control = controls()[index] as? UISwitch {
                 control.setOn(!control.isOn, animated: false); control.sendActions(for: .valueChanged)
             } else {
-                guard controls()[index].accessibilityActivate() || (index == 0 && AlertActions.choose(label)) else { throw Failure.activation("\(id): \(label)") }
+                let control = controls()[index]
+                guard control.accessibilityActivate() || selectMenuRow(control) || (index == 0 && AlertActions.choose(label)) else { throw Failure.activation("\(id): \(label)") }
             }
             await Task.yield()
+        }
+
+        /// A menu action (SwiftUI Menu → UIContextMenu) is a row of the menu's collection view and
+        /// does not answer accessibilityActivate on a simulator without VoiceOver: select its row
+        /// through the collection view's delegate, as a tap does.
+        private func selectMenuRow(_ control: NSObject) -> Bool {
+            var view: UIView? = control as? UIView
+            var container: Any? = control
+            while view == nil, let next = (container as? NSObject)?.accessibilityContainer {
+                view = next as? UIView; container = next
+            }
+            while let current = view, !(current is UICollectionViewCell) { view = current.superview }
+            guard let cell = view as? UICollectionViewCell else { return false }
+            var parent = cell.superview
+            while let current = parent, !(current is UICollectionView) { parent = current.superview }
+            guard let collection = parent as? UICollectionView, let path = collection.indexPath(for: cell),
+                  let delegate = collection.delegate else { return false }
+            if delegate.collectionView?(collection, shouldSelectItemAt: path) == false { return false }
+            collection.selectItem(at: path, animated: false, scrollPosition: [])
+            delegate.collectionView?(collection, didSelectItemAt: path)
+            return true
         }
 
         private func input(_ label: String) -> UIView? {
@@ -200,14 +222,25 @@ enum CreateRetryFixtures {
         }
 
         func enter(_ label: String, _ value: String) async throws {
-            try await wait("text field \(label)") { input(label) != nil }
+            // A form re-enables its fields after a definite refusal; typing into one still disabled
+            // is silently dropped, so wait for an editable field.
+            func editable(_ view: UIView?) -> Bool {
+                if let field = view as? UITextField { return field.isEnabled }
+                if let field = view as? UITextView { return field.isEditable }
+                return false
+            }
+            try await wait("editable text field \(label)") { editable(input(label)) }
             let field = try XCTUnwrap(input(label), id)
             field.becomeFirstResponder()
             UIPasteboard.general.string = value
             if let text = field as? UITextField {
                 text.selectAll(nil); text.paste(nil)
+                // A paste that did not land (no first responder yet) is typed the way the field's
+                // own editing events report it.
+                if text.text != value { text.text = value; text.sendActions(for: .editingChanged) }
             } else if let text = field as? UITextView {
                 text.selectAll(nil); text.paste(nil)
+                if text.text != value { text.text = value; text.delegate?.textViewDidChange?(text) }
             }
             field.resignFirstResponder()
             inputs.append((label, value))
@@ -300,16 +333,21 @@ enum CreateRetryFixtures {
                 ($0.accessibilityLabel == "Retry" && $0.accessibilityTraits.contains(.button)) }) else { return false }
             if context.completions > 0 { return true }
             if let editor, editor !== window.rootViewController, editor.presentingViewController == nil { return true }
-            if !inputs.isEmpty {
-                return inputs.allSatisfy { label, _ in
-                    guard let view = input(label), view.window != nil else { return true }
+            // A field a lazy stack has not built (scrolled away) says nothing either way: judge
+            // by the fields on screen, else by the submit control below.
+            let fields = inputs.compactMap { input($0.0) }.filter { $0.window != nil }
+            if !fields.isEmpty {
+                return fields.allSatisfy { view in
                     if let field = view as? UITextField { return field.isEnabled }
                     if let field = view as? UITextView { return field.isEditable }
                     return false
                 }
             }
+            // The first control of that name is the one tapped (tap's index 0): a list with a row
+            // button per item ("Mark given today") keeps the other rows enabled throughout.
             let label = spec.successLabel ?? spec.submit
-            return all.contains { $0.accessibilityLabel == label && !$0.accessibilityTraits.contains(.notEnabled) }
+            guard let control = all.first(where: { $0.accessibilityLabel == label }) else { return false }
+            return !control.accessibilityTraits.contains(.notEnabled)
         }
     }
 

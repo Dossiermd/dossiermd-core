@@ -245,8 +245,14 @@ struct LiveSettingsShell: View {
         XCTAssertTrue(element.accessibilityTraits.contains(.notEnabled))
     }
     func assertEnabled(_ label: String) async throws {
-        let element = try await find(label)
-        XCTAssertFalse(element.accessibilityTraits.contains(.notEnabled))
+        // A control enabled by the edit just made is re-rendered on the next pass, not at once.
+        var element = try await find(label)
+        let deadline = Date().addingTimeInterval(5)
+        while element.accessibilityTraits.contains(.notEnabled), Date() < deadline {
+            try await Task.sleep(nanoseconds: 50_000_000)
+            element = try await find(label)
+        }
+        XCTAssertFalse(element.accessibilityTraits.contains(.notEnabled), "\(label) stayed disabled")
     }
     func back() async throws {
         func navigation(_ controller: UIViewController) -> UINavigationController? {
