@@ -404,7 +404,8 @@ final class CreateFormWriteRetryTests: XCTestCase {
         for endpoint in ["/care-providers", "/genetic-variants", "/treatment-cycles", "/insurance-claims", "/lab-panels", "/assessments", "/members/m/hubs"] {
             let spec = try XCTUnwrap(CreateRetryFixtures.specs.first { $0.endpoint == endpoint })
             try await stage(endpoint) { try await self.runCase(journey: { window, _, site in
-                window.frame.size.height = 300
+                // Shorter than every editor's content (the hub editor's fits in 300 pt).
+                window.frame.size.height = 240
                 window.layoutIfNeeded()
                 site.lossAfterCommit(); try await site.submit()
                 site.assertRecoveryVisible()
@@ -423,7 +424,7 @@ final class CreateFormWriteRetryTests: XCTestCase {
                 do {
                     try await self.waitFor { root().layoutIfNeeded(); return scrolls(root()).contains { $0.contentSize.height > $0.bounds.height } }
                 } catch {
-                    XCTFail("\(endpoint): nothing scrolls at a 300 pt window. Scroll views: \(scrolls(root()).map { "\(type(of: $0)) content \($0.contentSize.height) in \($0.bounds.height)" })")
+                    XCTFail("\(endpoint): nothing scrolls at a 240 pt window. Scroll views: \(scrolls(root()).map { "\(type(of: $0)) content \($0.contentSize.height) in \($0.bounds.height)" })")
                     throw error
                 }
                 let scroll = try XCTUnwrap(scrolls(root()).first { $0.contentSize.height > $0.bounds.height })

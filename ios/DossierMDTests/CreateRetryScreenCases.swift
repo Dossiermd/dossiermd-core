@@ -49,6 +49,11 @@ import SwiftUI
             view: { onboarding($0) }),
     ] }
 
+    private struct ViewModelHost: View {
+        @ObservedObject var vm: MainViewModel
+        let content: () -> AnyView
+        var body: some View { content() }
+    }
     private struct OnboardingRetryHost: View {
         let context: Context
         let person: MemberDto
@@ -472,7 +477,9 @@ import SwiftUI
             response: #"{"id":"schedule-1","template_id":"template-1","member_id":"m","template_name":"Fixture template","recipient_email":"recipient@example.test","cadence":"monthly","active":true,"password_set":true,"next_run_at":"2026-11-01T12:00:00Z","created_at":"2026-10-20T12:00:00Z"}"#,
             reads: ["/families/family-1/report-templates": "[\(reportTemplate)]"],
             prepare: [.tap("Schedule")], fill: [.text("Recipient email", "recipient@example.test")], submit: "Schedule",
-            view: { AnyView(ReportsScreen(vm: $0.vm, session: $0.session)) }),
+            // Built under the view model, as the app's signed-in shell is: the schedule writes the
+            // screen holds follow the session the model publishes.
+            view: { c in AnyView(ViewModelHost(vm: c.vm) { AnyView(ReportsScreen(vm: c.vm, session: c.session)) }) }),
     ] }
 
     private static let meal = #"{"id":"meal-1","name":"Fixture meal","meal":"breakfast","nutrients":{"calories":250},"created_at":"2026-10-20T12:00:00Z"}"#

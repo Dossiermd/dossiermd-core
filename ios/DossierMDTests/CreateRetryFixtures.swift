@@ -151,7 +151,11 @@ enum CreateRetryFixtures {
                 if let field = view as? UITextView { return "\(name)=\(field.text ?? "")" }
                 return nil
             }
-            throw Failure.missingControl("\(id): \(description). Fields: \(held). On screen: \(shown.prefix(60))")
+            // Which controllers are presented, so a sheet that never came (or a menu that never went) shows.
+            var chain: [String] = []
+            var controller = window.rootViewController
+            while let next = controller?.presentedViewController { chain.append(String(describing: type(of: next))); controller = next }
+            throw Failure.missingControl("\(id): \(description). Presented: \(chain). Fields: \(held). On screen: \(shown.prefix(60))")
         }
 
         func elements() -> [NSObject] {
@@ -267,9 +271,17 @@ enum CreateRetryFixtures {
         }
 
         func perform(_ actions: [Action]) async throws {
-            for action in actions {
+            for (position, action) in actions.enumerated() {
                 switch action {
-                case let .tap(label, index): try await tap(label, index)
+                case let .tap(label, index):
+                    // The same button tapped twice running ("Skip step", "Skip step") must hit the
+                    // next screen's, so wait for the first tap to change what is on screen.
+                    var repeats = false
+                    if position + 1 < actions.count, case let .tap(next, _) = actions[position + 1], next == label { repeats = true }
+                    func onScreen() -> [String] { elements().compactMap { $0.isAccessibilityElement ? $0.accessibilityLabel : nil } }
+                    let before = repeats ? onScreen() : []
+                    try await tap(label, index)
+                    if repeats { try await wait("a new screen after \(label)") { onScreen() != before } }
                 case let .text(label, value): try await enter(label, value)
                 case let .date(label):
                     try await tap(label)
