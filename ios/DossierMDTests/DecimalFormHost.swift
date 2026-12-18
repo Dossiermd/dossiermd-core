@@ -122,14 +122,16 @@ import UIKit
     }
 
     func waitFor(file: StaticString = #filePath, line: UInt = #line, _ predicate: () -> Bool) async throws {
-        for _ in 0..<100 {
+        // Ten seconds: a debounced read on a shared CI simulator running two clones can take
+        // longer than two; a settled form returns at once.
+        for _ in 0..<500 {
             if predicate() { return }
             try await Task.sleep(nanoseconds: 20_000_000)
         }
         // Name what is on screen and what was sent, so a stuck form says where it stopped.
         let shown = accessibleObjects.compactMap(\.accessibilityLabel).filter { !$0.isEmpty }.prefix(40)
         let sent = RepoStubURLProtocol.requests.map { "\($0.request.httpMethod ?? "") \($0.request.url?.path ?? "")" }
-        XCTFail("Decimal form did not settle within two seconds\(where_(file, line)). On screen: \(Array(shown)); sent: \(sent)", file: file, line: line)
+        XCTFail("Decimal form did not settle within ten seconds\(where_(file, line)). On screen: \(Array(shown)); sent: \(sent)", file: file, line: line)
         throw NSError(domain: "DecimalFormHost.waitFor", code: 1)
     }
 

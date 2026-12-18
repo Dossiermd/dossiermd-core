@@ -141,7 +141,15 @@ enum CreateRetryFixtures {
                 guard object.isAccessibilityElement, let text = object.accessibilityLabel, !text.isEmpty else { return nil }
                 return text
             }
-            throw Failure.missingControl("\(id): \(description). On screen: \(shown.prefix(60))")
+            // What each visible field holds, so a form that stays invalid says which value is missing.
+            let held = elements().compactMap { object -> String? in
+                guard let view = object as? UIView, isShown(view) else { return nil }
+                let name = view.accessibilityLabel ?? (view as? UITextField)?.placeholder ?? "?"
+                if let field = view as? UITextField { return "\(name)=\(field.text ?? "")" }
+                if let field = view as? UITextView { return "\(name)=\(field.text ?? "")" }
+                return nil
+            }
+            throw Failure.missingControl("\(id): \(description). Fields: \(held). On screen: \(shown.prefix(60))")
         }
 
         func elements() -> [NSObject] {
