@@ -18,6 +18,7 @@
     "lint:js": "biome ci --error-on-warnings ."
   },
   "devDependencies": {
-    "@biomejs/biome": "2.6.11"
+    "@biomejs/biome": "2.6.11",
+    "lefthook": "2.3.3"
   }
 }

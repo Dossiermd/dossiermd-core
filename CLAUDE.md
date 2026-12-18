@@ -405,7 +405,7 @@ mypy app                               # type check (strict)
 #                                       `e2e` builds first, `e2e:run` is the second half CI runs alone)
 #             CI's "viewer" job rebuilds and diffs app/export/viewer_assets/ — a stale committed dist fails CI
 #   CSS:      cd web && npm run lint:css   (and: cd admin && npm run lint:css)  # broken-CSS, not layout
-# Activate the git hooks once per clone:  git config core.hooksPath .githooks
+# Activate the git hooks (lefthook.yml) once per clone:  npm ci --ignore-scripts && npx lefthook install --reset-hooks-path
 
 # Operator CLI (self-hoster layer of progressive disclosure)
 python -m app.cli gen-key                              # new KMS master key
