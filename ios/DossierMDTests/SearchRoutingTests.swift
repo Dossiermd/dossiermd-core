@@ -73,15 +73,21 @@ final class SearchRoutingTests: XCTestCase {
         }
     }
 
-    @MainActor private func routeFixture(role: String = "viewer", flags: FlagResolution = .pending) throws -> (TokenStore, MainViewModel, Session) {
+    @MainActor private func routeFixture(role: String = "viewer", flags: FlagResolution = .pending) async throws -> (TokenStore, MainViewModel, Session) {
         // An earlier test in the same process can leave the app known-offline, which answers the
         // search from the short-circuit without a request.
         OfflineState.shared.markOnline()
         let tokens = TokenStore()
-        // Its own sign-in: what an earlier test left in the shared token store is not this one's.
-        try tokens.save(TokenPair(access_token: "search-access", refresh_token: "search-refresh", token_type: "bearer"))
+        tokens.clear()
         let api = ApiService(tokens: tokens, session: RepoStubURLProtocol.session(), baseURL: { URL(string: "https://fixture.invalid/")! })
         let vm = MainViewModel(repo: DossierMDRepository(api: api, rawApi: api, tokens: tokens), startBackgroundWork: false)
+        // Its own sign-in, saved once the model has found no session to restore: a restore that saw
+        // these tokens would read /me through the test's stub.
+        for _ in 0..<200 {
+            if case .Loading = vm.auth { try await Task.sleep(nanoseconds: 10_000_000) } else { break }
+        }
+        if case .Loading = vm.auth { XCTFail("The model never finished restoring") }
+        try tokens.save(TokenPair(access_token: "search-access", refresh_token: "search-refresh", token_type: "bearer"))
         let me = try JSONDecoder().decode(Me.self, from: Data(#"{"id":"u1","email":"fixture@example.com","display_name":"Sam","country":"GB"}"#.utf8))
         return (tokens, vm, Session(me: me, activeFamilyId: "family-1", selfMemberId: "mem-1",
                                    featureFlags: ["medications": true, "supplements": true], role: role,
@@ -93,7 +99,7 @@ final class SearchRoutingTests: XCTestCase {
     // Twins: Android CaptureSearchIdentityTest / web GlobalSearch.failure.test.tsx.
     @MainActor func testEmptyTruncatedSearchWarnsAndWhitespaceEditStartsAFreshRead() async throws {
         RepoStubURLProtocol.reset()
-        let (tokens, vm, session) = try routeFixture()
+        let (tokens, vm, session) = try await routeFixture()
         defer { vm.onAppBackgrounded(); tokens.clear(); RepoStubURLProtocol.reset() }
         RepoStubURLProtocol.respond { _ in
             .init(status: 200, contentType: "application/json", body: #"{"query":"fixture","truncated":true,"hits":[]}"#)
@@ -117,7 +123,7 @@ final class SearchRoutingTests: XCTestCase {
 
     @MainActor func testEmptyCompleteSearchDoesNotClaimTruncation() async throws {
         RepoStubURLProtocol.reset()
-        let (tokens, vm, session) = try routeFixture()
+        let (tokens, vm, session) = try await routeFixture()
         defer { vm.onAppBackgrounded(); tokens.clear(); RepoStubURLProtocol.reset() }
         RepoStubURLProtocol.respond { _ in
             .init(status: 200, contentType: "application/json", body: #"{"query":"fixture","truncated":false,"hits":[]}"#)
@@ -134,7 +140,7 @@ final class SearchRoutingTests: XCTestCase {
 
     @MainActor func testFlagRefreshRefiltersWithoutErasingQueryOrResults() async throws {
         RepoStubURLProtocol.reset()
-        let (tokens, vm, session) = try routeFixture()
+        let (tokens, vm, session) = try await routeFixture()
         let owner = SearchFixtureOwner(session)
         defer { vm.onAppBackgrounded(); tokens.clear(); RepoStubURLProtocol.reset() }
         RepoStubURLProtocol.respond { _ in
@@ -156,7 +162,7 @@ final class SearchRoutingTests: XCTestCase {
 
     @MainActor func testFlagChangeDuringLegacyLookupUsesCurrentPolicy() async throws {
         RepoStubURLProtocol.reset()
-        let (tokens, vm, session) = try routeFixture()
+        let (tokens, vm, session) = try await routeFixture()
         let owner = SearchFixtureOwner(session)
         let gate = RecoveryResponseGate()
         defer { gate.release(); vm.onAppBackgrounded(); tokens.clear(); RepoStubURLProtocol.reset() }
@@ -189,7 +195,7 @@ final class SearchRoutingTests: XCTestCase {
         for kind in ["medication", "supplement"] {
             for item in ["stopped", "missing"] {
                 RepoStubURLProtocol.reset()
-                let (tokens, vm, session) = try routeFixture(flags: .resolved)
+                let (tokens, vm, session) = try await routeFixture(flags: .resolved)
                 defer { vm.onAppBackgrounded(); tokens.clear(); RepoStubURLProtocol.reset() }
                 RepoStubURLProtocol.respond { request in
                     let body: String
@@ -229,7 +235,7 @@ final class SearchRoutingTests: XCTestCase {
 
     @MainActor func testLegacySearchResolvesExactIdentityAndRetriesReadFailure() async throws {
         RepoStubURLProtocol.reset()
-        let (tokens, vm, session) = try routeFixture()
+        let (tokens, vm, session) = try await routeFixture()
         defer { vm.onAppBackgrounded(); tokens.clear(); RepoStubURLProtocol.reset() }
         var reads = 0
         RepoStubURLProtocol.respond { request in
@@ -278,7 +284,8 @@ final class SearchRoutingTests: XCTestCase {
             try await h.edit("Search or jump to…", value: "fixture")
             try await h.activate("Fixture result")
             try await h.assertText("\(title) is switched off")
-            XCTAssertFalse(h.requests.contains { $0.url?.path.hasSuffix("/supplements") == true })
+            let lookups = h.requests.filter { $0.url?.path.hasSuffix("/supplements") == true }
+            XCTAssertTrue(lookups.isEmpty, "No regimen lookup while \(title) is off: \(lookups.compactMap(\.url?.query))")
             guard case .LoggedIn(let session) = h.vm.auth else { return XCTFail("Missing session") }
             var restored = session.me
             restored.hidden_features = []
@@ -307,7 +314,7 @@ final class SearchRoutingTests: XCTestCase {
     @MainActor func testOperatorDisabledRegimenRoutesCannotOfferRestore() async throws {
         for (kind, flag) in [("medication", "medications"), ("supplement", "supplements")] {
             RepoStubURLProtocol.reset()
-            let (tokens, vm, base) = try routeFixture(flags: .resolved)
+            let (tokens, vm, base) = try await routeFixture(flags: .resolved)
             var session = base
             session.featureFlags[flag] = false
             var redirect: String?
@@ -326,7 +333,7 @@ final class SearchRoutingTests: XCTestCase {
             for boundary in ["account", "family", "self", "person", "lock", "close"] {
                 RepoStubURLProtocol.reset()
                 ActivePerson.shared.memberId = "mem-1"
-                let (tokens, vm, session) = try routeFixture()
+                let (tokens, vm, session) = try await routeFixture()
                 let owner = SearchFixtureOwner(session)
                 let gate = RecoveryResponseGate()
                 let suffix = pendingLookup ? "/supplements" : "/search"
@@ -368,7 +375,7 @@ final class SearchRoutingTests: XCTestCase {
     @MainActor func testLegacyMissingForeignAndOperatorDisabledItemsStayInSearch() async throws {
         for state in ["missing", "foreign", "disabled"] {
             RepoStubURLProtocol.reset()
-            let (tokens, vm, base) = try routeFixture()
+            let (tokens, vm, base) = try await routeFixture()
             var session = base
             if state == "disabled" { session.featureFlags["medications"] = false }
             RepoStubURLProtocol.respond { request in
