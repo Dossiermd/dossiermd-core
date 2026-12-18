@@ -499,6 +499,8 @@ final class CreateFormWriteRetryTests: XCTestCase {
     @MainActor func testClinicalTravelRecoveryNamesTheOriginalPersonAndVaccine() async throws {
         var spec = try XCTUnwrap(CreateRetryFixtures.specs.first { $0.ids.contains("ios:ios/DossierMD/Screens/TravelScreen.swift:record:createImmunization:1") })
         spec.view = { AnyView(TravelScreen(repo: $0.repo, session: $0.session)) }
+        // After the switch the success is the other person's page, whose Record button is back.
+        spec.successLabel = "Record"
         try await runCase(journey: { window, _, site in
             site.lossAfterCommit(); try await site.submit()
             ActivePerson.shared.memberId = "n"
@@ -506,6 +508,8 @@ final class CreateFormWriteRetryTests: XCTestCase {
             XCTAssertEqual(site.wire().count, 1)
             try await site.retry()
             XCTAssertEqual(site.wire().first, site.wire().last)
+            XCTAssertFalse(self.accessible(window).contains { $0.accessibilityLabel == "Fixture Person · Fixture vaccine" },
+                "the recovered write must clear its pending line")
         }) { window, repo in CreateRetryFixtures.make(spec, id: spec.ids[0], window: window, repo: repo) }
     }
 

@@ -160,7 +160,7 @@ import SwiftUI
 
     private static var tracking: [Spec] { [
         Spec(ids: ["ios:ios/DossierMD/Screens/AccountDialogs.swift:IntimacyDialog:logIntimacy:1"],
-            group: "tracking", endpoint: "/intimacy-log", response: marker, responseStatus: 200, submit: "Protected",
+            group: "tracking", endpoint: "/intimacy-log", response: marker, responseStatus: 200, submit: "Protected", successLabel: "Done",
             view: { AnyView(IntimacyDialog(repo: $0.repo, familyId: "family-1", memberId: "m")) }),
         Spec(ids: ["ios:ios/DossierMD/Screens/EpisodesScreen.swift:EpisodesScreen:logEpisode:2"],
             group: "tracking", endpoint: "/episodes", response: marker, responseStatus: 200,
@@ -373,6 +373,8 @@ import SwiftUI
         Spec(ids: ["ios:ios/DossierMD/Screens/AssessmentsScreen.swift:AssessmentsScreen:createAssessment:1"],
             group: "clinical", endpoint: "/assessments", response: assessment,
             reads: questionnaireReads, fill: [.text("0–10", "3")], submit: "Save",
+            // A saved first take offers a retake reminder at once.
+            successLabel: "No thanks",
             view: { AnyView(AssessmentsScreen(repo: $0.repo, session: $0.session, preselectMemberId: "m", initialTakeKey: "fixture")) }),
         Spec(ids: ["ios:ios/DossierMD/Screens/AssessmentsScreen.swift:ScopedAssessmentsPersonSection:createAssessment:1"],
             group: "clinical", endpoint: "/assessments", response: assessment,
@@ -532,7 +534,7 @@ import SwiftUI
             reads: ["/families/family-1/documents": "[\(document)]", "/families/family-1/documents/doc-1": document], precedingWrites: extractionWrites,
             // The onboarding upload case before this one marks its step done (PATCH /me) as it leaves.
             followingPatches: ["/documents/doc-1": document, "/me": Context.me],
-            prepare: [.tap("fixture.txt")], submit: "Import 1 reading(s)",
+            prepare: [.tap("fixture.txt")], submit: "Import 1 reading(s)", successLabel: "Saved 1 reading.",
             view: { c in AnyView(ParseDocumentScreen(repo: c.repo, session: c.session, currentSession: { c.session })) }),
         Spec(ids: ["ios:ios/DossierMD/Screens/ParseDocumentScreen.swift:ExtractSection:createLabPanel:1"],
             group: "exercise_uploads", endpoint: "/lab-panels", response: lab,
@@ -553,7 +555,7 @@ import SwiftUI
         Spec(ids: ["ios:ios/DossierMD/Screens/VoiceAssistant.swift:confirm:voiceIntentApplyBatch:1"],
             group: "people", endpoint: "/voice-intent/apply-batch", response: #"{"results":[],"idempotent_replay":true}"#, responseStatus: 200,
             precedingWrites: ["/voice-intent": #"{"kind":"measurement","confidence":1,"transcript":"Weight 72.5 kilograms","member_id":"m","member_name":"Fixture Person","summary":"Weight 72.5 kg","metric_type":"weight","value":72.5,"unit":"kg"}"#],
-            prepare: [.text("Or type what to log", "Weight 72.5 kilograms"), .tap("Parse")], submit: "Confirm & log",
+            prepare: [.text("Or type what to log", "Weight 72.5 kilograms"), .tap("Parse")], submit: "Confirm & log", successLabel: "Done",
             view: { AnyView(VoiceRetryHost(context: $0)) }),
         Spec(ids: ["ios:ios/DossierMD/Screens/FoodEstimateDialog.swift:dispatch:logFoodBatch:1"],
             group: "exercise_uploads", endpoint: "/food-entries/batch",
