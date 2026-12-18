@@ -236,24 +236,20 @@ enum CreateRetryFixtures {
                 try await Task.sleep(nanoseconds: 20_000_000)
             }
             XCTAssertTrue(field.isFirstResponder, "\(id): \(label) must take focus before typing")
-            // Pasted over the whole current text: a SwiftUI field with a custom binding hears a paste
-            // (it asks the delegate) but not a bare insertText, so the form kept nothing. A paste
-            // lands on a later turn of the run loop; a field that never takes it is typed into.
-            if let input = field as? UITextInput {
+            // Pasted over the whole current text: a SwiftUI field
+            // with a custom binding hears a paste (it asks the delegate) but not a bare insertText.
+            // The paste lands on a later turn of the run loop, after focus has moved on.
+            if value.isEmpty, let input = field as? UITextInput {
                 input.selectedTextRange = input.textRange(from: input.beginningOfDocument, to: input.endOfDocument)
-                if value.isEmpty { input.deleteBackward() } else {
-                    UIPasteboard.general.string = value
-                    if let text = field as? UITextField { text.paste(nil) } else if let text = field as? UITextView { text.paste(nil) }
-                    for _ in 0..<50 where current() != value { try await Task.sleep(nanoseconds: 20_000_000) }
-                    if current() != value {
-                        input.selectedTextRange = input.textRange(from: input.beginningOfDocument, to: input.endOfDocument)
-                        input.insertText(value)
-                    }
-                }
+                input.deleteBackward()
+            } else {
+                UIPasteboard.general.string = value
+                if let text = field as? UITextField { text.selectAll(nil); text.paste(nil) }
+                else if let text = field as? UITextView { text.selectAll(nil); text.paste(nil) }
             }
+            field.resignFirstResponder()
             for _ in 0..<50 where current() != value { try await Task.sleep(nanoseconds: 20_000_000) }
             XCTAssertEqual(current(), value, "\(id): \(label) must hold what was typed")
-            field.resignFirstResponder()
             // The form kept it: after a render, a field still holds the typed value.
             try await Task.sleep(nanoseconds: 300_000_000)
             if !value.isEmpty {
