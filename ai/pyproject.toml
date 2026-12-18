@@ -1,0 +1,35 @@
+# The AI sidecar (ai/Dockerfile). Its versions are locked in the workspace's uv.lock.
+[project]
+name = "dossiermd-ai"
+version = "0.2.0"
+requires-python = ">=3.12"
+# Pinned, CPU-only by default. Swap the model via DM_AI_EMBED_MODEL; swap chat backend via
+# DM_AI_CHAT_PROVIDER/DM_AI_CHAT_BASE_URL (OpenAI-compatible, e.g. a local Ollama).
+dependencies = [
+    "torch==2.9.1",
+    "fastapi==0.142.2",
+    "uvicorn[standard]==0.54.0",
+    "pydantic==2.13.5",
+    "httpx==0.28.1",
+    "httpcore==1.0.9",
+    "sentence-transformers==6.1.0",
+    "python-multipart==0.0.32",
+    # Local speech-to-text (CTranslate2 backend — CPU-friendly, no torch dependency).
+    "faster-whisper==1.2.1",
+    # faster-whisper imports `requests` at module load (faster_whisper/utils.py) but doesn't
+    # always pull it in transitively on the python:3.14-slim base — pin it explicitly.
+    "requests==2.34.2",
+]
+
+[tool.uv]
+# The image copies the service's files; only its dependencies are installed.
+package = false
+
+# torch comes only from the CPU index (the +cpu build), everything else from PyPI.
+[tool.uv.sources]
+torch = { index = "pytorch-cpu" }
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true

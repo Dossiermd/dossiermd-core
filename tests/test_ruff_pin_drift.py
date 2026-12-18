@@ -1,7 +1,7 @@
 """Ruff version drift guard: the pre-commit hook vs. the dev lock and pyproject pin.
 
 `.githooks/pre-commit` runs a dockerised ruff at an exact `RUFF_VERSION`, while CI
-installs the exact release in `requirements-dev.txt`. The hook reads its version
+installs the exact release in `uv.lock`. The hook reads its version
 from that lock to prevent drift: different minors let the hook pass files CI rejects.
 
 That is not hypothetical: ruff 0.16 began formatting python blocks inside markdown
@@ -32,7 +32,7 @@ def _hook_ruff_version() -> tuple[int, int, int]:
     text = (_REPO / ".githooks" / "pre-commit").read_text()
     match = re.search(r"^RUFF_VERSION=.*$", text, re.MULTILINE)
     assert match is not None, "could not find RUFF_VERSION in .githooks/pre-commit"
-    assert "requirements-dev.txt" in match[0], "read the version from the audited lock"
+    assert "uv.lock" in match[0], "read the version from the audited lock"
     result = subprocess.run(  # noqa: S603 — trusted hook assignment, no Docker or git writes
         ["bash", "-c", match[0] + '\nprintf "%s" "$RUFF_VERSION"'],  # noqa: S607
         env={"REPO_ROOT": str(_REPO)},
@@ -78,16 +78,18 @@ def test_pyproject_ruff_pin_spans_one_minor() -> None:
 
 
 def test_hook_ruff_version_matches_dev_lock() -> None:
-    text = (_REPO / "requirements-dev.txt").read_text()
-    match = re.search(r"^ruff==(\d+)\.(\d+)\.(\d+)(?: |$)", text, re.MULTILINE)
-    assert match is not None, "could not parse ruff pin from requirements-dev.txt"
-    locked = tuple(int(part) for part in match.groups())
+    lock = tomllib.loads((_REPO / "uv.lock").read_text())
+    [version] = [package["version"] for package in lock["package"] if package["name"] == "ruff"]
+    locked = tuple(int(part) for part in version.split("."))
     assert _hook_ruff_version() == locked, "The hook and CI must run the same ruff release."
 
 
 def test_hook_reads_a_changed_lock_version(tmp_path, monkeypatch) -> None:
     (tmp_path / ".githooks").mkdir()
     shutil.copyfile(_REPO / ".githooks/pre-commit", tmp_path / ".githooks/pre-commit")
-    (tmp_path / "requirements-dev.txt").write_text("ruff==0.16.99 \\\n    --hash=sha256:fixture\n")
+    (tmp_path / "uv.lock").write_text(
+        '[[package]]\nname = "ruff-lsp"\nversion = "1.0.0"\n\n'
+        '[[package]]\nname = "ruff"\nversion = "0.16.99"\nsource = { registry = "x" }\n'
+    )
     monkeypatch.setattr(sys.modules[__name__], "_REPO", tmp_path)
     assert _hook_ruff_version() == (0, 16, 99)

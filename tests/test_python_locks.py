@@ -21,96 +21,97 @@ from packaging.version import Version
 from scripts import lock_python
 
 ROOT = Path(__file__).resolve().parents[1]
+# Every file the two uv projects (the workspace and the SAST scanner) read.
+_INPUTS = (
+    "pyproject.toml",
+    "uv.lock",
+    "kms/pyproject.toml",
+    "ai/pyproject.toml",
+    "scripts/sast/pyproject.toml",
+    "scripts/sast/uv.lock",
+    "scripts/lock_python.py",
+)
+_UV_IMAGE = re.compile(r"ghcr\.io/astral-sh/uv:(\S+)@sha256:[a-f0-9]{64}")
 
 
-def _copy_inputs(destination: Path):
-    (destination / "scripts").mkdir()
-    shutil.copyfile(ROOT / "scripts/lock_python.py", destination / "scripts/lock_python.py")
-    for folder in ("ai", "kms"):
-        (destination / folder).mkdir()
-        for filename in ("requirements.txt", "requirements.lock.txt"):
-            shutil.copyfile(ROOT / folder / filename, destination / folder / filename)
-    for path in ROOT.glob("requirements*"):
-        shutil.copyfile(path, destination / path.name)
-    for filename in ("pyproject.toml", "python-lock.toml"):
-        shutil.copyfile(ROOT / filename, destination / filename)
+def _copy_inputs(destination: Path) -> None:
+    for name in _INPUTS:
+        (destination / name).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(ROOT / name, destination / name)
 
 
-def _pins(path: Path) -> dict[str, str]:
-    text = path.read_text().replace("\\\n", " ")
-    pins = {}
-    for line in text.splitlines():
-        if not line or line.startswith(("#", "--index-url", "--extra-index-url")):
+def _packages(lock: str = "uv.lock") -> dict[str, dict]:
+    packages = tomllib.loads((ROOT / lock).read_text())["package"]
+    names = [package["name"] for package in packages]
+    assert len(names) == len(set(names)), "one version of each package"
+    return {package["name"]: package for package in packages}
+
+
+def _closure(packages: dict[str, dict], roots: list[dict]) -> set[str]:
+    """Every package the dependency entries ``roots`` reach, extras included, markers ignored."""
+    seen: set[str] = set()
+    todo = list(roots)
+    while todo:
+        entry = todo.pop()
+        package = packages[entry["name"]]
+        for extra in entry.get("extra", []):
+            todo.extend(package["optional-dependencies"][extra])
+        if entry["name"] in seen:
             continue
-        match = re.match(r"([a-z0-9-]+)==([^ ;]+)", line)
-        assert match, f"unlocked requirement: {line}"
-        assert re.search(r"--hash=sha256:[a-f0-9]{64}", line), f"missing hash: {line}"
-        pins[match[1]] = match[2]
-    return pins
+        seen.add(entry["name"])
+        todo.extend(package.get("dependencies", []))
+    return seen
 
 
-def _lock_entries(path: Path) -> dict[str, tuple[str, frozenset[str]]]:
-    entries = {}
-    for line in path.read_text().replace("\\\n", " ").splitlines():
-        if not line or line.startswith(("#", "--")):
-            continue
-        requirement = line.split("--hash", 1)[0].strip()
-        name = requirement.split("==", 1)[0]
-        entries[name] = (requirement, frozenset(re.findall(r"--hash=sha256:\S+", line)))
-    return entries
-
-
-@pytest.mark.parametrize("change", ["version", "marker", "hash"])
-def test_lock_entry_comparison_detects_drift(tmp_path, change):
-    lock = tmp_path / "lock.txt"
-    original = "example==1.0 ; sys_platform == 'linux' --hash=sha256:" + "a" * 64 + "\n"
-    lock.write_text(original)
-    expected = _lock_entries(lock)
-    replacements = {
-        "version": ("1.0", "2.0"),
-        "marker": ("linux", "win32"),
-        "hash": ("a" * 64, "b" * 64),
-    }
-    lock.write_text(original.replace(*replacements[change]))
-    assert not _lock_entries(lock).items() <= expected.items()
+def _required_uv() -> str:
+    return tomllib.loads((ROOT / "pyproject.toml").read_text())["tool"]["uv"]["required-version"]
 
 
 @pytest.fixture
 def lock_environment():
-    if sys.version_info[:2] != (3, 14):
-        pytest.skip("lock integration tests require Python 3.14")
     uv = shutil.which("uv")
     if not uv:
-        pytest.skip("install requirements-lock-tools.txt for lock integration tests")
+        pytest.skip("install uv (pyproject.toml's required-version) for lock integration tests")
     version = subprocess.run(  # noqa: S603 — executable from PATH, read-only version query
         [uv, "--version"], check=True, capture_output=True, text=True
     ).stdout
-    if version.split()[:2] != ["uv", lock_python.uv_version()]:
+    if f"=={version.split()[1]}" != _required_uv():
         pytest.skip("lock integration tests require the pinned uv version")
     return uv
 
 
-def test_runtime_and_dev_locks_share_the_headless_runtime():
-    runtime = _pins(ROOT / "requirements.txt")
-    dev = _pins(ROOT / "requirements-dev.txt")
-    assert runtime.items() <= dev.items()
-    assert {
-        "rapidocr",
-        "opencv-python-headless",
-        "boto3",
-    } <= runtime.keys()
-    assert "opencv-python" not in runtime
-    assert "opencv-python" not in dev
-    assert {"hatchling", "setuptools", "editables"}.isdisjoint(runtime)
-    build = _pins(ROOT / "requirements-build.txt")
-    assert Version(build["setuptools"]) >= Version("83.0.0")  # PYSEC-2026-3447
-    assert "editables" in build
-    assert build.items() <= dev.items()
-    assert {"pytest", "ruff", "mypy", "pip-audit"} <= dev.keys()
+@pytest.mark.parametrize("lock", ["uv.lock", "scripts/sast/uv.lock"])
+def test_every_locked_artifact_carries_a_hash(lock):
+    for name, package in _packages(lock).items():
+        source = package["source"]
+        if "virtual" in source or "editable" in source:
+            continue
+        assert "registry" in source, name
+        artifacts = package.get("wheels", []) + ([package["sdist"]] if "sdist" in package else [])
+        assert artifacts, name
+        for artifact in artifacts:
+            assert re.fullmatch(r"sha256:[a-f0-9]{64}", artifact["hash"]), (name, artifact)
+
+
+def test_the_runtime_is_headless_and_the_build_backends_stay_out_of_it():
+    packages = _packages()
+    root = packages["dossiermd"]
+    runtime = _closure(packages, root["dependencies"] + root["optional-dependencies"]["s3"])
+    assert {"rapidocr", "opencv-python-headless", "boto3"} <= runtime
+    assert "opencv-python" not in packages
+    assert {"hatchling", "editables"}.isdisjoint(runtime)
+    build = root["dev-dependencies"]["build"]
+    assert {entry["name"] for entry in build} == {"hatchling", "setuptools", "editables"}
+    assert Version(packages["setuptools"]["version"]) >= Version("83.0.0")  # PYSEC-2026-3447
+    dev = {entry["name"] for entry in root["optional-dependencies"]["dev"]}
+    assert {"pytest", "ruff", "mypy", "pip-audit"} <= dev
+    # The scanner has its own project and lock: its exact pins never hold the services back.
+    assert "semgrep" not in packages
+    assert "semgrep" in _packages("scripts/sast/uv.lock")
 
 
 def test_hosted_lock_keeps_only_entries_the_base_does_not_pin(tmp_path):
-    base = tmp_path / "requirements.txt"
+    base = tmp_path / "core.txt"
     base.write_text("requests==2.0 \\\n    --hash=sha256:aa\n")
     lock = (
         "requests==2.0 \\\n    --hash=sha256:aa\n"
@@ -121,82 +122,111 @@ def test_hosted_lock_keeps_only_entries_the_base_does_not_pin(tmp_path):
     )
 
 
-# The first release that fixes each published advisory.
+# The first release that fixes each published advisory. One lock, so one floor per package.
 PATCHED_FLOORS = {
-    "requirements.txt": {
-        "pillow": "13.0.0",  # 39 advisories in 12.3.0; decodes every uploaded image
-        "certifi": "2026.10.18",  # drops the distrusted emSign ECC Root CA - G3
-        "dnspython": "2.9.0",  # name decompression CPU (DKIM key lookups on inbound mail)
-        "pyasn1": "0.6.5",  # quadratic decodes (passkey attestation certificates)
-        "opentelemetry-api": "1.45.1",  # tracestate regex
-    },
-    "requirements-build.txt": {"setuptools": "84.1.0"},
-    "requirements-audit.txt": {"certifi": "2026.10.18", "filelock": "4.2.1"},
-    "ai/requirements.lock.txt": {
-        "certifi": "2026.10.18",
-        "filelock": "4.2.1",
-        "opentelemetry-api": "1.45.1",
-        "setuptools": "84.1.0",
-    },
-    "kms/requirements.lock.txt": {"opentelemetry-api": "1.45.1"},
+    "pillow": "13.0.0",  # 39 advisories in 12.3.0; decodes every uploaded image
+    "certifi": "2026.10.18",  # drops the distrusted emSign ECC Root CA - G3
+    "dnspython": "2.9.0",  # name decompression CPU (DKIM key lookups on inbound mail)
+    "pyasn1": "0.6.5",  # quadratic decodes (passkey attestation certificates)
+    "opentelemetry-api": "1.45.1",  # tracestate regex
+    "setuptools": "84.1.0",
+    "filelock": "4.2.1",
 }
 
 
-@pytest.mark.parametrize("filename", sorted(PATCHED_FLOORS))
-def test_locks_carry_the_patched_releases(filename):
-    pins = _pins(ROOT / filename)
-    for name, floor in PATCHED_FLOORS[filename].items():
-        assert Version(pins[name]) >= Version(floor), (filename, name, pins[name])
-
-
-@pytest.mark.parametrize(
-    "filename", ["requirements.txt", "requirements-dev.txt", "ai/requirements.lock.txt"]
-)
-def test_image_locks_clear_the_critical_cve_floors(filename):
+@pytest.mark.parametrize("lock", ["uv.lock", "scripts/sast/uv.lock"])
+def test_locks_carry_the_patched_releases(lock):
     # Trivy blocks the release on CRITICAL: certifi < 2026.10.18 ships the compromised
     # emSign roots (GHSA-6q48-6c7w-9gw2); Pillow < 13.0.0 has the TIFF/FPX/JPEG heap
     # overflows and the Ghostscript argument injection (CVE-2026-112393 et al.).
-    pins = _pins(ROOT / filename)
-    assert Version(pins["certifi"]) >= Version("2026.10.18")
-    if "pillow" in pins:
-        assert Version(pins["pillow"]) >= Version("13.0.0")
+    packages = _packages(lock)
+    for name, floor in PATCHED_FLOORS.items():
+        if name in packages:
+            assert Version(packages[name]["version"]) >= Version(floor), (lock, name)
+    assert "certifi" in packages
 
 
-@pytest.mark.parametrize("filename", ["Dockerfile", "kms/Dockerfile", "ai/Dockerfile"])
-def test_images_install_hashes_without_a_dependency_resolve(filename):
-    text = (ROOT / filename).read_text()
-    assert "--require-hashes --no-deps" in text
+def test_torch_is_the_cpu_build_from_its_own_index():
+    packages = _packages()
+    torch = packages["torch"]
+    assert torch["version"] == "2.9.1+cpu"  # Upgrade needs staging workload checks (issue).
+    assert torch["source"] == {"registry": "https://download.pytorch.org/whl/cpu"}
+    assert not any(name.startswith("nvidia-") for name in packages)
+    ai = tomllib.loads((ROOT / "ai/pyproject.toml").read_text())["tool"]["uv"]
+    assert ai["sources"]["torch"] == {"index": "pytorch-cpu"}
+    # Explicit: only torch comes from the CPU index, everything else from PyPI.
+    assert ai["index"] == [
+        {"name": "pytorch-cpu", "url": "https://download.pytorch.org/whl/cpu", "explicit": True}
+    ]
+
+
+def test_every_uv_image_is_the_required_version_pinned_by_digest():
+    for path in ("Dockerfile", "deploy/parser-runner/Dockerfile", ".githooks/pre-commit") + tuple(
+        f"{name}/Dockerfile" for name in ("ai", "kms", "recovery_hsm")
+    ):
+        text = (ROOT / path).read_text()
+        versions = _UV_IMAGE.findall(text)
+        assert versions, path
+        assert {f"=={version}" for version in versions} == {_required_uv()}, path
+        # Anything left is unpinned (a comment's "uv:<version>" placeholder aside).
+        assert not re.search(r"astral-sh/uv[:@][^<]", _UV_IMAGE.sub("", text)), path
+
+
+@pytest.mark.parametrize("filename", ["Dockerfile", "deploy/parser-runner/Dockerfile"])
+def test_images_install_the_exported_hashes_without_a_resolve(filename):
+    text = (ROOT / filename).read_text().replace("\\\n", " ")
+    assert "uv export --quiet --frozen" in text
+    installs = re.findall(r"uv pip install[^&\n]*", text)
+    assert installs
+    for install in installs:
+        if install.rstrip().endswith(" ."):
+            continue  # the project itself, after its dependencies
+        assert "--require-hashes --no-deps" in install, install
     assert "pip install --upgrade" not in text
-    if filename == "ai/Dockerfile":
-        assert "pip uninstall" not in text
-    if filename == "kms/Dockerfile":
-        removal = "python -m pip uninstall --yes pip"
-        assert removal in text
-        assert text.index("pip install --require-hashes --no-deps") < text.index(removal)
-        assert text.index(removal) < text.index("USER kms")
-    if filename == "Dockerfile":
-        assert "install --no-deps --no-build-isolation ." in text
-        assert text.index("--no-build-isolation .") < text.index("COPY app ./app")
-        assert "--without-pip" in text
-        pip_install = (
-            "python -m pip --python /opt/venv install --require-hashes --no-deps "
-            "--ignore-installed -r /tmp/pip.txt"
-        )
-        runtime_install = (
-            "python -m pip --python /opt/venv install --require-hashes --no-deps "
-            "--no-build-isolation --ignore-installed -r requirements.txt"
-        )
-        assert pip_install in text
-        assert runtime_install in text
-        pip_guard = "grep -q '^pip==' /tmp/pip.txt"
-        pip_version = "/opt/venv/bin/python -m pip --version | grep -q ' from /opt/venv/'"
-        assert pip_guard in text
-        assert pip_version in text
-        assert text.index(pip_guard) < text.index(pip_install) < text.index(pip_version)
-        assert text.index(pip_version) < text.index(runtime_install)
-        assert "pip" in _pins(ROOT / "requirements-build.txt")
-        assert "/usr/local/bin/python -m pip uninstall --yes pip" in text
-        assert text.index("PIP_NO_CACHE_DIR=1") < text.index("RUN pip install")
+    assert "python -m pip install" not in text
+
+
+def test_the_api_image_installs_its_runtime_into_the_venv_itself():
+    text = (ROOT / "Dockerfile").read_text()
+    # The build backends stay in the build stage's system site-packages; every runtime
+    # package is copied into the venv, which is all the final stage takes.
+    assert "--only-group build" in text and "uv pip install --system" in text
+    assert "--extra s3 --no-emit-project" in text
+    assert "--no-build-isolation --reinstall --compile-bytecode -r /tmp/runtime.txt" in text
+    assert text.index("-r /tmp/runtime.txt") < text.index("--no-build-isolation .")
+    assert text.index("--no-build-isolation .") < text.index("COPY app ./app")
+    assert "/usr/local/bin/python -m pip uninstall --yes pip" in text
+
+
+def test_the_parser_broker_takes_exactly_its_named_packages():
+    text = (ROOT / "deploy/parser-runner/Dockerfile").read_text()
+    names = re.search(r'awk -v names="([^"]+)"', text)[1].split()
+    assert len(names) == len(set(names))
+    # An empty or partial extraction stops the build before the venv is made.
+    assert f"test \"$(grep -c '^[a-z]' /tmp/broker.txt)\" = {len(names)}" in text
+
+
+@pytest.mark.parametrize(
+    ("filename", "package", "user"),
+    [
+        ("kms/Dockerfile", "dossiermd-kms", "USER kms"),
+        ("recovery_hsm/Dockerfile", "dossiermd-kms", "USER "),
+        ("ai/Dockerfile", "dossiermd-ai", None),
+    ],
+)
+def test_sidecars_sync_their_member_from_the_frozen_lock(filename, package, user):
+    text = (ROOT / filename).read_text()
+    sync = f"uv sync --frozen --package {package} --no-dev --no-build --compile-bytecode"
+    assert sync in text
+    # The installer is mounted for the one step, never copied into the image.
+    assert "RUN --mount=from=ghcr.io/astral-sh/uv:" in text
+    assert "COPY --from=ghcr.io/astral-sh/uv" not in text
+    assert "UV_PROJECT_ENVIRONMENT=/opt/venv" in text and 'PATH="/opt/venv/bin:$PATH"' in text
+    for member in ("pyproject.toml", "uv.lock", "kms/pyproject.toml", "ai/pyproject.toml"):
+        assert f"source={member},target=/workspace/{member}" in text, member
+    if user is not None:
+        removal = "/usr/local/bin/python -m pip uninstall --yes pip"
+        assert text.index(sync) < text.index(removal) < text.index(user)
 
 
 def test_parser_images_drop_the_base_interpreters_pip():
@@ -216,91 +246,58 @@ def test_the_pre_commit_container_uses_the_images_python_base():
     assert f"FROM {base}" in (ROOT / ".githooks/pre-commit").read_text()
 
 
-def test_sidecar_and_tool_locks_have_hashes_and_torch_is_cpu_only():
-    for path in (
-        "requirements-build.txt",
-        "requirements-lock-tools.txt",
-        "requirements-sast.txt",
-        "ai/requirements.lock.txt",
-        "kms/requirements.lock.txt",
-    ):
-        assert _pins(ROOT / path)
-    ai = _pins(ROOT / "ai/requirements.lock.txt")
-    assert ai["torch"] == "2.9.1+cpu"  # Upgrade needs staging workload checks (issue).
-    assert not any(name.startswith("nvidia-") for name in ai)
-    # A requirements-file index-url replaces pip's CLI indexes, dropping the CPU
-    # extra index from ai/Dockerfile and making torch's +cpu pin unfindable.
-    ai_text = (ROOT / "ai/requirements.lock.txt").read_text()
-    assert "--index-url" not in ai_text
-    # Keep the public CPU index visible to Dependabot as well as pip.
-    assert "--extra-index-url https://download.pytorch.org/whl/cpu" in ai_text
-
-
 @pytest.mark.network
-@pytest.mark.parametrize("change", ["remove-runtime", "change-build-backend", "add-hash"])
+@pytest.mark.parametrize("change", ["remove-runtime", "change-build-backend", "change-sidecar"])
 def test_check_detects_dependency_changes_without_modifying_locks(
     tmp_path, change, lock_environment
 ):
     # Real resolver on copied inputs: deleting a direct runtime dependency must fail
-    # the check, even though an old lock would still satisfy all remaining ranges.
+    # the check, even though the old lock would still satisfy all remaining ranges.
     _copy_inputs(tmp_path)
-    original = (ROOT / "pyproject.toml").read_text()
-    if change == "remove-runtime":
-        changed = original.replace('    "mnemonic>=0.21",\n', "")
-    elif change == "change-build-backend":
-        changed = original.replace(
-            'requires = ["hatchling==1.32.4"]', 'requires = ["hatchling==1.26.3"]'
-        )
-    else:
-        lock = tmp_path / "requirements.txt"
-        lines = lock.read_text().splitlines()
-        lines.insert(1, "    --hash=sha256:" + "0" * 64 + " \\")
-        lock.write_text("\n".join(lines) + "\n")
-        changed = original
-    if change != "add-hash":
-        assert changed != original
-        (tmp_path / "pyproject.toml").write_text(changed)
-    locks = {path: path.read_bytes() for path in tmp_path.rglob("*.txt")}
+    path, old, new = {
+        "remove-runtime": ("pyproject.toml", '    "mnemonic>=0.21",\n', ""),
+        "change-build-backend": ("pyproject.toml", '"hatchling==1.32.4"', '"hatchling==1.26.3"'),
+        "change-sidecar": ("kms/pyproject.toml", '"cryptography==50.0.2"', '"cryptography>=42"'),
+    }[change]
+    original = (tmp_path / path).read_text()
+    assert old in original
+    (tmp_path / path).write_text(original.replace(old, new, 1))
+    locks = {name: (tmp_path / name).read_bytes() for name in _INPUTS if name.endswith(".lock")}
     result = subprocess.run(  # noqa: S603 — trusted script, temporary repository inputs
         [sys.executable, str(tmp_path / "scripts/lock_python.py"), "--check"],
         capture_output=True,
         text=True,
     )
     assert result.returncode == 1, result.stdout + result.stderr
-    assert "Stale Python locks:" in result.stdout
-    assert "requirements" in result.stdout
+    assert "Stale Python locks: uv.lock" in result.stdout
     assert "A Dependabot bump needs --upgrade" in result.stdout
     assert "--upgrade-package NAME" in result.stdout
-    assert all(path.read_bytes() == contents for path, contents in locks.items())
+    assert all((tmp_path / name).read_bytes() == data for name, data in locks.items())
 
 
-def test_workflows_install_only_their_hash_locked_dependencies():
-    for filename, lock in (
-        ("backend.yml", "requirements-dev.txt"),
-        ("security.yml", "requirements-audit.txt"),
-        ("catalog-releases.yml", "requirements-catalog.txt"),
+def test_workflows_install_only_their_locked_dependencies():
+    for filename, sync in (
+        ("backend.yml", "uv sync --locked --extra dev --extra s3 --group build"),
+        ("security.yml", "uv sync --locked --only-group audit"),
+        ("catalog-releases.yml", "uv sync --locked --only-group catalog"),
+        ("sast.yml", "uv sync --locked --project scripts/sast"),
     ):
         text = (ROOT / ".github/workflows" / filename).read_text()
-        assert f"pip install --require-hashes --no-deps -r {lock}" in text
-        assert "pip install -e" not in text
-        if filename in {"security.yml", "catalog-releases.yml"}:
-            assert "-r requirements-dev.txt" not in text
-            assert "pip install --no-deps --no-build-isolation ." not in text
-    dev = _lock_entries(ROOT / "requirements-dev.txt")
-    for filename in ("requirements-audit.txt", "requirements-catalog.txt"):
-        entries = _lock_entries(ROOT / filename)
-        assert entries.items() <= dev.items(), filename
-        assert entries.keys() < dev.keys()
-    assert _pins(ROOT / "requirements-catalog.txt").keys() < _pins(ROOT / "requirements.txt").keys()
+        assert sync in text, filename
+        assert "pip install" not in text.replace("uv pip install", ""), filename
+        assert "uv pip install -e" not in text and "--frozen" not in text.replace(
+            "uv export --quiet --frozen", ""
+        ), filename
 
 
-def test_catalog_release_check_imports_with_only_its_lock():
+def test_catalog_release_check_imports_with_only_its_group():
     # Regression: the monthly job crashed with "No module named 'fastapi'" because
     # app.services.email joined the script's import graph without its lock knowing.
-    # Block every installed distribution the catalog lock does not pin, then import.
+    # Block every installed distribution the catalog group does not reach, then import.
     # The project's own distribution (CI installs it non-editable, so `app` maps to it).
+    packages = _packages()
     project = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["name"]
-    allowed = set(_pins(ROOT / "requirements-catalog.txt")) | {project}
+    allowed = _closure(packages, packages[project]["dev-dependencies"]["catalog"]) | {project}
     probe = """
 import importlib.abc, importlib.metadata, re, sys
 allowed = set(sys.argv[1].split(","))
@@ -313,7 +310,7 @@ blocked = {
 class Block(importlib.abc.MetaPathFinder):
     def find_spec(self, name, path=None, target=None):
         if name.partition(".")[0] in blocked:
-            raise ModuleNotFoundError(f"No module named {name!r} (not in requirements-catalog.txt)")
+            raise ModuleNotFoundError(f"No module named {name!r} (not in the catalog group)")
         return None
 sys.meta_path.insert(0, Block())
 import scripts.check_catalog_releases
@@ -343,7 +340,6 @@ import scripts.check_catalog_releases
     ],
 )
 def test_generator_rejects_conflicting_upgrade_modes(monkeypatch, capsys, arguments, message):
-    monkeypatch.setattr(sys, "version_info", (3, 14, 0))
     monkeypatch.setattr(sys, "argv", ["lock_python.py", *arguments])
     with pytest.raises(SystemExit) as error:
         lock_python.main()
@@ -353,19 +349,27 @@ def test_generator_rejects_conflicting_upgrade_modes(monkeypatch, capsys, argume
 
 def test_security_audits_are_strict_and_include_public_torch_version(tmp_path):
     workflow = yaml.safe_load((ROOT / ".github/workflows/security.yml").read_text())
-    audits = [
-        step["run"]
-        for step in workflow["jobs"]["python-deps"]["steps"]
-        if step.get("name", "").startswith("pip-audit")
-    ]
+    steps = workflow["jobs"]["python-deps"]["steps"]
+    audits = [step["run"] for step in steps if step.get("name", "").startswith("pip-audit")]
     assert len(audits) == 8
-    assert any(
-        '-r "$DM_EXTENSION_DIR/backend/requirements-extension.txt"' in script for script in audits
-    )
-    assert any("-r requirements-build.txt" in script for script in audits)
-    assert any("-r requirements-sast.txt" in script for script in audits)
-    assert any("-r requirements-audit.txt" in script for script in audits)
-    assert any("-r requirements-catalog.txt" in script for script in audits)
+    exported = next(step["run"] for step in steps if step.get("name", "").startswith("Export"))
+    # Each set an image or a CI tool installs is exported from its lock, then audited.
+    for audit, export in zip(
+        audits[:7],
+        (
+            '--extra s3 -o "$locks/runtime.txt"',
+            '--package dossiermd-ai -o "$locks/ai.txt"',
+            '--package dossiermd-kms -o "$locks/kms.txt"',
+            "for group in build audit catalog",
+            '--project scripts/sast -o "$locks/sast.txt"',
+            "for group in build audit catalog",
+            "for group in build audit catalog",
+        ),
+        strict=True,
+    ):
+        assert export in exported
+        assert re.search(r'-r "\$RUNNER_TEMP/(locks/)?[a-z]+(-audit)?\.txt"', audit), audit
+    assert '-r "$DM_EXTENSION_DIR/backend/requirements-extension.txt"' in audits[7]
     assert set(re.findall(r"--ignore-vuln (\S+)", audits[1])) == {
         "PYSEC-2026-139",
         "PYSEC-2025-194",
@@ -391,12 +395,15 @@ def test_security_audits_are_strict_and_include_public_torch_version(tmp_path):
     for script in (audits[1], audits[4]):
         for vuln in re.findall(r"--ignore-vuln (\S+)", script):
             assert f"# {vuln}: " in script, vuln
-    assert all("--ignore-vuln" not in audits[index] for index in (0, 2, 3, 5, 6))
+    assert all("--ignore-vuln" not in audits[index] for index in (0, 2, 3, 5, 6, 7))
     for script in audits:
         assert "--strict" in script
         assert "--require-hashes" in script
         assert "--no-deps" not in script
     # Run the workflow's actual normalization command without invoking the auditor.
+    (tmp_path / "locks").mkdir()
+    cpu = "torch==2.9.1+cpu \\\n    --hash=sha256:" + "a" * 64 + "\nrequests==2.34.2\n"
+    (tmp_path / "locks/ai.txt").write_text(cpu)
     result = subprocess.run(  # noqa: S603 — repository workflow, trusted normalization command
         [shutil.which("bash"), "-c", audits[1].split("\npip-audit")[0]],
         cwd=ROOT,
@@ -405,108 +412,104 @@ def test_security_audits_are_strict_and_include_public_torch_version(tmp_path):
         text=True,
     )
     assert result.returncode == 0, result.stderr
-    normalized = _pins(tmp_path / "ai-audit.txt")
-    original = _pins(ROOT / "ai/requirements.lock.txt")
-    assert normalized.pop("torch") == original.pop("torch").removesuffix("+cpu")
-    assert normalized == original
+    assert (tmp_path / "ai-audit.txt").read_text() == cpu.replace("2.9.1+cpu", "2.9.1")
 
 
-def test_generator_requires_python_314_before_running_uv(monkeypatch, capsys):
-    monkeypatch.setattr(sys, "argv", ["lock_python.py", "--check"])
-    monkeypatch.setattr(sys, "version_info", (3, 13, 9))
-    with pytest.raises(SystemExit) as error:
-        lock_python.main()
-    assert error.value.code == 2
-    assert "Run the lock generator with Python 3.14" in capsys.readouterr().err
-
-
-@pytest.mark.parametrize("pin", ["uv>=0.12.12", "uv==0.12.12\nuv==0.12.13"])
-def test_generator_rejects_inexact_or_multiple_tool_pins(tmp_path, monkeypatch, pin):
-    monkeypatch.setattr(lock_python, "ROOT", tmp_path)
-    (tmp_path / "requirements-lock-tools.in").write_text(pin)
-    with pytest.raises(ValueError, match="one exact uv version"):
-        lock_python.uv_version()
-
-
-def test_generator_reads_exact_tool_pin_with_comments(tmp_path, monkeypatch):
-    monkeypatch.setattr(lock_python, "ROOT", tmp_path)
-    (tmp_path / "requirements-lock-tools.in").write_text(
-        "# Generator pin\n\nuv==0.12.12  # reviewed\n"
-    )
-    assert lock_python.uv_version() == "0.12.12"
-
-
-@pytest.mark.parametrize("mode", ["--check", "--upgrade", "--upgrade-package"])
-def test_generator_freezes_cutoffs_and_uses_external_temp_files(tmp_path, monkeypatch, mode):
+@pytest.mark.parametrize("mode", [[], ["--check"], ["--upgrade"], ["--upgrade-package", "httpx"]])
+def test_generator_runs_uv_lock_per_project_and_keeps_the_cutoff(tmp_path, monkeypatch, mode):
     _copy_inputs(tmp_path)
     monkeypatch.setattr(lock_python, "ROOT", tmp_path)
-    monkeypatch.setattr(sys, "version_info", (3, 14, 0))
-    monkeypatch.setattr(
-        sys,
-        "argv",
-        ["lock_python.py", mode, "httpx", "--upgrade-package", "rapidocr"]
-        if mode == "--upgrade-package"
-        else ["lock_python.py", mode],
-    )
+    monkeypatch.setattr(sys, "argv", ["lock_python.py", *mode])
     monkeypatch.setattr(shutil, "which", lambda _: "/trusted/uv")
-    cutoff_path = tmp_path / "python-lock.toml"
-    original = cutoff_path.read_bytes()
-    config = tomllib.loads(original.decode())
+    before = {project: lock_python.cooldown(project) for project in lock_python.PROJECTS}
     commands = []
 
     def resolve(command, **_kwargs):
-        if command[-1] == "--version":
-            return SimpleNamespace(stdout="uv 0.12.12\n")
         commands.append(command)
-        output = Path(command[command.index("--output-file") + 1])
-        assert not output.is_relative_to(tmp_path)
-        filename = (
-            output.relative_to(output.parents[1])
-            if output.parent.name in {"ai", "kms"}
-            else Path(output.name)
-        )
-        assert "--hash" not in output.read_text()
-        contents = (tmp_path / filename).read_text()
-        if filename == Path("ai/requirements.lock.txt"):
-            contents = contents.removeprefix(
-                "--extra-index-url https://download.pytorch.org/whl/cpu\n\n"
-            )
-        output.write_text(contents)
         return SimpleNamespace(returncode=0)
 
     monkeypatch.setattr(subprocess, "run", resolve)
     assert lock_python.main() == 0
-    assert len(commands) == 9
-    for command in commands:
-        actual_cutoff = command[command.index("--exclude-newer") + 1]
-        if mode != "--upgrade":
-            assert actual_cutoff == config["exclude-newer"]
+    assert commands == [
+        ["/trusted/uv", "lock", "--project", str(tmp_path / project), *mode]
+        for project in lock_python.PROJECTS
+    ]
+    for project in lock_python.PROJECTS:
+        cutoff, packages = lock_python.cooldown(project)
+        if mode != ["--upgrade"]:
+            assert (cutoff, packages) == before[project]
+            continue
+        old = datetime.fromisoformat(before[project][0])
+        assert datetime.fromisoformat(cutoff) >= old
+        assert (datetime.now(UTC) - datetime.fromisoformat(cutoff)).days >= 7
+        assert all(
+            datetime.fromisoformat(stamp) > datetime.fromisoformat(cutoff)
+            for stamp in packages.values()
+        )
+
+
+def test_check_reports_each_stale_lock(tmp_path, monkeypatch, capsys):
+    _copy_inputs(tmp_path)
+    monkeypatch.setattr(lock_python, "ROOT", tmp_path)
+    monkeypatch.setattr(sys, "argv", ["lock_python.py", "--check"])
+    monkeypatch.setattr(shutil, "which", lambda _: "/trusted/uv")
+    monkeypatch.setattr(
+        subprocess,
+        "run",
+        lambda command, **_: SimpleNamespace(returncode=int("sast" in command[3])),
+    )
+    assert lock_python.main() == 1
+    output = capsys.readouterr().out
+    assert "Stale Python locks: scripts/sast/uv.lock\n" in output
+    assert "[tool.uv.exclude-newer-package]" in output
+
+
+@pytest.mark.parametrize(
+    ("timestamp", "package_timestamp", "kept"),
+    [
+        ('"2098-01-01"', '"2099-01-01"', True),
+        ('"2098-01-01T00:00:00Z"', '"2099-01-01"', True),
+        ('"2020-01-01T00:00:00Z"', '"2020-02-01"', False),
+    ],
+)
+def test_upgrade_round_trips_dotted_package_names_and_dates(
+    tmp_path, monkeypatch, timestamp, package_timestamp, kept
+):
+    (tmp_path / "scripts/sast").mkdir(parents=True)
+    for project in lock_python.PROJECTS:
+        (tmp_path / project / "pyproject.toml").write_text(
+            '[project]\nname = "x"\n\n[tool.uv]\nrequired-version = "==0.12.12"\n'
+            f"exclude-newer = {timestamp}\n\n# Reviewed exceptions.\n"
+            f'[tool.uv.exclude-newer-package]\n"pdfminer.six" = {package_timestamp}\n'
+            "\n[tool.uv.workspace]\nmembers = []\n"
+        )
+    monkeypatch.setattr(lock_python, "ROOT", tmp_path)
+    now = datetime(2026, 12, 17, tzinfo=UTC)
+    for project in lock_python.PROJECTS:
+        lock_python.advance_cooldown(project, now)
+        config = tomllib.loads((tmp_path / project / "pyproject.toml").read_text())
+        settings = config["tool"]["uv"]
+        if kept:
+            assert settings["exclude-newer"] == "2098-01-01T00:00:00Z"
+            assert settings["exclude-newer-package"] == {"pdfminer.six": "2099-01-01T00:00:00Z"}
         else:
-            assert datetime.fromisoformat(actual_cutoff) >= datetime.fromisoformat(
-                config["exclude-newer"]
-            )
-            assert (datetime.now(UTC) - datetime.fromisoformat(actual_cutoff)).days >= 7
-        expected_overrides = [
-            f"{name}={timestamp}"
-            for name, timestamp in sorted(config.get("exclude-newer-package", {}).items())
-            if mode != "--upgrade"
-            or datetime.fromisoformat(timestamp) > datetime.fromisoformat(actual_cutoff)
-        ]
-        actual_overrides = [
-            command[index + 1]
-            for index, argument in enumerate(command)
-            if argument == "--exclude-newer-package"
-        ]
-        assert actual_overrides == expected_overrides
-        upgraded_packages = [
-            command[index + 1]
-            for index, argument in enumerate(command)
-            if argument == "--upgrade-package"
-        ]
-        assert upgraded_packages == (["httpx", "rapidocr"] if mode == "--upgrade-package" else [])
-        assert ("--upgrade" in command) == (mode == "--upgrade")
-    if mode != "--upgrade":
-        assert cutoff_path.read_bytes() == original
+            assert settings["exclude-newer"] == "2026-12-10T00:00:00Z"
+            assert "exclude-newer-package" not in settings
+        # The rest of the file is untouched.
+        assert settings["required-version"] == "==0.12.12"
+        assert config["tool"]["uv"]["workspace"] == {"members": []}
+
+
+def test_the_recorded_cutoff_is_a_fixed_date_in_both_projects():
+    for project in lock_python.PROJECTS:
+        settings = tomllib.loads((ROOT / project / "pyproject.toml").read_text())["tool"]["uv"]
+        assert settings["required-version"] == _required_uv()
+        # A dated cutoff, never a relative span: a relative one would move the lock every day.
+        assert re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z", settings["exclude-newer"])
+        cutoff = datetime.fromisoformat(settings["exclude-newer"])
+        for name, stamp in settings.get("exclude-newer-package", {}).items():
+            assert datetime.fromisoformat(stamp) > cutoff, name
+    assert lock_python.cooldown(".")[0] == lock_python.cooldown("scripts/sast")[0]
 
 
 @pytest.mark.network
@@ -544,29 +547,17 @@ def test_late_artifact_upload_does_not_change_hashes(tmp_path, lock_environment)
     server = HTTPServer(("127.0.0.1", 0), Index)
     thread = Thread(target=server.serve_forever, daemon=True)
     thread.start()
-    source = tmp_path / "requirements.in"
-    source.write_text("lock-cutoff-fixture==1.0.0\n")
-    command = [
-        lock_environment,
-        "pip",
-        "compile",
-        str(source),
-        "--no-cache",
-        "--default-index",
-        f"http://127.0.0.1:{server.server_port}/simple",
-        "--python-version",
-        "3.14",
-        "--universal",
-        "--generate-hashes",
-        "--only-binary",
-        ":all:",
-        "--exclude-newer",
-        "2026-01-02T00:00:00Z",
-        "--no-header",
-        "--no-annotate",
-    ]
+    (tmp_path / "pyproject.toml").write_text(
+        '[project]\nname = "fixture"\nversion = "0"\nrequires-python = ">=3.14"\n'
+        'dependencies = ["lock-cutoff-fixture==1.0.0"]\n\n[tool.uv]\npackage = false\n'
+        'exclude-newer = "2026-01-02T00:00:00Z"\nno-build = true\n'
+        f'[[tool.uv.index]]\nurl = "http://127.0.0.1:{server.server_port}/simple"\n'
+        "default = true\n"
+    )
+    command = [lock_environment, "lock", "--no-cache", "--project", str(tmp_path)]
     try:
-        before = subprocess.run(command, check=True, capture_output=True, text=True).stdout  # noqa: S603 — pinned uv, local fixture index
+        subprocess.run(command, check=True, capture_output=True)  # noqa: S603 — pinned uv, local fixture index
+        before = (tmp_path / "uv.lock").read_text()
         files.append(
             {
                 **files[0],
@@ -586,7 +577,9 @@ def test_late_artifact_upload_does_not_change_hashes(tmp_path, lock_environment)
                 "upload-time": "2026-01-03T00:00:00Z",
             }
         )
-        after = subprocess.run(command, check=True, capture_output=True, text=True).stdout  # noqa: S603 — pinned uv, local fixture index
+        (tmp_path / "uv.lock").unlink()
+        subprocess.run(command, check=True, capture_output=True)  # noqa: S603 — pinned uv, local fixture index
+        after = (tmp_path / "uv.lock").read_text()
         assert before == after
         assert "a" * 64 in after
         assert "b" * 64 not in after
@@ -595,26 +588,6 @@ def test_late_artifact_upload_does_not_change_hashes(tmp_path, lock_environment)
         server.shutdown()
         server.server_close()
         thread.join()
-
-
-@pytest.mark.parametrize("mode", [[], ["--check"], ["--upgrade-package", "httpx"]])
-def test_generator_seeds_pins_without_hashes(tmp_path, monkeypatch, mode):
-    _copy_inputs(tmp_path)
-    monkeypatch.setattr(lock_python, "ROOT", tmp_path)
-    monkeypatch.setattr(sys, "version_info", (3, 14, 0))
-    monkeypatch.setattr(sys, "argv", ["lock_python.py", *mode])
-    monkeypatch.setattr(shutil, "which", lambda _: "/trusted/uv")
-
-    def resolve(command, **_kwargs):
-        if command[-1] == "--version":
-            return SimpleNamespace(stdout="uv 0.12.12")
-        output = Path(command[command.index("--output-file") + 1])
-        assert "--hash" not in output.read_text()
-        assert "==" in output.read_text()
-        return SimpleNamespace(returncode=0)
-
-    monkeypatch.setattr(subprocess, "run", resolve)
-    assert lock_python.main() == (1 if mode == ["--check"] else 0)
 
 
 def test_seed_lock_strips_inline_and_continued_hashes_and_keeps_pins(tmp_path):
@@ -638,74 +611,15 @@ def test_seed_lock_strips_inline_and_continued_hashes_and_keeps_pins(tmp_path):
     assert "sha256" in target.read_text()
 
 
-@pytest.mark.parametrize(
-    ("timestamp", "package_timestamp"),
-    [
-        ('"2098-01-01"', '"2099-01-01"'),
-        ("2098-01-01", '"2099-01-01"'),
-        ("2098-01-01T00:00:00Z", '"2099-01-01"'),
-        ("2098-01-01", "2099-01-01"),
-    ],
-)
-def test_upgrade_round_trips_dotted_package_names_and_dates(
-    tmp_path, monkeypatch, timestamp, package_timestamp
-):
-    _copy_inputs(tmp_path)
-    cutoff = tmp_path / "python-lock.toml"
-    cutoff.write_text(
-        f'exclude-newer = {timestamp}\n[exclude-newer-package]\n"pdfminer.six" = {package_timestamp}\n'
-    )
-    monkeypatch.setattr(lock_python, "ROOT", tmp_path)
-    monkeypatch.setattr(sys, "version_info", (3, 14, 0))
-    monkeypatch.setattr(sys, "argv", ["lock_python.py", "--upgrade"])
-    monkeypatch.setattr(shutil, "which", lambda _: "/trusted/uv")
-    commands = []
-
-    def resolve(command, **_kwargs):
-        if command[-1] == "--version":
-            return SimpleNamespace(stdout="uv 0.12.12")
-        commands.append(command)
-        return SimpleNamespace(returncode=0)
-
-    monkeypatch.setattr(subprocess, "run", resolve)
-    assert lock_python.main() == 0
-    config = tomllib.loads(cutoff.read_text())
-    assert config["exclude-newer-package"] == {"pdfminer.six": "2099-01-01T00:00:00Z"}
-    assert config["exclude-newer"] == "2098-01-01T00:00:00Z"
-    assert all("pdfminer.six=2099-01-01T00:00:00Z" in command for command in commands)
-
-
-@pytest.mark.parametrize(
-    ("python", "uv", "message"),
-    [((3, 13, 9), "uv 0.12.12", "Python 3.14"), ((3, 14, 0), "uv 0.12.13", "pinned uv version")],
-)
-def test_lock_integration_skips_unsupported_toolchains(monkeypatch, python, uv, message):
-    monkeypatch.setattr(sys, "version_info", python)
+@pytest.mark.parametrize(("uv", "skips"), [("uv 0.12.12", False), ("uv 0.12.13", True)])
+def test_lock_integration_skips_another_uv(monkeypatch, uv, skips):
     monkeypatch.setattr(shutil, "which", lambda _: "/trusted/uv")
     monkeypatch.setattr(subprocess, "run", lambda *_args, **_kwargs: SimpleNamespace(stdout=uv))
-    with pytest.raises(pytest.skip.Exception, match=message):
-        lock_environment.__wrapped__()
-
-
-def test_api_pip_install_rejects_empty_extraction(tmp_path):
-    import os
-
-    lines = (ROOT / "Dockerfile").read_text().replace("\\\n", " ").splitlines()
-    script = next(line.removeprefix("RUN ") for line in lines if line.startswith("RUN awk "))
-    script = script.replace("/tmp/pip.txt", '"$PIP_FILE"')  # noqa: S108 — redirect to pytest's private directory
-    (tmp_path / "requirements-build.txt").write_text("setuptools==84.0.0\n")
-    called = tmp_path / "called"
-    output = tmp_path / "pip.txt"
-    result = subprocess.run(  # noqa: S603 — actual Docker install step with the installer stubbed
-        ["bash", "-ec", 'python() { touch "$PYTHON_CALLED"; }\n' + script],  # noqa: S607 — CI shell
-        cwd=tmp_path,
-        env={**os.environ, "PIP_FILE": str(output), "PYTHON_CALLED": str(called)},
-        capture_output=True,
-        text=True,
-    )
-    assert output.read_text() == ""
-    assert result.returncode != 0
-    assert not called.exists(), "an empty extraction must fail before invoking pip"
+    if skips:
+        with pytest.raises(pytest.skip.Exception, match="pinned uv version"):
+            lock_environment.__wrapped__()
+    else:
+        assert lock_environment.__wrapped__() == "/trusted/uv"
 
 
 def test_backend_gate_cannot_skip_a_lock_only_change():
@@ -713,25 +627,17 @@ def test_backend_gate_cannot_skip_a_lock_only_change():
     script = next(
         step["run"] for step in workflow["jobs"]["scope"]["steps"] if step.get("id") == "scope"
     )
-    pattern = re.search(r"grep -qE '([^']+)'", script)[1]
-    for path in (
-        "requirements.txt",
-        "requirements-dev.txt",
-        "kms/requirements.lock.txt",
-        "python-lock.toml",
-    ):
-        assert re.search(pattern, path), f"backend gate skips {path}"
+    run, locks = re.findall(r"grep -qE '([^']+)'", script)[:2]
+    for path in _INPUTS:
+        assert re.search(run, path), f"backend gate skips {path}"
+        assert re.search(locks, path), f"lock check skips {path}"
 
 
-def test_backend_installs_only_the_dev_lock_before_the_project():
+def test_backend_installs_the_locked_environment_before_checking_the_locks():
     text = (ROOT / ".github/workflows/backend.yml").read_text()
-    assert "pip install --require-hashes --no-deps -r requirements-dev.txt" in text
+    assert "uv sync --locked --only-group build" in text
     assert "pip install -e" not in text
-    # Tool-only jobs use their audited minimal locks; the backend still installs the dev lock.
-    assert (
-        "python scripts/lock_python.py --check"
-        in (ROOT / ".github/workflows/backend.yml").read_text()
-    )
+    assert "python scripts/lock_python.py --check" in text
 
 
 def test_backend_runs_network_lock_tests_only_in_the_lock_check_step():
@@ -783,8 +689,40 @@ def test_every_shipped_image_carries_the_licence_and_its_label(filename):
 
 def test_the_api_build_has_the_licence_files_before_installing_the_project():
     text = (ROOT / "Dockerfile").read_text()
-    assert text.index("COPY pyproject.toml LICENSE NOTICE ./") < text.index(
-        "--no-build-isolation ."
-    )
+    assert text.index("COPY pyproject.toml uv.lock ./") < text.index("COPY LICENSE NOTICE ./")
+    assert text.index("COPY LICENSE NOTICE ./") < text.index("--no-build-isolation .")
     pyproject = (ROOT / "pyproject.toml").read_text()
     assert 'license-files = ["LICENSE", "NOTICE"]' in pyproject
+
+
+def test_extension_lock_keeps_what_only_the_dev_tools_pin(tmp_path, monkeypatch):
+    # Regression: trimmed against the dev export, the lock dropped packages that only dev tools
+    # pull in (jinja2, attrs, …), and the image, which installs the runtime and this lock with
+    # --no-deps, then lacked them.
+    _copy_inputs(tmp_path)
+    (tmp_path / "ext/backend").mkdir(parents=True)
+    (tmp_path / "ext/backend/requirements-extension.in").write_text("hostedlib\n")
+    monkeypatch.setattr(lock_python, "ROOT", tmp_path)
+    monkeypatch.setattr(lock_python, "EXTENSION_INPUT", "ext/backend/requirements-extension.in")
+    monkeypatch.setattr(lock_python, "EXTENSION_LOCK", "ext/backend/requirements-extension.txt")
+    monkeypatch.setattr(sys, "argv", ["lock_python.py"])
+    monkeypatch.setattr(shutil, "which", lambda _: "/trusted/uv")
+    runtime = "fastapi==1.0 \\\n    --hash=sha256:aa\n"
+    dev = runtime + "jinja2==3.0 \\\n    --hash=sha256:bb\n"
+
+    def resolve(command, **_kwargs):
+        if command[1] == "export":
+            path = Path(command[command.index("-o") + 1])
+            path.write_text(dev if "dev" in command else runtime)
+        elif command[1:3] == ["pip", "compile"]:
+            assert Path(command[command.index("--constraint") + 1]).read_text() == dev
+            Path(command[command.index("--output-file") + 1]).write_text(
+                dev + "hostedlib==2.0 \\\n    --hash=sha256:cc\n"
+            )
+        return SimpleNamespace(returncode=0)
+
+    monkeypatch.setattr(subprocess, "run", resolve)
+    assert lock_python.main() == 0
+    assert (tmp_path / "ext/backend/requirements-extension.txt").read_text() == (
+        "jinja2==3.0 \\\n    --hash=sha256:bb\nhostedlib==2.0 \\\n    --hash=sha256:cc\n"
+    )
