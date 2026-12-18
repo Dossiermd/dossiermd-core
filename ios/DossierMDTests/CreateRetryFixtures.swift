@@ -184,14 +184,22 @@ enum CreateRetryFixtures {
         }
 
 
-        private func input(_ label: String) -> UIView? {
+        /// The field named [label]. Several rows can share a name ("Value" in each lab analyte):
+        /// a field that [holding] its typed text is the one typed into; otherwise the topmost empty
+        /// one is the next to fill, else the topmost.
+        private func input(_ label: String, holding value: String? = nil) -> UIView? {
             let all = elements()
-            if let direct = all.compactMap({ object -> UIView? in
+            func text(_ view: UIView) -> String { (view as? UITextField)?.text ?? (view as? UITextView)?.text ?? "" }
+            let named = all.compactMap({ object -> UIView? in
                 if let field = object as? UITextField,
                    field.placeholder == label || field.accessibilityLabel == label { return field }
                 if let field = object as? UITextView, field.accessibilityLabel == label { return field }
                 return nil
-            }).first { return direct }
+            }).sorted { $0.accessibilityFrame.minY < $1.accessibilityFrame.minY }
+            if !named.isEmpty {
+                if let value, let typed = named.first(where: { text($0) == value }) { return typed }
+                return named.first { text($0).isEmpty } ?? named[0]
+            }
             // A multi-line field (MultilineField) is a UITextView with no label of its own: its
             // FieldChrome caption sits just above it. Take the nearest text view below that caption.
             guard let caption = all.first(where: { $0.accessibilityLabel == label && !($0 is UIView) }) else { return nil }
@@ -211,17 +219,21 @@ enum CreateRetryFixtures {
             }
             try await wait("editable text field \(label)") { editable(input(label)) }
             let field = try XCTUnwrap(input(label), id)
-            field.becomeFirstResponder()
-            UIPasteboard.general.string = value
             func current() -> String? { (field as? UITextField)?.text ?? (field as? UITextView)?.text }
-            if let text = field as? UITextField { text.selectAll(nil); text.paste(nil) }
-            else if let text = field as? UITextView { text.selectAll(nil); text.paste(nil) }
-            // A paste lands on a later turn of the run loop: wait for it, or the next action (a
-            // save) sends the old value.
+            let previous = current() ?? ""
+            field.becomeFirstResponder()
+            // Typed over the whole current text, as a keyboard does: a paste lands a run-loop turn
+            // later (or not at all without focus), so a save right after it sent the old value.
+            if let input = field as? UITextInput {
+                input.selectedTextRange = input.textRange(from: input.beginningOfDocument, to: input.endOfDocument)
+                if value.isEmpty { input.deleteBackward() } else { input.insertText(value) }
+            }
             for _ in 0..<50 where current() != value { try await Task.sleep(nanoseconds: 20_000_000) }
             XCTAssertEqual(current(), value, "\(id): \(label) must hold what was typed")
             field.resignFirstResponder()
-            inputs.append((label, value))
+            // A correction replaces what this field was typed with before; another row is new.
+            if !previous.isEmpty, let i = inputs.firstIndex(where: { $0.0 == label && $0.1 == previous }) { inputs[i].1 = value }
+            else { inputs.append((label, value)) }
             await Task.yield()
         }
 
@@ -271,7 +283,7 @@ enum CreateRetryFixtures {
 
         func assertLocked() {
             for (label, expected) in inputs {
-                let current = input(label)
+                let current = input(label, holding: expected)
                 XCTAssertNotNil(current?.window, "\(id): \(label) must be present in the current editor")
                 guard let view = current else { continue }
                 if let field = view as? UITextField {
@@ -313,7 +325,7 @@ enum CreateRetryFixtures {
             if let editor, editor !== window.rootViewController, editor.presentingViewController == nil { return true }
             // A field a lazy stack has not built (scrolled away) says nothing either way: judge
             // by the fields on screen, else by the submit control below.
-            let fields = inputs.compactMap { input($0.0) }.filter { $0.window != nil }
+            let fields = inputs.compactMap { input($0.0, holding: $0.1) }.filter { $0.window != nil }
             if !fields.isEmpty {
                 return fields.allSatisfy { view in
                     if let field = view as? UITextField { return field.isEnabled }

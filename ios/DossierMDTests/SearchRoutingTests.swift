@@ -82,7 +82,9 @@ final class SearchRoutingTests: XCTestCase {
         let vm = MainViewModel(repo: DossierMDRepository(api: api, rawApi: api, tokens: tokens), startBackgroundWork: false)
         let me = try JSONDecoder().decode(Me.self, from: Data(#"{"id":"u1","email":"fixture@example.com","display_name":"Sam","country":"GB"}"#.utf8))
         return (tokens, vm, Session(me: me, activeFamilyId: "family-1", selfMemberId: "mem-1",
-                                   featureFlags: ["medications": true, "supplements": true], role: role))
+                                   featureFlags: ["medications": true, "supplements": true], role: role,
+                                   // Every flagged route waits for a resolved flag read (RequireFlag).
+                                   flagResolution: .resolved))
     }
 
     // Twins: Android CaptureSearchIdentityTest / web GlobalSearch.failure.test.tsx.
