@@ -727,7 +727,9 @@ final class CreateFormWriteRetryTests: XCTestCase {
             XCTAssertTrue(status.contains("Fixture Person: \(afterAcknowledgement ? "Booked" : "Not confirmed")"))
             XCTAssertTrue(status.contains("Fixture relative: Not confirmed"))
             try await CreateRetryFixtures.perform([.text("Every N (blank = no repeat)", "2"), .tap("Save")], in: window)
-            try await self.waitFor { !self.accessible(window).contains { $0.accessibilityLabel == "Save" } }
+            // The button reads "Saving…" while the corrected children send; the sheet closes once
+            // every booking is acknowledged.
+            try await self.waitFor { !self.accessible(window).contains { ["Save", "Saving…"].contains($0.accessibilityLabel) } }
             let writes = RepoStubURLProtocol.requests(pathSuffix: "/events", method: "POST")
             XCTAssertEqual(writes.count, 3)
             let refused = try XCTUnwrap(writes.dropFirst(rejectedCall - 1).first)
@@ -888,7 +890,8 @@ final class CreateFormWriteRetryTests: XCTestCase {
             try await self.activate("Reminders", in: window)
             try await self.waitFor { self.accessible(window).contains { $0.accessibilityLabel == "Assessment reminders" } }
             XCTAssertFalse(self.accessible(window).contains { $0.accessibilityLabel == "No thanks" })
-            XCTAssertEqual(RepoStubURLProtocol.requests(pathSuffix: "/events", method: "POST").count, 0)
+            let events = RepoStubURLProtocol.requests(pathSuffix: "/events", method: "POST")
+            XCTAssertEqual(events.count, 0, "Declining sent: \(events.map { String(decoding: $0.body ?? Data(), as: UTF8.self) })")
         }) { window, repo in CreateRetryFixtures.make(spec, id: id, window: window, repo: repo) }
     }
 
