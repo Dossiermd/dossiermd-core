@@ -144,6 +144,8 @@ final class StarterNavigationTests: XCTestCase {
         try await h.assertText("Cancel this connection request?")
         RecoveryURLProtocol.route("/connections", .init(body: connection("accepted")))
         try await h.activate("Cancel request")
+        // The choice reads the connection fresh before it acts on it.
+        try await waitUntil { RecoveryURLProtocol.count("/connections") == 2 }
         try await h.assertText("Disconnect from Other family?")
         XCTAssertTrue(h.recordedMethods.allSatisfy { $0 == "GET" })
     }

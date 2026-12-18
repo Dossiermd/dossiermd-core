@@ -185,6 +185,9 @@ struct LiveSettingsShell: View {
                 // The menu lists a favourite again under its own group: the same destination twice.
                 // VoiceOver reaches the first one first.
                 if actionable && buttons.count == matches.count { return matches[0] }
+                // A page titled like one of its own sections: a text check reads the title.
+                let headers = matches.filter { $0.accessibilityTraits.contains(.header) }
+                if !actionable && headers.count == 1 { return headers[0] }
             }
             if matches.count == 1 { return matches[0] }
             if matches.count > 1 { break }
