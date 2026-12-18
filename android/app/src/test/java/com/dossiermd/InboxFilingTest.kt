@@ -644,7 +644,7 @@ class EmailViewerTest {
 
     @Test fun `document detail opens the shared email viewer`() {
         api.on("$base/documents/email-1", com.google.gson.Gson().toJson(doc))
-            .on("$base/members", "[]").on("$base/records", "[]")
+            .on("$base/members", "[]").on("$base/records", "[]").on("$base/lab-panels", "[]")
             .on(path, "Subject: Fixture\n\nFixture email body")
         val repo = api.repository()
         compose.renderScreen { com.dossiermd.ui.DocumentDetailScreen(repo, com.dossiermd.ui.testSession(), doc.id, {}) }

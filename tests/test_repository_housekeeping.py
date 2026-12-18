@@ -42,6 +42,7 @@ SIGNING_RULES = {
 def test_signing_material_is_ignored():
     rules = set((ROOT / ".gitignore").read_text().splitlines())
     assert SIGNING_RULES | {".env", "*.key", "*.pem"} <= rules
+    assert "/node_modules/" in rules
 
 
 def test_no_signing_material_or_key_file_is_tracked():
@@ -63,3 +64,5 @@ def test_no_signing_material_or_key_file_is_tracked():
     tracked = [path for path in result.stdout.split("\0") if path]
     assert not [path for path in tracked if path.endswith(suffixes) or path.endswith("/.env")]
     assert ".env" not in tracked
+    # Installed npm packages (native binaries included) are never committed.
+    assert not [path for path in tracked if "node_modules/" in path]

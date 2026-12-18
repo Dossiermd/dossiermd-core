@@ -8,7 +8,7 @@ description: "Every automated check in the repository: what it runs, when it run
 # Tests and CI gates
 
 This page lists the automated checks defined in [.github/workflows/](gh:.github/workflows/) and the
-git hooks in [.githooks/](gh:.githooks/). For each one it gives what it runs, its trigger, whether
+git hooks in [lefthook.yml](gh:lefthook.yml). For each one it gives what it runs, its trigger, whether
 it can block a merge, and the local command. The commands themselves are explained in
 [Run the tests](../how-to/contributing/run-the-tests.md).
 
@@ -62,6 +62,7 @@ Every lane below runs inside `ci.yml`, so each check on a pull request is shown 
 | Clinical correctness | `clinical-correctness-gate.yml` | no |
 | Sharing portability browser | `sharing-portability-browser-gate.yml` | yes |
 | Secret scan | `secret-scan.yml` | no |
+| Lint (actionlint, zizmor, Biome) | `lint.yml` | no |
 | OpenAPI compatibility | `api-compat-gate.yml` | no |
 | Docs site | `docs-gate.yml` | yes |
 | **CI passed** (the required check) | `ci.yml` | no |
@@ -70,6 +71,7 @@ Every lane below runs inside `ci.yml`, so each check on a pull request is shown 
 | --- | --- | --- |
 | `security.yml` | weekly, manual | no |
 | `sast.yml` | manual | no |
+| `codeql.yml` (CodeQL: Python, JavaScript/TypeScript, workflows; results in the Security tab) | push to `main`, weekly, manual | no |
 | `ios-build.yml` | manual | no |
 | `clinical-browser-gate.yml` | manual | no |
 | `catalog-releases.yml` | monthly, manual | no |
@@ -229,6 +231,23 @@ Workflow: [sharing-portability-browser-gate.yml](gh:.github/workflows/sharing-po
 - **Run locally:** `npx playwright test --project=sharing-portability-browser` in `web/e2e`,
   against a running disposable stack.
 
+### Lint
+
+Workflow: [lint.yml](gh:.github/workflows/lint.yml).
+
+- **Runs:** [actionlint](https://github.com/rhysd/actionlint) over every workflow, with
+  shellcheck's warnings and errors for each `run:` step, and
+  [zizmor](https://docs.zizmor.sh/), the GitHub Actions security linter, with its online audits.
+  Both are pinned by version and checksum. zizmor's settings are in
+  [.github/zizmor.yml](gh:.github/zizmor.yml); a finding that is safe by design is suppressed on
+  its own line with `# zizmor: ignore[<rule>]` and a comment saying why.
+- **Runs:** [Biome](https://biomejs.dev/) over the JavaScript and TypeScript of every Node
+  project, configured once in [biome.json](gh:biome.json) with Biome's recommended rules. The
+  rules the code did not meet when Biome was added are listed there as `off`; every other rule
+  fails the lane, warnings included. Biome does not format: CSS stays with stylelint.
+- **Run locally:** `SHELLCHECK_OPTS=--severity=warning actionlint` and `zizmor .` from the
+  repository root, and `npm ci --ignore-scripts && npm run lint:js` for Biome.
+
 ### Secret scan
 
 Workflow: [secret-scan.yml](gh:.github/workflows/secret-scan.yml).
@@ -292,9 +311,11 @@ iOS tests are not part of any pull-request gate.
 
 ## Git hooks
 
-Activate them once per clone with `git config core.hooksPath .githooks`.
+The hooks are defined in [lefthook.yml](gh:lefthook.yml). Turn them on once per clone with
+`npm ci --ignore-scripts && npx lefthook install --reset-hooks-path`. Each step runs only when matching files are
+staged; `LEFTHOOK=0` skips every hook for one commit.
 
 | Hook | Runs | Skips or degrades |
 | --- | --- | --- |
-| [pre-commit](gh:.githooks/pre-commit) | `ruff check` and `ruff format --check` in a Docker image with the pinned ruff; the Kotlin source check on staged `.kt` files; stylelint on staged CSS in `web/`, `admin/` and `viewer/`; a reminder when viewer inputs are staged without the dist | skips ruff when no Python is staged, and fails if Python is staged and Docker is missing; skips the Kotlin check without `python3`; skips stylelint for a project without `node_modules`; the viewer reminder never blocks |
-| [pre-push](gh:.githooks/pre-push) | [scripts/check_migrations.sh](gh:scripts/check_migrations.sh): `python -m app.cli migrate` on a fresh PostgreSQL, then the downgrade round-trip of up to 10 migrations | runs only when the pushed commits change `migrations/`; fails if Docker is missing; `SKIP_MIGRATION_CHECK=1` skips it for one push |
+| pre-commit | [scripts/hooks/ruff.sh](gh:scripts/hooks/ruff.sh): `ruff check` and `ruff format --check` in a Docker image with the pinned ruff; the Kotlin source check on staged `.kt` files; Biome on staged JavaScript and TypeScript; stylelint on staged CSS in `web/`, `admin/` and `viewer/`; actionlint on staged workflows; a reminder when viewer inputs are staged without the dist | skips ruff when no Python is staged, and fails if Python is staged and Docker is missing; skips stylelint for a project without `node_modules`; skips actionlint when it is not installed; the viewer reminder never blocks |
+| pre-push | [scripts/hooks/check-pushed-migrations.sh](gh:scripts/hooks/check-pushed-migrations.sh), which runs [scripts/check_migrations.sh](gh:scripts/check_migrations.sh): `python -m app.cli migrate` on a fresh PostgreSQL, then the downgrade round-trip of up to 10 migrations | runs only when the pushed commits change `migrations/`; fails if Docker is missing; `SKIP_MIGRATION_CHECK=1` skips it for one push |

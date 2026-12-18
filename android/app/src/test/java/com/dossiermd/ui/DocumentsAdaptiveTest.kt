@@ -168,6 +168,8 @@ class DocumentsAdaptiveTest {
         assertEquals(0, contentReads(api, SHARED_ID))
         compose.onNodeWithContentDescription("Review extracted readings").assertExists()
         compose.onNodeWithText("Review extracted readings", substring = false).assertExists()
+        // The create action waits for the family's linked-panel read to land.
+        compose.awaitText("Add lab results by hand")
         compose.onNodeWithText("Add lab results by hand", substring = false).assertExists()
         compose.capture("documents-adaptive-840-document-pane")
 
@@ -773,6 +775,7 @@ class DocumentsAdaptiveTest {
             .on("$base/notifications", "[]")
             .on("$base/usage", "{}")
             .on("$base/records", RECORDS)
+            .on("$base/lab-panels", "[]")
             .on("$base/documents", DOCUMENTS)
             .on("$base/collections", COLLECTIONS)
             .on("$base/documents/$SHARED_ID", DOCUMENT)
@@ -797,6 +800,7 @@ class DocumentsAdaptiveTest {
             .on("$base/notifications", "[]")
             .on("$base/usage", "{}")
             .on("$base/records", "[]")
+            .on("$base/lab-panels", "[]")
             .on("$base/documents", "[$document]", bodyDelayMs = delayMs)
             .on("$base/collections", "[]", bodyDelayMs = delayMs)
             .on("$base/documents/$id", document)

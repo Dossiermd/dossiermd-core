@@ -1,6 +1,5 @@
 package com.dossiermd.ui
 
-import com.dossiermd.data.labPanelHistory
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -46,7 +45,6 @@ import com.dossiermd.data.DocumentLabExtract
 import com.dossiermd.data.DocumentOut
 import com.dossiermd.data.DocumentUpdate
 import com.dossiermd.data.MeasurementCreate
-import com.dossiermd.data.LabPanelOut
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
@@ -228,8 +226,6 @@ private fun ExtractSection(
     // Lab-report path: extract analytes → seed the shared lab-panel dialog.
     var labReview by remember(documentId) { mutableStateOf(DocumentLabReview(documentId)) }
     var panelReadError by remember(documentId) { mutableStateOf<String?>(null) }
-    var showSavedPanel by remember(documentId) { mutableStateOf(false) }
-    var editSavedPanel by remember(documentId) { mutableStateOf<LabPanelOut?>(null) }
     var labExtracting by remember(documentId) { mutableStateOf(false) }
     var labResults by remember(documentId) { mutableStateOf<DocumentLabExtract?>(null) }
     var labReadError by remember(documentId) { mutableStateOf<String?>(null) }
@@ -278,10 +274,10 @@ private fun ExtractSection(
         review.repin(owner, (review.doc ?: doc)?.parse_status) { active }
         if (!active || processingDenied) return@LaunchedEffect
         if (labsOwner.allowed) {
-            val panels = runCatching { labsOwner.read { repo.api.labPanelHistory(fid, doc?.member_id).items } }
+            val panels = runCatching { readDocumentLabPanels(repo, labsOwner, fid) }
             labsOwner.assertCurrent()
             panels.onSuccess { labReview = labReview.copy(panels = it) }
-                .onFailure { panelReadError = "Couldn't check saved lab panels. Try again." }
+                .onFailure { panelReadError = SAVED_PANELS_READ_FAILED }
         }
         currentCoroutineContext().ensureActive()
         if (!active || processingDenied) return@LaunchedEffect
@@ -510,16 +506,25 @@ private fun ExtractSection(
                 resultMessage = panelSavedMessage((review.doc ?: doc)?.extraction_reviewed_at)
                 labReview = labReview.saved(it)
             }
-            labReview.savedPanel?.let { panel ->
-                MutedText("Saved as a lab panel")
-                TextButton(onClick = { showSavedPanel = !showSavedPanel }) { Text("Open saved panel") }
-                if (showSavedPanel) LabPanelRow(panel, catalog = labCatalog?.getOrNull(),
-                    onEdit = if (editable) ({ editSavedPanel = panel }) else null)
-            }
-            panelReadError?.let {
-                Text(it, color = MaterialTheme.colorScheme.error)
-                if (!processingDenied) TextButton(onClick = { extractionRefresh++ }) { Text("Retry extraction") }
-            }
+            if (labsOwner.allowed && doc != null) DocumentLabPanels(repo, session, doc, labReview, panelReadError,
+                editable = editable && !processingDenied, catalog = labCatalog?.getOrNull(),
+                onRetry = {
+                    // Re-reads only the panel list: never the extraction.
+                    panelReadError = null
+                    scope.launch {
+                        val panels = runCatching { readDocumentLabPanels(repo, labsOwner, fid) }
+                        labsOwner.assertCurrent()
+                        if (!active) return@launch
+                        panels.onSuccess { labReview = labReview.copy(panels = it) }
+                            .onFailure { panelReadError = SAVED_PANELS_READ_FAILED }
+                    }
+                },
+                onSaved = {
+                    labsOwner.assertCurrent()
+                    labReview = labReview.saved(it)
+                    resultMessage = panelSavedMessage((review.doc ?: doc)?.extraction_reviewed_at)
+                },
+            )
             labReadError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             labResults?.takeIf { labReview.canCreate && panelReadError == null && it.candidates.isNotEmpty() }?.let { result ->
                 result.candidates.forEach { c -> MutedText("${c.analyte_label}: ${formatLabValue(c.analyte, c.value, c.unit)} ${c.unit.orEmpty()}") }
@@ -559,7 +564,7 @@ private fun ExtractSection(
                     val result = extract
                     if (result == null || rows.isEmpty()) {
                         MutedText(if (refusedReadings.isNotEmpty()) "Review the refused reading above." else resultMessage ?:
-                            if (labReview.savedPanel != null) "Lab results are saved in the linked panel above."
+                            if (labReview.linked.isNotEmpty()) "Lab results are saved in the linked panel above."
                             else if (labResults?.candidates?.isNotEmpty() == true) "Lab results are ready to review above."
                             else if (labReadError != null) "You can read the original document and add lab results by hand."
                             else "No results recognised. You can read the original document and add lab results by hand.")
@@ -645,21 +650,8 @@ private fun ExtractSection(
             session = session,
         )
     }
-    editSavedPanel?.takeIf { labsOwner.allowed }?.let { panel ->
-        PersistedLabPanelDialog(repo, fid, panel.member_id, labCatalog?.getOrNull(), panel = panel,
-            onDismiss = { editSavedPanel = null },
-            onSaved = { labsOwner.assertCurrent(); labReview = labReview.saved(it); editSavedPanel = null },
-            session = session,
-        )
-    }
 }
 
-// Twin: iOS ParseDocumentScreen.swift. A confirmed save stays saved while a re-read catches up.
-data class DocumentLabReview(val documentId: String, val panels: List<LabPanelOut>? = null, val confirmed: LabPanelOut? = null) {
-    val savedPanel: LabPanelOut? get() = confirmed ?: panels?.firstOrNull { it.document_id == documentId }
-    val canCreate: Boolean get() = panels != null && savedPanel == null
-    fun saved(panel: LabPanelOut): DocumentLabReview = copy(confirmed = panel)
-}
 
 /** One editable, dismissable review row (the OCR/parse value made correctable). */
 /** One reviewed reading frozen into the import attempt: its own key, its body, and the refused

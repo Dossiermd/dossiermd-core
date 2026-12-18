@@ -53,11 +53,12 @@ describe("DocumentRow extraction link", () => {
     );
   });
 
-  it("explains that reading text found no results and keeps a review entry point", () => {
+  it("says the text was read, never that a report has no results, and keeps a review entry point", () => {
     render(<QueryClientProvider client={new QueryClient()}><MemoryRouter>
       <DocumentRow familyId="family-1" doc={{ ...document, extracted_count: 0 }} />
     </MemoryRouter></QueryClientProvider>);
-    expect(screen.getByText(/Text read\. No results recognised\./)).toBeTruthy();
+    expect(screen.getByText("Text read")).toBeTruthy();
+    expect(screen.queryByText(/No results recognised/)).toBeNull();
     expect(screen.getByRole("link", { name: "Review document results" }).getAttribute("href")).toBe(
       "/documents/extract?doc=document-1&member=person-2",
     );
@@ -69,7 +70,7 @@ describe("DocumentRow extraction link", () => {
       render(<QueryClientProvider client={new QueryClient()}><MemoryRouter>
         <DocumentRow familyId="family-1" doc={document} />
       </MemoryRouter></QueryClientProvider>);
-      expect(screen.getByText(/Automatic suggestions aren't available here/)).toBeTruthy();
+      expect(screen.getByText("Text read")).toBeTruthy();
       expect(screen.getByRole("link", { name: "Add lab results" }).getAttribute("href")).toBe("/documents/document-1");
       expect(screen.queryByRole("link", { name: /Review 3 readings/ })).toBeNull();
     } finally { flags.extraction = true; }
@@ -77,6 +78,16 @@ describe("DocumentRow extraction link", () => {
 });
 
 // Once the readings are reviewed the row stops inviting a review, but can still reopen it.
+describe("DocumentRow note on a letter", () => {
+  it("never shows lab wording on a letter with no suggestions", () => {
+    render(<QueryClientProvider client={new QueryClient()}><MemoryRouter>
+      <DocumentRow familyId="family-1" doc={{ ...document, document_type: "letter", extracted_count: 0 }} />
+    </MemoryRouter></QueryClientProvider>);
+    expect(screen.getByText("Text read")).toBeTruthy();
+    expect(screen.queryByText(/No results recognised|lab results by hand/)).toBeNull();
+  });
+});
+
 describe("DocumentRow after the readings are reviewed", () => {
   it("shows a quiet reviewed link instead of the review prompt", () => {
     render(

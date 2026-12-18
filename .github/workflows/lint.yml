@@ -1,0 +1,76 @@
+name: Lint
+
+# Fast repository-wide linters that need no project dependencies. A lane of ci.yml, so its result
+# counts towards the one required check, "CI passed". It runs on every ready pull request: the
+# whole job takes well under a minute, which is less than deciding whether to skip it.
+#
+#   - actionlint: workflow correctness (expressions, job graph, reusable-workflow inputs) and,
+#     through shellcheck, the shell in every `run:` step. shellcheck's style notes are off
+#     (SHELLCHECK_OPTS); its warnings and errors fail the lane.
+#   - zizmor: workflow security (template injection, dangerous triggers, credential persistence,
+#     unpinned or impostor actions). Settings and their reasons: .github/zizmor.yml. A finding
+#     that is safe by design is suppressed on its own line with `# zizmor: ignore[<rule>]` and a
+#     comment saying why.
+#   - Biome: the JavaScript and TypeScript linter for every Node project (web, admin, shared,
+#     viewer, devdocs, scripts), configured once in biome.json at the root. Rules the code did not
+#     yet meet when Biome was added are listed there as "off"; every other recommended rule fails
+#     the lane, warnings included. Formatting is off: CSS stays with stylelint.
+#
+# actionlint and zizmor are pinned by version and checksum, Biome by the root package-lock.json.
+# To run them locally, from the repository root:
+#
+#     SHELLCHECK_OPTS=--severity=warning actionlint
+#     zizmor .                           # GH_TOKEN set enables the online audits too
+#     npm ci --ignore-scripts && npm run lint:js
+on:
+  workflow_call: {}
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  workflows:
+    name: actionlint, zizmor and Biome
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      ACTIONLINT_VERSION: 1.7.12
+      ACTIONLINT_SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: actionlint
+        env:
+          SHELLCHECK_OPTS: --severity=warning
+        run: |
+          set -euo pipefail
+          archive="actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+          curl -fsSL -o "$RUNNER_TEMP/$archive" \
+            "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/${archive}"
+          echo "${ACTIONLINT_SHA256}  $RUNNER_TEMP/$archive" | sha256sum --check --strict
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP" actionlint
+          "$RUNNER_TEMP/actionlint" -version
+          "$RUNNER_TEMP/actionlint" -color
+      - name: zizmor
+        env:
+          # Read-only token for the online audits (impostor commits, known-vulnerable actions).
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/zizmor"
+          echo "zizmor==1.33.1 --hash=sha256:49eb92a95347e7da58c3123e4d5b297dbb6fe8ecc328e9db68df14c08e25e151" \
+            > "$RUNNER_TEMP/zizmor.txt"
+          "$RUNNER_TEMP/zizmor/bin/pip" install --quiet --require-hashes --no-deps --only-binary=:all: \
+            -r "$RUNNER_TEMP/zizmor.txt"
+          "$RUNNER_TEMP/zizmor/bin/zizmor" --version
+          "$RUNNER_TEMP/zizmor/bin/zizmor" --format=github .
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24"
+      - name: Biome (JavaScript and TypeScript)
+        run: |
+          set -euo pipefail
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run lint:js

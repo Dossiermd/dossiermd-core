@@ -161,7 +161,7 @@ def test_torch_is_the_cpu_build_from_its_own_index():
 
 
 def test_every_uv_image_is_the_required_version_pinned_by_digest():
-    for path in ("Dockerfile", "deploy/parser-runner/Dockerfile", ".githooks/pre-commit") + tuple(
+    for path in ("Dockerfile", "deploy/parser-runner/Dockerfile", "scripts/hooks/ruff.sh") + tuple(
         f"{name}/Dockerfile" for name in ("ai", "kms", "recovery_hsm")
     ):
         text = (ROOT / path).read_text()
@@ -243,7 +243,7 @@ def test_the_pre_commit_container_uses_the_images_python_base():
         for line in (ROOT / "Dockerfile").read_text().splitlines()
         if line.startswith("FROM python:")
     )
-    assert f"FROM {base}" in (ROOT / ".githooks/pre-commit").read_text()
+    assert f"FROM {base}" in (ROOT / "scripts/hooks/ruff.sh").read_text()
 
 
 @pytest.mark.network

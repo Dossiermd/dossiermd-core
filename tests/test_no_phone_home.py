@@ -93,6 +93,11 @@ SKIP_DIRS = {
 # (path, host) -> why this is not a default call to the project.
 ALLOWED: dict[tuple[str, str], str] = {
     (
+        "app/selfhost_cli.py",
+        "dossiermd.com",
+    ): "doctor's check that no setting still holds the project domain: it only compares "
+    "settings against the name and never calls it.",
+    (
         "web/src/lib/regions.ts",
         "app.eu.dossiermd.com",
     ): "Hosted region chooser: shown only on the hosted origins; a self-hosted web app is "

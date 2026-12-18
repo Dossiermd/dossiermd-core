@@ -38,10 +38,11 @@ has the details.
    cd dossiermd
    ```
 
-2. Turn on the repository's git hooks:
+2. Install the root repository tools and turn on the git hooks:
 
    ```bash
-   git config core.hooksPath .githooks
+   npm ci --ignore-scripts
+   npx lefthook install --reset-hooks-path
    ```
 
 3. Create a branch for the change:
