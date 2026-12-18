@@ -78,6 +78,8 @@ final class SearchRoutingTests: XCTestCase {
         // search from the short-circuit without a request.
         OfflineState.shared.markOnline()
         let tokens = TokenStore()
+        // Its own sign-in: what an earlier test left in the shared token store is not this one's.
+        try tokens.save(TokenPair(access_token: "search-access", refresh_token: "search-refresh", token_type: "bearer"))
         let api = ApiService(tokens: tokens, session: RepoStubURLProtocol.session(), baseURL: { URL(string: "https://fixture.invalid/")! })
         let vm = MainViewModel(repo: DossierMDRepository(api: api, rawApi: api, tokens: tokens), startBackgroundWork: false)
         let me = try JSONDecoder().decode(Me.self, from: Data(#"{"id":"u1","email":"fixture@example.com","display_name":"Sam","country":"GB"}"#.utf8))

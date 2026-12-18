@@ -131,7 +131,7 @@ import UIKit
         // Name what is on screen and what was sent, so a stuck form says where it stopped.
         let shown = accessibleObjects.compactMap(\.accessibilityLabel).filter { !$0.isEmpty }.prefix(40)
         let sent = RepoStubURLProtocol.requests.map { "\($0.request.httpMethod ?? "") \($0.request.url?.path ?? "")" }
-        XCTFail("Decimal form did not settle within ten seconds\(where_(file, line)). On screen: \(Array(shown)); sent: \(sent)", file: file, line: line)
+        XCTFail("Decimal form did not settle within ten seconds\(where_(file, line)). On screen: \(Array(shown)); sent: \(sent); offline: \(OfflineState.shared.offline)", file: file, line: line)
         throw NSError(domain: "DecimalFormHost.waitFor", code: 1)
     }
 
