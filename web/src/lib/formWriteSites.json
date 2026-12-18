@@ -23068,21 +23068,19 @@
       "testCaseId": "android:android/app/src/main/java/com/dossiermd/ui/ParseDocumentScreen.kt:ExtractSection:PersistedLabPanelDialog:1"
     },
     {
-      "id": "android:android/app/src/main/java/com/dossiermd/ui/ParseDocumentScreen.kt:ExtractSection:PersistedLabPanelDialog:2",
+      "id": "android:android/app/src/main/java/com/dossiermd/ui/DocumentLabPanels.kt:DocumentLabPanels:PersistedLabPanelDialog:1",
       "platform": "android",
-      "file": "android/app/src/main/java/com/dossiermd/ui/ParseDocumentScreen.kt",
-      "scope": "ExtractSection",
+      "file": "android/app/src/main/java/com/dossiermd/ui/DocumentLabPanels.kt",
+      "scope": "DocumentLabPanels",
       "adapter": "PersistedLabPanelDialog",
-      "ordinal": 2,
+      "ordinal": 1,
       "operation": "HOST PersistedLabPanelDialog",
       "mode": "local-only",
       "editors": [
-        "android:android/app/src/main/java/com/dossiermd/ui/ParseDocumentScreen.kt:ExtractSection:extractDocument:1",
-        "android:android/app/src/main/java/com/dossiermd/ui/ParseDocumentScreen.kt:ExtractSection:labExtractDocument:1",
         "android:android/app/src/main/java/com/dossiermd/ui/PersistedLabPanelDialog.kt:PersistedLabPanelDialog:createLabPanel:1"
       ],
-      "reason": "Saving host ExtractSection / PersistedLabPanelDialog delegates to the explicitly listed create/protocol senders.",
-      "testCaseId": "android:android/app/src/main/java/com/dossiermd/ui/ParseDocumentScreen.kt:ExtractSection:PersistedLabPanelDialog:2"
+      "reason": "Saving host DocumentLabPanels / PersistedLabPanelDialog delegates to the explicitly listed create/protocol senders.",
+      "testCaseId": "android:android/app/src/main/java/com/dossiermd/ui/DocumentLabPanels.kt:DocumentLabPanels:PersistedLabPanelDialog:1"
     },
     {
       "id": "android:android/app/src/main/java/com/dossiermd/ui/PersistedAssessmentDialog.kt:PersistedAssessmentDialog:TakeAssessmentDialog:1",
@@ -28752,10 +28750,10 @@
       "editor": "decl:ios:ios/DossierMD/Screens/UploadDialog.swift:UploadCollectionDialog"
     },
     {
-      "id": "ios:ios/DossierMD/Screens/DocumentsScreen.swift:DocumentDetailScreen:DocumentLabPanelButton:1",
+      "id": "ios:ios/DossierMD/UI/DocumentLabPanels.swift:DocumentLinkedPanels:DocumentLabPanelButton:1",
       "platform": "ios",
-      "file": "ios/DossierMD/Screens/DocumentsScreen.swift",
-      "scope": "DocumentDetailScreen",
+      "file": "ios/DossierMD/UI/DocumentLabPanels.swift",
+      "scope": "DocumentLinkedPanels",
       "adapter": "DocumentLabPanelButton",
       "ordinal": 1,
       "operation": "HOST DocumentLabPanelButton",
@@ -28763,8 +28761,8 @@
       "editors": [
         "ios:ios/DossierMD/Screens/DocumentLabPanelButton.swift:DocumentLabPanelButton:createLabPanel:1"
       ],
-      "reason": "Saving host DocumentDetailScreen / DocumentLabPanelButton delegates to the explicitly listed create/protocol senders.",
-      "testCaseId": "ios:ios/DossierMD/Screens/DocumentsScreen.swift:DocumentDetailScreen:DocumentLabPanelButton:1"
+      "reason": "Saving host DocumentLinkedPanels / DocumentLabPanelButton delegates to the explicitly listed create/protocol senders.",
+      "testCaseId": "ios:ios/DossierMD/UI/DocumentLabPanels.swift:DocumentLinkedPanels:DocumentLabPanelButton:1"
     },
     {
       "id": "ios:ios/DossierMD/Screens/EmailInSettings.swift:EmailInSettingsContent:addSender:1",

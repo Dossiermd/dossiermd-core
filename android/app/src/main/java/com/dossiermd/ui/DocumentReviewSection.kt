@@ -52,6 +52,8 @@ internal fun DocumentReviewSection(
     onRefresh: () -> Unit,
     onMark: (DocumentUpdate) -> Unit,
     onReopen: () -> Unit,
+    /** "Refresh suggestions" on the extraction screen; "Refresh review" where no preview runs. */
+    refreshLabel: String = REFRESH_SUGGESTIONS,
 ) {
     val status = reviewStatusLabel(document.extraction_reviewed_at, document.reviewMethod)
     val stale = pin?.stale == true
@@ -69,7 +71,7 @@ internal fun DocumentReviewSection(
         }
         if (needsRefresh) {
             OutlinedButton(onClick = onRefresh, enabled = !settling,
-                modifier = Modifier.fillMaxWidth().testTag("document.review.refresh")) { Text(REFRESH_SUGGESTIONS) }
+                modifier = Modifier.fillMaxWidth().testTag("document.review.refresh")) { Text(refreshLabel) }
         }
         if (editable) {
             if (status != null) {
@@ -170,10 +172,11 @@ internal class DocumentReviewState(
 }
 
 /**
- * The review where no suggestions load: a document excluded from processing (the server marks it
- * "skipped") or whose scan gate is not open. Metadata alone pins it, and "Refresh suggestions"
- * re-reads only the document. Web renders its one section for every parsed/skipped document the
- * same way (ParseDocumentPage); TWIN: iOS MetadataDocumentReview.
+ * The review where no suggestions load: the document detail (with automatic extraction on or
+ * off), a document excluded from processing (the server marks it "skipped") or one whose scan
+ * gate is not open. Metadata alone pins it, "Refresh review" re-reads only the document, and no
+ * extraction request is ever sent. TWIN: web components/DocumentReviewSection.tsx
+ * MetadataDocumentReview ↔ iOS MetadataDocumentReview.
  */
 @Composable
 internal fun MetadataDocumentReview(
@@ -183,7 +186,7 @@ internal fun MetadataDocumentReview(
     doc: DocumentOut,
     editable: Boolean,
 ) {
-    val owner = rememberFeatureReadOwner(session, listOf("documents", "lab_extraction"), doc.id, live = true)
+    val owner = rememberFeatureReadOwner(session, listOf("documents"), doc.id, live = true)
     val scope = rememberCoroutineScope()
     val review = remember(fid, doc.id) { DocumentReviewState(repo, fid, doc.id) }
     var refresh by remember(fid, doc.id) { mutableIntStateOf(0) }
@@ -202,5 +205,6 @@ internal fun MetadataDocumentReview(
         onRefresh = { if (!review.reading) refresh++ },
         onMark = { if (editable) review.send(scope, owner, it) { active } },
         onReopen = { if (editable) review.send(scope, owner, reopenReviewBody()) { active } },
+        refreshLabel = REFRESH_REVIEW,
     )
 }

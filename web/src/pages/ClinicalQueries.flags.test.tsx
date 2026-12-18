@@ -196,7 +196,10 @@ describe.each(cases)("$name", (entry) => {
     await act(async () => {});
     const allowed = state !== "pending" && (entry.key === null || state === "enabled");
     for (const method of entry.methods) {
-      if (allowed) await waitFor(() => expect(api[method]).toHaveBeenCalledTimes(["documentListsAndYearsRespectReadiness", "homeSignalsCannotDeclareClearBeforeFlags page"].includes(entry.name) && method === "listDocuments" ? 2 : 1));
+      // The document page's review section pins its own live read of the document (pinReview).
+      const twice = ["documentListsAndYearsRespectReadiness", "homeSignalsCannotDeclareClearBeforeFlags page"].includes(entry.name) && method === "listDocuments"
+        || entry.name === "documentAndCollectionDetailsRespectReadiness document" && method === "getDocument";
+      if (allowed) await waitFor(() => expect(api[method]).toHaveBeenCalledTimes(twice ? 2 : 1));
       else expect(api[method]).not.toHaveBeenCalled();
       for (const args of vi.mocked(api[method]).mock.calls) {
         expect(args[0]).toBe("family-a");

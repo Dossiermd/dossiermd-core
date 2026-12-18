@@ -21,6 +21,8 @@ struct DocumentReviewSection: View {
     let onRefresh: () -> Void
     let onMark: (DocumentUpdate) -> Void
     let onReopen: () -> Void
+    /// "Refresh suggestions" on the extraction screen; "Refresh review" where no preview runs.
+    var refreshLabel = REFRESH_SUGGESTIONS
 
     var body: some View {
         let status = reviewStatusLabel(reviewedAt: document.extraction_reviewed_at, method: document.reviewMethod)
@@ -42,7 +44,7 @@ struct DocumentReviewSection: View {
                     .onAppear { AccessibilityNotification.Announcement(REVIEW_CHANGED_MESSAGE).post() }
             }
             if needsRefresh {
-                Button { onRefresh() } label: { Text(REFRESH_SUGGESTIONS).frame(maxWidth: .infinity) }
+                Button { onRefresh() } label: { Text(refreshLabel).frame(maxWidth: .infinity) }
                     .buttonStyle(.bordered)
                     .disabled(settling)
                     .accessibilityIdentifier("document.review.refresh")
@@ -155,7 +157,8 @@ struct MetadataDocumentReview: View {
     @State private var refresh = 0
     @State private var jobs: [Task<Void, Never>] = []
 
-    private var flags: [String] { ["documents", "lab_extraction"] }
+    // Metadata only: independent of automatic extraction, and never an extraction request.
+    private var flags: [String] { ["documents"] }
 
     var body: some View {
         let ticket = lifetime
@@ -166,7 +169,8 @@ struct MetadataDocumentReview: View {
                     settling: review.reading, busy: review.busy, message: review.message,
                     onRefresh: { guard admitted(ticket), !review.reading else { return }; refresh += 1 },
                     onMark: { send($0, ticket) },
-                    onReopen: { send(reopenReviewBody(), ticket) })
+                    onReopen: { send(reopenReviewBody(), ticket) },
+                    refreshLabel: REFRESH_REVIEW)
             }
         }
         .onAppear { mounted = true }

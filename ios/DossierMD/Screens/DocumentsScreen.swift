@@ -626,12 +626,9 @@ struct DocumentDetailScreen: View {
                         .compactMap { $0 }
                         .joined(separator: " · ")
                     )
-                    // Explain what remains available when automatic suggestions are off.
-                    if gate == .OPEN, let prompt = extractionPrompt(d, enabled: session.flag("lab_extraction")) {
-                        MutedText(prompt)
-                    }
-                    if gate == .OPEN && !d.exclude_from_processing && d.parse_status == "parsed" && canEdit(session) && session.flag("labs") {
-                        DocumentLabPanelButton(repo: repo, fid: fid, doc: d, session: session, currentSession: currentSession) { _ in refresh += 1 }
+                    // What was read; a stated review is the review section's below.
+                    if gate == .OPEN, d.extraction_reviewed_at == nil, let note = extractionNote(d) {
+                        MutedText(note)
                     }
                     // Editable document date (the letter/collection date) — correct or set the
                     // auto-derived value; helpful when backfilling on onboarding.
@@ -648,6 +645,14 @@ struct DocumentDetailScreen: View {
                             }
                         }
                     }
+                }
+                // The linked panels and the one review section: independent of automatic
+                // extraction, and neither sends an extraction request.
+                DocumentLinkedPanels(repo: repo, session: session, currentSession: currentSession, doc: d)
+                    .id("\(fid)|\(d.id)")
+                if isReviewable(d.parse_status) {
+                    MetadataDocumentReview(repo: repo, session: session, currentSession: currentSession, doc: d, editable: canEdit(session))
+                        .id("\(fid)|\(d.id)")
                 }
                 if gate != .REMOVED {
                     SectionCard("Open & actions") {
