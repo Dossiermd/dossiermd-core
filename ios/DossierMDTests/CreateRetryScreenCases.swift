@@ -54,6 +54,13 @@ import SwiftUI
         let content: () -> AnyView
         var body: some View { content() }
     }
+    /// Names the schedule writes' open template on screen (a failure lists it).
+    private struct ScheduleProbe: View {
+        @ObservedObject var writes: ReportScheduleWrites
+        var body: some View {
+            Text("schedule probe: \(writes.template?.id ?? "none"), \(ObjectIdentifier(writes).hashValue)").font(.caption2)
+        }
+    }
     private struct OnboardingRetryHost: View {
         let context: Context
         let person: MemberDto
@@ -197,7 +204,8 @@ import SwiftUI
         Spec(ids: ["ios:ios/DossierMD/Screens/Onboarding.swift:OnboardMeasurementForm:logMeasurement:2"],
             group: "tracking", endpoint: "/measurements", response: marker, responseStatus: 200,
             prepare: [.tap("Next"), .tap("Skip step"), .tap("Skip step")], fill: [.text("Value (kg)", "72.5")], submit: "Save",
-            view: { onboarding($0) }),
+            // A saved reading moves setup on to its document step.
+            successLabel: "Upload a document", view: { onboarding($0) }),
         Spec(ids: ["ios:ios/DossierMD/Screens/NutritionDialogs.swift:AddFoodDialog:logFood:2"], group: "tracking", endpoint: "/food-entries", response: marker, responseStatus: 200,
             followingPatches: ["/me": Context.me],
             prepare: [.tap("Custom")], fill: [.text("Food name", "Fixture oatmeal")], submit: "Add to diary",
@@ -479,7 +487,12 @@ import SwiftUI
             prepare: [.tap("Schedule")], fill: [.text("Recipient email", "recipient@example.test")], submit: "Schedule",
             // Built under the view model, as the app's signed-in shell is: the schedule writes the
             // screen holds follow the session the model publishes.
-            view: { c in AnyView(ViewModelHost(vm: c.vm) { AnyView(ReportsScreen(vm: c.vm, session: c.session)) }) }),
+            view: { c in AnyView(ViewModelHost(vm: c.vm) {
+                AnyView(VStack {
+                    ScheduleProbe(writes: c.vm.reportScheduleWrites(c.session))
+                    ReportsScreen(vm: c.vm, session: c.session)
+                })
+            }) }),
     ] }
 
     private static let meal = #"{"id":"meal-1","name":"Fixture meal","meal":"breakfast","nutrients":{"calories":250},"created_at":"2026-10-20T12:00:00Z"}"#

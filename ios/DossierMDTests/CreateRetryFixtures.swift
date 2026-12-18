@@ -312,6 +312,10 @@ enum CreateRetryFixtures {
                     }
                     try await wait("system document picker") { picker(self.window.rootViewController) != nil }
                     let controller = try XCTUnwrap(picker(window.rootViewController), id)
+                    // The picker's remote host connects after it appears; dismissing it sooner
+                    // raises "a deallocated host proxy" in the DocumentManager service.
+                    try await wait("document picker on screen") { controller.viewIfLoaded?.window != nil && !controller.isBeingPresented }
+                    try await Task.sleep(nanoseconds: 500_000_000)
                     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
                     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
                     let url = directory.appendingPathComponent(name)

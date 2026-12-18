@@ -324,18 +324,23 @@ struct LiveSettingsShell: View {
         UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows).forEach(close)
         Task { @MainActor in
             // Wait for the menu's own controller to go (a slow simulator takes longer than usual).
-            func menuShown() -> Bool {
-                UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows).contains { window in
+            func menu() -> UIViewController? {
+                for window in UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).flatMap(\.windows) {
                     var controller = window.rootViewController
                     while let next = controller?.presentedViewController {
-                        if NSStringFromClass(type(of: next)).contains("ContextMenu") { return true }
+                        if NSStringFromClass(type(of: next)).contains("ContextMenu") { return next }
                         controller = next
                     }
-                    return false
                 }
+                return nil
             }
             try? await Task.sleep(nanoseconds: 600_000_000)
-            for _ in 0..<60 where menuShown() { try? await Task.sleep(nanoseconds: 50_000_000) }
+            for _ in 0..<20 where menu() != nil { try? await Task.sleep(nanoseconds: 50_000_000) }
+            // A menu that dismissMenu left on screen (an off-screen host window) goes directly.
+            if let shown = menu() {
+                await withCheckedContinuation { done in shown.presentingViewController?.dismiss(animated: false) { done.resume() } ?? done.resume() }
+                try? await Task.sleep(nanoseconds: 100_000_000)
+            }
             action.perform(perform, with: nil, with: nil)
         }
         return true
