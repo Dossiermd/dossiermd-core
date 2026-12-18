@@ -178,37 +178,11 @@ enum CreateRetryFixtures {
                 control.setOn(!control.isOn, animated: false); control.sendActions(for: .valueChanged)
             } else {
                 let control = controls()[index]
-                guard control.accessibilityActivate() || selectMenuRow(control) || (index == 0 && AlertActions.choose(label)) else { throw Failure.activation("\(id): \(label)") }
+                guard control.accessibilityActivate() || selectCollectionRow(control) || (index == 0 && AlertActions.choose(label)) else { throw Failure.activation("\(id): \(label)") }
             }
             await Task.yield()
         }
 
-        /// A menu action (SwiftUI Menu → UIContextMenu) is a row of the menu's collection view and
-        /// does not answer accessibilityActivate on a simulator without VoiceOver: select its row
-        /// through the collection view's delegate, as a tap does.
-        private func selectMenuRow(_ control: NSObject) -> Bool {
-            // An accessibility element names its container through the informal protocol only.
-            func parent(_ object: NSObject) -> NSObject? {
-                if let element = object as? UIAccessibilityElement { return element.accessibilityContainer as? NSObject }
-                guard object.responds(to: NSSelectorFromString("accessibilityContainer")) else { return nil }
-                return object.value(forKey: "accessibilityContainer") as? NSObject
-            }
-            var view: UIView? = control as? UIView
-            var container: NSObject? = control
-            while view == nil, let current = container, let next = parent(current) {
-                view = next as? UIView; container = next
-            }
-            while let current = view, !(current is UICollectionViewCell) { view = current.superview }
-            guard let cell = view as? UICollectionViewCell else { return false }
-            var parent = cell.superview
-            while let current = parent, !(current is UICollectionView) { parent = current.superview }
-            guard let collection = parent as? UICollectionView, let path = collection.indexPath(for: cell),
-                  let delegate = collection.delegate else { return false }
-            if delegate.collectionView?(collection, shouldSelectItemAt: path) == false { return false }
-            collection.selectItem(at: path, animated: false, scrollPosition: [])
-            delegate.collectionView?(collection, didSelectItemAt: path)
-            return true
-        }
 
         private func input(_ label: String) -> UIView? {
             let all = elements()
@@ -239,15 +213,13 @@ enum CreateRetryFixtures {
             let field = try XCTUnwrap(input(label), id)
             field.becomeFirstResponder()
             UIPasteboard.general.string = value
-            if let text = field as? UITextField {
-                text.selectAll(nil); text.paste(nil)
-                // A paste that did not land (no first responder yet) is typed the way the field's
-                // own editing events report it.
-                if text.text != value { text.text = value; text.sendActions(for: .editingChanged) }
-            } else if let text = field as? UITextView {
-                text.selectAll(nil); text.paste(nil)
-                if text.text != value { text.text = value; text.delegate?.textViewDidChange?(text) }
-            }
+            func current() -> String? { (field as? UITextField)?.text ?? (field as? UITextView)?.text }
+            if let text = field as? UITextField { text.selectAll(nil); text.paste(nil) }
+            else if let text = field as? UITextView { text.selectAll(nil); text.paste(nil) }
+            // A paste lands on a later turn of the run loop: wait for it, or the next action (a
+            // save) sends the old value.
+            for _ in 0..<50 where current() != value { try await Task.sleep(nanoseconds: 20_000_000) }
+            XCTAssertEqual(current(), value, "\(id): \(label) must hold what was typed")
             field.resignFirstResponder()
             inputs.append((label, value))
             await Task.yield()

@@ -1042,7 +1042,9 @@ import XCTest
                 try await shell.assertText(SAVED_EXPLANATION_BANNER)
                 XCTAssertFalse(shell.containsText("Using this record"),
                     "\(kind) \(unavailable.flagResolution) off=\(unavailable.featureFlags[flag] == false) hidden=\(unavailable.me.hidden_features) — requests: \(shell.requests.map { $0.url?.path ?? "" })")
-                XCTAssertFalse(shell.requests.contains { $0.url?.path.contains("/record-explanations/") == true },
+                // The shell's background vault sweep revalidates saved ids (cache-status) whatever
+                // screen is open; that is not this screen reaching for the live source.
+                XCTAssertFalse(shell.requests.contains { $0.url?.path.contains("/record-explanations/") == true && $0.url?.path.hasSuffix("/cache-status") == false },
                     "\(kind) \(unavailable.flagResolution) — live explanation requests: \(shell.requests.compactMap { r in r.url.flatMap { $0.path.contains("/record-explanations/") ? "\(r.httpMethod ?? "GET") \($0.path)?\($0.query ?? "")" : nil } })")
             }
             XCTAssertNotNil(try RecordExplanationCache(vault).primary(vault.scopeStamp(), ref))

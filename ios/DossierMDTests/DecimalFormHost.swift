@@ -121,7 +121,10 @@ import UIKit
             if predicate() { return }
             try await Task.sleep(nanoseconds: 20_000_000)
         }
-        XCTFail("Decimal form did not settle within two seconds\(where_(file, line))", file: file, line: line)
+        // Name what is on screen and what was sent, so a stuck form says where it stopped.
+        let shown = accessibleObjects.compactMap(\.accessibilityLabel).filter { !$0.isEmpty }.prefix(40)
+        let sent = RepoStubURLProtocol.requests.map { "\($0.request.httpMethod ?? "") \($0.request.url?.path ?? "")" }
+        XCTFail("Decimal form did not settle within two seconds\(where_(file, line)). On screen: \(Array(shown)); sent: \(sent)", file: file, line: line)
         throw NSError(domain: "DecimalFormHost.waitFor", code: 1)
     }
 

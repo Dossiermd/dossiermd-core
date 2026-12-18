@@ -216,7 +216,7 @@ struct LiveSettingsShell: View {
     func activate(_ label: String, file: StaticString = #filePath, line: UInt = #line) async throws {
         let element = try await find(label, actionable: true, file: file, line: line)
         // An alert or confirmation dialog's action is chosen as UIKit chooses it.
-        guard element.accessibilityActivate() || AlertActions.choose(label) else {
+        guard element.accessibilityActivate() || selectCollectionRow(element) || AlertActions.choose(label) else {
             XCTFail("Element did not activate: \(label)\(where_(file, line))", file: file, line: line)
             throw NSError(domain: "SettingsShellHarness", code: 2)
         }
@@ -294,4 +294,44 @@ struct LiveSettingsShell: View {
         ActivePerson.shared.clear(); PendingNav.shared.route = nil
         OfflineState.shared.markOnline(); RecoveryURLProtocol.reset()
     }
+}
+
+/// A menu action (SwiftUI Menu → UIContextMenu) or a selection list's row (the regular-width
+/// sidebar) is a row of a collection view and does not answer accessibilityActivate on a simulator
+/// without VoiceOver: select its row through the collection view's delegate, as a tap does.
+@MainActor func selectCollectionRow(_ control: NSObject) -> Bool {
+    // An accessibility element names its container through the informal protocol only.
+    func parent(_ object: NSObject) -> NSObject? {
+        if let element = object as? UIAccessibilityElement { return element.accessibilityContainer as? NSObject }
+        guard object.responds(to: NSSelectorFromString("accessibilityContainer")) else { return nil }
+        return object.value(forKey: "accessibilityContainer") as? NSObject
+    }
+    var view: UIView? = control as? UIView
+    var container: NSObject? = control
+    while view == nil, let current = container, let next = parent(current) {
+        view = next as? UIView; container = next
+    }
+    while let current = view, !(current is UICollectionViewCell) { view = current.superview }
+    guard let cell = view as? UICollectionViewCell else { return false }
+    // A context-menu row carries its UIAction: run it as UIKit does, then close the menu.
+    for key in ["element", "menuElement"] where cell.responds(to: NSSelectorFromString(key)) {
+        guard let action = cell.value(forKey: key) as? UIAction else { continue }
+        let perform = NSSelectorFromString("performWithSender:target:")
+        guard action.responds(to: perform) else { break }
+        action.perform(perform, with: nil, with: nil)
+        func close(_ view: UIView) {
+            for interaction in view.interactions { (interaction as? UIContextMenuInteraction)?.dismissMenu() }
+            view.subviews.forEach(close)
+        }
+        UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows).forEach(close)
+        return true
+    }
+    var ancestor = cell.superview
+    while let current = ancestor, !(current is UICollectionView) { ancestor = current.superview }
+    guard let collection = ancestor as? UICollectionView, let path = collection.indexPath(for: cell),
+          let delegate = collection.delegate else { return false }
+    if delegate.collectionView?(collection, shouldSelectItemAt: path) == false { return false }
+    collection.selectItem(at: path, animated: false, scrollPosition: [])
+    delegate.collectionView?(collection, didSelectItemAt: path)
+    return true
 }
