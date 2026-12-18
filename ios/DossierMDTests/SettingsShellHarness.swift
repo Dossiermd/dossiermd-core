@@ -291,7 +291,8 @@ struct LiveSettingsShell: View {
 /// A menu action (SwiftUI Menu → UIContextMenu) or a selection list's row (the regular-width
 /// sidebar) is a row of a collection view and does not answer accessibilityActivate on a simulator
 /// without VoiceOver: select its row through the collection view's delegate, as a tap does.
-@MainActor func selectCollectionRow(_ control: NSObject) -> Bool {
+/// The collection-view cell that holds [control], an accessibility element or a view.
+@MainActor private func collectionCell(of control: NSObject) -> UICollectionViewCell? {
     // An accessibility element names its container through the informal protocol only.
     func parent(_ object: NSObject) -> NSObject? {
         if let element = object as? UIAccessibilityElement { return element.accessibilityContainer as? NSObject }
@@ -304,7 +305,11 @@ struct LiveSettingsShell: View {
         view = next as? UIView; container = next
     }
     while let current = view, !(current is UICollectionViewCell) { view = current.superview }
-    guard let cell = view as? UICollectionViewCell else { return false }
+    return view as? UICollectionViewCell
+}
+/// Runs a context-menu row's UIAction once the menu has gone; false when [control] is not one.
+@MainActor func performMenuRow(_ control: NSObject) -> Bool {
+    guard let cell = collectionCell(of: control) else { return false }
     // A context-menu row carries its UIAction. UIKit closes the menu and runs the action once the
     // menu has gone: an action that presents a sheet while the menu is still on screen is dropped.
     // Callers wait for the action's result.
@@ -318,11 +323,29 @@ struct LiveSettingsShell: View {
         }
         UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows).forEach(close)
         Task { @MainActor in
+            // Wait for the menu's own controller to go (a slow simulator takes longer than usual).
+            func menuShown() -> Bool {
+                UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows).contains { window in
+                    var controller = window.rootViewController
+                    while let next = controller?.presentedViewController {
+                        if NSStringFromClass(type(of: next)).contains("ContextMenu") { return true }
+                        controller = next
+                    }
+                    return false
+                }
+            }
             try? await Task.sleep(nanoseconds: 600_000_000)
+            for _ in 0..<60 where menuShown() { try? await Task.sleep(nanoseconds: 50_000_000) }
             action.perform(perform, with: nil, with: nil)
         }
         return true
     }
+    return false
+}
+
+@MainActor func selectCollectionRow(_ control: NSObject) -> Bool {
+    if performMenuRow(control) { return true }
+    guard let cell = collectionCell(of: control) else { return false }
     var ancestor = cell.superview
     while let current = ancestor, !(current is UICollectionView) { ancestor = current.superview }
     guard let collection = ancestor as? UICollectionView, let path = collection.indexPath(for: cell),

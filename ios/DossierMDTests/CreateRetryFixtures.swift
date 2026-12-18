@@ -188,7 +188,8 @@ enum CreateRetryFixtures {
                 control.setOn(!control.isOn, animated: false); control.sendActions(for: .valueChanged)
             } else {
                 let control = controls()[index]
-                guard control.accessibilityActivate() || selectCollectionRow(control) || (index == 0 && AlertActions.choose(label)) else { throw Failure.activation("\(id): \(label)") }
+                // A menu row runs its action once the menu has gone; activating it in place drops a sheet.
+                guard performMenuRow(control) || control.accessibilityActivate() || selectCollectionRow(control) || (index == 0 && AlertActions.choose(label)) else { throw Failure.activation("\(id): \(label)") }
             }
             await Task.yield()
         }

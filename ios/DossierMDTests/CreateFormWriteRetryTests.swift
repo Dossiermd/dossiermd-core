@@ -123,6 +123,8 @@ final class CreateFormWriteRetryTests: XCTestCase {
     /// locked, Retry visible — whose Retry resends the identical key and bytes.
     /// TWIN: Android CreateFormMemoryTest aPersonSwitchHidesAndReturnRestoresTheSameAttempt.
     @MainActor func testAPersonSwitchHidesTheReadingAndReturnRestoresTheSameAttempt() async throws {
+        // A slow simulator can take over a minute here.
+        executionTimeAllowance = 300
         try await runCase(journey: { window, _, site in
             site.lossAfterCommit(); try await site.submit()
             let first = site.wire()
@@ -415,8 +417,15 @@ final class CreateFormWriteRetryTests: XCTestCase {
                 func scrolls(_ view: UIView) -> [UIScrollView] {
                     (view as? UIScrollView).map { [$0] } ?? view.subviews.flatMap(scrolls)
                 }
-                // A presented sheet lays out at the shorter window on its next pass, not at once.
-                try await self.waitFor { root().layoutIfNeeded(); return scrolls(root()).contains { $0.contentSize.height > $0.bounds.height } }
+                // A presented sheet lays out at the shorter window on its next pass, not at once. An
+                // editor hosted as the window's own root follows the window only when told to.
+                window.rootViewController?.view.frame = window.bounds
+                do {
+                    try await self.waitFor { root().layoutIfNeeded(); return scrolls(root()).contains { $0.contentSize.height > $0.bounds.height } }
+                } catch {
+                    XCTFail("\(endpoint): nothing scrolls at a 300 pt window. Scroll views: \(scrolls(root()).map { "\(type(of: $0)) content \($0.contentSize.height) in \($0.bounds.height)" })")
+                    throw error
+                }
                 let scroll = try XCTUnwrap(scrolls(root()).first { $0.contentSize.height > $0.bounds.height })
                 XCTAssertTrue(scroll.isScrollEnabled, endpoint)
                 var ancestor: UIView? = scroll
@@ -427,6 +436,8 @@ final class CreateFormWriteRetryTests: XCTestCase {
     }
 
     @MainActor func testClinicalAssessmentHelpRemainsEnabledDuringSaveAndRecovery() async throws {
+        // A slow simulator can take over a minute here.
+        executionTimeAllowance = 300
         var spec = try XCTUnwrap(CreateRetryFixtures.specs.first { $0.endpoint == "/assessments" })
         let path = "/families/family-1/questionnaire-catalog"
         var catalog = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(try XCTUnwrap(spec.reads[path]).utf8)) as? [String: Any])

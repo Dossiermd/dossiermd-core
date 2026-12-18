@@ -174,7 +174,11 @@ import SwiftUI
         Spec(ids: ["ios:ios/DossierMD/Screens/JournalScreen.swift:JournalScreen:saveJournalEntry:2"],
             group: "tracking", endpoint: "/journal-entries", method: "PUT", response: marker, responseStatus: 200,
             fill: [.text("How was your day?", "A quiet fixture day · café")], submit: "Save today's entry",
-            view: { AnyView(JournalScreen(repo: $0.repo, session: $0.session, preselectMemberId: "m")) }),
+            view: { c in
+                // The person's own private prose is sealed with their journal key on the device.
+                VaultCustody.storeJournalKey("user-1", vkJournal: Data((0..<32).map { UInt8($0 + 7) }))
+                return AnyView(JournalScreen(repo: c.repo, session: c.session, preselectMemberId: "m"))
+            }),
         Spec(ids: ["ios:ios/DossierMD/Screens/SleepScreen.swift:SleepScreen:logSleep:2"], group: "tracking", endpoint: "/sleep-entries", response: marker, responseStatus: 200,
             prepare: [.tap("Log sleep")], fill: [.text("Journal", "Fixture night")], submit: "Save",
             view: { AnyView(SleepScreen(repo: $0.repo, session: $0.session, preselectMemberId: "m")) }),
@@ -358,9 +362,9 @@ import SwiftUI
     private static let newMember = #"{"id":"new-member","display_name":"Fixture relative","journal_visibility":"private"}"#
     private static let invitation = #"{"id":"invite-1","family_id":"family-1","created_at":"2026-10-20T12:00:00Z","email":"relative@example.test","role":"member","status":"pending","invite_url":"https://example.test/invite/fictional","expires_at":"2026-10-27T12:00:00Z"}"#
     private static let classEvent = #"{"id":"event-1","member_id":"m","event_type":"class","title":"Fixture class","scheduled_for":"2099-10-21","status":"scheduled","reminder_days_before":0,"created_at":"2026-10-20T12:00:00Z"}"#
-    private static let supplement = #"{"id":"supplement-1","member_id":"m","name":"Fixture supplement","active":true,"frequency":"daily","schedule":{"version":1,"pattern":"daily","slots":[{"id":"morning","time":"08:00","amount":1}],"remind":false}}"#
+    private static let supplement = #"{"id":"supplement-1","member_id":"m","name":"Fixture supplement","kind":"supplement","active":true,"frequency":"daily","schedule":{"version":1,"pattern":"daily","slots":[{"id":"morning","time":"08:00","amount":1}],"remind":false}}"#
     /// The same item tracking its supply.
-    private static let trackedSupplement = #"{"id":"supplement-1","member_id":"m","name":"Fixture supplement","active":true,"frequency":"daily","schedule":{"version":1,"pattern":"daily","slots":[{"id":"morning","time":"08:00","amount":1}],"remind":false},"supply":{"unit":"tablet","per_dose":1,"pack_size":30,"warn_days":7,"warn_left":5,"on_hand":23,"status":"ok","as_needed":false,"days_left":23,"beyond_horizon":false,"as_of":"2026-10-20"}}"#
+    private static let trackedSupplement = #"{"id":"supplement-1","member_id":"m","name":"Fixture supplement","kind":"supplement","active":true,"frequency":"daily","schedule":{"version":1,"pattern":"daily","slots":[{"id":"morning","time":"08:00","amount":1}],"remind":false},"supply":{"unit":"tablet","per_dose":1,"pack_size":30,"warn_days":7,"warn_left":5,"on_hand":23,"status":"ok","as_needed":false,"days_left":23,"beyond_horizon":false,"as_of":"2026-10-20"}}"#
     private static let panelFields: [Action] = [.text("Panel name", "Fixture panel"), .tap("Add analyte"), .text("Analyte name", "Fixture analyte"), .text("Value", "5.2"), .text("Unit", "mmol/L")]
     private static var decodedDocument: DocumentOut {
         try! JSONDecoder().decode(DocumentOut.self, from: Data(#"{"id":"doc-1","member_id":"m","filename":"fixture.pdf","content_type":"application/pdf","document_type":"lab_report","document_date":"2026-10-20","scan_status":"clean"}"#.utf8))
@@ -474,7 +478,7 @@ import SwiftUI
     private static let meal = #"{"id":"meal-1","name":"Fixture meal","meal":"breakfast","nutrients":{"calories":250},"created_at":"2026-10-20T12:00:00Z"}"#
     private static let immunization = #"{"id":"saved-1","member_id":"m","vaccine_code":"yellow_fever","dose_number":1,"given_on":"2026-10-20","provider":"Fixture clinic"}"#
     private static let pregnancy = #"{"id":"pregnancy-1","member_id":"m","started_on":"2026-06-01","due_date":"2027-03-08","active":true}"#
-    private static let reportTemplate = #"{"id":"template-1","member_id":"m","name":"Fixture template","sections":["records"],"created_at":"2026-10-20T12:00:00Z"}"#
+    private static let reportTemplate = #"{"id":"template-1","member_id":"m","name":"Fixture template","sections":["records"],"selection_policy_version":"doctor-v1","created_at":"2026-10-20T12:00:00Z"}"#
     private static let packReads = ["/families/family-1/condition-pack-catalog": #"{"packs":[{"key":"migraine","label":"Fixture migraine","symptom_kinds":["headache"],"checkin_fields":[{"key":"stress","label":"Stress","kind":"scale"}]}]}"#]
     private static func triggers(_ c: Context) -> AnyView {
         AnyView(TriggersPanel(repo: c.repo, session: c.session, fid: "family-1", memberId: "m", packKey: "migraine", recordId: nil, openCheckin: false))
@@ -534,7 +538,9 @@ import SwiftUI
             fill: [.text("Study name (e.g. Brain MRI 2024)", "Fixture collection")], submit: "Upload 1 file(s)", view: { documents($0) }),
         Spec(ids: ["ios:ios/DossierMD/Screens/Onboarding.swift:dispatch:uploadDocument:1"],
             group: "exercise_uploads", endpoint: "/documents", response: "[\(document)]",
-            prepare: [.tap("Next"), .tap("Skip step"), .tap("Skip step"), .tap("Skip step"), .tap("Choose a file"), .file("fixture.txt", Data("Fictional onboarding document".utf8))], submit: "Save", view: { onboarding($0) }),
+            prepare: [.tap("Next"), .tap("Skip step"), .tap("Skip step"), .tap("Skip step"), .tap("Choose a file"), .file("fixture.txt", Data("Fictional onboarding document".utf8))], submit: "Save",
+            // A saved document moves setup on to its goals screen.
+            successLabel: "What do you want to use DossierMD for?", view: { onboarding($0) }),
         Spec(ids: [
             "ios:ios/DossierMD/Screens/ParseDocumentScreen.swift:ExtractSection:logMeasurement:2",
         ], group: "exercise_uploads", endpoint: "/measurements", response: marker, responseStatus: 200,
