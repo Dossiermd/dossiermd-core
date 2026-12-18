@@ -31,8 +31,8 @@ to a tunnel.
 installation by itself. You install and upgrade by hand, from a release tag, after checking its
 signature.
 
-The project's release workflow signs a map of each release (`release.json`: the tag and the
-commit it names) with [cosign](https://docs.sigstore.dev/cosign/system_config/installation/),
+The project's release workflow signs a map of each release (`release.json`: the tag, the commit
+it names and the digest of every image it published) with [cosign](https://docs.sigstore.dev/cosign/system_config/installation/),
 under the identity of that workflow at that tag, and attaches it to the release as
 `release-envelope.zip`. To check one you need cosign 3 or later, `jq`, `unzip` and a clone of
 this repository with the tags fetched (`git fetch --tags`). Download the asset with the GitHub
@@ -43,7 +43,7 @@ VERSION=v0.2.0   # the release you want
 gh release download "$VERSION" --repo Dossiermd/dossiermd-core --pattern release-envelope.zip
 unzip release-envelope.zip -d envelope
 SOURCE_SHA=$(jq -r .source_sha envelope/release.json)
-SIGNER=https://github.com/Dossiermd/dossiermd-core/.github/workflows/release-sign.yml@refs/tags/$VERSION
+SIGNER=https://github.com/Dossiermd/dossiermd-core/.github/workflows/publish-release.yml@refs/tags/$VERSION
 ISSUER=https://token.actions.githubusercontent.com
 
 # The map was signed by the release workflow for that tag, at that commit:
@@ -58,9 +58,10 @@ cosign verify-blob --bundle envelope/release.sigstore.json \
 git rev-parse "$VERSION^{commit}"            # must equal $SOURCE_SHA
 ```
 
-If any check fails, do not use the release. The project publishes no prebuilt images: a Compose
-installation builds its images from the checkout, so the commit is what you check.
-[Verify a release](devdocs/docs/how-to/security/verify-a-release.md) has the full steps.
+If any check fails, do not use the release. Each release also publishes signed images for amd64
+and arm64 at `ghcr.io/dossiermd/dossiermd-<name>`, which you can pull instead of building.
+[Verify a release](devdocs/docs/how-to/security/verify-a-release.md) has the full steps, including
+how to check an image.
 
 [Upgrade to a new release](devdocs/docs/how-to/self-hosting/upgrade.md) is the full procedure
 (back up first), and [Verify a release](devdocs/docs/how-to/security/verify-a-release.md)

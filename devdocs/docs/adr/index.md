@@ -180,7 +180,8 @@ or address.
 | 0047 | [Documents are parsed in a restricted runner on a separate host](/adr/0047-restricted-parser-runner) | 2026-10-20 |
 | 0048 | [An enforced Content Security Policy, generated at build time, with one owner per header](/adr/0048-enforced-content-security-policy) | 2026-10-22 |
 | 0053 | [A security operations console for operators, off by default](/adr/0053-security-operations-console) | 2026-11-08 |
-| 0064 | [Public releases are signed in the public repository, from the release tag](/adr/0064-public-releases-signed-from-tags) | 2026-12-13 |
+| 0064 | [Public releases are signed in the public repository, from the release tag](/adr/0064-public-releases-signed-from-tags) (superseded by [ADR-0069](/adr/0069-signed-multi-architecture-release-images)) | 2026-12-13 |
+| 0069 | [Public releases publish signed multi-architecture images](/adr/0069-signed-multi-architecture-release-images) | 2026-12-17 |
 | 0070 | [Python dependencies are one uv workspace with one hash lock](/adr/0070-python-dependencies-in-a-uv-workspace) | 2026-12-17 |
 
 ### All records in number order
@@ -250,8 +251,9 @@ or address.
 | 0061 | [Outward shares are sealed on a member's device](/adr/0061-device-sealed-outward-sharing) | 2026-12-05 |
 | 0062 | [Clients state their version and capabilities, and the server can require a minimum version](/adr/0062-client-version-signal-and-minimum-version) | 2026-12-05 |
 | 0063 | [Public core in two repositories, with the public one canonical](/adr/0063-public-core-in-two-repositories) (licence set by [ADR-0065](/adr/0065-source-available-under-polyform-shield)) | 2026-12-08 |
-| 0064 | [Public releases are signed in the public repository, from the release tag](/adr/0064-public-releases-signed-from-tags) | 2026-12-13 |
+| 0064 | [Public releases are signed in the public repository, from the release tag](/adr/0064-public-releases-signed-from-tags) (superseded by [ADR-0069](/adr/0069-signed-multi-architecture-release-images)) | 2026-12-13 |
 | 0065 | [The public code is source-available under the PolyForm Shield License](/adr/0065-source-available-under-polyform-shield) | 2026-12-13 |
 | 0066 | [The phone apps connect to a server address the person types](/adr/0066-phone-apps-connect-to-your-own-server) | 2026-12-14 |
 | 0067 | [An encrypted field's associated data names its column](/adr/0067-column-bound-field-context) | 2026-12-14 |
+| 0069 | [Public releases publish signed multi-architecture images](/adr/0069-signed-multi-architecture-release-images) | 2026-12-17 |
 | 0070 | [Python dependencies are one uv workspace with one hash lock](/adr/0070-python-dependencies-in-a-uv-workspace) | 2026-12-17 |

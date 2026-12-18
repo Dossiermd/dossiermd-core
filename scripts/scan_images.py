@@ -8,6 +8,8 @@ images in use are looked at again.
     scan_images.py --release-json release.json            # every image a release map lists
     scan_images.py --compose docker-compose.yml           # every digest-pinned compose image
     scan_images.py --built kms                            # one image this repository builds
+    scan_images.py --names                                # the names of BUILT (release workflow)
+    scan_images.py --dockerfile kms                       # its Dockerfile and build target
 
 ``--built`` builds one image of ``BUILT`` from the checkout, saves it to an archive and scans
 the archive: the images a Compose install builds itself are never pulled, so a scan by
@@ -40,8 +42,8 @@ from pathlib import Path
 TRIVY = (
     "aquasec/trivy:0.69.3@sha256:bcc376de8d77cfe086a917230e818dc9f8528e3c852f7b1aff648949b6258d1c"
 )
-# A deployment that builds its own images publishes them under the repository owner on GHCR
-# (the Actions variable). This repository publishes no images; "example" is a placeholder.
+# Released images are published under the repository owner on GHCR (the Actions variable), as
+# ghcr.io/<owner>/dossiermd-<name>. "example" is a placeholder outside Actions.
 _OWNER = os.environ.get("GITHUB_REPOSITORY_OWNER", "example").lower()
 OWN_NAMESPACE = f"ghcr.io/{_OWNER}/"
 _DIGEST = r"@sha256:[0-9a-f]{64}"
@@ -218,8 +220,20 @@ def main(argv: list[str] | None = None) -> int:
     source.add_argument("--release-json")
     source.add_argument("--compose")
     source.add_argument("--built", choices=sorted(BUILT), help="build and scan this image")
-    parser.add_argument("--cache", required=True, help="a directory for Trivy's database")
+    # For the release workflow, which builds the images itself: no scan, no cache.
+    source.add_argument("--names", action="store_true", help="print the names of BUILT")
+    source.add_argument("--dockerfile", choices=sorted(BUILT), help="print its file and target")
+    parser.add_argument("--cache", help="a directory for Trivy's database")
     args = parser.parse_args(argv)
+    if args.names:
+        print("\n".join(sorted(BUILT)))
+        return 0
+    if args.dockerfile:
+        dockerfile, target = BUILT[args.dockerfile]
+        print(f"dockerfile={dockerfile}\ntarget={target or ''}")
+        return 0
+    if not args.cache:
+        parser.error("--cache is required to scan")
     cache = Path(args.cache).resolve()
     if args.built:
         try:

@@ -25,7 +25,7 @@ INERT = re.compile(
     r"|[^\n]*\.md$"
     r"|\.github/ISSUE_TEMPLATE/"
     r"|\.github/scripts/cla[^/]*$"
-    r"|\.github/workflows/(cla|docs-pages|sast|security|image-scan|release-sign|catalog-releases"
+    r"|\.github/workflows/(cla|docs-pages|sast|security|image-scan|publish-release|catalog-releases"
     r"|cache-warm|ios[^/]*)\.yml$"
     r")"
 )
