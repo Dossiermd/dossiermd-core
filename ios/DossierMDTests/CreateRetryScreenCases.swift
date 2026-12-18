@@ -37,6 +37,8 @@ import SwiftUI
             // Setup records each finished step on the account.
             followingPatches: ["/me": Context.me],
             prepare: [.tap("Next")], fill: [.text("Their name", "Fixture relative"), .tap("Father")], submit: "Save",
+            // A saved person moves setup on to its records step.
+            successLabel: "Record a condition, medication or allergy",
             view: { onboarding($0) }),
         Spec(ids: ["ios:ios/DossierMD/Screens/Onboarding.swift:OnboardRecordForm:createRecord:1"],
             group: "people", endpoint: "/records", response: record,
@@ -397,7 +399,7 @@ import SwiftUI
             view: { AnyView(AssessmentsScreen(repo: $0.repo, session: $0.session, preselectMemberId: "m")) }),
         Spec(ids: ["ios:ios/DossierMD/Screens/AssessmentsScreen.swift:MoodCheckinCard:logMeasurement:2"],
             group: "clinical", endpoint: "/measurements", response: marker, responseStatus: 200,
-            reads: questionnaireReads, submit: "Mood 7 of 10",
+            reads: questionnaireReads, submit: "Mood 7 of 10", successLabel: "Saved — refreshing before another edit",
             view: { AnyView(AssessmentsScreen(repo: $0.repo, session: $0.session, preselectMemberId: "m")) }),
         Spec(ids: ["ios:ios/DossierMD/Screens/WorkoutEditor.swift:AddWorkoutDialog:createAssessment:1"],
             group: "exercise_uploads", endpoint: "/assessments", response: assessment,

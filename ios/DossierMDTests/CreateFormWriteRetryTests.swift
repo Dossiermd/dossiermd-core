@@ -508,8 +508,7 @@ final class CreateFormWriteRetryTests: XCTestCase {
             XCTAssertEqual(site.wire().count, 1)
             try await site.retry()
             XCTAssertEqual(site.wire().first, site.wire().last)
-            XCTAssertFalse(self.accessible(window).contains { $0.accessibilityLabel == "Fixture Person · Fixture vaccine" },
-                "the recovered write must clear its pending line")
+            try await self.waitFor { !self.accessible(window).contains { $0.accessibilityLabel == "Fixture Person · Fixture vaccine" } }
         }) { window, repo in CreateRetryFixtures.make(spec, id: spec.ids[0], window: window, repo: repo) }
     }
 

@@ -208,12 +208,13 @@ enum CreateRetryFixtures {
                 if let value, let typed = named.first(where: { text($0) == value }) { return typed }
                 return named.first { text($0).isEmpty } ?? named[0]
             }
-            // A multi-line field (MultilineField) is a UITextView with no label of its own: its
-            // FieldChrome caption sits just above it. Take the nearest text view below that caption.
+            // A multi-line field (MultilineField) is a UITextView with no label of its own, and a
+            // captioned single-line field carries only its example as placeholder: the FieldChrome
+            // caption sits just above either. Take the nearest shown field below that caption.
             guard let caption = all.first(where: { $0.accessibilityLabel == label && !($0 is UIView) }) else { return nil }
             let top = caption.accessibilityFrame.maxY
-            return all.compactMap { $0 as? UITextView }
-                .filter { $0.window != nil && $0.accessibilityFrame.minY >= top - 2 }
+            return all.compactMap { ($0 as? UITextView) ?? ($0 as? UITextField) }
+                .filter { isShown($0) && $0.accessibilityFrame.minY >= top - 2 }
                 .min { $0.accessibilityFrame.minY < $1.accessibilityFrame.minY }
         }
 
@@ -343,33 +344,39 @@ enum CreateRetryFixtures {
 
         /// A real completion transition, never just the error disappearing at begin().
         func finished(_ spec: Spec, context: Context, editor: UIViewController?) -> Bool {
+            completion(spec, context: context, editor: editor) != nil
+        }
+
+        /// What says the editor finished, or nil while it has not.
+        func completion(_ spec: Spec, context: Context, editor: UIViewController?) -> String? {
             let all = elements()
             guard !all.contains(where: { $0.accessibilityLabel == KEYED_WRITE_UNKNOWN ||
-                ($0.accessibilityLabel == "Retry" && $0.accessibilityTraits.contains(.button)) }) else { return false }
-            if context.completions > 0 { return true }
-            if let editor, editor !== window.rootViewController, editor.presentingViewController == nil { return true }
+                ($0.accessibilityLabel == "Retry" && $0.accessibilityTraits.contains(.button)) }) else { return nil }
+            if context.completions > 0 { return "the screen's completion callback ran" }
+            if let editor, editor !== window.rootViewController, editor.presentingViewController == nil { return "the editor was dismissed" }
             // A field a lazy stack has not built (scrolled away) says nothing either way: judge
             // by the fields on screen, else by the submit control below.
-            let fields = inputs.compactMap { label, value -> (UIView, String)? in
+            let fields = inputs.compactMap { label, value -> (String, UIView, String)? in
                 guard let view = input(label, holding: value), view.window != nil else { return nil }
-                return (view, value)
+                return (label, view, value)
             }
             // A field emptied of what was typed means the editor reset or moved on to its next step.
-            if fields.contains(where: { view, value in
+            if let emptied = fields.first(where: { _, view, value in
                 !value.isEmpty && ((view as? UITextField)?.text ?? (view as? UITextView)?.text ?? "").isEmpty
-            }) { return true }
+            }) { return "\(emptied.0) was emptied" }
             if !fields.isEmpty {
-                return fields.allSatisfy { view, _ in
+                let editable = fields.allSatisfy { _, view, _ in
                     if let field = view as? UITextField { return field.isEnabled }
                     if let field = view as? UITextView { return field.isEditable }
                     return false
                 }
+                return editable ? "the fields are editable again: \(fields.map(\.0))" : nil
             }
             // The first control of that name is the one tapped (tap's index 0): a list with a row
             // button per item ("Mark given today") keeps the other rows enabled throughout.
             let label = spec.successLabel ?? spec.submit
-            guard let control = all.first(where: { $0.accessibilityLabel == label }) else { return false }
-            return !control.accessibilityTraits.contains(.notEnabled)
+            guard let control = all.first(where: { $0.accessibilityLabel == label }) else { return nil }
+            return control.accessibilityTraits.contains(.notEnabled) ? nil : "\(label) is enabled"
         }
     }
 
@@ -436,7 +443,8 @@ enum CreateRetryFixtures {
                 defer { acknowledgement.release() }
                 try await driver.wait("second response held at the transport boundary") { acknowledgement.isPending }
                 driver.assertLocked()
-                XCTAssertFalse(driver.finished(spec, context: context, editor: editor), "\(id): cannot finish before ACK")
+                let early = driver.completion(spec, context: context, editor: editor)
+                XCTAssertNil(early, "\(id): cannot finish before ACK")
                 acknowledgement.release()
                 try await driver.wait("actual editor completion after ACK") { driver.finished(spec, context: context, editor: editor) }
                 for endpoint in spec.precedingWrites.keys {
