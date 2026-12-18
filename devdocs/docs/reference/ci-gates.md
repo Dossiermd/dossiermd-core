@@ -16,49 +16,64 @@ Release and deployment workflows are not checks on contributions and are not lis
 
 ## How the gates fit together
 
-There are two kinds of workflow:
+There are three kinds of workflow:
 
-- **Pre-merge gates** trigger on `pull_request` (opened, synchronised, reopened, and marked
-  ready for review). They are the only checks that can block a merge, because a required status
-  check is satisfied only by a run in the pull request's own status rollup.
+- **The pre-merge workflow**, [ci.yml](gh:.github/workflows/ci.yml), triggers on `pull_request`
+  (opened, synchronised, reopened, and marked ready for review). It calls every pre-merge lane
+  below as a reusable workflow, so a pull request starts one workflow run.
 - **Scheduled and manual workflows** run on a timer or by hand. They report problems that no
   single pull request introduces, such as a newly published vulnerability.
+- **The cache warmer**, [cache-warm.yml](gh:.github/workflows/cache-warm.yml), fills the uv, npm
+  and Gradle caches on `main`. A pull request can read caches saved on the default branch but
+  not those of another pull request, and no lane runs on `main` itself, so without it every
+  pull request would start cold.
 
-Two rules apply to every pre-merge gate:
+Rules for the pre-merge workflow:
 
-- **Draft pull requests skip them.** The skip is a job-level condition. Marking the pull request
-  ready (`gh pr ready <number>`) triggers `ready_for_review`, which runs every gate on the head
-  commit; every later push runs them again.
-- **Path scoping happens inside the job, never at job level.** A gate whose scope step finds no
-  relevant files finishes in seconds and still reports a check, so a required check never waits
-  forever.
+- **One required check.** The last job, **CI passed**, needs every lane and fails unless each
+  one succeeded or was skipped. Branch protection requires it and the CLA check, and nothing
+  else, so a lane can be added, renamed or skipped without editing the ruleset.
+- **Draft pull requests skip it.** Marking the pull request ready (`gh pr ready <number>`)
+  triggers `ready_for_review`, which runs every lane on the head commit; every later push runs
+  them again.
+- **A newer push cancels the older run** of the same pull request.
+- **Lanes skip what a pull request does not touch.** Most lanes scope themselves in a first step
+  and finish in seconds when nothing relevant changed. The **Changes** job
+  ([scripts/ci_changes.py](gh:scripts/ci_changes.py)) skips the two built-browser lanes when a
+  pull request changes only documentation, `devdocs/`, the phone apps or workflows those lanes
+  do not run. A skipped lane counts as passed for **CI passed**.
 
-Each pre-merge gate can also be started by hand on any branch (`workflow_dispatch`), by someone
-with write access to the repository.
-
-The project's rule is that every pre-merge gate that runs must pass before merge.
+The workflow can also be started by hand on any branch (`workflow_dispatch`), by someone with
+write access to the repository; a manual run skips no lane by path.
 
 ## Summary
 
-| Check (as shown on the pull request) | Workflow | Trigger | Path-scoped | Blocks merge |
-| --- | --- | --- | --- | --- |
-| Offline archive viewer (lint + build + dist freshness + tests + e2e) | `viewer-gate.yml` | pull request | yes | yes |
-| Pre-merge / Backend (lint + types + tests + coverage) | `backend-gate.yml` → `backend.yml` | pull request | yes | yes |
-| Pre-merge PostgreSQL / Security races and foundation admission | `backend-gate.yml` → `backend-pg-security.yml` | pull request | no | yes |
-| Pre-merge / Android (lint + unit tests + coverage + assemble) | `android-gate.yml` → `android.yml` | pull request | yes | yes |
-| Pre-merge / Web SPA (lint + build + coverage + storybook) | `web-gate.yml` → `web.yml` | pull request | yes | yes |
-| Pre-merge / Web built browser | `web-browser-gate.yml` → `web-browser.yml` | pull request | no | yes |
-| Clinical correctness (mixed units across outputs) | `clinical-correctness-gate.yml` | pull request | no | yes |
-| browser-session-policy | `browser-session-policy.yml` | pull request | no | yes |
-| sharing-portability-browser | `sharing-portability-browser-gate.yml` | pull request | yes | yes |
-| Secret scan (pull request commits) | `secret-scan.yml` | pull request | no | yes |
-| OpenAPI compatibility (released clients) | `api-compat-gate.yml` | pull request | no | yes |
-| Docs site (links + prose + types + lab tests + build) | `docs-gate.yml` | pull request | yes | yes |
-| Security scans | `security.yml` | weekly, manual | no | no |
-| Semgrep | `sast.yml` | manual | no | no |
-| iOS build (compile shakeout, manual) | `ios-build.yml` | manual | no | no |
-| Clinical correctness (real-stack browser) | `clinical-browser-gate.yml` | manual | no | no |
-| Catalog releases | `catalog-releases.yml` | monthly, manual | no | no |
+Every lane below runs inside `ci.yml`, so each check on a pull request is shown as
+`<lane> / <job>`.
+
+| Lane | Workflow | Path-scoped |
+| --- | --- | --- |
+| Offline archive viewer | `viewer-gate.yml` | yes |
+| Backend, including the PostgreSQL security lane | `backend.yml` → `backend-pg-security.yml` | yes |
+| Android | `android.yml` | yes |
+| Web SPA, unit test shards and coverage | `web.yml` | yes |
+| Web built browser | `web-browser.yml` | yes (Changes job) |
+| Browser session policy | `browser-session-policy.yml` | yes (Changes job) |
+| Clinical correctness | `clinical-correctness-gate.yml` | no |
+| Sharing portability browser | `sharing-portability-browser-gate.yml` | yes |
+| Secret scan | `secret-scan.yml` | no |
+| OpenAPI compatibility | `api-compat-gate.yml` | no |
+| Docs site | `docs-gate.yml` | yes |
+| **CI passed** (the required check) | `ci.yml` | no |
+
+| Workflow | Trigger | Blocks merge |
+| --- | --- | --- |
+| `security.yml` | weekly, manual | no |
+| `sast.yml` | manual | no |
+| `ios-build.yml` | manual | no |
+| `clinical-browser-gate.yml` | manual | no |
+| `catalog-releases.yml` | monthly, manual | no |
+| `cache-warm.yml` | push to `main` (lockfiles), twice weekly, manual | no |
 
 ## Pre-merge gates
 
@@ -83,13 +98,14 @@ Workflow: [viewer-gate.yml](gh:.github/workflows/viewer-gate.yml).
 
 ### Backend
 
-Workflow: [backend-gate.yml](gh:.github/workflows/backend-gate.yml), which calls
-[backend.yml](gh:.github/workflows/backend.yml).
+Workflow: [backend.yml](gh:.github/workflows/backend.yml).
 
 - **Scope:** runs for changes to backend code, tests, migrations, scripts, dependency inputs,
   workflows and a set of documents that tests read. A change only to client folders (`web/`,
-  `admin/`, `viewer/`, `shared/`, `android/`, `ios/`) runs only the test files that read
-  client sources, chosen by [scripts/select_backend_tests.py](gh:scripts/select_backend_tests.py).
+  `admin/`, `viewer/`, `shared/`, `android/`, `ios/`) or to workflows the backend does not run
+  runs only the test files that read those sources, chosen by
+  [scripts/select_backend_tests.py](gh:scripts/select_backend_tests.py). A change to the backend
+  workflows, `ci.yml` or a Python script under `.github/scripts/` runs everything.
 - **Runs:**
   - the decimal-input and formatting boundary checks
   - `ruff check .` and `ruff format --check .` (blocking)
@@ -106,14 +122,17 @@ Workflow: [backend-gate.yml](gh:.github/workflows/backend-gate.yml), which calls
 
 ### Backend, PostgreSQL security lane
 
-Workflow: [backend-pg-security.yml](gh:.github/workflows/backend-pg-security.yml), called by the
-backend gate.
+Workflow: [backend-pg-security.yml](gh:.github/workflows/backend-pg-security.yml), called by
+[backend.yml](gh:.github/workflows/backend.yml) as its **PostgreSQL** job.
+
+- **Scope:** runs whenever the backend runs its full suite; a pull request that selects only the
+  client-reading test files skips it.
 
 - **Runs:** on a real PostgreSQL 16 (the pgvector image) and a real Redis, after `python -m app.cli migrate`:
   the tests marked `pg_race`, `foundation_redis`, `security_foundation` and `parser_runtime`. They
   cover synchronised PostgreSQL race interleavings, Redis admission scripts, route-policy
   evidence, migration proofs and the isolated document parser runtime. The selection is split
-  over four shards; a final job merges their evidence and checks the selection as a whole.
+  over eight shards; a final job merges their evidence and checks the selection as a whole.
 - **Needs:** Docker, root, a dedicated Docker engine for the parser, and the parser and restore
   images built from the checkout.
 - **Run locally:** the full lane is not practical on a workstation. Single files run against a
@@ -123,8 +142,7 @@ backend gate.
 
 ### Android
 
-Workflow: [android-gate.yml](gh:.github/workflows/android-gate.yml), which calls
-[android.yml](gh:.github/workflows/android.yml).
+Workflow: [android.yml](gh:.github/workflows/android.yml).
 
 - **Scope:** runs when the pull request changes `android/`, `scripts/`, `web/src/`,
   `viewer/src/`, `shared/src/`, the iOS app sources, `openapi.json`, the country format data or
@@ -132,31 +150,33 @@ Workflow: [android-gate.yml](gh:.github/workflows/android-gate.yml), which calls
 - **Runs:** [scripts/check_kotlin_sources.py](gh:scripts/check_kotlin_sources.py) (package matches folder,
   no binary bytes, no logcat in shipped code),
   [scripts/check_android_dtos.py](gh:scripts/check_android_dtos.py) (no hand-written DTO field the
-  contract dropped), then one Gradle command on JDK 17:
-  `./gradlew --no-daemon lintDebug createDebugUnitTestCoverageReport assembleDebug verifyRoborazziDebug`.
-  That is lint, the JVM unit tests with coverage (including `TwinLogicTest`), the debug build of
-  the phone and watch apps, and the screenshot tests against the committed goldens.
-- **Run locally:** the same Gradle command in `android/`, and the two Python scripts from the
-  repository root.
+  contract dropped), then parallel Gradle jobs on JDK 17: `lintDebug`, `assembleDebug` (the
+  debug build of the phone and watch apps), and the JVM unit tests (including `TwinLogicTest`)
+  with the screenshot tests against the committed goldens (`verifyRoborazziDebug`), split by test
+  class into six jobs with `-Pdm.testShard=N/6`. A last job merges the shards' coverage data into
+  one JaCoCo report. Every Gradle run but the tests' uses the build cache, which `cache-warm.yml` keeps filled
+  from the default branch.
+- **Run locally:** `./gradlew lintDebug createDebugUnitTestCoverageReport assembleDebug verifyRoborazziDebug`
+  in `android/` (without `-Pdm.testShard` every test class runs), and the two Python scripts from
+  the repository root.
 
 ### Web SPA
 
-Workflow: [web-gate.yml](gh:.github/workflows/web-gate.yml), which calls
-[web.yml](gh:.github/workflows/web.yml).
+Workflow: [web.yml](gh:.github/workflows/web.yml).
 
 - **Always runs:** the decimal-input and patient formatting checks.
 - **Scope:** the rest runs when the pull request changes `web/`, `shared/`, `viewer/`, `brand/`,
   `scripts/`, the shared test fixtures in `tests/fixtures/`, `app/data/`, the committed viewer
   dist, `openapi.json`, the root `package.json` or lockfile, or the web workflows.
 - **Runs:** brand asset tests, `lint:css`, `build` (contrast check, type check and Vite build),
-  the vitest suite with its coverage floors (`test:coverage`), the page stories (`test:pages`)
-  and the Storybook build.
+  the page stories (`test:pages`) and the Storybook build in one job. Beside it the vitest suite
+  runs in four shards (`--shard`, blob reports); a last job merges their reports and holds the
+  coverage floors over the whole suite, the same floors `test:coverage` holds locally.
 - **Run locally:** the web section of [Run the tests](../how-to/contributing/run-the-tests.md#web-app).
 
 ### Web built browser
 
-Workflow: [web-browser-gate.yml](gh:.github/workflows/web-browser-gate.yml), which calls
-[web-browser.yml](gh:.github/workflows/web-browser.yml).
+Workflow: [web-browser.yml](gh:.github/workflows/web-browser.yml).
 
 - **Runs:** [.github/scripts/web-browser-gate.sh](gh:.github/scripts/web-browser-gate.sh). It
   starts a disposable Compose project (PostgreSQL, Redis, API, worker) with fresh random secrets,

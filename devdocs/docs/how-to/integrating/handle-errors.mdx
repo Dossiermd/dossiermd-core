@@ -42,7 +42,7 @@ oversized body (`413`) and errors from your reverse proxy. Handle any non-2xx an
 | 409 | `conflict` | A clash, for example a write with the same `Idempotency-Key` still running | Wait a second, then retry the same request with the same key. |
 | 413 | `payload_too_large`, or no `error` object | The body is too large (JSON bodies are capped at 8 MiB) | Send less per request, for example a smaller batch. |
 | 422 | `validation_error` or a specific code | The request failed validation | Fix the request. See [Specific codes](#specific-codes). |
-| 428 | `error` | The family is a [zero-standing-key family](../../explanation/security/encryption-model.md#zero-standing-key-families) and the server could not open it for this request. Either too much data added without a key is waiting (for example by a write-only token or a connected service), or the token's copy of the family key no longer matches | Stop and tell the person. A member opening the app clears waiting data; if the refusal continues, ask for a new token. Do not retry in a loop. |
+| 428 | a specific code | The family is a [zero-standing-key family](../../explanation/security/encryption-model.md#zero-standing-key-families) and the server could not open it for this request. Either too much data added without a key is waiting (for example by a write-only token or a connected service), or the token's copy of the family key no longer matches. See [Specific codes](#specific-codes) | Stop and tell the person. A member opening the app clears waiting data; if the refusal continues, ask for a new token. Do not retry in a loop. |
 | 429 | `rate_limited` | The token's rate limit is spent | Wait for `Retry-After` seconds. See [Work within rate limits](stay-within-rate-limits.mdx). |
 | 503 | `kms_busy`, `restore_replay_pending` or `restore_gate_busy` | The server is busy or recovering | Wait for `Retry-After` seconds, then retry. |
 | Other 5xx | varies | The server or the proxy failed | Retry later with backoff. Use an `Idempotency-Key` on writes. |
@@ -72,6 +72,9 @@ These codes appear in `error.code` in place of the generic one. Each operation's
 | `invalid_history_cursor` | 422 | A lab page cursor does not belong to this list; start again without it |
 | `history_page_too_large` | 422 | One lab panel alone is over the page budget |
 | `measurement_data_unreadable` | 409 | Stored measurement data could not be read |
+| `vault_pending_batches` | 428 | Too much data added without the family key is waiting; a member opening the app clears it |
+| `vault_key_epoch_mismatch` | 428 | The family's keys changed after the token was made; ask for a new token |
+| `vault_locked` | 428 | The token holds no copy of the family key, so it cannot read this family's data; ask for a new token |
 | `kms_busy` | 503 | The key service is busy; wait for `Retry-After` seconds |
 
 ## Handle errors in code

@@ -6,34 +6,39 @@ FROM scratch AS extensions
 # Pinned by digest (supply-chain). Re-resolve: docker buildx imagetools inspect python:3.14-slim
 FROM python:3.14-slim@sha256:9aaa474097d094040649f2162a627c0049b408f52138d980916788d80f04802f AS dependencies
 
-ENV PIP_NO_CACHE_DIR=1 \
-    PIP_DISABLE_PIP_VERSION_CHECK=1
+# The installer, pinned by digest (supply-chain), only in this build stage. Its version is
+# pyproject.toml's required-version. Re-resolve: docker buildx imagetools inspect ghcr.io/astral-sh/uv:<version>
+COPY --from=ghcr.io/astral-sh/uv:0.12.12@sha256:73d2665b478d8fa2de1cf105c6841f8e9cb6b09e568fc7700440c09f8fcd7ac4 /uv /usr/local/bin/uv
+ENV UV_NO_CACHE=1 \
+    UV_PYTHON_DOWNLOADS=never
 
 WORKDIR /srv
-COPY requirements-build.txt requirements.txt ./
-# Build backends stay in this stage. The venv can use them to build dkimpy, while
-# --ignore-installed ensures every runtime dependency is copied into the venv.
-RUN pip install --require-hashes --no-deps -r requirements-build.txt \
-    && python -m venv --system-site-packages --without-pip /opt/venv
-# Copy only the audited installer into the venv; build backends stay in this stage.
-RUN awk '/^pip==/{printing=1} printing && /^[^ ]/ && !/^pip==/{exit} printing{print}' requirements-build.txt > /tmp/pip.txt \
-    && grep -q '^pip==' /tmp/pip.txt \
-    && python -m pip --python /opt/venv install --require-hashes --no-deps --ignore-installed -r /tmp/pip.txt \
-    && /opt/venv/bin/python -m pip --version | grep -q ' from /opt/venv/'
-# RapidOCR declares headless OpenCV; the lock and --no-deps guard against GUI OpenCV.
+# The workspace and its one lock. uv.lock holds a hash for every artifact; each install
+# below takes the exact, hash-checked set it exports and resolves nothing.
+COPY pyproject.toml uv.lock ./
+COPY kms/pyproject.toml ./kms/
+COPY ai/pyproject.toml ./ai/
+# Build backends (the lock's build group) stay in this stage. The venv sees them through
+# its system site-packages to build dkimpy and this project without build isolation, while
+# --reinstall ensures every runtime dependency is copied into the venv itself.
+RUN uv export --quiet --frozen --only-group build --no-emit-project -o /tmp/build.txt \
+    && uv pip install --system --require-hashes --no-deps -r /tmp/build.txt \
+    && uv venv --system-site-packages /opt/venv
+# RapidOCR declares headless OpenCV; the lock overrides GUI OpenCV away.
 # [s3] includes boto3 for the production blob store (app/services/blobstore.py).
-RUN python -m pip --python /opt/venv install --require-hashes --no-deps --no-build-isolation --ignore-installed -r requirements.txt
+RUN uv export --quiet --frozen --extra s3 --no-emit-project -o /tmp/runtime.txt \
+    && uv pip install --python /opt/venv --require-hashes --no-deps --no-build-isolation --reinstall --compile-bytecode -r /tmp/runtime.txt
 # An extension's own hash locks (requirements*.txt at the root of the extensions context, e.g.
 # a billing library), on top of the core lock. None in a core build.
 COPY --from=extensions / /tmp/extensions/
 RUN for lock in /tmp/extensions/requirements*.txt; do \
         [ -f "$lock" ] || continue; \
-        python -m pip --python /opt/venv install --require-hashes --no-deps --ignore-installed -r "$lock"; \
+        uv pip install --python /opt/venv --require-hashes --no-deps --reinstall --compile-bytecode -r "$lock"; \
     done
 # pyproject.toml names LICENSE and NOTICE as license-files: the install reads them.
-COPY pyproject.toml LICENSE NOTICE ./
+COPY LICENSE NOTICE ./
 # Install metadata before the source exists, leaving only /srv/app importable.
-RUN python -m pip --python /opt/venv install --no-deps --no-build-isolation .
+RUN uv pip install --python /opt/venv --no-deps --no-build-isolation .
 
 # PostgreSQL 16 client tools for the worker's nightly regional backup (app/backup/regional.py):
 # pg_dump must be the managed server's major version (a newer one writes archives a PG16
@@ -59,13 +64,11 @@ RUN mkdir -p /opt/pg16/bin /opt/pg16/lib /opt/pg16/copyright \
 FROM python:3.14-slim@sha256:9aaa474097d094040649f2162a627c0049b408f52138d980916788d80f04802f
 
 ENV PYTHONUNBUFFERED=1 \
-    PIP_NO_CACHE_DIR=1 \
-    PIP_DISABLE_PIP_VERSION_CHECK=1 \
     PATH="/opt/venv/bin:$PATH"
 
 WORKDIR /srv
 
-# The venv supplies the audited pip; remove the base interpreter's bundled copy.
+# Nothing installs at runtime; remove the base interpreter's bundled, unpinned pip.
 RUN /usr/local/bin/python -m pip uninstall --yes pip
 
 # tesseract + poppler power the optional OCR fallback (image-only PDFs / image uploads).

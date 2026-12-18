@@ -107,6 +107,24 @@ async def _raw_window_too_large(request: Request, exc: MeasurementReadTooLarge) 
     )
 
 
+# The sentences a token gets for the key boundary's 428 codes; the error guide
+# (devdocs handle-errors.mdx, "Specific codes") lists the same codes.
+_VAULT_REFUSAL_MESSAGES = {
+    "vault_pending_batches": (
+        "Too much data added without the family key is waiting. "
+        "A member opening the app clears it; do not retry in a loop."
+    ),
+    "vault_key_epoch_mismatch": (
+        "This family's keys changed after the token was made. Ask for a new token."
+    ),
+    "vault_locked": (
+        "This token holds no copy of the family key, so it cannot open this family's data. "
+        "Ask for a new token."
+    ),
+}
+_VAULT_REFUSAL_FALLBACK = "The server could not open this family's data for this request."
+
+
 @api_v1.exception_handler(StarletteHTTPException)
 async def _stable_error_shape(request: Request, exc: StarletteHTTPException) -> JSONResponse:
     """One stable JSON error shape across the public surface:
@@ -151,6 +169,26 @@ async def _stable_error_shape(request: Request, exc: StarletteHTTPException) -> 
             },
             headers={"Cache-Control": "no-store"},
         )
+    headers = getattr(exc, "headers", None) or {}
+    if (
+        exc.status_code == 428
+        and isinstance(exc.detail, dict)
+        and isinstance(exc.detail.get("code"), str)
+    ):
+        # The key boundary's refusals (app/security/grant_context.py) name why the family
+        # could not be opened. Keep that code; their own sentences tell an app holding the
+        # keys to retry, which a token cannot do, so a token gets one written for it.
+        code = exc.detail["code"]
+        return JSONResponse(
+            status_code=428,
+            content={
+                "error": {
+                    "code": code,
+                    "message": _VAULT_REFUSAL_MESSAGES.get(code, _VAULT_REFUSAL_FALLBACK),
+                }
+            },
+            headers={**headers, "Cache-Control": "no-store"},
+        )
     code = {
         401: "unauthorized",
         403: "forbidden",
@@ -161,7 +199,6 @@ async def _stable_error_shape(request: Request, exc: StarletteHTTPException) -> 
         422: "validation_error",
         429: "rate_limited",
     }.get(exc.status_code, "error")
-    headers = getattr(exc, "headers", None) or {}
     return JSONResponse(
         status_code=exc.status_code,
         content={"error": {"code": code, "message": str(exc.detail)}},

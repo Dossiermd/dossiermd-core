@@ -1,6 +1,6 @@
 # Keeps root-context builds small and correct (the api Dockerfile builds from the repo root).
 # The api image COPYs only app/, parser_runner/, restore_runner/, migrations/, alembic.ini and
-# pyproject.toml; release-assets/ is never excluded here, for a build that packages release
+# the uv workspace (pyproject.toml files and uv.lock); release-assets/ is never excluded here, for a build that packages release
 # bundles. The AI build uses root context and COPYs only its modules and shared transport.
 # EXCEPTION: app/export/viewer_assets/ is a COMMITTED build artifact (the offline archive
 # viewer) that the api image serves into every export zip — never exclude it; only the

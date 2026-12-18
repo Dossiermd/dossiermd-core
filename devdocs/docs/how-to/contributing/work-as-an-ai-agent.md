@@ -91,8 +91,8 @@ test is possible. State in your report which test pins the fix.
 - Pin every GitHub Action to a full commit SHA with the version in a comment
   (`uses: actions/checkout@<40-hex-sha> # v7.0.1`), and every container image to a digest
   (`image@sha256:…`). A tag can be moved to different code; a SHA cannot.
-- Never edit the Python lock files by hand. Change `pyproject.toml` or a `requirements-*.in` file
-  and run `python scripts/lock_python.py`.
+- Never edit the Python lock files (`uv.lock`) by hand. Change a `pyproject.toml` and run
+  `python scripts/lock_python.py`.
 
 See [ADR-0019](/adr/0019-hash-locked-dependencies-and-pinned-actions).
 

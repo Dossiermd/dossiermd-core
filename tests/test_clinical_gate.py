@@ -17,6 +17,7 @@ PINNED = {
     "actions/checkout": "3d3c42e5aac5ba805825da76410c181273ba90b1",
     "actions/setup-node": "949feb2413d6458794dcd2491c4babbbce0c15c1",
     "actions/setup-python": "6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",  # v7.1.0
+    "astral-sh/setup-uv": "36300bab3f61b84e19f32b6bd26b7897f3c7e951",  # v10.4.2
 }
 
 
@@ -26,9 +27,23 @@ def _workflow() -> dict:
 
 def test_runs_on_every_ready_pull_request_with_no_path_filter():
     on = _workflow()[True]  # YAML 1.1 reads the bare `on` key as True
-    assert on["pull_request"]["types"] == ["opened", "synchronize", "reopened", "ready_for_review"]
-    assert "paths" not in on["pull_request"] and "paths-ignore" not in on["pull_request"]
-    assert "workflow_dispatch" in on
+    assert "workflow_call" in on and "workflow_dispatch" in on
+    # ci.yml calls it on every ready pull request, with no path filter and no `changes` gate.
+    ci = yaml.safe_load((WORKFLOW.parent / "ci.yml").read_text())
+    assert ci[True]["pull_request"]["types"] == [
+        "opened",
+        "synchronize",
+        "reopened",
+        "ready_for_review",
+    ]
+    assert "paths" not in ci[True]["pull_request"]
+    (caller,) = [
+        job
+        for job in ci["jobs"].values()
+        if job.get("uses") == "./.github/workflows/clinical-correctness-gate.yml"
+    ]
+    assert caller["if"] == "github.event_name != 'pull_request' || !github.event.pull_request.draft"
+    assert "needs" not in caller
 
 
 def test_one_named_job_skips_only_drafts():
@@ -36,7 +51,7 @@ def test_one_named_job_skips_only_drafts():
     assert list(jobs) == ["clinical"]
     job = jobs["clinical"]
     assert job["name"] == CHECK_NAME
-    assert job["if"] == "github.event_name != 'pull_request' || !github.event.pull_request.draft"
+    assert "if" not in job
 
 
 def test_no_bypass_and_pinned_actions():
@@ -83,7 +98,7 @@ def test_the_browser_gate_is_dispatch_only_pinned_and_runs_the_whole_runner():
             action, _, ref = step["uses"].partition("@")
             assert pinned[action] == ref, step["uses"]
     runs = "\n".join(s.get("run", "") for s in job["steps"])
-    assert "--require-hashes --no-deps" in runs
+    assert "uv sync --locked" in runs
     assert "bash .github/scripts/clinical-browser-gate.sh" in runs
     text = BROWSER_WORKFLOW.read_text()
     for bypass in ("continue-on-error", "|| true", "test.skip"):

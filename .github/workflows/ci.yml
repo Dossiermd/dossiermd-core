@@ -1,0 +1,176 @@
+name: CI
+
+# Every pre-merge check of a pull request, in ONE workflow, ending in ONE required check:
+#
+#     CI passed
+#
+# Each lane is a reusable workflow (backend.yml, web.yml, viewer-gate.yml, …) that can also be
+# started by hand (workflow_dispatch) where it allows it. Before this file each lane was its own
+# pull_request workflow and branch protection had to list every check by name. Two things
+# followed from that: a lane could not skip as a whole job (a required check that never appears
+# leaves the pull request waiting forever), and adding or renaming a lane meant editing the
+# ruleset. `CI passed` needs every lane, counts a skipped lane as passed and anything else but
+# success as failed, so lanes may skip freely and the ruleset never changes.
+#
+# Path scoping: the lanes that already decide for themselves (backend, Android, web, viewer, docs,
+# sharing portability) keep their own scope step, pinned by tests/test_workflow_scope_checks.py.
+# The browser lanes, which start the whole app and had no scope, ask the `changes` job
+# (scripts/ci_changes.py): a pull request that only touches the docs site, the phone apps or
+# Markdown skips them. The clinical correctness lane keeps running on every pull request.
+#
+# DRAFT PULL REQUESTS RUN NOTHING (root CLAUDE.md §0): every job is skipped on a draft, `CI
+# passed` included, so a draft push bills nothing. Mark the pull request ready (`gh pr ready`) for
+# the final checks; `ready_for_review` starts the run.
+#
+# A new push to the same pull request cancels the run in progress (the concurrency group below).
+#
+# The CLA check (cla.yml) stays its own required check: it runs on pull_request_target.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_dispatch: {}
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  changes:
+    name: Changes
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    # This job reads no secrets — keep it that way.
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      app: ${{ steps.app.outputs.app }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # Full history so the change list can be taken against the base.
+          fetch-depth: 0
+      - name: Decide whether this change can affect the running app
+        id: app
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.base_ref }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" != "pull_request" ]; then
+            echo "app=true" >> "$GITHUB_OUTPUT"
+            echo "not a pull request — running in full."
+            exit 0
+          fi
+          # Three-dot: what THIS branch changed. If the base is unavailable, run in FULL.
+          if ! changed=$(git diff --name-only "origin/${BASE}...HEAD" 2>&1); then
+            echo "app=true" >> "$GITHUB_OUTPUT"
+            echo "::warning::could not diff against origin/${BASE} — running in full."
+            exit 0
+          fi
+          python3 -I scripts/ci_changes.py <<<"$changed" | tee -a "$GITHUB_OUTPUT"
+
+  backend:
+    name: Backend
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    uses: ./.github/workflows/backend.yml
+    with:
+      scope_to_changes: true
+
+  android:
+    name: Android
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    uses: ./.github/workflows/android.yml
+    with:
+      scope_to_changes: true
+
+  web:
+    name: Web
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    uses: ./.github/workflows/web.yml
+    with:
+      scope_to_changes: true
+
+  viewer:
+    name: Viewer
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    uses: ./.github/workflows/viewer-gate.yml
+
+  docs:
+    name: Docs
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    uses: ./.github/workflows/docs-gate.yml
+
+  api-compat:
+    name: API compatibility
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    uses: ./.github/workflows/api-compat-gate.yml
+
+  secret-scan:
+    name: Secret scan
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    uses: ./.github/workflows/secret-scan.yml
+
+  sharing-portability:
+    name: Sharing portability
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    uses: ./.github/workflows/sharing-portability-browser-gate.yml
+
+  web-browser:
+    name: Web browser
+    needs: changes
+    if: needs.changes.outputs.app == 'true'
+    uses: ./.github/workflows/web-browser.yml
+
+  browser-session-policy:
+    name: Browser session policy
+    needs: changes
+    if: needs.changes.outputs.app == 'true'
+    uses: ./.github/workflows/browser-session-policy.yml
+
+  clinical:
+    # No path scope: it reconciles summary consumers on every platform, phones included.
+    name: Clinical correctness
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    uses: ./.github/workflows/clinical-correctness-gate.yml
+
+  passed:
+    # THE required check. It needs every other job: tests/test_workflow_scope_checks.py fails when
+    # a job is missing from this list.
+    name: CI passed
+    needs:
+      - changes
+      - backend
+      - android
+      - web
+      - viewer
+      - docs
+      - api-compat
+      - secret-scan
+      - sharing-portability
+      - web-browser
+      - browser-session-policy
+      - clinical
+    # Runs after a failure too (a failed lane would otherwise SKIP this job, and a skipped required
+    # check passes). Only a draft skips it, and a draft cannot be merged.
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every lane passed or was skipped
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          python3 -I -c '
+          import json, os, sys
+          results = {name: job["result"] for name, job in json.loads(os.environ["RESULTS"]).items()}
+          for name, result in sorted(results.items()):
+              print(f"{name}: {result}")
+          failed = sorted(name for name, result in results.items() if result not in ("success", "skipped"))
+          if failed:
+              print("::error::lanes that did not pass: " + ", ".join(failed))
+              sys.exit(1)
+          '

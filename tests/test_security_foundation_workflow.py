@@ -19,6 +19,7 @@ from tests.source_roots import python_sources
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOWS = ROOT / ".github/workflows"
 DRAFT_SKIP = "github.event_name != 'pull_request' || !github.event.pull_request.draft"
+PG_SCOPE = "needs.scope.outputs.run == 'true' && needs.scope.outputs.tests == ''"
 PG_IMAGE = (
     "pgvector/pgvector:pg16@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f"
 )
@@ -31,7 +32,7 @@ STRICT_COMMAND = (
     "python -m pytest -p no:cacheprovider -W ignore -rf --durations=25 "
     "-m 'pg_race or foundation_redis or security_foundation or parser_runtime' "
     "--require-security-foundation --require-parser-runtime "
-    "--security-shard=${{ matrix.shard }}/4 "
+    "--security-shard=${{ matrix.shard }}/8 "
     '--security-evidence-out="$RUNNER_TEMP/security-shard-${{ matrix.shard }}.json"'
 )
 MERGE_COMMAND = "python -m tests.security_foundation_merge shard-evidence/*.json"
@@ -67,10 +68,11 @@ def workflow_errors(workflow, caller):
     shard, merge = jobs.get("shard", {}), jobs.get("security", {})
     # The merge job carries the required check's name and must always run (see below).
     require(merge.get("name") == "Security races and foundation admission", "check name")
-    require(shard.get("name") == "Security foundation shard ${{ matrix.shard }}/4", "shard name")
+    require(shard.get("name") == "Security foundation shard ${{ matrix.shard }}/8", "shard name")
     require(
-        shard.get("strategy") == {"fail-fast": False, "matrix": {"shard": [1, 2, 3, 4]}},
-        "four shards, none dropped or excluded",
+        shard.get("strategy")
+        == {"fail-fast": False, "matrix": {"shard": [1, 2, 3, 4, 5, 6, 7, 8]}},
+        "eight shards, none dropped or excluded",
     )
     require(shard.get("timeout-minutes") == 120, "bounded shard")
     require(merge.get("timeout-minutes") == 30, "bounded merge")
@@ -111,15 +113,19 @@ def workflow_errors(workflow, caller):
         commands = [step.get("run", "") for step in steps]
         require(
             any(
-                "--require-hashes --no-deps -r requirements-build.txt" in c
-                and "--require-hashes --no-deps --no-build-isolation -r requirements-dev.txt" in c
-                and "--no-deps --no-build-isolation ." in c
+                "uv sync --locked --only-group build" in c
+                and "uv sync --locked --extra dev --extra s3 --group build --no-build-isolation"
+                " --no-editable"
+                in c
                 for c in commands
             ),
             f"{label} locked environment",
         )
+        pythons = [
+            s["with"]["python-version"] for s in steps if "python-version" in s.get("with", {})
+        ]
         require(
-            any(s.get("with", {}).get("python-version") == "3.14" for s in steps),
+            bool(pythons) and set(pythons) == {"3.14"},
             f"{label} authoritative python",
         )
         for step in steps:
@@ -314,15 +320,22 @@ def workflow_errors(workflow, caller):
         ),
         "no nested full strict run",
     )
-    call = caller.get("jobs", {}).get("postgresql", {})
-    require(call.get("name") == "Pre-merge PostgreSQL", "caller check name")
+    # The lane is called by backend.yml, after its scope job, whenever that job runs the WHOLE
+    # suite (a client-only or CI-only change runs a subset that holds none of these tests), and
+    # backend.yml is called by ci.yml on every ready pull request.
+    call = caller["backend"].get("jobs", {}).get("postgresql", {})
+    require(call.get("name") == "PostgreSQL", "caller check name")
     require(call.get("uses") == "./.github/workflows/backend-pg-security.yml", "same-commit call")
-    require(call.get("if") == DRAFT_SKIP, "draft condition only in caller")
+    require(call.get("needs") == "scope" and call.get("if") == PG_SCOPE, "runs with the full suite")
     require(
-        not any(k in call for k in ("with", "continue-on-error", "needs")),
-        "no caller scope or bypass",
+        not any(k in call for k in ("with", "continue-on-error")),
+        "no caller bypass",
     )
-    triggers = caller.get(True, {})
+    backend = caller["ci"].get("jobs", {}).get("backend", {})
+    require(backend.get("uses") == "./.github/workflows/backend.yml", "ci calls backend.yml")
+    require(backend.get("if") == DRAFT_SKIP, "draft condition only in ci.yml")
+    require("needs" not in backend and "continue-on-error" not in backend, "no ci bypass")
+    triggers = caller["ci"].get(True, {})
     require(
         set(triggers.get("pull_request", {}).get("types", []))
         == {"opened", "synchronize", "reopened", "ready_for_review"},
@@ -338,7 +351,10 @@ def workflow_errors(workflow, caller):
 def load_workflows():
     return (
         yaml.safe_load((WORKFLOWS / "backend-pg-security.yml").read_text()),
-        yaml.safe_load((WORKFLOWS / "backend-gate.yml").read_text()),
+        {
+            "backend": yaml.safe_load((WORKFLOWS / "backend.yml").read_text()),
+            "ci": yaml.safe_load((WORKFLOWS / "ci.yml").read_text()),
+        },
     )
 
 
@@ -485,17 +501,18 @@ def test_gate_checks_reject_weakened_workflows(mutation):
     elif mutation == "python":
         job["steps"][1]["with"]["python-version"] = "3.12"
     elif mutation == "install":
-        job["steps"][2]["run"] = "pip install ."
+        install = next(s for s in job["steps"] if "uv sync" in s.get("run", ""))
+        install["run"] = "pip install ."
     elif mutation == "caller":
-        caller["jobs"]["postgresql"]["uses"] = "./.github/workflows/backend.yml"
+        caller["backend"]["jobs"]["postgresql"]["uses"] = "./.github/workflows/backend.yml"
     elif mutation == "draft":
-        caller["jobs"]["postgresql"]["if"] = "false"
+        caller["backend"]["jobs"]["postgresql"]["if"] = "false"
     elif mutation == "paths":
-        caller[True]["pull_request"]["paths"] = ["app/**"]
+        caller["ci"][True]["pull_request"]["paths"] = ["app/**"]
     elif mutation == "scope":
-        caller["jobs"]["postgresql"]["with"] = {"scope_to_changes": True}
+        caller["backend"]["jobs"]["postgresql"]["with"] = {"scope_to_changes": True}
     elif mutation == "events":
-        caller[True]["pull_request"]["types"].remove("ready_for_review")
+        caller["ci"][True]["pull_request"]["types"].remove("ready_for_review")
     elif mutation == "timeout":
         job.pop("timeout-minutes")
     elif mutation == "secrets":
@@ -631,7 +648,7 @@ def test_new_primitives_have_only_reviewed_callers():
 )
 def test_workflow_requires_parser_positive_negative_and_runtime_setup(omit):
     workflow = yaml.safe_load((WORKFLOWS / "backend-pg-security.yml").read_text())
-    caller = yaml.safe_load((WORKFLOWS / "backend-gate.yml").read_text())
+    _, caller = load_workflows()
     for job in workflow["jobs"].values():
         for step in job["steps"]:
             if "run" in step:
@@ -713,7 +730,7 @@ def test_primitive_review_refuses_unreviewed_or_stale_adoption(tmp_path, monkeyp
 
 def test_workflow_requires_file_egress_evidence_negative():
     workflow = yaml.safe_load((WORKFLOWS / "backend-pg-security.yml").read_text())
-    caller = yaml.safe_load((WORKFLOWS / "backend-gate.yml").read_text())
+    _, caller = load_workflows()
     command = "tests/test_pg_races.py::test_strict_lane_requires_file_egress_evidence"
     steps = workflow["jobs"]["security"]["steps"]
     assert any(command in step.get("run", "") for step in steps)
@@ -736,9 +753,9 @@ def _mutate_sharded(workflow, mutation):
     elif mutation == "shard_excluded":
         shard["strategy"]["matrix"]["exclude"] = [{"shard": 4}]
     elif mutation == "shard_total_changed":
-        strict["run"] = strict["run"].replace("}}/4", "}}/2")
+        strict["run"] = strict["run"].replace("}}/8", "}}/2")
     elif mutation == "shard_flag_removed":
-        strict["run"] = strict["run"].replace("--security-shard=${{ matrix.shard }}/4", "")
+        strict["run"] = strict["run"].replace("--security-shard=${{ matrix.shard }}/8", "")
     elif mutation == "evidence_flag_removed":
         strict["run"] = strict["run"].replace("--security-evidence-out=", "--other=")
     elif mutation == "shard_selection_narrowed":

@@ -5,7 +5,7 @@
 FROM python:3.14-slim@sha256:9aaa474097d094040649f2162a627c0049b408f52138d980916788d80f04802f
 
 ENV PYTHONUNBUFFERED=1 \
-    PIP_NO_CACHE_DIR=1
+    PATH="/opt/venv/bin:$PATH"
 
 WORKDIR /app
 
@@ -15,10 +15,18 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 # Built from the repository root (for LICENSE and NOTICE): every path is under kms/.
-COPY kms/requirements.lock.txt .
-RUN pip install --require-hashes --no-deps -r requirements.lock.txt
+# The service's dependencies, exactly as the workspace lock (uv.lock) pins and hashes them,
+# into /opt/venv. The installer is mounted for this step only: it is not in the image.
+RUN --mount=from=ghcr.io/astral-sh/uv:0.12.12@sha256:73d2665b478d8fa2de1cf105c6841f8e9cb6b09e568fc7700440c09f8fcd7ac4,source=/uv,target=/usr/local/bin/uv \
+    --mount=type=bind,source=pyproject.toml,target=/workspace/pyproject.toml \
+    --mount=type=bind,source=uv.lock,target=/workspace/uv.lock \
+    --mount=type=bind,source=kms/pyproject.toml,target=/workspace/kms/pyproject.toml \
+    --mount=type=bind,source=ai/pyproject.toml,target=/workspace/ai/pyproject.toml \
+    cd /workspace \
+    && UV_PROJECT_ENVIRONMENT=/opt/venv UV_NO_CACHE=1 UV_PYTHON_DOWNLOADS=never \
+        uv sync --frozen --package dossiermd-kms --no-dev --no-build --compile-bytecode
 # The runtime needs no installer; the base image's bundled pip is outside our lock.
-RUN python -m pip uninstall --yes pip
+RUN /usr/local/bin/python -m pip uninstall --yes pip
 
 # A package, so the image imports exactly the module the tests import (kms.budgets).
 COPY kms/main.py kms/budgets.py ./kms/

@@ -4,9 +4,10 @@
     python3 scripts/release_version.py check v0.2.0       # every version file says 0.2.0
     python3 scripts/release_version.py android-code 0.2.0 3   # -> 20003
 
-A release is a ``vX.Y.Z`` tag (ADR-0069). The version is written by hand in ``pyproject.toml``
-and in every ``package.json`` (and its ``package-lock.json``), so ``check`` refuses a tag that
-any of them disagrees with. The release workflow runs it before it builds anything.
+A release is a ``vX.Y.Z`` tag (ADR-0069). The version is written by hand in every ``pyproject.toml``
+of the uv workspace (recorded again in ``uv.lock``) and in every ``package.json`` (and its
+``package-lock.json``), so ``check`` refuses a tag that any of them disagrees with. The
+release workflow runs it before it builds anything.
 
 ``android-code`` turns a version and a build number into the Android ``versionCode``. A store
 accepts an upload only with a higher code than the last, so the code grows with the version:
@@ -47,18 +48,27 @@ def parse(text: str, pattern: re.Pattern[str] = VERSION) -> tuple[int, int, int]
     return major, minor, patch
 
 
-# The packages that ship as part of a release: their package.json (and its lock file) must
-# state the release version. A new package that ships joins this list.
+# What ships as part of a release must state the release version: the uv workspace's projects
+# (pyproject.toml, and their entries in uv.lock) and the npm packages (package.json and its lock
+# file). A new project or package that ships joins its list.
+PROJECTS = ("", "ai", "kms")
 PACKAGES = ("", "admin", "devdocs", "shared", "viewer", "web", "web/e2e")
 
 
 def version_files(root: Path) -> dict[str, str | None]:
     """Every file that states the version → the version it states (None when it states none)."""
-    found: dict[str, str | None] = {
-        "pyproject.toml": tomllib.loads((root / "pyproject.toml").read_text())["project"].get(
-            "version"
-        )
-    }
+    found: dict[str, str | None] = {}
+    for project in PROJECTS:
+        pyproject = root / project / "pyproject.toml"
+        found[str(pyproject.relative_to(root))] = tomllib.loads(pyproject.read_text())[
+            "project"
+        ].get("version")
+    uv_lock = root / "uv.lock"
+    if uv_lock.exists():
+        for entry in tomllib.loads(uv_lock.read_text()).get("package", []):
+            source = entry.get("source", {})
+            if "editable" in source or "virtual" in source:  # a workspace project
+                found[f"uv.lock ({entry['name']})"] = entry.get("version")
     for package in PACKAGES:
         manifest = root / package / "package.json"
         found[str(manifest.relative_to(root))] = json.loads(manifest.read_text()).get("version")

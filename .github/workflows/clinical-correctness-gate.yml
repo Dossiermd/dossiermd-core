@@ -8,30 +8,23 @@ name: Clinical correctness gate
 # inventory (tests/fixtures/clinical_output_inventory_v1.json): a new, unlisted consumer fails
 # here even when every other gate is green.
 #
-# Runs on every ready pull request, regardless of touched paths — no path filter, no
-# job-success shortcut. Draft pull requests skip (Actions-minute cost, pre-launch), as the
-# other gates do; mark the PR ready for the final run.
-#
-# TO MAKE THIS A GATE it must be added to the default branch's protection as a required check named
-#
-#     Clinical correctness (mixed units across outputs)
+# ci.yml calls it on every ready pull request, regardless of touched paths — no path filter, no
+# job-success shortcut — and its result counts towards the one required check, "CI passed".
+# Draft pull requests skip (Actions-minute cost, pre-launch); mark the PR ready for the final run.
 #
 # The real-stack browser journey (web/e2e/clinical-correctness.spec.ts against the isolated
 # `dossiermd-clinical` stack) and the viewer's run over production-emitted archives are a separate,
 # workflow_dispatch-only workflow, clinical-browser-gate.yml, until its first green run
 # (tracked as an issue). It has no green run yet, and
 # an unproven Compose/browser job must not turn every ready pull request red. The job below
-# prints that as a notice. Once it is green, give it the pull_request trigger and draft skip,
-# register it in tests/test_workflow_scope_checks.py PR_GATES and require its check name.
+# prints that as a notice. Once it is green, give it a workflow_call trigger,
+# call it from ci.yml (and add it to the `passed` job's needs) and register it in
+# tests/test_workflow_scope_checks.py CI_LANES.
 
 on:
-  pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_call: {}
   workflow_dispatch: {}
 
-concurrency:
-  group: clinical-correctness-${{ github.ref }}
-  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -39,7 +32,6 @@ permissions:
 jobs:
   clinical:
     name: Clinical correctness (mixed units across outputs)
-    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -49,15 +41,18 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.14"
-          cache: pip
-          cache-dependency-path: requirements*.txt
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.14"
+          activate-environment: true
+          require-checksums: true
+          cache-dependency-glob: "**/uv.lock"
       - name: Install the locked backend
         run: |
-          pip install --require-hashes --no-deps -r requirements-build.txt
-          pip install --require-hashes --no-deps -r requirements-dev.txt --no-build-isolation
-          pip install --no-deps --no-build-isolation .
+          uv sync --locked --only-group build
+          uv sync --locked --extra dev --extra s3 --group build --no-build-isolation --no-editable
           extension="$(python3 scripts/load_extension_env.py --get DM_EXTENSION_DIR)"
-          if [ -n "$extension" ]; then pip install --no-deps --no-build-isolation "./$extension"; fi
+          if [ -n "$extension" ]; then uv pip install --no-deps --no-build-isolation "./$extension"; fi
       # Source discovery first: it needs no stack, and an unlisted consumer must fail before
       # any slower step can hide it.
       - name: Clinical consumer inventory (real sources, fail-closed)

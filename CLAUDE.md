@@ -161,7 +161,7 @@ archive (`ARCHIVE_TABLES` / `_DATA_KEYS` — the mapper-walk drift tests in
 excluded with a written reason, by the viewer (the coverage gates:
 `tests/test_viewer_assets.py`, `web/src/lib/viewerCoverage.test.ts`, and the
 `viewer-gate.yml` workflow's "Committed viewer dist is fresh (rebuild-and-diff)" step —
-the required check on main, pull_request-triggered so it actually reports on PRs).
+a lane of `ci.yml`, whose "CI passed" job is the required check on main).
 Can't do both? File
 an issue for the gap. The viewer has no writes, no network and no accounts —
 write-path/auth parity doesn't apply to it; `admin/` stays exempt entirely.
@@ -335,9 +335,11 @@ Compose UI equally.
 The hash locks support Python 3.14 on Linux only (amd64/arm64). On macOS or Windows,
 prefer Docker; native development falls back to `pip install -e ".[dev,s3]"` in a
 virtual environment, without locked versions or hash verification. Do not install
-these Linux locks on those platforms. `python-lock.toml` records the artifact cutoff;
-ordinary generation/checks retain it, and only `--upgrade` advances it to seven days
-before the current UTC time.
+these Linux locks on those platforms. The Python dependencies are a uv workspace: the
+root `pyproject.toml` plus `kms/` and `ai/`, with one hash lock, `uv.lock` (the SAST
+scanner has its own project and lock in `scripts/sast/`). `[tool.uv] exclude-newer`
+records the artifact cutoff; ordinary generation/checks retain it, and only `--upgrade`
+advances it to seven days before the current UTC time.
 
 ```bash
 docker compose up --build              # full stack: api + worker + postgres(pgvector) + redis + web(SPA) + admin(console)
@@ -357,12 +359,11 @@ docker compose exec -T api python scripts/export_openapi.py   # → openapi.json
 cd web && npm run gen:api   # → web/src/lib/api.gen.ts
 python scripts/gen_android_models.py   # → android/generated/ApiModels.generated.kt (diff vs data/ApiModels.kt)
 
-# Python 3.14 on Linux (amd64/arm64), matching the images and backend CI.
-pip install --require-hashes --no-deps -r requirements-build.txt
-pip install --require-hashes --no-deps --no-build-isolation -r requirements-dev.txt
-pip install --no-deps --no-build-isolation -e .       # local dev install
-# Exact generator pin; preserves existing pins unless --upgrade is passed.
-pip install --require-hashes --no-deps -r requirements-lock-tools.txt
+# Python 3.14 on Linux (amd64/arm64), matching the images and backend CI. Needs uv at
+# pyproject.toml's [tool.uv] required-version; it installs into .venv.
+uv sync --locked --only-group build                 # build backends first (no build isolation)
+uv sync --locked --extra dev --extra s3 --group build --no-build-isolation   # local dev install
+# Preserves existing pins unless --upgrade is passed.
 python scripts/lock_python.py                       # after changing dependency inputs
 python scripts/lock_python.py --upgrade             # refresh pins and the 7-day cutoff
 python scripts/lock_python.py --check               # CI's read-only freshness check
@@ -380,8 +381,9 @@ pytest --cov=app --cov-report=term-missing   # with coverage (config in [tool.co
 ruff check . && ruff format .          # lint + format
 mypy app                               # type check (strict)
 
-# Test coverage & quality gates (run in CI by the pull_request-triggered *-gate.yml workflows —
-# among them viewer-gate.yml, backend-gate.yml (which calls backend.yml) and api-compat-gate.yml
+# Test coverage & quality gates (run in CI by ci.yml, the one pull_request workflow, which calls
+# each lane and ends in the one required check "CI passed" — among them viewer-gate.yml,
+# backend.yml and api-compat-gate.yml
 # (scripts/check_openapi_compat.py: openapi.json must stay compatible for released clients, or
 # the break is listed with a reason in openapi-compat-allowlist.json) — and the pre-commit hook
 # stylelints staged CSS). Thresholds still to raise are tracked as issues.

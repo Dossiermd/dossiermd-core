@@ -14,7 +14,15 @@ import release_version  # noqa: E402
 
 
 def _tree(tmp_path: Path, version: str = "1.4.2", lock: str | None = None) -> Path:
-    (tmp_path / "pyproject.toml").write_text(f'[project]\nname = "x"\nversion = "{version}"\n')
+    for project in release_version.PROJECTS:
+        (tmp_path / project).mkdir(parents=True, exist_ok=True)
+        (tmp_path / project / "pyproject.toml").write_text(
+            f'[project]\nname = "x{project}"\nversion = "{version}"\n'
+        )
+    (tmp_path / "uv.lock").write_text(
+        f'[[package]]\nname = "x"\nversion = "{lock or version}"\nsource = {{ editable = "." }}\n\n'
+        '[[package]]\nname = "dep"\nversion = "9.9.9"\nsource = { registry = "https://pypi.org/simple" }\n'
+    )
     for package in release_version.PACKAGES:
         (tmp_path / package).mkdir(parents=True, exist_ok=True)
         (tmp_path / package / "package.json").write_text(json.dumps({"version": version}))
@@ -41,14 +49,16 @@ def test_a_tag_that_matches_every_file_passes(tmp_path: Path) -> None:
 
 def test_every_file_that_disagrees_is_named(tmp_path: Path) -> None:
     problems = release_version.check("v1.4.3", _tree(tmp_path))
-    # pyproject.toml, every package.json, and web's lock file (version and packages[''])
-    assert len(problems) == 1 + len(release_version.PACKAGES) + 2
+    # every pyproject.toml, the workspace project in uv.lock, every package.json, and web's
+    # lock file (version and packages[''])
+    assert len(problems) == len(release_version.PROJECTS) + 1 + len(release_version.PACKAGES) + 2
     assert all("the tag says 1.4.3" in problem for problem in problems)
 
 
 def test_a_stale_lock_file_is_caught(tmp_path: Path) -> None:
     problems = release_version.check("v1.4.2", _tree(tmp_path, lock="1.4.1"))
     assert [p.split(" says")[0] for p in problems] == [
+        "uv.lock (x)",
         "web/package-lock.json",
         "web/package-lock.json (packages[''])",
     ]

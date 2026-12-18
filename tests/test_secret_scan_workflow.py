@@ -51,14 +51,18 @@ def _job() -> dict:
 
 def test_runs_on_every_ready_pull_request_and_by_hand() -> None:
     triggers = _workflow()[True]  # PyYAML reads `on:` as True
-    assert set(triggers) == {"pull_request", "workflow_dispatch"}
-    # No path filter: any file can hold a secret.
-    assert triggers["pull_request"] == {
+    assert set(triggers) == {"workflow_call", "workflow_dispatch"}
+    # ci.yml calls it on every ready pull request. No path filter: any file can hold a secret.
+    ci = yaml.safe_load((WORKFLOW.parent / "ci.yml").read_text())
+    assert ci[True]["pull_request"] == {
         "types": ["opened", "synchronize", "reopened", "ready_for_review"]
     }
+    caller = ci["jobs"]["secret-scan"]
+    assert caller["uses"] == "./.github/workflows/secret-scan.yml"
+    assert caller["if"] == "github.event_name != 'pull_request' || !github.event.pull_request.draft"
     job = _job()
     assert job["name"] == "Secret scan (pull request commits)"
-    assert job["if"] == "github.event_name != 'pull_request' || !github.event.pull_request.draft"
+    assert "if" not in job
 
 
 def test_the_job_holds_no_secret_and_only_a_read_token() -> None:

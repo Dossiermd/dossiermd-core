@@ -30,7 +30,14 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.14"
-      - run: pip install --require-hashes --no-deps -r requirements-sast.txt
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.14"
+          activate-environment: true
+          require-checksums: true
+          cache-dependency-glob: "**/uv.lock"
+      # The scanner's own lock (scripts/sast/uv.lock), into the job's virtual environment.
+      - run: uv sync --locked --project scripts/sast --active
       # Curated registry rulesets covering Python (backend + ai service) and
       # JavaScript/TypeScript (web + admin SPAs); languages are auto-detected.
       # No SEMGREP_APP_TOKEN — runs fully locally, nothing is uploaded.
@@ -45,8 +52,9 @@ jobs:
         # - gcm-detection: matches the text "GCM" and asks for a nonce review. Every AES-GCM
         #   seal draws a fresh random 12-byte nonce; a fixed one is passed only by the shared test
         #   vectors.
-        # - uv-missing-dependency-cooldown: the release cooldown lives in python-lock.toml and
-        #   is applied by scripts/lock_python.py, not in pyproject's [tool.uv].
+        # - uv-missing-dependency-cooldown: the rule accepts only a relative span. The release
+        #   cooldown is a dated exclude-newer in each [tool.uv], which only
+        #   scripts/lock_python.py --upgrade advances, so the lock never changes by itself.
         # Single findings judged safe carry a `nosemgrep: <rule> -- <reason>` comment.
         run: >
           semgrep ci

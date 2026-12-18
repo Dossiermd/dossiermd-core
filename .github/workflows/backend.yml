@@ -2,19 +2,21 @@ name: Backend
 
 # The backend lint/type/test job, in ONE definition, called by:
 #
-#   * backend-gate.yml — the pre-merge gate on every pull request
+#   * ci.yml — the pre-merge checks on every pull request
 #   * any post-merge run on the default branch that must cover the backend
 #
 # It is a reusable workflow rather than a copy in each because a drifted copy is worse than
 # no second gate: the pre-merge check would attest something the post-merge alarm no longer
 # runs.
 #
-# The work is split over four kinds of job:
+# The work is split over five kinds of job:
 #
 #   * scope   — decides what to run (seconds).
 #   * checks  — lint, format, types, the `timing` tests and the hash locks.
 #   * shard   — the SQLite suite, split by tests/ci_shard.py into the matrix's shards so they
 #               run side by side. On one machine the whole suite took ~49 min in one job.
+#   * postgresql — the PostgreSQL security foundation lane (backend-pg-security.yml), only
+#               when the whole suite runs.
 #   * backend — the reported check: refuses unless every job above succeeded, then combines
 #               the coverage of all of them, holds the global floor and runs diff-cover.
 #
@@ -22,10 +24,9 @@ name: Backend
 
 # `scope_to_changes` is what keeps the gate affordable: the gate asks the work to short-circuit
 # when a pull request touches no backend files, and a client-only change runs only the test
-# files that read client sources. Only `checks` and `shard` skip as whole jobs. The `backend`
-# job always runs (`!cancelled()`) and always reports: a job that does not run produces no
-# check run, and a required check that never appears leaves the PR waiting on a status
-# forever — the same trap viewer-gate.yml documents for workflow_dispatch.
+# files that read client sources. Only `checks`, `shard` and `postgresql` skip as whole jobs. The `backend`
+# job always runs (`!cancelled()`) and always reports, so the coverage and the result are in
+# one place; ci.yml's "CI passed" reads its result.
 
 on:
   workflow_call:
@@ -63,7 +64,7 @@ jobs:
       - name: Patient date and clock formatting boundary
         run: python3 scripts/check_patient_formatting.py
 
-      # Always runs, so the check run always exists and can be a required check.
+      # Always runs: it decides whether the rest of the job does.
       - name: Decide whether this change can affect the backend
         id: scope
         env:
@@ -98,10 +99,10 @@ jobs:
           # Pinned by tests/test_workflow_scope_guards.py + tests/test_workflow_scope_checks.py.
           run=false
           locks=false
-          if grep -qE '^(sha-|app/|ai/|kms/|recovery_hsm/|integrations/mcp/|restore_runner/|parser_runner/|tests/|migrations/|scripts/|requirements[^/]*\.(in|txt)$|Dockerfile$|conftest\.py$|LICENSE$|NOTICE$|shared/tno-pins\.json$|pyproject\.toml$|python-lock\.toml$|package\.json$|alembic\.ini$|\.github/workflows/|\.github/scripts/|\.github/dependabot\.yml$|\.githooks/|\.gitignore$|\.gitleaks\.toml$|\.dockerignore$|\.env\.example$|\.env\.dev\.example$|Makefile$|README\.md$|AGENTS\.md$|CLAUDE\.md$|openapi\.json$|ios/project\.yml$|openapi-compat-allowlist\.json$|docker-compose[^/]*\.yml$|devdocs/scripts/prose-rules\.mjs$|devdocs/scripts/generate-pat-reference\.mjs$|devdocs/api/pat-v1\.reviewed\.json$|deploy/edge/browser-policy.mjs$|deploy/parser-runner/Dockerfile$|examples/self-host/Caddyfile$|SECURITY\.md$|devdocs/docs/(reference/(configuration|cli)\.md$|tutorials/|how-to/self-hosting/)|devdocs/src/components/generator/|integrations/home-assistant/custom_components/dossiermd/(const\.py|config_flow\.py|services\.yaml|manifest\.json|strings\.json|translations/en\.json)$|viewer/|shared/src/|shared/package-lock\.json$|android/README\.md$|devdocs/src/components/playground/|web/|admin/|android/[^/]+/src/|android/(app|wear)/build\.gradle\.kts$|android/generated/|android/app/src/test/java/com/dossiermd/TwinLogicTest\.kt$|ios/(DossierMD|DossierMDWidgets|DossierMDWidgetsShared)/|ios/DossierMDTests/(TwinLogicTests|HelpContentTests|ImportPreviewTests|LabPanelDecimalInputTests)\.swift$)' <<<"$changed"; then
+          if grep -qE '^(sha-|app/|ai/|kms/|recovery_hsm/|integrations/mcp/|restore_runner/|parser_runner/|tests/|migrations/|scripts/|uv\.lock$|Dockerfile$|conftest\.py$|LICENSE$|NOTICE$|shared/tno-pins\.json$|pyproject\.toml$|package\.json$|alembic\.ini$|\.github/workflows/|\.github/scripts/|\.github/dependabot\.yml$|\.githooks/|\.gitignore$|\.gitleaks\.toml$|\.dockerignore$|\.env\.example$|\.env\.dev\.example$|Makefile$|README\.md$|AGENTS\.md$|CLAUDE\.md$|openapi\.json$|ios/project\.yml$|openapi-compat-allowlist\.json$|docker-compose[^/]*\.yml$|devdocs/scripts/prose-rules\.mjs$|devdocs/scripts/generate-pat-reference\.mjs$|devdocs/api/pat-v1\.reviewed\.json$|deploy/edge/browser-policy.mjs$|deploy/parser-runner/Dockerfile$|examples/self-host/Caddyfile$|SECURITY\.md$|devdocs/docs/(reference/(configuration|cli)\.md$|tutorials/|how-to/self-hosting/)|devdocs/src/components/generator/|integrations/home-assistant/custom_components/dossiermd/(const\.py|config_flow\.py|services\.yaml|manifest\.json|strings\.json|translations/en\.json)$|viewer/|shared/src/|shared/package-lock\.json$|android/README\.md$|devdocs/src/components/playground/|web/|admin/|android/[^/]+/src/|android/(app|wear)/build\.gradle\.kts$|android/generated/|android/app/src/test/java/com/dossiermd/TwinLogicTest\.kt$|ios/(DossierMD|DossierMDWidgets|DossierMDWidgetsShared)/|ios/DossierMDTests/(TwinLogicTests|HelpContentTests|ImportPreviewTests|LabPanelDecimalInputTests)\.swift$)' <<<"$changed"; then
             run=true
             echo "backend-relevant files changed:"
-            printf '%s\n' "$changed" | grep -E '^(sha-|app/|ai/|kms/|recovery_hsm/|integrations/mcp/|restore_runner/|parser_runner/|tests/|migrations/|scripts/|requirements[^/]*\.(in|txt)$|Dockerfile$|conftest\.py$|LICENSE$|NOTICE$|shared/tno-pins\.json$|pyproject\.toml$|python-lock\.toml$|package\.json$|alembic\.ini$|\.github/workflows/|\.github/scripts/|\.github/dependabot\.yml$|\.githooks/|\.gitignore$|\.gitleaks\.toml$|\.dockerignore$|\.env\.example$|\.env\.dev\.example$|Makefile$|README\.md$|AGENTS\.md$|CLAUDE\.md$|openapi\.json$|ios/project\.yml$|openapi-compat-allowlist\.json$|docker-compose[^/]*\.yml$|devdocs/scripts/prose-rules\.mjs$|devdocs/scripts/generate-pat-reference\.mjs$|devdocs/api/pat-v1\.reviewed\.json$|deploy/edge/browser-policy.mjs$|deploy/parser-runner/Dockerfile$|examples/self-host/Caddyfile$|SECURITY\.md$|devdocs/docs/(reference/(configuration|cli)\.md$|tutorials/|how-to/self-hosting/)|devdocs/src/components/generator/|integrations/home-assistant/custom_components/dossiermd/(const\.py|config_flow\.py|services\.yaml|manifest\.json|strings\.json|translations/en\.json)$|viewer/|shared/src/|shared/package-lock\.json$|android/README\.md$|devdocs/src/components/playground/|web/|admin/|android/[^/]+/src/|android/(app|wear)/build\.gradle\.kts$|android/generated/|android/app/src/test/java/com/dossiermd/TwinLogicTest\.kt$|ios/(DossierMD|DossierMDWidgets|DossierMDWidgetsShared)/|ios/DossierMDTests/(TwinLogicTests|HelpContentTests|ImportPreviewTests|LabPanelDecimalInputTests)\.swift$)'
+            printf '%s\n' "$changed" | grep -E '^(sha-|app/|ai/|kms/|recovery_hsm/|integrations/mcp/|restore_runner/|parser_runner/|tests/|migrations/|scripts/|uv\.lock$|Dockerfile$|conftest\.py$|LICENSE$|NOTICE$|shared/tno-pins\.json$|pyproject\.toml$|package\.json$|alembic\.ini$|\.github/workflows/|\.github/scripts/|\.github/dependabot\.yml$|\.githooks/|\.gitignore$|\.gitleaks\.toml$|\.dockerignore$|\.env\.example$|\.env\.dev\.example$|Makefile$|README\.md$|AGENTS\.md$|CLAUDE\.md$|openapi\.json$|ios/project\.yml$|openapi-compat-allowlist\.json$|docker-compose[^/]*\.yml$|devdocs/scripts/prose-rules\.mjs$|devdocs/scripts/generate-pat-reference\.mjs$|devdocs/api/pat-v1\.reviewed\.json$|deploy/edge/browser-policy.mjs$|deploy/parser-runner/Dockerfile$|examples/self-host/Caddyfile$|SECURITY\.md$|devdocs/docs/(reference/(configuration|cli)\.md$|tutorials/|how-to/self-hosting/)|devdocs/src/components/generator/|integrations/home-assistant/custom_components/dossiermd/(const\.py|config_flow\.py|services\.yaml|manifest\.json|strings\.json|translations/en\.json)$|viewer/|shared/src/|shared/package-lock\.json$|android/README\.md$|devdocs/src/components/playground/|web/|admin/|android/[^/]+/src/|android/(app|wear)/build\.gradle\.kts$|android/generated/|android/app/src/test/java/com/dossiermd/TwinLogicTest\.kt$|ios/(DossierMD|DossierMDWidgets|DossierMDWidgetsShared)/|ios/DossierMDTests/(TwinLogicTests|HelpContentTests|ImportPreviewTests|LabPanelDecimalInputTests)\.swift$)'
           fi
           # An extension tree (scripts/load_extension_env.py) adds its own directory and the
           # private paths it names; its lock is a dependency input.
@@ -112,7 +113,7 @@ jobs:
             grep -E "^(${extension_paths#|})" <<<"$changed"
           fi
           # Public-index freshness is needed only for dependency inputs on scoped PRs.
-          if grep -qE '^(requirements[^/]*\.(in|txt)$|pyproject\.toml$|python-lock\.toml$|ai/requirements[^/]*$|kms/requirements[^/]*$|scripts/lock_python\.py$|tests/test_python_locks\.py$|\.github/workflows/backend\.yml$|(.*/)?Dockerfile([^/]*)?$)' <<<"$changed"; then
+          if grep -qE '^((.*/)?uv\.lock$|(.*/)?pyproject\.toml$|scripts/lock_python\.py$|tests/test_python_locks\.py$|\.github/workflows/backend\.yml$|(.*/)?Dockerfile([^/]*)?$)' <<<"$changed"; then
             locks=true
             run=true
           fi
@@ -159,14 +160,17 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.14"
-          cache: pip
-          cache-dependency-path: requirements*.txt
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.14"
+          activate-environment: true
+          require-checksums: true
+          cache-dependency-glob: "**/uv.lock"
       - run: |
-          pip install --require-hashes --no-deps -r requirements-build.txt
-          pip install --require-hashes --no-deps -r requirements-dev.txt --no-build-isolation
-          if [ -n "${DM_EXTENSION_DIR:-}" ]; then pip install --require-hashes --no-deps -r "$DM_EXTENSION_DIR/backend/requirements-extension.txt"; fi
-          pip install --no-deps --no-build-isolation .
-          if [ -n "${DM_EXTENSION_DIR:-}" ]; then pip install --no-deps --no-build-isolation "./$DM_EXTENSION_DIR"; fi
+          uv sync --locked --only-group build
+          uv sync --locked --extra dev --extra s3 --group build --no-build-isolation --no-editable
+          if [ -n "${DM_EXTENSION_DIR:-}" ]; then uv pip install --require-hashes --no-deps -r "$DM_EXTENSION_DIR/backend/requirements-extension.txt"; fi
+          if [ -n "${DM_EXTENSION_DIR:-}" ]; then uv pip install --no-deps --no-build-isolation "./$DM_EXTENSION_DIR"; fi
       - name: Lint (ruff)
         run: ruff check . --output-format=github
       - name: Format check (ruff)
@@ -201,7 +205,6 @@ jobs:
       - name: Check Python hash locks
         if: ${{ !cancelled() && needs.scope.outputs.locks == 'true' }}
         run: |
-          pip install --require-hashes --no-deps -r requirements-lock-tools.txt
           python scripts/lock_python.py --check
           pytest -q -m network tests/test_python_locks.py
       - name: Build recovery-hsm container image
@@ -230,14 +233,17 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.14"
-          cache: pip
-          cache-dependency-path: requirements*.txt
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.14"
+          activate-environment: true
+          require-checksums: true
+          cache-dependency-glob: "**/uv.lock"
       - run: |
-          pip install --require-hashes --no-deps -r requirements-build.txt
-          pip install --require-hashes --no-deps -r requirements-dev.txt --no-build-isolation
-          if [ -n "${DM_EXTENSION_DIR:-}" ]; then pip install --require-hashes --no-deps -r "$DM_EXTENSION_DIR/backend/requirements-extension.txt"; fi
-          pip install --no-deps --no-build-isolation .
-          if [ -n "${DM_EXTENSION_DIR:-}" ]; then pip install --no-deps --no-build-isolation "./$DM_EXTENSION_DIR"; fi
+          uv sync --locked --only-group build
+          uv sync --locked --extra dev --extra s3 --group build --no-build-isolation --no-editable
+          if [ -n "${DM_EXTENSION_DIR:-}" ]; then uv pip install --require-hashes --no-deps -r "$DM_EXTENSION_DIR/backend/requirements-extension.txt"; fi
+          if [ -n "${DM_EXTENSION_DIR:-}" ]; then uv pip install --no-deps --no-build-isolation "./$DM_EXTENSION_DIR"; fi
       # The SQLite suite, this shard's part of it (tests/ci_shard.py: a test's shard is a hash of
       # its node id, so it never moves when the selection changes). `-n auto` runs one
       # pytest-xdist worker per CPU (keep psutil out of the dev locks: with it, xdist counts the
@@ -262,6 +268,15 @@ jobs:
           path: coverage-shard-${{ matrix.shard }}.data
           if-no-files-found: ignore
           retention-days: 3
+
+  postgresql:
+    # The PostgreSQL security foundation lane (~25 min on four to eight runners). It reads only the
+    # server, so it runs when the scope job runs the WHOLE suite and skips for a client-only or
+    # workflow-only change, whose subset holds none of its tests.
+    name: PostgreSQL
+    needs: scope
+    if: needs.scope.outputs.run == 'true' && needs.scope.outputs.tests == ''
+    uses: ./.github/workflows/backend-pg-security.yml
 
   backend:
     name: Backend (lint + types + tests + coverage)
@@ -297,13 +312,18 @@ jobs:
         if: needs.scope.outputs.run == 'true'
         with:
           python-version: "3.14"
-          cache: pip
-          cache-dependency-path: requirements*.txt
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        if: needs.scope.outputs.run == 'true'
+        with:
+          python-version: "3.14"
+          activate-environment: true
+          require-checksums: true
+          cache-dependency-glob: "**/uv.lock"
       - if: needs.scope.outputs.run == 'true'
         run: |
-          pip install --require-hashes --no-deps -r requirements-build.txt
-          pip install --require-hashes --no-deps -r requirements-dev.txt --no-build-isolation
-          if [ -n "${DM_EXTENSION_DIR:-}" ]; then pip install --require-hashes --no-deps -r "$DM_EXTENSION_DIR/backend/requirements-extension.txt"; fi
+          uv sync --locked --only-group build
+          uv sync --locked --extra dev --extra s3 --group build --no-build-isolation --no-install-project
+          if [ -n "${DM_EXTENSION_DIR:-}" ]; then uv pip install --require-hashes --no-deps -r "$DM_EXTENSION_DIR/backend/requirements-extension.txt"; fi
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: needs.scope.outputs.run == 'true'
         with:
@@ -320,9 +340,11 @@ jobs:
           TESTS: ${{ needs.scope.outputs.tests }}
         run: |
           coverage combine coverage-data/*.data
-          coverage xml
           floor=""
           [ -z "$TESTS" ] || floor="--fail-under=0"
+          # coverage xml applies fail_under too, so it takes the same floor.
+          # shellcheck disable=SC2086 # empty or one flag
+          coverage xml $floor
           # shellcheck disable=SC2086 # empty or one flag
           coverage report $floor
       # Patch (diff) coverage: hold NEW/changed lines to a higher bar without walling off

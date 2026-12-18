@@ -1,6 +1,0 @@
-# The project backend comes from [build-system]. This builds dkimpy's source distribution.
-setuptools==84.2.1
-# Hatchling's editable build hook is used by the documented development install.
-editables==0.6
-# Keep the runtime installer hash-locked and covered by the strict build-lock audit.
-pip==26.2.2

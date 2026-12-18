@@ -232,7 +232,7 @@ def test_backend_inventory_fails_in_ci_when_git_or_worktree_is_unavailable(
             raise AssertionError("CI must fail, not skip the scope guard") from exc
 
 
-@pytest.mark.parametrize("workflow", ["backend-gate.yml", "android-gate.yml", "viewer-gate.yml"])
+@pytest.mark.parametrize("workflow", ["backend", "android", "viewer"])
 @pytest.mark.parametrize(
     "path",
     [
@@ -246,25 +246,17 @@ def test_backend_inventory_fails_in_ci_when_git_or_worktree_is_unavailable(
 def test_decimal_inputs_cannot_skip_the_pr_guard(workflow, path):
     import yaml
 
-    definition = yaml.safe_load((WORKFLOWS / workflow).read_text())
+    # ci.yml runs every lane on every ready pull request, with no path filter; the lane's own
+    # scope step comes after the guard.
+    definition = yaml.safe_load((WORKFLOWS / "ci.yml").read_text())
     trigger = definition[True]["pull_request"]
     assert not ({"paths", "paths-ignore"} & trigger.keys()), path
-    name = {
-        "backend-gate.yml": "backend",
-        "android-gate.yml": "android",
-        "viewer-gate.yml": "viewer",
-    }[workflow]
-    for job in [definition["jobs"][name]]:
+    for job in [definition["jobs"][workflow]]:
         assert (
             job["if"] == "github.event_name != 'pull_request' || !github.event.pull_request.draft"
         )
-        if "uses" in job:
-            called = yaml.safe_load((WORKFLOWS.parents[1] / job["uses"]).read_text())
-            steps = called["jobs"]["scope" if workflow == "backend-gate.yml" else "android"][
-                "steps"
-            ]
-        else:
-            steps = job["steps"]
+        called = yaml.safe_load((WORKFLOWS.parents[1] / job["uses"]).read_text())
+        steps = called["jobs"]["scope" if workflow == "backend" else workflow]["steps"]
         guard_index = next(
             i
             for i, step in enumerate(steps)
