@@ -16,6 +16,9 @@ docker compose logs api
 
 Use `worker`, `kms`, `ai` or `clamav` in place of `api` for the other services.
 
+Once the API starts, `docker compose exec api python -m app.cli doctor` checks the settings,
+database, storage, proxy and HTTPS address in one go and says what to fix for each failure.
+
 ## The API does not start
 
 ### `Insecure development configuration:`
@@ -156,6 +159,14 @@ docker compose logs api | grep "DossierMD code"
 ```
 
 With `smtp`, check the `DM_SMTP_*` settings, and look in the API log for a failed send.
+`docker compose exec api python -m app.cli doctor --send-to you@example.com` sends a test
+message with them.
+
+### "This setup link has expired or was already used."
+
+A first-owner link from `bootstrap-owner` works once, for an hour, and stops working once any
+account owns a family. If no owner exists yet, run `docker compose exec api python -m app.cli
+bootstrap-owner` again for a new link. Otherwise the owner invites you.
 
 ### Sign-up or sign-in fails with `session_not_enabled`
 

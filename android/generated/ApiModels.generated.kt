@@ -4365,6 +4365,7 @@ data class OpaqueRegisterFinishIn(
     val pub_vault_private_owner_sig: String? = null,
     val recovery_hsm_wrapped: String? = null,
     val recovery_wrapped: String,
+    val setup_token: String? = null,
     val strict_tno: Boolean? = null,
     val wrapped_user_keys: String,
     val wrapped_vk: String,
@@ -4379,6 +4380,7 @@ data class OpaqueRegisterStartIn(
     val display_name: String,
     val email: String,
     val family_name: String,
+    val setup_token: String? = null,
 )
 
 data class OpaqueRegisterStartOut(

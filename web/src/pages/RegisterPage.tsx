@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useSearchParams } from "react-router-dom";
 import { RegionSelector } from "@/components/RegionSelector";
 import { AuthLayout } from "@/components/AuthLayout";
 import { AccountAcceptanceFields, useAccountAcceptance } from "@/components/AccountAcceptanceFields";
@@ -24,9 +24,18 @@ import { eeWeb } from "#extension/web";
 
 export function RegisterPage() {
   const accountAcceptance = useAccountAcceptance();
-  const signupClosed = accountAcceptance.policy?.signup_closed_message ?? null;
-  // Referral capture is hosted (`#extension/web`): a build without an extension sends no code and shows no notice.
   const [searchParams] = useSearchParams();
+  // A first-owner setup link (`python -m app.cli bootstrap-owner`) opens a closed sign-up once.
+  // Its token rides in the fragment, kept in memory and taken off the address bar at once.
+  const location = useLocation();
+  const [setupToken] = useState(() => new URLSearchParams(location.hash.slice(1)).get("setup"));
+  useEffect(() => {
+    if (setupToken) window.history.replaceState(window.history.state, "", location.pathname + location.search);
+    // Once, on arrival: the token is already in memory.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const signupClosed = setupToken ? null : (accountAcceptance.policy?.signup_closed_message ?? null);
+  // Referral capture is hosted (`#extension/web`): a build without an extension sends no code and shows no notice.
   const { signupReferral, signupPlan } = eeWeb;
   const referralCode = signupReferral?.code(searchParams) ?? null;
   const planDestination = signupPlan?.destination(searchParams) ?? "/";
@@ -109,6 +118,7 @@ export function RegisterPage() {
       const res = await api.opaqueRegister({
         ...form,
         acceptance: accountAcceptance.acceptance,
+        setup_token: setupToken,
       });
       retry.clear("register");
       if (isVerificationSent(res)) {
