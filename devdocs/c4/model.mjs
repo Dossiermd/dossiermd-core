@@ -178,7 +178,7 @@ export const containers = [
     tech: "React single-page app",
     versions: { packageJson: "web/package.json", deps: ["react", "vite"] },
     summary:
-      "The patient app in a browser. A static build in production; the compose file runs it as a development server that passes /api to the API.",
+      "The patient app in a browser. The edge serves its static build; the compose file's dev profile runs it as a development server instead.",
     code: ["web/", "shared/"],
     docs: "/explanation/architecture/clients#the-web-app",
   },
@@ -194,6 +194,17 @@ export const containers = [
       "A separate app for the people who run the deployment, with its own account table and token realm. It receives no family keys.",
     code: ["admin/"],
     docs: "/explanation/architecture/operator-console",
+  },
+  {
+    id: "edge",
+    name: "Edge proxy",
+    compose: "edge",
+    shape: "service",
+    tech: "Caddy",
+    summary:
+      "Serves the built web app and operator console with their browser security headers, passes /api to the API and the recovery cancel links to the recovery service, and ends TLS on a server.",
+    code: ["deploy/edge/"],
+    docs: "/reference/services-and-ports#edge",
   },
   {
     id: "android",
@@ -359,10 +370,10 @@ export const containers = [
     name: "Parser runner",
     zone: "apart",
     shape: "service",
-    tech: "Python, one throwaway container per job",
+    tech: "Python, one throwaway job per file",
     optional: true,
     summary:
-      "Parses untrusted files on its own host, in a fresh container with no network, no keys and no database. Without it, operations that need a parser are refused.",
+      "Parses untrusted files with no network, no keys and no database: in a fresh container on its own host, or as a locked-down sidecar that the production compose file starts. Without it, operations that need a parser are refused.",
     code: ["parser_runner/"],
     docs: "/explanation/architecture/sidecars#the-parser-runner",
     evidence: ["app/services/parser_client.py", "app/config.py::parser_runner_url"],
@@ -559,6 +570,8 @@ export const relations = [
 
   // Clients to the server.
   { from: "web", to: "api", label: "JSON over HTTPS" },
+  { from: "edge", to: "api", label: "passes /api" },
+  { from: "edge", to: "recovery", label: "passes on cancel links" },
   { from: "web", to: "recovery", label: "passes on cancel links" },
   { from: "admin", to: "api", label: "JSON over HTTPS, /admin" },
   { from: "android", to: "api", label: "JSON over HTTPS" },
@@ -644,7 +657,6 @@ export const unmapped = {
   // Top-level directories of the repository.
   root: {
     brand: "the design kit; not something that runs",
-    deploy: "deployment tooling, outside the public model",
     devdocs: "this documentation site",
     examples: "sample files",
     scripts: "developer and CI scripts",

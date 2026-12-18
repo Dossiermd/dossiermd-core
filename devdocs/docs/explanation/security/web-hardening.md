@@ -243,10 +243,9 @@ proxy in front keeps its own access log; configure it not to record query string
 
 - Headers on the HTML are the deployer's job. The API protects its own responses; the policy for
   the web app's page depends on the server that serves it.
-- Neither the API nor the generated header policy sends `Strict-Transport-Security`, and the
-  example Caddyfile in [Install DossierMD on a server](../../how-to/self-hosting/install-on-a-server.md)
-  does not add it. A browser that has never visited over HTTPS can be sent to a plain-HTTP address
-  first; add the header in your reverse proxy if you want browsers to refuse plain HTTP.
+- Neither the API nor the generated header policy sends `Strict-Transport-Security`. The edge's
+  Caddyfile ([`deploy/edge/Caddyfile`](gh:deploy/edge/Caddyfile)) adds it, for one year and
+  without `includeSubDomains` or `preload`. If you run your own proxy, add it there.
 - Styles allow inline attributes. An injected style cannot run script, but it can change what a
   page looks like.
 - Map tiles are fetched from OpenStreetMap. Viewing a route map tells the tile server which area

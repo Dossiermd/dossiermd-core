@@ -53,7 +53,7 @@ the application cannot undo; the settings below are application controls on top 
 The sidecar, not the API, sends every request to a chat, vision or OCR provider
 ([`ai/main.py`](gh:ai/main.py)). So under the shipped Compose file no setting alone lets the sidecar
 reach an outside provider: the operator must also attach the `ai` service to a network with a route
-out, for example in `docker-compose.override.yml`. Where a request may go is decided in three ways:
+out, for example in a `compose.override.yml`. Where a request may go is decided in three ways:
 
 - A provider address saved in the console is used by assistant chat and meal photos. The API
   checks it before each call and sends nothing to an address outside the deployment unless

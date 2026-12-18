@@ -4,7 +4,8 @@
     python3 scripts/make_env.py          # a server: production settings
     python3 scripts/make_env.py --dev    # this computer only: development settings
 
-Fills DM_MASTER_KEY, DM_JWT_SECRET, DM_POSTGRES_PASSWORD and the three key-service tokens,
+Fills DM_MASTER_KEY, DM_JWT_SECRET, DM_POSTGRES_PASSWORD, the three key-service tokens and
+the AI service's and parser runner's tokens,
 and refuses to overwrite an existing .env. Without ``--dev`` it also switches the file to
 production, so the server's start-up checks run and refuse to start until every
 installation-specific choice (addresses, the reverse proxy, email) is made. Standard library
@@ -17,6 +18,7 @@ import base64
 import os
 import secrets
 import sys
+import uuid
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -31,6 +33,7 @@ def configured(template: str) -> str:
         "DM_KMS_WORKER_TOKEN": secrets.token_urlsafe(48),
         "DM_KMS_PROBE_TOKEN": secrets.token_urlsafe(48),
         "DM_AI_SERVICE_TOKEN": secrets.token_urlsafe(48),
+        "DM_PARSER_RUNNER_TOKEN": secrets.token_urlsafe(48),
         "DM_POSTGRES_PASSWORD": secrets.token_urlsafe(32),
     }
     for name, value in values.items():
@@ -52,6 +55,11 @@ PRODUCTION = {
 
 def production(template: str) -> str:
     """The template switched from its development values to production ones."""
+    # The deployment epoch is set once per installation and never changed.
+    epoch = "\nDM_AUTH_DEPLOYMENT_EPOCH=00000000-0000-0000-0000-000000000001\n"
+    if epoch not in template:
+        raise ValueError("the development DM_AUTH_DEPLOYMENT_EPOCH is missing from .env.example")
+    template = template.replace(epoch, f"\nDM_AUTH_DEPLOYMENT_EPOCH={uuid.uuid4()}\n", 1)
     for name, (dev, prod) in PRODUCTION.items():
         line = f"\n{name}={dev}\n"
         if line not in template:

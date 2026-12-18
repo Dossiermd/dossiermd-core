@@ -1,15 +1,21 @@
-# The self-host Caddyfile: the one "Install DossierMD on a server" (devdocs) writes in step 4,
-# with the example host names. The configuration generator on the docs site writes the same file.
+# The edge's Caddyfile, baked into the edge image (deploy/edge/Dockerfile). DM_APP_ADDRESS and
+# DM_ADMIN_ADDRESS name the two sites: a host name gets a certificate automatically, and a bare
+# port such as ":7401" serves plain HTTP (docker-compose.yml, for development).
+# DM_EDGE_GLOBAL_OPTIONS adds one line of Caddy global options: "local_certs" has Caddy sign
+# the certificates itself, for a server the internet cannot reach (compose.selfhost.yml).
 # The route-policy review (tests/snapshots/route-policy-review.json) reviews the core's ingress
 # against this file, so a change here makes tests/snapshots/route-policy.json stale.
-# tests/test_devdocs_generator.py keeps it identical to the guide.
+
+{
+	{$DM_EDGE_GLOBAL_OPTIONS}
+}
 
 import /etc/caddy/policy/patient/browser-policy.caddy
 import /etc/caddy/policy/admin/browser-policy.caddy
 # A CDN or another proxy in front of this one: add its addresses as described in "A proxy in
 # front of the edge" in the HTTPS guide, or every visitor shares that proxy's address.
 
-app.example.com {
+{$DM_APP_ADDRESS} {
 	@refused path /api/admin /api/admin/* /api/v1/docs /api/v1/docs/* /api/v1/redoc /api/v1/redoc/* /api/v1/openapi.json /api/v1/openapi.json/* /api/docs /api/docs/* /api/redoc /api/redoc/* /api/openapi.json /api/openapi.json/* /api/api/v1 /api/api/v1/*
 	handle @refused {
 		respond 404
@@ -36,7 +42,7 @@ app.example.com {
 	header Strict-Transport-Security "max-age=31536000"
 }
 
-admin.example.com {
+{$DM_ADMIN_ADDRESS} {
 	@refused path /api/v1 /api/v1/* /api/docs /api/docs/* /api/redoc /api/redoc/* /api/openapi.json /api/openapi.json/* /api/api/v1 /api/api/v1/*
 	handle @refused {
 		respond 404

@@ -204,9 +204,10 @@ second reader are AI features; [AI features and where data goes](ai-and-data-egr
 where they run.
 
 :::warning
-Document uploads and text extraction need a parser runner. `DM_PARSER_RUNNER_URL` is empty by
-default and the bundled Docker Compose file does not start one, so on a default stack those
-requests are refused with a retryable `503`. There is no in-process fallback for them: turning
+Document uploads and text extraction need a parser runner. `compose.selfhost.yml` starts one as
+a sidecar. `DM_PARSER_RUNNER_URL` is empty by default and the development file,
+`docker-compose.yml`, does not start one, so on that stack those requests are refused with a
+retryable `503`. There is no in-process fallback for them: turning
 `DM_PARSER_SANDBOX` off disables every runner operation. The one exception is Email in: its
 message splitting and calendar-invite parsing normally run in a limited child process beside the
 API and worker, and with `DM_PARSER_SANDBOX=false` they run inside that process instead.

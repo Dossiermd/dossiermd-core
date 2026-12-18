@@ -105,9 +105,9 @@ check below confirms that the code you checked out is that commit. It needs
    docker compose build
    ```
 
-2. If you serve built copies of the web app and the console, build them again, as in [step 3 of
-   the install guide](install-on-a-server.md#3-build-the-web-app-and-the-console). The old copies
-   do not match the new API.
+   This rebuilds the `edge` image too, with the new web app and console: the old copies do not
+   match the new API. If you use published images, set each `DM_IMAGE_*` setting in `.env` to
+   the new release instead, and run `docker compose pull`.
 
 The images that `docker-compose.yml` names by digest, such as PostgreSQL and Redis, change only
 when the file changes. Compose pulls a new one when it needs it.
@@ -116,16 +116,25 @@ when the file changes. Compose pulls a new one when it needs it.
 
 Which step you take depends on `DM_AUTO_CREATE_SCHEMA`.
 
-- **If it is `false`** (required in production), stop the API and the worker, then run the
-  migrations:
+- **On a server installed with `compose.selfhost.yml`**, stop the API and the worker, so the
+  old release does not run against the new schema, then run the `migrate` service:
+
+  ```bash
+  docker compose stop api worker
+  docker compose run --rm migrate
+  ```
+
+  The command ends without an error when the schema is current. Then run any command that the
+  [release notes](../../release-notes/index.md) list for after the migrations. Step 6 runs
+  `migrate` again; it finds nothing left to do.
+
+- **With another Compose file and `DM_AUTO_CREATE_SCHEMA=false`**, do the same with the API
+  image:
 
   ```bash
   docker compose stop api worker
   docker compose run --rm api python -m app.cli migrate
   ```
-
-  The command ends without an error when the schema is current. Then run any command that the
-  [release notes](../../release-notes/index.md) list for after the migrations.
 
 - **If it is `true`** (the development default), skip this step. The API runs the migrations when
   it starts. It holds a PostgreSQL advisory lock while it does, so several API processes never
@@ -136,7 +145,7 @@ Which step you take depends on `DM_AUTO_CREATE_SCHEMA`.
 1. Start everything:
 
    ```bash
-   docker compose up -d
+   docker compose up -d --wait
    ```
 
 2. Check the services:

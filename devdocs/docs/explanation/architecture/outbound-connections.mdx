@@ -92,7 +92,7 @@ The map puts the server on the left, inside a dashed boundary, and each destinat
 <EgressRow part="audit" from="worker" when="every minute" status="off" off="empty `DM_AUDIT_SINK_S3_BUCKET`" label="Audit copy bucket" sub="S3 with Object Lock" shape="store">
 <Datum tier={0} state="plain">audit rows</Datum>
 </EgressRow>
-<EgressRow part="parser" from="api, worker" when="a document is read" status="off" off="empty `DM_PARSER_RUNNER_URL`" label="Parser runner" sub="your private host">
+<EgressRow part="parser" from="api, worker" when="a document is read" status="off" off="empty `DM_PARSER_RUNNER_URL`" label="Parser runner" sub="sidecar or your private host">
 <Datum tier={1} state="plain">document bytes</Datum>
 </EgressRow>
 </EgressGroup>
@@ -372,12 +372,12 @@ With `DM_AUDIT_SINK_S3_BUCKET` set, the worker copies new audit rows every minut
 </Detail>
 <Detail part="parser" title="Parser runner">
 
-The API and the worker send each document they need read to the parser runner at `DM_PARSER_RUNNER_URL`, with a bearer token. The runner is a separate host you run, so the bytes leave the server but not your network: the address must resolve to a private range, and the connection goes only to the addresses checked. With the setting empty, document parsing is unavailable.
+The API and the worker send each document they need read to the parser runner at `DM_PARSER_RUNNER_URL`, with a bearer token. Under `compose.selfhost.yml` the runner is a sidecar on the same machine, on an internal network with no route out. A larger install can run it on a separate host, so the bytes leave the server but not your network. Either way the address must resolve to a private range, and the connection goes only to the addresses checked. With the setting empty, document parsing is unavailable.
 
 <Facts>
 
 - **Sends:** the decrypted bytes of the document being read. Private documents are not parsed.
-- **Default:** off.
+- **Default:** on under `compose.selfhost.yml`; off under `docker-compose.yml`.
 - **Off switch:** leave `DM_PARSER_RUNNER_URL` empty.
 - **Code:** [`ParserClient`](gh:app/services/parser_client.py#L62)
 
@@ -480,13 +480,13 @@ The `clamav-update` container downloads new virus signatures from the ClamAV mir
 </Detail>
 <Detail part="acme" title="Certificate authority">
 
-In the install guide, the Caddy proxy `edge` obtains and renews TLS certificates from Let's Encrypt for the host names in the Caddyfile. This is Caddy's behaviour, set by its own configuration, not DossierMD code.
+Under `compose.selfhost.yml`, the Caddy proxy `edge` obtains and renews TLS certificates from Let's Encrypt for `DM_APP_HOST` and `DM_ADMIN_HOST`. This is Caddy's behaviour, set by its own configuration, not DossierMD code.
 
 <Facts>
 
 - **Sends:** certificate requests that name your host names.
-- **Default:** on with the guide's Caddyfile.
-- **Off switch:** Caddy's own TLS settings, for example certificates you provide.
+- **Default:** on under `compose.selfhost.yml`.
+- **Off switch:** `DM_EDGE_GLOBAL_OPTIONS=local_certs`, or Caddy's own TLS settings in your own Caddyfile, for example certificates you provide.
 
 </Facts>
 
@@ -530,7 +530,7 @@ In the development Compose file, the `web` and `admin` containers run `npm insta
 | HashiCorp Vault | api, worker | each key wrap and unwrap | keys to wrap, wrapped keys to unwrap | off | `DM_KMS_BACKEND` other than `vault` |
 | Installation backup bucket and heartbeat | worker | nightly | encrypted backup sets; a ping | off | `DM_REGIONAL_BACKUP_BUCKET` empty |
 | Audit copy bucket | worker | every minute | audit rows, unencrypted | off | `DM_AUDIT_SINK_S3_BUCKET` empty |
-| Parser runner, on your private network | api, worker | a document is read | the decrypted document | off | `DM_PARSER_RUNNER_URL` empty |
+| Parser runner, the sidecar or a host on your private network | api, worker | a document is read | the decrypted document | off (on under `compose.selfhost.yml`) | `DM_PARSER_RUNNER_URL` empty |
 | Pwned Passwords range API | api | a new password is set | the first 5 hex characters of its SHA-1 hash | off | `DM_PASSWORD_HIBP_ENABLED=false` |
 | Security alert webhook, or mailbox | worker | a detection rule fires | rule name, count, a short label | off | `DM_SECURITY_ALERT_WEBHOOK_URL` and `DM_SECURITY_ALERT_EMAIL` empty |
 | abuse.ch, Spamhaus and Tor Project lists | worker | four times a day | nothing from the installation | off | `DM_SECOPS_ENABLED=false` |

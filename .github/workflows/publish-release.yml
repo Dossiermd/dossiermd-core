@@ -86,7 +86,7 @@ jobs:
       fail-fast: false
       # Every image of BUILT in scripts/scan_images.py (a test keeps the two in step).
       matrix:
-        image: [ai, api, kms, parser-broker, parser-runner, recovery-hsm, restore-runner]
+        image: [ai, api, edge, kms, parser-broker, parser-runner, parser-sidecar, recovery-hsm, restore-runner]
         arch: [amd64, arm64]
     env:
       IMAGE: ${{ matrix.image }}

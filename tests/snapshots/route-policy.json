@@ -167245,13 +167245,13 @@
       "duplicate_v1_alias_reason": "The sole public developer data-plane prefix is /api/v1. The self-host sample refuses the canonical doubled alias /api/api/v1 and its descendants on both hosts; the backend guard denies normalised docs paths under every prefix.",
       "probe_paths": "The self-host sample does not deny probes: /api/health, /api/healthz, /api/health/ready and /api/readyz reach the API's unauthenticated health routes, which return no data and single-flight the readiness check (app/api/health.py).",
       "sources": [
-        "examples/self-host/Caddyfile"
+        "deploy/edge/Caddyfile"
       ]
     },
     "sources": [
       {
-        "path": "examples/self-host/Caddyfile",
-        "sha256": "c1be2cdc0562e4ecd0db753ce9d9f6d30082950070bd26c895d299951ee578ba"
+        "path": "deploy/edge/Caddyfile",
+        "sha256": "4082d7f1be8c2198b34e58b5496a666d2ec6872d5ac0e73a1d152cc3ce322e57"
       }
     ]
   },

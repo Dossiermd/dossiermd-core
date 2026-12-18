@@ -21,6 +21,7 @@ SECRETS = (
     "DM_KMS_WORKER_TOKEN",
     "DM_KMS_PROBE_TOKEN",
     "DM_AI_SERVICE_TOKEN",
+    "DM_PARSER_RUNNER_TOKEN",
 )
 
 
@@ -50,6 +51,8 @@ def test_the_default_is_a_production_env_the_start_up_checks_run_on() -> None:
     assert values["DM_ENVIRONMENT"] == "production"
     assert values["DM_AUTO_CREATE_SCHEMA"] == "false"
     assert values["DM_BROWSER_COOKIE_MODE"] == "secure"
+    # Each installation gets its own deployment epoch, never the development one.
+    assert values["DM_AUTH_DEPLOYMENT_EPOCH"] != "00000000-0000-0000-0000-000000000001"
     # The client-address profile is a choice production makes the operator take.
     assert "DM_CLIENT_IP_MODE" not in values
 

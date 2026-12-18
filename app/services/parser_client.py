@@ -67,15 +67,12 @@ class ParserClient:
         *,
         transport: httpx.AsyncBaseTransport | None = None,
         allow_loopback: bool = False,
+        allow_http: bool = False,
         staging_observer: Callable[[int], None] | None = None,
     ):
         self.staging_observer = staging_observer
-        self.url, self.token, self.transport, self.allow_loopback = (
-            url.rstrip("/"),
-            token,
-            transport,
-            allow_loopback,
-        )
+        self.url, self.token, self.transport = url.rstrip("/"), token, transport
+        self.allow_loopback, self.allow_http = allow_loopback, allow_http
 
     @asynccontextmanager
     async def reserve(self, header: JobHeader, *, wait: bool = True):
@@ -85,7 +82,7 @@ class ParserClient:
         if transport is None:
             try:
                 addresses = await resolve_private_service_url(
-                    self.url, allow_loopback=self.allow_loopback
+                    self.url, allow_loopback=self.allow_loopback, allow_http=self.allow_http
                 )
             except ValueError:
                 raise ParserFailure(ParserCode.parser_unavailable) from None
@@ -225,6 +222,9 @@ def get_parser_client() -> ParserClient:
         settings.parser_runner_url,
         settings.parser_runner_token.get_secret_value(),
         allow_loopback=settings.environment.lower() == "development",
+        # A hosted runner is on another host and must use HTTPS (validate_for_production); a
+        # self-hosted one is the sidecar on an internal Compose network (ADR-0068).
+        allow_http=settings.deployment_kind != "hosted",
     )
 
 

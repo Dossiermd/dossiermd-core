@@ -17,9 +17,10 @@ IMAPS. DossierMD treats every incoming email as hostile input. [ADR-0037](/adr/0
 records the design, and the code is in [`app/services/inbound_mail/`](gh:app/services/inbound_mail/).
 
 :::note[Filing attachments needs the parser runner]
-Filing an email's attachments as documents goes through the isolated parser runner, which the
-Compose file does not start. Without it, emails arrive and show in the Inbox, but filing
-attachments answers "Document processing is unavailable. Please try again."
+Filing an email's attachments as documents goes through the isolated parser runner, which
+`compose.selfhost.yml` starts and the development file does not. Without it, emails arrive and
+show in the Inbox, but filing attachments answers "Document processing is unavailable. Please try
+again."
 :::
 
 ## How addresses work

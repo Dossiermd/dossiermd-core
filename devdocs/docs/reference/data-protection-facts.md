@@ -181,7 +181,7 @@ These run when the operator builds or provisions the installation, not on people
 
 The Caddy proxy `edge` in [Install DossierMD on a server](../how-to/self-hosting/install-on-a-server.md)
 obtains and renews TLS certificates from Let's Encrypt. Each request names the host names in
-the Caddyfile. The guide's Caddyfile sets no account email. This is Caddy's own behaviour,
+`DM_APP_HOST` and `DM_ADMIN_HOST`. The edge's Caddyfile sets no account email. This is Caddy's own behaviour,
 controlled by its TLS settings, not DossierMD code.
 
 ### From the apps

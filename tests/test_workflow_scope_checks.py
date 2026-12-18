@@ -514,11 +514,12 @@ CI_LANES = {
     "lint": "lint.yml",
     "web-browser": "web-browser.yml",
     "browser-session-policy": "browser-session-policy.yml",
+    "selfhost": "selfhost.yml",
     "clinical": "clinical-correctness-gate.yml",
 }
 # The lanes that start the whole app and skip when scripts/ci_changes.py says nothing the app runs
 # changed. Every other lane decides for itself (its scope step) and only skips drafts here.
-APP_LANES = {"web-browser", "browser-session-policy"}
+APP_LANES = {"web-browser", "browser-session-policy", "selfhost"}
 # An extension tree's own pull_request gates, listed beside its tests.
 try:
     _EXTENSION_PR_GATES = extension_tests("ci_inputs").PR_GATES

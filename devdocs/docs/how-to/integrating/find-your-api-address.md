@@ -46,13 +46,13 @@ forwards `/api` to the API but removes that prefix, so `http://localhost:7401/ap
 
 ## Fix a Caddy proxy that removes the prefix
 
-The Caddyfile in [Install DossierMD on a server](../self-hosting/install-on-a-server.md) uses
+The edge's Caddyfile ([`deploy/edge/Caddyfile`](gh:deploy/edge/Caddyfile)), which
+[Install DossierMD on a server](../self-hosting/install-on-a-server.md) runs, uses
 `handle_path /api/*`. That removes `/api` from every path, which is what the apps expect. The
-public API is mounted at `/api/v1` inside the API, so its requests need the prefix back. The
-Caddyfile in that guide has both rules below. If you wrote your proxy configuration before they
-were added, or wrote your own, add them.
+public API is mounted at `/api/v1` inside the API, so its requests need the prefix back. That
+Caddyfile has both rules below. If you run your own proxy configuration, add them.
 
-1. In `/srv/dossiermd/Caddyfile`, make the patient site's `handle_path` block read like this:
+1. In your Caddyfile, make the patient site's `handle_path` block read like this:
 
    ```text
    handle_path /api/* {

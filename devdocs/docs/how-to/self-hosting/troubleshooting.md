@@ -96,8 +96,7 @@ not cover a whole range means a value such as `10.0.0.0/8` is too wide: name the
 ### The Compose file is rejected
 
 Docker Compose older than 2.20 does not understand `required: false` on a dependency and rejects
-the whole file. The production override in this documentation also needs 2.24 or later for
-`!reset`. Check with `docker compose version` and update Docker.
+the whole file. `compose.selfhost.yml` needs 2.24 or later. Check with `docker compose version` and update Docker.
 
 ## The key service
 
@@ -134,8 +133,8 @@ again once `api` is healthy:
 docker compose up -d worker
 ```
 
-In production, run the migrations before you start anything, as in [Install DossierMD on a
-server](install-on-a-server.md#6-create-the-database), and this does not happen.
+In production, `compose.selfhost.yml` runs the migrations in its `migrate` service before the API
+starts, and this does not happen. If `migrate` failed, read `docker compose logs migrate`.
 
 ### `restore replay is incomplete; run reapply-erasures before serving`
 
@@ -199,9 +198,11 @@ passkeys.
 ### "Document processing is unavailable. Please try again."
 
 Uploading documents, importing health-data files and GPS routes, filing emailed attachments and
-voice logging use an isolated parser runner. The Compose file does not start one, so on a default
-installation these actions answer with this message. Meal photos also go through the runner, and
-are refused as unreadable. The rest of the app works.
+voice logging use an isolated parser runner. `compose.selfhost.yml` starts it as the
+`parser-runner` service: check that it is running and healthy with `docker compose ps
+parser-runner`, and read `docker compose logs parser-runner`. The development file,
+`docker-compose.yml`, does not start one, so there these actions answer with this message. Meal
+photos also go through the runner, and are refused as unreadable. The rest of the app works.
 
 ### Files stay on "Checking file…"
 

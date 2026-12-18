@@ -270,6 +270,7 @@ def test_fixture_secrets_have_the_formats_the_code_requires() -> None:
         "kmsWorkerToken",
         "kmsProbeToken",
         "aiServiceToken",
+        "parserRunnerToken",
     ):
         value = secrets[name]
         # What secrets.token_urlsafe(48) produces: 48 bytes, URL-safe base64, no padding.
