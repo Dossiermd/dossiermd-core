@@ -98,7 +98,7 @@ dev = [
     # steps call it, GitHub runners ship it, and the local test image deliberately does not.
     "jq>=1.8",
     # Minor-pinned so CI lints against the version the repo is verified clean under.
-    # Pinned to the 0.16 line to match .githooks/pre-commit's dockerised ruff — 0.16
+    # Pinned to the 0.16 line to match scripts/hooks/ruff.sh's dockerised ruff — 0.16
     # formats python blocks inside markdown docs and 0.15 ignores them entirely, so the
     # two lines disagree about docs no branch touched. Keep this range and the hook's
     # RUFF_VERSION on the same minor or CI fails on files the hook called clean;

@@ -101,20 +101,20 @@ def wrap_family_key(
 
 
 async def register_start(
-    client: httpx.AsyncClient, *, email: str, password: str
+    client: httpx.AsyncClient, *, email: str, password: str, setup_token: str | None = None
 ) -> tuple[httpx.Response, int]:
     blind_scalar, blinded = oprf_blind(password)
-    reply = await client.post(
-        "/auth/opaque/register/start",
-        json={
-            "email": email,
-            "blinded_element": b64u_encode(blinded),
-            "display_name": "Alex Patient",
-            "family_name": "Alex Unit",
-            "country": "GB",
-            "acceptance": valid_acceptance(),
-        },
-    )
+    body: dict[str, Any] = {
+        "email": email,
+        "blinded_element": b64u_encode(blinded),
+        "display_name": "Alex Patient",
+        "family_name": "Alex Unit",
+        "country": "GB",
+        "acceptance": valid_acceptance(),
+    }
+    if setup_token is not None:
+        body["setup_token"] = setup_token
+    reply = await client.post("/auth/opaque/register/start", json=body)
     return reply, blind_scalar
 
 

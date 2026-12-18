@@ -1,12 +1,8 @@
 import XCTest
 @testable import DossierMD
 
-/// How a document names the readings the parser found in it. Android twin:
+/// How a document states what happened to it, and the linked-panel model. Android twin:
 /// `DocumentExtractionNoteTest.kt` over `ui/Documents.kt`.
-///
-/// Regression: a document kept inviting a review after its readings had been reviewed, because
-/// nothing recorded the review. The server now stamps `extraction_reviewed_at`; the prompt goes
-/// quiet once it is set.
 final class DocumentExtractionNoteTests: XCTestCase {
     // TWIN: Android DocumentExtractionNoteTest ↔ web AddLabPanelDialog.test.tsx.
     func testAReviewedRangeIsTheReportsWholeOrTheCataloguesWholeNeverAMix() throws {
@@ -34,10 +30,10 @@ final class DocumentExtractionNoteTests: XCTestCase {
         XCTAssertEqual(suggestedRangeIn("hba1c", 5.7, nil, "%", "%")?.low, 5.7)
     }
 
-    private func panel(documentId: String = "d1") throws -> LabPanelOut {
+    private func panel(documentId: String = "d1", id: String = "panel1", memberId: String = "m1", name: String = "Blood test") throws -> LabPanelOut {
         let json = """
-        {"id":"panel1","member_id":"m1","document_id":"\(documentId)","panel_type":"custom",
-         "panel_name":"Blood test","collected_on":"2026-09-01","results":[]}
+        {"id":"\(id)","member_id":"\(memberId)","document_id":"\(documentId)","panel_type":"custom",
+         "panel_name":"\(name)","collected_on":"2026-09-01","results":[]}
         """
         return try JSONDecoder().decode(LabPanelOut.self, from: Data(json.utf8))
     }
@@ -49,56 +45,52 @@ final class DocumentExtractionNoteTests: XCTestCase {
         XCTAssertTrue(review.canCreate)
         review.saved(try panel())
         XCTAssertFalse(review.canCreate)
-        XCTAssertEqual(review.savedPanel?.id, "panel1")
+        XCTAssertEqual(review.linked.map(\.id), ["panel1"])
         // A re-read has not caught up with the confirmed save yet.
         review.panels = []
         XCTAssertFalse(review.canCreate)
         let reloaded = DocumentLabReview(documentId: "d1", panels: [try panel(documentId: "other"), try panel()])
         XCTAssertFalse(reloaded.canCreate)
-        XCTAssertEqual(reloaded.savedPanel?.document_id, "d1")
+        XCTAssertEqual(reloaded.linked.map(\.document_id), ["d1"])
         XCTAssertTrue(DocumentLabReview(documentId: "new", panels: [try panel()]).canCreate)
     }
 
-    func testUnavailableExtractionPromptPointsToManualEntryForFoundReadings() throws {
-        XCTAssertEqual(extractionPrompt(try doc(count: 6), enabled: false),
-            "Automatic suggestions aren't available here. You can add lab results by hand.")
+    func testEveryPanelLinkedToTheDocumentIsListedOnceWhoeverItBelongsTo() throws {
+        let mine = try panel(id: "p1", name: "Mine")
+        let theirs = try panel(id: "p2", memberId: "m2", name: "Theirs")
+        let other = try panel(documentId: "d2", id: "p3", name: "Other")
+        var review = DocumentLabReview(documentId: "d1", panels: [mine, theirs, other])
+        review.saved(try panel(id: "p2", memberId: "m2", name: "Theirs edited"))
+        XCTAssertEqual(review.linked.map(\.id), ["p1", "p2"])
+        XCTAssertEqual(review.linked.map(\.panel_name), ["Mine", "Theirs edited"])
+        XCTAssertTrue(review.canAddAnother)
+        XCTAssertFalse(DocumentLabReview(documentId: "d1").canAddAnother)
+        XCTAssertEqual(editSavedPanelLabel(mine), "Edit saved panel: Mine")
     }
 
-    private func doc(count: Int, reviewedAt: String? = nil) throws -> DocumentOut {
-        let reviewed = reviewedAt.map { "\"\($0)\"" } ?? "null"
-        let json = """
-        {"id": "d1", "member_id": "m1", "collection_id": null, "filename": "labs.pdf",
-         "content_type": "application/pdf", "size_bytes": 1000, "document_type": "lab_report",
-         "document_date": null, "parse_status": "parsed", "extracted_count": \(count),
-         "extraction_reviewed_at": \(reviewed), "created_at": "2026-09-01T00:00:00Z",
-         "linked_record_ids": [], "tags": []}
-        """
-        return try JSONDecoder().decode(DocumentOut.self, from: Data(json.utf8))
-    }
-
-    func testEmptyParseOffersANextStep() throws {
-        XCTAssertEqual(extractionNote(try doc(count: 0)), "Text read. No results recognised. You can add lab results by hand.")
-        XCTAssertEqual(extractionPrompt(try doc(count: 0)), "Text read. No results recognised. Review this document or add lab results by hand.")
-    }
-
-    func testUnavailableExtractionOffersManualEntry() throws {
-        XCTAssertEqual(extractionNote(try doc(count: 3), enabled: false), "Automatic suggestions aren't available here. You can add lab results by hand.")
-    }
-
-    func testFoundReadingsInviteAReview() throws {
-        XCTAssertEqual(extractionNote(try doc(count: 3)), "3 reading(s) found")
-        XCTAssertEqual(
-            extractionPrompt(try doc(count: 3)),
-            "3 candidate reading(s) — open Extract to review."
-        )
-    }
-
-    func testReviewedReadingsStopInvitingOne() throws {
-        let reviewed = try doc(count: 3, reviewedAt: "2026-09-30T10:00:00Z")
-        XCTAssertEqual(extractionNote(reviewed), "3 reading(s) reviewed")
-        XCTAssertEqual(
-            extractionPrompt(reviewed),
-            "3 reading(s) reviewed — open Extract to see them again."
-        )
+    // TWIN: web DocumentExtractionNote.test.ts ↔ Android DocumentExtractionNoteTest, all on
+    // tests/fixtures/document_extraction_note_v1.json. A letter with no suggestions never reads as a
+    // failed lab report, and a review is named by its method.
+    func testTheNoteFollowsTheSharedTable() throws {
+        let url = try XCTUnwrap(Bundle(for: DocumentExtractionNoteTests.self)
+            .url(forResource: "document_extraction_note_v1", withExtension: "json"))
+        let fixture = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+        let cases = try XCTUnwrap(fixture["cases"] as? [[String: Any]])
+        XCTAssertGreaterThanOrEqual(cases.count, 10)
+        for c in cases {
+            let reviewed = (c["reviewed"] as? Bool) == true
+            let doc: [String: Any] = [
+                "id": "d1", "member_id": "m1", "filename": "file.pdf", "content_type": "application/pdf",
+                "size_bytes": 1000, "document_type": try XCTUnwrap(c["document_type"] as? String),
+                "parse_status": try XCTUnwrap(c["parse_status"] as? String),
+                "extracted_count": try XCTUnwrap(c["extracted_count"] as? Int),
+                "exclude_from_processing": try XCTUnwrap(c["exclude_from_processing"] as? Bool),
+                "extraction_reviewed_at": reviewed ? "2026-09-02T10:00:00Z" : NSNull(),
+                "extraction_review_method": c["method"] as? String ?? NSNull(),
+                "linked_record_ids": [], "tags": [],
+            ]
+            let decoded = try JSONDecoder().decode(DocumentOut.self, from: JSONSerialization.data(withJSONObject: doc))
+            XCTAssertEqual(extractionNote(decoded), c["expected"] as? String, c["id"] as? String ?? "")
+        }
     }
 }

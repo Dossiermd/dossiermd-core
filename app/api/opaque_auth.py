@@ -93,7 +93,7 @@ from app.security.opaque import (
 from app.security.principal import Principal
 from app.security.tokens import decode_token
 from app.security.xwing import XWING_PK_LEN, validate_xwing_public_key, xwing_encaps
-from app.services import auth_links, password_reset_hold, security_alerts
+from app.services import auth_links, owner_setup, password_reset_hold, security_alerts
 from app.services import breakglass as breakglass_svc
 from app.services import email_verification as ev
 from app.services import invitation_proof as ip
@@ -423,6 +423,9 @@ class OpaqueRegisterStartIn(BaseModel):
     family_name: str = Field(min_length=1, max_length=120)
     country: CountryCode
     acceptance: AccountAcceptanceRequest
+    # The token of a first-owner setup link (`python -m app.cli bootstrap-owner`): lets this
+    # sign-up create the installation's first owner while sign-up is by invitation only.
+    setup_token: str | None = Field(default=None, min_length=1, max_length=128)
 
 
 class OpaqueRegisterStartOut(BaseModel):
@@ -463,6 +466,8 @@ class OpaqueRegisterFinishIn(BaseModel):
     kc_priv: str = Field(max_length=64)  # 32B
     # Verify-first signup: the code mailed by ``/auth/opaque/register/start``.
     email_code: str | None = Field(default=None, min_length=1, max_length=32)
+    # The same first-owner setup token the start carried; the link is spent here.
+    setup_token: str | None = Field(default=None, min_length=1, max_length=128)
 
 
 class OpaqueLoginStartIn(BaseModel):
@@ -656,15 +661,21 @@ async def opaque_register_start(
     """Verification on: verify-first, as ``/auth/register`` is. The reply is the same for a
     taken address and a new one (the same key-service evaluation either way), the code goes
     to the inbox, and nothing is created until ``/finish`` proves it. Verification off (a
-    self-host without mail): the ceremony completes at ``/finish`` with no code."""
-    require_open_signup()
+    self-host without mail): the ceremony completes at ``/finish`` with no code. A first-owner
+    setup link opens it while sign-up is closed; ``/finish`` spends the link."""
+    if req.setup_token is None:
+        require_open_signup()
     validate_account_acceptance(req.acceptance)
     email = req.email.strip().lower()
     verify_first = ev.verification_enabled()
     reservation = None
+    setup_digest = None
     async with auth_store_transaction():
         await admit_request(redis, request, "register", email=email)
-        if verify_first:
+    if req.setup_token is not None:  # the database is read only once the request is admitted
+        setup_digest = await owner_setup.check(session, req.setup_token)
+    if verify_first:
+        async with auth_store_transaction():
             try:
                 reservation = await reserve_auth_email(
                     MailIntent("verification", email, str(uuid4())), redis=redis
@@ -695,6 +706,8 @@ async def opaque_register_start(
         "country": req.country,
         "acceptance": req.acceptance.model_dump(mode="json"),
     }
+    if setup_digest is not None:
+        registration["owner_setup"] = setup_digest
     if not verify_first:
         exists = await session.scalar(select(User.id).where(User.email == email))
         if exists is not None or await email_reserved(session, email):
@@ -761,7 +774,8 @@ async def opaque_register_finish(
     """Verification on: nothing exists until the mailed code is proven here. A missing or
     wrong code creates no account, issues no session and promotes nobody; the payload is
     validated first, so a malformed request never spends one of the code's attempts."""
-    require_open_signup()
+    if req.setup_token is None:
+        require_open_signup()
     verify_first = ev.verification_enabled()
     challenge: EmailChallenge | None = None
     if verify_first:
@@ -778,6 +792,10 @@ async def opaque_register_finish(
         ceremony = await _pop_ceremony(redis, "reg", req.ceremony_id)
     if ceremony is None:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "registration ceremony expired")
+    # A setup link opens only the ceremony it started.
+    setup_digest = ceremony.get("owner_setup")
+    if setup_digest is None:
+        require_open_signup()
     record_bytes = _decode_b64_exact(req.opaque_record, OPAQUE_RECORD_LEN, "opaque_record")
     OpaqueRegistrationRecord.from_bytes(record_bytes)
     pub_user_kem = _decode_b64_exact(req.pub_user_kem, XWING_PK_LEN, "pub_user_kem")
@@ -880,6 +898,9 @@ async def opaque_register_finish(
         # Checked again here: an address can become reserved (a rescue link restoring it)
         # between the start and this finish.
         raise HTTPException(status.HTTP_409_CONFLICT, "email already registered")
+    if setup_digest is not None:
+        # Spent in this account's transaction: a link makes one owner, and none once one exists.
+        await owner_setup.consume(session, str(setup_digest), user_id=str(user_id))
     context = None
     if auth_api._enforced():
         async with auth_api._session_refusals(session):

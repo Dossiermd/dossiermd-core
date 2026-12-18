@@ -3065,6 +3065,22 @@
     "classification": "D"
   },
   {
+    "path": "app/services/owner_setup.py",
+    "function": "issue",
+    "action": "AuditAction.owner_setup_issue",
+    "arguments": {},
+    "argument_class": "identity",
+    "classification": "I"
+  },
+  {
+    "path": "app/services/owner_setup.py",
+    "function": "consume",
+    "action": "AuditAction.owner_setup_use",
+    "arguments": {},
+    "argument_class": "identity",
+    "classification": "I"
+  },
+  {
     "path": "app/services/photo.py",
     "function": "set_member_photo",
     "action": "AuditAction.member_photo_set",
@@ -3171,7 +3187,7 @@
     "action": "AuditAction.report_schedule_send",
     "arguments": {
       "resource": "str(member_id)",
-      "reason": "f\"schedule {schedule_id} \u2192 link {link_id} ({sched.last_status})\""
+      "reason": "f\"schedule {schedule_id} → link {link_id} ({sched.last_status})\""
     },
     "argument_class": "dynamic",
     "classification": "D"
@@ -3182,7 +3198,7 @@
     "action": "AuditAction.report_schedule_send",
     "arguments": {
       "resource": "str(member_id)",
-      "reason": "f\"schedule {schedule_id} \u2192 link {link_id} ({outcome})\""
+      "reason": "f\"schedule {schedule_id} → link {link_id} ({outcome})\""
     },
     "argument_class": "dynamic",
     "classification": "D"

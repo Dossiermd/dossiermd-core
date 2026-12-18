@@ -35,7 +35,7 @@ class DocumentDetailOfflineStateTest {
     @Before fun setup() {
         api=FakeApi().strict().on("$base/documents/doc-offline",document)
             .on("$base/members","""[{"id":"mem-1","display_name":"Robert Ellison"}]""")
-            .on("$base/records","[]").on(content,PDF_FIXTURE)
+            .on("$base/records","[]").on("$base/lab-panels","[]").on(content,PDF_FIXTURE)
         OfflineState.markOffline(null)
     }
     @After fun cleanup(){OfflineState.markOnline();api.stop()}
