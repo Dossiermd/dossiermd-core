@@ -307,6 +307,11 @@ enum CreateRetryFixtures {
             }
         }
 
+        /// A disabled multi-line SwiftUI field can keep `isEditable` and refuse touches instead.
+        private func frozen(_ field: UITextView) -> Bool {
+            !field.isEditable || !field.isUserInteractionEnabled
+        }
+
         func assertLocked() {
             for (label, expected) in inputs {
                 let current = input(label, holding: expected)
@@ -317,7 +322,7 @@ enum CreateRetryFixtures {
                     XCTAssertFalse(field.isEnabled, "\(id): \(field.placeholder ?? "field") must freeze")
                 } else if let field = view as? UITextView {
                     XCTAssertEqual(field.text, expected, id)
-                    XCTAssertFalse(field.isEditable, id)
+                    XCTAssertTrue(frozen(field), "\(id): \(label) must freeze")
                 }
             }
             for (label, expected) in pickedDates {
@@ -367,7 +372,7 @@ enum CreateRetryFixtures {
             if !fields.isEmpty {
                 let editable = fields.allSatisfy { _, view, _ in
                     if let field = view as? UITextField { return field.isEnabled }
-                    if let field = view as? UITextView { return field.isEditable }
+                    if let field = view as? UITextView { return !frozen(field) }
                     return false
                 }
                 return editable ? "the fields are editable again: \(fields.map(\.0))" : nil

@@ -44,6 +44,8 @@ import SwiftUI
             group: "people", endpoint: "/records", response: record,
             followingPatches: ["/me": Context.me],
             prepare: [.tap("Next"), .tap("Skip step")], fill: [.text("What is it? (e.g. Asthma)", "Fixture asthma")], submit: "Save",
+            // A saved record moves setup on to its measurement step.
+            successLabel: "Log a measurement",
             view: { onboarding($0) }),
     ] }
 
@@ -166,7 +168,8 @@ import SwiftUI
             view: { AnyView(IntimacyDialog(repo: $0.repo, familyId: "family-1", memberId: "m")) }),
         Spec(ids: ["ios:ios/DossierMD/Screens/EpisodesScreen.swift:EpisodesScreen:logEpisode:2"],
             group: "tracking", endpoint: "/episodes", response: marker, responseStatus: 200,
-            prepare: [.tap("Log episode")], fill: [.text("Notes (optional)", "Fixture headache · café")], submit: "Save",
+            // A resolved episode (the default status) needs how long it lasted before Save.
+            prepare: [.tap("Log episode")], fill: [.text("How long (hours)", "2"), .text("Notes (optional)", "Fixture headache · café")], submit: "Save",
             view: { AnyView(EpisodesScreen(repo: $0.repo, session: $0.session, preselectMemberId: "m")) }),
         Spec(ids: ["ios:ios/DossierMD/Screens/JournalScreen.swift:JournalScreen:saveJournalEntry:2"],
             group: "tracking", endpoint: "/journal-entries", method: "PUT", response: marker, responseStatus: 200,

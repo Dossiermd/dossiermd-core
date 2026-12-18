@@ -398,9 +398,10 @@ final class CreateFormWriteRetryTests: XCTestCase {
     }
 
     @MainActor func testClinicalLockedSheetsRemainScrollableAndAnnounceOneError() async throws {
+        executionTimeAllowance = Self.groupAllowance
         for endpoint in ["/care-providers", "/genetic-variants", "/treatment-cycles", "/insurance-claims", "/lab-panels", "/assessments", "/members/m/hubs"] {
             let spec = try XCTUnwrap(CreateRetryFixtures.specs.first { $0.endpoint == endpoint })
-            try await runCase(journey: { window, _, site in
+            try await stage(endpoint) { try await self.runCase(journey: { window, _, site in
                 window.frame.size.height = 300
                 window.layoutIfNeeded()
                 site.lossAfterCommit(); try await site.submit()
@@ -416,7 +417,7 @@ final class CreateFormWriteRetryTests: XCTestCase {
                 var ancestor: UIView? = scroll
                 while let view = ancestor { XCTAssertTrue(view.isUserInteractionEnabled, endpoint); ancestor = view.superview }
                 XCTAssertEqual(self.accessible(window).filter { $0.accessibilityLabel == KEYED_WRITE_UNKNOWN }.count, 1)
-            }) { window, repo in CreateRetryFixtures.make(spec, id: spec.ids[0], window: window, repo: repo) }
+            }) { window, repo in CreateRetryFixtures.make(spec, id: spec.ids[0], window: window, repo: repo) } }
         }
     }
 
@@ -515,7 +516,7 @@ final class CreateFormWriteRetryTests: XCTestCase {
     @MainActor func testClinicalOwnerResetRestoresInsuranceAndLabDefaults() async throws {
         for endpoint in ["/insurance-claims", "/medical-expenses", "/lab-panels"] {
             let spec = try XCTUnwrap(CreateRetryFixtures.specs.first { $0.endpoint == endpoint })
-            try await runCase(journey: { window, repo, site in
+            try await stage(endpoint) { try await self.runCase(journey: { window, repo, site in
                 NotificationCenter.default.post(name: TokenStore.sessionBoundaryChanged, object: repo.tokens)
                 try await self.waitFor { window.rootViewController?.presentedViewController == nil }
                 let launcher = endpoint == "/insurance-claims" ? "Add claim" : endpoint == "/medical-expenses" ? "Add expense" : "Add lab panel"
@@ -536,7 +537,7 @@ final class CreateFormWriteRetryTests: XCTestCase {
                     XCTAssertEqual(body["collected_on"] as? String, today())
                     XCTAssertEqual((body["results"] as? [[String: Any]])?.count, 1)
                 }
-            }) { window, repo in CreateRetryFixtures.make(spec, id: spec.ids[0], window: window, repo: repo) }
+            }) { window, repo in CreateRetryFixtures.make(spec, id: spec.ids[0], window: window, repo: repo) } }
         }
     }
 
