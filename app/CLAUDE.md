@@ -1172,8 +1172,10 @@ row-deleting loop in an endpoint or CLI.
   `reapply_erasures(restored_family_id=…)` → replayed → `verify_replay_complete` (same
   generation, readable mirror, nothing missing, no open request for the family or any open
   reapply request) → complete/verified LAST; failures record a fixed `last_error`. SSE checks the
-  fence at open and at each heartbeat only (never per forwarded hint), closes each check's
-  session before waiting and ends a live stream with ONE `event: recovery` frame. Operators:
+  fence at open (its own check, before the ticket is spent) and then inside the one short
+  session each heartbeat or forwarded hint already opens for `current_stream_scope` (that
+  transaction's own gate, never a second session), closes it before waiting and ends a live
+  stream with ONE `event: recovery` frame. Operators:
   `python -m app.cli restore-status` (markers, `last_error`, blocking request ids; exit 1 while
   any is unfinished).
   The pending-erasure report predicate also treats an unfinished generation as pending.

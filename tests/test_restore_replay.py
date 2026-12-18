@@ -1193,8 +1193,12 @@ async def test_sse_revocation_check_is_bounded(client, monkeypatch):
         browser_epoch=None,
     )
     started = time.monotonic()
-    # The open stream's shared check maps a saturated pool (busy) to "end".
-    assert await events_api._current_scope(StreamGrant(authority, frozenset())) is None
+    # The open stream's shared check maps a saturated pool to the busy refusal, which ends
+    # the stream with its recovery frame.
+    assert await events_api._current_scope(StreamGrant(authority, frozenset())) == (
+        RestoreGateBusyError.code,
+        RestoreGateBusyError.retry_after_seconds,
+    )
     with pytest.raises(RestoreGateBusyError):
         await restore.bounded_connection(db.SessionLocal())
     assert time.monotonic() - started < 1.0
