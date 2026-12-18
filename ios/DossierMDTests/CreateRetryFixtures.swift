@@ -229,7 +229,13 @@ enum CreateRetryFixtures {
             let field = try XCTUnwrap(input(label), id)
             func current() -> String? { (field as? UITextField)?.text ?? (field as? UITextView)?.text }
             let previous = current() ?? ""
-            field.becomeFirstResponder()
+            // Text typed into a field that is not editing reaches the view but never the form's
+            // state, and the next render puts the old value back.
+            for _ in 0..<50 where !field.isFirstResponder {
+                if field.becomeFirstResponder() { break }
+                try await Task.sleep(nanoseconds: 20_000_000)
+            }
+            XCTAssertTrue(field.isFirstResponder, "\(id): \(label) must take focus before typing")
             // Typed over the whole current text, as a keyboard does: a paste lands a run-loop turn
             // later (or not at all without focus), so a save right after it sent the old value.
             if let input = field as? UITextInput {
@@ -239,6 +245,12 @@ enum CreateRetryFixtures {
             for _ in 0..<50 where current() != value { try await Task.sleep(nanoseconds: 20_000_000) }
             XCTAssertEqual(current(), value, "\(id): \(label) must hold what was typed")
             field.resignFirstResponder()
+            // The form kept it: after a render, a field still holds the typed value.
+            try await Task.sleep(nanoseconds: 300_000_000)
+            if !value.isEmpty {
+                XCTAssertEqual(input(label, holding: value).flatMap { ($0 as? UITextField)?.text ?? ($0 as? UITextView)?.text }, value,
+                    "\(id): the form did not keep \(label) (the typed field is \(field.window == nil ? "gone" : "still shown"))")
+            }
             // A correction replaces what this field was typed with before; another row is new.
             if !previous.isEmpty, let i = inputs.firstIndex(where: { $0.0 == label && $0.1 == previous }) { inputs[i].1 = value }
             else { inputs.append((label, value)) }
