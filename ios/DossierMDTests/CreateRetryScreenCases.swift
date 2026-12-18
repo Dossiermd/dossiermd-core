@@ -185,6 +185,7 @@ import SwiftUI
             prepare: [.tap("Next"), .tap("Skip step"), .tap("Skip step")], fill: [.text("Value (kg)", "72.5")], submit: "Save",
             view: { onboarding($0) }),
         Spec(ids: ["ios:ios/DossierMD/Screens/NutritionDialogs.swift:AddFoodDialog:logFood:2"], group: "tracking", endpoint: "/food-entries", response: marker, responseStatus: 200,
+            followingPatches: ["/me": Context.me],
             prepare: [.tap("Custom")], fill: [.text("Food name", "Fixture oatmeal")], submit: "Add to diary",
             view: { food($0) }),
         Spec(ids: ["ios:ios/DossierMD/Screens/NutritionDialogs.swift:AddFoodDialog:logFood:1"],
@@ -222,6 +223,8 @@ import SwiftUI
         Spec(ids: ["ios:ios/DossierMD/Screens/FamilyHistoryCapture.swift:FamilyHistoryCapture:createMember:1"],
             group: "people", endpoint: "/members", response: newMember,
             reads: familyHistoryReads,
+            // A first person marks the "people" onboarding step done (PATCH /me).
+            followingPatches: ["/me": Context.me],
             prepare: [.tap("Add a relative")], fill: newPersonFields, submit: "Save relative",
             view: { AnyView(FamilyHistoryScreen(repo: $0.repo, session: $0.session)) }),
         Spec(ids: ["ios:ios/DossierMD/Screens/FamilyHistoryCapture.swift:FamilyHistoryCapture:createRecord:1"],
@@ -265,6 +268,8 @@ import SwiftUI
             "ios:ios/DossierMD/Screens/MeasurementsScreen.swift:resolvedContent:notesCard:1",
             "ios:ios/DossierMD/Screens/MeasurementsScreen.swift:notesCard:createAnnotation:1",
         ], group: "tracking", endpoint: "/measurement-annotations", response: #"{"id":"saved-1","member_id":"m","metric_type":"weight","at":"2026-10-20T12:00:00Z","note":"Fixture chart note"}"#,
+            // One reading on record: with none, first-run setup stands in for the page.
+            reads: ["/families/family-1/measurements": #"[{"id":"reading-1","member_id":"m","metric_type":"weight","unit":"kg","value":70,"measured_at":"2026-10-19T08:00:00Z","source":"manual"}]"#],
             fill: [.text("Note (e.g. started insulin)", "Fixture chart note")], submit: "Add note",
             view: { AnyView(MeasurementsScreen(vm: $0.vm, session: $0.session, preselectMemberId: "m", preselectMetric: "weight")) }),
         Spec(ids: ["ios:ios/DossierMD/Screens/ImmunizationsScreen.swift:ImmunizationsScreen:createImmunization:1"],

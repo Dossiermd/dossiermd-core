@@ -74,6 +74,9 @@ final class SearchRoutingTests: XCTestCase {
     }
 
     @MainActor private func routeFixture(role: String = "viewer") throws -> (TokenStore, MainViewModel, Session) {
+        // An earlier test in the same process can leave the app known-offline, which answers the
+        // search from the short-circuit without a request.
+        OfflineState.shared.markOnline()
         let tokens = TokenStore()
         let api = ApiService(tokens: tokens, session: RepoStubURLProtocol.session(), baseURL: { URL(string: "https://fixture.invalid/")! })
         let vm = MainViewModel(repo: DossierMDRepository(api: api, rawApi: api, tokens: tokens), startBackgroundWork: false)

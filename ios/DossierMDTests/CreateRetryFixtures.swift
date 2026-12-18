@@ -183,12 +183,20 @@ enum CreateRetryFixtures {
         }
 
         private func input(_ label: String) -> UIView? {
-            elements().compactMap { object -> UIView? in
+            let all = elements()
+            if let direct = all.compactMap({ object -> UIView? in
                 if let field = object as? UITextField,
                    field.placeholder == label || field.accessibilityLabel == label { return field }
                 if let field = object as? UITextView, field.accessibilityLabel == label { return field }
                 return nil
-            }.first
+            }).first { return direct }
+            // A multi-line field (MultilineField) is a UITextView with no label of its own: its
+            // FieldChrome caption sits just above it. Take the nearest text view below that caption.
+            guard let caption = all.first(where: { $0.accessibilityLabel == label && !($0 is UIView) }) else { return nil }
+            let top = caption.accessibilityFrame.maxY
+            return all.compactMap { $0 as? UITextView }
+                .filter { $0.window != nil && $0.accessibilityFrame.minY >= top - 2 }
+                .min { $0.accessibilityFrame.minY < $1.accessibilityFrame.minY }
         }
 
         func enter(_ label: String, _ value: String) async throws {
@@ -214,6 +222,10 @@ enum CreateRetryFixtures {
                 case let .date(label):
                     try await tap(label)
                     try await tap("OK")
+                    // The picker sheet takes a moment to go; the field is under it until then.
+                    try await wait("date field \(label) after OK") {
+                        self.elements().contains { $0.accessibilityLabel == label && $0.accessibilityTraits.contains(.button) }
+                    }
                     let picker = try XCTUnwrap(elements().first { $0.accessibilityLabel == label && $0.accessibilityTraits.contains(.button) })
                     pickedDates.append((label, try XCTUnwrap(picker.accessibilityValue, "\(id): selected date must be visible")))
                 case let .toggle(label):

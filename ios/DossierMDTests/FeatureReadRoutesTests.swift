@@ -54,7 +54,9 @@ import XCTest
     }
     private func assertRequest(_ suffix: String, count: Int, member: String? = nil) {
         let requests = RecoveryURLProtocol.requests().filter { $0.url?.path.hasSuffix(suffix) == true }
-        XCTAssertEqual(requests.count, count, suffix)
+        // The whole ledger in order, so a stray read names the request that came with it.
+        let ledger = RecoveryURLProtocol.requests().map { "\($0.httpMethod ?? "") \($0.url?.path ?? "")?\($0.url?.query ?? "")" }
+        XCTAssertEqual(requests.count, count, "\(suffix) — requests: \(ledger)")
         for r in requests {
             XCTAssertEqual(r.httpMethod, "GET")
             XCTAssertTrue(r.url!.path.contains("/families/family-1/"))
@@ -71,7 +73,7 @@ import XCTest
             owner.session = s
             await mount(shell, owner) { session in AnyView(BiologicalAgeCard(repo: shell.fixture.repository,
                 session: session, memberId: "member-1", currentSession: { owner.session })) }
-            if index == 4 { try await waitUntil { RecoveryURLProtocol.count("/biological-age") == 1 } }
+            if index == 4 { try await waitUntil { RecoveryURLProtocol.count("/biological-age") >= 1 } }
             assertRequest("/members/member-1/biological-age", count: index == 4 ? 1 : 0)
             XCTAssertFalse(shell.containsText("Biological age"), "Missing-marker 404 remains quiet")
         }
@@ -112,8 +114,9 @@ import XCTest
             owner.session = s
             await mount(shell, owner) { session in AnyView(RouteView(route: route, session: session,
                 navigate: { _ in }, goTop: { _ in }, notifChanged: {})) }
-            if index == 4 { try await waitUntil { RecoveryURLProtocol.count(suffix) == initial + 1 } }
-            XCTAssertEqual(RecoveryURLProtocol.count(suffix), initial + (index == 4 ? 1 : 0), "\(route): state \(index)")
+            if index == 4 { try await waitUntil { RecoveryURLProtocol.count(suffix) >= initial + 1 } }
+            XCTAssertEqual(RecoveryURLProtocol.count(suffix), initial + (index == 4 ? 1 : 0),
+                "\(route): state \(index) — requests: \(RecoveryURLProtocol.requests().map { "\($0.httpMethod ?? "") \($0.url?.path ?? "")" })")
         }
         if suffix == "/hereditary-risk" {
             if route.hasPrefix("person/") { try await shell.assertText("Breast cancer") }
@@ -128,9 +131,17 @@ import XCTest
     func testMedicalHistoryResolvedLabsOffOrHiddenCompletesWithoutLabRead() async throws {
         for index in [2, 3] {
             let shell = try await SettingsShellHarness.open(usageCase: "solo", hidden: []); defer { shell.close() }
-            let owner = Owner(try variants(base(shell), "labs")[index])
-            // An undated note avoids first-run setup while every dated history source is empty.
-            RecoveryURLProtocol.route("/records", .init(body: #"[{"id":"note-1","member_id":"member-1","record_type":"note","title":"Synthetic undated note"}]"#))
+            // The records step already skipped avoids first-run setup while every history source
+            // is empty. (An undated record would be on the timeline under "Date unknown", which is
+            // not an empty history.)
+            let variant = try variants(base(shell), "labs")[index]
+            var json = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(variant.me)) as? [String: Any])
+            json["onboarding"] = ["records": "skipped"]
+            let me = try JSONDecoder().decode(Me.self, from: JSONSerialization.data(withJSONObject: json))
+            let owner = Owner(Session(me: me, activeFamilyId: variant.activeFamilyId, selfMemberId: variant.selfMemberId,
+                featureFlags: variant.featureFlags, role: variant.role, usage: variant.usage,
+                featureFlagsLive: variant.featureFlagsLive, flagResolution: variant.flagResolution))
+            RecoveryURLProtocol.route("/records", .init(body: "[]"))
             for path in ["/events", "/immunizations", "/episodes", "/lab-panels"] {
                 RecoveryURLProtocol.route(path, .init(body: "[]"))
             }
@@ -398,7 +409,7 @@ import XCTest
             RecoveryURLProtocol.route("/documents/doc-1", .init(body: body))
             await mount(shell, owner) { s in AnyView(ParseDocumentScreen(repo: shell.fixture.repository,
                 session: s, currentSession: { owner.session }, preselectDocumentId: "doc-1")) }
-            try await waitUntil { RecoveryURLProtocol.count("/documents/doc-1") == 1 }
+            try await waitUntil { RecoveryURLProtocol.count("/documents/doc-1") >= 1 }
             for _ in 0..<40 { await Task.yield() }
             XCTAssertEqual(RecoveryURLProtocol.count("/extract"), 0)
             XCTAssertEqual(RecoveryURLProtocol.count("/lab-extract"), 0)
@@ -412,7 +423,9 @@ import XCTest
             session: s, currentSession: { owner.session }, preselectDocumentId: "doc-1")) }
         try await shell.assertText("View original document")
         try await waitUntil { RecoveryURLProtocol.count("/lab-extract") == 1 }
-        assertRequest("/documents/doc-1", count: 1)
+        // One read for the selected document's metadata (it is not in the list) and one LIVE read
+        // that pins its review (DocumentReview pinReview: never from a cache).
+        assertRequest("/documents/doc-1", count: 2)
         XCTAssertEqual(RecoveryURLProtocol.count("/extract"), 1)
         for request in shell.requests.filter({ $0.url?.path.hasSuffix("/extract") == true || $0.url?.path.hasSuffix("/lab-extract") == true }) {
             XCTAssertEqual(request.httpMethod, "POST")
@@ -482,6 +495,7 @@ import XCTest
         RecoveryURLProtocol.route("/lab-extract", .init(body: #"{"member_id":"member-1","panel_type_guess":"custom","collected_on":"2026-10-16","candidates":[{"analyte":"haemoglobin","analyte_label":"Haemoglobin","value":135,"unit":"g/L","label":"Haemoglobin","context":"Synthetic report"}]}"#))
         await mount(shell, owner) { s in AnyView(ParseDocumentScreen(repo: shell.fixture.repository,
             session: s, currentSession: { owner.session }, preselectDocumentId: "doc-1")) }
+        try await waitUntil { RecoveryURLProtocol.count("/lab-extract") == 1 }
         try await shell.activate("Review 1 lab result")
         try await shell.edit("Value", value: "144")
         OfflineState.shared.markOffline(nil); OfflineState.shared.markOnline()
@@ -538,7 +552,9 @@ import XCTest
         }
     }
     func testActualShellDocumentsOpensExtractionReview() async throws {
-        let shell = try await SettingsShellHarness.open(usageCase: "solo", hidden: [])
+        // The Extract entry point is gated on the plan-tiered lab_extraction flag.
+        let shell = try await SettingsShellHarness.open(usageCase: "solo", hidden: [],
+            operatorFlags: ["email_in": true, "support": true, "public_api": true, "lab_extraction": true])
         defer { shell.close() }
         RecoveryURLProtocol.route("/documents", .init(body: documentBody))
         RecoveryURLProtocol.route("/documents/doc-1", .init(body: documentMetadata))
@@ -1017,7 +1033,8 @@ import XCTest
                 owner.session = unavailable
                 await mount(shell, owner) { s in AnyView(RecordExplanation(repo: shell.fixture.repository, session: s, source: ref)) }
                 try await shell.assertText(SAVED_EXPLANATION_BANNER)
-                XCTAssertFalse(shell.containsText("Using this record"))
+                XCTAssertFalse(shell.containsText("Using this record"),
+                    "\(kind) \(unavailable.flagResolution) off=\(unavailable.featureFlags[flag] == false) hidden=\(unavailable.me.hidden_features) — requests: \(shell.requests.map { $0.url?.path ?? "" })")
                 XCTAssertFalse(shell.requests.contains { $0.url?.path.contains("/record-explanations/") == true })
             }
             XCTAssertNotNil(try RecordExplanationCache(vault).primary(vault.scopeStamp(), ref))

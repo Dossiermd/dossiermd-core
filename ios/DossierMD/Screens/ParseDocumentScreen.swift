@@ -306,6 +306,9 @@ struct ExtractSection: View {
                 Text(error)
                     .font(.subheadline)
                     .foregroundStyle(Color.brandDestructive)
+                // A failed or mismatched read can be asked again (twin: Android ParseDocumentScreen's
+                // error branch); a processing denial cannot.
+                if processing.denial == nil { Button("Retry extraction") { guard admitted(ticket) else { return }; refresh += 1 }.buttonStyle(.bordered) }
             } else if processing.extract == nil || processing.rows.isEmpty {
                 MutedText(refusedReadings.isEmpty ?
                     (labReview.savedPanel != nil ? "Lab results are saved in the linked panel above." : processing.labResults?.candidates.isEmpty == false ? "Lab results are ready to review above." : labReadError != nil ? "You can read the original document and add lab results by hand." : "No results recognised. You can read the original document and add lab results by hand.") : "Review the refused reading above.")

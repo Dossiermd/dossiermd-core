@@ -405,11 +405,13 @@ final class CreateFormWriteRetryTests: XCTestCase {
                 window.layoutIfNeeded()
                 site.lossAfterCommit(); try await site.submit()
                 site.assertRecoveryVisible()
-                let root = window.rootViewController?.presentedViewController?.view ?? window.rootViewController!.view!
+                func root() -> UIView { window.rootViewController?.presentedViewController?.view ?? window.rootViewController!.view! }
                 func scrolls(_ view: UIView) -> [UIScrollView] {
                     (view as? UIScrollView).map { [$0] } ?? view.subviews.flatMap(scrolls)
                 }
-                let scroll = try XCTUnwrap(scrolls(root).first { $0.contentSize.height > $0.bounds.height })
+                // A presented sheet lays out at the shorter window on its next pass, not at once.
+                try await self.waitFor { root().layoutIfNeeded(); return scrolls(root()).contains { $0.contentSize.height > $0.bounds.height } }
+                let scroll = try XCTUnwrap(scrolls(root()).first { $0.contentSize.height > $0.bounds.height })
                 XCTAssertTrue(scroll.isScrollEnabled, endpoint)
                 var ancestor: UIView? = scroll
                 while let view = ancestor { XCTAssertTrue(view.isUserInteractionEnabled, endpoint); ancestor = view.superview }
