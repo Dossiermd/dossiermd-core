@@ -41,7 +41,19 @@ import UIKit
         return walk(window)
     }
 
-    var fields: [UITextField] { accessibleObjects.compactMap { $0 as? UITextField } }
+    /// Fields a person could see: a lazily recycled or mid-transition copy that SwiftUI keeps
+    /// hidden (or outside the window) is not a second field.
+    var fields: [UITextField] {
+        accessibleObjects.compactMap { $0 as? UITextField }.filter { field in
+            guard field.window === window else { return false }
+            var view: UIView? = field
+            while let current = view {
+                if current.isHidden || current.alpha < 0.01 { return false }
+                view = current.superview
+            }
+            return true
+        }
+    }
     var presentedController: UIViewController? { controller.presentedViewController }
     var hasWindowScene: Bool { window.windowScene != nil }
 
@@ -82,7 +94,8 @@ import UIKit
 
     func field(_ label: String, file: StaticString = #filePath, line: UInt = #line) throws -> UITextField {
         let matches = fields.filter { $0.accessibilityLabel == label || $0.placeholder == label }
-        XCTAssertEqual(matches.count, 1, "Expected one field labelled \(label)\(where_(file, line))", file: file, line: line)
+        let described = matches.map { "\($0.text ?? "nil")@\($0.convert($0.bounds, to: window).integral)" }
+        XCTAssertEqual(matches.count, 1, "Expected one field labelled \(label)\(where_(file, line)): \(described)", file: file, line: line)
         guard matches.count == 1 else { throw NSError(domain: "DecimalFormHost.field", code: 1) }
         return matches[0]
     }
