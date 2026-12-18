@@ -122,9 +122,72 @@ s3 = [
     "boto3>=1.34",
 ]
 
+# Tool environments locked in uv.lock beside the services. None of them is a runtime
+# dependency: CI and the images install each one alone (`uv sync --only-group NAME`).
+[dependency-groups]
+# Build backends for the images: hatchling builds this project and setuptools builds
+# dkimpy's source distribution, both without build isolation so they come from this lock.
+build = [
+    "hatchling==1.32.4",
+    "setuptools==84.2.1",
+    # Hatchling's editable build hook is used by the documented development install.
+    "editables==0.6",
+]
+# CI audit tool only.
+audit = ["pip-audit>=2.9"]
+# Imports used by scripts/check_catalog_releases.py.
+# app.services.email (imported by app.services.catalog_releases) needs fastapi and redis;
+# app.config validates the sender with pydantic's EmailStr, which needs email-validator.
+catalog = [
+    "email-validator>=2.0",
+    "fastapi>=0.110",
+    "httpx>=0.27",
+    "pydantic-settings>=2.3",
+    "redis>=5.0",
+    "sqlalchemy[asyncio]>=2.0.30",
+]
+
 [tool.uv]
-# Image locks cover Linux amd64 and arm64; CI uses the image's Python 3.14.
+# One lock (uv.lock) for the workspace: this project, the sidecars and the tool groups.
+# scripts/lock_python.py reads this exact version.
+required-version = "==0.12.12"
+# The images and CI run Python 3.14 on Linux amd64 and arm64.
 environments = ["sys_platform == 'linux' and python_version == '3.14'"]
+# RapidOCR declares headless OpenCV; GUI OpenCV (X11/GL) never enters the lock.
+override-dependencies = ["opencv-python; sys_platform == 'never'"]
+# Release cooldown: artifacts published after this cutoff are invisible to the resolver.
+# Only `scripts/lock_python.py --upgrade` advances it (to seven days before the run) and
+# drops the per-package exceptions below that it has caught up with; it rewrites the lines
+# from exclude-newer to the end of [tool.uv.exclude-newer-package].
+exclude-newer = "2026-10-03T13:34:55Z"
+
+# Reviewed 2026-10-10: the RapidOCR >=3.10 floor requires its October 8 release. --upgrade
+# removes this temporary exception once the global seven-day cutoff catches up.
+# Reviewed 2026-11-09: published advisories against locked
+# versions are fixed in releases after the global cutoff — Pillow 13.0.0 (39 advisories),
+# certifi (distrusted emSign root), dnspython, pyasn1, opentelemetry-api, filelock,
+# setuptools and brotli. Each exception stops seven days before the review, like --upgrade.
+# Reviewed 2026-12-16: dnspython 2.9.2 (zone-file WKS parse advisory) and filelock 4.3.0
+# (lock-file race) moved their exceptions just past those releases.
+# Reviewed 2026-11-09: CRITICAL CVE floors that blocked the release image scan (Trivy).
+# certifi 2026.10.23 drops the compromised emSign roots (GHSA-6q48-6c7w-9gw2); Pillow 13.0.0
+# fixes the TIFF/FPX/JPEG heap overflows and the Ghostscript argument injection.
+[tool.uv.exclude-newer-package]
+brotli = "2026-11-02T00:00:00Z"
+certifi = "2026-11-02T00:00:00Z"
+dnspython = "2026-11-04T00:00:00Z"
+filelock = "2026-11-23T00:00:00Z"
+opentelemetry-api = "2026-11-02T00:00:00Z"
+pillow = "2026-11-02T00:00:00Z"
+pyasn1 = "2026-11-02T00:00:00Z"
+rapidocr = "2026-10-08T15:08:00Z"
+setuptools = "2026-11-02T00:00:00Z"
+
+[tool.uv.workspace]
+members = ["kms", "ai"]
+# The scanner keeps its own lock: semgrep pins click, OpenTelemetry and MCP exactly, and
+# sharing a resolution would hold the services to those pins.
+exclude = ["scripts/sast"]
 
 [tool.ruff]
 line-length = 100

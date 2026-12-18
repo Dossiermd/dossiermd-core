@@ -172,7 +172,7 @@ or address.
 | ADR | Decision | Date |
 | --- | --- | --- |
 | 0015 | [Operator feature flags, composed with per-user hiding](/adr/0015-operator-feature-flags) | 2026-06-29 |
-| 0019 | [Third-party code is pinned by hash: SHA-pinned actions, digest-pinned images, hash-locked Python](/adr/0019-hash-locked-dependencies-and-pinned-actions) | 2026-06-29 |
+| 0019 | [Third-party code is pinned by hash: SHA-pinned actions, digest-pinned images, hash-locked Python](/adr/0019-hash-locked-dependencies-and-pinned-actions) (Python locks superseded by [ADR-0070](/adr/0070-python-dependencies-in-a-uv-workspace)) | 2026-06-29 |
 | 0020 | [A public, read-only demo mode](/adr/0020-public-read-only-demo) | 2026-07-02 |
 | 0030 | [Release images are built once, signed by digest, and deployed by digest](/adr/0030-signed-digest-pinned-releases) | 2026-07-17 |
 | 0034 | [Unready and higher-risk features ship switched off, and off is real on every install](/adr/0034-new-features-ship-switched-off) | 2026-08-24 |
@@ -181,6 +181,7 @@ or address.
 | 0048 | [An enforced Content Security Policy, generated at build time, with one owner per header](/adr/0048-enforced-content-security-policy) | 2026-10-22 |
 | 0053 | [A security operations console for operators, off by default](/adr/0053-security-operations-console) | 2026-11-08 |
 | 0064 | [Public releases are signed in the public repository, from the release tag](/adr/0064-public-releases-signed-from-tags) | 2026-12-13 |
+| 0070 | [Python dependencies are one uv workspace with one hash lock](/adr/0070-python-dependencies-in-a-uv-workspace) | 2026-12-17 |
 
 ### All records in number order
 
@@ -204,7 +205,7 @@ or address.
 | 0016 | [openapi.json is the contract; web types are generated, mobile DTOs are reconciled](/adr/0016-openapi-contract-and-codegen) | 2026-06-29 |
 | 0017 | [Shared client logic is kept as paired twins, pinned by shared vectors](/adr/0017-shared-logic-twins) | 2026-06-29 |
 | 0018 | [OCR, speech and language models run inside the deployment by default](/adr/0018-ai-runs-inside-the-deployment) | 2026-06-29 |
-| 0019 | [Third-party code is pinned by hash: SHA-pinned actions, digest-pinned images, hash-locked Python](/adr/0019-hash-locked-dependencies-and-pinned-actions) | 2026-06-29 |
+| 0019 | [Third-party code is pinned by hash: SHA-pinned actions, digest-pinned images, hash-locked Python](/adr/0019-hash-locked-dependencies-and-pinned-actions) (Python locks superseded by [ADR-0070](/adr/0070-python-dependencies-in-a-uv-workspace)) | 2026-06-29 |
 | 0020 | [A public, read-only demo mode](/adr/0020-public-read-only-demo) | 2026-07-02 |
 | 0021 | [List reads are bounded by default](/adr/0021-bounded-reads-by-default) | 2026-07-06 |
 | 0022 | [Backups are a versioned zip archive (v2)](/adr/0022-zip-backup-format-v2) | 2026-07-06 |
@@ -253,3 +254,4 @@ or address.
 | 0065 | [The public code is source-available under the PolyForm Shield License](/adr/0065-source-available-under-polyform-shield) | 2026-12-13 |
 | 0066 | [The phone apps connect to a server address the person types](/adr/0066-phone-apps-connect-to-your-own-server) | 2026-12-14 |
 | 0067 | [An encrypted field's associated data names its column](/adr/0067-column-bound-field-context) | 2026-12-14 |
+| 0070 | [Python dependencies are one uv workspace with one hash lock](/adr/0070-python-dependencies-in-a-uv-workspace) | 2026-12-17 |

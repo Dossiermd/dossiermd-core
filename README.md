@@ -193,11 +193,11 @@ On macOS or Windows, prefer Docker; native development uses the unlocked fallbac
 on those platforms.
 
 ```bash
-python -m venv .venv && source .venv/bin/activate
-# Python 3.14 on Linux (amd64/arm64); install the committed hash locks first.
-pip install --require-hashes --no-deps -r requirements-build.txt
-pip install --require-hashes --no-deps --no-build-isolation -r requirements-dev.txt
-pip install --no-deps --no-build-isolation -e .       # local dev install
+# Python 3.14 on Linux (amd64/arm64), with uv at pyproject.toml's required-version.
+# Installs the committed hash lock (uv.lock) into .venv: the build backends first.
+uv sync --locked --only-group build
+uv sync --locked --extra dev --extra s3 --group build --no-build-isolation
+source .venv/bin/activate
 # Point DM_DATABASE_URL/DM_REDIS_URL at local services, set DM_MASTER_KEY.
 uvicorn app.main:app --no-proxy-headers --no-access-log --reload
 arq app.worker.main.WorkerSettings   # background worker, separate terminal
