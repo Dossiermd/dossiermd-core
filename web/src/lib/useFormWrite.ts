@@ -63,6 +63,17 @@ export function isDefiniteRefusal(failure: unknown): boolean {
     && (DEFINITE_REFUSAL_STATUSES.has(failure.status) || !!quotaRefusalOf(failure));
 }
 
+/** An upload's definite refusals: those above, and DossierMD's own JSON 503 from the document
+ * parser's admission lane (`parser_busy` / `parser_unavailable`), which the server answers before
+ * it stores anything. The upload forms pass it as `correctable`. TWIN: Android
+ * ui/FormWriteState.kt / iOS UI/WriteSubmit.swift `isDefiniteUploadRefusal`. */
+export function isDefiniteUploadRefusal(failure: unknown): boolean {
+  if (isDefiniteRefusal(failure)) return true;
+  const code = failure instanceof ApiError && failure.isApiResponse && failure.status === 503
+    ? failure.foregroundRetry?.code : undefined;
+  return code === "parser_busy" || code === "parser_unavailable";
+}
+
 /** The parser's machine code for an upload refusal: a 422's detail string, or a 400's
  * `detail.code` (a wrong ZIP password is 400 `zip_password_invalid`). TWIN: Android
  * `MainViewModel.uploadErrorCode` / iOS `MainViewModel.uploadErrorCode`. */
@@ -288,7 +299,9 @@ export function useFormWrite<B, R, O extends WriteScope = WriteOwner>(options: {
       if (!current(snapshot, version)) return;
       s.busy = false;
       s.failure = failure;
-      s.uncertain ||= outcomeUnknown(failure);
+      // A form's definite refusal (a 503 the server answers before storing anything) is known,
+      // though a lost earlier answer still keeps the attempt uncertain.
+      s.uncertain ||= outcomeUnknown(failure) && !latest.current.correctable?.(failure);
       const status = (failure as { status?: unknown } | null)?.status;
       // A sharing proof declined or refused (always a 428): nothing was stored, the form stays as
       // typed and Retry sends the same key.

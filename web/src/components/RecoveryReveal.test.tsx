@@ -1,7 +1,7 @@
 /**
- * The recovery-phrase reveal (registration, invite accept, reissue, move-out). The copy must
- * say a forgotten password alone is reset by email — the phrase is the LAST resort — matching the
- * server's canonical RegisterResponse.recovery_message. "Copied" only after a real copy.
+ * The recovery-phrase reveal (registration, invite accept, reissue, move-out). The server holds no
+ * key that opens the family, so the copy must say a password reset needs this phrase, and never
+ * promise an email reset without it. "Copied" only after a real copy.
  */
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -20,12 +20,12 @@ afterEach(() => {
 });
 
 describe("RecoveryReveal", () => {
-  it("says a forgotten password alone is reset by email, with nothing lost", () => {
+  it("says a forgotten password is reset with this phrase, never by email alone", () => {
     render(<RecoveryReveal code={PHRASE} onContinue={() => {}} />);
     expect(
-      screen.getByText(/\(Forgot just your password\? Reset it by email; items marked Keep private still need this phrase\.\)/),
+      screen.getByText(/If you forget your password and have no other signed-in device, you need this phrase to reset it and keep your records\./),
     ).toBeTruthy();
-    expect(screen.getByText(/reset it by email/i)).toBeTruthy();
+    expect(screen.queryByText(/by email/i)).toBeNull();
   });
 
   it("a refused copy never says Copied and tells the user to write the words down", async () => {

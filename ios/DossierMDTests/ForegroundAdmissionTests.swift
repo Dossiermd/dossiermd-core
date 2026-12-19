@@ -181,4 +181,21 @@ final class ForegroundAdmissionTests: XCTestCase {
             XCTAssertEqual(exportJobErrorMessage(stored), copy, String(describing: stored))
         }
     }
+
+    // TWIN vectors: web useFormWrite.uploadRefusal.test.ts ↔ Android ForegroundAdmissionTest.kt.
+    func testAnUploadRefusedByTheParserLaneIsDefinite() {
+        func refusal(_ code: String, _ status: Int = 503, contentType: String = "application/json") -> Error {
+            let response = HTTPURLResponse(url: URL(string: "https://example.test/")!, statusCode: status, httpVersion: nil,
+                headerFields: ["Content-Type": contentType, "Retry-After": "5"])!
+            return authHTTPError(response,
+                Data(#"{"detail":{"code":"\#(code)","message":"Document processing is unavailable. Please try again."}}"#.utf8),
+                nowEpochSeconds: now)
+        }
+        XCTAssertTrue(isDefiniteUploadRefusal(refusal("parser_unavailable")))
+        XCTAssertTrue(isDefiniteUploadRefusal(refusal("parser_busy")))
+        XCTAssertTrue(isDefiniteUploadRefusal(ApiError.http(status: 413, body: #"{"detail":"too big"}"#, contentType: "application/json")))
+        XCTAssertFalse(isDefiniteUploadRefusal(refusal("kms_busy")))
+        XCTAssertFalse(isDefiniteUploadRefusal(refusal("parser_unavailable", contentType: "text/html")))
+        XCTAssertFalse(isDefiniteUploadRefusal(URLError(.networkConnectionLost)))
+    }
 }
