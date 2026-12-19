@@ -110,6 +110,7 @@ from app.services.account_acceptance import (
 )
 from app.services.account_rescue import email_reserved
 from app.services.api_key import lock_credential_user, revoke_all_for_user
+from app.services.cost_admission import run_kdf
 from app.services.device_hold import require_settled_device
 from app.services.email import MailIntent, send_email, spawn_email
 from app.services.invitations import get_valid_invitation_by_hash
@@ -3145,16 +3146,20 @@ async def _phrase_authority(session: AsyncSession, user: User | None, phrase: st
                 .order_by(FamilyKey.family_id)
             )
         )
-    for _ in range(_PHRASE_MIN_TRIES - len(keys)):
-        await asyncio.to_thread(_try_phrase, UUID(int=0), phrase, _PHRASE_TIMING_WRAP)
-    found: UUID | None = None
+    tries: list[tuple[UUID, bytes]] = []
     for key in keys:
         wrapped = bytes(cast(bytes, key.recovery_wrapped_dek))
         if len(wrapped) != RECOVERY_WRAP_V4_LEN or wrapped[0] != RECOVERY_WRAP_V4_VERSION:
             wrapped = _PHRASE_TIMING_WRAP  # not a phrase wrap: the same work, and no match
-        opened = await asyncio.to_thread(_try_phrase, key.family_id, phrase, wrapped)
+        tries.append((key.family_id, wrapped))
+    tries += [(UUID(int=0), _PHRASE_TIMING_WRAP)] * (_PHRASE_MIN_TRIES - len(keys))
+    # One admitted KDF operation for the whole check: an anonymous caller's Argon2id work
+    # takes a slot in the process KDF lane like every other public derive.
+    opened = await run_kdf(lambda: [_try_phrase(fid, phrase, wrapped) for fid, wrapped in tries])
+    found: UUID | None = None
+    for key, ok in zip(keys, opened, strict=False):
         if (
-            opened
+            ok
             and found is None
             and user is not None
             and key.recovery_holder_user_id == user.id
