@@ -3252,11 +3252,12 @@ async def opaque_reset_start(
     phrase_family: UUID | None = None
     if req.recovery_phrase is not None:
         try:
-            email = str(TypeAdapter(NormalizedEmail).validate_python(req.email.strip()))
+            TypeAdapter(NormalizedEmail).validate_python(req.email.strip())
         except ValidationError as exc:
             raise HTTPException(status.HTTP_400_BAD_REQUEST, RESET_UNAVAILABLE) from exc
-        await admit_request(redis, request, "recover", email=email)
-        subject = await session.scalar(select(User).where(User.email == email))
+        await admit_request(redis, request, "recover", email=req.email)
+        # Looked up as the finish (``_reset_subject``) and the record's identity spell it.
+        subject = await session.scalar(select(User).where(User.email == req.email.strip().lower()))
         if subject is None or not subject.is_active or subject.is_demo:
             subject = None
         if subject is not None and subject.opaque_record is None:

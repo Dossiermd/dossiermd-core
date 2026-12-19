@@ -614,7 +614,7 @@ class ChangeEmailRequest(PasskeyReauthRequest):
                 except ValidationError:
                     return data  # the field's own error says what is wrong
                 if stored != raw.strip().lower():
-                    raise ValueError("Send the new address in its normalised (NFC) form")
+                    raise ValueError(f"Type the new address as it will be saved: {stored}")
         return data
 
 

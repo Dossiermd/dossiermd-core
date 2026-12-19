@@ -220,6 +220,14 @@ async def test_a_rebind_for_an_address_the_server_would_respell_is_refused(clien
         assert user.email == OLD and user.opaque_cred_version == 1
 
 
+async def test_the_refusal_names_the_address_as_it_would_be_saved(client):
+    account = await register(client, email=OLD, password=PASSWORD)
+    body, _ = await _rebind_body(client, account, "user@xn--bcher-kva.de")
+    refused = await client.post("/auth/change-email", headers=bearer(account["tokens"]), json=body)
+    assert refused.status_code == 422, refused.text
+    assert "user@bücher.de" in refused.text
+
+
 async def test_a_wrong_password_changes_nothing(client):
     account = await register(client, email=OLD, password=PASSWORD)
     body, _ = await _rebind_body(client, account, NEW, password="Not-The-Password-11!")
