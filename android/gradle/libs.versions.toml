@@ -32,12 +32,12 @@ healthConnect = "1.1.0"
 # compileDebugKotlin fails. If a future AGP bumps its built-in Kotlin, set this to
 # the version Android Studio reports (see android/README.md).
 kotlin = "2.2.10"
-composeBom = "2026.09.00"
+composeBom = "2026.12.00"
 activityCompose = "1.13.0"
 navigationCompose = "2.10.2"
 lifecycleViewmodelCompose = "2.11.0"
 # Biometric app-lock: fingerprint/face unlock via a Keystore-bound key (data/AppLock.kt).
-biometric = "1.1.0"
+biometric = "1.4.0"
 credentials = "1.5.0"
 # Vetted cryptography (ML-KEM-768, SHA-3/SHAKE, P-256, X25519, Ed25519, Argon2id) for TnoCrypto.kt.
 bcprov = "1.87"
