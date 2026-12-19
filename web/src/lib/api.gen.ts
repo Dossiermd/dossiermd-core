@@ -20618,8 +20618,6 @@ export interface components {
             pub_user_sign: string;
             /** Recovery Grant */
             recovery_grant?: string | null;
-            /** Recovery Phrase */
-            recovery_phrase?: string | null;
             /** Reset Token */
             reset_token?: string | null;
             /** Wrapped User Keys */

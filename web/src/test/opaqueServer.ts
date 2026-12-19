@@ -511,7 +511,7 @@ export class FakeOpaqueServer {
         };
       });
       const ceremony_id = `rst${this.seq++}`.padEnd(20, "0");
-      this.ceremonies.set(`reset:${ceremony_id}`, { user_id: account.user_id, cred_version: next, challenges });
+      this.ceremonies.set(`reset:${ceremony_id}`, { user_id: account.user_id, cred_version: next, challenges, phrase: body.recovery_phrase !== undefined });
       return json({
         ceremony_id, user_id: account.user_id, cred_version: next,
         evaluated_element: b64uEncode(this.evaluate(account.user_id, next, b64uDecode(String(body.blinded_element)))),
@@ -522,7 +522,13 @@ export class FakeOpaqueServer {
       const account = this.accounts.get(String(body.email).trim().toLowerCase());
       const c = this.ceremonies.get(`reset:${String(body.ceremony_id)}`);
       this.ceremonies.delete(`reset:${String(body.ceremony_id)}`);
-      if (!account || !c || c.user_id !== account.user_id || !await this.resetAuthorityValid(account, body)) return refused("reset_unavailable", 400, "This reset link is invalid or has expired.");
+      // Like the server: the phrase never comes back at the finish; a phrase ceremony takes no
+      // other authority, and any other ceremony needs its own again.
+      if (body.recovery_phrase !== undefined) return json({ detail: "extra field recovery_phrase" }, 422);
+      const authorised = c?.phrase
+        ? body.reset_token === undefined && body.recovery_grant === undefined
+        : !!account && await this.resetAuthorityValid(account, body);
+      if (!account || !c || c.user_id !== account.user_id || !authorised) return refused("reset_unavailable", 400, "This reset link is invalid or has expired.");
       if (body.cred_version !== c.cred_version) return refused("stale_credential_version", 409, "Your sign-in settings changed. Start again.");
       const family_keys = body.family_keys as { family_id: string; key_epoch: number; wrapped_vk: string; signature: string; possession_proof: string }[];
       const challenges = c.challenges as Record<string, { epoch: number; ss: string }>;
@@ -541,7 +547,7 @@ export class FakeOpaqueServer {
         return refused("recovery_key_required", 409, "You are the only one holding this family's key. Use your recovery phrase or the 72-hour recovery to reset your password.");
       }
       account.staged = { ...body, family_keys };
-      if (body.recovery_phrase !== undefined) {
+      if (c.phrase) {
         this.releaseReset(account.email); // the phrase applies at once
         return json({ held: false, release_at: null });
       }

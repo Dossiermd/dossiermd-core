@@ -96628,6 +96628,7 @@
           "app.api.auth._spawn_change_mail",
           "app.api.auth._spawn_email_changed_notices",
           "app.api.auth.prepare_reauth",
+          "app.api.auth.reauth_opaque",
           "app.api.auth.reauth_passkey",
           "app.api.auth.recheck_owner_session",
           "app.api.auth.recheck_reauth",

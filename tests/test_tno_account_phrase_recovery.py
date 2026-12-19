@@ -17,7 +17,7 @@ from app.models.family_key import FamilyKey
 from app.models.password_reset_hold import PasswordResetHold
 from app.models.user import User
 from app.security import recovery as recovery_lib
-from app.security.opaque import wrap_recovery_v4
+from app.security.opaque import b64u_encode, oprf_blind, wrap_recovery_v4
 from tests.test_tno_account_reset import NEW_PASSWORD, PASSWORD, _reset, _snapshot
 from tests.test_tno_account_support import login, register
 
@@ -97,16 +97,44 @@ async def test_a_phrase_shown_to_someone_else_or_not_issued_to_this_login_cannot
     assert refused.status_code == 400, refused.text
 
 
-async def test_the_finish_must_carry_the_phrase_the_start_checked(client):
+async def test_a_phrase_ceremony_cannot_be_finished_with_another_authority(client):
     account, phrase = await _with_phrase(client)
-    other = recovery_lib.generate_recovery_code()
-    started = {"recovery_phrase": phrase}
     finished, _, _ = await _reset(
-        client, account, started, keys=_keys(account), finish_authority={"recovery_phrase": other}
+        client,
+        account,
+        {"recovery_phrase": phrase},
+        keys=_keys(account),
+        finish_authority={"recovery_grant": "A" * 43},
     )
     assert finished.status_code == 400, finished.text
     async with appdb.SessionLocal() as db:
         assert (await db.get(User, account["user_id"])).opaque_cred_version == 1
+
+
+async def test_the_finish_never_carries_the_phrase(client):
+    account, phrase = await _with_phrase(client)
+    finished, _, _ = await _reset(
+        client,
+        account,
+        {"recovery_phrase": phrase},
+        keys=_keys(account),
+        finish_authority={"recovery_phrase": phrase},
+    )
+    assert finished.status_code == 422, finished.text
+
+
+async def test_a_malformed_address_gets_the_same_refusal(client):
+    _, blinded = oprf_blind(NEW_PASSWORD)
+    refused = await client.post(
+        "/auth/opaque/reset/start",
+        json={
+            "email": "alex@localhost",
+            "blinded_element": b64u_encode(blinded),
+            "recovery_phrase": recovery_lib.generate_recovery_code(),
+        },
+    )
+    assert refused.status_code == 400, refused.text
+    assert refused.json()["detail"]["code"] == "reset_unavailable"
 
 
 async def test_a_phrase_reissued_after_the_start_voids_the_ceremony(client):

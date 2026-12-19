@@ -4416,7 +4416,6 @@ data class OpaqueResetFinishIn(
     val pub_user_kem: String,
     val pub_user_sign: String,
     val recovery_grant: String? = null,
-    val recovery_phrase: String? = null,
     val reset_token: String? = null,
     val wrapped_user_keys: String,
     val wrapped_vk_journal: String? = null,

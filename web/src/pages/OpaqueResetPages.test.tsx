@@ -176,7 +176,7 @@ describe("reset link + recovery phrase", () => {
 });
 
 describe("recovering with only the phrase", () => {
-  it("recovers with only the phrase in the new mode: applied at once, the new password never on the wire", async () => {
+  it("recovers with only the phrase in the new mode: applied at once, the phrase sent once and the new password never", async () => {
     const recover = vi.spyOn(api, "recoverAccount");
     const user = userEvent.setup();
     const view = page(<RecoverAccountPage />, "/recover");
@@ -191,6 +191,8 @@ describe("recovering with only the phrase", () => {
     expect(server.accounts.get(EMAIL)!.staged).toBeUndefined();
     expect(recover).not.toHaveBeenCalled();
     expectNeverOnWire(server, NEW_PASSWORD);
+    // The phrase is sent once, to the start: never again at the finish.
+    expect(server.requests.filter((r) => r.body?.includes(phrase)).map((r) => r.path)).toEqual(["/auth/opaque/reset/start"]);
     await api.opaqueLogin({ email: EMAIL, password: NEW_PASSWORD });
   }, 30_000);
 

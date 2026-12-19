@@ -24,7 +24,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response, status
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError, model_validator
 from sqlalchemy import delete, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -59,6 +59,7 @@ from app.schemas import (
     CountryCode,
     InvitationVerifiedOut,
     LoginResult,
+    NormalizedEmail,
     TokenPair,
 )
 from app.schemas.sessions import (
@@ -88,7 +89,6 @@ from app.security.opaque import (
     OpaqueServerAuthState,
     b64u_decode,
     b64u_encode,
-    normalize_recovery_key,
     opaque_server_respond_login,
     unwrap_recovery_v4,
 )
@@ -2933,13 +2933,15 @@ class OpaqueResetFinishIn(OpaqueCredentialIn):
     email: str = Field(min_length=3, max_length=320)
     reset_token: str | None = Field(default=None, min_length=1, max_length=2048, repr=False)
     recovery_grant: str | None = Field(default=None, pattern=_SECRET43, repr=False)
-    recovery_phrase: str | None = Field(default=None, min_length=1, max_length=512, repr=False)
     cred_version: int = Field(ge=2)
     family_keys: list[ResetFamilyKeyIn] = Field(default_factory=list, max_length=8)
 
     @model_validator(mode="after")
     def one_authority(self) -> OpaqueResetFinishIn:
-        _one_authority(self.reset_token, self.recovery_grant, self.recovery_phrase)
+        # The start's authority again, or none for a phrase start: the phrase is sent once and
+        # the ceremony, which only the device that started it can finish, stands for it.
+        if self.reset_token is not None and self.recovery_grant is not None:
+            raise ValueError("Supply the reset token or the recovery grant, not both")
         return self
 
 
@@ -3091,6 +3093,10 @@ def _possession_tag(
 # A well-framed v4 wrap that no phrase opens: an unknown address, or a login with no family to
 # try, spends the same Argon2id work as one wrong phrase against one family.
 _PHRASE_TIMING_WRAP = bytes([4]) + bytes(16 + 12 + 128 + 16)
+# Every phrase check runs at least this many unwraps, so an unknown address, a login with no
+# family and an owner of up to this many families take the same time. An owner of more
+# families takes longer; the "recover" limit bounds how often anyone can ask.
+_PHRASE_MIN_TRIES = 3
 
 
 def _try_phrase(family_id: UUID, phrase: str, wrapped: bytes) -> bool:
@@ -3101,19 +3107,24 @@ def _try_phrase(family_id: UUID, phrase: str, wrapped: bytes) -> bool:
     return True
 
 
+# The authority a phrase start leaves in its ceremony: never a digest (which is hex), and what a
+# finish that carries neither a token nor a grant must match.
+_PHRASE_AUTHORITY = "phrase"
+
+
 def _authority_digest(req: OpaqueResetStartIn | OpaqueResetFinishIn) -> str:
     """What the start's ceremony remembers of its authority, for the finish to match."""
-    if req.recovery_phrase is not None:
-        return _grant_digest("phrase\0" + normalize_recovery_key(req.recovery_phrase))
-    return _grant_digest(cast(str, req.recovery_grant or req.reset_token))
+    secret = req.recovery_grant or req.reset_token
+    return _PHRASE_AUTHORITY if secret is None else _grant_digest(secret)
 
 
 async def _phrase_authority(session: AsyncSession, user: User | None, phrase: str) -> UUID:
     """The family whose recovery phrase this is, when ``user`` owns it, is the login the
     phrase was issued to and the phrase was never shown to anyone else, else the one fixed
-    refusal. Every owned family's wrap is tried, whichever matches, so the work done does not
-    say which check failed. The phrase opens the family key here and is then dropped: it is
-    never stored, and nothing it opens leaves this function."""
+    refusal. Every owned family's wrap is tried, whichever matches, padded to
+    ``_PHRASE_MIN_TRIES``, so the work done does not say which check failed. The phrase opens
+    the family key here and is then dropped: it is never stored, and nothing it opens leaves
+    this function."""
     keys: list[FamilyKey] = []
     if user is not None:
         keys = list(
@@ -3129,9 +3140,8 @@ async def _phrase_authority(session: AsyncSession, user: User | None, phrase: st
                 .order_by(FamilyKey.family_id)
             )
         )
-    if not keys:
+    for _ in range(_PHRASE_MIN_TRIES - len(keys)):
         await asyncio.to_thread(_try_phrase, UUID(int=0), phrase, _PHRASE_TIMING_WRAP)
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, RESET_UNAVAILABLE)
     found: UUID | None = None
     for key in keys:
         opened = await asyncio.to_thread(
@@ -3242,8 +3252,12 @@ async def opaque_reset_start(
     blinded = _decode_b64_exact(req.blinded_element, 33, "blinded_element")
     phrase_family: UUID | None = None
     if req.recovery_phrase is not None:
-        await admit_request(redis, request, "recover", email=req.email)
-        subject = await session.scalar(select(User).where(User.email == req.email.strip().lower()))
+        try:
+            email = str(TypeAdapter(NormalizedEmail).validate_python(req.email.strip()))
+        except ValidationError as exc:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, RESET_UNAVAILABLE) from exc
+        await admit_request(redis, request, "recover", email=email)
+        subject = await session.scalar(select(User).where(User.email == email))
         if subject is None or not subject.is_active or subject.is_demo:
             subject = None
         if subject is not None and subject.opaque_record is None:
@@ -3359,9 +3373,11 @@ async def opaque_reset_finish(
         or not hmac.compare_digest(authority, _authority_digest(req))
     ):
         raise refused
-    phrase_family = (
-        UUID(str(ceremony["phrase_family"])) if req.recovery_phrase is not None else None
-    )
+    phrase_family: UUID | None = None
+    if authority == _PHRASE_AUTHORITY:
+        if "phrase_family" not in ceremony:
+            raise refused
+        phrase_family = UUID(str(ceremony["phrase_family"]))
     if int(ceremony["cred_version"]) != req.cred_version or (
         req.cred_version != user.opaque_cred_version + 1
     ):

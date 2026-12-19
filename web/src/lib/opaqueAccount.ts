@@ -639,7 +639,8 @@ export async function startOpaqueReset(params: {
         cred_version: started.cred_version,
         ...credential.body,
         family_keys,
-        ...params.authority,
+        // A phrase is sent once, at the start: the ceremony stands for it here.
+        ...("recovery_phrase" in params.authority ? {} : params.authority),
       });
       discard();
       return out;

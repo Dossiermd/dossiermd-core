@@ -91,7 +91,8 @@ async def _reset(
 ):
     """Run start + finish. ``keys`` maps a family id to (vault private seed, the key bundle
     to wrap): what a device holding the recovery phrase or a released escrow can rebuild.
-    ``finish_authority`` replaces the authority the finish sends; ``between`` runs before it."""
+    The finish repeats a token or grant, never the phrase. ``finish_authority`` replaces what the
+    finish sends; ``between`` runs before it."""
     email = account["email"]
     blind_scalar, blinded = oprf_blind(new_password)
     started = await client.post(
@@ -150,7 +151,11 @@ async def _reset(
             "has_secret_key": False,
             **credential["body"],
             "family_keys": family_keys,
-            **(finish_authority or authority),
+            **(
+                finish_authority
+                if finish_authority is not None
+                else {k: v for k, v in authority.items() if k != "recovery_phrase"}
+            ),
         },
     )
     return finished, credential, start

@@ -169,6 +169,15 @@ async def test_a_rebind_needs_the_password_proof(client):
     assert refused.json()["detail"]["code"] == "opaque_proof_required"
 
 
+async def test_a_ceremony_without_its_ke3_is_refused(client):
+    # A second factor never stands in for the password the new record replaces.
+    account = await register(client, email=OLD, password=PASSWORD)
+    body, _ = await _rebind_body(client, account, NEW)
+    del body["opaque_ke3"]
+    refused = await client.post("/auth/change-email", headers=bearer(account["tokens"]), json=body)
+    assert refused.status_code == 422, refused.text
+
+
 async def test_a_wrong_password_changes_nothing(client):
     account = await register(client, email=OLD, password=PASSWORD)
     body, _ = await _rebind_body(client, account, NEW, password="Not-The-Password-11!")

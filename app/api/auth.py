@@ -3967,7 +3967,9 @@ async def change_email(
     if current.user.opaque_record is not None:
         if req.opaque_rebind is None:
             raise HTTPException(status.HTTP_409_CONFLICT, OPAQUE_REBIND_REQUIRED)
-        if req.opaque_ceremony_id is None:
+        # The new record replaces the password, so the old one must be proved here, whatever
+        # second factor comes with it: both the ceremony and its KE3.
+        if reauth_opaque(req) is None:
             raise HTTPException(status.HTTP_400_BAD_REQUEST, OPAQUE_PROOF_REQUIRED)
         rebind = email_rebind(req.opaque_rebind.model_dump(), current.user)
     elif req.opaque_rebind is not None:
