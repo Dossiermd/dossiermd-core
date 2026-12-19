@@ -283,18 +283,13 @@ export function EmailCard() {
     mutationFn: async () => {
       // Learnt before anything is sent. An account whose password is never sent proves it and
       // rebuilds its login record under the new address here; the password stays on this device.
+      // In the form the server stores (NFC): a rebuilt login record is bound to these exact bytes.
+      const newEmail = email.trim().normalize("NFC");
       const opaque = (await accountCredentialKind()).opaque;
       if (opaque && !user?.email) throw new PasswordProofRefusal(ACCOUNT_KIND_UNREADABLE);
       const passkey = await passkeyReauth.proof();
-      // In the form the server stores (NFC): a rebuilt login record is bound to these exact bytes.
-      const newEmail = email.trim().normalize("NFC");
-      const proof = {
-        ...owner.takeReauth(),
-        ...passkey,
-        ...(opaque && user?.email
-          ? await opaqueEmailChangeFields({ email: user.email, newEmail, password })
-          : {}),
-      };
+      const rebind = opaque && user?.email ? await opaqueEmailChangeFields({ email: user.email, newEmail, password }) : {};
+      const proof = { ...owner.takeReauth(), ...passkey, ...rebind };
       const sent = opaque ? "" : password;
       return Object.keys(proof).length ? api.changeEmail(newEmail, sent, proof) : api.changeEmail(newEmail, sent);
     },
