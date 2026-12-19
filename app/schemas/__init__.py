@@ -576,10 +576,28 @@ class ChangePasswordRequest(OwnerProofRequest):
     )
 
 
+class OpaqueRebindRequest(BaseModel):
+    """The login record rebuilt on the device under the NEW address, for an account whose
+    password is never sent: the address is part of what the record proves, so it changes
+    with it. Built from the current password and the next-version OPRF evaluation that
+    ``POST /auth/opaque/reauth/start`` returns when it is sent a ``blinded_element``. The key
+    pair stays; its private keys (and the journal key) are wrapped again under the new
+    password-derived key, as in a password change."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    cred_version: int = Field(ge=2)
+    opaque_record: str = Field(max_length=300)
+    wrapped_user_keys: str = Field(max_length=200)
+    wrapped_vk_journal: str | None = Field(default=None, max_length=200)
+
+
 class ChangeEmailRequest(PasskeyReauthRequest):
     totp_code: str | None = Field(default=None, min_length=4, max_length=64, repr=False)
     new_email: NormalizedEmail
     current_password: str
+    # Required on an account whose password is never sent (else 409 opaque_rebind_required).
+    opaque_rebind: OpaqueRebindRequest | None = None
 
 
 class RequestResetRequest(BaseModel):

@@ -10,7 +10,7 @@ import json
 import logging
 import secrets
 import time
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from functools import partial
 from typing import Annotated, Any, Literal, Self, cast
@@ -2141,6 +2141,63 @@ def _opaque_record(value: str) -> bytes:
     return record
 
 
+@dataclass(frozen=True)
+class EmailRebind:
+    """A decoded ``ChangeEmailRequest.opaque_rebind``: the login record rebuilt under the new
+    address, and the same private keys wrapped again under its password-derived key."""
+
+    cred_version: int
+    record: bytes
+    wrapped_user_keys: bytes
+    wrapped_vk_journal: bytes | None
+
+    def as_payload(self) -> dict[str, Any]:
+        """For the email challenge that holds it until the new address is confirmed."""
+        return {
+            "cred_version": self.cred_version,
+            "opaque_record": b64u_encode(self.record),
+            "wrapped_user_keys": b64u_encode(self.wrapped_user_keys),
+            "wrapped_vk_journal": b64u_encode(self.wrapped_vk_journal)
+            if self.wrapped_vk_journal is not None
+            else None,
+        }
+
+
+def email_rebind(req: Any, user: User) -> EmailRebind:
+    """Decode and validate a rebind (a request field, or a stored challenge payload's dict)
+    for ``user``; 422 before anything is spent or written. Whether it is still current is
+    ``apply_email_rebind``'s check, under the account lock."""
+    get = req.get if isinstance(req, dict) else lambda name: getattr(req, name)
+    journal = get("wrapped_vk_journal")
+    rebind = EmailRebind(
+        cred_version=int(get("cred_version")),
+        record=_opaque_record(get("opaque_record")),
+        wrapped_user_keys=_decode_b64_exact(get("wrapped_user_keys"), 93, "wrapped_user_keys"),
+        wrapped_vk_journal=_decode_b64_exact(journal, 61, "wrapped_vk_journal")
+        if journal
+        else None,
+    )
+    if user.wrapped_vk_journal is not None and rebind.wrapped_vk_journal is None:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "wrapped_vk_journal must be re-wrapped when replacing OPAQUE credentials",
+        )
+    return rebind
+
+
+def apply_email_rebind(user: User, rebind: EmailRebind) -> None:
+    """Under the account lock, with the address change: the record must be the next version
+    of the one the change was proved against, or nothing is applied."""
+    if user.opaque_record is None or rebind.cred_version != user.opaque_cred_version + 1:
+        raise HTTPException(status.HTTP_409_CONFLICT, STALE_CREDENTIAL_VERSION)
+    user.opaque_record = rebind.record
+    user.opaque_cred_version = rebind.cred_version
+    user.wrapped_user_keys = rebind.wrapped_user_keys
+    if rebind.wrapped_vk_journal is not None:
+        user.wrapped_vk_journal = rebind.wrapped_vk_journal
+    user.staged_credential = None  # a released-escrow grant was for the old record
+
+
 def _credential(req: OpaqueCredentialIn, user_id: UUID) -> auth_api.OpaqueAccount:
     """Decode and validate every field; 422 before anything is spent or written."""
     record = _opaque_record(req.opaque_record)
@@ -2482,9 +2539,22 @@ class OpaqueProofStartIn(BaseModel):
     ke1: str = Field(max_length=200)  # base64url of 98B KE1
 
 
+class OpaqueReauthStartIn(OpaqueProofStartIn):
+    # An email change rebuilds the login record under the new address: the current password,
+    # blinded, evaluated for the next credential version (``ChangeEmailRequest.opaque_rebind``).
+    blinded_element: str | None = Field(default=None, max_length=128)
+
+
 class OpaqueProofStartOut(BaseModel):
     ceremony_id: str
     ke2: str
+
+
+class OpaqueReauthStartOut(OpaqueProofStartOut):
+    # Set only when the start carried a ``blinded_element``.
+    cred_version: int | None = None
+    evaluated_element: str | None = None
+    server_public_key: str | None = None
 
 
 async def _charged_proof_start(
@@ -2505,20 +2575,40 @@ async def _charged_proof_start(
     return ceremony_id, ke2
 
 
-@router.post("/opaque/reauth/start", response_model=OpaqueProofStartOut)
+@router.post("/opaque/reauth/start", response_model=OpaqueReauthStartOut)
 async def opaque_reauth_start(
-    req: OpaqueProofStartIn,
+    req: OpaqueReauthStartIn,
     request: Request,
     current: CurrentUser = Depends(get_current_user),
     redis: Any = Depends(get_redis),
-) -> OpaqueProofStartOut:
+) -> OpaqueReauthStartOut:
     """Open a proof of the current password for ONE sensitive request (leave, erase, close
     account, API key, claim permission, step-up, cancelling a held reset, ...). That request
-    then carries ``opaque_ceremony_id`` + ``opaque_ke3`` where it carried the password."""
+    then carries ``opaque_ceremony_id`` + ``opaque_ke3`` where it carried the password.
+
+    With ``blinded_element`` (an email change) it also returns the OPRF evaluation for the
+    next credential version, from which the device builds the record under the new address."""
+    blinded = (
+        _decode_b64_exact(req.blinded_element, 33, "blinded_element")
+        if req.blinded_element is not None
+        else None
+    )
     ceremony_id, ke2 = await _charged_proof_start(
         redis, current, request, req.ke1, purpose="reauth", prefix="reauth"
     )
-    return OpaqueProofStartOut(ceremony_id=ceremony_id, ke2=ke2)
+    if blinded is None:
+        return OpaqueReauthStartOut(ceremony_id=ceremony_id, ke2=ke2)
+    next_version = current.user.opaque_cred_version + 1
+    evaluation = await get_khs_client().evaluate_oprf(
+        user_ref=str(current.user_id), cred_version=next_version, blinded_element=blinded
+    )
+    return OpaqueReauthStartOut(
+        ceremony_id=ceremony_id,
+        ke2=ke2,
+        cred_version=next_version,
+        evaluated_element=b64u_encode(evaluation.evaluated_element),
+        server_public_key=b64u_encode(evaluation.server_public_key),
+    )
 
 
 class OpaqueProofFinishIn(BaseModel):
