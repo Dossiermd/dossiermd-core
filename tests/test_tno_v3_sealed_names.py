@@ -1,0 +1,154 @@
+"""Names a device-held (``tno_v3``) family keeps only as ciphertext stay sealed in SQL, and the
+readers that list them put the real names back.
+
+- The Sharing overview titles links and schedules with the opened file and person names,
+  never ``redacted.bin`` or a blank.
+- ``create_unit`` seals the owner's own person name instead of writing it in clear.
+- A move-out names the new family from the login, never from the person's sealed name.
+"""
+
+from __future__ import annotations
+
+import datetime
+import secrets
+import uuid
+
+import pytest
+from sqlalchemy import select
+
+import app.db as _appdb
+from app.models.document import DocumentShareLink, DocumentType, ScanStatus
+from app.models.family import Family, FamilyMember
+from app.models.report import ProfileShareLink, ReportSchedule, ReportTemplate
+from app.models.user import User
+from app.security.grant_context import with_vault_bundle
+from app.security.principal import Principal
+from app.security.rotation import build_tno_family_key
+from app.security.tno_metadata import REDACTED_FILENAME, hydrate_member_display_names
+from app.services.documents import UploadedFile, store_documents
+from app.services.units import create_unit
+from tests.test_journal_egress import _move_out, _only_unit
+from tests.test_journal_visibility import _auth, _ctx
+from tests.test_moveout_recovery_guard import _login_member
+from tests.test_tno_v3_plaintext_paths import Vault, _self_id, _statements, _vault
+
+pytestmark = pytest.mark.asyncio
+
+
+async def _sealed_document(v: Vault, member_id: uuid.UUID, filename: str) -> uuid.UUID:
+    async with _appdb.SessionLocal() as db:
+        with with_vault_bundle(v.bundle()):
+            docs = await store_documents(
+                db,
+                family_id=v.fid,
+                member_id=member_id,
+                files=[
+                    UploadedFile(
+                        filename=filename, content_type="application/pdf", data=b"%PDF-1.4"
+                    )
+                ],
+                document_type=DocumentType.lab_report,
+                document_date=datetime.date(2026, 5, 5),
+                exclude_from_processing=False,
+                principal=Principal.user(str(v.uid)),
+                scan_status=ScanStatus.clean,
+            )
+            await db.commit()
+    return docs[0].id
+
+
+async def test_sharing_overview_names_sealed_files_and_people(client):
+    v = await _vault(client, "tno-sealed-overview@example.com")
+    me = await _self_id(v)
+    doc_id = await _sealed_document(v, me, "Biopsy_Results.pdf")
+    expires = datetime.datetime.now(tz=datetime.UTC) + datetime.timedelta(days=7)
+    async with _appdb.SessionLocal() as db:
+        member = await db.get(FamilyMember, me)
+        assert member is not None and member.display_name == ""
+        assert member.display_name_ciphertext
+        db.add(
+            DocumentShareLink(
+                family_id=v.fid,
+                document_id=doc_id,
+                token=secrets.token_hex(16),
+                expires_at=expires,
+            )
+        )
+        db.add(
+            ProfileShareLink(
+                family_id=v.fid, member_id=me, token=secrets.token_hex(16), expires_at=expires
+            )
+        )
+        template = ReportTemplate(family_id=v.fid, member_id=me, name="Monthly")
+        db.add(template)
+        await db.flush()
+        db.add(
+            ReportSchedule(
+                family_id=v.fid,
+                template_id=template.id,
+                recipient_email="gp@example.com",
+                cadence="monthly",
+                next_run_at=expires,
+            )
+        )
+        await db.commit()
+
+    overview = await v.get(f"/families/{v.fid}/shares/overview")
+    titles = {i["kind"]: i["title"] for i in overview["items"]}
+    assert titles["document_link"] == "Biopsy_Results.pdf"
+    assert titles["report_link"] == "Alice Patient"
+    assert [s["title"] for s in overview["report_schedules"]] == ["Alice Patient"]
+    assert REDACTED_FILENAME not in str(overview)
+
+
+async def test_create_unit_seals_the_owner_name_on_a_device_held_family(client):
+    name = "Sealed Owner Name"
+    family_id = uuid.uuid4()
+    async with _appdb.SessionLocal() as db:
+        owner = User(email="tno-create-unit@example.com", password_hash="x", display_name=name)
+        db.add(owner)
+        await db.flush()
+        key, member_key, bundle, phrase = await build_tno_family_key(
+            family_id, owner_user_id=owner.id, owner_pub_kem=None
+        )
+        assert member_key is None
+        with _statements() as seen:
+            family, _ = await create_unit(
+                db,
+                owner=owner,
+                name="Owner family",
+                is_personal=True,
+                self_member_name=name,
+                prepared_key=(key, phrase),
+                family_id=family_id,
+            )
+            await db.commit()
+        assert not [params for params in seen if name in params]
+
+        member = await db.scalar(select(FamilyMember).where(FamilyMember.family_id == family.id))
+        assert member is not None and member.display_name == ""
+        assert member.display_name_ciphertext
+        with with_vault_bundle(bundle):
+            await hydrate_member_display_names(db, family.id, [member])
+        assert member.display_name == name
+
+
+async def test_move_out_names_the_new_family_from_the_login(client, *, mail):
+    owner, unit_id, _ = await _ctx(client, "moveout-name-owner@example.com")
+    moved, member_id = await _login_member(
+        client, owner, unit_id, "moveout-name-moved@example.com", mail=mail
+    )
+    renamed = await client.patch(
+        f"/families/{unit_id}/members/{member_id}",
+        json={"display_name": "Person Name Only"},
+        headers=_auth(owner),
+    )
+    assert renamed.status_code == 200, renamed.text
+    login_name = (await client.get("/me", headers=_auth(moved))).json()["display_name"]
+    assert login_name != "Person Name Only"
+
+    await _move_out(client, moved, unit_id, member_id)
+    new_unit = await _only_unit(client, moved)
+    async with _appdb.SessionLocal() as db:
+        family = await db.get(Family, uuid.UUID(new_unit))
+    assert family is not None and family.name == login_name
