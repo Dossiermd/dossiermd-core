@@ -17,9 +17,11 @@ never a session end.
 Open streams: before forwarding any hint, and on each 20-second heartbeat whatever the
 traffic, a short fresh session repeats the shared session check and intersects the
 admitted families with the CURRENT memberships; a removed family's channel is detached and
-its queued hints are dropped. A new family closes the stream after a ``profile`` hint, so
-the client reloads ``/me`` and reconnects with a fresh scope. No SQL connection is held
-while a byte is sent or while the stream waits.
+its queued hints are dropped. That one session also carries the restore/replay fence (its
+transaction's ``after_begin`` gate), so a check costs one session, not two; a fence refusal
+ends the stream with one ``event: recovery`` frame. A new family closes the stream after a
+``profile`` hint, so the client reloads ``/me`` and reconnects with a fresh scope. No SQL
+connection is held while a byte is sent or while the stream waits.
 """
 
 from __future__ import annotations
@@ -161,9 +163,14 @@ async def _admit(raw: str, device_header: str | None) -> sse_tickets.StreamGrant
     return grant
 
 
-async def _current_scope(grant: sse_tickets.StreamGrant) -> sse_tickets.StreamState | None:
-    """One fresh shared check; None ends the stream (authority over, recovery, or a store
-    failure — fail closed). The session is closed before this returns."""
+async def _current_scope(
+    grant: sse_tickets.StreamGrant,
+) -> sse_tickets.StreamState | tuple[str, int] | None:
+    """One fresh shared check. Its transaction runs the restore/replay fence before any
+    statement (``RestoreGuardedSession``'s ``after_begin``), so a refused fence comes back
+    as ``(code, retry_after)`` for the stream's recovery frame; None ends the stream
+    (authority over, or a store failure — fail closed). The session is closed before this
+    returns."""
     from app.services.erasure.restore import (
         RestoreGateBusyError,
         RestoreReplayPendingError,
@@ -175,12 +182,11 @@ async def _current_scope(grant: sse_tickets.StreamGrant) -> sse_tickets.StreamSt
             db.ordinary_session(session)
             await bounded_connection(session)
             return await sse_tickets.current_stream_scope(session, grant=grant)
-    except (
-        sse_tickets.StreamEnded,
-        RestoreReplayPendingError,
-        RestoreGateBusyError,
-        *_STORE_ERRORS,
-    ):
+    except RestoreReplayPendingError:
+        return (RestoreReplayPendingError.code, RestoreReplayPendingError.retry_after_seconds)
+    except RestoreGateBusyError:
+        return (RestoreGateBusyError.code, RestoreGateBusyError.retry_after_seconds)
+    except (sse_tickets.StreamEnded, *_STORE_ERRORS):
         return None
 
 
@@ -218,7 +224,8 @@ def _recovery_frame(refusal: tuple[str, int]) -> str:
 
 
 async def _stream_recovery_refusal() -> tuple[str, int] | None:
-    """Short current restore/replay check, at stream open and at each heartbeat.
+    """Short current restore/replay check at stream open, before the ticket is spent
+    (live checks ride ``_current_scope``'s own transaction).
     Its checkout is bounded (``bounded_connection``) and the session is closed before this
     returns, so no connection, advisory lock or recovery exemption crosses an idle wait,
     a ``yield`` or a backpressured send."""
@@ -300,19 +307,14 @@ async def events(
                 except TimeoutError:
                     data = None
                 beat = data is None or _clock() >= heartbeat_at
-                if beat:
-                    try:
-                        recovery = await _stream_recovery_refusal()
-                    except _STORE_ERRORS:
-                        break  # the store failed after headers: fail closed
-                    if recovery is not None:
-                        yield _recovery_frame(recovery)
-                        break
                 hint = _hint(data) if data is not None else None
                 if data is not None and hint is None:
                     continue  # malformed or extra-key envelope: never leaves the server
                 state = await _current_scope(grant)
                 if state is None:
+                    break  # authority over, or the store failed after headers: fail closed
+                if isinstance(state, tuple):
+                    yield _recovery_frame(state)
                     break
                 removed = active - state.family_ids
                 if removed:
