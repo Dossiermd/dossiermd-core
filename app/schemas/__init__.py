@@ -21,6 +21,8 @@ from pydantic import (
     StrictBool,
     StrictInt,
     StrictStr,
+    TypeAdapter,
+    ValidationError,
     ValidationInfo,
     WithJsonSchema,
     field_validator,
@@ -576,10 +578,44 @@ class ChangePasswordRequest(OwnerProofRequest):
     )
 
 
+class OpaqueRebindRequest(BaseModel):
+    """The login record rebuilt on the device under the NEW address, for an account whose
+    password is never sent: the address is part of what the record proves, so it changes
+    with it. Built from the current password and the next-version OPRF evaluation that
+    ``POST /auth/opaque/reauth/start`` returns when it is sent a ``blinded_element``. The key
+    pair stays; its private keys (and the journal key) are wrapped again under the new
+    password-derived key, as in a password change."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    cred_version: int = Field(ge=2)
+    opaque_record: str = Field(max_length=300)
+    wrapped_user_keys: str = Field(max_length=200)
+    wrapped_vk_journal: str | None = Field(default=None, max_length=200)
+
+
 class ChangeEmailRequest(PasskeyReauthRequest):
     totp_code: str | None = Field(default=None, min_length=4, max_length=64, repr=False)
     new_email: NormalizedEmail
     current_password: str
+    # Required on an account whose password is never sent (else 409 opaque_rebind_required).
+    opaque_rebind: OpaqueRebindRequest | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def rebind_names_the_stored_address(cls, data: Any) -> Any:
+        # The rebound record is built for the address as sent, trimmed and lowercased; one
+        # that normalising would change could never sign in again, so it is refused here.
+        if isinstance(data, dict) and data.get("opaque_rebind") is not None:
+            raw = data.get("new_email")
+            if isinstance(raw, str):
+                try:
+                    stored = TypeAdapter(NormalizedEmail).validate_python(raw)
+                except ValidationError:
+                    return data  # the field's own error says what is wrong
+                if stored != raw.strip().lower():
+                    raise ValueError(f"Type the new address as it will be saved: {stored}")
+        return data
 
 
 class RequestResetRequest(BaseModel):

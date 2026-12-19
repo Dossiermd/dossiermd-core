@@ -18,7 +18,7 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { NewPasswordField } from "@/components/NewPasswordField";
 import { passwordPolicyError, PASSWORD_LENGTH_MESSAGE, reauthFactorMessage, RESET_HOLD_PROOF_REQUIRED } from "@/lib/authMessages";
-import { accountCredentialKind, ACCOUNT_KIND_UNREADABLE, changeOpaquePassword, newPasswordLengthError, PasswordProofRefusal } from "@/lib/opaqueAccount";
+import { accountCredentialKind, ACCOUNT_KIND_UNREADABLE, changeOpaquePassword, newPasswordLengthError, opaqueEmailChangeFields, PasswordProofRefusal } from "@/lib/opaqueAccount";
 import { RecentAuthDialog } from "@/components/RecentAuthDialog";
 import { REAUTH_PASSKEY_NOTE, reauthErrorMessage, SecondFactorFields, useSecondFactor } from "@/components/ReauthFields";
 import { RECENT_AUTH_CANCELLED, RECENT_AUTH_PASSKEY_UNAVAILABLE } from "@/lib/recentAuth";
@@ -129,10 +129,6 @@ export function resetHoldCancelMessage(err: unknown): string {
   if (name === "NotSupportedError" || name === "SecurityError") return RECENT_AUTH_PASSKEY_UNAVAILABLE;
   return reauthErrorMessage(err) ?? (err instanceof Error ? err.message : "Could not cancel the reset.");
 }
-
-/** Shown instead of posting a password: the server has no email change for these accounts yet. */
-export const EMAIL_CHANGE_UNAVAILABLE =
-  "You can't change the sign-in email for this account yet. Nothing was sent, and nothing has changed.";
 
 export function PasswordCard() {
   const retry = useAuthRetry();
@@ -254,7 +250,6 @@ export function EmailCard() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [step, setStep] = useState<{ purpose: "verify" | "change"; email: string } | null>(null);
-  const [changeUnavailable, setChangeUnavailable] = useState(false);
   const badge = user ? emailBadge(user.email_status) : null;
   const pendingEmail = user?.pending_email;
 
@@ -286,12 +281,17 @@ export function EmailCard() {
   const mutation = useMutation({
     onMutate: () => retry.record,
     mutationFn: async () => {
-      // Learnt before anything is sent. An account whose password is never sent cannot change
-      // its sign-in email yet (the server has no exchange for it): say so, send no password.
-      if ((await accountCredentialKind()).opaque) throw new PasswordProofRefusal(EMAIL_CHANGE_UNAVAILABLE);
+      // Learnt before anything is sent. An account whose password is never sent proves it and
+      // rebuilds its login record under the new address here; the password stays on this device.
+      // In the form the server stores (NFC): a rebuilt login record is bound to these exact bytes.
+      const newEmail = email.trim().normalize("NFC");
+      const opaque = (await accountCredentialKind()).opaque;
+      if (opaque && !user?.email) throw new PasswordProofRefusal(ACCOUNT_KIND_UNREADABLE);
       const passkey = await passkeyReauth.proof();
-      const proof = { ...owner.takeReauth(), ...passkey };
-      return Object.keys(proof).length ? api.changeEmail(email.trim(), password, proof) : api.changeEmail(email.trim(), password);
+      const rebind = opaque && user?.email ? await opaqueEmailChangeFields({ email: user.email, newEmail, password }) : {};
+      const proof = { ...owner.takeReauth(), ...passkey, ...rebind };
+      const sent = opaque ? "" : password;
+      return Object.keys(proof).length ? api.changeEmail(newEmail, sent, proof) : api.changeEmail(newEmail, sent);
     },
     onSuccess: async (result) => {
       retry.clear("change");
@@ -305,8 +305,7 @@ export function EmailCard() {
     onError: (err, _variables, recordRetry) => {
       if (err instanceof PasswordProofRefusal) {
         setPassword("");
-        if (err.message === EMAIL_CHANGE_UNAVAILABLE) setChangeUnavailable(true);
-        else toast.error(err.message);
+        toast.error(err.message);
         return;
       }
       if (recordRetry?.("change", err)) return;
@@ -424,9 +423,6 @@ export function EmailCard() {
               </div>
             </div>
           )}
-          {changeUnavailable ? (
-            <p role="status" className="max-w-sm text-sm text-muted-foreground">{EMAIL_CHANGE_UNAVAILABLE}</p>
-          ) : (
           <form
             className="max-w-sm space-y-4"
             onSubmit={(e) => {
@@ -462,7 +458,6 @@ export function EmailCard() {
               {retry.label("change", "Change email")}
             </Button>
           </form>
-          )}
         </div>
       )}
     </SectionCard>

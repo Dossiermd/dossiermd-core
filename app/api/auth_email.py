@@ -319,6 +319,7 @@ async def _apply_user_challenge(
     link_epoch, link_email = auth_credential_epoch(user), user.email
     now = datetime.now(UTC)
     bound_epoch = (ch.payload or {}).get("credential_epoch")
+    rebind_payload = (ch.payload or {}).get("opaque_rebind")
     ev.consume(ch)
     if ch.purpose == ev.ChallengePurpose.change.value:
         # A password, factor or session change since the start voids the change.
@@ -328,6 +329,17 @@ async def _apply_user_challenge(
         if await _email_taken(session, ch.email, exclude_user_id=user.id):
             await session.commit()
             raise HTTPException(status.HTTP_400_BAD_REQUEST, _EMAIL_UNAVAILABLE)
+        # An account whose password is never sent switches its login record with the address
+        # (``ChangeEmailRequest.opaque_rebind``); the epoch check above kept it current.
+        from app.api.opaque_auth import apply_email_rebind, email_rebind
+
+        if (user.opaque_record is not None) != (rebind_payload is not None):
+            await session.commit()
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, CODE_INVALID)
+        rebind = email_rebind(rebind_payload, user) if rebind_payload is not None else None
+        if rebind is not None and rebind.cred_version != user.opaque_cred_version + 1:
+            await session.commit()
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, CODE_INVALID)
         old_email = user.email
         challenge_id = ch.id
         user_id = user.id
@@ -338,6 +350,8 @@ async def _apply_user_challenge(
 
             await mark_creator_grants_for_rekey(session, user.id)
             user.email = ch.email
+            if rebind is not None:
+                apply_email_rebind(user, rebind)
             user.email_verified_at = now
             await reset_hold.cancel_hold(
                 session, user.id, reason=reset_hold.CANCELLED_BY_EMAIL_CHANGE
