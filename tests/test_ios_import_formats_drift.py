@@ -5,10 +5,9 @@ health-import parsers, twice, with nothing failing in CI. `web/src/pages/ImportD
 (lines ~164-181) and Android's `TwinLogicTest.the_android_import_formats_match_the_backend_importer_registry`
 both guard against it by reading `app/services/health_import.py`'s `IMPORTERS` registry off disk
 at test time and comparing it to the client's own format list - NEVER a hand-typed copy of the
-seven keys living in the test. iOS has no test runner in this environment (no Swift toolchain, and
-CI's `ios-build.yml` only runs `xcodebuild build`, never `xcodebuild test` - see
-`ios/DossierMDTests/ImportRunsTests.swift`'s docstring), so this pytest is the only thing that
-can catch iOS's `IMPORT_FORMATS` drifting from the backend registry.
+seven keys living in the test. The Swift suite runs only in the macOS iOS gate, so this pytest is
+the check that catches iOS's `IMPORT_FORMATS` drifting from the backend registry on Linux, before
+that gate runs.
 
 Both sides carry the BACKEND's registry order (`csv` first) - unlike the web picker, which
 deliberately leads with Apple Health for discoverability. So this guard checks list equality

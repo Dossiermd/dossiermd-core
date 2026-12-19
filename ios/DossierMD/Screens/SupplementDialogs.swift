@@ -7,7 +7,6 @@ import SwiftUI
 // SupplementHistoryDialog intake heatmap with dated inspection.
 
 fileprivate extension String {
-    var trimmed: String { trimmingCharacters(in: .whitespacesAndNewlines) }
     /// Kotlin `.trim().ifBlank { null }`.
     var blankToNil: String? {
         let t = trimmed

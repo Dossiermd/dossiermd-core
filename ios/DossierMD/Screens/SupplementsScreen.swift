@@ -491,10 +491,10 @@ private struct RegimenScreenContent: View {
         // Another person never SEES a retained "Log earlier" attempt: a switch hides every one of the
         // person left behind (any regimen) and returning restores them;
         // another unit or the session boundary erases them (CreateSubmitStore).
-        .retainsCreateSubmit(owner: formWriteOwner(repo, fid, memberId, "supplements/log", userId: session.me.id)) { _ in
+        .retainsCreateSubmit(owner: formWriteOwner(repo, fid, memberId, "supplements/log", userId: session.me.id), onShow: { _ in
             logEarlierTarget = nil
             stockTarget = nil
-        }
+        })
         .onReceive(NotificationCenter.default.publisher(for: TokenStore.sessionBoundaryChanged, object: repo.tokens).receive(on: DispatchQueue.main)) { _ in
             logEarlierTarget = nil
             stockTarget = nil
@@ -1440,7 +1440,7 @@ private struct MedChangeCard: View {
             CaptureRefusalNotice(writes: changes, familyId: fid, kinds: ["episode"])
             MutedText("Record a dose change to see how your sleep, mood, energy and heart rate followed.")
             if changes.contains(where: { $0.willReplay }) {
-                MutedText("Pending · \(offline.shortCircuit ? "Saved on this device — it will send when you're back online." : CAPTURE_RECEIPT)")
+                MutedText("Pending · \(offline.shortCircuit ? OFFLINE_RECEIPT : CAPTURE_RECEIPT)")
             }
             if canEdit(session) {
                 Button {

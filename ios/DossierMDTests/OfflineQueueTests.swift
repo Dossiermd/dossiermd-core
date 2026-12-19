@@ -225,9 +225,9 @@ final class OfflineQueueTests: XCTestCase {
     func testStoredIntimacyRefusalRemainsScopedToItsOriginalPerson() async throws {
         let original = OfflineQueue.PendingWrite(idempotencyKey: "intimacy-review", kind: "intimacy", familyId: "family-1",
             pathSuffix: "intimacy-log", bodyJson: #"{"member_id":"m1","logged_on":"2026-10-07","sexual_activity":"unprotected"}"#, capturedAtEpochMs: 1)
-        var other = original
-        other.idempotencyKey = "other-person"
-        other.bodyJson = original.bodyJson.replacingOccurrences(of: "m1", with: "m2")
+        let other = OfflineQueue.PendingWrite(idempotencyKey: "other-person", kind: original.kind, familyId: original.familyId,
+            pathSuffix: original.pathSuffix, bodyJson: original.bodyJson.replacingOccurrences(of: "m1", with: "m2"),
+            capturedAtEpochMs: original.capturedAtEpochMs)
         let captured = queue()
         try await captured.enqueue(original); try await captured.setFailure(original.idempotencyKey, 422, failureBody: "Review this date")
         try await captured.enqueue(other); try await captured.setFailure(other.idempotencyKey, 422)

@@ -14,7 +14,7 @@ import XCTest
 /// lookup swapped for the mounted file; all passed. What has not: the `Bundle(for:)` lookup in the app's
 /// test bundle, and the app-target / SwiftUI halves (`SupplyPanelTests`, the supply cases in
 /// QuickDoseRows-, InboxNavigation-, RecordEditorDraftMode-, NotificationRoutes-, AppPrivacy- and
-/// CreateFormWriteRetryTests). Those need a Mac `xcodebuild test`; CI's iOS job builds but does not test.
+/// CreateFormWriteRetryTests). Those run in the iOS gate's `xcodebuild test` on macOS.
 final class SupplyTests: XCTestCase {
     private var fixture: [String: JSONValue] = [:]
 

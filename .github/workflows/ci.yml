@@ -87,6 +87,13 @@ jobs:
     with:
       scope_to_changes: true
 
+  ios:
+    name: iOS
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    uses: ./.github/workflows/ios.yml
+    with:
+      scope_to_changes: true
+
   web:
     name: Web
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
@@ -156,6 +163,7 @@ jobs:
       - changes
       - backend
       - android
+      - ios
       - web
       - viewer
       - docs

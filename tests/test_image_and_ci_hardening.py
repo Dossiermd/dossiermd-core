@@ -84,8 +84,10 @@ def test_npm_installs_run_no_package_scripts() -> None:
 
 
 def test_xcodegen_is_pinned() -> None:
-    steps = yaml.safe_load((WORKFLOWS / "ios-build.yml").read_text())["jobs"]["build"]["steps"]
-    step = next(s for s in steps if 'xcodegen" generate' in s.get("run", ""))
+    jobs = yaml.safe_load((WORKFLOWS / "ios.yml").read_text())["jobs"]
+    pinned = [next(s for s in job["steps"] if 'xcodegen" generate' in s.get("run", "")) for job in jobs.values()]
+    assert len(pinned) == 2 and pinned[0] == pinned[1]
+    step = pinned[0]
     assert re.fullmatch(r"\d+\.\d+\.\d+", step["env"]["XCODEGEN_VERSION"])
     assert re.fullmatch(r"[0-9a-f]{64}", step["env"]["XCODEGEN_SHA256"])
     run = step["run"]

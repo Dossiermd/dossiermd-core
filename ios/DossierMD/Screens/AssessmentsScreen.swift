@@ -756,7 +756,7 @@ private struct AssessmentReminderDialog: View {
         .formPresentation(isPresented)
         // A person switch hides this person's reminder attempts (CreateSubmitStore); returning
         // restores them. The session boundary erases them in the store.
-        .retainsCreateSubmit(owner: writeOwner) { _ in picked = nil }
+        .retainsCreateSubmit(owner: writeOwner, onShow: { _ in picked = nil })
         .onReceive(NotificationCenter.default.publisher(for: TokenStore.sessionBoundaryChanged, object: repo.tokens).receive(on: DispatchQueue.main)) { _ in picked = nil }
     }
 }
