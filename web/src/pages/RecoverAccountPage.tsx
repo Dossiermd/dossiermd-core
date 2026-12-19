@@ -32,7 +32,7 @@ export function RecoverAccountPage() {
   const [busy, setBusy] = useState(false);
   const retry = useAuthRetry();
   // Read before the form exists: on a server whose logins never send their password the new
-  // password must not be posted, so the form is the zero-knowledge reset.
+  // password must not be posted, so the form is the reset that never sends it.
   const server = useServerPasswordMode();
 
   const submit = async (e: React.FormEvent) => {
