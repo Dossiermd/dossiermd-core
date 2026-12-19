@@ -286,15 +286,17 @@ export function EmailCard() {
       const opaque = (await accountCredentialKind()).opaque;
       if (opaque && !user?.email) throw new PasswordProofRefusal(ACCOUNT_KIND_UNREADABLE);
       const passkey = await passkeyReauth.proof();
+      // In the form the server stores (NFC): a rebuilt login record is bound to these exact bytes.
+      const newEmail = email.trim().normalize("NFC");
       const proof = {
         ...owner.takeReauth(),
         ...passkey,
         ...(opaque && user?.email
-          ? await opaqueEmailChangeFields({ email: user.email, newEmail: email.trim(), password })
+          ? await opaqueEmailChangeFields({ email: user.email, newEmail, password })
           : {}),
       };
       const sent = opaque ? "" : password;
-      return Object.keys(proof).length ? api.changeEmail(email.trim(), sent, proof) : api.changeEmail(email.trim(), sent);
+      return Object.keys(proof).length ? api.changeEmail(newEmail, sent, proof) : api.changeEmail(newEmail, sent);
     },
     onSuccess: async (result) => {
       retry.clear("change");

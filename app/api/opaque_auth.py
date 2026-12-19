@@ -2198,7 +2198,6 @@ def apply_email_rebind(user: User, rebind: EmailRebind) -> None:
     user.wrapped_user_keys = rebind.wrapped_user_keys
     if rebind.wrapped_vk_journal is not None:
         user.wrapped_vk_journal = rebind.wrapped_vk_journal
-    user.staged_credential = None  # a released-escrow grant was for the old record
 
 
 def _credential(req: OpaqueCredentialIn, user_id: UUID) -> auth_api.OpaqueAccount:

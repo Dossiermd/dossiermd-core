@@ -10,7 +10,7 @@ import userEvent from "@testing-library/user-event";
 import axe from "axe-core";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { RESET_NEW_LINK, RESET_NO_PHRASE_BODY, RESET_NO_PHRASE_TITLE, RESET_SOLE_HOLDER_NOTE } from "@/components/OpaqueResetFlow";
+import { RESET_NEW_LINK, RESET_NO_PHRASE_BODY, RESET_NO_PHRASE_TITLE, RESET_NOW_NOTE, RESET_PHRASE_UNAVAILABLE, RESET_SOLE_HOLDER_NOTE } from "@/components/OpaqueResetFlow";
 import { api, ApiError, clearTokens, type PendingOpaqueSignup } from "@/lib/api";
 import { forgetAccountCredentialKind } from "@/lib/opaqueAccount";
 import { clearVaultCustody, setServerKeyConfirmHandler } from "@/lib/vaultCustody";
@@ -185,7 +185,12 @@ describe("recovering with only the phrase", () => {
     await user.type(screen.getByLabelText("New password"), NEW_PASSWORD);
     expect(await axe.run(view.container, { rules: { "color-contrast": { enabled: false } } })).toMatchObject({ violations: [] });
     await user.click(screen.getByRole("button", { name: "Continue" }));
-    // The phrase opened the only family, so there is no second step: the reset is done.
+    // The phrase is filled in for the family it opened; nothing is reset until the owner has
+    // read that it applies at once and chosen to finish.
+    const finish = await screen.findByRole("button", { name: "Reset my password" }, { timeout: 8000 });
+    expect(screen.getByText(RESET_NOW_NOTE)).toBeTruthy();
+    expect(paths()).not.toContain("/auth/opaque/reset/finish");
+    await user.click(finish);
     await waitFor(() => expect(paths()).toContain("/auth/opaque/reset/finish"), { timeout: 8000 });
     await waitFor(() => expect(server.accounts.get(EMAIL)!.cred_version).toBe(2));
     expect(server.accounts.get(EMAIL)!.staged).toBeUndefined();
@@ -203,7 +208,7 @@ describe("recovering with only the phrase", () => {
     fireEvent.change(screen.getByLabelText("Recovery phrase"), { target: { value: "anchor ".repeat(24) } });
     await user.type(screen.getByLabelText("New password"), NEW_PASSWORD);
     await user.click(screen.getByRole("button", { name: "Continue" }));
-    expect(await screen.findByText("This reset link is invalid or has expired.", undefined, { timeout: 8000 })).toBeTruthy();
+    expect(await screen.findByText(RESET_PHRASE_UNAVAILABLE, undefined, { timeout: 8000 })).toBeTruthy();
     expect(paths()).not.toContain("/auth/opaque/reset/finish");
     expect(server.accounts.get(EMAIL)!.cred_version).toBe(1);
   }, 30_000);

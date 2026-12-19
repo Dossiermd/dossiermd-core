@@ -7,15 +7,18 @@ fix the route refused every such account with 409 ``opaque_rebind_required``.
 
 from __future__ import annotations
 
+import uuid
 from typing import Any
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 import app.db as appdb
+from app.models.audit import AuditAction, AuditLog
 from app.models.email_challenge import EmailChallenge
 from app.models.user import User
 from app.security.opaque import b64u_encode, oprf_blind, unwrap_user_private_bundle
+from app.services import password_reset_hold as holds
 from tests.test_tno_account_support import (
     bearer,
     login,
@@ -100,6 +103,32 @@ async def test_an_account_changes_its_email_and_signs_in_with_the_new_one(client
     await _assert_signs_in_only_with(client, account, NEW, OLD)
 
 
+async def test_an_email_change_ends_a_released_recovery_grant_through_the_hold(client, mail):
+    # The rebind leaves the stage to cancel_hold, which ends the grant's recovery-service hold
+    # and audits it, as a password change does.
+    account = await register(client, email=OLD, password=PASSWORD)
+    hold_id = str(uuid.uuid4())
+    async with appdb.SessionLocal() as db:
+        user = await db.get(User, account["user_id"])
+        user.staged_credential = {"kind": holds.STAGED_GRANT, "hsm_hold_id": hold_id}
+        await db.commit()
+    body, _ = await _rebind_body(client, account, NEW)
+    changed = await client.post("/auth/change-email", headers=bearer(account["tokens"]), json=body)
+    assert changed.status_code == 204, changed.text
+    async with appdb.SessionLocal() as db:
+        user = await db.get(User, account["user_id"])
+        assert user.staged_credential is None
+        cancelled = await db.scalar(
+            select(func.count())
+            .select_from(AuditLog)
+            .where(
+                AuditLog.action == AuditAction.password_reset_hold_cancelled,
+                AuditLog.reason == holds.CANCELLED_BY_EMAIL_CHANGE,
+            )
+        )
+        assert cancelled == 1
+
+
 async def test_a_confirmed_change_switches_the_record_with_the_address(client, mail, monkeypatch):
     from app.config import get_settings
 
@@ -176,6 +205,19 @@ async def test_a_ceremony_without_its_ke3_is_refused(client):
     del body["opaque_ke3"]
     refused = await client.post("/auth/change-email", headers=bearer(account["tokens"]), json=body)
     assert refused.status_code == 422, refused.text
+
+
+async def test_a_rebind_for_an_address_the_server_would_respell_is_refused(client):
+    # "josé" with a combining accent is stored in NFC: a record built for the decomposed
+    # spelling could never sign in with the stored address.
+    decomposed = "jose\u0301@example.com"
+    account = await register(client, email=OLD, password=PASSWORD)
+    body, _ = await _rebind_body(client, account, decomposed)
+    refused = await client.post("/auth/change-email", headers=bearer(account["tokens"]), json=body)
+    assert refused.status_code == 422, refused.text
+    async with appdb.SessionLocal() as db:
+        user = await db.get(User, account["user_id"])
+        assert user.email == OLD and user.opaque_cred_version == 1
 
 
 async def test_a_wrong_password_changes_nothing(client):

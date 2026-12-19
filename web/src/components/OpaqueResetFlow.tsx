@@ -34,6 +34,8 @@ export const RESET_NO_PHRASE_TITLE = "I don't have my recovery phrase";
 export const RESET_NEW_LINK = "Request a new reset link";
 export const RESET_HELD_NOTE =
   "Your new password does not take effect straight away. We email you, and it starts working after a waiting period, unless you cancel it.";
+/** The server's reset_unavailable says "reset link"; with only a phrase there is no link. */
+export const RESET_PHRASE_UNAVAILABLE = "That email and recovery phrase don't match an account.";
 export const RESET_NOW_NOTE =
   "Your new password takes effect straight away. Every device is signed out, and we email you to say so.";
 export const RESET_PHRASE_SENT_NOTE =
@@ -167,7 +169,8 @@ export function OpaqueResetFlow({ authority, retryScope, onComplete }: {
         return;
       }
       // The phrase opens the family it was issued for (and any other it also wraps): fill it in
-      // there. Ask for another family's phrase only when nobody else can open that family.
+      // there. The next step still shows, so the owner can add another family's phrase and reads
+      // that the reset applies at once before choosing to finish.
       const filled: Record<string, string> = {};
       for (const family of next.families.filter((f) => !!f.recovery_wrapped)) {
         try {
@@ -180,11 +183,11 @@ export function OpaqueResetFlow({ authority, retryScope, onComplete }: {
       setPhrases(filled);
       setCeremony(next);
       live.current = next;
-      if (next.families.every((f) => !f.sole_key_holder || filled[f.family_id])) {
-        await complete(next, filled).catch(finishFailed);
-      }
     } catch (err) {
-      if (!retry.record("start", err)) setError(refusalMessage(err));
+      if (!retry.record("start", err)) {
+        const code = err instanceof ApiError ? (err.detail as { code?: unknown } | undefined)?.code : undefined;
+        setError(authority === "phrase" && code === "reset_unavailable" ? RESET_PHRASE_UNAVAILABLE : refusalMessage(err));
+      }
     } finally {
       setBusy(false);
     }

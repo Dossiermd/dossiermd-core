@@ -21,6 +21,8 @@ from pydantic import (
     StrictBool,
     StrictInt,
     StrictStr,
+    TypeAdapter,
+    ValidationError,
     ValidationInfo,
     WithJsonSchema,
     field_validator,
@@ -598,6 +600,22 @@ class ChangeEmailRequest(PasskeyReauthRequest):
     current_password: str
     # Required on an account whose password is never sent (else 409 opaque_rebind_required).
     opaque_rebind: OpaqueRebindRequest | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def rebind_names_the_stored_address(cls, data: Any) -> Any:
+        # The rebound record is built for the address as sent, trimmed and lowercased; one
+        # that normalising would change could never sign in again, so it is refused here.
+        if isinstance(data, dict) and data.get("opaque_rebind") is not None:
+            raw = data.get("new_email")
+            if isinstance(raw, str):
+                try:
+                    stored = TypeAdapter(NormalizedEmail).validate_python(raw)
+                except ValidationError:
+                    return data  # the field's own error says what is wrong
+                if stored != raw.strip().lower():
+                    raise ValueError("Send the new address in its normalised (NFC) form")
+        return data
 
 
 class RequestResetRequest(BaseModel):
