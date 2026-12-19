@@ -17,7 +17,7 @@ import { Spinner } from "@/components/ui/feedback";
 import { Field } from "@/components/ui/label";
 import { Input, Select } from "@/components/ui/input";
 import { api, ApiError, sessionEpoch } from "@/lib/api";
-import { isDefiniteRefusal, useFormWrite } from "@/lib/useFormWrite";
+import { isDefiniteUploadRefusal, useFormWrite } from "@/lib/useFormWrite";
 import { useAuth } from "@/providers/AuthProvider";
 import { DOCUMENT_TYPES, oversizeMessage } from "@/lib/documents";
 import type { DocumentType, Member } from "@/lib/types";
@@ -105,10 +105,10 @@ export function UploadCollectionDialog({
       outcome: "confirmed",
       result: await api.uploadCollection(snapshot.owner.familyId, snapshot.body, { idempotencyKey: snapshot.key }),
     }),
-    failureMessage: (failure) => failure instanceof ApiError && failure.status < 500 ? failure.message : null,
-    // An unreadable, oversized or wrongly typed file stored nothing: reopen for a correction
-    // under the same key.
-    correctable: isDefiniteRefusal,
+    failureMessage: (failure) => failure instanceof ApiError && (failure.status < 500 || isDefiniteUploadRefusal(failure)) ? failure.message : null,
+    // An unreadable, oversized or wrongly typed file, or document processing being unavailable,
+    // stored nothing: reopen for a correction under the same key.
+    correctable: isDefiniteUploadRefusal,
     onAcknowledged: (ack, snapshot) => {
       if (ack.outcome !== "confirmed") return;
       const col = ack.result;

@@ -158,7 +158,7 @@ export function MoveOutDialog({
               <DialogTitle>{member.display_name}’s new family is ready</DialogTitle>
               <DialogDescription>
                 {done.self
-                  ? "You now have your own family with a copy of your data. It has its own recovery phrase, shown once below — your last-resort key. Forget just your password? Reset it by email; you won't need this."
+                  ? "You now have your own family with a copy of your data. It has its own recovery phrase, shown once below."
                   : `${member.display_name} now has their own family with a copy of their data. Its recovery phrase isn't shown to you, because it belongs to ${member.display_name}: once they've signed in, they can create their own under Settings → Security.`}
               </DialogDescription>
             </DialogHeader>

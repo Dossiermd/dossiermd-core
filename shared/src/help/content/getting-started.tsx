@@ -75,9 +75,8 @@ export const articles: HelpArticle[] = [
           </p>
           <p>
             <strong>Save your recovery phrase.</strong> Write
-            it down — it's your last-resort key for restoring your data from a backup or if you ever
-            lose access to both your password and your email. (A forgotten password alone is
-            recovered by email reset.)
+            it down — with it you can reset a forgotten password without losing your records, and
+            it restores your data from a backup or onto a new server.
           </p>
         </Steps>
         <Callout kind="warning">
@@ -106,11 +105,10 @@ export const articles: HelpArticle[] = [
     Body: () => (
       <>
         <p>
-          When you register, DossierMD shows a <strong>24-word recovery phrase</strong>. Because your
-          data is encrypted, this phrase is your last-resort key: it restores your data from a backup
-          or onto a new server. Family owners can also use an eligible phrase for account recovery
-          on the web if they lose access to both their password and email. A forgotten password
-          alone is recovered by email reset, without a phrase.
+          When you register, DossierMD shows a <strong>24-word recovery phrase</strong>. Your data is
+          encrypted with keys only you hold, so this phrase is how you reset a forgotten password
+          without losing your records when you have no other signed-in device. It also restores
+          your data from a backup or onto a new server.
         </p>
         <ul>
           <li>Write it down on paper, or store it in a password manager.</li>
@@ -125,9 +123,10 @@ export const articles: HelpArticle[] = [
         </p>
         <Callout kind="note">
           <p>
-            A forgotten password can be reset by email. If you also lose email access, the family
-            owner's recovery phrase can provide a last-resort account recovery path on the web.
-            An encrypted backup requires its matching recovery phrase to restore.
+            A forgotten password needs another way to reach your keys: another signed-in device,
+            your recovery phrase, or the 72-hour recovery where the server offers it. If another
+            owner of the family holds its keys, they can share the records with you again after a
+            reset. An encrypted backup requires its matching recovery phrase to restore.
           </p>
         </Callout>
       </>
