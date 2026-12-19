@@ -734,3 +734,22 @@ describe("tnoCrypto cross-platform twin parity (tno_crypto_vectors_v1.json)", ()
     ).rejects.toThrow();
   });
 });
+
+describe("recovery phrase normalisation (shared vectors)", () => {
+  const cases: { name: string; input: string; normalized: string }[] =
+    vectors.recovery_phrase_normalization.cases;
+  it.each(cases)("$name", ({ input, normalized }) => {
+    expect(normalizeRecoveryKey(input)).toBe(normalized);
+  });
+
+  it("unwraps the golden recovery wrap from a phrase pasted with a byte-order mark", async () => {
+    const rv4 = vectors.recovery_wrap_v4;
+    const pasted = `\ufeff${rv4.recovery_key.toUpperCase().replaceAll(" ", "\u00a0")}\r\n`;
+    const raw = await unwrapVaultFromRecoveryKey({
+      recoveryKey: pasted,
+      familyId: rv4.family_id,
+      wrapped: hexToBytes(rv4.wrapped_hex),
+    });
+    expect(bytesToHex(raw)).toBe(rv4.raw_128);
+  });
+});

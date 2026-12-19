@@ -34,3 +34,11 @@ def test_restore_without_a_phrase_and_no_terminal_exits_2(
         cli.main(["restore", "--in", "missing.zip"])
     assert exc.value.code == 2
     assert "recovery phrase" in capsys.readouterr().err
+
+
+def test_a_phrase_file_saved_with_a_byte_order_mark_is_accepted(tmp_path) -> None:
+    from app.security.recovery import is_valid_recovery_code
+
+    path = tmp_path / "phrase.txt"
+    path.write_text("\ufeff" + PHRASE + "\r\n", encoding="utf-8")
+    assert is_valid_recovery_code(cli.resolve_recovery_code(f"@{path}", prompt=False) or "")

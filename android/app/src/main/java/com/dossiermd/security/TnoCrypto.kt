@@ -713,11 +713,21 @@ object TnoCrypto {
     }
 
     // --- Recovery Key Wrap v4 (0x04 Argon2id, 173 bytes) ---------------------
+    // One rule for a typed or pasted recovery phrase on every platform: server
+    // `app/security/opaque.py` `normalize_recovery_key` ↔ web `tnoCrypto.ts` `normalizeRecoveryKey`
+    // ↔ iOS `TnoCrypto.normalizeRecoveryKey`, pinned by `recovery_phrase_normalization` in
+    // tests/fixtures/tno_crypto_vectors_v1.json. NFKC, then split on this explicit separator set
+    // (Unicode White_Space plus U+200B and the byte-order mark U+FEFF; never `\\s`, whose set
+    // differs per language) and drop empty words, then lowercase ASCII A-Z only.
+    private val RECOVERY_PHRASE_SEPARATORS =
+        Regex("[\\t\\n\\u000B\\f\\r \\u0085\\u00A0\\u1680\\u2000-\\u200B\\u2028\\u2029\\u202F\\u205F\\u3000\\uFEFF]+")
+
     fun normalizeRecoveryKey(recoveryKey: String): String =
-        Normalizer.normalize(
-            recoveryKey.trim().lowercase(Locale.ROOT).replace(Regex("\\s+"), " "),
-            Normalizer.Form.NFKC,
-        )
+        Normalizer.normalize(recoveryKey, Normalizer.Form.NFKC)
+            .split(RECOVERY_PHRASE_SEPARATORS)
+            .filter { it.isNotEmpty() }
+            .joinToString(" ")
+            .replace(Regex("[A-Z]")) { it.value.lowercase(Locale.ROOT) }
 
     /**
      * Recovery Key wrap `0x04` (173 bytes):
