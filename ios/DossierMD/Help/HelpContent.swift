@@ -212,11 +212,10 @@ private let gettingStarted: [HelpArticle] = [
         keywords: ["recovery", "mnemonic", "24 words", "lost password", "forgot password", "backup key"],
         body: [
             .Para(
-                "When you register, DossierMD shows a 24-word recovery phrase. Your data is " +
-                    "encrypted with keys only you hold, so this phrase is how you reset a " +
-                    "forgotten password without losing your records when you have no other " +
-                    "signed-in device. It also restores your data from a backup or onto a new " +
-                    "server."
+                "When you register, DossierMD shows a 24-word recovery phrase. Because your " +
+                    "data is encrypted, this phrase is how you reset a forgotten password without " +
+                    "losing your records when you have no other signed-in device. It also " +
+                    "restores your data from a backup or onto a new server."
             ),
             .Bullets(
                 [

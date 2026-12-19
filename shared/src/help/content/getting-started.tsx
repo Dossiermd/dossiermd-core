@@ -105,8 +105,8 @@ export const articles: HelpArticle[] = [
     Body: () => (
       <>
         <p>
-          When you register, DossierMD shows a <strong>24-word recovery phrase</strong>. Your data is
-          encrypted with keys only you hold, so this phrase is how you reset a forgotten password
+          When you register, DossierMD shows a <strong>24-word recovery phrase</strong>. Because your
+          data is encrypted, this phrase is how you reset a forgotten password
           without losing your records when you have no other signed-in device. It also restores
           your data from a backup or onto a new server.
         </p>
