@@ -61,6 +61,16 @@ let DEFINITE_REFUSAL_STATUSES: Set<Int> = [400, 403, 413, 415, 422, 429]
 func isDefiniteRefusal(_ error: Error?) -> Bool {
     OfflinePolicy.isApiRejection(error, statusCodes: DEFINITE_REFUSAL_STATUSES)
 }
+
+/// An upload's definite refusals: ``isDefiniteRefusal(_:)``, and DossierMD's own JSON 503 from the
+/// document parser's admission lane (`parser_busy` / `parser_unavailable`), which the server answers
+/// before it stores anything. TWIN: web lib/useFormWrite.ts / Android ui/FormWriteState.kt
+/// `isDefiniteUploadRefusal`.
+func isDefiniteUploadRefusal(_ error: Error?) -> Bool {
+    if isDefiniteRefusal(error) { return true }
+    guard let error, let retry = foregroundRetryFromError(error, Date().timeIntervalSince1970) else { return false }
+    return retry.code == "parser_busy" || retry.code == "parser_unavailable"
+}
 struct FormWriteResult {
     let outcome: QuickLogOutcome?
     let error: Error?

@@ -2506,8 +2506,9 @@ final class MainViewModel: ObservableObject {
                 let message = friendlyWriteError(error, "Upload failed.")
                 uploadMessage = message
                 // DossierMD refused the file before storing anything (unreadable, too large, wrong
-                // type): correctable under the same key, never a locked form.
-                return .Failed(message: message, cause: isDefiniteRefusal(error) ? LocalWriteRefusal(message: message) : error)
+                // type, document processing unavailable): correctable under the same key, never a
+                // locked form.
+                return .Failed(message: message, cause: isDefiniteUploadRefusal(error) ? LocalWriteRefusal(message: message) : error)
             }
         }
     }
@@ -2546,7 +2547,7 @@ final class MainViewModel: ObservableObject {
             if error is CancellationError { return uploadCancelled(sent: sent) }
             let message = friendlyWriteError(error, "Upload failed.")
             uploadMessage = message
-            return .Failed(message: message, cause: isDefiniteRefusal(error) ? LocalWriteRefusal(message: message) : error)
+            return .Failed(message: message, cause: isDefiniteUploadRefusal(error) ? LocalWriteRefusal(message: message) : error)
         }
     }
 

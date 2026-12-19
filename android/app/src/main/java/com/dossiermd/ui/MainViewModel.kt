@@ -2786,11 +2786,13 @@ class MainViewModel(
                     // A wrong ZIP password is a 400, a wrong file password a 422: both re-prompt.
                     "password_incorrect", "zip_password_invalid" -> UploadOutcome.PasswordIncorrect
                     else -> {
+                        val definite = isDefiniteUploadRefusal(err)
                         val friendly = friendlyWriteError(err, "Upload failed.")
                         message = friendly
                         // DossierMD refused the file before storing anything (unreadable, too
-                        // large, wrong type): correctable under the same key, never a locked form.
-                        UploadOutcome.Failed(friendly, if (isDefiniteRefusal(err)) LocalWriteRefusal(friendly) else err)
+                        // large, wrong type, document processing unavailable): correctable under
+                        // the same key, never a locked form.
+                        UploadOutcome.Failed(friendly, if (definite) LocalWriteRefusal(friendly) else err)
                     }
                 }
             },
@@ -2836,9 +2838,10 @@ class MainViewModel(
                 }
             },
             onFailure = { err ->
+                val definite = isDefiniteUploadRefusal(err)
                 val friendly = friendlyWriteError(err, "Upload failed.")
                 message = friendly
-                UploadOutcome.Failed(friendly, if (isDefiniteRefusal(err)) LocalWriteRefusal(friendly) else err)
+                UploadOutcome.Failed(friendly, if (definite) LocalWriteRefusal(friendly) else err)
             },
         )
         finishUpload(claim, message)

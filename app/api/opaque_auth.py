@@ -720,28 +720,36 @@ async def opaque_register_start(
     if verify_first:
         cid = uuid4().hex
         existing = await session.scalar(select(User).where(User.email == email))
-        if reservation is None:
-            pass  # mail budget spent: the same reply, and nothing to complete
-        elif existing is None and not await email_reserved(session, email):
+        payload = {
+            **registration,
+            # Only the caller of this start holds the ceremony id.
+            "opaque_ceremony": _ceremony_digest(cid),
+            # No password exists server-side. The legacy code step reads this key,
+            # so it holds a hash nothing matches: that step refuses, never crashes.
+            "password_hash": unusable_password_hash(),
+            "submitted_at": datetime.now(UTC).isoformat(),
+        }
+        if existing is not None or await email_reserved(session, email):
+            if reservation is not None and existing is not None and not existing.is_demo:
+                ev.spawn_already_registered_mail(existing.email, reservation=reservation)
+        elif reservation is not None:
             issued = await ev.issue_challenge(
                 session,
                 purpose=ev.ChallengePurpose.signup,
                 reservation=reservation,
                 email=email,
-                payload={
-                    **registration,
-                    # Only the caller of this start holds the ceremony id.
-                    "opaque_ceremony": _ceremony_digest(cid),
-                    # No password exists server-side. The legacy code step reads this key,
-                    # so it holds a hash nothing matches: that step refuses, never crashes.
-                    "password_hash": unusable_password_hash(),
-                    "submitted_at": datetime.now(UTC).isoformat(),
-                },
+                payload=payload,
             )
             await session.commit()
             ev.spawn_code_mail(issued)
-        elif existing is not None and not existing.is_demo:
-            ev.spawn_already_registered_mail(existing.email, reservation=reservation)
+        else:
+            # The mail cooldown sends no new code. When the person went back and started
+            # again, the code already in their inbox moves to this start (the newest start
+            # replaces the older one, as a mailed start does), so it still finishes.
+            pending = await ev.pending_signup(session, email)
+            if pending is not None and ev.is_live(pending):
+                pending.payload = payload
+                await session.commit()
     else:
         cid = await _save_ceremony(redis, "reg", registration)
     return OpaqueRegisterStartOut(

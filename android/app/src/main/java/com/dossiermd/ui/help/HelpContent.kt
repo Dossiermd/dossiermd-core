@@ -154,7 +154,7 @@ private val gettingStarted = listOf(
                     "Give your family a name. A \"family\" is your private space — even if it's just you. You can invite others later if your plan allows it.",
                     "Tick the three confirmations: \"I confirm that I am 18 or older.\", \"I agree to the Terms of Service and acknowledge the Privacy Policy.\" (the form links to both when the server provides them), and \"I explicitly consent to the operator of this server storing and processing my health data to provide the record-keeping features I choose to use.\" Create account stays disabled until all three are ticked.",
                     "After you sign up we email you a 6-digit code (and a link). Enter the code, or open the link and enter your password, to finish creating your account. Your recovery phrase is shown after that step.",
-                    "Save your recovery phrase. Write it down — it's your last-resort key for restoring your data from a backup or if you ever lose access to both your password and your email. (A forgotten password alone is recovered by email reset.)",
+                    "Save your recovery phrase. Write it down — you need it to reset a forgotten password and keep your records, and it restores your data from a backup or onto a new server.",
                 ),
             ),
             Block.Callout(
@@ -172,10 +172,9 @@ private val gettingStarted = listOf(
         keywords = listOf("recovery", "mnemonic", "24 words", "lost password", "forgot password", "backup key"),
         body = listOf(
             Block.Para(
-                "When you register, DossierMD shows a 24-word recovery phrase. Because your data is encrypted, this " +
-                    "phrase is your last-resort key: it restores your data from a backup or onto a new server. Family " +
-                    "owners can also use an eligible phrase for account recovery on the web if they lose access to both " +
-                    "their password and email. A forgotten password alone is recovered by email reset, without a phrase.",
+                "When you register, DossierMD shows a 24-word recovery phrase. Your data is encrypted with keys only " +
+                    "you hold, so you need this phrase to reset a forgotten password and keep your records. It also " +
+                    "restores your data from a backup or onto a new server.",
             ),
             Block.Bullets(
                 listOf(
@@ -187,9 +186,9 @@ private val gettingStarted = listOf(
             Block.Para("If you lose the phrase while you still have access, an owner or admin can issue a replacement in Settings → Security after entering their current password. Save the new phrase securely. Replacing it invalidates the old phrase for future recovery; older backups still need the phrase they were created with."),
             Block.Callout(
                 CalloutKind.NOTE,
-                "A forgotten password can be reset by email. If you also lose email access, the family owner's " +
-                    "recovery phrase can provide a last-resort account recovery path on the web. An encrypted backup " +
-                    "requires its matching recovery phrase to restore.",
+                "A password reset by email asks for your recovery phrase. Without it, you get back into your records " +
+                    "only when another owner of the family shares them with you again, or through the 72-hour recovery " +
+                    "where the server offers it. An encrypted backup requires its matching recovery phrase to restore.",
             ),
         ),
     ),

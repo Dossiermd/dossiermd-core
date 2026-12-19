@@ -60,6 +60,16 @@ internal val DEFINITE_REFUSAL_STATUSES = setOf(400, 403, 413, 415, 422, 429)
 internal fun isDefiniteRefusal(e: Throwable?): Boolean =
     com.dossiermd.data.offline.OfflinePolicy.isApiRejection(e, DEFINITE_REFUSAL_STATUSES)
 
+/** An upload's definite refusals: [isDefiniteRefusal], and DossierMD's own JSON 503 from the
+ *  document parser's admission lane (`parser_busy` / `parser_unavailable`), which the server answers
+ *  before it stores anything. Read before the error body is consumed. TWIN: web lib/useFormWrite.ts /
+ *  iOS UI/WriteSubmit.swift `isDefiniteUploadRefusal`. */
+internal fun isDefiniteUploadRefusal(e: Throwable?): Boolean =
+    isDefiniteRefusal(e) || (e != null &&
+        foregroundRetryFromError(e, System.currentTimeMillis() / 1000.0)?.code in PARSER_REFUSAL_CODES)
+
+private val PARSER_REFUSAL_CODES = setOf("parser_busy", "parser_unavailable")
+
 /** Android saved-instance counterpart of Swift CreateSubmit held with the editor's @State.
  * Only values are saved: the new composition binds its own scope, callbacks and owner check. */
 private data class SavedWriteAttempt(
