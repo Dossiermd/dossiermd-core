@@ -62,7 +62,7 @@ class RecoveryResultIntegrationTest {
         compose.awaitText("Save your recovery phrase")
 
         compose.onNodeWithText("Your new recovery phrase").assertDoesNotExist()
-        compose.onNodeWithText("If you forget your password, you need this phrase to reset it", substring = true).assertExists()
+        compose.onNodeWithText("If you forget your password and have no other signed-in device, you need this phrase to reset it", substring = true).assertExists()
         compose.onNodeWithText("email you a reset", substring = true).assertDoesNotExist()
         compose.onNodeWithText("Write it on paper and keep it somewhere safe.", substring = true).assertExists()
         compose.onNodeWithText("What is this, technically?", substring = true).performScrollTo().assertIsDisplayed()

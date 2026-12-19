@@ -189,6 +189,27 @@ async def test_starting_again_within_the_mail_cooldown_keeps_the_mailed_code(
     assert await _users(email) == 1
 
 
+async def test_starts_inside_the_cooldown_take_over_the_mailed_code_only_a_few_times(
+    client, mail, verification_on, memory_auth_policy
+):
+    """A stranger who knows the address must not displace a pending sign-up without limit and
+    without any mail: past the cap, a start inside the cooldown leaves the code where it is."""
+    email = "displaced@example.com"
+    await register_start(client, email=email, password=PASSWORD)
+    await mail.flush()
+    code = sent_code(mail, email)
+    for _ in range(3):  # the cap: each start takes over the mailed code
+        held, held_blind = await register_start(client, email=email, password=PASSWORD)
+    past, past_blind = await register_start(client, email=email, password=PASSWORD)
+    body, _ = register_finish_body(past.json(), past_blind, email=email, password=PASSWORD)
+    refused = await client.post("/auth/opaque/register/finish", json={**body, "email_code": code})
+    assert refused.status_code == 400 and await _users(email) == 0
+    body, _ = register_finish_body(held.json(), held_blind, email=email, password=PASSWORD)
+    kept = await client.post("/auth/opaque/register/finish", json={**body, "email_code": code})
+    assert kept.status_code == 201, kept.text
+    assert len(mail.to(email)) == 1
+
+
 async def test_five_wrong_codes_end_the_ceremony(client, mail, verification_on):
     email = "guesses@example.com"
     started, blind = await register_start(client, email=email, password=PASSWORD)

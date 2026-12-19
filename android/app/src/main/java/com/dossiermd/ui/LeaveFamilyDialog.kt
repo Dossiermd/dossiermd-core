@@ -164,7 +164,7 @@ internal fun LeaveFamilyResultHost(vm: MainViewModel) {
                     LeaveSessionRefreshStatus(vm)
                     accepted.result.recovery_code?.let { phrase ->
                         Text("Save your recovery phrase")
-                        MutedText("Save this recovery phrase. If you forget your password, you need it to reset your password and keep your records. It won't be shown again.")
+                        MutedText("Save this recovery phrase. If you forget your password and have no other signed-in device, you need it to reset your password and keep your records. It won't be shown again.")
                         RecoveryPhraseCard(phrase)
                         OutlinedButton(onClick = {
                             copyShareText(context, "Recovery phrase", phrase, sensitive = true)

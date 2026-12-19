@@ -23,7 +23,7 @@ describe("RecoveryReveal", () => {
   it("says a forgotten password is reset with this phrase, never by email alone", () => {
     render(<RecoveryReveal code={PHRASE} onContinue={() => {}} />);
     expect(
-      screen.getByText(/If you forget your password, you need this phrase to reset it and keep your records\./),
+      screen.getByText(/If you forget your password and have no other signed-in device, you need this phrase to reset it and keep your records\./),
     ).toBeTruthy();
     expect(screen.queryByText(/by email/i)).toBeNull();
   });

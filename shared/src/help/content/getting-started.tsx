@@ -75,8 +75,8 @@ export const articles: HelpArticle[] = [
           </p>
           <p>
             <strong>Save your recovery phrase.</strong> Write
-            it down — you need it to reset a forgotten password and keep your records, and it
-            restores your data from a backup or onto a new server.
+            it down — with it you can reset a forgotten password without losing your records, and
+            it restores your data from a backup or onto a new server.
           </p>
         </Steps>
         <Callout kind="warning">
@@ -106,8 +106,9 @@ export const articles: HelpArticle[] = [
       <>
         <p>
           When you register, DossierMD shows a <strong>24-word recovery phrase</strong>. Your data is
-          encrypted with keys only you hold, so you need this phrase to reset a forgotten password
-          and keep your records. It also restores your data from a backup or onto a new server.
+          encrypted with keys only you hold, so this phrase is how you reset a forgotten password
+          without losing your records when you have no other signed-in device. It also restores
+          your data from a backup or onto a new server.
         </p>
         <ul>
           <li>Write it down on paper, or store it in a password manager.</li>
@@ -122,10 +123,10 @@ export const articles: HelpArticle[] = [
         </p>
         <Callout kind="note">
           <p>
-            A password reset by email asks for your recovery phrase. Without it, you get back into
-            your records only when another owner of the family shares them with you again, or
-            through the 72-hour recovery where the server offers it. An encrypted backup requires
-            its matching recovery phrase to restore.
+            A forgotten password needs another way to reach your keys: another signed-in device,
+            your recovery phrase, or the 72-hour recovery where the server offers it. If another
+            owner of the family holds its keys, they can share the records with you again after a
+            reset. An encrypted backup requires its matching recovery phrase to restore.
           </p>
         </Callout>
       </>

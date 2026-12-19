@@ -306,6 +306,10 @@ SIGNUP_UNAVAILABLE = {
 }
 
 
+# How many sign-up starts inside one mail cooldown may take over the code already mailed.
+_COOLDOWN_MOVES = 3
+
+
 def _ceremony_digest(ceremony_id: str) -> str:
     return hashlib.sha256(f"dossiermd/opaque-signup/v1\0{ceremony_id}".encode()).hexdigest()
 
@@ -745,10 +749,13 @@ async def opaque_register_start(
         else:
             # The mail cooldown sends no new code. When the person went back and started
             # again, the code already in their inbox moves to this start (the newest start
-            # replaces the older one, as a mailed start does), so it still finishes.
+            # replaces the older one, as a mailed start does), so it still finishes. A few
+            # moves per mailed code: a stranger who knows the address can displace a pending
+            # sign-up no more often than a mailed start already lets them.
             pending = await ev.pending_signup(session, email)
-            if pending is not None and ev.is_live(pending):
-                pending.payload = payload
+            moves = int((pending.payload or {}).get("cooldown_moves", 0)) if pending else 0
+            if pending is not None and ev.is_live(pending) and moves < _COOLDOWN_MOVES:
+                pending.payload = {**payload, "cooldown_moves": moves + 1}
                 await session.commit()
     else:
         cid = await _save_ceremony(redis, "reg", registration)

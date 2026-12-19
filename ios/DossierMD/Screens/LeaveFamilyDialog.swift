@@ -219,7 +219,7 @@ private struct LeaveFamilyResult: View {
                         LeaveSessionRefreshStatus(vm: vm)
                         if let phrase = accepted.result.recovery_code {
                             Text("Save your recovery phrase").font(.headline)
-                            MutedText("Save this recovery phrase. If you forget your password, you need it to reset your password and keep your records. It won't be shown again.")
+                            MutedText("Save this recovery phrase. If you forget your password and have no other signed-in device, you need it to reset your password and keep your records. It won't be shown again.")
                             PhraseBlock(phrase: phrase)
                             Button("Copy recovery phrase") { copyShareText(phrase, sensitive: true) }.buttonStyle(.bordered)
                         }
