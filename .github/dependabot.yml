@@ -1,0 +1,219 @@
+version: 2
+# Dependency and Action updates for the core. Version updates run on the 1st and 15th of each
+# month; security updates open as soon as an advisory lands, whatever the schedule.
+#
+# Grouping: a family that must move together (React, Radix, Storybook, Vitest, Docusaurus,
+# Kotlin, AndroidX) gets its own group, listed before the `minor-and-patch` catch-all
+# (Dependabot uses the first group that matches). A major outside a family is its own PR.
+# Nothing here merges on its own: each PR merges after "CI passed".
+updates:
+  # The uv workspace (the API, ai/ and kms/ share /uv.lock) and the SAST tool's own project.
+  # Version updates are off: Python bumps land as a `scripts/lock_python.py --upgrade` refresh,
+  # which also moves the lock's exclude-newer cutoff. Security updates still open.
+  - package-ecosystem: uv
+    directories: ["/", "/scripts/sast"]
+    open-pull-requests-limit: 0
+    schedule:
+      interval: cron
+      cronjob: "0 6 1,15 * *"
+    cooldown:
+      default-days: 7
+    ignore:
+      # Torch moves only after the embedding/transcription checks; tests pin it.
+      - dependency-name: torch
+
+  # Root tooling (Biome, lefthook).
+  - package-ecosystem: npm
+    directory: "/"
+    schedule:
+      interval: cron
+      cronjob: "0 6 1,15 * *"
+    cooldown:
+      default-days: 7
+      semver-major-days: 21
+    groups:
+      minor-and-patch:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+
+  - package-ecosystem: npm
+    directory: "/web"
+    schedule:
+      interval: cron
+      cronjob: "0 6 1,15 * *"
+    cooldown:
+      default-days: 7
+      semver-major-days: 21
+    groups:
+      react:
+        patterns: ["react", "react-dom", "@types/react", "@types/react-dom", "react-router-dom"]
+      storybook:
+        patterns: ["storybook", "@storybook/*"]
+      vitest:
+        patterns: ["vitest", "@vitest/*"]
+      radix:
+        patterns: ["@radix-ui/*"]
+      minor-and-patch:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+    ignore:
+      # openapi-typescript peers on typescript@^5.x, so a TypeScript major breaks `npm ci`.
+      - dependency-name: typescript
+        update-types: ["version-update:semver-major"]
+      # Tailwind 4 is a config-model rewrite; the clients stay on 3 for now.
+      - dependency-name: tailwindcss
+        update-types: ["version-update:semver-major"]
+
+  - package-ecosystem: npm
+    directory: "/admin"
+    schedule:
+      interval: cron
+      cronjob: "0 6 1,15 * *"
+    cooldown:
+      default-days: 7
+      semver-major-days: 21
+    groups:
+      react:
+        patterns: ["react", "react-dom", "@types/react", "@types/react-dom", "react-router-dom"]
+      minor-and-patch:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+    ignore:
+      # Same constraints as /web; keep in sync.
+      - dependency-name: typescript
+        update-types: ["version-update:semver-major"]
+      - dependency-name: tailwindcss
+        update-types: ["version-update:semver-major"]
+
+  # The offline archive viewer. Its build output is committed (app/export/viewer_assets/), so
+  # a bump here usually needs `npm run build:viewer` and the new dist committed by hand, or the
+  # viewer lane's rebuild-and-diff step fails.
+  - package-ecosystem: npm
+    directory: "/viewer"
+    schedule:
+      interval: cron
+      cronjob: "0 6 1,15 * *"
+    cooldown:
+      default-days: 7
+      semver-major-days: 21
+    groups:
+      react:
+        patterns: ["react", "react-dom", "@types/react", "@types/react-dom", "react-router-dom"]
+      vitest:
+        patterns: ["vitest", "@vitest/*"]
+      radix:
+        patterns: ["@radix-ui/*"]
+      minor-and-patch:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+    ignore:
+      # The viewer type-checks web/src and shared/src by source: same majors as /web.
+      - dependency-name: typescript
+        update-types: ["version-update:semver-major"]
+      - dependency-name: tailwindcss
+        update-types: ["version-update:semver-major"]
+
+  # The shared UI package. Its own node_modules only build its type declarations; each app
+  # bundles the shared source with its own dependencies.
+  - package-ecosystem: npm
+    directory: "/shared"
+    schedule:
+      interval: cron
+      cronjob: "0 6 1,15 * *"
+    cooldown:
+      default-days: 7
+      semver-major-days: 21
+    groups:
+      react:
+        patterns: ["react", "react-dom", "@types/react", "@types/react-dom", "react-router-dom"]
+      radix:
+        patterns: ["@radix-ui/*"]
+      minor-and-patch:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+    ignore:
+      - dependency-name: typescript
+        update-types: ["version-update:semver-major"]
+
+  # The docs site (Docusaurus). The @docusaurus/* packages move in lockstep.
+  - package-ecosystem: npm
+    directory: "/devdocs"
+    schedule:
+      interval: cron
+      cronjob: "0 6 1,15 * *"
+    cooldown:
+      default-days: 7
+      semver-major-days: 21
+    groups:
+      docusaurus:
+        patterns: ["@docusaurus/*"]
+      react:
+        patterns: ["react", "react-dom"]
+      minor-and-patch:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+
+  - package-ecosystem: gradle
+    directory: "/android"
+    schedule:
+      interval: cron
+      cronjob: "0 6 1,15 * *"
+    cooldown:
+      default-days: 7
+      semver-major-days: 21
+    groups:
+      # Kotlin, KSP and the Compose compiler are lock-stepped; move them together.
+      kotlin:
+        patterns:
+          - "org.jetbrains.kotlin*"
+          - "com.google.devtools.ksp*"
+      # AndroidX (Compose included) as one PR: a bump here can raise the required compileSdk,
+      # and one PR makes that requirement visible in one place.
+      androidx:
+        patterns: ["androidx.*"]
+      minor-and-patch:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+    ignore:
+      # AGP and the Compose-compiler (Kotlin) plugin follow what the installed Android Studio
+      # supports and move by hand: Studio refuses a project whose AGP is newer than it knows,
+      # and `kotlin` must equal AGP's built-in Kotlin (android/README.md). CI's Gradle has
+      # neither ceiling, so such a bump goes green here and breaks only the IDE.
+      - dependency-name: "com.android.*"
+      - dependency-name: "org.jetbrains.kotlin.plugin.compose*"
+      # The android-all runtimes are one artifact at several SDK-specific versions, each the
+      # jar Robolectric maps that SDK to, SHA-256 pinned in :robolectricJars. Dependabot sees
+      # only "newer version" and once moved one SDK's entry to another SDK's jar. They move by
+      # hand with `robolectric` (android/gradle/libs.versions.toml).
+      - dependency-name: "org.robolectric:android-all-instrumented"
+
+  - package-ecosystem: docker
+    directories:
+      - "/"
+      - "/ai"
+      - "/kms"
+      - "/recovery_hsm"
+      - "/restore_runner"
+      - "/deploy/edge"
+      - "/deploy/parser-runner"
+    schedule:
+      interval: cron
+      cronjob: "0 6 1,15 * *"
+    cooldown:
+      default-days: 7
+    groups:
+      docker-minor-and-patch:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
+
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: cron
+      cronjob: "0 6 1,15 * *"
+    cooldown:
+      default-days: 7
+    groups:
+      actions-minor-and-patch:
+        patterns: ["*"]
+        update-types: ["minor", "patch"]
