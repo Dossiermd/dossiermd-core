@@ -427,6 +427,7 @@ async def apply_opaque_reset_locked(
     *,
     now: datetime,
     locked: core.LockedUserSessions | None = None,
+    email_proved: bool = True,
 ) -> None:
     """Exactly what a zero-knowledge reset applies. The caller holds the family crypto locks
     of every family named here and of every membership, then the account and its session
@@ -438,7 +439,10 @@ async def apply_opaque_reset_locked(
     (each was proven against the family's vault key when it was staged). No other wrap is
     deleted: those stay as they are, sealed to the replaced public key, and are listed in
     ``rekeyed_family_wraps`` so the family reads as waiting for a member to share the key
-    (``POST /units/{id}/member-keys``)."""
+    (``POST /units/{id}/member-keys``).
+
+    ``email_proved``: the reset's authority reached this address (a link, or an escrow started
+    from one), so the address counts as verified; a recovery phrase proves no inbox."""
     if await unprotected_sole_families(session, user.id, credential):
         raise SoleKeyHolderError
     epochs = {
@@ -501,7 +505,7 @@ async def apply_opaque_reset_locked(
     user.wrapped_vk_journal = _unb64(journal) if journal else None
     user.staged_credential = None
     user.rekeyed_family_wraps = kept or None
-    if user.email_verified_at is None:
+    if email_proved and user.email_verified_at is None:
         user.email_verified_at = now  # the reset link went to this very address
     if get_settings().session_mode == "enforce":
         await core.revoke_user_sessions_locked(

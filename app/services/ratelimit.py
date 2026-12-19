@@ -4040,6 +4040,8 @@ def _tno_auth_bindings(definitions: dict[str, LimiterDefinition]) -> None:
         ("register", "app.api.opaque_auth.opaque_invitation_start"),
         ("invitation_verify", "app.api.opaque_auth.opaque_invitation_finish"),
         ("reset_password", "app.api.opaque_auth.opaque_reset_start"),
+        # The recovery-phrase authority: the account-recovery budget as well.
+        ("recover", "app.api.opaque_auth.opaque_reset_start"),
         ("reset_password", "app.api.opaque_auth.opaque_reset_finish"),
     ):
         admit = (endpoint, "app.api.auth.admit_request", "app.services.ratelimit.auth_admit")

@@ -100,9 +100,7 @@ async def test_an_account_changes_its_email_and_signs_in_with_the_new_one(client
     await _assert_signs_in_only_with(client, account, NEW, OLD)
 
 
-async def test_a_confirmed_change_switches_the_record_with_the_address(
-    client, mail, monkeypatch
-):
+async def test_a_confirmed_change_switches_the_record_with_the_address(client, mail, monkeypatch):
     from app.config import get_settings
 
     account = await register(client, email=OLD, password=PASSWORD)

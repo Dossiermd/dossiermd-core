@@ -854,6 +854,7 @@ data class ChangeEmailRequest(
     val new_email: String,
     val opaque_ceremony_id: String? = null,
     val opaque_ke3: String? = null,
+    val opaque_rebind: OpaqueRebindRequest? = null,
     val passkey_assertion: Map<String, Any?>? = null,
     val passkey_handle: String? = null,
     val preauth_nonce: String? = null,
@@ -4342,12 +4343,23 @@ data class OpaqueProofFinishIn(
 )
 
 data class OpaqueProofStartIn(
+    val blinded_element: String? = null,
     val ke1: String,
 )
 
 data class OpaqueProofStartOut(
     val ceremony_id: String,
+    val cred_version: Int? = null,
+    val evaluated_element: String? = null,
     val ke2: String,
+    val server_public_key: String? = null,
+)
+
+data class OpaqueRebindRequest(
+    val cred_version: Int,
+    val opaque_record: String,
+    val wrapped_user_keys: String,
+    val wrapped_vk_journal: String? = null,
 )
 
 data class OpaqueRegisterFinishIn(
@@ -4404,6 +4416,7 @@ data class OpaqueResetFinishIn(
     val pub_user_kem: String,
     val pub_user_sign: String,
     val recovery_grant: String? = null,
+    val recovery_phrase: String? = null,
     val reset_token: String? = null,
     val wrapped_user_keys: String,
     val wrapped_vk_journal: String? = null,
@@ -4418,6 +4431,7 @@ data class OpaqueResetStartIn(
     val blinded_element: String,
     val email: String,
     val recovery_grant: String? = null,
+    val recovery_phrase: String? = null,
     val reset_token: String? = null,
 )
 

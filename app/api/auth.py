@@ -3969,7 +3969,7 @@ async def change_email(
             raise HTTPException(status.HTTP_409_CONFLICT, OPAQUE_REBIND_REQUIRED)
         if req.opaque_ceremony_id is None:
             raise HTTPException(status.HTTP_400_BAD_REQUEST, OPAQUE_PROOF_REQUIRED)
-        rebind = email_rebind(req.opaque_rebind, current.user)
+        rebind = email_rebind(req.opaque_rebind.model_dump(), current.user)
     elif req.opaque_rebind is not None:
         raise HTTPException(status.HTTP_409_CONFLICT, OPAQUE_NOT_ENROLLED)
     await require_settled_device(session, current)

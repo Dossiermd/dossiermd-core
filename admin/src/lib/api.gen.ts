@@ -1886,6 +1886,9 @@ export interface paths {
          * @description Open a proof of the current password for ONE sensitive request (leave, erase, close
          *     account, API key, claim permission, step-up, cancelling a held reset, ...). That request
          *     then carries ``opaque_ceremony_id`` + ``opaque_ke3`` where it carried the password.
+         *
+         *     With ``blinded_element`` (an email change) it also returns the OPRF evaluation for the
+         *     next credential version, from which the device builds the record under the new address.
          */
         post: operations["opaque_reauth_start_auth_opaque_reauth_start_post"];
         delete?: never;
@@ -1993,6 +1996,9 @@ export interface paths {
          *     for each family, what the device needs to prove it still holds that family's key: a
          *     possession challenge, and for an owner the recovery-phrase wrap (useless without the
          *     256-bit phrase).
+         *
+         *     With the recovery phrase the phrase itself is checked here, against the wrap of a family
+         *     this login owns and holds the phrase for, under the stricter account-recovery budget.
          */
         post: operations["opaque_reset_start_auth_opaque_reset_start_post"];
         delete?: never;
@@ -11702,6 +11708,7 @@ export interface components {
             opaque_ceremony_id?: string | null;
             /** Opaque Ke3 */
             opaque_ke3?: string | null;
+            opaque_rebind?: components["schemas"]["OpaqueRebindRequest"] | null;
             /** Passkey Assertion */
             passkey_assertion?: {
                 [key: string]: unknown;
@@ -20446,6 +20453,8 @@ export interface components {
         };
         /** OpaqueProofStartIn */
         OpaqueProofStartIn: {
+            /** Blinded Element */
+            blinded_element?: string | null;
             /** Ke1 */
             ke1: string;
         };
@@ -20453,8 +20462,33 @@ export interface components {
         OpaqueProofStartOut: {
             /** Ceremony Id */
             ceremony_id: string;
+            /** Cred Version */
+            cred_version?: number | null;
+            /** Evaluated Element */
+            evaluated_element?: string | null;
             /** Ke2 */
             ke2: string;
+            /** Server Public Key */
+            server_public_key?: string | null;
+        };
+        /**
+         * OpaqueRebindRequest
+         * @description The login record rebuilt on the device under the NEW address, for an account whose
+         *     password is never sent: the address is part of what the record proves, so it changes
+         *     with it. Built from the current password and the next-version OPRF evaluation that
+         *     ``POST /auth/opaque/reauth/start`` returns when it is sent a ``blinded_element``. The key
+         *     pair stays; its private keys (and the journal key) are wrapped again under the new
+         *     password-derived key, as in a password change.
+         */
+        OpaqueRebindRequest: {
+            /** Cred Version */
+            cred_version: number;
+            /** Opaque Record */
+            opaque_record: string;
+            /** Wrapped User Keys */
+            wrapped_user_keys: string;
+            /** Wrapped Vk Journal */
+            wrapped_vk_journal?: string | null;
         };
         /** OpaqueRegisterFinishIn */
         OpaqueRegisterFinishIn: {
@@ -20584,6 +20618,8 @@ export interface components {
             pub_user_sign: string;
             /** Recovery Grant */
             recovery_grant?: string | null;
+            /** Recovery Phrase */
+            recovery_phrase?: string | null;
             /** Reset Token */
             reset_token?: string | null;
             /** Wrapped User Keys */
@@ -20594,7 +20630,8 @@ export interface components {
         /**
          * OpaqueResetOut
          * @description ``held``: nothing has changed yet; the new credential applies at ``release_at`` unless
-         *     the owner cancels. Not held (a released recovery escrow): it applies now.
+         *     the owner cancels. Not held (a released recovery escrow, or the recovery phrase): it
+         *     applies now.
          */
         OpaqueResetOut: {
             /** Held */
@@ -20604,8 +20641,9 @@ export interface components {
         };
         /**
          * OpaqueResetStartIn
-         * @description Exactly one authority: the mailed reset link's token, or the one-time grant a released
-         *     72-hour recovery escrow returned.
+         * @description Exactly one authority: the mailed reset link's token, the one-time grant a released
+         *     72-hour recovery escrow returned, or the recovery phrase of a family this login owns and
+         *     holds the phrase for (no inbox needed).
          */
         OpaqueResetStartIn: {
             /** Blinded Element */
@@ -20614,6 +20652,8 @@ export interface components {
             email: string;
             /** Recovery Grant */
             recovery_grant?: string | null;
+            /** Recovery Phrase */
+            recovery_phrase?: string | null;
             /** Reset Token */
             reset_token?: string | null;
         };
