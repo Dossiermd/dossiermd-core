@@ -84,6 +84,8 @@ from app.security.khs_client import get_khs_client
 from app.security.locks import acquire_family_crypto_lock, acquire_family_crypto_locks
 from app.security.opaque import (
     OPAQUE_RECORD_LEN,
+    RECOVERY_WRAP_V4_LEN,
+    RECOVERY_WRAP_V4_VERSION,
     OpaqueProtocolError,
     OpaqueRegistrationRecord,
     OpaqueServerAuthState,
@@ -2190,7 +2192,11 @@ def email_rebind(data: dict[str, Any], user: User) -> EmailRebind:
 
 def apply_email_rebind(user: User, rebind: EmailRebind) -> None:
     """Under the account lock, with the address change: the record must be the next version
-    of the one the change was proved against, or nothing is applied."""
+    of the one the change was proved against, or nothing is applied. The server cannot see
+    which password the device built the record from, so it may be a new one. That needs no
+    more than the change already proved (the current password and the enrolled factor, as a
+    password change asks), and the change already ends every session, cancels a held reset and
+    tells both addresses."""
     if user.opaque_record is None or rebind.cred_version != user.opaque_cred_version + 1:
         raise HTTPException(status.HTTP_409_CONFLICT, STALE_CREDENTIAL_VERSION)
     user.opaque_record = rebind.record
@@ -3143,9 +3149,10 @@ async def _phrase_authority(session: AsyncSession, user: User | None, phrase: st
         await asyncio.to_thread(_try_phrase, UUID(int=0), phrase, _PHRASE_TIMING_WRAP)
     found: UUID | None = None
     for key in keys:
-        opened = await asyncio.to_thread(
-            _try_phrase, key.family_id, phrase, bytes(cast(bytes, key.recovery_wrapped_dek))
-        )
+        wrapped = bytes(cast(bytes, key.recovery_wrapped_dek))
+        if len(wrapped) != RECOVERY_WRAP_V4_LEN or wrapped[0] != RECOVERY_WRAP_V4_VERSION:
+            wrapped = _PHRASE_TIMING_WRAP  # not a phrase wrap: the same work, and no match
+        opened = await asyncio.to_thread(_try_phrase, key.family_id, phrase, wrapped)
         if (
             opened
             and found is None
