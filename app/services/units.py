@@ -39,7 +39,12 @@ from app.models.relationship import MemberRelationship
 from app.models.report import ReportSchedule
 from app.models.user import User
 from app.security import recovery
-from app.security.boundary import prepared_recovery_wrap, provision_family_key
+from app.security.boundary import (
+    CUSTODY_TNO_V3,
+    open_public_family_cipher,
+    prepared_recovery_wrap,
+    provision_family_key,
+)
 from app.security.locks import acquire_family_crypto_lock
 from app.services import claim_grants
 from app.services.email import MailIntent, email_delivery_configured, send_email, spawn_email
@@ -443,15 +448,6 @@ async def create_unit(
         await session.flush()  # assign family.id
 
         session.add(Membership(user_id=owner.id, family_id=family.id, role=Role.owner))
-        if self_member_name is not None:
-            session.add(
-                FamilyMember(
-                    family_id=family.id,
-                    user_id=owner.id,
-                    is_self=True,
-                    display_name=self_member_name,
-                )
-            )
         # A conservative default auto-share policy (first-degree, hereditary only).
         # It governs reach only; nothing shares without an accepted connection AND a
         # confirmed biological link.
@@ -481,6 +477,8 @@ async def create_unit(
             key, recovery_code = prepared_key
             key.recovery_holder_user_id = owner.id if recovery_phrase_shown else None
             session.add(key)
+        if self_member_name is not None:
+            await _add_self_member(session, family.id, owner.id, self_member_name, key)
         await record_audit(
             session,
             actor_type=ActorType.user,
@@ -491,6 +489,29 @@ async def create_unit(
         )
         await session.flush()
         return family, recovery_code
+
+
+async def _add_self_member(
+    session: AsyncSession,
+    family_id: uuid.UUID,
+    user_id: uuid.UUID,
+    name: str,
+    key: FamilyKey,
+) -> None:
+    """The owner's own person. A device-held (tno_v3) family keeps the name only as
+    ciphertext: the row is written with a blank name and the name is sealed to the family's
+    public vault key, as at OPAQUE sign-up, so it never reaches SQL in clear."""
+    sealed = key.custody_mode == CUSTODY_TNO_V3
+    member = FamilyMember(
+        family_id=family_id, user_id=user_id, is_self=True, display_name="" if sealed else name
+    )
+    session.add(member)
+    await session.flush()
+    if sealed:
+        async with open_public_family_cipher(session, family_id, member_id=member.id) as pub_c:
+            member.display_name_ciphertext = pub_c.encrypt_str(
+                name, context=member.aad_context("display_name_ciphertext")
+            )
 
 
 async def _member_is_referenced(session: AsyncSession, member: FamilyMember) -> bool:
