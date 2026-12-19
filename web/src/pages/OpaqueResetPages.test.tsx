@@ -16,7 +16,7 @@ import { forgetAccountCredentialKind } from "@/lib/opaqueAccount";
 import { clearVaultCustody, setServerKeyConfirmHandler } from "@/lib/vaultCustody";
 import { dropCapability, landReady, TEST_HANDLE } from "@/test/capability";
 import { expectNeverOnWire, FakeOpaqueServer, MAILED_CODE, RESET_TOKEN } from "@/test/opaqueServer";
-import { PHRASE_ONLY_RECOVERY_UNAVAILABLE, RecoverAccountPage } from "./RecoverAccountPage";
+import { RecoverAccountPage } from "./RecoverAccountPage";
 import { ResetPasswordPage } from "./ResetPasswordPage";
 
 const PASSWORD = "Correct-Horse-Battery-77!";
@@ -176,28 +176,37 @@ describe("reset link + recovery phrase", () => {
 });
 
 describe("recovering with only the phrase", () => {
-  it("says plainly that it isn't available in the new mode and points to the reset link; no password is posted", async () => {
+  it("recovers with only the phrase in the new mode: applied at once, the new password never on the wire", async () => {
     const recover = vi.spyOn(api, "recoverAccount");
+    const user = userEvent.setup();
     const view = page(<RecoverAccountPage />, "/recover");
-    expect(await screen.findByText(PHRASE_ONLY_RECOVERY_UNAVAILABLE)).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Email me a reset link" }).getAttribute("href")).toBe("/forgot");
-    expect(screen.queryByLabelText("New password")).toBeNull();
-    expect(screen.queryByLabelText("Recovery phrase")).toBeNull();
-    expect(recover).not.toHaveBeenCalled();
-    expect(paths()).toEqual([]); // the stored pin already answers the mode
+    await user.type(await screen.findByLabelText("Email"), EMAIL);
+    fireEvent.change(screen.getByLabelText("Recovery phrase"), { target: { value: phrase } });
+    await user.type(screen.getByLabelText("New password"), NEW_PASSWORD);
     expect(await axe.run(view.container, { rules: { "color-contrast": { enabled: false } } })).toMatchObject({ violations: [] });
-  });
-
-  it("offers no password-era form to a browser that has pinned the server, whatever the server says", async () => {
-    server.mode = "compat";
-    const recover = vi.spyOn(api, "recoverAccount");
-    page(<RecoverAccountPage />, "/recover");
-    expect(await screen.findByText(PHRASE_ONLY_RECOVERY_UNAVAILABLE)).toBeTruthy();
-    expect(screen.queryByLabelText("New password")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Continue" }));
+    // The phrase opened the only family, so there is no second step: the reset is done.
+    await waitFor(() => expect(paths()).toContain("/auth/opaque/reset/finish"), { timeout: 8000 });
+    await waitFor(() => expect(server.accounts.get(EMAIL)!.cred_version).toBe(2));
+    expect(server.accounts.get(EMAIL)!.staged).toBeUndefined();
     expect(recover).not.toHaveBeenCalled();
-  });
+    expectNeverOnWire(server, NEW_PASSWORD);
+    await api.opaqueLogin({ email: EMAIL, password: NEW_PASSWORD });
+  }, 30_000);
 
-  it("keeps the password-era form on a server that is not in the new mode, and words a refusal for this account plainly", async () => {
+  it("refuses a phrase that opens none of this login's families, and changes nothing", async () => {
+    const user = userEvent.setup();
+    page(<RecoverAccountPage />, "/recover");
+    await user.type(await screen.findByLabelText("Email"), EMAIL);
+    fireEvent.change(screen.getByLabelText("Recovery phrase"), { target: { value: "anchor ".repeat(24) } });
+    await user.type(screen.getByLabelText("New password"), NEW_PASSWORD);
+    await user.click(screen.getByRole("button", { name: "Continue" }));
+    expect(await screen.findByText("This reset link is invalid or has expired.", undefined, { timeout: 8000 })).toBeTruthy();
+    expect(paths()).not.toContain("/auth/opaque/reset/finish");
+    expect(server.accounts.get(EMAIL)!.cred_version).toBe(1);
+  }, 30_000);
+
+  it("keeps the password-era form on a server that is not in the new mode, and moves an account whose password is never sent to its own form", async () => {
     localStorage.clear(); // a browser holding no evidence of the new mode
     server.mode = "compat";
     const recover = vi.spyOn(api, "recoverAccount")
@@ -209,7 +218,7 @@ describe("recovering with only the phrase", () => {
     await user.type(screen.getByLabelText("New password"), NEW_PASSWORD);
     await user.click(screen.getByRole("button", { name: "Recover my account" }));
     await waitFor(() => expect(recover).toHaveBeenCalledTimes(1));
-    expect(await screen.findByText(PHRASE_ONLY_RECOVERY_UNAVAILABLE)).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Continue" })).toBeTruthy();
     expect(screen.queryByText("This account uses OPAQUE authentication.")).toBeNull();
   });
 });

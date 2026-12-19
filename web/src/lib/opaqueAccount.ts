@@ -1,7 +1,7 @@
 /**
  * Account flows for logins whose password never reaches the server (web/CLAUDE.md →
  * "Password-never-sent sign-in and key custody"): the proof of the current password that rides a
- * sensitive request, password change, invitation acceptance for a new login, password reset and
+ * sensitive request, password and email change, invitation acceptance for a new login, password reset and
  * sharing a family key with a member who is waiting for it.
  *
  * Rules every function here keeps:
@@ -325,6 +325,92 @@ export async function changeOpaquePassword(params: {
   }
 }
 
+// --- email change ----------------------------------------------------------------------------
+
+export const EMAIL_CHANGE_NOT_PREPARED =
+  "We couldn't prepare the change on this device, so your email hasn't changed. Try again.";
+
+export type OpaqueEmailChangeFields = OpaqueReauthProof & {
+  current_password: "";
+  opaque_rebind: NonNullable<Schemas["ChangeEmailRequest"]["opaque_rebind"]>;
+};
+
+/**
+ * The change-email fields of a login whose password is never sent. The login record proves the
+ * address with the password, so it is rebuilt here under the NEW address: one
+ * `POST /auth/opaque/reauth/start` proves the current password and returns the next-version
+ * OPRF evaluation; the key pair stays, its private keys wrapped again under the new record's key.
+ * Call it last, right before the request (the proof is good for one request).
+ */
+export async function opaqueEmailChangeFields(params: {
+  email: string;
+  newEmail: string;
+  password: string;
+  secretKey?: string | null;
+}): Promise<OpaqueEmailChangeFields> {
+  const kind = await accountCredentialKind();
+  const secretKey = await secretKeyFor(kind, params.secretKey);
+  const vaultKeys = await api.vaultKeys();
+  const state = await opaqueClientStartLogin({
+    password: params.password,
+    userIdentity: params.email.trim().toLowerCase(),
+    secretKey,
+  });
+  const { blindScalar, blindedElement } = await oprfBlind(params.password, { secretKey });
+  const started = await api.opaqueReauthStart({ ke1: b64uEncode(state.ke1), blinded_element: b64uEncode(blindedElement) });
+  let ke3: Uint8Array;
+  let muk: Uint8Array;
+  try {
+    const out = await opaqueClientFinishLogin(state, b64uDecode(started.ke2));
+    out.sessionKey.fill(0);
+    out.exportKey.fill(0);
+    ke3 = out.ke3;
+    muk = out.muk;
+  } catch {
+    throw new ApiError(400, WRONG_PASSWORD, WRONG_PASSWORD, true);
+  }
+  let credential: BuiltOpaqueCredential | null = null;
+  try {
+    if (started.cred_version == null || !started.evaluated_element || !started.server_public_key) {
+      throw new Error("no evaluation");
+    }
+    const keep = await openUserKeys(vaultKeys, muk);
+    try {
+      credential = await buildOpaqueCredential({
+        password: params.password,
+        secretKey,
+        email: params.newEmail,
+        userId: vaultKeys.user_id,
+        blindScalar,
+        evaluatedElementB64: started.evaluated_element,
+        serverPublicKeyB64: started.server_public_key,
+        keep,
+      });
+    } finally {
+      keep.xwingSeed.fill(0);
+      keep.ed25519Seed.fill(0);
+      keep.vkJournal.fill(0);
+    }
+    return {
+      current_password: "",
+      opaque_ceremony_id: started.ceremony_id,
+      opaque_ke3: b64uEncode(ke3),
+      opaque_rebind: {
+        cred_version: started.cred_version,
+        opaque_record: credential.body.opaque_record,
+        wrapped_user_keys: credential.body.wrapped_user_keys,
+        wrapped_vk_journal: credential.body.wrapped_vk_journal,
+      },
+    };
+  } catch {
+    throw new PasswordProofRefusal(EMAIL_CHANGE_NOT_PREPARED);
+  } finally {
+    muk.fill(0);
+    ke3.fill(0);
+    credential?.wipe();
+  }
+}
+
 // --- invitation acceptance for a new login ----------------------------------------------------
 
 type InviteVerified = Schemas["BrowserInvitationVerifiedOut"];
@@ -409,7 +495,10 @@ export async function startOpaqueInvitation(params: {
 
 // --- password reset ---------------------------------------------------------------------------
 
-export type ResetAuthority = { reset_token: string } | { recovery_grant: string };
+/** The mailed link's token, a released 72-hour recovery's grant, or the recovery phrase of a
+ *  family this login owns (no inbox needed: the server checks the phrase once and applies the
+ *  reset at once; it is never stored). */
+export type ResetAuthority = { reset_token: string } | { recovery_grant: string } | { recovery_phrase: string };
 export type ResetFamily = Schemas["ResetFamilyOut"];
 
 export const RECOVERY_PHRASE_MISMATCH = "That recovery phrase doesn't match this family.";
@@ -476,8 +565,8 @@ export function bundleMatchesVault(bundle: Uint8Array, family: ResetFamily): boo
  * Start a password reset for a login whose password is never sent: blind the NEW password, ask
  * `POST /auth/opaque/reset/start`, and build a whole new credential here (the old
  * password-derived key is lost with the old password, so the key pair is new). The authority is
- * the mailed reset link's token or a released 72-hour recovery's grant; it is checked, not spent,
- * until `finish`. The ceremony lasts 15 minutes and lives in this page's memory only.
+ * the mailed reset link's token, a released 72-hour recovery's grant or the recovery phrase; it is
+ * checked, not spent, until `finish`. The ceremony lasts 15 minutes and lives in this page's memory only.
  */
 export async function startOpaqueReset(params: {
   email: string;
