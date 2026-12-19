@@ -36,6 +36,7 @@ from app.schemas import (
 )
 from app.schemas.recent_auth import SHARING_RESPONSES
 from app.security.envelope import PrivateSlotUnavailableError
+from app.security.principal import Principal
 from app.security.tno_metadata import (
     REDACTED_FILENAME,
     hydrate_document_names_with_cipher,
@@ -127,6 +128,7 @@ async def create_share(
 async def _open_sealed_names(
     session: AsyncSession,
     family_id: uuid.UUID,
+    principal: Principal,
     docs: list[Document],
     people: list[FamilyMember],
 ) -> None:
@@ -140,7 +142,7 @@ async def _open_sealed_names(
     ):
         return
     try:
-        cipher = await open_tno_grant_cipher(session, family_id)
+        cipher = await open_tno_grant_cipher(session, family_id, principal)
     except HTTPException as exc:
         if exc.status_code != status.HTTP_428_PRECONDITION_REQUIRED:
             raise
@@ -278,7 +280,7 @@ async def shares_overview(
         if person_ids
         else []
     )
-    await _open_sealed_names(session, family_id, docs, people)
+    await _open_sealed_names(session, family_id, current.principal, docs, people)
     # A private file stays sealed without the private key: no name then.
     doc_names = {
         d.id: name
