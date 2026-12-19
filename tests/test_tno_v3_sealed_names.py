@@ -100,6 +100,14 @@ async def test_sharing_overview_names_sealed_files_and_people(client):
     assert [s["title"] for s in overview["report_schedules"]] == ["Alice Patient"]
     assert REDACTED_FILENAME not in str(overview)
 
+    # Without a vault grant the names stay sealed, but every link is still listed (and can be
+    # revoked) under its fallback title, rather than the whole page failing with 428.
+    path = f"/families/{v.fid}/shares/overview"
+    locked = await client.get(path, headers={"Authorization": f"Bearer {v.access}"})
+    assert locked.status_code == 200, locked.text
+    titles = {i["kind"]: i["title"] for i in locked.json()["items"]}
+    assert titles == {"document_link": "Shared file", "report_link": "Profile report"}
+
 
 async def test_create_unit_seals_the_owner_name_on_a_device_held_family(client):
     name = "Sealed Owner Name"

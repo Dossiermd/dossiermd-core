@@ -7,6 +7,7 @@ recipient's wrapped CEK. See app/services/sharing.py.
 
 from __future__ import annotations
 
+import contextlib
 import datetime
 import uuid
 from typing import Any, cast
@@ -34,10 +35,12 @@ from app.schemas import (
     SharesOverview,
 )
 from app.schemas.recent_auth import SHARING_RESPONSES
+from app.security.envelope import PrivateSlotUnavailableError
 from app.security.tno_metadata import (
     REDACTED_FILENAME,
-    hydrate_document_names,
-    hydrate_member_display_names,
+    hydrate_document_names_with_cipher,
+    hydrate_member_names_with_cipher,
+    open_tno_grant_cipher,
 )
 from app.services.link_revoke import link_revoke_rights, may_revoke_link
 from app.services.recent_auth import require_sharing_auth
@@ -121,6 +124,37 @@ async def create_share(
     return shared
 
 
+async def _open_sealed_names(
+    session: AsyncSession,
+    family_id: uuid.UUID,
+    docs: list[Document],
+    people: list[FamilyMember],
+) -> None:
+    """Put the sealed names of a device-held family's documents and people back in memory.
+
+    Opens the cipher only when something is sealed. Without a usable vault grant (locked,
+    stale) the names stay sealed and the overview keeps its fallback titles, so a person can
+    still see and revoke every link."""
+    if not any(d.filename_ciphertext for d in docs) and not any(
+        p.display_name_ciphertext for p in people
+    ):
+        return
+    try:
+        cipher = await open_tno_grant_cipher(session, family_id)
+    except HTTPException as exc:
+        if exc.status_code != status.HTTP_428_PRECONDITION_REQUIRED:
+            raise
+        return
+    try:
+        for d in docs:
+            with contextlib.suppress(PrivateSlotUnavailableError, KeyError):
+                hydrate_document_names_with_cipher(cipher, d)
+        for p in people:
+            hydrate_member_names_with_cipher(cipher, p)
+    finally:
+        cipher.close()
+
+
 @router.get("/shares/overview", response_model=SharesOverview)
 async def shares_overview(
     family_id: uuid.UUID,
@@ -129,9 +163,10 @@ async def shares_overview(
 ) -> SharesOverview:
     """Every active OUTBOUND grant of access this unit has made, in one place — public
     document/collection links, physician report links and schedules, connected units, and shared
-    records — so the user can review and revoke from a single screen. Tier-0 metadata,
-    plus the file and person names a device-held family keeps sealed (opened with the
-    request's vault grant); revoke via the per-kind endpoints (see ShareOverviewItem)."""
+    records — so the user can review and revoke from a single screen. Tier-0 metadata, plus
+    the file and person names a device-held family keeps sealed (opened with the request's
+    vault grant, when it carries one); revoke via the per-kind endpoints (see
+    ShareOverviewItem)."""
     items: list[ShareOverviewItem] = []
     report_schedules: list[ReportScheduleOverviewItem] = []
 
@@ -141,24 +176,6 @@ async def shares_overview(
 
     def _can_revoke(created_by: uuid.UUID | None) -> bool:
         return may_revoke_link(created_by, current.user_id, can_write=can_write, is_admin=is_admin)
-
-    person_names: dict[uuid.UUID, str] | None = None
-
-    async def _person_name(member_id: uuid.UUID) -> str:
-        """A person's name, "" when unknown. A device-held (tno_v3) family keeps names only as
-        ciphertext, so the family's people are read and opened once, on first need."""
-        nonlocal person_names
-        if person_names is None:
-            people = list(
-                (
-                    await session.execute(
-                        select(FamilyMember).where(FamilyMember.family_id == family_id)
-                    )
-                ).scalars()
-            )
-            await hydrate_member_display_names(session, family_id, people)
-            person_names = {p.id: p.display_name for p in people}
-        return person_names.get(member_id, "")
 
     def _link_status(
         revoked_at: datetime.datetime | None, expires_at: datetime.datetime | None
@@ -196,14 +213,79 @@ async def shares_overview(
         if doc_ids
         else []
     )
-    # A device-held (tno_v3) family keeps the name only as ciphertext; the SQL column says
-    # "redacted.bin". A private file stays sealed without the private key: no name then.
-    await hydrate_document_names(session, family_id, docs)
+    # Physician profile report links (active + expired/revoked history).
+    rl_rows = list(
+        (
+            await session.execute(
+                select(ProfileShareLink).where(
+                    ProfileShareLink.family_id == family_id,
+                )
+            )
+        ).scalars()
+    )
+
+    # Standing report sends remain visible even before their first link is minted, and a
+    # review-paused schedule stays listed so the migration pause never hides it.
+    schedules = (
+        await session.execute(
+            select(
+                ReportSchedule,
+                ReportTemplate.member_id,
+                User.display_name,
+            )
+            .join(ReportTemplate, ReportTemplate.id == ReportSchedule.template_id)
+            .join(FamilyMember, FamilyMember.id == ReportTemplate.member_id)
+            .outerjoin(User, User.id == ReportSchedule.created_by_user_id)
+            .where(
+                ReportSchedule.family_id == family_id,
+                ReportTemplate.family_id == family_id,
+                FamilyMember.family_id == family_id,
+                ReportSchedule.active.is_(True)
+                | (ReportSchedule.last_status == REVIEW_REQUIRED_STATUS),
+            )
+        )
+    ).all()
+
+    # Individual records actively shared with another unit (this unit is the owner).
+    sr_rows = list(
+        (
+            await session.execute(
+                select(SharedRecord).where(
+                    SharedRecord.owner_family_id == family_id,
+                    SharedRecord.status == ShareStatus.active,
+                )
+            )
+        ).scalars()
+    )
+
+    # A device-held (tno_v3) family keeps file and person names only as ciphertext; the SQL
+    # columns say "redacted.bin" and "". Open them once, in memory.
+    person_ids = (
+        {lnk.member_id for lnk in rl_rows}
+        | {person_id for _, person_id, _ in schedules}
+        | {s.source_member_id for s in sr_rows}
+    )
+    people = (
+        list(
+            (
+                await session.execute(
+                    select(FamilyMember).where(
+                        FamilyMember.id.in_(person_ids), FamilyMember.family_id == family_id
+                    )
+                )
+            ).scalars()
+        )
+        if person_ids
+        else []
+    )
+    await _open_sealed_names(session, family_id, docs, people)
+    # A private file stays sealed without the private key: no name then.
     doc_names = {
         d.id: name
         for d in docs
         if (name := d.display_name or d.filename) and name != REDACTED_FILENAME
     }
+    person_names = {p.id: p.display_name for p in people}
     col_names = (
         dict(
             (
@@ -239,23 +321,13 @@ async def shares_overview(
             )
         )
 
-    # Physician profile report links (active + expired/revoked history).
-    rl_rows = list(
-        (
-            await session.execute(
-                select(ProfileShareLink).where(
-                    ProfileShareLink.family_id == family_id,
-                )
-            )
-        ).scalars()
-    )
     for lnk in rl_rows:
         secs = lnk.sections or "all sections"
         items.append(
             ShareOverviewItem(
                 kind="report_link",
                 id=lnk.id,
-                title=await _person_name(lnk.member_id) or "Profile report",
+                title=person_names.get(lnk.member_id) or "Profile report",
                 subtitle=f"Report link · {secs}",
                 status=_link_status(lnk.revoked_at, lnk.expires_at),
                 created_at=lnk.created_at,
@@ -269,32 +341,11 @@ async def shares_overview(
             )
         )
 
-    # Standing report sends remain visible even before their first link is minted, and a
-    # review-paused schedule stays listed so the migration pause never hides it.
-    schedules = (
-        await session.execute(
-            select(
-                ReportSchedule,
-                ReportTemplate.member_id,
-                User.display_name,
-            )
-            .join(ReportTemplate, ReportTemplate.id == ReportSchedule.template_id)
-            .join(FamilyMember, FamilyMember.id == ReportTemplate.member_id)
-            .outerjoin(User, User.id == ReportSchedule.created_by_user_id)
-            .where(
-                ReportSchedule.family_id == family_id,
-                ReportTemplate.family_id == family_id,
-                FamilyMember.family_id == family_id,
-                ReportSchedule.active.is_(True)
-                | (ReportSchedule.last_status == REVIEW_REQUIRED_STATUS),
-            )
-        )
-    ).all()
     for sched, person_id, creator_name in schedules:
         report_schedules.append(
             ReportScheduleOverviewItem(
                 id=sched.id,
-                title=await _person_name(person_id),
+                title=person_names.get(person_id, ""),
                 created_at=sched.created_at,
                 created_by_name=creator_name,
                 member_id=person_id,
@@ -351,23 +402,12 @@ async def shares_overview(
             )
         )
 
-    # Individual records actively shared with another unit (this unit is the owner).
-    sr_rows = list(
-        (
-            await session.execute(
-                select(SharedRecord).where(
-                    SharedRecord.owner_family_id == family_id,
-                    SharedRecord.status == ShareStatus.active,
-                )
-            )
-        ).scalars()
-    )
     for s in sr_rows:
         items.append(
             ShareOverviewItem(
                 kind="record_share",
                 id=s.id,
-                title=await _person_name(s.source_member_id) or "Shared record",
+                title=person_names.get(s.source_member_id) or "Shared record",
                 subtitle="Health record shared with a connected unit",
                 created_at=s.created_at,
                 # Revoking a record share is owner/admin (require_family_admin).

@@ -63939,11 +63939,10 @@
           }
         ],
         "direct_calls": [
+          "app.api.sharing._open_sealed_names",
           "app.schemas.ReportScheduleOverviewItem",
           "app.schemas.ShareOverviewItem",
           "app.schemas.SharesOverview",
-          "app.security.tno_metadata.hydrate_document_names",
-          "app.security.tno_metadata.hydrate_member_display_names",
           "app.services.link_revoke.link_revoke_rights",
           "app.services.link_revoke.may_revoke_link",
           "app.services.report_sections.link_review_required"
