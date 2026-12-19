@@ -590,6 +590,11 @@ REVIEWED_PRIMITIVE_ADOPTERS = {
         "(the v4 wrap of a server-built client-key family) to run_kdf's process lane, off the "
         "event loop (tests/test_mint_kdf.py)"
     ),
+    "app/api/opaque_auth.py": (
+        "Phrase-only OPAQUE reset: the start, after its anonymous and per-address admission, "
+        "hands every recovery-phrase Argon2id unwrap to run_kdf's process lane as one "
+        "operation, off the event loop (tests/test_mint_kdf.py)"
+    ),
 }
 # The hosted extension's adopters are reviewed beside its own tests, where the tree has them.
 try:
