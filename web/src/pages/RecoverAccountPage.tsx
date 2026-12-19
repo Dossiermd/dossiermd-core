@@ -20,7 +20,7 @@ import { useAuthRetry } from "@/lib/useAuthRetry";
  *  the password is lost AND the email link is unreachable. The phrase authenticates you and
  *  sets a new password; the family key is unaffected (a phrase-wrapped copy already exists).
  *  On a server whose logins never send their password (or for such an account on a server with
- *  both kinds) it is the zero-knowledge reset with the phrase as its authority. */
+ *  both kinds) it is the reset that never sends the password, with the phrase as its authority. */
 export function RecoverAccountPage() {
   const [done, setDone] = useState(false);
   const [opaque, setOpaque] = useState(false);
