@@ -125,6 +125,28 @@ describe("screeningPlan", () => {
     for (const def of SCREENINGS) expect(def.aliases.length).toBeGreaterThan(0);
   });
 
+  it("IBD reviews are condition-only and mirror the server's labels and aliases", () => {
+    const ibd = SCREENINGS.filter((d) =>
+      ["ibd_surveillance_colonoscopy", "bone_density_scan"].includes(d.key),
+    );
+    expect(ibd.map((d) => [d.key, d.label, d.intervalYears, d.aliases])).toEqual([
+      [
+        "ibd_surveillance_colonoscopy",
+        "IBD surveillance colonoscopy",
+        3,
+        ["colonoscopy", "chromoendoscopy", "ibd surveillance"],
+      ],
+      ["bone_density_scan", "Bone density scan (DEXA)", 0, ["dexa", "dxa", "bone density"]],
+    ]);
+    expect(ibd.every((d) => d.conditionOnly)).toBe(true);
+    // A colonoscopy that was done counts for the IBD review, so it is never asked for twice.
+    const done = ev({ title: "Colonoscopy", scheduled_for: "2025-06-01", status: "completed" });
+    const plan = screeningPlan({ sex: null, birth_year: 1980 }, [done], [], TODAY, ibd);
+    expect(plan.find((p) => p.def.key === "ibd_surveillance_colonoscopy")!.lastDone).toBe(
+      "2025-06-01",
+    );
+  });
+
   describe("condition-specific reviews (diabetic annual review)", () => {
     const dia = SCREENINGS.filter((d) =>
       ["diabetic_eye_screening", "diabetic_foot_check", "urine_acr"].includes(d.key),

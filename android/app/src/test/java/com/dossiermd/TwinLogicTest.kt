@@ -5758,7 +5758,7 @@ WORKOUT_SECONDS_VECTORS_V1_END */
     fun everyCatalogCategoryHasALabel() {
         for (category in listOf(
             "mental_health", "substance_use", "urology", "cognition",
-            "function", "falls", "respiratory", "risk", "fitness",
+            "function", "falls", "respiratory", "digestive", "risk", "fitness",
         )) {
             assertTrue(category, CATEGORY_LABELS.containsKey(category))
         }
