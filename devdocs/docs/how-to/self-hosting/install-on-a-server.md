@@ -24,7 +24,7 @@ publishes no port but Caddy's, restarts every service after a crash or a reboot,
 database migrations before the API starts. You write one file, `.env`, with your secrets and
 your choices.
 
-To get that `.env` for your own names and choices, you can also use [Generate your configuration files](generate-configuration.mdx).
+To get that `.env`, any Compose addition your choices need and the commands to run, for your own names and choices, you can also use the [quick-start builder](generate-configuration.mdx).
 
 ## What you will build
 
@@ -245,6 +245,17 @@ docker compose build
 This takes several minutes and several gigabytes of memory, most of it for the image that builds
 the web app and the console. Each service takes its image from a `DM_IMAGE_*` setting, such as
 `DM_IMAGE_API`, and builds it from the checkout when the setting is empty.
+
+To use the published images of a release instead, set each `DM_IMAGE_*` setting in `.env` to
+the image the release names, for example
+`DM_IMAGE_API=ghcr.io/dossiermd/dossiermd-api:0.2.0`, and download them:
+
+```bash
+docker compose pull
+```
+
+[Verify a release](../security/verify-a-release.md#4-check-an-image-you-pull) explains how to
+check each image's signature and pin it by its digest.
 
 ## 4. Start DossierMD
 
