@@ -28,6 +28,14 @@ x-hardened: &hardened
   cap_drop: [ALL]
   security_opt: ["no-new-privileges:true"]
 
+# Docker keeps every line a container prints, with no size limit, unless the log is rotated. Each
+# service keeps at most five 10 MB files; `docker compose logs` reads them.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
 # The settings the api, the worker and the one-shot migration share. Values written here win
 # over .env, so a development value left in .env cannot reach production.
 x-app-env: &app-env
@@ -83,6 +91,7 @@ x-app-env: &app-env
 services:
   db:
     image: pgvector/pgvector:pg16@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f
+    logging: *logging
     restart: unless-stopped
     networks: [data_internal]
     security_opt: ["no-new-privileges:true"]
@@ -102,6 +111,7 @@ services:
 
   redis:
     image: redis:7-alpine@sha256:6ab0b6e7381779332f97b8ca76193e45b0756f38d4c0dcda72dbb3c32061ab99
+    logging: *logging
     restart: unless-stopped
     networks: [data_internal]
     security_opt: ["no-new-privileges:true"]
@@ -114,6 +124,7 @@ services:
   # The key service: holds DM_MASTER_KEY so the api and worker don't. Only they reach it.
   kms:
     image: ${DM_IMAGE_KMS:-dossiermd/kms:local}
+    logging: *logging
     build:
       context: .
       dockerfile: kms/Dockerfile
@@ -146,6 +157,7 @@ services:
   # no environment. No outside network: only the api and worker reach it, on parser_internal.
   parser-runner:
     image: ${DM_IMAGE_PARSER_SIDECAR:-dossiermd/parser-sidecar:local}
+    logging: *logging
     build:
       context: .
       dockerfile: deploy/parser-runner/Dockerfile
@@ -173,6 +185,7 @@ services:
   # Brings the database schema up to date, then exits. The api and worker start after it.
   migrate:
     image: ${DM_IMAGE_API:-dossiermd/api:local}
+    logging: *logging
     build: .
     command: ["python", "-m", "app.cli", "migrate"]
     env_file: .env
@@ -188,6 +201,7 @@ services:
 
   api:
     image: ${DM_IMAGE_API:-dossiermd/api:local}
+    logging: *logging
     build: .
     restart: unless-stopped
     env_file: .env
@@ -221,6 +235,7 @@ services:
 
   worker:
     image: ${DM_IMAGE_API:-dossiermd/api:local}
+    logging: *logging
     build: .
     command: ["arq", "app.worker.main.WorkerSettings"]
     restart: unless-stopped
@@ -244,11 +259,20 @@ services:
     depends_on:
       api:
         condition: service_healthy
+    healthcheck:
+      # The worker refreshes this Redis key every minute (WorkerSettings.health_check_interval)
+      # and it expires a second later, so it is gone once the worker stops or hangs.
+      test: ["CMD", "python", "-c", "import os, sys, redis; sys.exit(0 if redis.Redis.from_url(os.environ['DM_REDIS_URL']).exists('arq:queue:health-check') else 1)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
 
   # The one published service: HTTPS for the web app on DM_APP_HOST and the operator console
   # on DM_ADMIN_HOST, with certificates from Let's Encrypt, and /api passed to the API.
   edge:
     image: ${DM_IMAGE_EDGE:-dossiermd/edge:local}
+    logging: *logging
     build:
       context: .
       dockerfile: deploy/edge/Dockerfile
@@ -275,10 +299,19 @@ services:
     depends_on:
       api:
         condition: service_healthy
+    healthcheck:
+      # Caddy's admin endpoint, which answers only inside the container. It answers once Caddy
+      # has loaded its configuration. (A global "admin off" in DM_EDGE_GLOBAL_OPTIONS turns it off.)
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:2019/config/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
 
   # --- Optional: the 72-hour recovery service (profile "recovery") ---
   recovery-hsm:
     image: ${DM_IMAGE_RECOVERY_HSM:-dossiermd/recovery-hsm:local}
+    logging: *logging
     build:
       context: .
       dockerfile: recovery_hsm/Dockerfile
@@ -312,6 +345,7 @@ services:
   # --- Optional: AI features (profile "ai"). Neither service has outside network access. ---
   ai:
     image: ${DM_IMAGE_AI:-dossiermd/ai:local}
+    logging: *logging
     build:
       context: .
       dockerfile: ai/Dockerfile
@@ -347,6 +381,7 @@ services:
 
   ollama:
     image: ollama/ollama:0.31.1@sha256:f1a705f2bd113fb8d15f85f7c217f0dc5f6bebda6b0cc42b82c3ad165ffcb9dc
+    logging: *logging
     profiles: ["ai"]
     restart: unless-stopped
     networks: [ai_internal]
@@ -365,6 +400,7 @@ services:
   # health data: docker compose -f compose.selfhost.yml --profile setup run --rm ollama-pull
   ollama-pull:
     image: ollama/ollama:0.31.1@sha256:f1a705f2bd113fb8d15f85f7c217f0dc5f6bebda6b0cc42b82c3ad165ffcb9dc
+    logging: *logging
     profiles: ["setup"]
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
@@ -382,6 +418,7 @@ services:
   # --- Optional: malware scanning of uploads (profile "scan"), as in docker-compose.yml ---
   clamav:
     image: clamav/clamav:1.4@sha256:4cc4350d3fded380caf1799e76c0d1c93f3fa40af99c0cb2862ec0c9b117718a
+    logging: *logging
     profiles: ["scan"]
     restart: unless-stopped
     networks: [scan_internal]
@@ -397,6 +434,7 @@ services:
 
   clamav-update:
     image: clamav/clamav:1.4@sha256:4cc4350d3fded380caf1799e76c0d1c93f3fa40af99c0cb2862ec0c9b117718a
+    logging: *logging
     profiles: ["scan"]
     restart: unless-stopped
     user: "100:101"

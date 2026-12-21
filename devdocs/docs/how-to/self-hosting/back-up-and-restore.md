@@ -71,14 +71,17 @@ logins, which no per-family backup does.
 
 4. Copy the dump to a second place, such as another machine or an encrypted off-site store.
 
-5. Schedule steps 2 and 4 to run every night. For example, with `crontab -e`:
+5. Schedule steps 2, 3 and 4 to run every night. For example, with `crontab -e`:
 
    ```text
-   15 3 * * * cd /srv/dossiermd && docker compose exec -T db pg_dump -U dossiermd -Fc dossiermd > /var/backups/dossiermd/dossiermd-$(date +\%F).dump
+   15 3 * * * cd /srv/dossiermd && f=/var/backups/dossiermd/dossiermd-$(date +\%F).dump && docker compose exec -T db pg_dump -U dossiermd -Fc dossiermd > "$f" && docker compose exec -T db pg_restore --list < "$f" > /dev/null && date -u +\%FT\%TZ > /var/backups/dossiermd/last-good
    45 3 * * * find /var/backups/dossiermd -name 'dossiermd-*.dump' -mtime +35 -delete
    ```
 
-   The second line deletes dumps older than 35 days.
+   The first line writes the time to `last-good` only when the dump succeeded and reads back, so
+   `cat /var/backups/dossiermd/last-good` shows the last good backup.
+   [Monitor your installation](monitor-your-install.md#backups) shows how to be alerted when it
+   stops changing. The second line deletes dumps older than 35 days.
 
 Delete old dumps on a schedule. When someone deletes a person or closes their account, their data
 stays in every older dump until that dump is deleted.

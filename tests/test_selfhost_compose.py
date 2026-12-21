@@ -145,3 +145,32 @@ def test_the_api_starts_only_after_the_migrations() -> None:
     assert SERVICES["api"]["depends_on"]["migrate"]["condition"] == (
         "service_completed_successfully"
     )
+
+
+def test_every_service_rotates_its_log() -> None:
+    for name, service in SERVICES.items():
+        assert service.get("logging") == {
+            "driver": "json-file",
+            "options": {"max-size": "10m", "max-file": "5"},
+        }, name
+
+
+def test_every_long_running_service_reports_its_health() -> None:
+    # The clamav image brings its own health check; freshclam has nothing to answer with.
+    for name, service in SERVICES.items():
+        if name in ONE_SHOT or name in {"clamav", "clamav-update"}:
+            continue
+        assert service.get("healthcheck", {}).get("test"), name
+
+
+def test_the_worker_health_check_reads_the_key_the_worker_refreshes() -> None:
+    from arq.constants import default_queue_name, health_check_key_suffix
+
+    from app.worker.main import WorkerSettings
+
+    test = " ".join(SERVICES["worker"]["healthcheck"]["test"])
+    assert f"'{default_queue_name}{health_check_key_suffix}'" in test
+    assert not hasattr(WorkerSettings, "queue_name")
+    # arq lets the key expire one second after the interval: a stopped worker turns unhealthy
+    # within a minute, while a running one always has it.
+    assert WorkerSettings.health_check_interval == 60

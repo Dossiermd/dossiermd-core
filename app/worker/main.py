@@ -2391,6 +2391,8 @@ _EXTENSION_JOBS = extension_worker_jobs(instrument)
 class WorkerSettings:
     job_serializer = serialize_job
     job_deserializer = deserialize_job
+    # The Compose health check reads the key this refreshes (arq's default is hourly).
+    health_check_interval = 60
     on_startup = on_startup
     on_shutdown = on_shutdown
     functions = [
