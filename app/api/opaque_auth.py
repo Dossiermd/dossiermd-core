@@ -25,7 +25,7 @@ from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response, status
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError, model_validator
-from sqlalchemy import delete, select, update
+from sqlalchemy import ColumnElement, delete, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -1282,7 +1282,9 @@ async def get_vault_keys(
             strict_tno=fk.strict_tno,
             recovery_escrow_active=fk.recovery_hsm_wrapped is not None and not fk.strict_tno,
             # Only an owner can seal the copy again, so only an owner is asked to.
-            recovery_escrow_stale=role == Role.owner and _escrow_stale(fk),
+            recovery_escrow_stale=role == Role.owner
+            and _escrow_sealed_by(fk, fmk.user_id)
+            and _escrow_stale(fk),
             pub_vault=b64u_encode(fk.pub_vault) if fk.pub_vault else None,
             pub_vault_private=b64u_encode(fk.pub_vault_private) if fk.pub_vault_private else None,
             pub_vault_owner_sig=(
@@ -1661,6 +1663,7 @@ async def configure_strict_tno(
         if next_strict:
             fk.recovery_hsm_wrapped = None
             fk.recovery_escrow_stale = False
+            fk.recovery_escrow_owner_id = None
             # No recovery-escrow hold, and no grant a released one left, outlives strict mode.
             await password_reset_hold.cancel_escrow_hold(session, locked_user)
             await session.execute(
@@ -1731,6 +1734,7 @@ async def configure_strict_tno(
                     status.HTTP_503_SERVICE_UNAVAILABLE, RECOVERY_ESCROW_SERVICE_DOWN
                 ) from exc
             fk.recovery_hsm_wrapped = escrow_blob
+            fk.recovery_escrow_owner_id = current.user_id
             fk.recovery_escrow_stale = False
 
         await record_audit(
@@ -1820,8 +1824,7 @@ async def start_recovery_escrow(
                 Membership.role == Role.owner,
                 FamilyKey.strict_tno.is_(False),
                 FamilyKey.recovery_hsm_wrapped.is_not(None),
-                # Sealed under an earlier address: the recovery service would refuse it.
-                FamilyKey.recovery_escrow_stale.is_(False),
+                *_usable_escrow_for(user.id),
             )
         )
     ).all()
@@ -1932,6 +1935,7 @@ async def _escrow_family_ids(session: AsyncSession, user_id: UUID) -> set[UUID]:
                 Membership.role == Role.owner,
                 FamilyKey.strict_tno.is_(False),
                 FamilyKey.recovery_hsm_wrapped.is_not(None),
+                *_usable_escrow_for(user_id),
             )
         )
     )
@@ -2222,17 +2226,42 @@ def _escrow_stale(fk: FamilyKey) -> bool:
     return fk.recovery_hsm_wrapped is not None and not fk.strict_tno and fk.recovery_escrow_stale
 
 
+def _escrow_sealed_by(fk: FamilyKey, user_id: UUID) -> bool:
+    # A copy names the owner who sealed it; one from before that was recorded counts as anyone's.
+    return fk.recovery_escrow_owner_id is None or fk.recovery_escrow_owner_id == user_id
+
+
+def _usable_escrow_for(user_id: UUID) -> tuple[ColumnElement[bool], ...]:
+    """Filters for a copy the recovery service would open for this login: sealed for it, and
+    not under an address it has since changed."""
+    return (
+        or_(
+            FamilyKey.recovery_escrow_owner_id.is_(None),
+            FamilyKey.recovery_escrow_owner_id == user_id,
+        ),
+        FamilyKey.recovery_escrow_stale.is_(False),
+    )
+
+
 async def mark_owner_escrow_stale(session: AsyncSession, user_id: UUID) -> None:
-    """With an address change: every 72-hour recovery copy of a family this login owns names
-    the old address, which the recovery service checks a hold against. Mark them out of date;
-    the owner's device seals them again under the new address on its next unlock, and a
-    recovery start skips them until then. The caller commits."""
+    """With an address change: every 72-hour recovery copy this login sealed, in a family it
+    owns, names the old address, which the recovery service checks a hold against. Mark them out
+    of date; the owner's device seals them again under the new address (``POST
+    /auth/strict-tno``), and a recovery start skips them until then. A copy another
+    owner sealed is left alone. The caller commits."""
     owned = select(Membership.family_id).where(
         Membership.user_id == user_id, Membership.role == Role.owner
     )
     await session.execute(
         update(FamilyKey)
-        .where(FamilyKey.family_id.in_(owned), FamilyKey.recovery_hsm_wrapped.is_not(None))
+        .where(
+            FamilyKey.family_id.in_(owned),
+            FamilyKey.recovery_hsm_wrapped.is_not(None),
+            or_(
+                FamilyKey.recovery_escrow_owner_id.is_(None),
+                FamilyKey.recovery_escrow_owner_id == user_id,
+            ),
+        )
         .values(recovery_escrow_stale=True)
     )
 
@@ -3366,7 +3395,9 @@ async def opaque_reset_start(
                 recovery_salt=b64u_encode(fk.recovery_salt) if owner and fk.recovery_salt else None,
                 recovery_escrow=role == Role.owner
                 and not fk.strict_tno
-                and fk.recovery_hsm_wrapped is not None,
+                and fk.recovery_hsm_wrapped is not None
+                and not fk.recovery_escrow_stale
+                and _escrow_sealed_by(fk, user.id),
             )
         )
     ceremony_id = await _save_ceremony(

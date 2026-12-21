@@ -385,6 +385,9 @@ async def provision_tno_family_key(
         pub_vault_private=pub_vault_private,
         pub_vault_private_sig=pvp_sig,
         recovery_hsm_wrapped=None if strict_tno else recovery_hsm_wrapped,
+        recovery_escrow_owner_id=(
+            owner_user_id if recovery_hsm_wrapped is not None and not strict_tno else None
+        ),
         strict_tno=strict_tno,
         recovery_salt=recovery_salt,
         recovery_wrapped_dek=recovery_wrapped_dek,

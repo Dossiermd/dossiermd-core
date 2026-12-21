@@ -24,7 +24,12 @@ def upgrade() -> None:
         "ALTER TABLE family_keys "
         "ADD COLUMN IF NOT EXISTS recovery_escrow_stale BOOLEAN NOT NULL DEFAULT false"
     )
+    op.execute(
+        "ALTER TABLE family_keys ADD COLUMN IF NOT EXISTS recovery_escrow_owner_id UUID "
+        "REFERENCES users(id) ON DELETE SET NULL"
+    )
 
 
 def downgrade() -> None:
+    op.execute("ALTER TABLE family_keys DROP COLUMN IF EXISTS recovery_escrow_owner_id")
     op.execute("ALTER TABLE family_keys DROP COLUMN IF EXISTS recovery_escrow_stale")

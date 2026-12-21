@@ -10,13 +10,20 @@ again under the new address through ``POST /auth/strict-tno``.
 
 from __future__ import annotations
 
-import pytest
+import uuid
 
+import pytest
+from sqlalchemy import select, update
+
+import app.db as appdb
+from app.api.opaque_auth import mark_owner_escrow_stale
 from app.config import get_settings
+from app.models.family_key import FamilyKey
+from app.models.user import User
 from app.security.opaque import b64u_encode
 from recovery_hsm.main import seal_tier1_to_recovery
 from tests.test_tno_account_email import _rebind_body
-from tests.test_tno_account_reset import PASSWORD, _reset_token
+from tests.test_tno_account_reset import PASSWORD, _reset, _reset_token
 from tests.test_tno_account_support import bearer, login, sent_code
 from tests.test_tno_escrow_release import escrow  # noqa: F401  (fixture)
 from tests.test_tno_escrow_reset_hold import _rows, _start_body
@@ -96,6 +103,10 @@ async def test_recovery_with_the_new_address_works_once_the_device_reseals(
     stale_copy = await _reseal(client, escrow, tokens, account, OLD)
     assert stale_copy.status_code == 422, stale_copy.text
 
+    # Out of date: the reset screen does not offer the 72-hour recovery yet.
+    _, _, ceremony = await _reset(client, account, {"reset_token": token})
+    assert [f["recovery_escrow"] for f in ceremony["families"]] == [False]
+
     resealed = await _reseal(client, escrow, tokens, account, NEW)
     assert resealed.status_code == 200, resealed.text
     assert resealed.json()["recovery_escrow_stale"] is False
@@ -134,3 +145,29 @@ async def test_a_confirmed_email_change_marks_the_copy_out_of_date(
     assert (await _family_key(client, tokens, account["family_id"]))[
         "recovery_escrow_stale"
     ] is True
+
+
+async def test_a_copy_another_owner_sealed_is_left_alone(
+    client,
+    escrow,  # noqa: F811
+):
+    """An owner's email change says nothing about a copy a co-owner sealed: it names the
+    co-owner and their address, so it stays usable and is not offered to this owner to reseal."""
+    account = await escrow.make_account(OLD)
+    other_owner = uuid.uuid4()
+    async with appdb.SessionLocal() as db:
+        db.add(User(id=other_owner, email="other-owner@example.com", display_name="Other"))
+        await db.flush()
+        await db.execute(
+            update(FamilyKey)
+            .where(FamilyKey.family_id == account["family_id"])
+            .values(recovery_escrow_owner_id=other_owner)
+        )
+        await mark_owner_escrow_stale(db, account["user_id"])
+        await db.commit()
+        stale = await db.scalar(
+            select(FamilyKey.recovery_escrow_stale).where(
+                FamilyKey.family_id == account["family_id"]
+            )
+        )
+    assert stale is False

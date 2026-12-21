@@ -725,8 +725,11 @@ object VaultCustody {
                     dkStd.fill(0)
                     pvSeed.fill(0)
                 }
-                send(StrictTnoIn(family_id = fk.family_id, recovery_hsm_wrapped = TnoCrypto.b64uEncode(sealed)))
-                sealed.fill(0)
+                try {
+                    send(StrictTnoIn(family_id = fk.family_id, recovery_hsm_wrapped = TnoCrypto.b64uEncode(sealed)))
+                } finally {
+                    sealed.fill(0)
+                }
                 resealed += 1
             }
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
