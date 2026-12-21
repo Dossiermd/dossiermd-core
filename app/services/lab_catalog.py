@@ -298,6 +298,14 @@ CATALOG: dict[str, dict[str, Any]] = {
         "ref_high": 20.0,
         "category": "Inflammation",
         "loinc": "30341-2",
+    },  # Stool test for gut inflammation (IBD). Labs' cut-offs vary; 50 ug/g is the usual upper.
+    "calprotectin": {
+        "label": "Faecal calprotectin",
+        "unit": "ug/g",
+        "ref_low": None,
+        "ref_high": 50.0,
+        "category": "Inflammation",
+        "loinc": "38445-3",
     },
 }
 
@@ -391,6 +399,9 @@ _ANALYTE_ALIASES: dict[str, str] = {
     "sgot": "ast",
     "alk phos": "alp",
     "alkaline phosphatase": "alp",
+    "fecal calprotectin": "calprotectin",
+    "calprotectin": "calprotectin",
+    "stool calprotectin": "calprotectin",
     "vitamin d": "vitamin_d",
     "25 oh vitamin d": "vitamin_d",
     "25 hydroxyvitamin d": "vitamin_d",

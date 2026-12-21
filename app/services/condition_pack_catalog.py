@@ -325,8 +325,39 @@ _POTS = ConditionPack(
 )
 
 
+# IBD (Crohn's, ulcerative colitis): flares follow inflammation, not food intolerance, so the
+# candidates are the exposures IBD guidance names: smoking, NSAID painkillers, missed doses,
+# stress and short sleep. Lags reach three days, like the IBS pack.
+_IBD = ConditionPack(
+    key="ibd",
+    label="IBD",
+    symptom_kinds=("ibd_flare",),
+    checkin_fields=(
+        CheckinField("stress", "Stress", "scale"),
+        CheckinField("smoked", "Smoked", "toggle"),
+        CheckinField("nsaid", "Took ibuprofen, naproxen or aspirin", "toggle"),
+        CheckinField("missed_dose", "Missed a medication dose", "toggle"),
+        CheckinField("alcohol", "Alcohol", "toggle"),
+    ),
+    features=(
+        Feature("stress", "High stress", SRC_CHECKIN_SCALE, "continuous", "high", "stress", 75),
+        Feature(
+            "sleep_duration", "Short sleep", SRC_SLEEP, "continuous", "low", "duration_min", 25
+        ),
+        Feature("smoked", "Smoking", SRC_CHECKIN_TOGGLE, "binary", "present", "smoked"),
+        Feature("nsaid", "NSAID painkillers", SRC_CHECKIN_TOGGLE, "binary", "present", "nsaid"),
+        Feature(
+            "missed_dose", "Missed dose", SRC_CHECKIN_TOGGLE, "binary", "present", "missed_dose"
+        ),
+        Feature("alcohol", "Alcohol", SRC_CHECKIN_TOGGLE, "binary", "present", "alcohol"),
+    ),
+    lag_days=(0, 1, 2, 3),
+    min_attacks=10,
+)
+
+
 CATALOG: dict[str, ConditionPack] = {
-    p.key: p for p in (_MIGRAINE, _PERIMENOPAUSE, _CHRONIC_PAIN, _IBS, _MED_CHANGE, _POTS)
+    p.key: p for p in (_MIGRAINE, _PERIMENOPAUSE, _CHRONIC_PAIN, _IBS, _IBD, _MED_CHANGE, _POTS)
 }
 
 

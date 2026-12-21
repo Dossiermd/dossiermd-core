@@ -231,14 +231,18 @@ item says what does not work or is simplified and, where there is one, the worka
 
 - Only questionnaires whose terms allow free use are bundled: PHQ-9, PHQ-15 and GAD-7 in their
   original wording, AUDIT-C in the US Department of Veterans Affairs wording, the MRC Dyspnoea
-  Scale (grades 1 to 5), Katz ADL and CDC STEADI Stay Independent. `NOTICE` lists
-  their terms. Instruments with other copyright terms are not included, and no freely usable
-  asthma-control questionnaire was found. AUDIT-C's different thresholds by sex are stated in the
+  Scale (grades 1 to 5), the Harvey-Bradshaw Index for Crohn's disease, Katz ADL and CDC STEADI
+  Stay Independent. `NOTICE` lists their terms. Instruments with other copyright terms are not
+  included, and no freely usable asthma-control questionnaire was found. AUDIT-C's different thresholds by sex are stated in the
   band labels, because bands do not depend on sex.
 - The MRC Dyspnoea Scale shows the 1959 grades as first-person statements, so one choice gives
   the grade. The 0 to 4 modified scale (mMRC) is not bundled: the Medical Research Council's
   terms do not cover modified versions. The VA AUDIT-C form's "None, I do not drink" answer is
   left out, because "Never" on the first question already covers it.
+- The Harvey-Bradshaw Index's abdominal mass item needs an examination, so it asks what a
+  clinician last found, and "No, or not checked" scores 0. It is the IBD hub's activity score for
+  Crohn's disease; there is no ulcerative colitis score yet. The IBD quality-of-life questionnaires
+  (IBDQ, SIBDQ) are licensed and not bundled.
 - PHQ-9 and GAD-7 leave out the paper form's last question, which asks how difficult the problems
   have made daily life. It is not part of the score.
 - Every PHQ-15 question needs an answer, so men answer the periods question with "Not bothered at
