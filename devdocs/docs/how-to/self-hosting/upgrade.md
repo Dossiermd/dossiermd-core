@@ -101,7 +101,7 @@ check below confirms that the code you checked out is that commit. It needs
 ## 4. Update the images
 
 1. If you use the published images, replace their lines in `.env` with the new release's, named
-   by the digests in the map you checked in step 3 (download its envelope in `/srv`), and
+   by the digests in the map you checked in step 3 (the very `release.json` you verified, at `/srv/envelope/release.json` on the server), and
    download them:
 
    ```bash
