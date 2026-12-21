@@ -117,9 +117,10 @@ minute.
 The worker runs every scheduled job: reminders, erasure, retention, search indexing, connected
 devices, scans and the nightly maintenance. Check it in two places:
 
-1. Run `docker compose ps`. The `worker` row shows `(healthy)`. The worker writes a key to Redis
-   every 20 seconds and the health check reads it, so the row turns `(unhealthy)` within about
-   three minutes of the worker stopping or hanging. A busy worker stays healthy.
+1. Run `docker compose ps`. The `worker` row shows `(healthy)`. Once it has started, the worker
+   writes a key to Redis every 20 seconds and the health check reads it, so the row turns
+   `(unhealthy)` within about three minutes of the worker stopping or hanging. A busy worker stays
+   healthy. While it starts, the row shows `(health: starting)` for up to 10 minutes.
 2. On the **Observability** page, read **Worker snapshot**. It shows how long ago the worker last
    wrote its figures. More than three minutes is flagged as stale, which means the worker is down
    or stuck.

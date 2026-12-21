@@ -260,13 +260,15 @@ services:
       api:
         condition: service_healthy
     healthcheck:
-      # The worker writes this Redis key every 20 s and it lapses after 90 s, so it is gone
-      # once the worker stops or its event loop hangs (app/worker/main.py, WORKER_HEARTBEAT_*).
-      test: ["CMD", "python", "-c", "import os, sys, redis; sys.exit(0 if redis.Redis.from_url(os.environ['DM_REDIS_URL']).exists('dossiermd:worker:heartbeat') else 1)"]
+      # Once started, the worker writes this Redis key every 20 s and it lapses after 90 s, so
+      # it is gone once the worker stops or its event loop hangs (app/worker/main.py,
+      # WORKER_HEARTBEAT_*). Start-up can replay an unfinished restore, hence the long start.
+      test: ["CMD", "python", "-c", "import os, socket, sys, redis; sys.exit(0 if redis.Redis.from_url(os.environ['DM_REDIS_URL']).exists('dossiermd:worker:heartbeat:' + socket.gethostname()) else 1)"]
       interval: 30s
       timeout: 5s
       retries: 3
-      start_period: 60s
+      start_period: 10m
+      start_interval: 5s
 
   # The one published service: HTTPS for the web app on DM_APP_HOST and the operator console
   # on DM_ADMIN_HOST, with certificates from Let's Encrypt, and /api passed to the API.

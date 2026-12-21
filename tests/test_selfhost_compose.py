@@ -171,6 +171,7 @@ def test_the_worker_health_check_reads_the_key_the_worker_refreshes() -> None:
     )
 
     check = SERVICES["worker"]["healthcheck"]
-    assert f"'{WORKER_HEARTBEAT_KEY}'" in " ".join(check["test"])
+    prefix = WORKER_HEARTBEAT_KEY.removesuffix("{host}")
+    assert f"'{prefix}' + socket.gethostname()" in " ".join(check["test"])
     # A key that outlives several beats: one slow write never reads as down.
     assert WORKER_HEARTBEAT_TTL_SECONDS >= 4 * WORKER_HEARTBEAT_SECONDS

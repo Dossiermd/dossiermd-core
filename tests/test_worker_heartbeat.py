@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import asyncio
+import socket
 from typing import Any
 
 from app.worker import main as worker
+
+KEY = worker.WORKER_HEARTBEAT_KEY.format(host=socket.gethostname())
 
 
 class _Redis:
@@ -40,10 +43,10 @@ async def _beats(redis: _Redis, monkeypatch: Any, rounds: int) -> None:
 def test_the_heartbeat_writes_an_expiring_key_every_round(monkeypatch: Any) -> None:
     redis = _Redis()
     asyncio.run(_beats(redis, monkeypatch, rounds=3))
-    assert redis.writes == [(worker.WORKER_HEARTBEAT_KEY, worker.WORKER_HEARTBEAT_TTL_SECONDS)] * 3
+    assert redis.writes == [(KEY, worker.WORKER_HEARTBEAT_TTL_SECONDS)] * 3
 
 
 def test_a_failed_write_does_not_stop_the_heartbeat(monkeypatch: Any) -> None:
     redis = _Redis(fail_first=True)
     asyncio.run(_beats(redis, monkeypatch, rounds=2))
-    assert redis.writes == [(worker.WORKER_HEARTBEAT_KEY, worker.WORKER_HEARTBEAT_TTL_SECONDS)]
+    assert redis.writes == [(KEY, worker.WORKER_HEARTBEAT_TTL_SECONDS)]

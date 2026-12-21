@@ -14,6 +14,7 @@ import datetime
 import functools
 import itertools
 import logging
+import socket
 import time
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
@@ -2154,17 +2155,19 @@ async def prune_orphan_meal_photos_job(ctx: dict[str, Any]) -> int:
         return n
 
 
-# The Compose health check (compose.selfhost.yml) reads this key. A task of its own writes it,
-# not arq's poll loop, which waits for a free job slot and would read as down while busy.
-WORKER_HEARTBEAT_KEY = "dossiermd:worker:heartbeat"
+# The Compose health check (compose.selfhost.yml) reads this key, named after the container so
+# that each worker answers for itself. A task of its own writes it, not arq's poll loop, which
+# waits for a free job slot and would read as down while busy.
+WORKER_HEARTBEAT_KEY = "dossiermd:worker:heartbeat:{host}"
 WORKER_HEARTBEAT_SECONDS = 20
 WORKER_HEARTBEAT_TTL_SECONDS = 90
 
 
 async def _worker_heartbeat(redis: Any) -> None:
+    key = WORKER_HEARTBEAT_KEY.format(host=socket.gethostname())
     while True:
         try:
-            await redis.set(WORKER_HEARTBEAT_KEY, b"1", ex=WORKER_HEARTBEAT_TTL_SECONDS)
+            await redis.set(key, b"1", ex=WORKER_HEARTBEAT_TTL_SECONDS)
         except Exception as exc:  # noqa: BLE001 - a missed beat is what the check reports
             logging.getLogger("mm.worker").warning("heartbeat failed (%s)", type(exc).__name__)
         await asyncio.sleep(WORKER_HEARTBEAT_SECONDS)
@@ -2206,8 +2209,6 @@ async def on_startup(ctx: dict[str, Any]) -> None:
         logging.getLogger("mm.worker").error(ticket_problem)
     if ctx.get("authority_repair_only"):
         return
-    # Before the restore replay below, which can take minutes: the process is up and working.
-    ctx["heartbeat"] = asyncio.create_task(_worker_heartbeat(ctx["redis"]))
     from app.db import SessionLocal as repair_session_factory
     from app.services.authority_repair import assert_authority_repairs_complete
 
@@ -2290,6 +2291,8 @@ async def on_startup(ctx: dict[str, Any]) -> None:
         )
     ctx["secops_loop"] = flusher.start_loop("worker", lambda: ctx.get("redis"))
     ctx["kms_alarm"] = kms_alarm.start("worker")
+    # Last: a worker still starting up, or one that refused to start, never reads as healthy.
+    ctx["heartbeat"] = asyncio.create_task(_worker_heartbeat(ctx["redis"]))
 
 
 async def on_shutdown(ctx: dict[str, Any]) -> None:
