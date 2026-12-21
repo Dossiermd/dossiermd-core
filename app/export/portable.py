@@ -2516,8 +2516,11 @@ async def build_portable_archive(
     )
     now = now or datetime.datetime.now(tz=datetime.UTC)
     created_at = now.isoformat()
+    # Only a CLI/operator archive borrows the owner's format; a move-out transport carries none.
     display_format = (
-        await _owner_display_format(session, family_id) if viewer_context is None else None
+        await _owner_display_format(session, family_id)
+        if viewer_context is None and export_actor.export_mode == "operator"
+        else None
     )
     # Before anything is decrypted: a missing viewer bundle is a build mistake, and finding
     # it out after opening the crypto boundary would waste a full decrypt pass.

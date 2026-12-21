@@ -1251,7 +1251,7 @@ async def test_cli_archive_carries_the_owner_date_format(client):
     from app.security.principal import Principal
     from app.services.feature_flags import PolicyActor
 
-    token, unit_id, _ = await _ctx(client, "cli-archive-format@example.com")
+    token, unit_id, self_id = await _ctx(client, "cli-archive-format@example.com")
     patched = await client.patch(
         "/me", json={"country": "GB", "timezone": "Europe/London"}, headers=_auth(token)
     )
@@ -1271,6 +1271,24 @@ async def test_cli_archive_carries_the_owner_date_format(client):
     assert manifest.get("viewer_context") is None
     assert manifest["display_format"] == {"country": "GB", "timezone": "Europe/London"}
     assert boot["manifest"]["display_format"] == manifest["display_format"]
+
+    # A move-out transport has no viewer_context either, but carries none of the owner's prefs.
+    async with db.SessionLocal() as session:
+        spool, _ = await build_portable_archive(
+            session,
+            uuid.UUID(unit_id),
+            Principal.worker("cli-archive-format-transport"),
+            member_ids={uuid.UUID(self_id)},
+            export_actor=PolicyActor(
+                None, export_mode="transport", member_ids=frozenset({uuid.UUID(self_id)})
+            ),
+        )
+        try:
+            with zipfile.ZipFile(spool) as archive:
+                transport, _ = _reference_of(archive)
+        finally:
+            spool.close()
+    assert "display_format" not in transport
 
     resp = await client.get(
         f"/families/{unit_id}/archive", headers=await proof_headers(client, _auth(token), unit_id)
