@@ -181,10 +181,14 @@ COPY --from=edge /etc/caddy /etc/caddy
 COPY --chmod=755 deploy/server/supervisor.py /usr/local/bin/dossiermd-server
 # The key service and the edge each run as their own user. Caddy's certificates live in /data
 # and /config, owned by it, so a fresh volume takes that owner.
+# The API and the worker share appuser (the files they write are 0600), so each runs a copy of the
+# interpreter that appuser may execute but not read: the kernel then marks the process
+# non-dumpable, and one cannot read the other's environment (its key-service token) or memory.
 RUN useradd --create-home --uid 10002 kms \
     && useradd --create-home --uid 10003 edge \
     && mkdir -p /data /config \
-    && chown edge:edge /data /config
+    && chown edge:edge /data /config \
+    && install -m 0111 /usr/local/bin/python3.14 /opt/venv/bin/python-sealed
 EXPOSE 80 443
 # Starts as root only to run each process as its own user (compose.quickstart.yml allows no
 # other privilege).

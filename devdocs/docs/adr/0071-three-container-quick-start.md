@@ -57,13 +57,18 @@ profile, which adds the parser runner exactly as the full setup runs it. `compos
 stays the full setup, and both read the same `.env`, so a person can move from one to the other.
 
 The supervisor (`deploy/server/supervisor.py`) starts as root only to switch users: the
-container drops every capability except `SETUID` and `SETGID`, and sets `no-new-privileges`. It
+container drops every capability except `SETUID`, `SETGID` and `KILL` (to stop the parts), and sets
+`no-new-privileges`. It
 gives the key service the master key and its tokens and nothing else; it starts the migrations,
 the API and the worker with the master key and the key service's own settings blanked, each with
 the key-service token the full setup gives that part; and it starts Caddy with the two site
 addresses only. Caddy starts first: the container lets every user bind ports from 80 up, so
 Caddy holds 80 and 443 before any other part runs, and the Caddyfile turns off Caddy's admin
-API, which would otherwise let anything on the shared loopback replace its config. The key
+API, which would otherwise let anything on the shared loopback replace its config. The API and
+the worker share the `appuser` user, because each reads files the other writes 0600, so each runs
+from a copy of the interpreter that `appuser` may execute but not read: the kernel then marks the
+process non-dumpable, and neither can read the other's environment (the worker's key-service
+token) or memory. The key
 service and the API listen on the loopback address. The image takes
 Caddy, the built apps and the Caddyfile from the edge target, and the key service's files from
 the same lock and source as the `kms` image, so the quick start runs what the full setup runs.

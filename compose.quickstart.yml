@@ -46,8 +46,8 @@ services:
     env_file: .env
     networks: [default, data_internal, parser_internal]
     <<: *hardened
-    # Root inside the container may only switch to the users it runs each part as.
-    cap_add: [SETUID, SETGID]
+    # Root inside the container may only switch to the users it runs each part as, and stop them.
+    cap_add: [SETUID, SETGID, KILL]
     # Caddy binds 80 and 443 as its own user, with no capability.
     sysctls:
       net.ipv4.ip_unprivileged_port_start: "80"

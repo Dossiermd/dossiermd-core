@@ -30,6 +30,9 @@ KMS_USER = "kms"
 EDGE_USER = "edge"
 
 # compose.quickstart.yml maps "kms" and "api" to this container, as the full setup names them.
+# Executable but unreadable for appuser (Dockerfile): the API and the worker started from it are
+# not dumpable, so neither can read the other's /proc/<pid>/environ or memory.
+SEALED_PYTHON = "/opt/venv/bin/python-sealed"
 KMS_URL = "http://127.0.0.1:8002/health"
 API_URL = "http://127.0.0.1:8000/readyz"
 
@@ -118,6 +121,8 @@ def commands() -> dict[str, list[str]]:
         ],
         "migrate": ["python", "-m", "app.cli", "migrate"],
         "api": [
+            SEALED_PYTHON,
+            "-m",
             "uvicorn",
             "app.main:app",
             "--no-access-log",
@@ -130,7 +135,7 @@ def commands() -> dict[str, list[str]]:
             "--workers",
             workers,
         ],
-        "worker": ["arq", "app.worker.main.WorkerSettings"],
+        "worker": [SEALED_PYTHON, "-m", "arq", "app.worker.main.WorkerSettings"],
         "edge": ["caddy", "run", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile"],
     }
 

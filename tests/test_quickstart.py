@@ -59,11 +59,11 @@ def test_the_data_services_are_the_full_setups() -> None:
         assert SERVICES[name]["extends"] == {"file": "compose.selfhost.yml", "service": name}
 
 
-def test_the_server_may_only_switch_users() -> None:
+def test_the_server_may_only_switch_users_and_stop_them() -> None:
     server = SERVICES["server"]
     assert server["read_only"] is True
     assert server["cap_drop"] == ["ALL"]
-    assert server["cap_add"] == ["SETUID", "SETGID"]
+    assert server["cap_add"] == ["SETUID", "SETGID", "KILL"]
     assert "no-new-privileges:true" in server["security_opt"]
     assert not server.get("privileged")
     assert "env_file" in server and server["build"]["target"] == "server"
@@ -130,6 +130,15 @@ def test_caddy_has_no_admin_api() -> None:
     # The API shares the server's loopback; Caddy's admin endpoint would let it swap the config.
     caddyfile = (ROOT / "deploy" / "edge" / "Caddyfile").read_text()
     assert re.search(r"^\{\n(?:\t#[^\n]*\n)*\tadmin off\n", caddyfile, re.M)
+
+
+def test_the_api_and_the_worker_cannot_read_each_other() -> None:
+    # Both are appuser; an unreadable interpreter makes each non-dumpable, which keeps the
+    # worker's key-service token out of the API's reach (and the other way round).
+    argv = supervisor.commands()
+    assert argv["api"][0] == argv["worker"][0] == supervisor.SEALED_PYTHON
+    dockerfile = (ROOT / "Dockerfile").read_text()
+    assert f"install -m 0111 /usr/local/bin/python3.14 {supervisor.SEALED_PYTHON}" in dockerfile
 
 
 def test_the_parts_listen_on_loopback_only() -> None:
