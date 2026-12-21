@@ -971,10 +971,67 @@ struct ChangeEmailRequest: Codable, Hashable {
     // A passkey-only account sends its passkey with the password (both or neither).
     var passkey_handle: String? = nil
     var passkey_assertion: [String: JSONValue]? = nil
+    // A password-never-sent account: the proof of the current password (with
+    // `current_password` empty) and its login record rebuilt under the new address.
+    var opaque_ceremony_id: String? = nil
+    var opaque_ke3: String? = nil
+    var opaque_rebind: OpaqueRebindRequest? = nil
+}
+
+// A password-never-sent account proves its current password without sending it
+// (`Security/OpaqueAccount.swift`). TWIN: Android data/ApiModels.kt, web api.gen.ts.
+struct OpaqueProofStartIn: Codable, Hashable {
+    var ke1: String
+    var blinded_element: String? = nil
+}
+
+struct OpaqueProofStartOut: Codable, Hashable {
+    var ceremony_id: String
+    var ke2: String
+    var cred_version: Int? = nil
+    var evaluated_element: String? = nil
+    var server_public_key: String? = nil
+}
+
+struct OpaqueRebindRequest: Codable, Hashable {
+    var cred_version: Int
+    var opaque_record: String
+    var wrapped_user_keys: String
+    var wrapped_vk_journal: String? = nil
+}
+
+struct OpaqueChangePasswordStartIn: Codable, Hashable {
+    var ke1: String
+    var blinded_element: String
+}
+
+struct OpaqueChangePasswordStartOut: Codable, Hashable {
+    var ceremony_id: String
+    var ke2: String
+    var cred_version: Int
+    var evaluated_element: String
+    var server_public_key: String
+}
+
+struct OpaqueChangePasswordFinishIn: Codable, Hashable {
+    var ceremony_id: String
+    var ke3: String
+    var cred_version: Int
+    var opaque_record: String
+    var wrapped_user_keys: String
+    var wrapped_vk_journal: String? = nil
+    var totp_code: String? = nil
+    var passkey_handle: String? = nil
+    var passkey_assertion: [String: JSONValue]? = nil
 }
 
 struct VerificationSentOut: Codable, Hashable {
     var status: String?
+}
+
+/// `POST /auth/register/resend`: email a fresh code for a sign-up waiting on one.
+struct ResendSignupRequest: Codable, Hashable {
+    var email: String
 }
 
 struct ChangeEmailStartOut: Codable, Hashable {
@@ -1344,6 +1401,8 @@ struct OpaqueRegisterStartOut: Codable, Hashable {
     var server_public_key: String
     var recovery_escrow_enabled: Bool? = nil
     var pub_recovery: String? = nil
+    /// True when the finish needs the code DossierMD emailed to the address (`email_code`).
+    var verification_required: Bool? = nil
 }
 
 struct OpaqueRegisterFinishIn: Codable, Hashable {
@@ -1365,6 +1424,8 @@ struct OpaqueRegisterFinishIn: Codable, Hashable {
     var recovery_wrapped: String
     var strict_tno: Bool? = nil
     var recovery_hsm_wrapped: String? = nil
+    /// The six-digit code DossierMD emailed when the start said `verification_required`.
+    var email_code: String? = nil
 }
 
 struct OpaqueLoginStartIn: Codable, Hashable {
@@ -1559,29 +1620,24 @@ struct AccountPolicyOut: Codable, Hashable {
     // Nil when the server names no document: a sign-up form then shows no link.
     var terms_url: String?
     var privacy_url: String?
-    // Nil while anyone may sign up; else the server takes invitations only. The app creates no
-    // account itself yet, so nothing reads it: kept for the contract.
+    // Nil while anyone may sign up; else the server takes invitations only, and the sign-up
+    // form shows this instead of asking for anything.
     var signup_closed_message: String?
 }
 
 // MARK: - Accounts opened by OPAQUE never send the account password
 
-/// Shown wherever a password-confirmed action is not yet built for a password-never-sent account.
-/// TWIN: the Android client shows the same sentence — byte-identical.
-let ZERO_KNOWLEDGE_UNAVAILABLE = "This isn't available in the app yet. Use the DossierMD web app to do this."
-
-/// The copy a password form shows instead of sending, or nil for a legacy account (which keeps
-/// today's behaviour). The account is password-never-sent when its session was opened by the OPAQUE
-/// protocol (`VaultCustody.isZeroKnowledgeSession`).
-func zeroKnowledgePasswordRefusal() -> String? {
-    VaultCustody.isZeroKnowledgeSession() ? ZERO_KNOWLEDGE_UNAVAILABLE : nil
-}
-
 /// A request body that can carry the ACCOUNT password (never a document, share-link or LibreView
-/// one). `ApiService.encodeBody` refuses to send one from a password-never-sent session, so a form
-/// that misses its own check still sends nothing.
+/// one). From a password-never-sent session `ApiService.encodeBody` turns that password into its
+/// proof on the device (`OpaqueAccount.reauthProof`), so no form sends it.
 protocol AccountPasswordBody {
     var accountPassword: String? { get }
+    /// The schema refuses an empty password beside a proof: the field is left out instead.
+    var omitsPasswordBesideProof: Bool { get }
+}
+
+extension AccountPasswordBody {
+    var omitsPasswordBesideProof: Bool { false }
 }
 
 extension LoginRequest: AccountPasswordBody { var accountPassword: String? { password } }
@@ -1597,7 +1653,13 @@ extension ChangeEmailRequest: AccountPasswordBody { var accountPassword: String?
 extension RecoveryReissueRequest: AccountPasswordBody { var accountPassword: String? { password } }
 extension MoveOutRequest: AccountPasswordBody { var accountPassword: String? { password } }
 extension MemberDeleteRequest: AccountPasswordBody { var accountPassword: String? { password } }
-extension StepUpRequest: AccountPasswordBody { var accountPassword: String? { current_password } }
-extension ResetHoldCancelRequest: AccountPasswordBody { var accountPassword: String? { current_password } }
+extension StepUpRequest: AccountPasswordBody {
+    var accountPassword: String? { current_password }
+    var omitsPasswordBesideProof: Bool { true }
+}
+extension ResetHoldCancelRequest: AccountPasswordBody {
+    var accountPassword: String? { current_password }
+    var omitsPasswordBesideProof: Bool { true }
+}
 extension ClaimGrantCreate: AccountPasswordBody { var accountPassword: String? { current_password } }
 extension PasskeyRegisterBeginRequest: AccountPasswordBody { var accountPassword: String? { current_password } }

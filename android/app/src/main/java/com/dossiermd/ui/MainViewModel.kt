@@ -120,7 +120,7 @@ private const val CANNOT_CHECK_AVAILABILITY = "Couldn't check which pages are av
 
 /** Shown when DossierMD can't be reached and there's no offline snapshot to open instead.
  *  Deliberately a retry, not a sign-out: offline, a signed-out user can't sign back in. */
-private const val CANNOT_REACH =
+internal const val CANNOT_REACH =
     "Can't reach DossierMD. You may be offline — check your connection and try again."
 
 /** The plain "sign in again" message: a refused session with nothing kept for the next sign-in.
@@ -2471,11 +2471,19 @@ class MainViewModel(
         }
     }
 
-    /** "Create account": the app cannot finish the server's emailed-code sign-up yet, so it
-     *  refuses here, before anything is sent ([SIGNUP_UNAVAILABLE]). */
-    fun refuseSignup() {
+    /** Whether the sign-in screen shows the sign-up form ([SignUpScreen]). */
+    var signupOpen by mutableStateOf(false)
+
+    fun openSignup() {
         if (loggingIn) return
-        loginError = SIGNUP_UNAVAILABLE
+        loginError = null
+        signupOpen = true
+    }
+
+    /** A sign-up finished and its recovery phrase was shown: sign in as on the sign-in form. */
+    fun signedUp(session: Session) {
+        signupOpen = false
+        viewModelScope.launch { onLoggedIn(session) }
     }
 
     /** Complete the 2FA login step with a TOTP or recovery code. */

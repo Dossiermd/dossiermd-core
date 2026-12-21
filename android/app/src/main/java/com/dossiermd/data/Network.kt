@@ -13,6 +13,7 @@ import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
 import okhttp3.Route
@@ -196,47 +197,116 @@ internal class StepUpNoReplayInterceptor : Interceptor {
 
 private val ACCOUNT_PASSWORD_FIELDS = setOf("password", "current_password", "new_password")
 
-/** Whether [request]'s JSON body carries a non-empty account password at its top level. The
- *  LibreView connection's password is a third party's, not the account's, so it is not counted. */
-internal fun carriesAccountPassword(request: Request): Boolean {
-    val body = request.body ?: return false
-    if (body.isOneShot() || body.contentType()?.subtype?.contains("json", ignoreCase = true) != true) return false
-    if (request.url.encodedPath.contains("/integrations/")) return false
+/** [request]'s JSON body when it carries a non-empty account password at its top level, else null.
+ *  The LibreView connection's password is a third party's, not the account's, so it is not counted. */
+internal fun accountPasswordBody(request: Request): com.google.gson.JsonObject? {
+    val body = request.body ?: return null
+    if (body.isOneShot() || body.contentType()?.subtype?.contains("json", ignoreCase = true) != true) return null
+    if (request.url.encodedPath.contains("/integrations/")) return null
     return runCatching {
-        if (body.contentLength() !in 1L..65_536L) return false
+        if (body.contentLength() !in 1L..65_536L) return null
         val json = okio.Buffer().also { body.writeTo(it) }.readUtf8()
         val fields = com.google.gson.JsonParser.parseString(json).takeIf { it.isJsonObject }?.asJsonObject
-            ?: return false
-        ACCOUNT_PASSWORD_FIELDS.any { name ->
-            val value = fields.get(name)
-            value != null && value.isJsonPrimitive && value.asJsonPrimitive.isString && value.asString.isNotEmpty()
+            ?: return null
+        fields.takeIf {
+            ACCOUNT_PASSWORD_FIELDS.any { name ->
+                val value = fields.get(name)
+                value != null && value.isJsonPrimitive && value.asJsonPrimitive.isString && value.asString.isNotEmpty()
+            }
         }
-    }.getOrDefault(false)
+    }.getOrNull()
 }
 
+/** Whether [request]'s JSON body carries a non-empty account password at its top level. */
+internal fun carriesAccountPassword(request: Request): Boolean = accountPasswordBody(request) != null
+
+private fun localAnswer(request: Request, code: Int, detail: String): Response = Response.Builder()
+    .request(request)
+    .protocol(okhttp3.Protocol.HTTP_1_1)
+    .code(code)
+    .message(if (code == 400) "Bad Request" else "Conflict")
+    .body(com.google.gson.JsonObject().apply { addProperty("detail", detail) }.toString()
+        .toResponseBody("application/json".toMediaType()))
+    .build()
+
 /**
- * The guarantee behind the password refusals: a signed-in password-never-sent
- * account's password never reaches the server. The legacy endpoints that take one refuse such an
- * account only AFTER reading the body, so a request that carries one is answered here, as a 409
- * whose detail is [com.dossiermd.security.VaultCustody.ZERO_KNOWLEDGE_UNAVAILABLE], and is never
- * put on the wire. The forms refuse first with the same sentence; this covers any that did not.
- * Passkey-only proofs carry no password and pass.
- * TWIN: iOS Data/ApiService.swift `encodeBody` refusing an `AccountPasswordBody`.
+ * The guarantee behind every password-confirmed form: a signed-in account whose password is never
+ * sent proves it instead. A request whose JSON body carries the account password is turned, here
+ * and before anything else sees it, into the web's proof: the password runs an OPAQUE exchange
+ * with `POST /auth/opaque/reauth/start` on this device, and the request goes out with
+ * `opaque_ceremony_id` + `opaque_ke3` where the password was (the field sent empty, or left out for
+ * step-up and cancelling a held reset). A wrong password is found on the device and answered as
+ * the server's own 400, so the forms' copy is unchanged. Nothing protected is sent when:
+ * - the body is the legacy password or email change, which such a login never sends (the forms use
+ *   [com.dossiermd.security.OpaqueAccount.changePasswordFinish] / `emailChange`): a local 409;
+ * - the account uses a Secret Key, which the app cannot ask for mid-form yet: a local 409 with
+ *   [com.dossiermd.security.OpaqueAccount.SECRET_KEY_UNAVAILABLE];
+ * - the exchange could not run: the server's own refusal of the start, or a transport failure.
+ * Passkey-only proofs carry no password and pass. [send] runs one request through the main client
+ * (which brings the bearer); the nested requests carry no password, so they pass this guard.
+ * TWIN: iOS Data/ApiService.swift `encodeBody` over an `AccountPasswordBody` ↔ web
+ * lib/opaqueAccount.ts `passwordProofFields`.
  */
-internal class ZeroKnowledgePasswordGuard(private val zeroKnowledge: () -> Boolean) : Interceptor {
+internal class OpaquePasswordProofInterceptor(
+    private val zeroKnowledge: () -> Boolean,
+    private val baseUrl: String,
+    private val send: (Request) -> Response,
+) : Interceptor {
+    private val gson = com.google.gson.Gson()
+    private val json = "application/json".toMediaType()
+
     override fun intercept(chain: Interceptor.Chain): Response {
         val request = chain.request()
-        if (!carriesAccountPassword(request) || !zeroKnowledge()) return chain.proceed(request)
-        val detail = com.google.gson.JsonObject().apply {
-            addProperty("detail", com.dossiermd.security.VaultCustody.ZERO_KNOWLEDGE_UNAVAILABLE)
+        val fields = accountPasswordBody(request)
+        if (fields == null || !zeroKnowledge()) return chain.proceed(request)
+        val path = request.url.encodedPath
+        val legacyChange = fields.get("new_password")?.takeIf { it.isJsonPrimitive }?.asString?.isNotEmpty() == true ||
+            path.endsWith("/auth/change-password") || path.endsWith("/auth/change-email")
+        if (legacyChange) {
+            val copy = if (path.endsWith("/auth/change-email")) com.dossiermd.security.OpaqueAccount.EMAIL_CHANGE_NOT_PREPARED
+            else com.dossiermd.security.OpaqueAccount.PASSWORD_CHANGE_NOT_PREPARED
+            return localAnswer(request, 409, copy)
         }
-        return Response.Builder()
-            .request(request)
-            .protocol(okhttp3.Protocol.HTTP_1_1)
-            .code(409)
-            .message("Conflict")
-            .body(detail.toString().toResponseBody("application/json".toMediaType()))
-            .build()
+        val password = com.dossiermd.security.OpaqueAccount.passwordIn(fields) ?: return chain.proceed(request)
+
+        val keys = get("auth/vault-keys") { return it.newBuilder().request(request).build() }
+        if (keys.get("has_secret_key")?.takeIf { it.isJsonPrimitive }?.asBoolean != false) {
+            return localAnswer(request, 409, com.dossiermd.security.OpaqueAccount.SECRET_KEY_UNAVAILABLE)
+        }
+        val email = get("me") { return it.newBuilder().request(request).build() }.get("email")?.asString
+            ?: throw IOException("DossierMD is offline")
+        var refused: Response? = null
+        val proof = try {
+            com.dossiermd.security.OpaqueAccount.reauthProof(email, password, secretKey = null) { ke1 ->
+                val started = send(
+                    Request.Builder().url(baseUrl + "auth/opaque/reauth/start")
+                        .post(gson.toJson(OpaqueProofStartIn(ke1)).toRequestBody(json)).build(),
+                )
+                if (!started.isSuccessful) {
+                    refused = started
+                    throw StartRefused()
+                }
+                started.use { gson.fromJson(it.body?.string(), OpaqueProofStartOut::class.java) }
+            }
+        } catch (_: StartRefused) {
+            return refused!!.newBuilder().request(request).build()
+        } catch (_: com.dossiermd.security.OpaqueAccount.WrongPasswordException) {
+            return localAnswer(request, 400, com.dossiermd.security.OpaqueAccount.WRONG_CURRENT_PASSWORD)
+        }
+        val proven = com.dossiermd.security.OpaqueAccount.provenBody(fields, path, proof)
+        return chain.proceed(request.newBuilder().method(request.method, proven.toString().toRequestBody(json)).build())
+    }
+
+    private class StartRefused : RuntimeException()
+
+    /** GET [path] as a JSON object; a refusal is handed to [refused] (which returns), a transport
+     *  failure or an unreadable answer is an [IOException]. */
+    private inline fun get(path: String, refused: (Response) -> Nothing): com.google.gson.JsonObject {
+        val answer = send(Request.Builder().url(baseUrl + path).get().build())
+        if (!answer.isSuccessful) refused(answer)
+        return answer.use {
+            runCatching { com.google.gson.JsonParser.parseString(it.body?.string()).asJsonObject }.getOrNull()
+        } ?: throw IOException("DossierMD is offline")
     }
 }
 
@@ -252,6 +322,9 @@ private fun isBackgroundWrite(request: Request): Boolean =
  *  Carried as a tag on that retry alone, never stored: the next request seals the standard key. */
 private class VaultGrantScope(val includePrivate: Boolean, val includeBlindSeeds: Boolean)
 
+/** The OPAQUE ceremonies a signed-in login runs: they need its bearer, unlike sign-in and sign-up. */
+private val OPAQUE_SIGNED_IN_PATHS = listOf("/auth/opaque/reauth/", "/auth/opaque/change-password/")
+
 /** Attaches the bearer token to every call except the auth endpoints. */
 private class AuthInterceptor(private val tokens: TokenStore) : Interceptor {
     override fun intercept(chain: Interceptor.Chain): Response {
@@ -266,7 +339,8 @@ private class AuthInterceptor(private val tokens: TokenStore) : Interceptor {
         }
         val path = request.url.encodedPath
         if (path.endsWith("/auth/login") || path.endsWith("/auth/refresh") ||
-            path.endsWith("/auth/vault-epoch") || path.contains("/auth/opaque/") ||
+            path.endsWith("/auth/vault-epoch") ||
+            (path.contains("/auth/opaque/") && !OPAQUE_SIGNED_IN_PATHS.any { path.contains(it) }) ||
             path.contains("/auth/recovery-escrow/") || path.endsWith(CLIENT_POLICY_PATH)
         ) {
             return chain.proceed(request)
@@ -704,6 +778,7 @@ object Network {
             .build()
         val refreshService = apiService(refreshClient, baseUrl)
         tokens.configureRefresh(refreshService, baseUrl)
+        var proofClient: OkHttpClient? = null
         val client = OkHttpClient.Builder()
             // OkHttp's own defaults, stated explicitly so they're a decision rather than an
             // accident. Deliberately NO `callTimeout`: it is the only OkHttp timeout that can't
@@ -721,8 +796,14 @@ object Network {
             // the refresh sharing this dispatcher, queued the token refresh behind the calls that
             // were waiting for it, wedging the app until force-quit.
             .dispatcher(Dispatcher().apply { maxRequests = 64; maxRequestsPerHost = 24 })
-            // First: a refused request must not reach the auth interceptor, let alone the wire.
-            .addInterceptor(ZeroKnowledgePasswordGuard { com.dossiermd.security.VaultCustody.isZeroKnowledgeAccount(tokens.appContext) })
+            // First: an account password is turned into its proof before anything else reads the body.
+            .addInterceptor(
+                OpaquePasswordProofInterceptor(
+                    zeroKnowledge = { com.dossiermd.security.VaultCustody.isZeroKnowledgeAccount(tokens.appContext) },
+                    baseUrl = baseUrl,
+                    send = { proofClient!!.newCall(it).execute() },
+                ),
+            )
             .addInterceptor(ClientSignalInterceptor())
             .addInterceptor(ClientIdInterceptor(tokens))
             .addInterceptor(AuthInterceptor(tokens))
@@ -731,6 +812,7 @@ object Network {
             .addInterceptor(logging())
             .authenticator(TokenAuthenticator(tokens))
             .build()
+        proofClient = client
         return Clients(client, refreshClient, apiService(client, baseUrl), refreshService, baseUrl)
     }
 

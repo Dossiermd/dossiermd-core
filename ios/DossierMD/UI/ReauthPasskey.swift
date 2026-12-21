@@ -103,10 +103,7 @@ func passkeyNeededUpFront(_ me: Me?, twoFactorEnabled: Bool?) -> Bool {
     /// `familyId` is any family of the caller (the begin route needs one; the assertion is
     /// account-level); only read once a ceremony is needed.
     func send<T>(_ api: ApiService, familyId: String?, _ call: (ReauthPasskeyProof?) async throws -> T) async throws -> T {
-        // A password-never-sent account has no password DossierMD could check, and these forms send
-        // one: refuse before the passkey prompt and before anything is sent (the copy to show is
-        // the refusal's message, as for every other "nothing was sent" refusal here).
-        if let refusal = zeroKnowledgePasswordRefusal() { throw ReauthPasskeyRefusal(message: refusal) }
+        // A password-never-sent account's password becomes its proof in `ApiService.encodeBody`.
         var proof: ReauthPasskeyProof? = nil
         if needed {
             guard let familyId else { throw ReauthPasskeyRefusal(message: RECENT_AUTH_FAILED) }
