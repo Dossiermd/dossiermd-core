@@ -545,7 +545,11 @@ final class CreateFormWriteRetryTests: XCTestCase {
                         var shown = window.rootViewController?.presentedViewController
                         while let current = shown { chain.append(NSStringFromClass(type(of: current))); shown = current.presentedViewController }
                         let labels = self.accessible(window).compactMap(\.accessibilityLabel).prefix(30)
-                        XCTFail("still presented after the boundary: \(chain); on screen: \(Array(labels))")
+                        func fields(_ view: UIView) -> [String] {
+                            ((view as? UITextField).map { ["\($0.placeholder ?? "?")=\($0.text ?? "")"] } ?? []) + view.subviews.flatMap(fields)
+                        }
+                        let typed = window.rootViewController?.presentedViewController?.viewIfLoaded.map(fields) ?? []
+                        XCTFail("still presented after the boundary: \(chain); fields: \(typed); on screen: \(Array(labels))")
                         throw error
                     }
                 }

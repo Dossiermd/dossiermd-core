@@ -18,6 +18,9 @@ enum CreateRetryFixtures {
             [HcCycleDay(date: "2026-10-20", flow: "light", bbt: 36.5)]
         }
     }
+    /// Every document picker a spec dismissed (see the `.file` action).
+    @MainActor static var retainedPickers: [UIDocumentPickerViewController] = []
+
     enum Action {
         case tap(String, Int = 0)
         case text(String, String)
@@ -193,8 +196,15 @@ enum CreateRetryFixtures {
                 elements().filter { ($0.accessibilityLabel == label || $0.accessibilityLabel?.hasPrefix(label + ", ") == true) &&
                     ($0.accessibilityTraits.contains(.button) || $0 is UISwitch) && !$0.accessibilityTraits.contains(.notEnabled) }
             }
-            try await wait("enabled button \(label) [\(index)]") { controls().count > index }
-            if let control = controls()[index] as? UISwitch {
+            // A row of a SwiftUI Menu runs from the button's current menu: a menu opened before a
+            // read landed shows the rows it had then, and its rows do not run when activated in place.
+            func menuAction() -> UIAction? { index == 0 ? buttonMenuAction(label, in: window) : nil }
+            try await wait("enabled button \(label) [\(index)]") { controls().count > index || menuAction() != nil }
+            // A plain control on the page wins over a menu row of the same name.
+            let plain = controls().count > index && !inContextMenu(controls()[index])
+            if !plain, let action = menuAction() {
+                await performMenuAction(action)
+            } else if let control = controls()[index] as? UISwitch {
                 control.setOn(!control.isOn, animated: false); control.sendActions(for: .valueChanged)
             } else {
                 let control = controls()[index]
@@ -343,6 +353,9 @@ enum CreateRetryFixtures {
                     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
                     let url = directory.appendingPathComponent(name)
                     try bytes.write(to: url); pickedFiles.append(url)
+                    // The picker's service can still message its host after the dismissal; a picker
+                    // freed by then raises "a deallocated host proxy", so each stays alive for the run.
+                    CreateRetryFixtures.retainedPickers.append(controller)
                     controller.delegate?.documentPicker?(controller, didPickDocumentsAt: [url])
                     // Let the dismissal finish, and the picker's service hear it, before going on.
                     if controller.presentingViewController != nil {

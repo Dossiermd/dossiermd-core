@@ -138,4 +138,14 @@ import XCTest
         }
         collect(root); return result
     }
+
+    /// A Retry resends the parent's first bytes: they are encoded once, with sorted keys.
+    func testTheParentBodyIsEncodedOnceWithSortedKeys() throws {
+        let body = SupplementCatalogCreate(kind: "medication", name: "Fictional medicine", default_dose: 1, default_unit: "tablet", form: "tablet", category: nil, unii: nil)
+        let parent = SupplementCatalogParent(key: "k", body: body)
+        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(parent.bodyJson.utf8)) as? [String: Any])
+        XCTAssertEqual(object["name"] as? String, "Fictional medicine")
+        let sorted = try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
+        XCTAssertEqual(String(decoding: sorted, as: UTF8.self), parent.bodyJson)
+    }
 }

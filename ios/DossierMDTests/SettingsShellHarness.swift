@@ -318,6 +318,31 @@ struct LiveSettingsShell: View {
     }
     return nil
 }
+/// The UIAction titled [title] in a menu a button carries (a SwiftUI Menu), read from the button's
+/// current menu rather than a menu already on screen, whose rows were fixed when it opened.
+@MainActor func buttonMenuAction(_ title: String, in root: UIView) -> UIAction? {
+    func find(_ elements: [UIMenuElement]) -> UIAction? {
+        for element in elements {
+            if let action = element as? UIAction, action.title == title, !action.attributes.contains(.disabled) { return action }
+            if let menu = element as? UIMenu, let found = find(menu.children) { return found }
+        }
+        return nil
+    }
+    func walk(_ view: UIView) -> UIAction? {
+        if let button = view as? UIButton, let menu = button.menu, let found = find(menu.children) { return found }
+        for child in view.subviews { if let found = walk(child) { return found } }
+        return nil
+    }
+    return walk(root)
+}
+/// Runs [action] as its menu row would: after any menu on screen has gone.
+@MainActor func performMenuAction(_ action: UIAction) async {
+    if let shown = presentedContextMenu() {
+        await withCheckedContinuation { done in shown.presentingViewController?.dismiss(animated: false) { done.resume() } ?? done.resume() }
+        try? await Task.sleep(nanoseconds: 300_000_000)
+    }
+    action.perform(NSSelectorFromString("performWithSender:target:"), with: nil, with: nil)
+}
 /// True when [control] is a row of a presented context menu, where accessibilityActivate reports
 /// success without running the row.
 @MainActor func inContextMenu(_ control: NSObject) -> Bool {
