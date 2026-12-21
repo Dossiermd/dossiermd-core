@@ -103,8 +103,9 @@ automation:
 ```
 
 Repeated identical readings are safe: `log_measurement` sends an `Idempotency-Key`
-derived from the reading itself, so a restart or a flapping sensor cannot double-log,
-while a genuine second reading still lands.
+derived from the reading itself (person, metric, time and value), so when a restart or a
+flapping sensor sends the same reading again within seven days, DossierMD records it once.
+A genuine second reading, with its own time or value, still lands.
 
 A few more things worth automating:
 

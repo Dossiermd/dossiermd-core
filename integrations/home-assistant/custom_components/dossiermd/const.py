@@ -11,6 +11,7 @@ imported and drift-checked by a plain pytest run in this repo (see
 
 from __future__ import annotations
 
+import hashlib
 from dataclasses import dataclass, field
 from urllib.parse import urlparse
 
@@ -267,3 +268,19 @@ def series_label(measurement: dict) -> str:
     if custom:
         return custom[:1].upper() + custom[1:]
     return spec_for(measurement.get("metric_type") or "").label
+
+
+def measurement_idempotency_key(payload: dict) -> str:
+    """The `Idempotency-Key` for one reading: a SHA-256 hex digest of what identifies it.
+
+    An automation that fires twice (a flapping sensor, a restart mid-call) must not
+    double-log, so the key is derived from the reading itself: a genuine re-send of the
+    same reading collapses while a real second reading still lands. The server keeps a
+    durable receipt only for keys matching `[A-Za-z0-9_-]{8,64}`, so the identifying
+    string is hashed rather than sent as it is (its `:` and `.` would not match).
+    """
+    reading = (
+        f"ha:{payload['member_id']}:{payload['metric_type']}:"
+        f"{payload.get('custom_metric') or ''}:{payload['measured_at']}:{payload['value']}"
+    )
+    return hashlib.sha256(reading.encode()).hexdigest()

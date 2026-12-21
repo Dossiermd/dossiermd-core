@@ -639,7 +639,8 @@ private struct DevicesCardContent: View {
                 message: "Every device — including this one — is signed out immediately. " +
                     "You'll need to sign in again." +
                     (session.flag("public_api") && state.apiTokens?.contains(where: { $0.revoked_at == nil && !isApiTokenExpired($0) }) == true
-                        ? " This doesn't revoke your API keys — you can revoke them in Settings." : ""),
+                        ? " This doesn't revoke your API keys — you can revoke them in Settings." : "") +
+                    (session.flag("mcp_connector") ? " " + SIGN_OUT_EVERYWHERE_ASSISTANTS_NOTE : ""),
                 confirmLabel: "Sign out everywhere", onConfirm: revokeAll
             )
         }
