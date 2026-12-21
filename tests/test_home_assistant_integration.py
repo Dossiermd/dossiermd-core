@@ -334,7 +334,9 @@ def test_measurement_idempotency_key_matches_the_server_key_pattern():
     key = key_for(reading)
     assert _KEY_RE.fullmatch(key)
     assert key_for(dict(reading)) == key
-    assert key_for({**reading, "value": 72.6}) != key
+    assert key_for({**reading, "source": "device", "source_app": "Home Assistant"}) == key
+    for change in ({"value": 72.6}, {"unit": "lb"}, {"notes": "after run"}, {"value2": 80}):
+        assert key_for({**reading, **change}) != key, change
     assert key_for({**reading, "metric_type": "other", "custom_metric": "Grip"}) != key_for(
         {**reading, "metric_type": "other", "custom_metric": "Reach"}
     )

@@ -12,6 +12,7 @@ imported and drift-checked by a plain pytest run in this repo (see
 from __future__ import annotations
 
 import hashlib
+import json
 from dataclasses import dataclass, field
 from urllib.parse import urlparse
 
@@ -271,16 +272,14 @@ def series_label(measurement: dict) -> str:
 
 
 def measurement_idempotency_key(payload: dict) -> str:
-    """The `Idempotency-Key` for one reading: a SHA-256 hex digest of what identifies it.
+    """The `Idempotency-Key` for one reading: a SHA-256 hex digest of the reading itself.
 
     An automation that fires twice (a flapping sensor, a restart mid-call) must not
-    double-log, so the key is derived from the reading itself: a genuine re-send of the
-    same reading collapses while a real second reading still lands. The server keeps a
-    durable receipt only for keys matching `[A-Za-z0-9_-]{8,64}`, so the identifying
-    string is hashed rather than sent as it is (its `:` and `.` would not match).
+    double-log, so the key is derived from everything the server stores for the reading:
+    a genuine re-send collapses, while a reading that differs in any field (a corrected
+    diastolic, another unit, a note) still lands. The server keeps a durable receipt only
+    for keys matching `[A-Za-z0-9_-]{8,64}`, so the reading is hashed, not sent as text.
     """
-    reading = (
-        f"ha:{payload['member_id']}:{payload['metric_type']}:"
-        f"{payload.get('custom_metric') or ''}:{payload['measured_at']}:{payload['value']}"
-    )
-    return hashlib.sha256(reading.encode()).hexdigest()
+    reading = {k: v for k, v in payload.items() if k not in ("source", "source_app")}
+    canonical = json.dumps(reading, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(canonical.encode()).hexdigest()
