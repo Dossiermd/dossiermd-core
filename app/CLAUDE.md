@@ -1990,7 +1990,8 @@ in the target family). A mirror carries `Measurement.origin_id` = its primary's 
 only primaries are mirrored (loop guard) and deleting a primary
 cascades its mirrors (FK). An `overwrite` that lands on a mirror never deletes it or inserts
 beside it (`overwrite_mirrored_copies`): equal values leave it alone, different ones update that
-copy in place, local to that unit like a PATCH, and the unit's own duplicate of the reading goes. ALL ingest paths mirror via `mirror_measurement*` — the three
+copy in place, local to that unit like a PATCH, and the unit's own duplicate of the reading goes
+(`release_mirrors` first re-points any third unit's only copy at the surviving original). ALL ingest paths mirror via `mirror_measurement*` — the three
 manual/companion paths (`log`/`batch`/`import`) AND the server-pull connectors
 (`oauth_health.sync_oauth_integration` + `libreview.sync_integration`, mirrored on the
 stored `Integration.connected_by_user_id` actor, rechecked before credentials/vendor work

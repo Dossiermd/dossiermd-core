@@ -1433,18 +1433,41 @@ async def find_overwrite_measurements(
             tc.close()
 
 
-async def stale_mirror_rollups(session: AsyncSession, primary_ids: Iterable[uuid.UUID]) -> bool:
-    """Primaries are about to be deleted with no replacement to mirror: the families whose
-    copies cascade away with them need their rollups rebuilt. Returns whether there are any."""
-    ids = list(primary_ids)
-    if not ids:
+async def release_mirrors(
+    session: AsyncSession, replacing: list[Measurement], copies: list[Measurement]
+) -> bool:
+    """``replacing`` (this unit's own rows) are about to be deleted in favour of ``copies``,
+    mirrored from another unit, and their own mirrors cascade away with them.
+
+    A unit that would lose the reading that way keeps its mirror, re-pointed at the original
+    the surviving copy came from. Any other unit loses only a duplicate, and its rollups are
+    marked for a rebuild. Returns whether another unit lost one."""
+    if not replacing:
         return False
-    families = set(
-        await session.scalars(select(Measurement.family_id).where(Measurement.origin_id.in_(ids)))
+    origins = [m.origin_id for m in copies]
+    held = set(
+        await session.scalars(
+            select(Measurement.family_id).where(
+                or_(Measurement.id.in_(origins), Measurement.origin_id.in_(origins))
+            )
+        )
     )
-    for family_id in sorted(families):
-        await mark_rollups_stale(session, family_id)
-    return bool(families)
+    mirrors = await session.scalars(
+        select(Measurement)
+        .where(Measurement.origin_id.in_([m.id for m in replacing]))
+        .order_by(Measurement.id)
+    )
+    stale = set()
+    for mirror in mirrors.all():
+        if mirror.family_id in held:
+            stale.add(mirror.family_id)
+        else:
+            mirror.origin_id = origins[0]
+            held.add(mirror.family_id)
+    await session.flush()  # before the caller's DELETE cascades
+    for stale_id in sorted(stale):
+        await mark_rollups_stale(session, stale_id)
+    return bool(stale)
 
 
 async def overwrite_mirrored_copies(
@@ -1457,10 +1480,12 @@ async def overwrite_mirrored_copies(
 ) -> list[tuple[Measurement, MeasurementValue]]:
     """Apply an overwrite that landed on mirrored copies, without inserting a row.
 
-    A copy already holding the incoming values is left alone. Otherwise it takes them in
+    A copy already holding the incoming values keeps its bytes. Otherwise it takes them in
     place, like an edit of that copy (local to this unit: the original in the other unit
-    keeps its own value). Deleting the copy, or inserting beside it, would list the reading
-    twice in one of the two units. Returns the first copy and its reading for each item."""
+    keeps its own value). Either way the copy is stamped with the login that sent it, so that
+    login's later keyless re-import finds it (``find_keyless_duplicate``). Deleting the
+    copy, or inserting beside it, would list the reading twice in one of the two units.
+    Returns the first copy and its reading for each item."""
     if not items:
         return []
 
@@ -1469,6 +1494,7 @@ async def overwrite_mirrored_copies(
         for copies, d in items:
             unit, _ = measurement_units.measurement_storage_unit(d.metric_type, d.unit)
             for i, m in enumerate(copies):
+                m.written_by_user_id = writer
                 stored = decrypt_measurement(active, m)
                 same = (stored.value, stored.value2, m.unit) == (
                     d.reading.value,
@@ -1477,13 +1503,20 @@ async def overwrite_mirrored_copies(
                 ) and d.reading.notes in (None, stored.notes)
                 if not same:
                     m.unit, m.original_unit = d.unit, None
-                    m.source, m.source_id, m.source_app = d.source, d.source_id, d.source_app
+                    # The same writer keeps the copy's own label: a connector compares it
+                    # with the original's before it corrects both.
+                    if (measurement_writer_source(m.source), m.source_app) != (
+                        measurement_writer_source(d.source),
+                        d.source_app,
+                    ):
+                        m.source, m.source_app = d.source, d.source_app
                     write_measurement_value(active, m, reading=d.reading, mode="ingest")
                     changed.append(m)
                 if i == 0:
                     readings.append(stored if same else d.reading)
         return readings, changed
 
+    writer = _writer_user_id(principal, None)
     rows = [m for copies, _ in items for m in copies]
     async with family_cipher_scope(
         session, family_id, principal, reason="record measurements", cipher=cipher

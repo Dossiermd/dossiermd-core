@@ -93582,6 +93582,15 @@
             [
               "app.api.v1.measurements.create_measurement",
               "app.api.measurement.log_measurement",
+              "app.services.measurement.overwrite_mirrored_copies",
+              "app.security.boundary.family_cipher_scope"
+            ]
+          ],
+          [
+            "decrypt",
+            [
+              "app.api.v1.measurements.create_measurement",
+              "app.api.measurement.log_measurement",
               "app.services.profile_sync.mirror_measurement",
               "app.services.profile_sync.mirror_measurements_bulk",
               "app.services.measurement.create_measurements_bulk",
@@ -93889,6 +93898,15 @@
               "app.api.measurement.batch_log_measurements",
               "app.services.measurement.overwrite_chunk_readings",
               "app.security.boundary.open_family_cipher"
+            ]
+          ],
+          [
+            "decrypt",
+            [
+              "app.api.v1.measurements.batch_create_measurements",
+              "app.api.measurement.batch_log_measurements",
+              "app.services.measurement.overwrite_mirrored_copies",
+              "app.security.boundary.family_cipher_scope"
             ]
           ],
           [
@@ -137165,6 +137183,14 @@
             "decrypt",
             [
               "app.api.measurement.log_measurement",
+              "app.services.measurement.overwrite_mirrored_copies",
+              "app.security.boundary.family_cipher_scope"
+            ]
+          ],
+          [
+            "decrypt",
+            [
+              "app.api.measurement.log_measurement",
               "app.services.profile_sync.mirror_measurement",
               "app.services.profile_sync.mirror_measurements_bulk",
               "app.services.measurement.create_measurements_bulk",
@@ -137268,6 +137294,8 @@
           "app.services.measurement.find_keyless_duplicate",
           "app.services.measurement.find_overwrite_measurements",
           "app.services.measurement.lacks_keys_to_replace",
+          "app.services.measurement.overwrite_mirrored_copies",
+          "app.services.measurement.release_mirrors",
           "app.services.measurement.retire_sealed_mirror_series",
           "app.services.measurement.retire_sealed_series",
           "app.services.members.get_member",
@@ -137488,6 +137516,14 @@
             "decrypt",
             [
               "app.api.measurement.batch_log_measurements",
+              "app.services.measurement.overwrite_mirrored_copies",
+              "app.security.boundary.family_cipher_scope"
+            ]
+          ],
+          [
+            "decrypt",
+            [
+              "app.api.measurement.batch_log_measurements",
               "app.services.profile_sync.mirror_measurements_bulk",
               "app.services.measurement.create_measurements_bulk",
               "app.security.boundary.family_cipher_scope"
@@ -137599,6 +137635,8 @@
           "app.services.measurement.lacks_keys_to_replace",
           "app.services.measurement.measurement_writer_source",
           "app.services.measurement.overwrite_chunk_readings",
+          "app.services.measurement.overwrite_mirrored_copies",
+          "app.services.measurement.release_mirrors",
           "app.services.profile_sync.lock_measurement_families",
           "app.services.profile_sync.lock_profile_families",
           "app.services.profile_sync.mirror_measurements_bulk",

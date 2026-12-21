@@ -156,7 +156,9 @@ async def test_an_overwrite_of_a_mirrored_copy_never_files_a_second_reading(clie
     )
     assert r.json() == {"id": str(mirror.id), "idempotent_replay": True}
 
-    for value, changed in ((68.0, False), (71.0, True)):
+    # The first request with keys folds the waiting batch, which re-seals its rows once.
+    previous = None
+    for value, changed in ((68.0, None), (68.0, False), (71.0, True)):
         r = await client.post(
             batch,
             headers={
@@ -168,10 +170,25 @@ async def test_an_overwrite_of_a_mirrored_copy_never_files_a_second_reading(clie
         assert r.status_code == 201, r.text
         assert [(m["id"], m["value"]) for m in r.json()] == [(str(mirror.id), value)]
         [stored] = await _rows(fid)
-        assert (stored.value_ciphertext != mirror.value_ciphertext) is changed
+        if previous is not None:
+            assert (stored.value_ciphertext != previous) is changed
+        previous = stored.value_ciphertext
         assert stored.origin_id == primary.id
         [kept] = await _rows(other_fid)
         assert (kept.id, kept.value_ciphertext) == (primary.id, primary.value_ciphertext)
+
+    # The original loses its writer (as when a connector or an erased login wrote it): the
+    # keyed overwrite above stamped the copy, so a keyless re-import still finds it.
+    async with _db.SessionLocal() as session:
+        (await session.get(Measurement, primary.id)).written_by_user_id = None
+        await session.commit()
+    r = await client.post(
+        batch,
+        headers={**auth, **MARKER},
+        json={"measurements": [_reading(mid, at, overwrite=True)]},
+    )
+    assert (r.status_code, r.json()) == (201, [])
+    assert [m.id for m in await _rows(fid)] == [mirror.id]
 
 
 def test_the_key_check_is_family_specific():

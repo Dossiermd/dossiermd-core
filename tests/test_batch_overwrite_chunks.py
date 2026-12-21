@@ -434,6 +434,71 @@ async def test_a_deleted_own_copy_marks_its_cascaded_mirrors_day_stale(client):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("endpoint", ["batch", "single"])
+async def test_collapsing_an_own_copy_never_takes_a_third_units_only_reading(
+    mirror_client, endpoint
+):
+    client = mirror_client
+    (
+        token,
+        (unit_id, member_id),
+        (second_id, sibling_id),
+        day,
+        primary_id,
+        mirror_id,
+    ) = await _two_units(client)
+    third = await legacy_create_unit(
+        client,
+        "/units",
+        json={"name": "Third", "password": "correct horse battery staple"},
+        headers=_auth(token),
+    )
+    assert third.status_code == 201, third.text
+    third_id = third.json()["id"]
+    members = await client.get(f"/families/{third_id}/members", headers=_auth(token))
+    third_member = next(m for m in members.json() if m["is_self"])["id"]
+    # The third unit joined later: its only copy is the one of A's own duplicate.
+    await _post(client, token, unit_id, [_item(member_id, day, overwrite=False)])
+    [only] = await _fetch_all(client, token, third_id, third_member)
+
+    item = _item(member_id, day)
+    if endpoint == "batch":
+        await _post(client, token, unit_id, [item])
+    else:
+        response = await client.post(
+            f"/families/{unit_id}/measurements",
+            headers=_auth(token),
+            json={**item, "source": "device"},
+        )
+        assert response.status_code == 201, response.text
+    for family, member, kept in (
+        (unit_id, member_id, mirror_id),
+        (second_id, sibling_id, primary_id),
+        (third_id, third_member, only["id"]),
+    ):
+        readings = await _fetch_all(client, token, family, member)
+        assert [(r["id"], r["value"]) for r in readings] == [(kept, 5.0)]
+    async with _db.SessionLocal() as session:
+        moved = await session.get(Measurement, uuid.UUID(only["id"]))
+        assert moved.origin_id == uuid.UUID(primary_id)
+
+
+@pytest.mark.asyncio
+async def test_an_updated_mirrored_copy_keeps_its_writers_label(mirror_client):
+    client = mirror_client
+    token, (unit_id, member_id), _, day, _, mirror_id = await _two_units(client)
+    async with _db.SessionLocal() as session:
+        before = await session.get(Measurement, uuid.UUID(mirror_id))
+        label = (before.source, before.source_id, before.source_app)
+    await _post(
+        client, token, unit_id, [_item(member_id, day, value=7.0) | {"source": "health_app"}]
+    )
+    async with _db.SessionLocal() as session:
+        after = await session.get(Measurement, uuid.UUID(mirror_id))
+        assert (after.source, after.source_id, after.source_app) == label
+
+
+@pytest.mark.asyncio
 async def test_overwrite_deletes_own_empty_chunk_and_preserves_other_writer_chunk(client):
     token, unit_id, member_id, day = await _packed(client)
     originals = await _fetch_all(client, token, unit_id, member_id)

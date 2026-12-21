@@ -179,13 +179,13 @@ from app.services.measurement import (
     overwrite_chunk_readings,
     overwrite_mirrored_copies,
     recompute_rollups,
+    release_mirrors,
     require_keys_to_replace,
     retire_sealed_mirror_series,
     retire_sealed_series,
     rollup_coverage,
     rollup_key,
     rollup_stats,
-    stale_mirror_rollups,
     update_measurement_value,
 )
 from app.services.measurement_export import build_measurements_csv
@@ -549,7 +549,7 @@ async def log_measurement(
             session, primaries=replacing, acting_user_id=current.user_id
         )
         if copies:
-            cascaded = await stale_mirror_rollups(session, [r.id for r in replacing])
+            cascaded = await release_mirrors(session, replacing, copies)
         if replacing:
             await retire_sealed_series(
                 session, family_id, [(r.member_id, r.metric_type, r.measured_at) for r in replacing]
@@ -832,7 +832,7 @@ async def batch_log_measurements(
         copies = [m for m in matches if m.origin_id is not None]
         if copies:
             copies_by_draft[id(draft)] = copies
-            cascaded |= await stale_mirror_rollups(session, [m.id for m in replacing])
+            cascaded |= await release_mirrors(session, replacing, copies)
     inserts = [i for i, d in enumerate(drafts) if id(d) not in copies_by_draft]
     updates = [i for i, d in enumerate(drafts) if id(d) in copies_by_draft]
     async with overwrite_chunk_readings(
