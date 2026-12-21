@@ -152,3 +152,19 @@ async def test_patch_checks_a_revision_only_when_sent(client):
     )
     assert unchecked.status_code == 200, unchecked.text
     assert unchecked.json()["mood"] == "calm"
+
+
+def test_the_conflict_copy_is_the_same_on_every_client():
+    """The server's message and the three clients' CYCLE_DAY_CONFLICT are one sentence."""
+    from pathlib import Path
+
+    from app.api.cycle import _conflict
+
+    message = _conflict().detail["message"]
+    root = Path(__file__).resolve().parents[1]
+    for twin in (
+        "web/src/lib/cycle.ts",
+        "android/app/src/main/java/com/dossiermd/ui/CycleScreen.kt",
+        "ios/DossierMD/Screens/CycleScreen.swift",
+    ):
+        assert f'CYCLE_DAY_CONFLICT = "{message}"' in (root / twin).read_text(), twin

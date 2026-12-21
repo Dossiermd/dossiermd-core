@@ -1282,6 +1282,7 @@ data class CycleLogCreate(
     val bbt: Double? = null,
     val cervical_mucus: String? = null,
     val exclude_from_processing: Boolean? = null,
+    val expected_updated_at: String? = null,
     val flow: String? = null,
     val lh_test: String? = null,
     val logged_on: String,
@@ -1305,12 +1306,14 @@ data class CycleLogOut(
     val notes: String? = null,
     val sexual_activity: String? = null,
     val symptoms: List<String>? = null,
+    val updated_at: String,
 )
 
 data class CycleLogPatch(
     val bbt: Double? = null,
     val cervical_mucus: String? = null,
     val exclude_from_processing: Boolean? = null,
+    val expected_updated_at: String? = null,
     val flow: String? = null,
     val lh_test: String? = null,
     val logged_on: String,

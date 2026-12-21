@@ -522,6 +522,11 @@ struct CycleScreen: View {
     @StateObject private var captures = PendingCaptures()
     @State private var savedCapture: CaptureReceipt?
     @State private var reviewDay: OfflineQueue.PendingWrite?
+    // After a `cycle_day_conflict` the editor re-seeds from the next read of the day (not from
+    // the refused attempt), so the person reviews what the other device saved.
+    @State private var dayConflictPending = false
+    @State private var dayReviewCurrent = false
+    @State private var dayReseed = 0
     @State private var refresh = 0
     // Reminders reuse the calendar/events infra; bump to refetch after create/clear.
     @State private var reminderRefresh = 0
@@ -575,17 +580,27 @@ struct CycleScreen: View {
         let refused = reviewDay ?? captures.current(repo).writes.first { $0.idempotencyKey == savedCapture?.key && $0.failureStatus != nil }
         Task { @MainActor in
             let result = await runFormWrite(snapshot: frozen) { snapshot in
-                try await replaceReviewed(repo, refused) {
-                    try await repo.logCycleDay(snapshot.owner.familyId, try snapshot.decoded(CycleLogCreate.self), idempotencyKey: snapshot.key)
+                do {
+                    return try await replaceReviewed(repo, refused) {
+                        try await repo.logCycleDay(snapshot.owner.familyId, try snapshot.decoded(CycleLogCreate.self), idempotencyKey: snapshot.key)
+                    }
+                } catch where isCycleDayConflict(error) {
+                    // Nothing was stored: correctable under the same key.
+                    throw LocalWriteRefusal(message: CYCLE_DAY_CONFLICT)
                 }
             }
             // A day hidden by a person switch became UNKNOWN: only its Retry's answer settles it.
             guard formWriteCurrent(frozen, repo: repo),
                   submitStore.settle(frozen, row: Self.dayRow, attempt: attempt, result) else { return }
+            if (result.error as? LocalWriteRefusal)?.message == CYCLE_DAY_CONFLICT {
+                // Show the saved day again (re-read, then re-seeded) for the person to review.
+                dayConflictPending = true
+                refresh += 1
+            }
             if let outcome = result.outcome {
                 savedCapture = CaptureReceipt(key: frozen.key, outcome: outcome)
                 refresh += 1
-                if outcome == .SYNCED { reviewDay = nil }
+                if outcome == .SYNCED { reviewDay = nil; dayReviewCurrent = false }
             }
         }
     } }
@@ -695,7 +710,7 @@ struct CycleScreen: View {
                         current: current,
                         // A reviewed refusal, else this person's retained attempt for the shown day.
                         draft: reviewDay.flatMap { try? JSONDecoder().decode(CycleLogCreate.self, from: Data($0.bodyJson.utf8)) }
-                            ?? (try? daySubmit.snapshot?.decoded(CycleLogCreate.self)).flatMap { $0.logged_on == date ? $0 : nil },
+                            ?? (dayReviewCurrent ? nil : (try? daySubmit.snapshot?.decoded(CycleLogCreate.self)).flatMap { $0.logged_on == date ? $0 : nil }),
                         defaultPrivate: defaultPrivate,
                         saving: daySaving,
                         error: dayError,
@@ -706,6 +721,7 @@ struct CycleScreen: View {
                             guard !daySubmit.editsLocked else { return }
                             date = selected
                             dayError = nil
+                            dayReviewCurrent = false
                             daySubmit.clear()
                         },
                         onSave: { create in
@@ -731,7 +747,13 @@ struct CycleScreen: View {
                     // default_private lands, so a new day seeds "Keep private" from it.
                     // The person too: another person's day is a fresh editor, and returning reseeds
                     // it from that person's retained attempt.
-                    .id("editor|\(memberId ?? "")|\(date)|\(reviewDay?.idempotencyKey ?? "")")
+                    .id("editor|\(memberId ?? "")|\(date)|\(reviewDay?.idempotencyKey ?? "")|\(dayReseed)")
+                    .onChange(of: current?.updated_at) { _, _ in
+                        guard dayConflictPending else { return }
+                        dayConflictPending = false
+                        dayReviewCurrent = true
+                        dayReseed += 1
+                    }
                 }
 
                 CycleCalendarCard(
@@ -1133,6 +1155,16 @@ private struct PhaseBadge: View {
 // Twin: android ui/CycleScreen.kt. New days can queue; existing-day edits need a connection.
 func cycleDaySubmitAllowed(_ existing: Bool, _ offline: Bool) -> Bool { !existing || !offline }
 
+/// A whole-day save names the revision it replaces; DossierMD refuses a stale one with 409
+/// `cycle_day_conflict` and writes nothing. TWIN (copy byte-identical): web `lib/cycle.ts` /
+/// Android `ui/CycleScreen.kt` `CYCLE_DAY_CONFLICT`, and the server's message.
+let CYCLE_DAY_CONFLICT = "This day changed on another device. Review it before saving."
+func isCycleDayConflict(_ error: Error) -> Bool {
+    guard let api = (error as? ApiError)?.httpError,
+          OfflinePolicy.isApiRejection(api, statusCodes: [409]) else { return false }
+    return api.structuredDetail?["code"] as? String == "cycle_day_conflict"
+}
+
 private struct DayEditorCard: View {
     @ObservedObject private var offlineState = OfflineState.shared
     let date: String
@@ -1161,6 +1193,9 @@ private struct DayEditorCard: View {
     @State private var activity: String?
     // Tier-2 opt-out for this day (the same "Keep private" medications and records have).
     @State private var keepPrivate: Bool
+    // The saved day's revision this editor was seeded from (nil: none was saved). It is fixed at
+    // seeding, so a newer day read under typed input never lends it its revision.
+    @State private var revision: String?
     // Clearing a day wipes flow, symptoms, mood, temperature and fertility notes at once, so
     // it asks first (the twin of the web ConfirmDialog).
     @State private var confirmClear = false
@@ -1201,6 +1236,7 @@ private struct DayEditorCard: View {
         self._mucus = State(initialValue: (draft == nil ? current?.cervical_mucus : draft?.cervical_mucus))
         self._activity = State(initialValue: (draft == nil ? current?.sexual_activity : draft?.sexual_activity))
         self._keepPrivate = State(initialValue: (draft == nil ? current?.exclude_from_processing : draft?.exclude_from_processing) ?? defaultPrivate)
+        self._revision = State(initialValue: current?.updated_at)
     }
 
     var body: some View {
@@ -1287,7 +1323,8 @@ private struct DayEditorCard: View {
                                 lh_test: lhTest,
                                 cervical_mucus: mucus,
                                 sexual_activity: activity,
-                                exclude_from_processing: keepPrivate
+                                exclude_from_processing: keepPrivate,
+                                expected_updated_at: revision
                             )
                         )
                     }
