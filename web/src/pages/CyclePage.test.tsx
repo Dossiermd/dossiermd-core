@@ -211,3 +211,37 @@ it("retries a lost whole-day cycle save with its original key and body", async (
     expect((first[2] as { idempotencyKey?: string } | undefined)?.idempotencyKey).toMatch(/^[A-Za-z0-9_-]{8,64}$/);
   } finally { save.mockRestore(); vi.useRealTimers(); }
 });
+
+// A whole-day save names the version of the day its form was filled from, so a stale tab
+// can't replace a newer day: the server's 409 `cycle_day_conflict` puts the saved day back on
+// screen to review, and the next save names that newer version.
+it("sends the revision it read, and reviews a day another device changed", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-10-16T12:00:00Z"));
+  const { ApiError } = await import("@/lib/api");
+  const older = { id: "c1", member_id: "m1", logged_on: "2026-10-16", flow: "light", notes: "older", symptoms: [], exclude_from_processing: false, updated_at: "2026-10-16T08:00:00.000001Z" };
+  const newer = { ...older, flow: "heavy", notes: "from the phone", updated_at: "2026-10-16T09:00:00.000002Z" };
+  const save = vi.spyOn(api, "logCycle")
+    .mockRejectedValueOnce(new ApiError(409, "conflict", { code: "cycle_day_conflict", message: "x" }, true))
+    .mockResolvedValue({ ...newer, notes: "mine" } as never);
+  try {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+    vi.spyOn(client, "invalidateQueries").mockImplementation(async () => { client.setQueryData(["cycle", "f1", "m1"], [newer]); });
+    for (const [key, value] of [["members", [{ id: "m1", is_self: true, sex: "female", display_name: "Maya" }]], ["cycle", [older]], ["pregnancies", []], ["cycle-preference", {}], ["usage", {}], ["events", []]] as const) client.setQueryData(key === "members" || key === "usage" ? [key, "f1"] : [key, "f1", "m1"], value);
+    render(<QueryClientProvider client={client}><MemoryRouter><CyclePage /></MemoryRouter></QueryClientProvider>);
+    fireEvent.click(screen.getByRole("button", { name: "Log today" }));
+    fireEvent.change(screen.getByLabelText("Notes"), { target: { value: "mine" } });
+    // A background read brings the newer day while the edit is open: the edit keeps its base.
+    act(() => client.setQueryData(["cycle", "f1", "m1"], [newer]));
+    fireEvent.click(screen.getByRole("button", { name: "Update entry" }));
+    await waitFor(() => expect(save).toHaveBeenCalledOnce());
+    expect(save.mock.calls[0][1]).toMatchObject({ notes: "mine", expected_updated_at: older.updated_at });
+    expect((await screen.findByRole("alert")).textContent).toContain("This day changed on another device. Review it before saving.");
+    expect((screen.getByLabelText("Notes") as HTMLTextAreaElement).value).toBe("from the phone");
+    fireEvent.change(screen.getByLabelText("Notes"), { target: { value: "mine" } });
+    fireEvent.click(screen.getByRole("button", { name: "Update entry" }));
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
+    expect(save.mock.calls[1][1]).toMatchObject({ notes: "mine", flow: "heavy", expected_updated_at: newer.updated_at });
+  } finally { save.mockRestore(); vi.useRealTimers(); }
+});
+

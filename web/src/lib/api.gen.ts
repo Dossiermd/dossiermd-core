@@ -12682,6 +12682,8 @@ export interface components {
              * @default false
              */
             exclude_from_processing: boolean;
+            /** Expected Updated At */
+            expected_updated_at?: string | null;
             /** Flow */
             flow?: ("spotting" | "light" | "medium" | "heavy") | null;
             /** Lh Test */
@@ -12746,6 +12748,11 @@ export interface components {
              * @default []
              */
             symptoms: string[];
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
         };
         /**
          * CycleLogPatch
@@ -12760,6 +12767,8 @@ export interface components {
             cervical_mucus?: ("dry" | "sticky" | "creamy" | "eggwhite" | "watery") | null;
             /** Exclude From Processing */
             exclude_from_processing?: boolean | null;
+            /** Expected Updated At */
+            expected_updated_at?: string | null;
             /** Flow */
             flow?: ("spotting" | "light" | "medium" | "heavy") | null;
             /** Lh Test */
