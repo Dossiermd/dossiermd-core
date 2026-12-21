@@ -951,3 +951,98 @@ async def test_protection_keeps_the_password_proof_beside_a_passkey(monkeypatch,
         passkey=object(),
     )
     assert seen["require_password"] is protected
+
+
+@pytest.mark.parametrize(
+    ("protected", "with_ke3", "require_password"),
+    [(False, False, False), (False, True, True), (True, False, True)],
+)
+async def test_closing_or_claiming_keeps_the_password_proof_under_protection(
+    monkeypatch, protected, with_ke3, require_password
+):
+    """Account close and claim permission: the same rule. A sent KE3 is always checked."""
+    from types import SimpleNamespace
+
+    from app.api import auth as auth_api
+
+    reservation = admission.AuthReservation(
+        "owner", "account", "account_close", protected=protected
+    )
+    seen: dict[str, object] = {}
+
+    async def verify(*_args, require_password, opaque, **_kwargs):
+        seen.update(require_password=require_password, opaque=opaque)
+        return auth_api.VerifiedReauth(uuid.uuid4(), 1, None, False, None)
+
+    monkeypatch.setattr(auth_api, "admit_authenticated", AsyncMock(return_value=reservation))
+    monkeypatch.setattr(auth_api, "passkey_is_only_factor", AsyncMock(return_value=True))
+    monkeypatch.setattr(auth_api, "_verify_reauth_passkey", AsyncMock(return_value=object()))
+    monkeypatch.setattr(auth_api, "verify_reauth", verify)
+    monkeypatch.setattr(auth_api, "kdf_family_options", lambda *_: {})
+    user = SimpleNamespace(id=uuid.uuid4(), token_version=1, opaque_record=b"record")
+    current = SimpleNamespace(user=user, user_id=user.id, token_version=1)
+    proof = SimpleNamespace(opaque_ceremony_id="c" * 32, opaque_ke3="k") if with_ke3 else None
+
+    monkeypatch.setattr(auth_api, "auth_finish", AsyncMock(return_value=True))
+
+    async def prepare():
+        await auth_api.prepare_mutation_reauthentication(
+            object(),
+            current,
+            request=object(),
+            password=None,
+            totp_code=None,
+            purpose="close_account",
+            redis=object(),
+            redis_degraded=False,
+            owner_proof=proof,
+            passkey=object(),
+        )
+
+    if require_password and not with_ke3:
+        # Nothing stands in for the password proof: refused before the passkey is checked.
+        with pytest.raises(HTTPException) as refused:
+            await prepare()
+        assert refused.value.status_code == 400
+        assert refused.value.detail == "password_required"
+        assert seen == {}
+        return
+    await prepare()
+    assert seen["require_password"] is require_password
+    assert (seen["opaque"] is not None) is with_ke3
+
+
+async def test_a_passkey_alone_gets_no_bulk_receipt_under_protection(monkeypatch):
+    """``POST /auth/step-up``'s passkey branch is refused under protection, before the
+    passkey is checked, and the reservation is cancelled."""
+    from types import SimpleNamespace
+
+    from app.api import auth as auth_api
+    from app.schemas.recent_auth import StepUpRequest
+    from app.services import passkeys
+    from app.services import recent_auth as recent
+
+    reservation = admission.AuthReservation("owner", "account", "bulk_step_up", protected=True)
+    finish = AsyncMock(return_value=True)
+    verify_step_up = AsyncMock()
+    monkeypatch.setattr("app.deps.require_family_access", AsyncMock())
+    monkeypatch.setattr(recent, "credential_fingerprint", AsyncMock(return_value=b"f"))
+    monkeypatch.setattr(passkeys, "_check_authentication_payload", lambda *_a, **_k: None)
+    monkeypatch.setattr(passkeys, "verify_step_up", verify_step_up)
+    monkeypatch.setattr(auth_api, "admit_authenticated", AsyncMock(return_value=reservation))
+    monkeypatch.setattr(auth_api, "auth_finish", finish)
+    req = StepUpRequest(
+        family_id=uuid.uuid4(),
+        purpose="bulk_egress",
+        passkey_handle="h",
+        credential={"id": "dGVzdA"},
+    )
+    request = SimpleNamespace(body=AsyncMock(return_value=b"{}"))
+    current = SimpleNamespace(user=SimpleNamespace(totp_enabled=False))
+
+    with pytest.raises(HTTPException) as refused:
+        await auth_api.step_up(req, request, current, object(), object(), False)
+    assert refused.value.status_code == 400
+    assert refused.value.detail["code"] == "reauth_failed"
+    verify_step_up.assert_not_awaited()
+    assert finish.await_args.kwargs["outcome"] == "cancelled"
