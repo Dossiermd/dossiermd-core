@@ -27,7 +27,7 @@ import { normalizeSleepEntry, summarise } from "@/lib/sleep";
 import { initialReportSections, REPORT_SECTION_KEYS } from "@/lib/report";
 import { clampMeasurementWindow, measurementFetchBounds } from "@/lib/timeRange";
 import { ageInYears } from "@/lib/age";
-import { effectiveTimeZone, today } from "@/lib/utils";
+import { effectiveTimeZone } from "@/lib/utils";
 import { cycleStatus } from "@/lib/treatment";
 import { formatDistance, sessionDistanceM, sessionDurationSeconds } from "@/lib/workouts";
 import type {
@@ -48,7 +48,7 @@ import type {
   ReportWorkout,
   WorkoutSession,
 } from "@/lib/types";
-import { toWorkoutSession, type LoadedRows, type MemberRow } from "./datasets";
+import { type DocumentRow, toWorkoutSession, type LoadedRows, type MemberRow } from "./datasets";
 import type { BootPayload } from "./contract";
 import { archiveMeasurement, archiveMeasurementPolicy } from "./measurement";
 import { archivedReference, foodInterpretationFor } from "./nutrientReference";
@@ -182,7 +182,7 @@ export function buildReport(rows: LoadedRows, opts: BuildReportOptions = {}): Re
         endExclusiveMs: measurementEnd == null ? null : Date.parse(measurementEnd), tz: zone },
     }),
     people: Object.fromEntries(
-      members.map((m) => [m.id, { name: m.display_name, age: ageInYears(m, today())?.years ?? null, sex: m.sex }]),
+      members.map((m) => [m.id, { name: m.display_name, age: ageInYears(m, generatedAt.slice(0, 10))?.years ?? null, sex: m.sex }]),
     ),
     measurement_counts: opts.measurementsComplete === false ? undefined : { total: measurementRows.length, included, excluded: measurementRows.length - included },
     measurement_excluded_unconvertible: measurementRows.length - included,
@@ -575,20 +575,37 @@ function assessmentsOf(rows: LoadedRows, ids: Set<string>): ReportAssessment[] {
 }
 
 function documentsOf(rows: LoadedRows, ids: Set<string>): ReportDocument[] {
-  const collections = new Map((rows.collections ?? []).map((c) => [c.id, c]));
+  // Privacy follows the links, as on the server (`app/services/private_egress.py`): a file linked
+  // to a private record, or one this copy can't resolve, stays out.
+  const openRecords = new Map(
+    (rows.records ?? []).filter((r) => !r.exclude_from_processing).map((r) => [r.id, r.member_id]),
+  );
+  const linksOpen = (row: { member_id: string; linked_record_ids?: string[] | null }) =>
+    (row.linked_record_ids ?? []).every((id) => openRecords.get(id) === row.member_id);
+  const allCollections = new Map((rows.collections ?? []).map((c) => [c.id, c]));
+  const isOpen = (d: DocumentRow) => {
+    const c = d.collection_id ? allCollections.get(d.collection_id) : undefined;
+    return !d.exclude_from_processing && linksOpen(d) && (!c || linksOpen(c));
+  };
+  // A study holding anything private keeps its name out; its other files are listed one by one.
+  const mixed = new Set((rows.documents ?? []).filter((d) => !isOpen(d)).map((d) => d.collection_id));
+  const collections = new Map(
+    [...allCollections].filter(([id, c]) => c.document_type === "imaging" && !mixed.has(id)),
+  );
   const studies = new Map<string, ReportDocument>();
   const out: ReportDocument[] = [];
   const kept = (rows.documents ?? [])
     .filter((d) => ids.size === 0 || ids.has(d.member_id))
     // Tier-2 documents never ride a report — the file bytes never do either, only this
     // metadata (hand out a share link for the file itself).
-    .filter((d) => !d.exclude_from_processing)
+    .filter(isOpen)
     // A file the security check removed is left out, as the server's report does
     // (`app/services/report_share.py`, scan_status != blocked); a pending one stays.
     .filter((d) => d.scan_status !== "blocked")
     .sort(byDesc((d) => d.document_date ?? ""));
   for (const d of kept) {
-    // One line per scan study, not one per image slice. TWIN: the server's report
+    // One line per scan study, not one per image slice; any other folder keeps its
+    // files apart. TWIN: the server's report
     // (`app/services/report_share.py`).
     const study = d.collection_id ? collections.get(d.collection_id) : undefined;
     const listed = study && studies.get(study.id);

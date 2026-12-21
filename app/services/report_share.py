@@ -33,7 +33,13 @@ from app.localization import is_valid_timezone
 from app.models.assessment import Assessment
 from app.models.audit import AuditAction
 from app.models.cycle import CycleLog
-from app.models.document import Document, DocumentCollection, RecordDocumentLink, ScanStatus
+from app.models.document import (
+    Document,
+    DocumentCollection,
+    DocumentType,
+    RecordDocumentLink,
+    ScanStatus,
+)
 from app.models.episode import Episode
 from app.models.exercise import WorkoutExercise, WorkoutSession, WorkoutSet
 from app.models.family import FamilyMember
@@ -1721,13 +1727,18 @@ async def assemble_report(
                         DocumentCollection.family_id == family_id,
                         DocumentCollection.member_id == member_id,
                         DocumentCollection.id.in_({d.collection_id for d in drows}),
+                        DocumentCollection.document_type == DocumentType.imaging,
+                        # A study holding anything private keeps its name out of the report; its
+                        # other files are then listed one by one.
+                        _original_filter("document_collections"),
                     )
                 )
             ).scalars()
         }
         studies: dict[uuid.UUID, ReportDocumentItem] = {}
         for d in drows:
-            # One line per scan study, not one per image slice. TWIN: the offline viewer's
+            # One line per scan study, not one per image slice; any other folder keeps
+            # its files apart. TWIN: the offline viewer's
             # `documentsOf` (viewer/src/data/report.ts).
             study = collections.get(d.collection_id) if d.collection_id else None
             if study is not None and study.id in studies:

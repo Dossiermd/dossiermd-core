@@ -172,25 +172,20 @@ async def test_condition_scoped_report_only_includes_that_condition(client):
     assert filenames == {"asthma-spiro.pdf"}  # only its linked document
 
 
-@pytest.mark.asyncio
-async def test_report_lists_a_scan_study_once_not_per_slice(client):
-    token, unit_id, self_id = await _ctx(client, "report-study@example.com")
-    await _upload(client, token, unit_id, self_id, "letter.pdf")
-    files = [("files", (f"IM{i:04}.pdf", b"%PDF-1.4 slice", "application/pdf")) for i in range(4)]
+async def _folder(client, token, unit_id, self_id, name, document_type):
     made = await client.post(
         f"/families/{unit_id}/collections",
-        files=files,
-        data={"member_id": self_id, "name": "Knee MRI", "document_type": "imaging"},
+        files=[
+            ("files", (f"{name}-{i}.pdf", b"%PDF-1.4 page", "application/pdf")) for i in range(3)
+        ],
+        data={"member_id": self_id, "name": name, "document_type": document_type},
         headers=_auth(token),
     )
     assert made.status_code == 201, made.text
-    slices = made.json()["documents"]
-    # A private slice stays out of the study's total.
-    async with db.SessionLocal() as session:
-        hidden = await session.get(Document, uuid.UUID(slices[0]["id"]))
-        hidden.exclude_from_processing = True
-        await session.commit()
+    return made.json()["documents"]
 
+
+async def _shared_documents(client, token, unit_id, self_id):
     link = await mint_report_link(
         client,
         unit_id,
@@ -200,11 +195,39 @@ async def test_report_lists_a_scan_study_once_not_per_slice(client):
     )
     content = await report_content(client, _token(link.json()["url"]))
     assert content.status_code == 200, content.text
-    documents = {d["display_name"] or d["filename"]: d for d in content.json()["documents"]}
-    assert set(documents) == {"letter.pdf", "Knee MRI"}
-    assert len(content.json()["documents"]) == 2
-    assert documents["Knee MRI"]["document_type"] == "imaging"
-    assert documents["Knee MRI"]["size_bytes"] == sum(d["size_bytes"] for d in slices[1:])
+    return content.json()["documents"]
+
+
+@pytest.mark.asyncio
+async def test_report_lists_a_scan_study_once_not_per_slice(client):
+    token, unit_id, self_id = await _ctx(client, "report-study@example.com")
+    slices = await _folder(client, token, unit_id, self_id, "Knee MRI", "imaging")
+    # Only a scan is one item: the files of any other folder are separate documents.
+    await _folder(client, token, unit_id, self_id, "Letters", "letter")
+
+    documents = await _shared_documents(client, token, unit_id, self_id)
+    assert sorted(d["display_name"] or d["filename"] for d in documents) == [
+        "Knee MRI",
+        "Letters-0.pdf",
+        "Letters-1.pdf",
+        "Letters-2.pdf",
+    ]
+    study = next(d for d in documents if d["display_name"] == "Knee MRI")
+    assert study["document_type"] == "imaging"
+    assert study["size_bytes"] == sum(d["size_bytes"] for d in slices)
+
+
+@pytest.mark.asyncio
+async def test_report_never_names_a_study_that_holds_a_private_file(client):
+    token, unit_id, self_id = await _ctx(client, "report-private-study@example.com")
+    slices = await _folder(client, token, unit_id, self_id, "Scan", "imaging")
+    async with db.SessionLocal() as session:
+        (await session.get(Document, uuid.UUID(slices[0]["id"]))).exclude_from_processing = True
+        await session.commit()
+
+    documents = await _shared_documents(client, token, unit_id, self_id)
+    assert sorted(d["filename"] for d in documents) == ["Scan-1.pdf", "Scan-2.pdf"]
+    assert all(d["display_name"] is None for d in documents)
 
 
 @pytest.mark.asyncio

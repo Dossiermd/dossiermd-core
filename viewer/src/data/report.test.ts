@@ -543,6 +543,41 @@ it("lists a scan study once, not once per slice", () => {
   }]);
 });
 
+describe("a study or link that touches something private", () => {
+  const slice = { ...FIXTURES.documents.find((d) => d.collection_id)!, linked_record_ids: [] };
+  const study = { ...FIXTURES.collections[0], linked_record_ids: [] };
+  const two = { ...slice, id: "slice-2", filename: "knee-mri-0002.dcm" };
+  const listed = (rows: Partial<typeof FIXTURES>) => buildReport({ ...FIXTURES, ...rows },
+    { memberIds: [MAYA], sections: ["documents"] }).documents.map((d) => d.display_name || d.filename);
+
+  it("lists the open slices by file, never by the study's name, when one slice is private", () => {
+    expect(listed({ documents: [slice, { ...two, exclude_from_processing: true }], collections: [study] }))
+      .toEqual([slice.display_name || slice.filename]);
+  });
+
+  it("keeps the files of an ordinary folder apart", () => {
+    expect(listed({ documents: [slice, two], collections: [{ ...study, document_type: "letter" }] })).toHaveLength(2);
+  });
+
+  it("leaves out a file linked to a private or unknown record, directly or through its study", () => {
+    const record = FIXTURES.records.find((r) => r.member_id === MAYA)!;
+    const open = { ...record, id: "open", exclude_from_processing: false };
+    const secret = { ...record, id: "secret", exclude_from_processing: true };
+    const linked = (id: string) => ({ records: [open, secret], collections: [study], documents: [{ ...slice, linked_record_ids: [id] }] });
+    expect(listed(linked("open"))).toEqual([study.name]);
+    expect(listed(linked("secret"))).toEqual([]);
+    expect(listed(linked("gone"))).toEqual([]);
+    expect(listed({ records: [open, secret], documents: [slice], collections: [{ ...study, linked_record_ids: ["secret"] }] })).toEqual([]);
+  });
+});
+
+it("reads a person's age on the export date, not on the day the archive is opened", () => {
+  const maya = FIXTURES.members.find((m) => m.id === MAYA)!;
+  const r = buildReport({ ...FIXTURES, members: [{ ...maya, birth_date: "2000-06-01", birth_year: 2000 }] },
+    { memberIds: [MAYA], sections: ["measurements"], generatedAt: "2016-07-01T10:00:00Z" });
+  expect(r.people?.[MAYA].age).toBe(16);
+});
+
 describe("section policy offline", () => {
   // Independently literal (not read from the shared fixture).
   const SAFE = ["profile", "records", "measurements", "labs", "supplements", "treatments", "lifestyle", "exercise", "sleep", "documents"];

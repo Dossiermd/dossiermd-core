@@ -64,7 +64,8 @@ export const REPORT_SECTION_DATASETS: Record<ReportSection, DatasetKey[]> = {
   sleep: ["sleep_entries"],
   assessments: ["assessments"],
   cycle: ["cycle_logs"],
-  documents: ["documents", "collections"],
+  // Records too: a file linked to a private record is private.
+  documents: ["documents", "collections", "records"],
 };
 
 /** Read for every report, whatever the sections: the report is ABOUT people. */
