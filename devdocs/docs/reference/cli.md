@@ -39,7 +39,7 @@ The `api` and `worker` containers have a read-only root filesystem. Write output
 
 | Group | Commands |
 | --- | --- |
-| [Setting up a server](#setting-up-a-server) | `doctor`, `bootstrap-owner`, `server-fingerprint` |
+| [Setting up a server](#setting-up-a-server) | `doctor`, `bootstrap-owner`, `claim-link`, `server-fingerprint` |
 | [Keys](#keys) | `gen-key`, `rewrap-master`, `rotate-dek`, `revoke-active-tno-window`, `create-canary` |
 | [Backup and restore](#backup-and-restore) | `backup`, `restore`, `restore-status`, `reapply-erasures`, `erasure-ledger-index`, `regional-restore` |
 | [Export and archive](#export-and-archive) | `export`, `archive`, `import-archive` |
@@ -73,6 +73,18 @@ python -m app.cli bootstrap-owner
 ```
 
 Prints a link, built from `DM_WEB_BASE_URL`, that opens the sign-up page for the installation's first owner, even while `DM_SIGNUP_MODE=invite` closes sign-up. The link works once and expires after an hour; a new link replaces the previous one. Refuses, and the link stops working, once any account owns a family: that owner invites everyone else. Issuing and using a link are both recorded in the audit log. The token is in the link's fragment, so it never reaches a server or proxy log, and only its digest is stored.
+
+### `claim-link`
+
+```bash
+python -m app.cli claim-link --family <id>
+```
+
+| Flag | Required | Meaning |
+| --- | --- | --- |
+| `--family` | yes | The id of a family restored from an encrypted backup |
+
+Prints a link, built from `DM_WEB_BASE_URL`, that lets one person take over a family restored with `restore`. A restored family has no logins, so this is how anyone gets back in. The person signs in to their own account on this installation, opens the link and types the family's recovery phrase. Their browser checks the phrase, opens the family's keys and writes its own copy, and they become the family's owner. The restored family replaces the family their account holds now, which is deleted in the same step; that is refused when anyone else has a login on the family being replaced. The page asks for the password, second factor and a typed `DELETE`, as deleting a family does. The link works once and expires after 24 hours; a new link replaces the previous one. Refuses a restored family that someone already has a login on. Issuing and using a link are both recorded in the audit log. The token is in the link's fragment, and only its digest is stored. The phrase and password never leave the browser.
 
 ### `server-fingerprint`
 

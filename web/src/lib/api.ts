@@ -1580,6 +1580,10 @@ export const api = {
     request<Schemas["MemberPublicKeyOut"][]>(`/units/${seg(familyId)}/member-keys/public`),
   shareMemberKey: (familyId: string, body: Schemas["MemberKeyWrapIn"]) =>
     request<Schemas["MemberKeyWrapOut"]>(`/units/${seg(familyId)}/member-keys`, { method: "POST", body, retry: false }),
+  familyClaimStart: (body: Schemas["FamilyClaimStartIn"]) =>
+    request<Schemas["FamilyClaimStartOut"]>("/family-claims/start", { method: "POST", body, retry: false }),
+  familyClaimFinish: (body: Schemas["FamilyClaimFinishIn"]) =>
+    request<Schemas["FamilyClaimFinishOut"]>("/family-claims/finish", { method: "POST", body, retry: false }),
   opaqueRegister: async (params: {
     email: string;
     password: string;

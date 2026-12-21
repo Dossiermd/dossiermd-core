@@ -399,6 +399,14 @@ Three distinct guarantees — keep them distinct (`devdocs/docs/how-to/self-host
   `preflight_backup` streams bounded ciphertext/JSON in one refreshed snapshot;
   FS/S3 objects and DB document columns stream in chunks. Actual runtime and
   frozen/largest-corpus resource/recovery gates remain owner release evidence.
+- **`app/services/family_claim.py`** — getting into a restored family (which has no logins).
+  `claim-link --family` stores a hashed one-time token (24 h). `POST /family-claims/start`
+  (signed in) returns the recovery wrap and an X-Wing possession challenge; the browser opens the
+  family bundle with the phrase, seals and signs its own v3 wrap and proves possession
+  (`dm-claim-pop-v1`, web `tnoCrypto.claimPossessionProof`). `POST /family-claims/finish` is
+  re-authenticated like a family erase and, in one transaction, makes the claimant owner and
+  erases the claimant's own family (refused unless they are its sole login). Web only so far
+  (Android/iOS tracked as an issue).
 - **`app/security/recovery.py`** — the linchpin. A one-time **recovery phrase**
   (24-word BIP39 mnemonic = 256-bit entropy; words are just a friendlier,
   checksummed encoding — no security loss vs the old base32 code) feeds an

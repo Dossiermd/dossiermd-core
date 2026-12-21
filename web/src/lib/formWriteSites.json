@@ -2576,6 +2576,28 @@
     },
     {
       "platform": "backend",
+      "file": "app/api/units.py",
+      "adapter": "start_family_claim",
+      "method": "POST",
+      "path": "/family-claims/start",
+      "mode": "protocol",
+      "kind": null,
+      "reason": "X-security: restored-family claim challenge, nothing written",
+      "receiptScope": null
+    },
+    {
+      "platform": "backend",
+      "file": "app/api/units.py",
+      "adapter": "finish_family_claim",
+      "method": "POST",
+      "path": "/family-claims/finish",
+      "mode": "protocol",
+      "kind": null,
+      "reason": "X-security: restored-family claim with signed key copy and re-authenticated erase",
+      "receiptScope": null
+    },
+    {
+      "platform": "backend",
       "file": "app/api/v1/documents.py",
       "adapter": "upload_document",
       "method": "POST",

@@ -12,7 +12,7 @@ import secrets
 import uuid
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
-from typing import Any, cast
+from typing import Any, Literal, cast
 
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
@@ -90,6 +90,7 @@ from app.schemas import (
     MoveOutRequest,
     MoveOutResult,
     NutritionUnits,
+    PasskeyReauthRequest,
     RecoveryReissueOut,
     RecoveryReissueRequest,
     RecoveryVerifyRequest,
@@ -124,7 +125,7 @@ from app.security.tno_metadata import (
     open_tno_grant_cipher,
     persist_and_mask_member_name,
 )
-from app.services import auth_links, claim_grants
+from app.services import auth_links, claim_grants, family_claim
 from app.services import email_verification as ev
 from app.services import invitation_proof as ip
 from app.services.account_acceptance import UNDERAGE_INVITE_MESSAGE, require_adult_account
@@ -141,7 +142,8 @@ from app.services.email import (
     spawn_email,
 )
 from app.services.email_verification import email_status, trusted_email
-from app.services.erasure.cut import cut_person
+from app.services.erasure.cut import MembershipChangedError, cut_family, cut_person
+from app.services.erasure.preparation import prepare_erasure
 from app.services.idempotency import Replayed, form_endpoint, reserve
 from app.services.inbound_mail.retention import lock_user_inbound_families
 from app.services.integration_authority import family_actor_allowed
@@ -1994,6 +1996,139 @@ async def wrap_family_key_for_member(
         return await _wrap_family_key_for_member_body(family_id, req, current, session)
     finally:
         await auth_finish(redis, reservation, outcome="passed")
+
+
+class FamilyClaimStartIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    family_id: uuid.UUID
+    token: str = Field(min_length=20, max_length=128)
+
+
+class FamilyClaimStartOut(BaseModel):
+    family_id: uuid.UUID
+    key_epoch: int
+    pub_vault: str
+    recovery_wrapped: str
+    possession_challenge: str
+
+
+class FamilyClaimFinishIn(PasskeyReauthRequest):
+    """The claim, plus the erase of the family this login holds now: one account owns one
+    family, so the restored family replaces it. Re-authenticated like a family erase (the
+    password or an OPAQUE KE3, the enrolled second factor) with a typed ``confirm="DELETE"``."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    family_id: uuid.UUID
+    token: str = Field(min_length=20, max_length=128)
+    key_epoch: int = Field(ge=1)
+    wrapped_vk: str = Field(min_length=1, max_length=4096)
+    signature: str = Field(min_length=1, max_length=256)
+    possession_proof: str = Field(min_length=43, max_length=44)
+    replace_family_id: uuid.UUID
+    password: str = Field(default="", max_length=1024, repr=False)
+    totp_code: str | None = Field(default=None, max_length=32)
+    confirm: str
+
+
+class FamilyClaimFinishOut(BaseModel):
+    family_id: uuid.UUID
+
+
+@router.post("/family-claims/start", response_model=FamilyClaimStartOut)
+async def start_family_claim(
+    req: FamilyClaimStartIn,
+    request: Request,
+    current: CurrentUser = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+    redis: Any = Depends(get_redis),
+) -> FamilyClaimStartOut:
+    """Open a family restored from a backup with the operator's one-time link: check the link
+    (not spent here) and return the family's phrase-wrapped keys plus a possession challenge
+    for this login. The recovery phrase is used on the device only."""
+    reservation = await admit_authenticated(redis, current, request, "credential_change")
+    outcome: Literal["failed", "passed"] = "failed"
+    try:
+        out = await family_claim.start(session, current.user, req.family_id, req.token)
+        await session.commit()
+        outcome = "passed"
+        return FamilyClaimStartOut(**out)
+    finally:
+        await auth_finish(redis, reservation, outcome=outcome)
+
+
+@router.post(
+    "/family-claims/finish",
+    response_model=FamilyClaimFinishOut,
+    status_code=status.HTTP_201_CREATED,
+)
+async def finish_family_claim(
+    req: FamilyClaimFinishIn,
+    request: Request,
+    current: CurrentUser = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+    redis: Any = Depends(get_redis),
+    redis_degraded: bool = Depends(get_redis_degraded),
+    dispatcher: TaskDispatcher = Depends(get_dispatcher),
+) -> FamilyClaimFinishOut:
+    """Spend the link: check the possession proof and the signed key copy, make this login the
+    restored family's owner, and erase the family it held until now in the same transaction.
+    Refused unless that family is this login's only one and it is its only login."""
+    if req.confirm != "DELETE":
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "type DELETE to confirm")
+    if req.replace_family_id == req.family_id:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, family_claim.CLAIM_INVALID)
+    proof = await prepare_reauth(
+        redis,
+        current,
+        request,
+        session,
+        "family_erase",
+        req.password,
+        req.totp_code,
+        family_id=req.replace_family_id,
+        degraded=redis_degraded,
+        owner_proof=req,
+        passkey=reauth_passkey(req),
+        passkey_factor=True,
+    )
+    try:
+        # The restored family has no logins, so the preparation adds nobody for it; naming it
+        # takes both crypto locks in one sorted step.
+        async with prepare_erasure(session, family_ids=[req.replace_family_id, req.family_id]):
+            current.user = await lock_credential_user(
+                session, current.user_id, token_version=current.token_version
+            )
+            await recheck_owner_session(session, current, proof)
+            link_epoch = auth_links.auth_credential_epoch(current.user)
+            await recheck_reauth(session, current.user, proof)
+            await family_claim.require_sole_family(session, current.user.id, req.replace_family_id)
+            await family_claim.finish(
+                session,
+                current.user,
+                req.family_id,
+                req.token,
+                key_epoch=req.key_epoch,
+                wrapped_vk=req.wrapped_vk,
+                signature=req.signature,
+                possession_proof=req.possession_proof,
+            )
+            await cut_family(
+                session,
+                req.replace_family_id,
+                requested_by=current.user.id,
+                via="self",
+                actor_id=str(current.user.id),
+            )
+    except MembershipChangedError:
+        raise HTTPException(409, "Your family access changed. Please try again.") from None
+    await session.commit()
+    await auth_links.invalidate_changed_auth_links(redis, current.user, link_epoch)
+    await wake_erasure_safely(dispatcher)
+    await publish_change(redis, req.family_id, "memberships")
+    await publish_user_change(redis, current.user.id, "profile")
+    return FamilyClaimFinishOut(family_id=req.family_id)
 
 
 async def _wrap_family_key_for_member_body(

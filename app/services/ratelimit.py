@@ -2643,6 +2643,8 @@ def limiter_registry(settings: Settings) -> Mapping[str, LimiterDefinition]:
         ("family_erase", "app.api.family_erase.erase", True),
         # Erasing one person re-authenticates like a family erase.
         ("family_erase", "app.api.members.delete_member", True),
+        # Claiming a restored family erases the claimant's own, re-authenticated the same way.
+        ("family_erase", "app.api.units.finish_family_claim", True),
         ("recovery_reissue", "app.api.units.reissue_unit_recovery_phrase", True),
         ("security_read", "app.api.passkeys.list_passkeys", False),
         ("security_read", "app.api.users.security_activity", False),
@@ -3282,6 +3284,13 @@ def limiter_registry(settings: Settings) -> Mapping[str, LimiterDefinition]:
         (("app.api.erasure.leave_family", "app.services.moveout.prepare_move_out"), mutation_node),
         (
             ("app.api.family_erase.erase", "app.services.erasure.preparation.prepare_erasure"),
+            mutation_node,
+        ),
+        (
+            (
+                "app.api.units.finish_family_claim",
+                "app.services.erasure.preparation.prepare_erasure",
+            ),
             mutation_node,
         ),
         (
@@ -4124,6 +4133,7 @@ def _tno_auth_bindings(definitions: dict[str, LimiterDefinition]) -> None:
     for cred_ep in (
         "app.api.opaque_auth.configure_strict_tno",
         "app.api.units.wrap_family_key_for_member",
+        "app.api.units.start_family_claim",
         "app.api.opaque_auth.opaque_change_password_finish",
     ):
         strict_admit = (
