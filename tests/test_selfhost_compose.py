@@ -18,7 +18,7 @@ TEXT = (ROOT / "compose.selfhost.yml").read_text(encoding="utf-8")
 COMPOSE = yaml.safe_load(TEXT)
 SERVICES = COMPOSE["services"]
 NETWORKS = COMPOSE["networks"]
-ONE_SHOT = {"migrate", "ollama-pull"}
+ONE_SHOT = {"migrate", "ollama-pull", "restore", "restore-runner"}
 
 
 def test_only_the_edge_publishes_ports() -> None:
@@ -36,7 +36,9 @@ def test_every_long_running_service_comes_back_after_a_reboot() -> None:
             assert service.get("restart") == "unless-stopped", name
 
 
-@pytest.mark.parametrize("name", ["api", "worker", "migrate", "kms", "parser-runner", "edge"])
+@pytest.mark.parametrize(
+    "name", ["api", "worker", "migrate", "kms", "parser-runner", "edge", "restore-runner"]
+)
 def test_the_built_containers_are_hardened(name: str) -> None:
     service = SERVICES[name]
     assert service["read_only"] is True
@@ -69,6 +71,36 @@ def test_the_parser_sidecar_runs_the_process_runtime_as_a_non_root_user() -> Non
     assert re.search(r"^USER 10001:10001$", runtime, re.M)
     assert "USER" not in sidecar
     assert "ENV DM_PARSER_RUNTIME=process" in sidecar
+
+
+def test_the_restore_runner_has_no_network_and_no_secrets() -> None:
+    runner = SERVICES["restore-runner"]
+    assert runner["network_mode"] == "none"
+    assert "networks" not in runner
+    assert "env_file" not in runner and "environment" not in runner
+    assert runner["pids_limit"] and runner["mem_limit"]
+    assert runner["profiles"] == ["restore"]
+    # The socket volume is the one thing it shares, and only with the restore job.
+    assert runner["volumes"] == ["restore-socket:/run/dossiermd-restore-runner"]
+    sharers = {
+        name
+        for name, s in SERVICES.items()
+        if any(str(v).startswith("restore-socket:") for v in s.get("volumes") or [])
+    }
+    assert sharers == {"restore-runner", "restore"}
+
+
+def test_the_restore_job_uses_the_runner_and_never_starts_on_its_own() -> None:
+    job = SERVICES["restore"]
+    assert job["extends"] == "worker"
+    assert job["profiles"] == ["restore"]
+    assert job["restart"] == "no"
+    assert job["entrypoint"] == ["python", "-m", "app.cli", "restore"]
+    assert job["environment"]["DM_RESTORE_RUNNER_SOCKET"] == (
+        "/run/dossiermd-restore-runner/runner.sock"
+    )
+    assert "${DM_RESTORE_DIR:-./restore}:/restore:ro" in job["volumes"]
+    assert job["depends_on"]["restore-runner"]["condition"] == "service_started"
 
 
 def test_the_api_and_worker_reach_the_sidecar() -> None:
@@ -121,6 +153,7 @@ def test_no_secret_has_a_published_fallback() -> None:
         ("parser-runner", "DM_IMAGE_PARSER_SIDECAR"),
         ("recovery-hsm", "DM_IMAGE_RECOVERY_HSM"),
         ("ai", "DM_IMAGE_AI"),
+        ("restore-runner", "DM_IMAGE_RESTORE_RUNNER"),
     ],
 )
 def test_every_built_image_can_be_a_published_one(name: str, variable: str) -> None:
@@ -131,7 +164,7 @@ def test_every_built_image_can_be_a_published_one(name: str, variable: str) -> N
 
 def test_pulled_images_are_pinned_by_digest() -> None:
     for name, service in SERVICES.items():
-        if "build" not in service:
+        if "build" not in service and "extends" not in service:
             assert "@sha256:" in service["image"], name
 
 

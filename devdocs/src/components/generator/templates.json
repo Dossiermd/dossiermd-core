@@ -443,7 +443,8 @@
             "DM_IMAGE_API=ghcr.io/dossiermd/dossiermd-api:{{release}}",
             "DM_IMAGE_EDGE=ghcr.io/dossiermd/dossiermd-edge:{{release}}",
             "DM_IMAGE_KMS=ghcr.io/dossiermd/dossiermd-kms:{{release}}",
-            "DM_IMAGE_PARSER_SIDECAR=ghcr.io/dossiermd/dossiermd-parser-sidecar:{{release}}"
+            "DM_IMAGE_PARSER_SIDECAR=ghcr.io/dossiermd/dossiermd-parser-sidecar:{{release}}",
+            "DM_IMAGE_RESTORE_RUNNER=ghcr.io/dossiermd/dossiermd-restore-runner:{{release}}"
           ]
         },
         {

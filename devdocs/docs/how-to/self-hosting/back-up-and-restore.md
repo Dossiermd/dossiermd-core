@@ -223,31 +223,53 @@ zero-standing-key family is restored as one: the server writes only the copy wra
 phrase and the family's public keys. Record ids stay the same, because
 each encrypted field is bound to its record's id.
 
-```bash
-python -m app.cli restore --in family-backup.zip
-```
+Run it with the `restore` job of the Compose file. The job checks the backup in a separate,
+locked-down container before it derives any key or writes anything; see
+[ADR-0072](/adr/0072-compose-restore-runner).
 
-The command asks for the phrase without echoing it. In a script, pass `--recovery-code -` and
-the phrase on standard input, or `--recovery-code @phrase.txt`: a phrase typed on the command
-line lands in shell history and in the process list.
+1. If you run published images, add the restore runner's image to `.env` beside the others:
 
-:::note[The restore runner is not part of the Compose stack]
-`restore` treats the backup as untrusted input. It checks the whole file inside a separate,
-isolated container before it derives any key or writes anything. That runner needs:
+   ```bash
+   DM_IMAGE_RESTORE_RUNNER=ghcr.io/dossiermd/dossiermd-restore-runner:<version>
+   ```
 
-- an image built from [`restore_runner/Dockerfile`](gh:restore_runner/Dockerfile), named in
-  `DM_RESTORE_RUNNER_IMAGE` by its digest (`repository@sha256:…` or `sha256:…`);
-- a Docker engine with cgroup v2, user-namespace remapping and seccomp, at
-  `/run/dossiermd-parser-engine/docker.sock`, and the Docker CLI at `/usr/bin/docker`;
-- the directory `/run/dossiermd-restore` and a spool directory in `DM_RESTORE_SPOOL_DIR`, both
-  mode `0700`, with 10 GiB free.
+   If you build from the checkout instead, build the restore runner once:
 
-The API and worker containers have none of these, so `restore` run there stops with
-`error: backup restore failed.` We do not yet provide a supported way to run the restore runner
-with Docker Compose. Until we do, keep database dumps as your disaster-recovery copy, and use
-portable archives to move a family. The design is in
-[`app/backup/runner.py`](gh:app/backup/runner.py).
-:::
+   ```bash
+   docker compose --profile restore build restore-runner
+   ```
+
+2. Put the backup in a folder named `restore` beside the Compose file. The job runs as user id
+   10001 and reads the folder read-only:
+
+   ```bash
+   sudo install -d -o 10001 -m 0700 restore
+   sudo install -o 10001 -m 0600 family-backup.zip restore/
+   ```
+
+   Another folder works too: name it in `DM_RESTORE_DIR` in `.env`.
+
+3. Run the restore:
+
+   ```bash
+   docker compose --profile restore run --rm restore --in /restore/family-backup.zip
+   ```
+
+   The command asks for the family's recovery phrase without echoing it. In a script, add `-T`
+   after `run` and pass `--recovery-code -` with the phrase on standard input: a phrase typed on
+   the command line lands in shell history and in the process list. Restore needs 10 GiB free
+   on the disk that holds Docker's volumes.
+
+4. When it prints `restored family <id>`, delete the backup from the folder:
+
+   ```bash
+   sudo rm restore/family-backup.zip
+   ```
+
+If the restore runner cannot be reached, the command stops with `error: backup restore failed.`
+It never checks a backup anywhere else. Outside Compose, the command starts the runner as a
+container of its own: see `DM_RESTORE_RUNNER_IMAGE` in [Configuration
+settings](../../reference/configuration.md#backup-and-restore).
 
 What the command does, and refuses:
 
