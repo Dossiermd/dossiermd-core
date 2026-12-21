@@ -126,6 +126,12 @@ def test_the_worker_takes_no_proxy_requests() -> None:
     assert worker["DM_TRUSTED_PROXY_PEERS"] == ""
 
 
+def test_caddy_has_no_admin_api() -> None:
+    # The API shares the server's loopback; Caddy's admin endpoint would let it swap the config.
+    caddyfile = (ROOT / "deploy" / "edge" / "Caddyfile").read_text()
+    assert re.search(r"^\{\n(?:\t#[^\n]*\n)*\tadmin off\n", caddyfile, re.M)
+
+
 def test_the_parts_listen_on_loopback_only() -> None:
     argv = supervisor.commands()
     for name in ("kms", "api"):
@@ -156,6 +162,8 @@ def test_the_written_env_passes_the_production_checks(tmp_path, monkeypatch) -> 
     container = dotenv | {
         k: interpolate(str(v)) for k, v in SERVICES["server"]["environment"].items()
     }
+    # No parser runs without the `documents` profile, so parsing starts switched off.
+    assert container["DM_PARSER_SANDBOX"] == "false"
     api = supervisor.app_env(container, "api")
     for name in [k for k in __import__("os").environ if k.startswith("DM_")]:
         monkeypatch.delenv(name)

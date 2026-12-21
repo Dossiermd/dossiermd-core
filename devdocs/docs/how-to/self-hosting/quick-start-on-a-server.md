@@ -64,8 +64,7 @@ docker compose exec server dossiermd-server bootstrap-owner
 The first command starts the three containers and waits until the server answers; the database
 migrations run inside it before the API starts. The second makes you the owner of the
 installation, as [step 5 of the full
-install](install-on-a-server.md#5-create-the-first-accounts) describes. `dossiermd-server` runs any operator command, for
-example `docker compose exec server dossiermd-server doctor`.
+install](install-on-a-server.md#5-create-the-first-accounts) describes.
 
 Open `https://app.example.com` and sign up.
 
@@ -96,6 +95,30 @@ stops, so Docker restarts it:
 The container may only switch users: it has no other capability, and its file system is
 read-only. [ADR-0071](/adr/0071-three-container-quick-start) explains the trade against the full
 setup, where the key service is a container of its own.
+
+## Operator commands, backups and upgrades
+
+The other guides are written for the full setup, with separate `api`, `worker` and `kms`
+containers. On the quick start:
+
+- **Operator commands.** Where a guide runs `docker compose exec worker python -m app.cli …` or
+  `docker compose run --rm worker python -m app.cli …`, run
+  `docker compose exec server dossiermd-server …` instead, for example
+  `docker compose exec server dossiermd-server doctor` or
+  `docker compose exec server dossiermd-server backup --family <family-id> --out /tmp/family-backup.zip`.
+  It runs the command as the API's user, with the API's settings, so it can reach the key
+  service. Don't run plain `docker compose exec server python …`: that runs as root, beside the
+  master key.
+- **Copying files in and out.** Use the server's `/tmp`, for example
+  `docker compose exec -T server cat /tmp/family-backup.zip > family-backup.zip`.
+- **Database backups.** The `db` container is the same as in the full setup, so
+  [Back up and restore](back-up-and-restore.md) applies as written for `pg_dump`.
+- **Upgrades.** The migrations run every time the server starts. Get the new image
+  (`docker compose pull` or `docker compose build`) and run `docker compose up -d --wait`.
+- **Restoring a database dump and rotating the master key.** These guides stop the API and run
+  commands beside a separate key service, which the quick start can't do. Switch to the full
+  setup for them (below). Both setups use the same `.env` and database, so you can switch back
+  afterwards.
 
 ## Move to the full setup
 

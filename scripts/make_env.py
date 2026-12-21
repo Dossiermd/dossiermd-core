@@ -105,6 +105,9 @@ def answers_to_settings(answers: argparse.Namespace) -> dict[str, str]:
         "DM_ADMIN_HOST": answers.admin_host,
         "DM_ACCOUNT_POLICY_CONTROLLER": answers.controller,
     }
+    if answers.quick_start:
+        # Reading documents is the opt-in `documents` profile; without it there is no parser.
+        values["DM_PARSER_SANDBOX"] = "false"
     if answers.terms_url:
         values["DM_ACCOUNT_TERMS_URL"] = answers.terms_url
     if answers.privacy_url:

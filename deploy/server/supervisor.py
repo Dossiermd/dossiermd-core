@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import os
 import signal
+import socket
 import subprocess
 import sys
 import time
@@ -153,8 +154,21 @@ def _wait_ready(url: str, child: subprocess.Popen[bytes], timeout: float) -> Non
     raise SystemExit(f"{url} was not ready after {timeout:.0f} s")
 
 
+def _wait_listening(port: int, child: subprocess.Popen[bytes], timeout: float) -> None:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if child.poll() is not None:
+            raise SystemExit(f"port {port} stopped while starting")
+        try:
+            socket.create_connection(("127.0.0.1", port), timeout=3).close()
+            return
+        except OSError:
+            time.sleep(0.2)
+    raise SystemExit(f"nothing listened on port {port} after {timeout:.0f} s")
+
+
 def cli(args: list[str]) -> int:
-    """The operator CLI (python -m app.cli), as the API's user with the API's settings."""
+    """An operator command (python -m app.cli), as the API's user with the API's settings."""
     return subprocess.run(  # noqa: S603 - fixed argv, operator's own CLI arguments, no shell
         ["/usr/local/bin/python", "-m", "app.cli", *args],
         user=APP_USER,
@@ -188,6 +202,12 @@ def main() -> int:
     signal.signal(signal.SIGTERM, on_signal)
     signal.signal(signal.SIGINT, on_signal)
     try:
+        # The edge first: once Caddy holds 80 and 443, no other user in the container can bind
+        # them (the container lets every user bind ports from 80 up).
+        edge = _start(argv["edge"], EDGE_USER, edge_env(env), "/")
+        running.append(edge)
+        _wait_listening(80, edge, 60)
+        _wait_listening(443, edge, 60)
         kms = _start(argv["kms"], KMS_USER, kms_env(env), "/opt/kms")
         running.append(kms)
         _wait_ready(KMS_URL, kms, 60)
@@ -205,10 +225,9 @@ def main() -> int:
         running.append(api)
         _wait_ready(API_URL, api, 180)
         running.append(_start(argv["worker"], APP_USER, app_env(env, "worker"), "/srv"))
-        running.append(_start(argv["edge"], EDGE_USER, edge_env(env), "/"))
         # The first process to stop takes the rest with it. As PID 1 this also reaps any
         # orphan handed to it, which is not one of ours.
-        names = dict(zip((c.pid for c in running), ("kms", "api", "worker", "edge"), strict=True))
+        names = dict(zip((c.pid for c in running), ("edge", "kms", "api", "worker"), strict=True))
         while (pid := os.wait()[0]) not in names:
             pass
         name = names[pid]

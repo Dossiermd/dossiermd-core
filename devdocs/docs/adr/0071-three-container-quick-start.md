@@ -61,7 +61,10 @@ container drops every capability except `SETUID` and `SETGID`, and sets `no-new-
 gives the key service the master key and its tokens and nothing else; it starts the migrations,
 the API and the worker with the master key and the key service's own settings blanked, each with
 the key-service token the full setup gives that part; and it starts Caddy with the two site
-addresses only. The key service and the API listen on the loopback address. The image takes
+addresses only. Caddy starts first: the container lets every user bind ports from 80 up, so
+Caddy holds 80 and 443 before any other part runs, and the Caddyfile turns off Caddy's admin
+API, which would otherwise let anything on the shared loopback replace its config. The key
+service and the API listen on the loopback address. The image takes
 Caddy, the built apps and the Caddyfile from the edge target, and the key service's files from
 the same lock and source as the `kms` image, so the quick start runs what the full setup runs.
 
