@@ -25,7 +25,8 @@ import { UnitSystemProvider } from "~/shell/units";
 export function viewerRoutes(sections: SectionDef[] = SECTIONS): RouteObject[] {
   const gated = (section: SectionDef) => (
     <FlagGate flag={section.flag} label={section.label}>
-      <IncompleteNotice datasets={section.datasets} />
+      {/* A report names the parts it couldn't read among those the reader chose. */}
+      <IncompleteNotice datasets={section.id === "report" ? [] : section.datasets} />
       {section.element()}
     </FlagGate>
   );

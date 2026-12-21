@@ -120,6 +120,15 @@ describe("a page that is only partly read", () => {
     expect(open("/allergies").textContent).not.toContain("may be incomplete");
   });
 
+  it("doesn't mark a report incomplete for a file it may not use", () => {
+    deliverFixtureArchive({ viewer_context: null });
+    const main = open("/report");
+    settle(["workouts"], "error");
+    expect(main.textContent).not.toContain("may be incomplete");
+    settle(["members"], "error");
+    expect(main.textContent).toContain("The list of people in this archive couldn’t be read");
+  });
+
   it("doesn't plan screening from a calendar it couldn't read", () => {
     deliverFixtureArchive({ viewer_context: null });
     const main = open("/screening");
