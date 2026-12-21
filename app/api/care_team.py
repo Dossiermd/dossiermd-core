@@ -205,7 +205,11 @@ async def create_care_provider(
     await _check_records(session, family_id, req.record_ids)
     principal = current.principal
     reservation = await reserve(
-        session, request, current.user_id, form_endpoint("care_provider", family_id)
+        session,
+        request,
+        current.user_id,
+        form_endpoint("care_provider", family_id),
+        resource=CareProvider,
     )
     if isinstance(reservation, Replayed):
         row = await session.get(CareProvider, reservation.resource_id, populate_existing=True)

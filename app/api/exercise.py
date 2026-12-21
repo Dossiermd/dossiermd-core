@@ -33,7 +33,7 @@ from app.deps import (
     require_locked_family_member,
 )
 from app.models.audit import ActorType, AuditAction
-from app.models.exercise import ExerciseCatalogItem, WorkoutPlan, WorkoutRoutine
+from app.models.exercise import ExerciseCatalogItem, WorkoutPlan, WorkoutRoutine, WorkoutSession
 from app.models.family import FamilyMember
 from app.realtime import publish_change
 from app.schemas import (
@@ -171,7 +171,11 @@ async def create_exercise(
     session: AsyncSession = Depends(get_session),
 ) -> ExerciseCatalogItemOut:
     reservation = await reserve(
-        session, request, current.user_id, form_endpoint("exercise_catalog", family_id)
+        session,
+        request,
+        current.user_id,
+        form_endpoint("exercise_catalog", family_id),
+        resource=ExerciseCatalogItem,
     )
     if isinstance(reservation, Replayed):
         row = await session.get(
@@ -372,7 +376,11 @@ async def import_workout_route(
     # never a second session or route blob, and never the incoming parse. After the scan, the
     # parse and the family lock; before the write.
     receipt = await reserve(
-        session, request, current.user_id, form_endpoint("route_import", family_id)
+        session,
+        request,
+        current.user_id,
+        form_endpoint("route_import", family_id),
+        resource=WorkoutSession,
     )
     if isinstance(receipt, Replayed):
         stored = await get_workout_session(session, family_id, receipt.resource_id)
@@ -479,7 +487,11 @@ async def add_routine(
     if req.member_id is not None:
         await _require_family_member(session, family_id, req.member_id)
     reservation = await reserve(
-        session, request, current.user_id, form_endpoint("routine", family_id)
+        session,
+        request,
+        current.user_id,
+        form_endpoint("routine", family_id),
+        resource=WorkoutRoutine,
     )
     if isinstance(reservation, Replayed):
         row = await session.get(WorkoutRoutine, reservation.resource_id, populate_existing=True)
@@ -579,7 +591,11 @@ async def add_plan(
     if req.member_id is not None:
         await _require_family_member(session, family_id, req.member_id)
     reservation = await reserve(
-        session, request, current.user_id, form_endpoint("workout_plan", family_id)
+        session,
+        request,
+        current.user_id,
+        form_endpoint("workout_plan", family_id),
+        resource=WorkoutPlan,
     )
     if isinstance(reservation, Replayed):
         row = await session.get(WorkoutPlan, reservation.resource_id, populate_existing=True)

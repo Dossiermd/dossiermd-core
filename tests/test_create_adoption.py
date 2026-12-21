@@ -199,7 +199,7 @@ async def test_new_form_response_loss_replays_original(client, case):
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("case", CREATE_CASES, ids=lambda c: c.kind)
-async def test_spent_key_cannot_read_deleted_or_foreign_resource(client, case):
+async def test_the_key_of_a_deleted_original_creates_again(client, case):
     token, family, member = await _ctx(client, f"w2b-delete-{case.kind}@example.com")
     url, body = f"/families/{family}/{case.suffix}", case.payload(member)
     headers = _idem(token, f"w2b-delete-{case.kind}-0001")
@@ -209,9 +209,12 @@ async def test_spent_key_cannot_read_deleted_or_foreign_resource(client, case):
     async with db.SessionLocal() as session:
         await session.execute(delete(table).where(table.c.id == uuid.UUID(first.json()["id"])))
         await session.commit()
+    again = await client.post(url, json=body, headers=headers)
+    assert again.status_code == 201, again.text
+    assert again.json()["id"] != first.json()["id"]
     replay = await client.post(url, json=body, headers=headers)
-    assert replay.status_code == 404, replay.text
-    assert await counts(case, family) == (0, 1)
+    assert replay.json() == again.json()
+    assert await counts(case, family) == (1, 1)
 
 
 @pytest.mark.asyncio
