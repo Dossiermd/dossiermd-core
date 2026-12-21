@@ -914,3 +914,40 @@ async def test_signin_code_parser_matches_client_fixture():
                 normalize_signin_code(row["input"])
         else:
             assert normalize_signin_code(row["input"]) == row["code"]
+
+
+@pytest.mark.parametrize("protected", [False, True])
+async def test_protection_keeps_the_password_proof_beside_a_passkey(monkeypatch, protected):
+    """A verified passkey stands in for the password proof on an account whose password is
+    never sent, but not under protection: there the password proof is required on every
+    account, as it is for a password-era account."""
+    from types import SimpleNamespace
+
+    from app.api import auth as auth_api
+
+    reservation = admission.AuthReservation(
+        "owner", "account", "factor_change", protected=protected
+    )
+    seen: dict[str, bool] = {}
+
+    async def verify(*_args, require_password, **_kwargs):
+        seen["require_password"] = require_password
+        return auth_api.VerifiedReauth(uuid.uuid4(), 1, None, False, None)
+
+    monkeypatch.setattr(auth_api, "admit_authenticated", AsyncMock(return_value=reservation))
+    monkeypatch.setattr(auth_api, "_verify_reauth_passkey", AsyncMock(return_value=object()))
+    monkeypatch.setattr(auth_api, "verify_reauth", verify)
+    monkeypatch.setattr(auth_api, "kdf_family_options", lambda *_: {})
+    current = SimpleNamespace(user=SimpleNamespace(opaque_record=b"record"))
+
+    await auth_api.prepare_reauth(
+        object(),
+        current,
+        object(),
+        object(),
+        "factor_change",
+        None,
+        None,
+        passkey=object(),
+    )
+    assert seen["require_password"] is protected

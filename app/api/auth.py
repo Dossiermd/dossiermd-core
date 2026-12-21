@@ -1105,7 +1105,8 @@ async def prepare_reauth(
             session, redis, current, request, reservation, passkey
         )
     if (
-        current.user.opaque_record is not None
+        not reservation.protected  # protection needs the password proof on every account
+        and current.user.opaque_record is not None
         and verified_passkey is not None
         and reauth_opaque(owner_proof) is None
     ):
