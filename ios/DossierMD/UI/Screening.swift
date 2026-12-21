@@ -113,6 +113,18 @@ let SCREENINGS = [
         nil, 0, nil, 1, ["urine acr", "albumin creatinine", "microalbumin", "acr test", "kidney check"],
         conditionOnly: true
     ),
+    ScreeningDef(
+        "ibd_surveillance_colonoscopy", "IBD surveillance colonoscopy",
+        "For Crohn's or colitis affecting the large bowel, usually from 8 years after symptoms began. Your IBD team sets how often.",
+        nil, 0, nil, 3, ["colonoscopy", "chromoendoscopy", "ibd surveillance"],
+        conditionOnly: true
+    ),
+    ScreeningDef(
+        "bone_density_scan", "Bone density scan (DEXA)",
+        "Checks for thinning bones after long or repeated courses of steroids. Your IBD team decides if you need one.",
+        nil, 0, nil, 0, ["dexa", "dxa", "bone density"],
+        conditionOnly: true
+    ),
 ]
 
 /// The general Screening screen's set — everything except condition-only reviews (surfaced via

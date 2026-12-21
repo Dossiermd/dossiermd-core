@@ -27,6 +27,14 @@ SCREENINGS: dict[str, tuple[str, list[str]]] = {
         "Urine ACR (kidney check)",
         ["urine acr", "albumin creatinine", "microalbumin", "acr test", "kidney check"],
     ),
+    "ibd_surveillance_colonoscopy": (
+        "IBD surveillance colonoscopy",
+        ["colonoscopy", "chromoendoscopy", "ibd surveillance"],
+    ),
+    "bone_density_scan": (
+        "Bone density scan (DEXA)",
+        ["dexa", "dxa", "bone density"],
+    ),
 }
 EVENT_TYPES = (EventType.screening, EventType.test, EventType.appointment)
 

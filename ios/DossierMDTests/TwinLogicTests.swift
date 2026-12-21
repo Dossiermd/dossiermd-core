@@ -4416,10 +4416,24 @@ WORKOUT_SECONDS_VECTORS_V1_END */
         )
     }
 
+    // TWIN: web screening.test.ts, Android ScreeningStateTest — the IBD reviews.
+    func testIbdReviewsAreConditionOnlyAndMatchTheWebCatalog() {
+        let ibd = SCREENINGS.filter { ["ibd_surveillance_colonoscopy", "bone_density_scan"].contains($0.key) }
+        XCTAssertEqual(["ibd_surveillance_colonoscopy", "bone_density_scan"], ibd.map(\.key))
+        XCTAssertEqual(["IBD surveillance colonoscopy", "Bone density scan (DEXA)"], ibd.map(\.label))
+        XCTAssertEqual([3, 0], ibd.map(\.intervalYears))
+        XCTAssertEqual(
+            [["colonoscopy", "chromoendoscopy", "ibd surveillance"], ["dexa", "dxa", "bone density"]],
+            ibd.map(\.aliases)
+        )
+        XCTAssertTrue(ibd.allSatisfy(\.conditionOnly))
+        XCTAssertFalse(GENERAL_SCREENINGS.contains { $0.key == "bone_density_scan" })
+    }
+
     func testEveryCatalogCategoryHasALabel() {
         for category in [
             "mental_health", "substance_use", "urology", "cognition",
-            "function", "falls", "respiratory", "risk", "fitness",
+            "function", "falls", "respiratory", "digestive", "risk", "fitness",
         ] {
             XCTAssertNotNil(CATEGORY_LABELS[category], category)
         }
