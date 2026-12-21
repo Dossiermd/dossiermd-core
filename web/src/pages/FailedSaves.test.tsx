@@ -22,7 +22,7 @@ import { EpisodesPage } from "./EpisodesPage";
 import { ExercisePage } from "./ExercisePage";
 import { JournalPage } from "./JournalPage";
 import { NewbornPage } from "./NewbornPage";
-import { MealsDialog } from "./NutritionPage";
+import { MealsDialog, WaterCard } from "./NutritionPage";
 import { PregnancyPage } from "./PregnancyPage";
 
 vi.mock("@/providers/AuthProvider", async () => {
@@ -143,6 +143,46 @@ describe("Newborn bottle dialog", () => {
   });
 });
 
+it("the bottle dialog never shows, or retries, another quick entry's failure", async () => {
+  const save = vi.spyOn(api, "createNewbornLog").mockRejectedValueOnce(new ApiError(428, "locked", undefined, true)).mockResolvedValue({} as never);
+  mount(<NewbornPage />, [[["newborn", "f", "m"], []]]);
+  fireEvent.click(screen.getByRole("button", { name: /Nurse · left/ }));
+  await screen.findByRole("alert");
+  fireEvent.click(screen.getByRole("button", { name: "Bottle / pump" }));
+  expect(dialog().queryByRole("alert")).toBeNull();
+  expect(dialog().queryByRole("button", { name: "Retry" })).toBeNull();
+  fireEvent.change(dialog().getByLabelText("Volume (ml)"), { target: { value: "90" } });
+  fireEvent.click(dialog().getByRole("button", { name: "Log" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(save.mock.calls[1][1]).toMatchObject({ kind: "bottle", volume_ml: 90 });
+});
+
+describe("water Undo", () => {
+  const drink = (id: string, time: string, value: number) => ({ id, member_id: "m", metric_type: "other", custom_metric: "hydration", unit: "ml", value,
+    canonical_value: null, canonical_unit: null, canonical_status: "custom", canonical_version: 1, measured_at: `${DAY}T${time}:00Z`, source: "manual" });
+
+  it("after a lost answer, trying again never removes a second drink", async () => {
+    let stored = [drink("keep", "07:00", 250), drink("undo", "08:00", 500)];
+    vi.spyOn(api, "listMeasurements").mockImplementation(async () => stored as never);
+    const del = vi.spyOn(api, "deleteMeasurement").mockImplementationOnce(async () => {
+      stored = stored.filter((d) => d.id !== "undo"); // The server removed it; only the answer is lost.
+      throw lost();
+    }).mockRejectedValue(new ApiError(404, "not found", undefined, true));
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+    render(<QueryClientProvider client={qc}><MemoryRouter>
+      <WaterCard familyId="f" memberId="m" day={DAY} units="metric" targetMl={2000} />
+    </MemoryRouter></QueryClientProvider>);
+    await screen.findByText(/^750/);
+    fireEvent.click(screen.getByRole("button", { name: "Undo last drink" }));
+    await screen.findByText(/^250/);
+    const again = screen.getByRole("button", { name: "Undo last drink" }) as HTMLButtonElement;
+    await waitFor(() => expect(again.disabled).toBe(false));
+    fireEvent.click(again);
+    await waitFor(() => expect(del).toHaveBeenCalledTimes(2));
+    expect(del.mock.calls.map((c) => c[1])).toEqual(["undo", "undo"]);
+  });
+});
+
 describe("delete confirmations", () => {
   it("journal entry", async () => {
     vi.spyOn(api, "listJournalEntries").mockResolvedValue([
@@ -225,6 +265,17 @@ describe("delete confirmations", () => {
     await dialog().findByRole("alert");
     fireEvent.click(dialog().getByRole("button", { name: "Cancel" }));
     fireEvent.click(screen.getByRole("button", { name: "Delete entry" }));
+    expect(dialog().queryByRole("alert")).toBeNull();
+  });
+
+  it("a failed Clear this day does not show on another day's confirmation", async () => {
+    vi.spyOn(api, "deleteCycle").mockRejectedValue(refused());
+    mountCycle();
+    fireEvent.click(screen.getByRole("button", { name: /Light/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /Clear this day/ }));
+    await screen.findByText(/Could not delete this day/);
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    fireEvent.click(await screen.findByRole("button", { name: "Delete entry" }));
     expect(dialog().queryByRole("alert")).toBeNull();
   });
 });

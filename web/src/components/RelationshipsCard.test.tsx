@@ -9,7 +9,7 @@ import { act, cleanup, render, screen, waitFor, within } from "@testing-library/
 import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { api, ApiError } from "@/lib/api";
+import { api, ApiError, NetworkError } from "@/lib/api";
 import type { Member, Relationship } from "@/lib/types";
 import { RelationshipsCard } from "./RelationshipsCard";
 
@@ -214,6 +214,24 @@ describe("RelationshipsCard removal", () => {
     await user.click(reopened.getByRole("button", { name: "Remove" }));
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Relationship removed"));
     expect(vi.mocked(api.deleteRelationship).mock.calls).toEqual([["f1", "sib"]]);
+  });
+
+  it("a second try after a lost answer still removes the ticked parent link", async () => {
+    vi.mocked(api.deleteRelationship)
+      .mockRejectedValueOnce(new NetworkError())
+      .mockRejectedValueOnce(new ApiError(404, "relationship not found", undefined, true))
+      .mockResolvedValue(undefined as never);
+    const { user, dialog } = await openSiblingRemoval();
+    const [parentLink] = dialog.getAllByRole("checkbox");
+    await user.click(parentLink);
+    await user.click(dialog.getByRole("button", { name: "Remove" }));
+    await dialog.findByRole("alert");
+    await user.click(dialog.getByRole("button", { name: "Remove" }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Relationship removed"));
+    const sent = vi.mocked(api.deleteRelationship).mock.calls.map((c) => c[1]);
+    expect(sent).toHaveLength(3);
+    expect(sent.slice(0, 2)).toEqual(["sib", "sib"]);
+    expect(sent[2]).not.toBe("sib");
   });
 
   it("stays open while the removal runs, even on Escape", async () => {

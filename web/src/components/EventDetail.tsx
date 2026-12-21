@@ -467,6 +467,7 @@ function EventDetailContent({
               disabled={busy || cancelSeries.isPending}
               onClick={() => {
                 setCancelChoice(false);
+                cancelSeries.reset();
                 resolveStatus("cancelled");
               }}
             >

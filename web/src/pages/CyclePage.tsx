@@ -471,7 +471,8 @@ export function CyclePage({ intimacy = false }: { intimacy?: boolean }) {
                   variant="ghost"
                   size="icon"
                   aria-label="Delete entry"
-                  onClick={() => setPendingDelete(l)}
+                  disabled={del.isPending}
+                  onClick={() => { del.reset(); setPendingDelete(l); }}
                 >
                   <Trash2 />
                 </Button>

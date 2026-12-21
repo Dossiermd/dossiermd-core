@@ -11,7 +11,7 @@ import { Spinner } from "@/components/ui/feedback";
 import { Select } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { api, LOCAL_PHI_CLEARED_EVENT, sessionEpoch } from "@/lib/api";
-import { deleteFailure } from "@/lib/deleteFailure";
+import { alreadyDeleted, deleteFailure } from "@/lib/deleteFailure";
 import { useFormWrite } from "@/lib/useFormWrite";
 import { FormWriteError } from "@/components/FormWriteError";
 import { useAuth } from "@/providers/AuthProvider";
@@ -114,13 +114,18 @@ export function RelationshipsCard({ familyId, member }: { familyId: string; memb
 
   const remove = useMutation({
     // The confirmed link first, then each ticked parent link, one at a time. A parent link
-    // that fails doesn't stop the rest; the result says whether every one went.
+    // that fails doesn't stop the rest; the result says whether every one went. A link that is
+    // already gone counts as removed: a second try after a lost answer must reach the parent links.
     mutationFn: async ({ id, parentLinkIds }: { id: string; parentLinkIds: string[] }) => {
-      await api.deleteRelationship(familyId, id);
+      const removeLink = (linkId: string) =>
+        api.deleteRelationship(familyId, linkId).catch((error) => {
+          if (!alreadyDeleted(error)) throw error;
+        });
+      await removeLink(id);
       let allRemoved = true;
       for (const linkId of parentLinkIds) {
         try {
-          await api.deleteRelationship(familyId, linkId);
+          await removeLink(linkId);
         } catch {
           allRemoved = false;
         }

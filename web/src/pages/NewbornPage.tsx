@@ -1,6 +1,6 @@
 import { useAuth } from "@/providers/AuthProvider";
 import { FormWriteError } from "@/components/FormWriteError";
-import { useFormWrite, type FormWriteHandle } from "@/lib/useFormWrite";
+import { useFormWrite, type FormWriteHandle, type WriteSnapshot } from "@/lib/useFormWrite";
 import { DecimalInput } from "@/components/DecimalInput";
 import { useFormatPreferences } from "@/lib/formatPreferences";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -70,19 +70,23 @@ export function NewbornPage() {
   const invalidate = () => qc.invalidateQueries({ queryKey: ["newborn", familyId] });
   const quickErrorId = useId();
   const [bottleOpen, setBottleOpen] = useState(false);
-  const quick = useFormWrite<Parameters<typeof api.createNewbornLog>[1], Awaited<ReturnType<typeof api.createNewbornLog>>>({
+  const bottleErrorId = useId();
+  const newbornLog = {
     owner: { epoch: sessionEpoch(), userId: useAuth().user?.id ?? "", familyId: familyId ?? "", subjectId: activeMember, endpoint: "newborn-logs" },
-    send: async ({ owner, body, key }) => ({ outcome: "confirmed", result: await api.createNewbornLog(owner.familyId, body, { idempotencyKey: key }) }),
-    onAcknowledged: () => { setBottleOpen(false); void invalidate(); },
-  });
+    send: async ({ owner, body, key }: WriteSnapshot<Parameters<typeof api.createNewbornLog>[1]>) => ({ outcome: "confirmed" as const, result: await api.createNewbornLog(owner.familyId, body, { idempotencyKey: key }) }),
+  };
+  const quick = useFormWrite({ ...newbornLog, onAcknowledged: () => void invalidate() });
+  // The bottle dialog is its own attempt: a failed one-tap entry must never be what its Retry sends.
+  const bottle = useFormWrite({ ...newbornLog, onAcknowledged: () => { setBottleOpen(false); void invalidate(); } });
 
-  function submitQuick(body: Record<string, unknown>) {
+  function submitLog(write: typeof quick, body: Record<string, unknown>) {
     const capturedBody = (() => { 
       return { member_id: activeMember, ...body };
     })();
-    quick.correct(capturedBody);
-    void quick.submit(capturedBody);
+    write.correct(capturedBody);
+    void write.submit(capturedBody);
   }
+  const submitQuick = (body: Record<string, unknown>) => submitLog(quick, body);
   const finish = useMutation({
     mutationFn: (id: string) =>
       api.updateNewbornLog(familyId, id, { ended_at: new Date().toISOString() }),
@@ -158,10 +162,10 @@ export function NewbornPage() {
                   key={activeMember}
                   open={bottleOpen}
                   onOpenChange={setBottleOpen}
-                  write={quick}
+                  write={bottle}
                   onLog={(volume, kind, at) =>
                     // A logged volume means the feed/session already happened — closed interval.
-                    submitQuick({
+                    submitLog(bottle, {
                       kind,
                       started_at: at,
                       ended_at: at,
@@ -186,8 +190,9 @@ export function NewbornPage() {
                   </Button>
                 ))}
               </fieldset>
-              {/* While the bottle dialog is open it shows this same attempt itself. */}
-              {!bottleOpen && <FormWriteError id={quickErrorId} write={quick} onRetry={quick.retry} onStartNewAfterReview={quick.startNewAfterReview} />}
+              <FormWriteError id={quickErrorId} write={quick} onRetry={quick.retry} onStartNewAfterReview={quick.startNewAfterReview} />
+              {/* While the bottle dialog is open it shows its own failure. */}
+              {!bottleOpen && <FormWriteError id={bottleErrorId} write={bottle} onRetry={bottle.retry} onStartNewAfterReview={bottle.startNewAfterReview} />}
 
               {running.map((e) => (
                 <div

@@ -23,6 +23,8 @@ import {
 import { Link } from "react-router-dom";
 import { type ReactNode, useMemo, useState, useId } from "react";
 import { toast } from "sonner";
+import { alreadyDeleted } from "@/lib/deleteFailure";
+import { outcomeUnknown } from "@/lib/writeOutcome";
 import { AddFoodDialog } from "@/components/AddFoodDialog";
 import { MacroBar } from "@/components/MacroBar";
 import { NutrientsCard } from "@/components/NutrientsCard";
@@ -740,7 +742,7 @@ function GlassOfWater({ fraction }: { fraction: number }) {
  * / undo logging. Amounts respect the family's nutrition_units (ml / fl oz). Hydration history
  * lives on /nutrition/trends.
  */
-function WaterCard({
+export function WaterCard({
   familyId,
   memberId,
   day,
@@ -826,16 +828,36 @@ const log = useFormWrite<{ payload: Parameters<typeof api.createMeasurement>[1];
     log.correct(capturedBody);
     void log.submit(capturedBody);
   }
+  // A drink whose removal went unanswered: trying again sends the same one, because the refreshed
+  // list may already be without it and the next newest is a drink the person meant to keep.
+  const unconfirmedUndo = useRef<{ scope: string; id: string } | null>(null);
+  const undoScope = JSON.stringify(waterKey);
   const undo = useMutation({
-    mutationFn: async () => {
-      // Remove the most recently logged drink for the viewed day.
-      const last = [...hydration].sort((a, b) => b.measured_at.localeCompare(a.measured_at))[0];
-      if (!last) throw new Error("nothing to undo");
-      await ownWrite(qc, familyId, "measurements", () => api.deleteMeasurement(familyId, last.id));
+    mutationFn: async ({ scope, id }: { scope: string; id: string }) => {
+      unconfirmedUndo.current = { scope, id };
+      await ownWrite(qc, familyId, "measurements", () => api.deleteMeasurement(familyId, id));
     },
-    onSuccess: () => awaitOwnRefresh(qc, waterKey),
-    onError: () => toast.error("Could not undo the last drink. Try again."),
+    onSuccess: () => {
+      unconfirmedUndo.current = null;
+      return awaitOwnRefresh(qc, waterKey);
+    },
+    onError: (error) => {
+      const unknown = outcomeUnknown(error);
+      if (!unknown) unconfirmedUndo.current = null;
+      if (alreadyDeleted(error)) toast.info("That drink was already removed.");
+      else toast.error(unknown
+        ? "DossierMD didn't answer, so the last drink may already be removed. You can safely try again."
+        : "Could not undo the last drink. Try again.");
+      return qc.invalidateQueries({ queryKey: ["measurements", familyId] });
+    },
   });
+  const undoLast = () => {
+    const unconfirmed = unconfirmedUndo.current;
+    // Otherwise the most recently logged drink for the viewed day.
+    const id = unconfirmed?.scope === undoScope ? unconfirmed.id
+      : [...hydration].sort((a, b) => b.measured_at.localeCompare(a.measured_at))[0]?.id;
+    if (id) undo.mutate({ scope: undoScope, id });
+  };
 
   const parsedCustom = parseNumber(custom);
   const customError = custom.trim() && (parsedCustom === null || parsedCustom <= 0)
@@ -926,7 +948,7 @@ const log = useFormWrite<{ payload: Parameters<typeof api.createMeasurement>[1];
               variant="ghost"
               size="sm"
               disabled={undo.isPending}
-              onClick={() => undo.mutate()}
+              onClick={undoLast}
               aria-label="Undo last drink"
               title="Undo last"
             >
