@@ -190,17 +190,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # The image itself, by digest, not aquasecurity/trivy-action: the action installs Trivy by
+      # a tag. Same image as scripts/scan_images.py (a test keeps the two equal).
+      # No GHAS, so we can't upload SARIF to the Security tab — fail the job directly on a
+      # HIGH/CRITICAL finding and print it in the run log instead.
       - name: Trivy filesystem scan
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
-        with:
-          scan-type: fs
-          scanners: "vuln,misconfig,secret"
-          severity: "HIGH,CRITICAL"
-          format: table
-          # No GHAS, so we can't upload SARIF to the Security tab — fail the job
-          # directly on a HIGH/CRITICAL finding and print it in the run log instead.
-          exit-code: "1"
-          ignore-unfixed: true
+        run: |
+          docker run --rm -v "$PWD:/repo:ro" -w /repo \
+            aquasec/trivy:0.69.3@sha256:bcc376de8d77cfe086a917230e818dc9f8528e3c852f7b1aff648949b6258d1c \
+            fs --scanners vuln,misconfig,secret --severity HIGH,CRITICAL --ignore-unfixed \
+            --ignorefile .trivyignore.yaml --exit-code 1 .
 
   secrets:
     name: Secret scan (TruffleHog)
@@ -213,6 +212,8 @@ jobs:
       - name: TruffleHog
         uses: trufflesecurity/trufflehog@4ef51f69ca6347aaa76a5e64a87eac9c0c909f71 # v3.100.1
         with:
+          # The scanner image, by digest: the action's default is `latest`. Move it with the action.
+          version: "3.100.1@sha256:9c7a8325d43a4af2960d3f21d61a08981d8a1bf0542e007efa2e47097e386452"
           # Scan the whole working tree; only fail on credentials verified as live
           # (avoids false positives on .env.example placeholders and test keys).
           path: ./
