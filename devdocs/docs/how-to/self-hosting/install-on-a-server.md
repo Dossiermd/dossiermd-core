@@ -97,7 +97,9 @@ You need:
    current code; an older release can need different ones.
 
 4. Check the release's signature before you use it, as in [step 3 of the upgrade
-   guide](upgrade.md#3-check-the-release-before-you-use-it).
+   guide](upgrade.md#3-check-the-release-before-you-use-it). Download the release envelope in
+   `/srv`, so that the checked map is at `/srv/envelope/release.json`: step 3 takes the images
+   from it.
 
 ## 2. Write the production settings
 
@@ -243,18 +245,16 @@ only in `.env`.
 Each release publishes signed images of DossierMD at `ghcr.io/dossiermd`. Downloading them is
 the quickest way to install, and the server builds nothing.
 
-1. Add the release's images to `.env`, with the release you checked out in place of `0.2.0`:
+1. Add the release's images to `.env`, named by the digests in the map you checked in step 1:
 
-   ```ini
-   # Published release images
-   DM_IMAGE_API=ghcr.io/dossiermd/dossiermd-api:0.2.0
-   DM_IMAGE_EDGE=ghcr.io/dossiermd/dossiermd-edge:0.2.0
-   DM_IMAGE_KMS=ghcr.io/dossiermd/dossiermd-kms:0.2.0
-   DM_IMAGE_PARSER_SIDECAR=ghcr.io/dossiermd/dossiermd-parser-sidecar:0.2.0
+   ```bash
+   jq -r '.components | to_entries[] | "DM_IMAGE_\(.key | ascii_upcase | gsub("-"; "_"))=\(.value)"' /srv/envelope/release.json >> .env
    ```
 
-   `DM_IMAGE_API` also runs the worker and the migration job. If you turn on the AI features
-   later, add `DM_IMAGE_AI` the same way; for the recovery service, `DM_IMAGE_RECOVERY_HSM`.
+   This writes one `DM_IMAGE_*` line per image, such as
+   `DM_IMAGE_API=ghcr.io/dossiermd/dossiermd-api@sha256:…`. A digest names exactly the image the
+   release signed; a version tag such as `0.2.0` could be moved. `DM_IMAGE_API` also runs the
+   worker and the migration job.
 
 2. Download them:
 
@@ -263,7 +263,7 @@ the quickest way to install, and the server builds nothing.
    ```
 
 [Verify a release](../security/verify-a-release.md#4-check-an-image-you-pull) explains how to
-check each image's signature and pin it by its digest.
+check an image's own signature too.
 
 To build the images yourself instead, leave the `DM_IMAGE_*` settings out of `.env` and build
 every image from the release you checked out:

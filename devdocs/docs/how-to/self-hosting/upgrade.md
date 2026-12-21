@@ -40,10 +40,11 @@ the previous release.
    ls -lh dossiermd-before-upgrade.dump
    ```
 
-3. Write down which release you are on now:
+3. Write down which release you are on now, and keep a copy of `.env`, which names its images:
 
    ```bash
    git describe --tags
+   cp .env .env.before-upgrade
    ```
 
 The dump is usable only with the master key that was set when you took it. [Back up and restore](back-up-and-restore.md) explains what else to keep, and what to
@@ -99,10 +100,13 @@ check below confirms that the code you checked out is that commit. It needs
 
 ## 4. Update the images
 
-1. If you use the published images, set each `DM_IMAGE_*` setting in `.env` to the new release,
-   for example `DM_IMAGE_API=ghcr.io/dossiermd/dossiermd-api:0.2.1`, and download them:
+1. If you use the published images, replace their lines in `.env` with the new release's, named
+   by the digests in the map you checked in step 3 (download its envelope in `/srv`), and
+   download them:
 
    ```bash
+   sed -i '/^DM_IMAGE_/d' .env
+   jq -r '.components | to_entries[] | "DM_IMAGE_\(.key | ascii_upcase | gsub("-"; "_"))=\(.value)"' /srv/envelope/release.json >> .env
    docker compose pull
    ```
 
@@ -181,8 +185,9 @@ Which step you take depends on `DM_AUTO_CREATE_SCHEMA`.
 2. If the problem is a setting, fix `.env` and run `docker compose up -d` again.
    [Troubleshooting](troubleshooting.md) explains the common messages.
 
-3. If you must go back to the previous release, restore the dump you took in step 1 with the
-   previous code, following [Restore a whole installation from a database
+3. If you must go back to the previous release, check out its tag, put back the `.env` you
+   copied in step 1 (`cp .env.before-upgrade .env`), so the previous images run, and restore the
+   dump you took in step 1, following [Restore a whole installation from a database
    dump](back-up-and-restore.md#restore-a-whole-installation-from-a-database-dump). Do not run an
    older release against a database that a newer release has migrated.
 
