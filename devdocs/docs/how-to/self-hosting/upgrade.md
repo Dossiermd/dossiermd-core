@@ -2,7 +2,7 @@
 title: "Upgrade to a new release"
 sidebar_label: "Upgrade"
 sidebar_position: 3
-description: "Move a Docker Compose installation to a newer release: back up, update the code, check the release's signature, rebuild, migrate and check."
+description: "Move a Docker Compose installation to a newer release: back up, update the code, check the release's signature, update the images, migrate and check."
 ---
 
 # Upgrade to a new release
@@ -77,7 +77,7 @@ change first if you turned on security operations.
 
    Add any new required setting to your `.env`.
 
-## 3. Check the release before you build it
+## 3. Check the release before you use it
 
 The project's release workflow signs a map of each release: the tag and the commit it names. The
 check below confirms that the code you checked out is that commit. It needs
@@ -95,19 +95,25 @@ check below confirms that the code you checked out is that commit. It needs
    ```
 
    It must equal the `source_sha` that the verified map names. If it does not, or if the
-   signature check fails, stop. Do not build.
+   signature check fails, stop. Do not use the release.
 
-## 4. Rebuild
+## 4. Update the images
 
-1. Build the new images:
+1. If you use the published images, set each `DM_IMAGE_*` setting in `.env` to the new release,
+   for example `DM_IMAGE_API=ghcr.io/dossiermd/dossiermd-api:0.2.1`, and download them:
+
+   ```bash
+   docker compose pull
+   ```
+
+2. If you build the images yourself, build the new ones instead:
 
    ```bash
    docker compose build
    ```
 
    This rebuilds the `edge` image too, with the new web app and console: the old copies do not
-   match the new API. If you use published images, set each `DM_IMAGE_*` setting in `.env` to
-   the new release instead, and run `docker compose pull`.
+   match the new API.
 
 The images that `docker-compose.yml` names by digest, such as PostgreSQL and Redis, change only
 when the file changes. Compose pulls a new one when it needs it.

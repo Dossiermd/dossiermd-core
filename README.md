@@ -7,7 +7,13 @@ and the operator console.
 ## Run your own: keep it private, update from signed releases
 
 There is no installer. You run DossierMD with Docker Compose from a checkout of this
-repository. Two rules come before anything else.
+repository.
+
+**Quick start:** the [quick-start builder](https://docs.dossiermd.com/quick-start) asks a few
+questions in your browser and writes your server's `.env`, any Compose addition your choices
+need and the commands to run, using the signed release images.
+
+Two rules come before anything else.
 
 **1. Keep it off the internet.** DossierMD holds health records, and its sign-in and sign-up
 pages answer anyone who can reach them. Run it where only your own devices can: on your home

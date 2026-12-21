@@ -25,7 +25,8 @@ DM_EMBEDDING_BACKEND=remote
 ```
 
 If `COMPOSE_PROFILES` is already set, add `ai` to its list, for example `COMPOSE_PROFILES=ai,scan`.
-Then start them:
+If you run the published images, also set `DM_IMAGE_AI` to the release's `ai` image, for example
+`DM_IMAGE_AI=ghcr.io/dossiermd/dossiermd-ai:0.2.0`. Then start them:
 
 ```bash
 docker compose up -d --wait

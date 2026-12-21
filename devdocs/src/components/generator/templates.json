@@ -4,17 +4,17 @@
     {
       "id": "images",
       "legend": "Images",
-      "default": "build",
+      "default": "prebuilt",
       "options": [
-        {
-          "value": "build",
-          "label": "Build them from the source",
-          "hint": "docker compose build makes every image from the release you check out. It takes several minutes and several gigabytes of memory."
-        },
         {
           "value": "prebuilt",
           "label": "Download the published images",
           "hint": "docker compose pull fetches the signed release images from ghcr.io/dossiermd. Nothing is built on the server."
+        },
+        {
+          "value": "build",
+          "label": "Build them from the source",
+          "hint": "docker compose build makes every image from the release you check out. It takes several minutes and several gigabytes of memory."
         }
       ]
     },

@@ -24,7 +24,11 @@ publishes no port but Caddy's, restarts every service after a crash or a reboot,
 database migrations before the API starts. You write one file, `.env`, with your secrets and
 your choices.
 
-To get that `.env`, any Compose addition your choices need and the commands to run, for your own names and choices, you can also use the [quick-start builder](generate-configuration.mdx).
+:::tip[Start with the quick-start builder]
+The [quick-start builder](generate-configuration.mdx) asks a few questions in your browser and
+writes your `.env`, any Compose addition your choices need and the commands to run, for your
+own names. This guide explains each of those steps.
+:::
 
 ## What you will build
 
@@ -92,8 +96,8 @@ You need:
    Use the tag in place of `<tag>`, for example `v0.2.0`. The settings in this guide match the
    current code; an older release can need different ones.
 
-4. Check the release's signature before you build anything, as in [step 3 of the upgrade
-   guide](upgrade.md#3-check-the-release-before-you-build-it).
+4. Check the release's signature before you use it, as in [step 3 of the upgrade
+   guide](upgrade.md#3-check-the-release-before-you-use-it).
 
 ## 2. Write the production settings
 
@@ -234,28 +238,43 @@ recovery phrase can bring their data back. Store the key in a password manager o
 only in `.env`.
 :::
 
-## 3. Build the images
+## 3. Get the images
 
-Build every image from the release you checked out:
+Each release publishes signed images of DossierMD at `ghcr.io/dossiermd`. Downloading them is
+the quickest way to install, and the server builds nothing.
+
+1. Add the release's images to `.env`, with the release you checked out in place of `0.2.0`:
+
+   ```ini
+   # Published release images
+   DM_IMAGE_API=ghcr.io/dossiermd/dossiermd-api:0.2.0
+   DM_IMAGE_EDGE=ghcr.io/dossiermd/dossiermd-edge:0.2.0
+   DM_IMAGE_KMS=ghcr.io/dossiermd/dossiermd-kms:0.2.0
+   DM_IMAGE_PARSER_SIDECAR=ghcr.io/dossiermd/dossiermd-parser-sidecar:0.2.0
+   ```
+
+   `DM_IMAGE_API` also runs the worker and the migration job. If you turn on the AI features
+   later, add `DM_IMAGE_AI` the same way; for the recovery service, `DM_IMAGE_RECOVERY_HSM`.
+
+2. Download them:
+
+   ```bash
+   docker compose pull
+   ```
+
+[Verify a release](../security/verify-a-release.md#4-check-an-image-you-pull) explains how to
+check each image's signature and pin it by its digest.
+
+To build the images yourself instead, leave the `DM_IMAGE_*` settings out of `.env` and build
+every image from the release you checked out:
 
 ```bash
 docker compose build
 ```
 
 This takes several minutes and several gigabytes of memory, most of it for the image that builds
-the web app and the console. Each service takes its image from a `DM_IMAGE_*` setting, such as
-`DM_IMAGE_API`, and builds it from the checkout when the setting is empty.
-
-To use the published images of a release instead, set each `DM_IMAGE_*` setting in `.env` to
-the image the release names, for example
-`DM_IMAGE_API=ghcr.io/dossiermd/dossiermd-api:0.2.0`, and download them:
-
-```bash
-docker compose pull
-```
-
-[Verify a release](../security/verify-a-release.md#4-check-an-image-you-pull) explains how to
-check each image's signature and pin it by its digest.
+the web app and the console. Each service whose `DM_IMAGE_*` setting is empty is built from the
+checkout.
 
 ## 4. Start DossierMD
 
