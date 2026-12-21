@@ -2308,7 +2308,6 @@ async def on_startup(ctx: dict[str, Any]) -> None:
 async def on_shutdown(ctx: dict[str, Any]) -> None:
     if heartbeat := ctx.get("heartbeat"):
         heartbeat.cancel()
-        await ctx["redis"].delete(_heartbeat_key())
     await kms_alarm.stop(ctx.get("kms_alarm"))
     await flusher.stop_loop(ctx.get("secops_loop"))
     await flusher.final_flush()
@@ -2321,6 +2320,13 @@ async def on_shutdown(ctx: dict[str, Any]) -> None:
         logging.getLogger("mm.worker").warning(
             "blob settlement drain failed (%s)", type(exc).__name__
         )
+    if heartbeat:
+        try:
+            await ctx["redis"].delete(_heartbeat_key())
+        except Exception as exc:  # noqa: BLE001 - the key lapses on its own
+            logging.getLogger("mm.worker").warning(
+                "heartbeat delete failed (%s)", type(exc).__name__
+            )
 
 
 async def ledger_fence_resume(ctx: dict[str, Any]) -> int:

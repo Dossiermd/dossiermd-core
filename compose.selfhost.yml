@@ -268,7 +268,6 @@ services:
       timeout: 5s
       retries: 3
       start_period: 10m
-      start_interval: 5s
 
   # The one published service: HTTPS for the web app on DM_APP_HOST and the operator console
   # on DM_ADMIN_HOST, with certificates from Let's Encrypt, and /api passed to the API.
