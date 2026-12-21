@@ -9,6 +9,7 @@ import pytest
 from sqlalchemy import select
 
 from app import db
+from app.models.document import Document
 from app.models.report import ProfileShareLink
 from app.models.user import User
 from app.security.principal import Principal
@@ -169,6 +170,41 @@ async def test_condition_scoped_report_only_includes_that_condition(client):
     assert titles == {"Asthma"}  # only the scoped condition
     filenames = {d["filename"] for d in report["documents"]}
     assert filenames == {"asthma-spiro.pdf"}  # only its linked document
+
+
+@pytest.mark.asyncio
+async def test_report_lists_a_scan_study_once_not_per_slice(client):
+    token, unit_id, self_id = await _ctx(client, "report-study@example.com")
+    await _upload(client, token, unit_id, self_id, "letter.pdf")
+    files = [("files", (f"IM{i:04}.pdf", b"%PDF-1.4 slice", "application/pdf")) for i in range(4)]
+    made = await client.post(
+        f"/families/{unit_id}/collections",
+        files=files,
+        data={"member_id": self_id, "name": "Knee MRI", "document_type": "imaging"},
+        headers=_auth(token),
+    )
+    assert made.status_code == 201, made.text
+    slices = made.json()["documents"]
+    # A private slice stays out of the study's total.
+    async with db.SessionLocal() as session:
+        hidden = await session.get(Document, uuid.UUID(slices[0]["id"]))
+        hidden.exclude_from_processing = True
+        await session.commit()
+
+    link = await mint_report_link(
+        client,
+        unit_id,
+        self_id,
+        {"sections": ["documents"], "password_protect": False},
+        _auth(token),
+    )
+    content = await report_content(client, _token(link.json()["url"]))
+    assert content.status_code == 200, content.text
+    documents = {d["display_name"] or d["filename"]: d for d in content.json()["documents"]}
+    assert set(documents) == {"letter.pdf", "Knee MRI"}
+    assert len(content.json()["documents"]) == 2
+    assert documents["Knee MRI"]["document_type"] == "imaging"
+    assert documents["Knee MRI"]["size_bytes"] == sum(d["size_bytes"] for d in slices[1:])
 
 
 @pytest.mark.asyncio

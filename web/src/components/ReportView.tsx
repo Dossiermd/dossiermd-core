@@ -97,6 +97,8 @@ export function ReportView({
   // Measurements → one time-series chart + analytics per metric (like the app's charts),
   // so the report has value beyond a single latest number.
   const measurementGroups = has("measurements") ? groupMeasurements(r.measurements) : [];
+  const personOf = (id: string | undefined) => (id ? r.people?.[id] : undefined);
+  const severalPeople = Object.keys(r.people ?? {}).length > 1;
 
   return (
     <>
@@ -197,18 +199,18 @@ export function ReportView({
               {measurementGroups.map(({ memberId, series }) => {
                 // Several people in one (offline) report: each gets their own named group, read
                 // against their own age and sex, never the first person's.
-                const person = memberId ? r.measurement_people?.[memberId] : undefined;
-                const profile = person ? person.profile : r.profile;
+                const person = personOf(memberId);
+                const sex = has("profile") ? (person ?? r.profile)?.sex : null;
                 return (
                   <div key={memberId ?? ""} className="space-y-6">
-                    {person && <h4 className="border-b pb-1 text-base font-semibold">{person.name}</h4>}
+                    {person && severalPeople && <h4 className="border-b pb-1 text-base font-semibold">{person.name}</h4>}
                     {series.map((g, i) => (
                       <ReportMeasurementBlock
                         key={i}
                         readings={g}
                         summaries={r.measurement_summaries ?? []}
-                        sex={profile?.sex === "male" || profile?.sex === "female" ? profile.sex : null}
-                        ageYears={profile ? (ageInYears(profile, today())?.years ?? null) : null}
+                        sex={sex === "male" || sex === "female" ? sex : null}
+                        ageYears={person ? person.age : r.profile ? (ageInYears(r.profile, today())?.years ?? null) : null}
                         forPrint={forPrint}
                       />
                     ))}
@@ -469,6 +471,7 @@ export function ReportView({
                   <p className="break-words text-sm font-medium">{documentName(d)}</p>
                   <p className="text-xs text-muted-foreground">
                     {[
+                      severalPeople ? personOf(d.member_id)?.name : null,
                       documentTypeLabel(d.document_type),
                       d.document_date ? formatDate(d.document_date) : null,
                       formatBytes(d.size_bytes),

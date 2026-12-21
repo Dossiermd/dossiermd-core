@@ -800,6 +800,8 @@ export interface ReportSupplement {
   prescriber: string | null;
 }
 export interface ReportDocument {
+  /** Whose document it is, on the offline report only (see `ReportMeasurement.member_id`). */
+  member_id?: string;
   filename: string;
   display_name?: Schemas["ReportDocumentItem"]["display_name"];
   document_type: DocumentType;
@@ -936,9 +938,10 @@ export interface Report {
   measurement_unavailable_reason?: string | null;
   /** Exact counts supplied only by a complete offline measurement dataset. */
   measurement_counts?: { total:number; included:number; excluded:number };
-  /** Who each `ReportMeasurement.member_id` is, supplied only by an offline report that covers
-   *  several people. `profile` is null unless the profile section was chosen. */
-  measurement_people?: Record<string, { name: string; profile: ReportProfile | null }>;
+  /** Who each row's `member_id` is, supplied only by the offline report. The age picks the bands
+   *  a reading is read against even when the profile section is off (a child's BMI is never read
+   *  as an adult's); nothing prints it then. */
+  people?: Record<string, { name: string; age: number | null; sex: BiologicalSex | null }>;
   labs: ReportLabPanel[];
   immunizations: ReportImmunizationItem[];
   hereditary: HereditaryRiskItem[];

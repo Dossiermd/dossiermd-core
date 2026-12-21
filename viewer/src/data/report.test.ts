@@ -528,15 +528,19 @@ describe("report-scoped measurement summaries", () => {
     expect(r.measurement_summaries!.map((x) => [x.member_id, x.n_total]))
       .toEqual([[MAYA, clinicalArchiveRows(MAYA).length], [THEO, clinicalArchiveRows(THEO).length - 1]]);
     expect(r.measurements.filter((m) => m.member_id === THEO)).toHaveLength(clinicalArchiveRows(THEO).length - 1);
-    expect(r.measurement_people).toMatchObject({ [MAYA]: { name: "Maya Rivera", profile: null }, [THEO]: { name: "Theo Rivera" } });
+    expect(r.people).toMatchObject({ [MAYA]: { name: "Maya Rivera" }, [THEO]: { name: "Theo Rivera" } });
   });
+});
 
-  it("names people only when the report covers several, with a profile only when chosen", () => {
-    expect(report({ memberIds: [MAYA] }).measurement_people).toBeUndefined();
-    const theo = FIXTURES.members.find((m) => m.id === THEO)!;
-    expect(report({ memberIds: [MAYA, THEO], sections: ["profile", "measurements"] }).measurement_people![THEO].profile)
-      .toMatchObject({ birth_year: theo.birth_year, sex: theo.sex });
-  });
+it("lists a scan study once, not once per slice", () => {
+  const slice = FIXTURES.documents.find((d) => d.collection_id)!;
+  const study = FIXTURES.collections[0];
+  const r = buildReport({ ...FIXTURES, documents: [slice, { ...slice, id: "slice-2", filename: "knee-mri-0002.dcm" }] },
+    { memberIds: [MAYA], sections: ["documents"] });
+  expect(r.documents).toEqual([{
+    member_id: MAYA, filename: slice.filename, display_name: study.name, document_type: study.document_type,
+    document_date: study.collection_date, size_bytes: 2 * slice.size_bytes,
+  }]);
 });
 
 describe("section policy offline", () => {

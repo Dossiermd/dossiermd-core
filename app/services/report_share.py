@@ -33,7 +33,7 @@ from app.localization import is_valid_timezone
 from app.models.assessment import Assessment
 from app.models.audit import AuditAction
 from app.models.cycle import CycleLog
-from app.models.document import Document, RecordDocumentLink, ScanStatus
+from app.models.document import Document, DocumentCollection, RecordDocumentLink, ScanStatus
 from app.models.episode import Episode
 from app.models.exercise import WorkoutExercise, WorkoutSession, WorkoutSet
 from app.models.family import FamilyMember
@@ -1713,18 +1713,36 @@ async def assemble_report(
 
     # Documents: Tier-0 metadata only — no file bytes leave through a report.
     if "documents" in want:
-        documents = [
-            ReportDocumentItem(
+        collections = {
+            c.id: c
+            for c in (
+                await session.execute(
+                    select(DocumentCollection).where(
+                        DocumentCollection.family_id == family_id,
+                        DocumentCollection.member_id == member_id,
+                        DocumentCollection.id.in_({d.collection_id for d in drows}),
+                    )
+                )
+            ).scalars()
+        }
+        studies: dict[uuid.UUID, ReportDocumentItem] = {}
+        for d in drows:
+            # One line per scan study, not one per image slice. TWIN: the offline viewer's
+            # `documentsOf` (viewer/src/data/report.ts).
+            study = collections.get(d.collection_id) if d.collection_id else None
+            if study is not None and study.id in studies:
+                studies[study.id].size_bytes += d.size_bytes
+                continue
+            item = ReportDocumentItem(
                 filename=d.filename,
-                display_name=d.display_name,
-                document_type=d.document_type.value
-                if hasattr(d.document_type, "value")
-                else str(d.document_type),
-                document_date=d.document_date,
+                display_name=study.name if study else d.display_name,
+                document_type=(study or d).document_type.value,
+                document_date=(study.collection_date if study else None) or d.document_date,
                 size_bytes=d.size_bytes,
             )
-            for d in drows
-        ]
+            documents.append(item)
+            if study is not None:
+                studies[study.id] = item
 
     profile = None
     if "profile" in want:

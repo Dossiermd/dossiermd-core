@@ -64,7 +64,7 @@ export const REPORT_SECTION_DATASETS: Record<ReportSection, DatasetKey[]> = {
   sleep: ["sleep_entries"],
   assessments: ["assessments"],
   cycle: ["cycle_logs"],
-  documents: ["documents"],
+  documents: ["documents", "collections"],
 };
 
 /** Read for every report, whatever the sections: the report is ABOUT people. */

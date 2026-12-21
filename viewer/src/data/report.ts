@@ -26,7 +26,8 @@ import { type FoodEvidence, isApprox } from "@/lib/nutrition";
 import { normalizeSleepEntry, summarise } from "@/lib/sleep";
 import { initialReportSections, REPORT_SECTION_KEYS } from "@/lib/report";
 import { clampMeasurementWindow, measurementFetchBounds } from "@/lib/timeRange";
-import { effectiveTimeZone } from "@/lib/utils";
+import { ageInYears } from "@/lib/age";
+import { effectiveTimeZone, today } from "@/lib/utils";
 import { cycleStatus } from "@/lib/treatment";
 import { formatDistance, sessionDistanceM, sessionDurationSeconds } from "@/lib/workouts";
 import type {
@@ -180,12 +181,9 @@ export function buildReport(rows: LoadedRows, opts: BuildReportOptions = {}): Re
       window: { startMs: measurementStart == null ? null : Date.parse(measurementStart),
         endExclusiveMs: measurementEnd == null ? null : Date.parse(measurementEnd), tz: zone },
     }),
-    // Several people: the renderer names each one's readings and reads them against their own age.
-    ...(members.length > 1 && {
-      measurement_people: Object.fromEntries(
-        members.map((m) => [m.id, { name: m.display_name, profile: want("profile") ? profileOf(m) : null }]),
-      ),
-    }),
+    people: Object.fromEntries(
+      members.map((m) => [m.id, { name: m.display_name, age: ageInYears(m, today())?.years ?? null, sex: m.sex }]),
+    ),
     measurement_counts: opts.measurementsComplete === false ? undefined : { total: measurementRows.length, included, excluded: measurementRows.length - included },
     measurement_excluded_unconvertible: measurementRows.length - included,
     measurement_unavailable_reason: opts.measurementsComplete === false ? "Measurement data unavailable — this archive could not deliver the complete dataset." :
@@ -577,7 +575,10 @@ function assessmentsOf(rows: LoadedRows, ids: Set<string>): ReportAssessment[] {
 }
 
 function documentsOf(rows: LoadedRows, ids: Set<string>): ReportDocument[] {
-  return (rows.documents ?? [])
+  const collections = new Map((rows.collections ?? []).map((c) => [c.id, c]));
+  const studies = new Map<string, ReportDocument>();
+  const out: ReportDocument[] = [];
+  const kept = (rows.documents ?? [])
     .filter((d) => ids.size === 0 || ids.has(d.member_id))
     // Tier-2 documents never ride a report — the file bytes never do either, only this
     // metadata (hand out a share link for the file itself).
@@ -585,14 +586,28 @@ function documentsOf(rows: LoadedRows, ids: Set<string>): ReportDocument[] {
     // A file the security check removed is left out, as the server's report does
     // (`app/services/report_share.py`, scan_status != blocked); a pending one stays.
     .filter((d) => d.scan_status !== "blocked")
-    .sort(byDesc((d) => d.document_date ?? ""))
-    .map((d) => ({
+    .sort(byDesc((d) => d.document_date ?? ""));
+  for (const d of kept) {
+    // One line per scan study, not one per image slice. TWIN: the server's report
+    // (`app/services/report_share.py`).
+    const study = d.collection_id ? collections.get(d.collection_id) : undefined;
+    const listed = study && studies.get(study.id);
+    if (listed) {
+      listed.size_bytes += d.size_bytes;
+      continue;
+    }
+    const item: ReportDocument = {
+      member_id: d.member_id,
       filename: d.filename,
-      display_name: d.display_name,
-      document_type: d.document_type,
-      document_date: d.document_date,
+      display_name: study ? study.name : d.display_name,
+      document_type: (study ?? d).document_type,
+      document_date: study?.collection_date ?? d.document_date,
       size_bytes: d.size_bytes,
-    }));
+    };
+    out.push(item);
+    if (study) studies.set(study.id, item);
+  }
+  return out;
 }
 
 function cycleOf(rows: LoadedRows, ids: Set<string>): Report["cycle"] {
