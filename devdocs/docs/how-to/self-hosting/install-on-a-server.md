@@ -26,6 +26,10 @@ your choices.
 
 To get that `.env`, any Compose addition your choices need and the commands to run, for your own names and choices, you can also use the [quick-start builder](generate-configuration.mdx).
 
+For a smaller start, [Quick start on a server](quick-start-on-a-server.md) runs the same app in
+three containers, from the same `.env`, without AI, malware scanning or the 72-hour recovery
+service.
+
 ## What you will build
 
 The proxy is the only service that publishes a port.

@@ -44,7 +44,7 @@ No other service publishes a port. The database, Redis, the key service, the rec
 | `ai` | built from [`ai/Dockerfile`](gh:ai/Dockerfile) | Embeddings, grounded chat, speech-to-text and the OCR router, on port 8001 | none | `ai_internal` | yes |
 | `api` | built from the root [`Dockerfile`](gh:Dockerfile) | The FastAPI backend (`uvicorn app.main:app`) | 127.0.0.1:7400 → 8000 | `default`, `ai_internal`, `data_internal`, `kms_internal`, `recovery_hsm_internal`, `scan_internal` | no |
 | `worker` | the same image as `api` | The arq background worker (`arq app.worker.main.WorkerSettings`) | none | `default`, `ai_internal`, `data_internal`, `kms_internal`, `recovery_hsm_internal`, `scan_internal` | no |
-| `edge` | built from [`deploy/edge/Dockerfile`](gh:deploy/edge/Dockerfile) | Caddy serving the built web app and operator console with their browser security headers, and passing `/api` to the API | 127.0.0.1:7401, 127.0.0.1:7402 | `default`, `recovery_cancel_internal` | no |
+| `edge` | built from the root [`Dockerfile`](gh:Dockerfile), target `edge` | Caddy serving the built web app and operator console with their browser security headers, and passing `/api` to the API | 127.0.0.1:7401, 127.0.0.1:7402 | `default`, `recovery_cancel_internal` | no |
 | `web` | `node:20-alpine` | Patient web app, run as a Vite dev server from `./web` | 127.0.0.1:7401 | `default`, `recovery_cancel_internal` | yes, profile `dev` |
 | `admin` | `node:20-alpine` | Operator console, run as a Vite dev server from `./admin` | 127.0.0.1:7402 | `default` | yes, profile `dev` |
 | `clamav` | `clamav/clamav:1.4` | Local ClamAV daemon for upload scanning | none | `scan_internal` | yes, profile `scan` |

@@ -7,11 +7,12 @@
 Fills DM_MASTER_KEY, DM_JWT_SECRET, DM_POSTGRES_PASSWORD, the three key-service tokens, the AI
 service's and parser runner's tokens and a new deployment epoch, and never overwrites an
 existing .env (written readable only by its owner). Without ``--dev`` it writes production
-settings for compose.selfhost.yml: the two host names, who runs the server, the links to its
-terms, and SMTP (or no email, which makes sign-up invite-only). On a terminal it asks for
-each; without one, the flags (``--help``) supply them and a missing one stops it. The SMTP
-password comes from $DM_SMTP_PASSWORD or the prompt, never a flag. It can send a test email,
-and never prints a secret. Standard library only, so it runs before anything is installed.
+settings for compose.selfhost.yml (or, with ``--quick-start``, compose.quickstart.yml): the
+two host names, who runs the server, the links to its terms, and SMTP (or no email, which
+makes sign-up invite-only). On a terminal it asks for each; without one, the flags (``--help``)
+supply them and a missing one stops it. The SMTP password comes from $DM_SMTP_PASSWORD or the
+prompt, never a flag. It can send a test email, and never prints a secret. Standard library
+only, so it runs before anything is installed.
 """
 
 from __future__ import annotations
@@ -99,7 +100,7 @@ def set_value(text: str, name: str, value: str) -> str:
 def answers_to_settings(answers: argparse.Namespace) -> dict[str, str]:
     """The installation's choices as .env lines."""
     values = {
-        "COMPOSE_FILE": "compose.selfhost.yml",
+        "COMPOSE_FILE": "compose.quickstart.yml" if answers.quick_start else "compose.selfhost.yml",
         "DM_APP_HOST": answers.app_host,
         "DM_ADMIN_HOST": answers.admin_host,
         "DM_ACCOUNT_POLICY_CONTROLLER": answers.controller,
@@ -219,6 +220,9 @@ def parse(argv: list[str]) -> argparse.Namespace:
         description="Write .env with fresh secrets. On a terminal it asks for anything missing.",
     )
     parser.add_argument("--dev", action="store_true", help="this computer only")
+    parser.add_argument(
+        "--quick-start", action="store_true", help="the three-container compose.quickstart.yml"
+    )
     parser.add_argument("--app-host", default="", help="the web app's host name")
     parser.add_argument("--admin-host", default="", help="the operator console's host name")
     parser.add_argument("--controller", default="", help="who runs this server")
@@ -275,11 +279,16 @@ def main(argv: list[str] | None = None, *, interactive: bool | None = None) -> i
             print(f"The test email was not sent ({failure}). Check the DM_SMTP_* lines in .env.")
         else:
             print(f"Sent a test email to {to}.")
+    owner = (
+        "server dossiermd-server bootstrap-owner"
+        if answers.quick_start
+        else "api python -m app.cli bootstrap-owner"
+    )
     print(
         "Next:\n"
         "  docker compose build\n"
         "  docker compose up -d --wait\n"
-        "  docker compose exec api python -m app.cli bootstrap-owner"
+        f"  docker compose exec {owner}"
     )
     return 0
 

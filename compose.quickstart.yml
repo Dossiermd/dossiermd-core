@@ -1,0 +1,147 @@
+# The quick start: DossierMD on one Linux server in three containers (ADR-0071). The install
+# guide (devdocs: "Quick start on a server") uses it, with COMPOSE_FILE=compose.quickstart.yml
+# in .env so that a plain `docker compose` picks it:
+#
+#     python3 scripts/make_env.py --quick-start
+#     docker compose up -d --wait
+#     docker compose exec server dossiermd-server bootstrap-owner
+#
+# `server` runs the key service, the API, the worker and the edge (Caddy, HTTPS on 80 and 443),
+# each as its own user; `db` and `redis` are the same as compose.selfhost.yml's. That file is
+# the full setup, one container per part, with AI, malware scanning and the 72-hour recovery
+# service; both read the same .env, so you can move to it later.
+#
+# Optional, with COMPOSE_PROFILES in .env:
+#   documents  read the text of uploaded files, in the locked-down parser container
+#              (ADR-0068); also set DM_PARSER_SANDBOX=true
+
+x-hardened: &hardened
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+
+services:
+  db:
+    extends:
+      file: compose.selfhost.yml
+      service: db
+
+  redis:
+    extends:
+      file: compose.selfhost.yml
+      service: redis
+
+  parser-runner:
+    extends:
+      file: compose.selfhost.yml
+      service: parser-runner
+    profiles: ["documents"]
+
+  server:
+    image: ${DM_IMAGE_SERVER:-dossiermd/server:local}
+    build:
+      context: .
+      target: server
+    restart: unless-stopped
+    env_file: .env
+    networks: [default, data_internal, parser_internal]
+    <<: *hardened
+    # Root inside the container may only switch to the users it runs each part as.
+    cap_add: [SETUID, SETGID]
+    # Caddy binds 80 and 443 as its own user, with no capability.
+    sysctls:
+      net.ipv4.ip_unprivileged_port_start: "80"
+    # The full setup's names for the API and the key service; here both are this container.
+    extra_hosts: ["api:127.0.0.1", "kms:127.0.0.1"]
+    # The settings of compose.selfhost.yml's api, worker, kms and edge in one place. Values
+    # written here win over .env, so a development value left in .env cannot reach production.
+    # deploy/server/supervisor.py gives each part only its own.
+    environment:
+      DM_ENVIRONMENT: production
+      DM_AUTO_CREATE_SCHEMA: "false"
+      DM_SESSION_MODE: enforce
+      DM_TNO_MODE: enforce
+      DM_EXTENSIONS: ${DM_EXTENSIONS-}
+      DM_BROWSER_COOKIE_MODE: secure
+      DM_AUTH_DEPLOYMENT_EPOCH: ${DM_AUTH_DEPLOYMENT_EPOCH:?set DM_AUTH_DEPLOYMENT_EPOCH in .env}
+      DM_AUTH_REGION: home
+      DM_AUTH_USER_ISSUER: https://${DM_APP_HOST:?set DM_APP_HOST in .env}
+      DM_AUTH_ADMIN_ISSUER: https://${DM_ADMIN_HOST:?set DM_ADMIN_HOST in .env}
+      DM_AUTH_USER_AUDIENCE: dossiermd:home:user
+      DM_AUTH_ADMIN_AUDIENCE: dossiermd:home:admin
+      DM_BROWSER_USER_ORIGINS: '["https://${DM_APP_HOST}"]'
+      DM_BROWSER_ADMIN_ORIGINS: '["https://${DM_ADMIN_HOST}"]'
+      DM_ADMIN_CONSOLE_ORIGIN: https://${DM_ADMIN_HOST}
+      DM_CORS_ORIGINS: '["https://${DM_APP_HOST}","https://${DM_ADMIN_HOST}"]'
+      DM_WEB_BASE_URL: https://${DM_APP_HOST}
+      DM_WEBAUTHN_RP_ID: ${DM_APP_HOST}
+      DM_WEBAUTHN_ORIGINS: https://${DM_APP_HOST}
+      # Only Caddy, inside this container, may tell the API the client's address.
+      DM_CLIENT_IP_MODE: caddy
+      DM_TRUSTED_PROXY_PEERS: 127.0.0.1/32
+      DM_KMS_BACKEND: service
+      DM_KMS_SERVICE_URL: http://kms:8002
+      # For the key service only: the supervisor blanks them for every other part.
+      DM_MASTER_KEY: ${DM_MASTER_KEY:?set DM_MASTER_KEY in .env}
+      DM_KHS_SEED: ${DM_KHS_SEED:-}
+      DM_KMS_SERVICE_TOKEN: ${DM_KMS_SERVICE_TOKEN:?set DM_KMS_SERVICE_TOKEN in .env}
+      DM_KMS_WORKER_TOKEN: ${DM_KMS_WORKER_TOKEN:?set DM_KMS_WORKER_TOKEN in .env}
+      DM_KMS_PROBE_TOKEN: ${DM_KMS_PROBE_TOKEN:?set DM_KMS_PROBE_TOKEN in .env}
+      DM_KMS_RATE_LIMIT_PER_MIN: ${DM_KMS_RATE_LIMIT_PER_MIN:-6000}
+      DM_KMS_API_SPREAD_ALERT: ${DM_KMS_API_SPREAD_ALERT:-100}
+      DM_KMS_API_SPREAD_LIMIT: ${DM_KMS_API_SPREAD_LIMIT:-0}
+      DM_KMS_SPREAD_WINDOW_SECONDS: ${DM_KMS_SPREAD_WINDOW_SECONDS:-600}
+      DM_KMS_CANARY_FAMILIES: ${DM_KMS_CANARY_FAMILIES:-}
+      # The 72-hour recovery service and AI need the full setup.
+      DM_RECOVERY_HSM_TOKEN: ""
+      DM_RECOVERY_HSM_SEED: ""
+      DM_AI_SERVICE_URL: ""
+      DM_DATABASE_URL: postgresql+asyncpg://dossiermd:${DM_POSTGRES_PASSWORD:?set DM_POSTGRES_PASSWORD in .env}@db:5432/dossiermd
+      DM_REDIS_URL: redis://redis:6379/0
+      DM_PARSER_SANDBOX: ${DM_PARSER_SANDBOX:-false}
+      DM_PARSER_RUNNER_URL: http://parser-runner:8004
+      DM_PARSER_RUNNER_TOKEN: ${DM_PARSER_RUNNER_TOKEN:?set DM_PARSER_RUNNER_TOKEN in .env}
+      DM_ERASURE_LEDGER_DIR: /var/lib/dossiermd/erasure-ledger
+      DM_DB_POOL_SIZE: "10"
+      DM_DB_MAX_OVERFLOW: "10"
+      DM_API_WORKERS: ${DM_API_WORKERS:-2}
+      DM_APP_ADDRESS: ${DM_APP_HOST}
+      DM_ADMIN_ADDRESS: ${DM_ADMIN_HOST}
+      # "local_certs" for a private installation: Caddy signs the certificates itself.
+      DM_EDGE_GLOBAL_OPTIONS: ${DM_EDGE_GLOBAL_OPTIONS:-}
+    ports:
+      # A private installation sets DM_EDGE_BIND to the server's private address.
+      - "${DM_EDGE_BIND:-0.0.0.0}:80:80"
+      - "${DM_EDGE_BIND:-0.0.0.0}:443:443"
+    # Caddy's state has its own volumes: in the full setup the edge writes it as another user.
+    volumes:
+      - erasure-ledger:/var/lib/dossiermd/erasure-ledger
+      - server-caddy-data:/data
+      - server-caddy-config:/config
+      - server-tmp:/tmp
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/readyz')"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 120s
+
+networks:
+  # The server: outside access for certificates, OAuth and SMTP.
+  default:
+  data_internal:
+    internal: true
+  parser_internal:
+    internal: true
+
+volumes:
+  pgdata:
+  erasure-ledger:
+  server-caddy-data:
+  server-caddy-config:
+  server-tmp:

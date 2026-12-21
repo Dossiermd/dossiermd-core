@@ -61,7 +61,10 @@ RUN mkdir -p /opt/pg16/bin /opt/pg16/lib /opt/pg16/copyright \
         cp "/usr/share/doc/$pkg/copyright" "/opt/pg16/copyright/$pkg" || exit 1; \
     done
 
-FROM python:3.14-slim@sha256:9aaa474097d094040649f2162a627c0049b408f52138d980916788d80f04802f
+# The api image (also the worker's and the migrations'): the default target, through the
+# `FROM api` that ends this file. The file also builds the edge (target `edge`) and the
+# quick-start server (target `server`).
+FROM python:3.14-slim@sha256:9aaa474097d094040649f2162a627c0049b408f52138d980916788d80f04802f AS api
 
 ENV PYTHONUNBUFFERED=1 \
     PATH="/opt/venv/bin:$PATH"
@@ -117,3 +120,75 @@ LABEL org.dossiermd.operator-security="1"
 # so concurrent workers are safe.
 ENV DM_API_WORKERS=2
 CMD ["sh", "-c", "exec uvicorn app.main:app --no-access-log --no-server-header --no-proxy-headers --host 0.0.0.0 --port 8000 --workers ${DM_API_WORKERS:-2}"]
+
+# --- The edge (target `edge`): Caddy serving the built web app and operator console, with the
+# browser security headers each build writes, in front of the API. compose.selfhost.yml runs it
+# on 80/443 with automatic HTTPS; docker-compose.yml runs it on 7401/7402 over plain HTTP for
+# development.
+
+# Pinned by digest (supply-chain): Node 24, the version CI builds the apps with.
+FROM node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS apps
+WORKDIR /repo
+# npm ci installs exactly each lock file, and --ignore-scripts runs no package's install script.
+COPY shared/package.json shared/package-lock.json shared/
+COPY web/package.json web/package-lock.json web/
+COPY admin/package.json admin/package-lock.json admin/
+RUN npm --prefix shared ci --ignore-scripts --no-audit --no-fund \
+    && npm --prefix web ci --ignore-scripts --no-audit --no-fund \
+    && npm --prefix admin ci --ignore-scripts --no-audit --no-fund
+COPY package.json LICENSE NOTICE ./
+COPY deploy/edge/browser-policy.mjs deploy/edge/
+# The apps' type-check also reads these shared fixtures and data tables.
+COPY tests/fixtures tests/fixtures
+COPY app/data app/data
+COPY shared shared
+COPY web web
+COPY admin admin
+# Each app calls the API on its own origin, under /api.
+ENV VITE_API_URL=/api
+RUN npm run build:web && npm run build:admin
+
+FROM caddy:2@sha256:4851e54a46b206517c574821bb5cc67f170d2156041e9fbc4c9193b45e84a75b AS edge
+COPY --from=apps /repo/web/dist /srv/web
+COPY --from=apps /repo/web/dist-policy /etc/caddy/policy/patient
+COPY --from=apps /repo/admin/dist /srv/admin
+COPY --from=apps /repo/admin/dist-policy /etc/caddy/policy/admin
+COPY deploy/edge/Caddyfile /etc/caddy/Caddyfile
+# The licence and its notices travel with the image.
+COPY LICENSE NOTICE /usr/share/doc/dossiermd/
+LABEL org.opencontainers.image.licenses="LicenseRef-PolyForm-Shield-1.0.0"
+# The two site addresses. A bare host name gets a certificate; ":7401" serves plain HTTP.
+ENV DM_APP_ADDRESS=app.example.com \
+    DM_ADMIN_ADDRESS=admin.example.com
+
+# --- The quick-start server (target `server`, compose.quickstart.yml, ADR-0071) --------------
+# The api image plus the key service and the edge, run as separate users by
+# deploy/server/supervisor.py.
+
+# The key service's own dependencies, exactly as kms/Dockerfile installs them.
+FROM dependencies AS kms-dependencies
+RUN UV_PROJECT_ENVIRONMENT=/opt/kms-venv \
+    uv sync --frozen --package dossiermd-kms --no-dev --no-build --compile-bytecode
+
+FROM api AS server
+USER root
+COPY --from=kms-dependencies /opt/kms-venv /opt/kms-venv
+COPY kms/main.py kms/budgets.py kms/xwing.py /opt/kms/kms/
+COPY --from=edge /usr/bin/caddy /usr/bin/caddy
+COPY --from=edge /srv/web /srv/web
+COPY --from=edge /srv/admin /srv/admin
+COPY --from=edge /etc/caddy /etc/caddy
+COPY --chmod=755 deploy/server/supervisor.py /usr/local/bin/dossiermd-server
+# The key service and the edge each run as their own user. Caddy's certificates live in /data
+# and /config, owned by it, so a fresh volume takes that owner.
+RUN useradd --create-home --uid 10002 kms \
+    && useradd --create-home --uid 10003 edge \
+    && mkdir -p /data /config \
+    && chown edge:edge /data /config
+EXPOSE 80 443
+# Starts as root only to run each process as its own user (compose.quickstart.yml allows no
+# other privilege).
+CMD ["/usr/local/bin/python", "/usr/local/bin/dossiermd-server"]
+
+# The default target: the api image.
+FROM api

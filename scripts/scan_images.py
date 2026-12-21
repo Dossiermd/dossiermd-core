@@ -69,7 +69,8 @@ BUILT: dict[str, tuple[str, str | None]] = {
     "parser-runner": ("deploy/parser-runner/Dockerfile", "runtime"),
     "parser-broker": ("deploy/parser-runner/Dockerfile", "broker"),
     "parser-sidecar": ("deploy/parser-runner/Dockerfile", "sidecar"),
-    "edge": ("deploy/edge/Dockerfile", None),
+    "edge": ("Dockerfile", "edge"),
+    "server": ("Dockerfile", "server"),
 }
 ARCHIVE_PREFIX = "archive:"
 MAX_INPUT_BYTES = 1024 * 1024

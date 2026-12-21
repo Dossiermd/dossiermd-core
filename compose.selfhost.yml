@@ -251,7 +251,7 @@ services:
     image: ${DM_IMAGE_EDGE:-dossiermd/edge:local}
     build:
       context: .
-      dockerfile: deploy/edge/Dockerfile
+      target: edge
     restart: unless-stopped
     # No capability but binding ports 80 and 443; it writes only /data, /config and /tmp.
     <<: *hardened

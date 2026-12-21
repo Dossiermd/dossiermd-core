@@ -27,6 +27,8 @@ to a tunnel.
   nothing is reachable.
 - [Install DossierMD on a server](devdocs/docs/how-to/self-hosting/install-on-a-server.md) is the
   full install for a family, with production settings and HTTPS.
+- [Quick start on a server](devdocs/docs/how-to/self-hosting/quick-start-on-a-server.md) is the
+  same install in three containers (DossierMD, Postgres and Redis), for a small home server.
 
 **2. Install and update only from a release you have checked.** Nothing updates an
 installation by itself. You install and upgrade by hand, from a release tag, after checking its
