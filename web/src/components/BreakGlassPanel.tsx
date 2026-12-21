@@ -88,7 +88,8 @@ export function BreakGlassPanel({
 }: {
   connection: Connection;
   familyId: string;
-  members: Member[];
+  /** Undefined until your people have loaded: the host says so, and no grant form is offered. */
+  members: Member[] | undefined;
 }) {
   // ADR-0061: a device-held family sees its OWN safety code here, computed from the
   // vault key this device holds, to read to the family on the other end.
@@ -123,7 +124,7 @@ function OwnerGrants({
 }: {
   connection: Connection;
   familyId: string;
-  members: Member[];
+  members: Member[] | undefined;
 }) {
   // Admins manage every grant; anyone else sees (and, as a member, removes) only the grants
   // about their own person — the server filters the list.
@@ -168,7 +169,7 @@ function OwnerGrants({
             ? `What ${connection.other_family_name ?? "this family"} may request in an emergency`
             : "Emergency access about you"}
         </p>
-        {canManage && (
+        {canManage && members && (
           <GrantDialog
             connection={connection}
             familyId={familyId}
@@ -212,7 +213,7 @@ function OwnerGrants({
           ))}
         </ul>
       )}
-      {canManage && (
+      {canManage && members && (
         <GrantDialog
           connection={connection}
           familyId={familyId}

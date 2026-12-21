@@ -17,7 +17,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { FormError } from "@/components/ui/form-error";
 import { Field } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
-import { LoadingScreen, Spinner } from "@/components/ui/feedback";
+import { LoadError, LoadingScreen, Spinner } from "@/components/ui/feedback";
 import { api, ApiError, NetworkError, serverRequiresOpaque, sessionEpoch } from "@/lib/api";
 import { newPasswordLengthError, startOpaqueInvitation, type OpaqueInviteCeremony } from "@/lib/opaqueAccount";
 import { useServerPasswordMode } from "@/lib/useServerPasswordMode";
@@ -43,6 +43,11 @@ const REOPEN_INVITATION = "To start again, open the invitation email again.";
 // only, so a mailed link opened elsewhere has nothing to finish with.
 const FINISH_WHERE_STARTED = "Finish this in the browser tab where you started: enter the code from the email there. If that tab is closed, open the invitation email again and start over.";
 const LOST_GRADUATION = "Your account may have been created. Sign in to check, then create a new recovery phrase in Settings → Open security settings → Recovery phrase → Reissue recovery phrase.";
+
+function invitationGone(err: unknown): boolean {
+  return err instanceof ApiError && err.isApiResponse && (err.status === 404 || err.status === 410
+    || (err.detail as { code?: string } | undefined)?.code === "invitation_unavailable");
+}
 
 function invitationError(err: unknown): string {
   if (err instanceof ApiError) {
@@ -485,6 +490,20 @@ export function AcceptInvitePage() {
     );
   }
   if (lookup.isLoading) return <LoadingScreen />;
+  // Only DossierMD's own "gone" ends the invitation; a limit or a failed read can be tried again.
+  if (lookup.error && !data && !invitationGone(lookup.error)) {
+    const limited = lookup.error instanceof ApiError && lookup.error.status === 429;
+    return (
+      <AuthLayout title="Accept your invite" subtitle="Your invitation has not been used.">
+        <LoadError
+          title={limited ? "Too many attempts" : "Couldn't check your invitation"}
+          description={limited ? "Wait a few minutes, then try again." : "Check your connection and try again."}
+          onRetry={() => void lookup.refetch()}
+          retrying={lookup.isFetching}
+        />
+      </AuthLayout>
+    );
+  }
   if (!data || !data.valid) {
     return (
       <AuthLayout title="Invite unavailable" subtitle={INVITATION_UNAVAILABLE}>

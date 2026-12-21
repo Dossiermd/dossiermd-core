@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, LOCAL_PHI_CLEARED_EVENT, sessionEpoch } from "@/lib/api";
-import { dropsCreateKey, useCreateKey } from "@/lib/idempotency";
-import { outcomeUnknown } from "@/lib/writeOutcome";
+import { createOutcomeUnknown, dropsCreateKey, useCreateKey } from "@/lib/idempotency";
 import { quotaRefusalOf } from "@/lib/quotaMessages";
 
 export type WriteOwner = { epoch: number; userId: string; familyId: string; subjectId: string; endpoint: string };
@@ -301,8 +300,9 @@ export function useFormWrite<B, R, O extends WriteScope = WriteOwner>(options: {
       s.failure = failure;
       // A form's definite refusal (a 503 the server answers before storing anything) is known,
       // though a lost earlier answer still keeps the attempt uncertain.
-      s.uncertain ||= outcomeUnknown(failure) && !latest.current.correctable?.(failure);
       const status = (failure as { status?: unknown } | null)?.status;
+      const spent = dropsCreateKey(failure);
+      s.uncertain ||= createOutcomeUnknown(failure) && !latest.current.correctable?.(failure);
       // A sharing proof declined or refused (always a 428): nothing was stored, the form stays as
       // typed and Retry sends the same key.
       const proofNeeded = status === 428;
@@ -312,7 +312,6 @@ export function useFormWrite<B, R, O extends WriteScope = WriteOwner>(options: {
       const quota = failure instanceof ApiError && failure.isApiResponse && !!quotaRefusalOf(failure);
       const correctable = status === 422 || proofNeeded || quota || failure instanceof LocalWriteRefusal || !!latest.current.correctable?.(failure);
       s.correctable = correctable && !s.uncertain;
-      const spent = dropsCreateKey(failure);
       const guidance = spent ? latest.current.reviewCopy?.spent ?? SPENT : s.uncertain ? UNKNOWN : status === 422
         ? "Check the highlighted details and try again." : status === 429
           ? "Too many requests. Wait a moment and retry." : "Couldn't save this entry. Please retry.";

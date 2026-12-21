@@ -44,6 +44,7 @@ import {
 import { BlurredPreview, LoadingScreen, PageSkeleton, Spinner } from "@/components/ui/feedback";
 import { FormattedDateInput, Input } from "@/components/ui/input";
 import { IconTile, SectionCard, type Tone } from "@/components/ui/section";
+import { FormError } from "@/components/ui/form-error";
 import { api, ApiError, sessionEpoch } from "@/lib/api";
 import { historyWindow } from "@/lib/historyPage";
 import { HistoryContinuation, HistoryTotalsUnavailable } from "@/components/HistoryContinuation";
@@ -565,7 +566,7 @@ export function NutritionPage() {
 /** Customise a person's meal slots — for people who don't do the default 3 meals + snack
  *  (a baby's feeds, intermittent fasting, grazing). Saves onto the per-member NutritionGoal;
  *  removing a slot never hides already-logged food (the diary still shows those meals). */
-function MealsDialog({
+export function MealsDialog({
   familyId,
   memberId,
   goal,
@@ -602,7 +603,6 @@ function MealsDialog({
       toast.success("Meals updated");
       setOpen(false);
     },
-    onError: (err) => toast.error(err instanceof ApiError ? err.message : "Could not save."),
   });
 
   const valid = slots.filter((s) => s.trim()).length > 0;
@@ -610,7 +610,9 @@ function MealsDialog({
     <Dialog
       open={open}
       onOpenChange={(o) => {
+        if (save.isPending) return;
         setOpen(o);
+        save.reset();
         if (o) setSlots(mealsFor(goal));
       }}
     >
@@ -668,6 +670,7 @@ function MealsDialog({
             </Button>
           </div>
         </div>
+        <FormError message={save.error && (save.error instanceof ApiError ? save.error.message : "Could not save the meals. Try again.")} />
         <Button className="mt-4 w-full" disabled={!valid || save.isPending} onClick={() => save.mutate()}>
           {save.isPending && <Spinner className="size-4 text-primary-foreground" />}
           Save meals
@@ -831,7 +834,7 @@ const log = useFormWrite<{ payload: Parameters<typeof api.createMeasurement>[1];
       await ownWrite(qc, familyId, "measurements", () => api.deleteMeasurement(familyId, last.id));
     },
     onSuccess: () => awaitOwnRefresh(qc, waterKey),
-    onError: () => toast.error("Nothing to undo."),
+    onError: () => toast.error("Could not undo the last drink. Try again."),
   });
 
   const parsedCustom = parseNumber(custom);

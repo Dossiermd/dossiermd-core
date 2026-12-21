@@ -36,6 +36,8 @@ import { Disclosure } from "@/components/ui/disclosure";
 import { Input, Select, Textarea } from "@/components/ui/input";
 import { Field } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { FormError } from "@/components/ui/form-error";
+import { deleteFailure } from "@/lib/deleteFailure";
 import { api, sessionEpoch, ApiError, MALWARE_DETECTED_MESSAGE, MALWARE_SCANNER_UNAVAILABLE_MESSAGE } from "@/lib/api";
 import { SCAN_BLOCKED_ERROR, SCAN_PENDING_ERROR } from "@/lib/fileScan";
 import { useOperatorFlag } from "@/lib/featureFlags";
@@ -1006,11 +1008,8 @@ function SavedMealsTab({
 
   const remove = useMutation({
     mutationFn: (id: string) => api.deleteMealPreset(familyId, id),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["meal-presets", familyId] });
-      toast.success("Saved meal deleted");
-    },
-    onError: (err) => toast.error(err instanceof ApiError ? err.message : "Could not delete meal."),
+    onSuccess: () => toast.success("Saved meal deleted"),
+    onSettled: () => void qc.invalidateQueries({ queryKey: ["meal-presets", familyId] }),
   });
 
   function sendPresetLog(captured: PresetLog) {
@@ -1045,6 +1044,7 @@ function SavedMealsTab({
       renderContent={(content) => renderContent(creating ? content : (
     <div className="mt-3 space-y-3">
       <FormWriteError id={logPresetErrorId} write={logPreset} onRetry={logPreset.retry} onStartNewAfterReview={logPreset.startNewAfterReview} />
+      <FormError message={deleteFailure(remove.error, "Could not delete the saved meal. Try again.")} />
       <Button disabled={logPreset.editsLocked} variant="outline" size="sm" className="w-full" onClick={() => setCreating(true)}>
         <BookmarkPlus className="size-4" /> Save a new meal
       </Button>

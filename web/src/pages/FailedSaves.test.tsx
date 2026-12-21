@@ -1,0 +1,336 @@
+// A dialog closed itself, or said nothing out loud, when the save or delete it sent had failed, so
+// the person believed the change was made (or lost what they typed). Every case here fails the
+// request and asserts the dialog is still open, keeps its input, and announces the failure.
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import type { ReactNode } from "react";
+import { MemoryRouter } from "react-router-dom";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { AddFoodDialog } from "@/components/AddFoodDialog";
+import { EditRangeDialog } from "@/components/EditRangeDialog";
+import { EventDetailBody } from "@/components/EventDetail";
+import { ExerciseGoalDialog } from "@/components/ExerciseGoalDialog";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { api, ApiError, NetworkError } from "@/lib/api";
+import { completeHistoryOf, historyPageOf } from "@/lib/historyPage";
+import { emptyNutrients } from "@/lib/nutrition";
+import { ResolvedFlagFixture } from "@/test/ResolvedFlagFixture";
+import type { CalendarEvent, Member } from "@/lib/types";
+import { clearUserFormatPreferences, setUserFormatPreferences } from "@/lib/utils";
+import { CyclePage } from "./CyclePage";
+import { EpisodesPage } from "./EpisodesPage";
+import { ExercisePage } from "./ExercisePage";
+import { JournalPage } from "./JournalPage";
+import { NewbornPage } from "./NewbornPage";
+import { MealsDialog } from "./NutritionPage";
+import { PregnancyPage } from "./PregnancyPage";
+
+vi.mock("@/providers/AuthProvider", async () => {
+  const { createContext } = await import("react");
+  const auth = { user: { id: "u", is_demo: false, hidden_features: [] } };
+  return { useAuth: () => auth, AuthContext: createContext(auth) };
+});
+vi.mock("@/providers/UnitProvider", async () => {
+  const { createContext } = await import("react");
+  const unit = { activeUnit: { id: "f", name: "Fictional family", role: "owner" }, units: [] };
+  return { useUnit: () => unit, UnitContext: createContext(unit) };
+});
+vi.mock("@/lib/memberRoute", () => ({ useMemberRoute: () => ({ activeMember: "m", setMember: () => {} }) }));
+vi.mock("@/lib/roles", () => ({ useUnitRole: () => ({ canEdit: true, canManage: true }) }));
+vi.mock("@/lib/featureFlags", async (original) => ({
+  ...await original<typeof import("@/lib/featureFlags")>(),
+  useFeatureFlags: () => () => true,
+  useOperatorFlag: () => () => true,
+}));
+
+const member = { id: "m", user_id: "u", display_name: "Maya", is_self: true, sex: "female", birth_year: 1990 } as Member;
+const DAY = "2026-10-19";
+const lost = () => new NetworkError();
+const refused = () => new ApiError(422, "not accepted", undefined, true);
+
+function mount(node: ReactNode, data: [unknown[], unknown][] = []) {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity }, mutations: { retry: false } } });
+  qc.setQueryData(["members", "f"], [member]);
+  for (const [key, value] of data) qc.setQueryData(key, value);
+  vi.spyOn(qc, "invalidateQueries").mockResolvedValue();
+  render(<QueryClientProvider client={qc}><MemoryRouter>{node}</MemoryRouter></QueryClientProvider>);
+}
+const dialog = () => within(screen.getByRole("dialog"));
+
+/** Confirm, fail once (dialog stays, failure announced), confirm again, succeed (dialog closes). */
+async function expectConfirmSurvivesFailure(send: { mock: { calls: unknown[][] } }, confirm: string, message: RegExp) {
+  fireEvent.click(dialog().getByRole("button", { name: confirm }));
+  expect((await dialog().findByRole("alert")).textContent).toMatch(message);
+  fireEvent.click(dialog().getByRole("button", { name: confirm }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(send.mock.calls).toHaveLength(2);
+  expect(send.mock.calls[1]).toEqual(send.mock.calls[0]);
+}
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date(`${DAY}T08:05:00Z`));
+  setUserFormatPreferences({ country: "GB", timezone: "UTC" }, { locale: "en-GB", timezone: "UTC" });
+  // Reads a page starts beyond its seeded ones stay unanswered: never the network.
+  vi.stubGlobal("fetch", () => new Promise(() => {}));
+});
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+  clearUserFormatPreferences();
+  localStorage.clear();
+});
+
+describe("ConfirmDialog", () => {
+  it("cannot be dismissed while its action runs, so a failure has somewhere to land", () => {
+    const close = vi.fn();
+    const ui = (loading: boolean) => (
+      <ConfirmDialog open onOpenChange={close} title="Delete this?" onConfirm={() => {}} loading={loading} />
+    );
+    const { rerender } = render(ui(true));
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    expect(close).not.toHaveBeenCalled();
+    rerender(ui(false));
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    expect(close).toHaveBeenCalledExactlyOnceWith(false);
+  });
+});
+
+describe("Newborn bottle dialog", () => {
+  const open = () => {
+    mount(<NewbornPage />, [[["newborn", "f", "m"], []]]);
+    fireEvent.click(screen.getByRole("button", { name: "Bottle / pump" }));
+    fireEvent.change(dialog().getByLabelText("Volume (ml)"), { target: { value: "90" } });
+  };
+  const volume = () => (dialog().getByLabelText("Volume (ml)") as HTMLInputElement).value;
+
+  it("keeps the volume when the answer is lost, and Retry sends the first attempt's time", async () => {
+    const save = vi.spyOn(api, "createNewbornLog").mockRejectedValueOnce(lost()).mockResolvedValue({} as never);
+    open();
+    fireEvent.click(dialog().getByRole("button", { name: "Log" }));
+    expect((await dialog().findByRole("alert")).textContent).toContain("We couldn't confirm whether this was saved");
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+    expect(volume()).toBe("90");
+    vi.setSystemTime(new Date(`${DAY}T08:25:00Z`));
+    fireEvent.click(dialog().getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(save.mock.calls[1]).toEqual(save.mock.calls[0]);
+    expect(save.mock.calls[0][1]).toMatchObject({ volume_ml: 90, started_at: `${DAY}T08:05:00.000Z`, ended_at: `${DAY}T08:05:00.000Z` });
+    // The next bottle starts blank.
+    fireEvent.click(screen.getByRole("button", { name: "Bottle / pump" }));
+    expect(volume()).toBe("");
+  });
+
+  it("a corrected second try keeps the time; closing first makes it a new feed", async () => {
+    const save = vi.spyOn(api, "createNewbornLog").mockRejectedValue(refused());
+    open();
+    fireEvent.click(dialog().getByRole("button", { name: "Log" }));
+    await dialog().findByRole("alert");
+    vi.setSystemTime(new Date(`${DAY}T08:25:00Z`));
+    fireEvent.change(dialog().getByLabelText("Volume (ml)"), { target: { value: "95" } });
+    fireEvent.click(dialog().getByRole("button", { name: "Log" }));
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
+    expect(save.mock.calls[1][1]).toMatchObject({ volume_ml: 95, started_at: `${DAY}T08:05:00.000Z` });
+    await dialog().findByRole("alert");
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    vi.setSystemTime(new Date(`${DAY}T11:00:00Z`));
+    fireEvent.click(screen.getByRole("button", { name: "Bottle / pump" }));
+    fireEvent.click(dialog().getByRole("button", { name: "Log" }));
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(3));
+    expect(save.mock.calls[2][1]).toMatchObject({ started_at: `${DAY}T11:00:00.000Z` });
+  });
+});
+
+describe("delete confirmations", () => {
+  it("journal entry", async () => {
+    vi.spyOn(api, "listJournalEntries").mockResolvedValue([
+      { id: "j1", member_id: "m", entry_date: "2026-10-18", text: "Fictional entry", mood: 3, tags: [], record_ids: [] },
+    ] as never);
+    const del = vi.spyOn(api, "deleteJournalEntry").mockRejectedValueOnce(refused()).mockResolvedValue(undefined as never);
+    mount(<ResolvedFlagFixture familyId="f" userId="u"><JournalPage /></ResolvedFlagFixture>);
+    fireEvent.click(await screen.findByRole("button", { name: /^Delete entry for/ }));
+    await expectConfirmSurvivesFailure(del, "Delete", /Could not delete the entry/);
+  });
+
+  it("episode: a lost answer is not called a failure", async () => {
+    const del = vi.spyOn(api, "deleteEpisode").mockRejectedValueOnce(lost()).mockResolvedValue(undefined as never);
+    mount(<EpisodesPage />, [
+      [["episodes", "f", "m"], completeHistoryOf([{ id: "e1", member_id: "m", kind: "migraine", started_at: `${DAY}T06:00:00Z`, ended_at: `${DAY}T07:00:00Z`, severity: 5, fields: {}, notes: "Fictional note" }])],
+      [["sleep", "f", "m"], []],
+      [["measurements", "f", "m"], []],
+    ]);
+    fireEvent.click(await screen.findByText(/Fictional note/));
+    await expectConfirmSurvivesFailure(del, "Delete", /can't tell whether this was deleted/);
+  });
+
+  it("cycle day, from the list", async () => {
+    const del = vi.spyOn(api, "deleteCycle").mockRejectedValueOnce(refused()).mockResolvedValue(undefined as never);
+    mountCycle();
+    fireEvent.click(screen.getByRole("button", { name: "Delete entry" }));
+    await expectConfirmSurvivesFailure(del, "Delete day", /Could not delete this day/);
+  });
+
+  it("pregnancy log", async () => {
+    const del = vi.spyOn(api, "deletePregnancyLog").mockRejectedValueOnce(refused()).mockResolvedValue(undefined as never);
+    mountPregnancy();
+    fireEvent.click(await screen.findByRole("button", { name: "Delete log" }));
+    await expectConfirmSurvivesFailure(del, "Delete", /Could not delete the log/);
+  });
+
+  it.each([
+    ["deleteRoutine", "Delete routine", /Could not delete the routine/],
+    ["deletePlan", "Delete plan", /Could not delete the plan/],
+  ] as const)("exercise %s", async (method, name, message) => {
+    const del = vi.spyOn(api, method).mockRejectedValueOnce(refused()).mockResolvedValue(undefined as never);
+    mountExercise();
+    fireEvent.click(await screen.findByRole("button", { name }));
+    await expectConfirmSurvivesFailure(del, "Delete", message);
+  });
+
+  it("exercise workout", async () => {
+    const del = vi.spyOn(api, "deleteWorkout").mockRejectedValueOnce(refused()).mockResolvedValue(undefined as never);
+    mountExercise();
+    fireEvent.click((await screen.findAllByRole("button", { name: "Delete workout" }))[0]);
+    await expectConfirmSurvivesFailure(del, "Delete", /Could not delete the workout/);
+  });
+
+  it("calendar event, and a whole series", async () => {
+    const del = vi.spyOn(api, "deleteEvent").mockRejectedValueOnce(refused()).mockResolvedValue(undefined as never);
+    const event = { id: "ev", member_id: "m", event_type: "appointment", title: "Fictional check-up", scheduled_for: "2026-10-20",
+      scheduled_time: null, status: "scheduled", reminder_days_before: 0, recurrence_interval: 1, recurrence_unit: "week" } as CalendarEvent;
+    const done = vi.fn();
+    mount(<EventDetailBody familyId="f" event={event} memberName="Maya" onDone={done} />);
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    fireEvent.click(dialog().getByRole("button", { name: "Delete" }));
+    expect((await dialog().findByRole("alert")).textContent).toMatch(/Could not delete the event/);
+    expect(done).not.toHaveBeenCalled();
+    fireEvent.click(dialog().getByRole("button", { name: "Cancel" }));
+
+    del.mockRejectedValueOnce(refused());
+    fireEvent.click(screen.getByRole("button", { name: /^Cancel/ }));
+    fireEvent.click(dialog().getByRole("button", { name: /This and all future/ }));
+    expect((await dialog().findByRole("alert")).textContent).toMatch(/Could not cancel the series/);
+    expect(done).not.toHaveBeenCalled();
+    fireEvent.click(dialog().getByRole("button", { name: /This and all future/ }));
+    await waitFor(() => expect(done).toHaveBeenCalledOnce());
+  });
+
+  it("a failure does not follow the person to the next item", async () => {
+    vi.spyOn(api, "deleteCycle").mockRejectedValue(refused());
+    mountCycle();
+    fireEvent.click(screen.getByRole("button", { name: "Delete entry" }));
+    fireEvent.click(dialog().getByRole("button", { name: "Delete day" }));
+    await dialog().findByRole("alert");
+    fireEvent.click(dialog().getByRole("button", { name: "Cancel" }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete entry" }));
+    expect(dialog().queryByRole("alert")).toBeNull();
+  });
+});
+
+function mountCycle(events: unknown[] = []) {
+  mount(<CyclePage />, [
+    [["cycle", "f", "m"], [{ id: "c1", member_id: "m", logged_on: "2026-10-18", flow: "light", symptoms: [] }]],
+    [["pregnancies", "f", "m"], completeHistoryOf([])],
+    [["cycle-preference", "f", "m"], {}],
+    [["usage", "f"], {}],
+    [["events", "f", "m"], events],
+  ]);
+}
+
+it("cycle reminder: a failed Clear is announced and can be tried again", async () => {
+  const del = vi.spyOn(api, "deleteEvent").mockRejectedValueOnce(refused()).mockResolvedValue(undefined as never);
+  mountCycle([{ id: "r1", member_id: "m", event_type: "cycle", status: "scheduled", scheduled_for: DAY, scheduled_time: "08:05" }]);
+  fireEvent.click(screen.getByRole("button", { name: "Clear" }));
+  expect((await screen.findByRole("alert")).textContent).toMatch(/Could not clear the reminder/);
+  fireEvent.click(screen.getByRole("button", { name: "Clear" }));
+  await waitFor(() => expect(del).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+});
+
+function mountPregnancy() {
+  const p = { id: "p1", member_id: "m", active: true, started_on: "2026-06-20", last_period_date: "2026-06-20", due_date: "2027-03-27", ended_on: null, notes: null };
+  vi.spyOn(api, "listPregnancies").mockResolvedValue(historyPageOf([p] as never));
+  vi.spyOn(api, "listPregnancyLogs").mockResolvedValue(historyPageOf([
+    { id: "k1", pregnancy_id: "p1", kind: "kick_session", started_at: `${DAY}T06:00:00Z`, ended_at: `${DAY}T06:20:00Z`, count: 10 },
+  ] as never));
+  vi.spyOn(api, "listMeasurements").mockResolvedValue([] as never);
+  vi.spyOn(api, "listEvents").mockResolvedValue([] as never);
+  vi.spyOn(api, "listCycle").mockResolvedValue([] as never);
+  mount(<PregnancyPage />);
+}
+
+it("ending a pregnancy keeps the chosen date and the dialog until it is saved", async () => {
+  const update = vi.spyOn(api, "updatePregnancy").mockRejectedValueOnce(refused()).mockResolvedValue({} as never);
+  mountPregnancy();
+  fireEvent.click(await screen.findByRole("button", { name: "Mark pregnancy ended" }));
+  const date = () => screen.getByRole("dialog").querySelector<HTMLInputElement>('input[type="date"]')!;
+  fireEvent.change(date(), { target: { value: "2026-10-12" } });
+  fireEvent.click(dialog().getByRole("button", { name: "Mark ended" }));
+  expect((await dialog().findByRole("alert")).textContent).toBe("not accepted");
+  expect(date().value).toBe("2026-10-12");
+  fireEvent.click(dialog().getByRole("button", { name: "Mark ended" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(update.mock.calls.map((c) => c[2])).toEqual([{ active: false, ended_on: "2026-10-12" }, { active: false, ended_on: "2026-10-12" }]);
+});
+
+function mountExercise() {
+  const workout = { id: "w1", member_id: "m", activity_type: "strength_training", title: "Fictional lift", performed_on: DAY,
+    started_at: null, ended_at: null, duration_min: 30, source: "manual", exercises: [], sets: [] };
+  vi.spyOn(api, "listWorkouts").mockResolvedValue(completeHistoryOf([workout]) as never);
+  mount(<ExercisePage view="strength" />, [
+    [["exercise-catalog", "f", "all"], []],
+    [["workout-goal", "f", "m"], {}],
+    [["routines", "f"], [{ id: "r1", name: "Fictional routine", activity_type: "strength_training", exercises: [], shared: false }]],
+    [["connections", "f"], []],
+    [["plans", "f"], [{ id: "pl1", member_id: "m", name: "Fictional plan", days: [], active: true, start_date: DAY, weeks: 4 }]],
+  ]);
+}
+
+it("weekly goal keeps the edited targets", async () => {
+  const save = vi.spyOn(api, "setWorkoutGoal").mockRejectedValueOnce(lost()).mockResolvedValue({} as never);
+  mount(<ExerciseGoalDialog familyId="f" memberId="m" goal={{ weekly_sessions_target: 3, weekly_active_minutes_target: 150 } as never} />);
+  fireEvent.click(screen.getByRole("button", { name: "Goal" }));
+  fireEvent.change(dialog().getByLabelText("Workouts per week"), { target: { value: "5" } });
+  fireEvent.click(dialog().getByRole("button", { name: /^Save/ }));
+  expect((await dialog().findByRole("alert")).textContent).toMatch(/Could not save the goal/);
+  expect((dialog().getByLabelText("Workouts per week") as HTMLInputElement).value).toBe("5");
+  fireEvent.click(dialog().getByRole("button", { name: /^Save/ }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(save).toHaveBeenCalledTimes(2);
+});
+
+it("meal slots keep the renamed meal", async () => {
+  vi.spyOn(api, "setNutritionGoal").mockRejectedValueOnce(lost()).mockResolvedValue({} as never);
+  mount(<MealsDialog familyId="f" memberId="m" goal={null} />);
+  fireEvent.click(screen.getByRole("button", { name: "Meals" }));
+  fireEvent.change(dialog().getByLabelText("Meal 1 name"), { target: { value: "Early feed" } });
+  fireEvent.click(dialog().getByRole("button", { name: "Save meals" }));
+  await dialog().findByRole("alert");
+  expect((dialog().getByLabelText("Meal 1 name") as HTMLInputElement).value).toBe("Early feed");
+  fireEvent.click(dialog().getByRole("button", { name: "Save meals" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+});
+
+it("a saved meal that could not be deleted says so inside the dialog", async () => {
+  vi.spyOn(api, "listMealPresets").mockResolvedValue([{ id: "mp1", name: "Fictional lunch", items: null, meal: "Lunch", nutrients: emptyNutrients() }] as never);
+  vi.spyOn(api, "deleteMealPreset").mockRejectedValue(refused());
+  mount(<AddFoodDialog familyId="f" memberId="m" loggedOn={DAY} />);
+  fireEvent.click(screen.getByRole("button", { name: "Add food" }));
+  fireEvent.mouseDown(screen.getByRole("tab", { name: "Saved" }), { button: 0 });
+  fireEvent.click(await screen.findByRole("button", { name: "Delete Fictional lunch" }));
+  expect((await dialog().findByRole("alert")).textContent).toMatch(/Could not delete the saved meal/);
+  expect(screen.getByText("Fictional lunch")).toBeTruthy();
+});
+
+it("a rejected range save keeps the typed range and never reads as saved", async () => {
+  vi.spyOn(api, "setMetricRange").mockRejectedValue(lost());
+  mount(<EditRangeDialog familyId="f" member={member} metric="weight" unit="kg" />);
+  fireEvent.click(screen.getByRole("button", { name: /Edit range/ }));
+  fireEvent.change(screen.getByLabelText(/Low/), { target: { value: "60" } });
+  fireEvent.change(screen.getByLabelText(/High/), { target: { value: "90" } });
+  fireEvent.click(screen.getByRole("button", { name: /Save range/ }));
+  expect((await dialog().findByRole("alert")).textContent).toBeTruthy();
+  expect((screen.getByLabelText(/High/) as HTMLInputElement).value).toBe("90");
+});

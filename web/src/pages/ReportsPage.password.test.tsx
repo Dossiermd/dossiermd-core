@@ -131,7 +131,7 @@ it("refetches the print report with a changed account zone", async () => {
 });
 
 it("explains a policy-paused schedule and retains explicit resume and cleanup", async () => {
-  const toggle = vi.spyOn(api, "updateReportSchedule").mockRejectedValue(new ApiError(404, "feature not available"));
+  const toggle = vi.spyOn(api, "updateReportSchedule").mockRejectedValue(new ApiError(404, "feature not available", undefined, true));
   mount([{ ...schedule, active: false, password_set: true, last_status: "policy_denied" }]);
   expect(await screen.findByText("This action is no longer available for this family.")).toBeTruthy();
   expect(screen.getByRole("button", { name: "Delete schedule for Weekly summary" })).toBeTruthy();
@@ -142,7 +142,7 @@ it("explains a policy-paused schedule and retains explicit resume and cleanup", 
 });
 
 it("shows policy refusal when explicitly replacing a schedule password", async () => {
-  vi.spyOn(api, "replaceReportSchedulePassword").mockRejectedValue(new ApiError(404, "feature not available"));
+  vi.spyOn(api, "replaceReportSchedulePassword").mockRejectedValue(new ApiError(404, "feature not available", undefined, true));
   mount();
   fireEvent.click(await screen.findByRole("button", { name: "New password for Weekly summary" }));
   fireEvent.click(await screen.findByRole("button", { name: "Replace password" }));
@@ -151,7 +151,7 @@ it("shows policy refusal when explicitly replacing a schedule password", async (
 });
 
 it("shows policy refusal on schedule creation without losing the typed recipient", async () => {
-  vi.spyOn(api, "createReportSchedule").mockRejectedValue(new ApiError(404, "feature not available"));
+  vi.spyOn(api, "createReportSchedule").mockRejectedValue(new ApiError(404, "feature not available", undefined, true));
   mount();
   fireEvent.click(await screen.findByRole("button", { name: "Schedule Weekly summary by email" }));
   fireEvent.change(screen.getByLabelText("Send to"), { target: { value: "recipient@example.com" } });
@@ -437,7 +437,7 @@ it.each([401, 403, 429])("keeps an unknown create replay read-only after %s", as
 
 it.each([422, 404, 409])("shows a refused create and drops only a spent key (%s)", async (status) => {
   const create = vi.spyOn(api, "createReportSchedule")
-    .mockRejectedValueOnce(new ApiError(status, "internal detail"))
+    .mockRejectedValueOnce(new ApiError(status, "internal detail", undefined, true))
     .mockResolvedValue({ ...schedule, password: "retry-password" } as never);
   mount();
   fireEvent.click(await screen.findByRole("button", { name: "Schedule Weekly summary by email" }));
@@ -453,7 +453,7 @@ it.each([422, 404, 409])("shows a refused create and drops only a spent key (%s)
 
 it.each([400, 422])("keeps the latest typed schedule draft after a definite refusal (%s)", async (status) => {
   const create = vi.spyOn(api, "createReportSchedule")
-    .mockRejectedValueOnce(new ApiError(status, "refused"))
+    .mockRejectedValueOnce(new ApiError(status, "refused", undefined, true))
     .mockResolvedValue({ ...schedule, password: "corrected-password" } as never);
   mount();
   fireEvent.click(await screen.findByRole("button", { name: "Schedule Weekly summary by email" }));
@@ -551,7 +551,7 @@ it.each([
 it.each([404, 409])("does not call a fresh key a replay after an unknown outcome and %s", async (status) => {
   const create = vi.spyOn(api, "createReportSchedule")
     .mockRejectedValueOnce(new Error("response lost"))
-    .mockRejectedValueOnce(new ApiError(status, "spent key"))
+    .mockRejectedValueOnce(new ApiError(status, "spent key", undefined, true))
     .mockResolvedValue({ ...schedule, password: "created-password" } as never);
   mount();
   fireEvent.click(await screen.findByRole("button", { name: "Schedule Weekly summary by email" }));
@@ -648,7 +648,7 @@ it("does not classify a definite replacement refusal from its rendered message",
 it.each([404, 409])("drops the retained draft and field lock after a spent create key (%s)", async (status) => {
   const create = vi.spyOn(api, "createReportSchedule")
     .mockRejectedValueOnce(new Error("response lost"))
-    .mockRejectedValueOnce(new ApiError(status, "spent key"))
+    .mockRejectedValueOnce(new ApiError(status, "spent key", undefined, true))
     .mockResolvedValue({ ...schedule, password: "fresh" } as never);
   mount();
   fireEvent.click(await screen.findByRole("button", { name: "Schedule Weekly summary by email" }));

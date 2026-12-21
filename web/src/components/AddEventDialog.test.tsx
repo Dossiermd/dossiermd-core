@@ -335,7 +335,7 @@ vi.mock("@/providers/AuthProvider", () => ({ useAuth: () => ({ user: { id: "u1" 
 it("restarts only a reviewed parked booking and preserves confirmed people", async () => {
   state.createEvent.mockReset();
   state.createEvent.mockImplementation(async (_family, body) => {
-    if (body.member_id === "person-2") throw { status: 409 };
+    if (body.member_id === "person-2") throw { status: 409, isApiResponse: true };
     return { id: "booked-alice" };
   });
   render(<QueryClientProvider client={new QueryClient()}><AddEventDialog familyId="family-1" members={members}

@@ -44,15 +44,15 @@ function LinksLoadError({
 }
 
 /**
- * The links read has failed — and stays failed while its Try again runs. With nothing cached,
+ * A read has failed — and stays failed while its Try again runs. With nothing cached,
  * TanStack puts a refetching query back to `pending` with no error (and, offline, PAUSES it with
  * isFetching false), which would otherwise drop the alert mid-retry and let the card say nobody
  * is linked. "No data yet but a read has failed" covers running and paused retries alike; once a
  * read has succeeded, only a current error counts, so a later background refresh of healthy rows
  * never flashes a failure (errorUpdateCount never resets).
  */
-function linksFailed(links: UseQueryResult<MemberLink[]>): boolean {
-  return links.isError || (!links.data && links.errorUpdateCount > 0);
+export function readFailed(read: UseQueryResult<unknown>): boolean {
+  return read.isError || (!read.data && read.errorUpdateCount > 0);
 }
 
 /**
@@ -75,7 +75,7 @@ export function ConnectionLinksSummary({
     queryFn: () => api.listLinks(connection.id),
   });
   const active = (links.data ?? []).filter((l) => l.status !== "removed");
-  const failed = linksFailed(links);
+  const failed = readFailed(links);
 
   return (
     <div>
@@ -173,16 +173,18 @@ function bestMatchId(name: string, candidates: LinkCandidate[]): string {
 export function ConnectionLinks({
   connection,
   familyId,
-  members,
+  members: loadedMembers,
   defaultOpen = false,
 }: {
   connection: Connection;
   familyId: string;
-  members: Member[];
+  /** Undefined until your people have loaded: the host says so, and no picker is offered. */
+  members: Member[] | undefined;
   /** Expand the panel by default — used on the focused link-review page. */
   defaultOpen?: boolean;
 }) {
   const qc = useQueryClient();
+  const members = loadedMembers ?? [];
   // Linking people across families is a family-level action (admin/owner only,
   // server-enforced) — the list stays readable, the propose/confirm/remove
   // controls hide for everyone else.
@@ -273,7 +275,7 @@ export function ConnectionLinks({
       <ConnectionScopeNotice stage="link" otherFamilyName={connection.other_family_name} />
 
       {/* Also on a failed refresh over cached links, which stay listed (and actionable) below. */}
-      {linksFailed(links) && (
+      {readFailed(links) && (
         <LinksLoadError onRetry={() => void links.refetch()} retrying={links.isFetching} />
       )}
 
@@ -357,7 +359,11 @@ export function ConnectionLinks({
                     pre-selected below; change it if that’s not right.
                   </p>
                 )}
-                {canManage ? (
+                {canManage && !loadedMembers ? (
+                  <p className="text-xs text-muted-foreground">
+                    You can confirm this once your people have loaded.
+                  </p>
+                ) : canManage ? (
                   <>
                     <div className="flex items-end gap-2">
                       <Select
@@ -406,9 +412,17 @@ export function ConnectionLinks({
         </ul>
       )}
 
-      {canManage && (
+      {canManage && loadedMembers && (
       <div className="space-y-2 border-t pt-3">
         <p className="text-xs font-medium">Link a new person</p>
+        {readFailed(candidates) && (
+          <LoadError
+            variant="inline"
+            title={`Couldn't load the people in ${connection.other_family_name}`}
+            onRetry={() => void candidates.refetch()}
+            retrying={candidates.isFetching}
+          />
+        )}
         <div className="grid gap-2 sm:grid-cols-[1fr_auto_1fr]">
           <Select
             value={proposeId}
@@ -434,7 +448,7 @@ export function ConnectionLinks({
             <option value="">
               {availableTheirs.length
                 ? `Who this is in ${connection.other_family_name}…`
-                : "Their people unavailable"}
+                : candidates.data ? "No one to link there yet" : "Their people haven't loaded"}
             </option>
             {availableTheirs.map((c) => (
               <option key={c.id} value={c.id}>

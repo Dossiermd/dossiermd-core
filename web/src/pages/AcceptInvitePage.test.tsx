@@ -578,9 +578,25 @@ it("does not infer success from a different family after a lost accept response"
   expect(screen.queryByText("Family records")).toBeNull();
 });
 
+it.each([
+  ["a DossierMD 404", new ApiError(404, "not found", undefined, true), "Invite unavailable"],
+  ["a proxy's 404 page", new ApiError(404, "not found"), "Couldn't check your invitation"],
+  ["a rate limit", new ApiError(429, "slow down", undefined, true), "Too many attempts"],
+  ["a server error", new ApiError(503, "down", undefined, true), "Couldn't check your invitation"],
+])("%s on the invitation lookup reads as what it is", async (_name, error, title) => {
+  mount(join, undefined, error);
+  expect(await screen.findByText(title)).toBeTruthy();
+  const retry = screen.queryByRole("button", { name: "Try again" });
+  if (title === "Invite unavailable") { expect(retry).toBeNull(); return; }
+  expect(screen.queryByText("Invite unavailable")).toBeNull();
+  fireEvent.click(retry!);
+  expect(await screen.findByLabelText("Password")).toBeTruthy();
+});
+
 it("restores a failed initial lookup on reconnect", async () => {
   mount(join, undefined, new NetworkError());
-  await screen.findByText("Invite unavailable");
+  await screen.findByText("Couldn't check your invitation");
+  expect(screen.queryByText("Invite unavailable")).toBeNull();
   await act(async () => { onlineManager.setOnline(false); onlineManager.setOnline(true); });
   await screen.findByLabelText("Password");
   expect(api.lookupInvitation).toHaveBeenCalledTimes(2);
