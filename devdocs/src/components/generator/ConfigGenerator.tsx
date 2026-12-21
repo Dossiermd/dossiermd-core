@@ -19,9 +19,11 @@ import {
 import styles from "./ConfigGenerator.module.css";
 
 /**
- * The configuration generator on "Generate your configuration files". The reader answers a few
- * questions and gets the .env that compose.selfhost.yml reads. Everything happens in the browser: nothing is sent anywhere, and no secret is
- * generated here. Without JavaScript it renders the files for the default answers.
+ * The quick-start builder on "Generate your configuration files". The reader answers a few
+ * questions and gets the .env that compose.selfhost.yml reads, a compose.override.yml when a
+ * choice needs one, and the commands to run. Everything happens in the browser: nothing is sent
+ * anywhere, and no secret is generated here. Without JavaScript it renders the files for the
+ * default answers.
  */
 /** Fields start filled in with their default, except the ones that follow the web app address. */
 function initialInputs(): Record<string, string> {
@@ -74,7 +76,7 @@ export default function ConfigGenerator(): ReactNode {
               {groupFields(["appHost", "adminHost"]).map(fieldInput)}
             </fieldset>
 
-            {QUESTIONS.map((question) => (
+            {QUESTIONS.filter((question) => matches(question.when, answers)).map((question) => (
               <fieldset key={question.id} className={styles.group}>
                 <legend className={styles.legend}>{question.legend}</legend>
                 <div className={styles.options}>
@@ -346,11 +348,11 @@ function withPlaceholders(text: string, key: string): ReactNode[] {
   );
 }
 
-/** A small, fixed highlighter: comments, keys and placeholders. */
-function highlight(line: string, key: string): ReactNode {
+/** A small, fixed highlighter: comments, .env keys and placeholders. */
+function highlight(line: string, key: string, language: RenderedFile["language"]): ReactNode {
   const trimmed = line.trimStart();
   if (trimmed.startsWith("#")) return <span className={styles.tComment}>{line}</span>;
-  const eq = line.indexOf("=");
+  const eq = language === "ini" ? line.indexOf("=") : -1;
   if (eq > 0) {
     return (
       <>
@@ -378,7 +380,7 @@ function Code({ file }: { file: RenderedFile }) {
           const fresh = before !== null && !before.has(line) && line.trim() !== "";
           return (
             <span key={`${i}:${line}`} className={clsx(styles.line, fresh && styles.fresh)}>
-              {highlight(line, `${i}`)}
+              {highlight(line, `${i}`, file.language)}
             </span>
           );
         })}
@@ -406,7 +408,7 @@ function Placeholders({
       <p className={styles.fillIntro}>
         The page does not make secrets for you. Run each command on your own computer or on the
         server, and paste the result in place of the value. Until you replace the secrets, the API
-        and the key service refuse to start.
+        and the key service refuse to start. Each tab above counts the values it still needs.
       </p>
       <ul className={styles.fillList}>
         {open.map((p) => (
