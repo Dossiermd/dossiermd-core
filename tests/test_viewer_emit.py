@@ -1239,3 +1239,44 @@ async def test_every_archive_freezes_the_public_nutrient_reference(client):
                     assert boot["nutrient_reference"] == expected
             finally:
                 spool.close()
+
+
+@pytest.mark.asyncio
+async def test_cli_archive_carries_the_owner_date_format(client):
+    """Regression: a CLI archive (no signed-in user) showed US dates for a UK account.
+
+    It now carries the family owner's country and zone, which the viewer formats with when
+    there is no ``viewer_context``. A signed-in export keeps using its own snapshot."""
+    from app.export.portable import build_portable_archive
+    from app.security.principal import Principal
+    from app.services.feature_flags import PolicyActor
+
+    token, unit_id, _ = await _ctx(client, "cli-archive-format@example.com")
+    patched = await client.patch(
+        "/me", json={"country": "GB", "timezone": "Europe/London"}, headers=_auth(token)
+    )
+    assert patched.status_code == 200, patched.text
+    async with db.SessionLocal() as session:
+        spool, _ = await build_portable_archive(
+            session,
+            uuid.UUID(unit_id),
+            Principal.worker("cli-archive-format-test"),
+            export_actor=PolicyActor(None, export_mode="operator"),
+        )
+        try:
+            with zipfile.ZipFile(spool) as archive:
+                manifest, boot = _reference_of(archive)
+        finally:
+            spool.close()
+    assert manifest.get("viewer_context") is None
+    assert manifest["display_format"] == {"country": "GB", "timezone": "Europe/London"}
+    assert boot["manifest"]["display_format"] == manifest["display_format"]
+
+    resp = await client.get(
+        f"/families/{unit_id}/archive", headers=await proof_headers(client, _auth(token), unit_id)
+    )
+    assert resp.status_code == 200, resp.text
+    with zipfile.ZipFile(io.BytesIO(resp.content)) as archive:
+        manifest, _ = _reference_of(archive)
+    assert manifest["viewer_context"]["user"]["country"] == "GB"
+    assert "display_format" not in manifest
