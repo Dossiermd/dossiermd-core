@@ -2079,6 +2079,9 @@ async def finish_family_claim(
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "type DELETE to confirm")
     if req.replace_family_id == req.family_id:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, family_claim.CLAIM_INVALID)
+    # A made-up link is refused before the re-auth and before any lock or erasure preparation
+    # touches the family it names.
+    await family_claim.require_live_link(session, req.family_id, req.token)
     proof = await prepare_reauth(
         redis,
         current,

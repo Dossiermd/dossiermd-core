@@ -18,6 +18,11 @@ describe("claimError", () => {
     expect(claimError(new PasswordProofRefusal("Nothing was sent."))).toBe("Nothing was sent.");
   });
 
+  it("reads a coded re-auth refusal by its code, even when its text mentions the password", () => {
+    const coded = refused(400, "passkey_too_new", "Use your password for now; this passkey is too new.");
+    expect(claimError(coded)).not.toBe("That password didn't match.");
+  });
+
   it("says a wrong password plainly", () => {
     expect(claimError(new ApiError(400, "current password is incorrect", "current password is incorrect", true))).toBe("That password didn't match.");
   });

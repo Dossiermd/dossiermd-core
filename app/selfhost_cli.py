@@ -117,7 +117,7 @@ async def claim_link(args: argparse.Namespace) -> None:
         file=sys.stderr,
     )
     # In the fragment, so the token never reaches a server or proxy log.
-    print(f"{base}/claim-family#family={family_id}&token={token}")
+    print(f"{base}/claim-family#family={family_id}&claim={token}")
 
 
 # ---------------------------------------------------------------------------------------- doctor

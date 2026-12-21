@@ -10,7 +10,6 @@ import { FormError } from "@/components/ui/form-error";
 import { Input } from "@/components/ui/input";
 import { Field } from "@/components/ui/label";
 import { api, ApiError } from "@/lib/api";
-import { reauthFactorMessage } from "@/lib/authMessages";
 import { claimRestoredFamily, parseClaimFragment } from "@/lib/opaqueAccount";
 import { useReauthPasskey } from "@/lib/useReauthPasskey";
 import { useAuth } from "@/providers/AuthProvider";
@@ -28,19 +27,18 @@ export function claimError(err: unknown): string {
     if (code === "family_claim_invalid") return CLAIM_LINK_INVALID;
     if (code === "family_claim_replace_refused") return CLAIM_REPLACE_REFUSED;
     if (code === "family_claim_proof_invalid") return "That recovery phrase doesn't match this family.";
-    if ([400, 403].includes(err.status) && /password/i.test(err.message)) return "That password didn't match.";
-    const factorMessage = reauthFactorMessage(err);
-    if (factorMessage) return factorMessage;
     if (err.status === 429) return err.message;
   }
-  if (err instanceof Error && err.name === "PasswordProofRefusal") return err.message;
-  if (err instanceof Error && /recovery phrase/i.test(err.message)) return err.message;
-  return reauthErrorMessage(err) ?? "Couldn't open the restored family. Nothing was changed. Try again.";
+  const reauth = reauthErrorMessage(err);
+  if (reauth) return reauth;
+  // A phrase refused on this device (`RECOVERY_PHRASE_MISMATCH` and the phrase checks).
+  if (err instanceof Error && !(err instanceof ApiError) && /recovery phrase/i.test(err.message)) return err.message;
+  return "We couldn't confirm the claim. Reload the page to see which family your account holds now before you try again.";
 }
 
 /**
  * Opens a family restored from a backup with the operator's one-time link
- * (`#family=<id>&token=<token>`, printed by `dossiermd claim-link`). The person types the
+ * (`#family=<id>&claim=<token>`, printed by `dossiermd claim-link`). The person types the
  * family's recovery phrase, which only this browser reads, and confirms with their password.
  * One account holds one family, so the restored family replaces the one this account holds now.
  */

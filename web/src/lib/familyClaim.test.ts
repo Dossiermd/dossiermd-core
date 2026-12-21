@@ -12,7 +12,8 @@ import {
   parseClaimFragment,
   RECOVERY_PHRASE_MISMATCH,
 } from "@/lib/opaqueAccount";
-import { clearVaultCustody, setServerKeyConfirmHandler } from "@/lib/vaultCustody";
+import { captureCapability } from "@/lib/capabilityTransport";
+import { clearVaultCustody, hasVaultBundle, setServerKeyConfirmHandler } from "@/lib/vaultCustody";
 import { expectNeverOnWire, FakeOpaqueServer, MAILED_CODE } from "@/test/opaqueServer";
 
 const PASSWORD = "Correct-Horse-Battery-77!";
@@ -73,6 +74,8 @@ describe("claimRestoredFamily", () => {
     expect(row.wraps.get(claimant.userId)?.signer).toBe(claimant.userId);
     expect(server.families.has(claimant.familyId)).toBe(false);
     expect(server.claims.has(restored.familyId)).toBe(false);
+    // The claimed family opens in this browser straight away, through the new key copy.
+    expect(await hasVaultBundle(restored.familyId)).toBe(true);
     expectNeverOnWire(server, CLAIMANT_PASSWORD, restored.phrase);
   });
 
@@ -93,10 +96,17 @@ describe("claimRestoredFamily", () => {
 describe("parseClaimFragment", () => {
   it("reads the family and token, and refuses a link missing either", () => {
     const id = "0b9f3e6a-1c2d-4e5f-8a9b-0c1d2e3f4a5b";
-    expect(parseClaimFragment(`#family=${id}&token=${TOKEN}`)).toEqual({ familyId: id, token: TOKEN });
+    expect(parseClaimFragment(`#family=${id}&claim=${TOKEN}`)).toEqual({ familyId: id, token: TOKEN });
     expect(parseClaimFragment(`#family=${id}`)).toBeNull();
-    expect(parseClaimFragment(`#family=not-a-uuid&token=${TOKEN}`)).toBeNull();
-    expect(parseClaimFragment(`#family=${id}&token=short`)).toBeNull();
+    expect(parseClaimFragment(`#family=not-a-uuid&claim=${TOKEN}`)).toBeNull();
+    expect(parseClaimFragment(`#family=${id}&claim=short`)).toBeNull();
     expect(parseClaimFragment("")).toBeNull();
+    expect(parseClaimFragment(`#family=${id}&token=${TOKEN}`)).toBeNull();
+  });
+
+  it("survives the start-up capability capture, which clears a `token` fragment", () => {
+    const id = "0b9f3e6a-1c2d-4e5f-8a9b-0c1d2e3f4a5b";
+    const hash = `#family=${id}&claim=${TOKEN}`;
+    expect(captureCapability({ pathname: "/claim-family", search: "", hash })).toBeNull();
   });
 });

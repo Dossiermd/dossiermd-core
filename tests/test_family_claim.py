@@ -186,6 +186,39 @@ async def test_a_wrong_or_missing_link_is_refused_alike(client):
     assert other.json()["detail"]["code"] == "family_claim_invalid"
 
 
+async def test_a_made_up_link_touches_nothing_of_the_family_it_names(client, monkeypatch):
+    """Neither the re-auth nor the erasure preparation (which locks the named family and runs a
+    key derivation per login) may run before the link is checked."""
+    from app.api import units
+
+    victim = await register(client, email="victim@example.com", password=PASSWORD)
+    claimant = await register(client, email="prober@example.com", password=PASSWORD)
+    ran: list[str] = []
+
+    async def _never(*_args, **_kwargs):
+        ran.append("reauth")
+        raise AssertionError("re-auth ran for a made-up link")
+
+    monkeypatch.setattr(units, "prepare_reauth", _never)
+    refused = await client.post(
+        "/family-claims/finish",
+        json={
+            "family_id": str(victim["family_id"]),
+            "token": "x" * 43,
+            "key_epoch": 1,
+            "wrapped_vk": "AA",
+            "signature": "A" * 86,
+            "possession_proof": "A" * 43,
+            "replace_family_id": str(claimant["family_id"]),
+            "confirm": "DELETE",
+        },
+        headers=bearer(claimant["tokens"]),
+    )
+    assert refused.status_code == 400, refused.text
+    assert refused.json()["detail"]["code"] == "family_claim_invalid"
+    assert ran == []
+
+
 async def test_a_challenge_belongs_to_the_login_that_asked(client):
     old = await _restored_family(client)
     first = await register(client, email="first@example.com", password=PASSWORD)
@@ -307,7 +340,7 @@ async def test_the_cli_prints_the_link_in_the_fragment(client, capsys, monkeypat
     monkeypatch.setattr(get_settings(), "environment", "development")
     await selfhost_cli.claim_link(argparse.Namespace(family=str(old["family_id"])))
     printed = capsys.readouterr().out.strip()
-    prefix = f"https://app.example.org/claim-family#family={old['family_id']}&token="
+    prefix = f"https://app.example.org/claim-family#family={old['family_id']}&claim="
     assert printed.startswith(prefix)
     claimant = await register(client, email="cli-claimant@example.com", password=PASSWORD)
     done = await _claim(

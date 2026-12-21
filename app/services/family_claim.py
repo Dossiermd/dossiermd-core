@@ -174,6 +174,19 @@ async def _locked_link(
     return row
 
 
+async def require_live_link(
+    session: AsyncSession, family_id: UUID, token: str, *, now: datetime | None = None
+) -> None:
+    """A lock-free first check of the link, so a made-up token is refused before any crypto
+    lock, erasure preparation or key derivation runs for the family it names. The locked
+    check in :func:`start` and :func:`finish` still decides."""
+    value = await session.scalar(
+        select(InstanceSetting.value).where(InstanceSetting.key == _key(family_id))
+    )
+    if value is None or not _live(value, _digest(token), now or datetime.now(UTC)):
+        raise HTTPException(HTTPStatus.BAD_REQUEST, CLAIM_INVALID)
+
+
 def _require_keys(user: User) -> None:
     if not user.pub_user_kem or not user.pub_user_sign:
         raise HTTPException(HTTPStatus.UNPROCESSABLE_ENTITY, CLAIM_KEYS_REQUIRED)
@@ -187,6 +200,7 @@ async def start(
     commits."""
     now = now or datetime.now(UTC)
     _require_keys(user)
+    await require_live_link(session, family_id, token, now=now)
     await acquire_family_crypto_lock(session, family_id, blocking=True)
     row = await _locked_link(session, family_id, token, now)
     fk = await _family_key(session, family_id)

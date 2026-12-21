@@ -156403,6 +156403,7 @@
           "app.services.erasure.cut.cut_family",
           "app.services.erasure.preparation.prepare_erasure",
           "app.services.family_claim.finish",
+          "app.services.family_claim.require_live_link",
           "app.services.family_claim.require_sole_family",
           "app.tasks.wake_erasure_safely"
         ],

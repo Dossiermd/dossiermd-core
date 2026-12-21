@@ -349,6 +349,15 @@ async def _exercise_mutation_operation(client, monkeypatch, target, redis=None, 
     import secrets
     import uuid
 
+    if target == "claim":
+        # The link is checked before the re-auth; this exercises the re-auth budget behind it.
+        from app.services import family_claim
+
+        async def _live(*_args, **_kwargs):
+            return None
+
+        monkeypatch.setattr(family_claim, "require_live_link", _live)
+
     from app.config import get_settings
     from app.deps import get_redis
     from app.main import app

@@ -740,7 +740,9 @@ export const CLAIM_NEEDS_KEYS =
 export function parseClaimFragment(hash: string): { familyId: string; token: string } | null {
   const params = new URLSearchParams(hash.replace(/^#/, ""));
   const familyId = params.get("family") ?? "";
-  const token = params.get("token") ?? "";
+  // `claim`, not `token`: the start-up capability capture clears any `token` fragment on a path
+  // it does not own (lib/capabilityTransport.ts), as it leaves `/register#setup=` alone.
+  const token = params.get("claim") ?? "";
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(familyId)) return null;
   if (token.length < 20 || token.length > 128) return null;
   return { familyId: familyId.toLowerCase(), token };
@@ -831,7 +833,7 @@ export async function claimRestoredFamily(params: {
     } finally {
       vaultSeed.fill(0);
     }
-    return await api.familyClaimFinish({
+    const done = await api.familyClaimFinish({
       family_id: started.family_id,
       token: params.token,
       key_epoch: started.key_epoch,
@@ -845,6 +847,14 @@ export async function claimRestoredFamily(params: {
       opaque_ke3: b64uEncode(ke3),
       ...(await params.secondFactor()),
     });
+    // Open the claimed family's keys through this login's new copy now, so the first read after
+    // the claim is not locked. A failure here leaves a claimed family the unlock prompt can open.
+    try {
+      await unlockFromVaultKeys(await api.vaultKeys(), new Uint8Array(muk), { onlyFamily: started.family_id });
+    } catch {
+      /* the unlock prompt opens it */
+    }
+    return done;
   } finally {
     bundle?.fill(0);
     muk?.fill(0);
