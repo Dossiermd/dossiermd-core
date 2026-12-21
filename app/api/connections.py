@@ -69,7 +69,7 @@ from app.services.ratelimit import connection_admit
 from app.services.recent_auth import require_sharing_auth
 from app.services.retry_errors import AUTH_RESPONSES
 from app.services.sharing import revoke_outgoing_shares
-from app.services.tree import EdgeGuard, edge_key
+from app.services.tree import EdgeGuard, edge_key, edge_strength
 
 router = APIRouter(tags=["connections"])
 
@@ -492,7 +492,7 @@ async def _preserve_other_unit_members(
     if copied == 0:
         return 0
     # Recreate the edges among the now-all-local people. My own edge wins; where the other
-    # households disagree, blood beats adoptive and full beats half, as in the tree shown.
+    # households disagree, the strongest edge wins, as in the tree shown.
     mine = list(
         (
             await session.execute(
@@ -518,9 +518,8 @@ async def _preserve_other_unit_members(
         key = edge_key(rel)
         if key in known:
             continue
-        seen = new.setdefault(key, rel)
-        seen.half = seen.half and rel.half
-        seen.biological = seen.biological or rel.biological
+        if edge_strength(rel) > edge_strength(new.setdefault(key, rel)):
+            new[key] = rel
     guard = EdgeGuard(mine)
     for rel in sorted(new.values(), key=lambda r: r.relation_type != RelationType.parent):
         if guard.add(rel) is None:

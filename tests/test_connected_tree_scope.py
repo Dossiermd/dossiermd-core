@@ -280,8 +280,8 @@ async def _three_households(client, tag: str, *, confirm_bc: bool = True) -> Sim
 
     s.ab = await _connect(client, s.a_token, s.a_unit, s.b_token, s.b_unit)
     await _confirm(client, await _propose(client, s.ab, s.a_token, s.dad), s.b_token, s.bob)
-    bc = await _connect(client, s.b_token, s.b_unit, s.c_token, s.c_unit)
-    s.bc_link = await _propose(client, bc, s.b_token, s.brother)
+    s.bc = await _connect(client, s.b_token, s.b_unit, s.c_token, s.c_unit)
+    s.bc_link = await _propose(client, s.bc, s.b_token, s.brother)
     if confirm_bc:
         await _confirm(client, s.bc_link, s.c_token, s.carl)
     return s
@@ -531,6 +531,33 @@ async def test_disconnect_keep_carries_half_and_adoptive_flags(client):
         r for r in rels if "HalfBrother" in {name[r["from_member_id"]], name[r["to_member_id"]]}
     ]
     assert sibling["relation_type"] == "sibling" and sibling["half"] is True
+
+
+async def test_disconnect_keep_never_mixes_two_households_flags(client):
+    """B calls two people adoptive siblings, C calls them blood half-siblings. The tree goes by
+    the blood edge; the copy must not become a full blood sibling."""
+    s = await _three_households(client, "mix")
+    adopted = await _member(client, s.b_token, s.b_unit, "Pair")
+    half = await _member(client, s.c_token, s.c_unit, "Pair")
+    for token, unit, frm, to, flags in (
+        (s.b_token, s.b_unit, s.brother, adopted, {"biological": False}),
+        (s.c_token, s.c_unit, s.carl, half, {"half": True}),
+    ):
+        r = await client.post(
+            f"/families/{unit}/relationships",
+            json={"from_member_id": frm, "to_member_id": to, "relation_type": "sibling", **flags},
+            headers=_auth(token),
+        )
+        assert r.status_code == 201, r.text
+    await _confirm(client, await _propose(client, s.bc, s.b_token, adopted), s.c_token, half)
+
+    await _keep(client, s, s.ab)
+    headers = _auth(s.a_token)
+    people = (await client.get(f"/families/{s.a_unit}/members", headers=headers)).json()
+    [pair] = [m["id"] for m in people if m["display_name"] == "Pair"]
+    rels = (await client.get(f"/families/{s.a_unit}/relationships", headers=headers)).json()
+    [sibling] = [r for r in rels if pair in (r["from_member_id"], r["to_member_id"])]
+    assert (sibling["half"], sibling["biological"]) == (True, True)
 
 
 async def test_disconnect_keep_uses_the_callers_own_tree(client):

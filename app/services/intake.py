@@ -623,28 +623,25 @@ async def apply_intake(
         changed = True
     bdate = _parse_date(demo.get("birth_date"))
     byear = demo.get("birth_year")
-    new_date: datetime.date | None
-    new_year: int | None
+    new_year: int | None = None
     if bdate is not None:
-        new_date, new_year = bdate, bdate.year
+        new_year = bdate.year
     elif isinstance(byear, int) and byear >= 1850:
-        new_date, new_year = member.birth_date, byear
-    else:
-        new_date, new_year = member.birth_date, None
-    # An impossible birth is left out like any other malformed answer. Only an error about the
-    # birth counts: a bad date of passing already on the person is not this answer's fault.
+        new_year = byear
+    # An impossible birth is left out like any other malformed answer. Only the answer itself
+    # is judged: a bad date already on the person is not its fault.
     if new_year is not None and not any(
         error["loc"][1] != "deceased_on"
         for error in life_date_errors(
             birth_year=new_year,
-            birth_date=new_date,
+            birth_date=bdate,
             is_deceased=member.is_deceased,
             deceased_on=member.deceased_on,
             deceased_on_approximate=member.deceased_on_approximate,
             changed={"birth_date", "birth_year"},
         )
     ):
-        member.birth_date = new_date
+        member.birth_date = bdate or member.birth_date
         member.birth_year = new_year
         changed = True
     blood = demo.get("blood_type")

@@ -316,21 +316,29 @@ def edge_key(r: Any) -> tuple[RelationType, Any]:
     return r.relation_type, frozenset(ends) if r.relation_type.is_symmetric else ends
 
 
+def edge_strength(r: Any) -> tuple[bool, bool]:
+    """Which of two edges with one ``edge_key`` relatedness goes by: blood over adoptive, then
+    full over half. Compare whole edges: mixing the flags of two would invent a third."""
+    return _bio(r), not r.half
+
+
 def importable_edges[E](relationships: Iterable[E]) -> tuple[list[E], int]:
     """An imported file's edges that make sense together, and how many contradicted the rest.
 
     Parent edges are judged first, so a sibling edge that disagrees with them is the one left
-    out; otherwise file order decides. A repeat of an edge is dropped uncounted, before the
-    ancestry walk, so a file can't buy one walk per repeat."""
+    out; otherwise file order decides. Repeats of an edge count as one, the strongest, before
+    the ancestry walk, so a file can't buy one walk per repeat."""
+    strongest: dict[tuple[RelationType, Any], E] = {}
+    for r in relationships:
+        seen = strongest.setdefault(edge_key(r), r)
+        if edge_strength(r) > edge_strength(seen):
+            strongest[edge_key(r)] = r
     guard = EdgeGuard()
-    seen: set[tuple[RelationType, Any]] = set()
     kept: list[E] = []
     refused = 0
-    for r in sorted(relationships, key=lambda r: cast(Any, r).relation_type != RelationType.parent):
-        key = edge_key(r)
-        if key in seen:
-            continue
-        seen.add(key)
+    for r in sorted(
+        strongest.values(), key=lambda r: cast(Any, r).relation_type != RelationType.parent
+    ):
         if cast(Any, r).from_member_id == cast(Any, r).to_member_id or guard.add(r):
             refused += 1
         else:

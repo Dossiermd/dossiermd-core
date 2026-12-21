@@ -260,6 +260,31 @@ async def test_intake_never_stores_an_impossible_birth(client, demographics):
 
 
 @pytest.mark.asyncio
+async def test_intake_birth_year_is_not_refused_for_an_old_bad_date(client):
+    """A stored impossible date (a restored backup) is not the new answer's fault."""
+    import datetime
+    import uuid
+
+    import app.db as db
+    from app.models.family import FamilyMember
+
+    token, unit_id, _ = await _ctx(client, "old-bad-date@example.com")
+    person = await _member(client, token, unit_id, "Gran")
+    async with db.SessionLocal() as session:
+        member = await session.get(FamilyMember, uuid.UUID(person))
+        member.birth_date = datetime.date(2999, 1, 1)
+        await session.commit()
+    r = await client.post(
+        f"/families/{unit_id}/members/{person}/intake-submissions",
+        json={"answers": {"demographics": {"birth_year": 1950}}},
+        headers=_auth(token),
+    )
+    assert r.status_code == 201, r.text
+    got = await client.get(f"/families/{unit_id}/members/{person}", headers=_auth(token))
+    assert got.json()["birth_year"] == 1950
+
+
+@pytest.mark.asyncio
 async def test_local_wizard_applies_immediately(client):
     token, unit_id, _ = await _ctx(client, "local@example.com")
     person = await _member(client, token, unit_id, "Grandma Jo")

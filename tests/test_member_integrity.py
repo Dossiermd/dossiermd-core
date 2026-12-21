@@ -425,7 +425,7 @@ async def test_pedigree_collapse_accepted(client):
 
 def _edge(frm, to, kind=RelationType.parent, *, biological=True):
     return MemberRelationship(
-        from_member_id=frm, to_member_id=to, relation_type=kind, biological=biological
+        from_member_id=frm, to_member_id=to, relation_type=kind, biological=biological, half=False
     )
 
 
@@ -474,6 +474,16 @@ def test_importable_edges_keeps_what_fits():
     kept, refused = importable_edges([sibling, first, second, closing, _edge(a, b), _edge(a, a)])
     assert kept == [first, second]
     assert refused == 3  # the loop, the sibling and the self edge; a repeat isn't a problem
+
+
+def test_importable_edges_keeps_the_strongest_repeat():
+    a, b = uuid.uuid4(), uuid.uuid4()
+    adoptive = _edge(a, b, RelationType.sibling, biological=False)
+    half = _edge(b, a, RelationType.sibling)
+    half.half = True
+    # Whole edges are compared: the two must never merge into full blood siblings.
+    for order in ([adoptive, half], [half, adoptive]):
+        assert importable_edges(order) == ([half], 0)
 
 
 @pytest.mark.asyncio
