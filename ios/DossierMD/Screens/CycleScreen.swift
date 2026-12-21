@@ -1170,6 +1170,10 @@ func cycleDaySubmitAllowed(_ existing: Bool, _ offline: Bool) -> Bool { !existin
 /// A whole-day save names the revision it replaces; DossierMD refuses a stale one with 409
 /// `cycle_day_conflict` and writes nothing. TWIN (copy byte-identical): web `lib/cycle.ts` /
 /// Android `ui/CycleScreen.kt` `CYCLE_DAY_CONFLICT`, and the server's message.
+/// While this device still has a save of the day to send, another save of it waits: it would name
+/// the revision before that save and be refused against it. A refused capture doesn't count (saving
+/// replaces it). TWIN (copy byte-identical): Android `ui/CycleScreen.kt` `CYCLE_DAY_SENDING`.
+let CYCLE_DAY_SENDING = "Your last save of this day hasn't sent yet."
 let CYCLE_DAY_CONFLICT = "This day changed on another device. Review it before saving."
 func isCycleDayConflict(_ error: Error) -> Bool {
     guard let api = (error as? ApiError)?.httpError,
@@ -1181,8 +1185,7 @@ private struct DayEditorCard: View {
     @ObservedObject private var offlineState = OfflineState.shared
     let date: String
     let current: CycleLogOut?
-    // A capture of this day will replay from this device: a second one would be refused then.
-    // (A refused capture doesn't count: saving replaces it.)
+    // This device still has a save of the day to send (CYCLE_DAY_SENDING).
     let queuedDay: Bool
     /// The unit's default_private setting — seeds "Keep private" on a day with no log yet.
     let defaultPrivate: Bool
@@ -1324,7 +1327,7 @@ private struct DayEditorCard: View {
                         .font(.footnote)
                         .foregroundStyle(Color.brandDestructive)
                 }
-                if (current != nil || queuedDay) && offlineState.offline { MutedText("Connect to update or delete an existing cycle day.") }
+                if queuedDay { MutedText(CYCLE_DAY_SENDING) } else if current != nil && offlineState.offline { MutedText("Connect to update or delete an existing cycle day.") }
                 HStack(spacing: 8) {
                     Button(saving ? "Saving…" : current != nil ? "Update day" : "Save day") {
                         let trimmedNotes = notes.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1348,7 +1351,7 @@ private struct DayEditorCard: View {
                         )
                     }
                     .buttonStyle(.borderedProminent)
-                    .disabled(saving || (!bbt.isBlank && parseNumber(bbt) == nil) || !cycleDaySubmitAllowed(current != nil || queuedDay, offlineState.offline))
+                    .disabled(saving || (!bbt.isBlank && parseNumber(bbt) == nil) || queuedDay || !cycleDaySubmitAllowed(current != nil, offlineState.offline))
                     if current != nil {
                         Button("Clear this day") { confirmClear = true }
                             .font(.subheadline)

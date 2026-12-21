@@ -1181,6 +1181,10 @@ private data class CycleDaySeed(val source: List<Any?>, val fields: List<Any?>)
 /** A whole-day save names the revision it replaces; DossierMD refuses a stale one with 409
  *  `cycle_day_conflict` and writes nothing. TWIN (copy byte-identical): web `lib/cycle.ts` /
  *  iOS `Screens/CycleScreen.swift` `CYCLE_DAY_CONFLICT`, and the server's message. */
+/** While this device still has a save of the day to send, another save of it waits: it would name
+ *  the revision before that save and be refused against it. A refused capture doesn't count (saving
+ *  replaces it). TWIN (copy byte-identical): iOS `Screens/CycleScreen.swift` `CYCLE_DAY_SENDING`. */
+internal const val CYCLE_DAY_SENDING = "Your last save of this day hasn't sent yet."
 internal const val CYCLE_DAY_CONFLICT = "This day changed on another device. Review it before saving."
 internal fun isCycleDayConflict(e: Throwable): Boolean {
     val http = e as? retrofit2.HttpException ?: return false
@@ -1189,8 +1193,6 @@ internal fun isCycleDayConflict(e: Throwable): Boolean {
 }
 
 // Twin: ios/DossierMD/Screens/CycleScreen.swift. New days can queue; existing-day edits need a connection.
-// A day already queued (to replay) on this device counts as existing: a second capture would be
-// refused on replay. A refused capture doesn't count: saving replaces it.
 internal fun cycleDaySubmitAllowed(existing: Boolean, offline: Boolean): Boolean = !existing || !offline
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -1359,9 +1361,10 @@ private fun DayEditorCard(
             modifier = Modifier.fillMaxWidth(),
         )
 
-        if ((current != null || queued?.willReplay == true) && OfflineState.offline) MutedText("Connect to update or delete an existing cycle day.")
+        if (queued?.willReplay == true) MutedText(CYCLE_DAY_SENDING)
+        else if (current != null && OfflineState.offline) MutedText("Connect to update or delete an existing cycle day.")
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(enabled = !write.editsLocked && (bbt.isBlank() || parseNumber(bbt) != null) && privacyReady && cycleDaySubmitAllowed(current != null || queued?.willReplay == true, OfflineState.offline), onClick = {
+            Button(enabled = !write.editsLocked && (bbt.isBlank() || parseNumber(bbt) != null) && privacyReady && queued?.willReplay != true && cycleDaySubmitAllowed(current != null, OfflineState.offline), onClick = {
                 chosenPrivacy = keepPrivate
                 val captured = CycleLogCreate(
                         member_id = "", // filled by caller

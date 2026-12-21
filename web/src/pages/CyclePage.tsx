@@ -369,7 +369,8 @@ export function CyclePage({ intimacy = false }: { intimacy?: boolean }) {
     onAcknowledged: (ack) => {
       // Show the saved day (and its new revision) at once, so an edit made before the refetch
       // lands is checked against this save, not the day as it was before it.
-      if (ack.outcome === "confirmed") {
+      // A replayed key answers only {id, idempotent_replay}: that waits for the refetch.
+      if (ack.outcome === "confirmed" && "logged_on" in ack.result) {
         qc.setQueryData<CycleLog[]>(["cycle", familyId, activeMember], (rows) =>
           rows
             ? [ack.result, ...rows.filter((r) => r.logged_on !== ack.result.logged_on)].sort((x, y) =>

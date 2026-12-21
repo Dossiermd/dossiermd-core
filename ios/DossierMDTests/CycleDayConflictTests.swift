@@ -20,5 +20,6 @@ final class CycleDayConflictTests: XCTestCase {
 
     func testTheCopyIsByteIdentical() {
         XCTAssertEqual(CYCLE_DAY_CONFLICT, "This day changed on another device. Review it before saving.")
+        XCTAssertEqual(CYCLE_DAY_SENDING, "Your last save of this day hasn't sent yet.")
     }
 }

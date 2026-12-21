@@ -171,9 +171,10 @@ class CycleDayCaptureTest {
         // is not one of the flow labels, so it stays unambiguous with the editor open.)
         compose.onNodeWithText("Bleeding", substring = false).performScrollTo().performClick()
         compose.awaitText("Log a day · Bleeding")
-        // The day is already queued, so it counts as saved: a second offline capture would name
-        // no revision and be refused as a conflict on replay, so it needs a connection.
+        // The day's first save hasn't sent: a second would name no revision and be refused as a
+        // conflict on replay, so it waits and says why.
         compose.onNodeWithText("Save day").performScrollTo().assertIsNotEnabled()
+        compose.onNodeWithText(CYCLE_DAY_SENDING).assertExists()
         assertEquals(1, queue(repo).size)
     }
 
