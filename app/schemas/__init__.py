@@ -5237,6 +5237,10 @@ class CycleLogCreate(BaseModel):
     sexual_activity: SexualActivity | None = None
     # Tier-0 "Keep private" — this day is withheld from every egress path.
     exclude_from_processing: bool = False
+    # The `updated_at` of the saved day this whole-day write replaces, as the client read it.
+    # Null (or absent) means no day was saved: the write may create the day but never replace
+    # one. A mismatch is 409 `cycle_day_conflict`, so a stale capture can't erase a newer day.
+    expected_updated_at: datetime.datetime | None = None
 
 
 class IntimacyLogCreate(BaseModel):
@@ -5266,6 +5270,9 @@ class CycleLogPatch(BaseModel):
     cervical_mucus: CervicalMucus | None = None
     sexual_activity: SexualActivity | None = None
     exclude_from_processing: bool | None = None
+    # Optional. When sent, checked like CycleLogCreate's (null: no day was saved); when left
+    # out, the merge rewrites only the fields it sends.
+    expected_updated_at: datetime.datetime | None = None
 
 
 class CyclePreferencePatch(BaseModel):
@@ -5295,6 +5302,8 @@ class CycleLogOut(BaseModel):
     cervical_mucus: CervicalMucus | None = None
     sexual_activity: SexualActivity | None = None
     exclude_from_processing: bool = False
+    # The day's revision: send it back as `expected_updated_at` to replace this day.
+    updated_at: datetime.datetime
 
 
 class CyclePreferenceUpdate(BaseModel):
