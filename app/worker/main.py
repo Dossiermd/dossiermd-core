@@ -9,6 +9,7 @@ Run with:  arq app.worker.main.WorkerSettings
 
 from __future__ import annotations
 
+import asyncio
 import datetime
 import functools
 import itertools
@@ -2153,6 +2154,22 @@ async def prune_orphan_meal_photos_job(ctx: dict[str, Any]) -> int:
         return n
 
 
+# The Compose health check (compose.selfhost.yml) reads this key. A task of its own writes it,
+# not arq's poll loop, which waits for a free job slot and would read as down while busy.
+WORKER_HEARTBEAT_KEY = "dossiermd:worker:heartbeat"
+WORKER_HEARTBEAT_SECONDS = 20
+WORKER_HEARTBEAT_TTL_SECONDS = 90
+
+
+async def _worker_heartbeat(redis: Any) -> None:
+    while True:
+        try:
+            await redis.set(WORKER_HEARTBEAT_KEY, b"1", ex=WORKER_HEARTBEAT_TTL_SECONDS)
+        except Exception as exc:  # noqa: BLE001 - a missed beat is what the check reports
+            logging.getLogger("mm.worker").warning("heartbeat failed (%s)", type(exc).__name__)
+        await asyncio.sleep(WORKER_HEARTBEAT_SECONDS)
+
+
 async def on_startup(ctx: dict[str, Any]) -> None:
     """Fail fast on the same insecure-production checks the API's `lifespan` runs
     (`app/main.py`), before this process claims a single job. Without this, a worker with
@@ -2189,6 +2206,8 @@ async def on_startup(ctx: dict[str, Any]) -> None:
         logging.getLogger("mm.worker").error(ticket_problem)
     if ctx.get("authority_repair_only"):
         return
+    # Before the restore replay below, which can take minutes: the process is up and working.
+    ctx["heartbeat"] = asyncio.create_task(_worker_heartbeat(ctx["redis"]))
     from app.db import SessionLocal as repair_session_factory
     from app.services.authority_repair import assert_authority_repairs_complete
 
@@ -2274,6 +2293,8 @@ async def on_startup(ctx: dict[str, Any]) -> None:
 
 
 async def on_shutdown(ctx: dict[str, Any]) -> None:
+    if heartbeat := ctx.get("heartbeat"):
+        heartbeat.cancel()
     await kms_alarm.stop(ctx.get("kms_alarm"))
     await flusher.stop_loop(ctx.get("secops_loop"))
     await flusher.final_flush()
@@ -2391,8 +2412,6 @@ _EXTENSION_JOBS = extension_worker_jobs(instrument)
 class WorkerSettings:
     job_serializer = serialize_job
     job_deserializer = deserialize_job
-    # The Compose health check reads the key this refreshes (arq's default is hourly).
-    health_check_interval = 60
     on_startup = on_startup
     on_shutdown = on_shutdown
     functions = [

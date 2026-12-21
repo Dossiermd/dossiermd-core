@@ -164,13 +164,13 @@ def test_every_long_running_service_reports_its_health() -> None:
 
 
 def test_the_worker_health_check_reads_the_key_the_worker_refreshes() -> None:
-    from arq.constants import default_queue_name, health_check_key_suffix
+    from app.worker.main import (
+        WORKER_HEARTBEAT_KEY,
+        WORKER_HEARTBEAT_SECONDS,
+        WORKER_HEARTBEAT_TTL_SECONDS,
+    )
 
-    from app.worker.main import WorkerSettings
-
-    test = " ".join(SERVICES["worker"]["healthcheck"]["test"])
-    assert f"'{default_queue_name}{health_check_key_suffix}'" in test
-    assert not hasattr(WorkerSettings, "queue_name")
-    # arq lets the key expire one second after the interval: a stopped worker turns unhealthy
-    # within a minute, while a running one always has it.
-    assert WorkerSettings.health_check_interval == 60
+    check = SERVICES["worker"]["healthcheck"]
+    assert f"'{WORKER_HEARTBEAT_KEY}'" in " ".join(check["test"])
+    # A key that outlives several beats: one slow write never reads as down.
+    assert WORKER_HEARTBEAT_TTL_SECONDS >= 4 * WORKER_HEARTBEAT_SECONDS
