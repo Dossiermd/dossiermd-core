@@ -1444,10 +1444,13 @@ export async function currentPasswordKey(
 export interface PendingOpaqueSignup {
   status: "verification_sent";
   legacy?: undefined;
-  finish(code: string): Promise<RegisterResponse>;
+  finish(code: string): Promise<OpaqueSignupResult>;
   /** Wipe the ceremony: the code step was left. A new start mints a new one. */
   discard(): void;
 }
+/** A finished sign-up. `keys_not_stored`: the account exists but this browser could not keep its
+ *  keys; the recovery phrase is still returned, because it is never shown again. */
+export type OpaqueSignupResult = RegisterResponse & { keys_not_stored?: true };
 /** The password-era code step, offered only by a server that is not in the new mode. */
 export interface LegacySignupPending { status: "verification_sent"; legacy: true }
 
@@ -1591,7 +1594,7 @@ export const api = {
     strict_tno?: boolean;
     /** A first-owner setup link's token (`bootstrap-owner`): opens a closed sign-up once. */
     setup_token?: string | null;
-  }): Promise<RegisterResponse | PendingOpaqueSignup | LegacySignupPending> => {
+  }): Promise<OpaqueSignupResult | PendingOpaqueSignup | LegacySignupPending> => {
     const { blindScalar, blindedElementB64 } = await prepareOpaqueRegistration(
       params.password,
       params.secretKey,
@@ -1634,14 +1637,19 @@ export const api = {
       vkJournal.fill(0);
       wipeVaultBundle(bundle);
     };
-    const finish = async (emailCode?: string): Promise<RegisterResponse> => {
+    const finish = async (emailCode?: string): Promise<OpaqueSignupResult> => {
       if (wiped) throw new ApiError(0, SIGNUP_NOT_STARTED);
       const res = await api.opaqueRegisterFinish(emailCode ? { ...finishIn, email_code: emailCode } : finishIn, recoveryPhrase);
+      const recovery_code = res.recovery_code || recoveryPhrase;
       try {
         markOpaqueSession(startOut.user_id);
         await storeJournalKey(startOut.user_id, vkJournal, { persistReload: false });
         await storeVaultBundles([bundle], parsedEpoch);
-        return { ...res, recovery_code: res.recovery_code || recoveryPhrase };
+        return { ...res, recovery_code };
+      } catch {
+        // The account exists from here on, so its recovery phrase is returned whatever this
+        // browser could keep: it is shown once, and a thrown error would lose it for good.
+        return { ...res, recovery_code, keys_not_stored: true };
       } finally {
         wipe();
       }
