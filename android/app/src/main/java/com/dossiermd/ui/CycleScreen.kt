@@ -839,8 +839,10 @@ private fun CycleContent(vm: MainViewModel, session: Session, preselectMemberId:
                             }
                         } catch (e: retrofit2.HttpException) {
                             if (!isCycleDayConflict(e)) throw e
-                            // Nothing was stored: show the saved day again for review, under the same key.
+                            // Nothing was stored: show the saved day again for review (not the
+                            // refused capture), under the same key.
                             dayConflict = true
+                            reviewDayKey = null
                             refresh++
                             throw LocalWriteRefusal(CYCLE_DAY_CONFLICT)
                         }
@@ -1228,7 +1230,9 @@ private fun DayEditorCard(
     var seeded by memory.state<CycleDaySeed?>("seeded") { null }
     // The saved day's revision these fields were seeded from (null: none was saved). It moves
     // only with a re-seed, so a newer day read under typed input never lends it its revision.
-    var revision by memory.state("revision") { current?.updated_at }
+    // A reviewed capture keeps the revision it was made against, so saving it never replaces
+    // a newer day the person hasn't seen.
+    var revision by memory.state("revision") { if (draft != null) draft.expected_updated_at else current?.updated_at }
     // Set by a `cycle_day_conflict`: the next read of the day re-seeds over typed input, so the
     // person reviews what the other device saved before saving again.
     val conflict by memory.state("conflict") { false }

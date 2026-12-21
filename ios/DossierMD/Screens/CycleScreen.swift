@@ -522,9 +522,10 @@ struct CycleScreen: View {
     @StateObject private var captures = PendingCaptures()
     @State private var savedCapture: CaptureReceipt?
     @State private var reviewDay: OfflineQueue.PendingWrite?
-    // After a `cycle_day_conflict` the editor re-seeds from the next read of the day (not from
-    // the refused attempt), so the person reviews what the other device saved.
-    @State private var dayConflictPending = false
+    // After a `cycle_day_conflict` or a synced save the editor re-seeds from the next read of
+    // the day (not from the refused attempt), so it shows, and sends the revision of, the day
+    // as saved now. A conflict also re-seeds at once, in case that read is already on screen.
+    @State private var dayReseedOnRead = false
     @State private var dayReviewCurrent = false
     @State private var dayReseed = 0
     @State private var refresh = 0
@@ -593,14 +594,17 @@ struct CycleScreen: View {
             guard formWriteCurrent(frozen, repo: repo),
                   submitStore.settle(frozen, row: Self.dayRow, attempt: attempt, result) else { return }
             if (result.error as? LocalWriteRefusal)?.message == CYCLE_DAY_CONFLICT {
-                // Show the saved day again (re-read, then re-seeded) for the person to review.
-                dayConflictPending = true
+                // Show the saved day again for the person to review, not the refused capture.
+                reviewDay = nil
+                dayReviewCurrent = true
+                dayReseedOnRead = true
+                dayReseed += 1
                 refresh += 1
             }
             if let outcome = result.outcome {
                 savedCapture = CaptureReceipt(key: frozen.key, outcome: outcome)
                 refresh += 1
-                if outcome == .SYNCED { reviewDay = nil; dayReviewCurrent = false }
+                if outcome == .SYNCED { reviewDay = nil; dayReviewCurrent = false; dayReseedOnRead = true }
             }
         }
     } }
@@ -722,6 +726,7 @@ struct CycleScreen: View {
                             date = selected
                             dayError = nil
                             dayReviewCurrent = false
+                            dayReseedOnRead = false
                             daySubmit.clear()
                         },
                         onSave: { create in
@@ -749,9 +754,8 @@ struct CycleScreen: View {
                     // it from that person's retained attempt.
                     .id("editor|\(memberId ?? "")|\(date)|\(reviewDay?.idempotencyKey ?? "")|\(dayReseed)")
                     .onChange(of: current?.updated_at) { _, _ in
-                        guard dayConflictPending else { return }
-                        dayConflictPending = false
-                        dayReviewCurrent = true
+                        guard dayReseedOnRead else { return }
+                        dayReseedOnRead = false
                         dayReseed += 1
                     }
                 }
@@ -1236,7 +1240,9 @@ private struct DayEditorCard: View {
         self._mucus = State(initialValue: (draft == nil ? current?.cervical_mucus : draft?.cervical_mucus))
         self._activity = State(initialValue: (draft == nil ? current?.sexual_activity : draft?.sexual_activity))
         self._keepPrivate = State(initialValue: (draft == nil ? current?.exclude_from_processing : draft?.exclude_from_processing) ?? defaultPrivate)
-        self._revision = State(initialValue: current?.updated_at)
+        // A draft (a refused capture or a retained attempt) keeps the revision it was made
+        // against, so saving it never replaces a newer day the person hasn't seen.
+        self._revision = State(initialValue: draft == nil ? current?.updated_at : draft?.expected_updated_at)
     }
 
     var body: some View {

@@ -5302,8 +5302,9 @@ class CycleLogOut(BaseModel):
     cervical_mucus: CervicalMucus | None = None
     sexual_activity: SexualActivity | None = None
     exclude_from_processing: bool = False
-    # The day's revision: send it back as `expected_updated_at` to replace this day.
-    updated_at: datetime.datetime
+    # The day's revision: send it back as `expected_updated_at` to replace this day. The live
+    # API always sends one; an archive's copy carries none (the offline viewer only reads).
+    updated_at: datetime.datetime | None
 
 
 class CyclePreferenceUpdate(BaseModel):

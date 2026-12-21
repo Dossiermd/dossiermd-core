@@ -12748,11 +12748,8 @@ export interface components {
              * @default []
              */
             symptoms: string[];
-            /**
-             * Updated At
-             * Format: date-time
-             */
-            updated_at: string;
+            /** Updated At */
+            updated_at: string | null;
         };
         /**
          * CycleLogPatch

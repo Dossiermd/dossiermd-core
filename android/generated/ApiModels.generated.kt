@@ -1306,7 +1306,7 @@ data class CycleLogOut(
     val notes: String? = null,
     val sexual_activity: String? = null,
     val symptoms: List<String>? = null,
-    val updated_at: String,
+    val updated_at: String? = null,
 )
 
 data class CycleLogPatch(
