@@ -1,19 +1,30 @@
-"""The Compose restore runner (ADR-0072): serve one connection, then become the worker.
+"""The Compose restore runner (ADR-0072): serve one connection to a fresh worker, then end.
 
-Runs in a container with no network, no capabilities, a read-only root, a non-root user and
-memory and process caps. It listens on a Unix socket in a volume that only it and the
-operator's one-shot restore container mount, accepts exactly ONE connection, and replaces
-itself with the fixed inventory worker (restore_runner/worker.py), whose stdin and stdout are
-that connection. It never reads the socket itself, and the worker starts with an empty
-environment. When the job ends the process, and so the container, exits.
+Runs as the container's first process, in a container with no network, no capabilities, a
+read-only root, a non-root user and memory, CPU and process caps. It listens on a Unix socket
+in a small tmpfs volume that only it and the operator's one-shot restore job mount, accepts
+exactly ONE connection, and starts the fixed inventory worker (restore_runner/worker.py) with
+that connection as its stdin and stdout and an empty environment. It never reads the socket
+itself.
+
+It returns as soon as the worker exits, the operator closes its end, or the wall-time budget
+runs out. Because it is the container's first process, its exit makes the kernel kill every
+other process in the container, so a worker that a hostile backup took over cannot outlive its
+job, keep a listener for the next restore, or block one.
 """
 
+import ctypes
 import os
+import select
 import socket
+import subprocess
 import sys
+import time
 from pathlib import Path
 
 SOCKET = "/run/dossiermd-restore-runner/runner.sock"
+# RestoreProfile.wall_seconds in app/backup/runner.py, plus room for the operator's cleanup.
+WALL_SECONDS = 610
 # The directory that holds the restore_runner package: /runner in the image.
 _ROOT = str(Path(__file__).resolve().parents[1])
 _BOOT = (
@@ -22,7 +33,20 @@ _BOOT = (
 )
 
 
-def main(socket_path: str = SOCKET) -> None:
+def _peer_closed(connection: socket.socket) -> bool:
+    poller = select.poll()
+    poller.register(connection, select.POLLRDHUP)
+    return any(
+        events & (select.POLLRDHUP | select.POLLHUP | select.POLLERR)
+        for _, events in poller.poll(0)
+    )
+
+
+def main(socket_path: str = SOCKET, wall_seconds: float = WALL_SECONDS) -> int:
+    # Linux PR_SET_DUMPABLE 0: the worker runs as the same user, and must not be able to
+    # attach to this process and keep it, and so the container, alive.
+    if ctypes.CDLL(None, use_errno=True).prctl(4, 0, 0, 0, 0) != 0:
+        return 1
     path = Path(socket_path)
     # A socket left by an earlier run that was killed: nobody is listening on it.
     path.unlink(missing_ok=True)
@@ -37,11 +61,29 @@ def main(socket_path: str = SOCKET) -> None:
     connection, _ = server.accept()
     server.close()
     path.unlink(missing_ok=True)
-    os.dup2(connection.fileno(), 0)
-    os.dup2(connection.fileno(), 1)
-    connection.close()
-    os.execve(sys.executable, [sys.executable, "-I", "-c", _BOOT], {})  # noqa: S606 - fixed argv
+    worker = subprocess.Popen(  # noqa: S603 - fixed argv, no shell, empty environment
+        [sys.executable, "-I", "-c", _BOOT],
+        stdin=connection.fileno(),
+        stdout=connection.fileno(),
+        stderr=subprocess.DEVNULL,
+        env={},
+        close_fds=True,
+    )
+    deadline = time.monotonic() + wall_seconds
+    try:
+        while time.monotonic() < deadline:
+            code = worker.poll()
+            if code is not None:
+                return code
+            if _peer_closed(connection):
+                return 1
+            time.sleep(0.2)
+        return 1
+    finally:
+        connection.close()
+        if worker.poll() is None:
+            worker.kill()
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

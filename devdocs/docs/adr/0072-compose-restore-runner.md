@@ -36,11 +36,14 @@ needs cgroup v2 and an engine set up for user namespaces inside the container.
 ### A locked-down runner container that serves one restore
 
 The `restore-runner` service runs the same image with no network at all, no capabilities, a
-read-only root, a non-root user, and memory and process caps. It listens on a Unix socket in a
-volume that only it and the operator's one-shot `restore` job mount, accepts exactly one
-connection, and replaces itself with the fixed inventory worker, whose standard input and output
-are that connection and whose environment is empty. The frames on the socket are the same as
-before. When the job ends the container exits, so every restore starts a fresh one.
+read-only root, a non-root user, one CPU, and memory and process caps with no swap. Its first
+process listens on a Unix socket in a small in-memory volume that only it and the operator's
+one-shot `restore` job mount, accepts exactly one connection, and starts the fixed inventory
+worker with that connection as its standard input and output and an empty environment. The
+frames on the socket are the same as before. The first process ends when the worker exits, when
+the operator closes its end, or when the restore's time budget runs out, and its exit ends every
+other process in the container. So a worker that a hostile file took over cannot outlive its
+job, and every restore starts a fresh container.
 
 ### Keep restore off the Compose stack
 
@@ -64,9 +67,9 @@ its own container as before.
 - Unlike the per-restore container, the runner shares the kernel with the server without its own
   user namespace, and it runs as the same user id as the operator job, which is how the job can
   reach a socket with mode `0600`. The two share only the socket's volume.
-- A runner left waiting serves the next restore that connects. Only containers that mount the
-  `restore-socket` volume can connect, and the profile is never started with the rest of the
-  stack.
+- A runner left waiting, before any restore connected, serves the next restore that connects.
+  Only containers that mount the `restore-socket` volume can connect, and the profile is never
+  started with the rest of the stack.
 
 ## Where it lives
 

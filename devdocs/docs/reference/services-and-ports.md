@@ -123,11 +123,11 @@ A one-shot helper, run with `docker compose --profile setup run --rm ollama-pull
 
 ### `restore-runner`
 
-Started with the `restore` profile, only when the `restore` job runs. It checks an untrusted backup file before a restore writes any of it ([`restore_runner/`](gh:restore_runner/)). It has no network at all, no environment, no keys and no database, runs read-only as a non-root user with all capabilities dropped, and is capped at 2.5 GiB of memory and 32 processes. It serves one connection on a Unix socket in the `restore-socket` volume, then exits. See [ADR-0072](/adr/0072-compose-restore-runner).
+Started with the `restore` profile, only when the `restore` job runs. It checks an untrusted backup file before a restore writes any of it ([`restore_runner/`](gh:restore_runner/)). It has no network at all, no environment, no keys and no database, runs read-only as a non-root user with all capabilities dropped, and is capped at one CPU, 2.5 GiB of memory with no swap and 32 processes. It serves one connection on a Unix socket in the `restore-socket` volume, then exits, which ends every process in the container. See [ADR-0072](/adr/0072-compose-restore-runner).
 
 ### `restore`
 
-A one-shot job, run with `docker compose --profile restore run --rm restore --in /restore/<file>`. It is the worker's container running `python -m app.cli restore`, with the backup folder (`DM_RESTORE_DIR`, default `./restore`) mounted read-only at `/restore` and a disk-backed spool in the `restore-spool` volume. See [Back up and restore](../how-to/self-hosting/back-up-and-restore.md#restore-a-family-from-an-encrypted-backup).
+A one-shot job, run with `docker compose --profile restore run --rm restore --in /restore/<file>`. It is the worker's container running `python -m app.cli restore`, with the backup folder (`DM_RESTORE_DIR`, default `./restore`) mounted read-only at `/restore` and a disk-backed spool in an unnamed volume that `run --rm` removes with the job. See [Back up and restore](../how-to/self-hosting/back-up-and-restore.md#restore-a-family-from-an-encrypted-backup).
 
 ### Not in the Compose file
 
@@ -186,8 +186,7 @@ flowchart LR
 | `api-tmp` | `api` | Disk-backed `/tmp` for spooled uploads and archives |
 | `worker-tmp` | `worker` | Disk-backed `/tmp` for bulk catalogue imports |
 | `ollama_models` | `ollama`, `ollama-pull` | Downloaded language models |
-| `restore-socket` | `restore-runner`, `restore` | The restore runner's socket |
-| `restore-spool` | `restore` | A restore's working copy of the checked backup |
+| `restore-socket` | `restore-runner`, `restore` | The restore runner's socket, in memory (64 KiB) |
 | `clamav_db` | `clamav` | Virus signature database |
 | `edge_data`, `edge_config` | `edge` | Caddy's state |
 | `web_node_modules`, `admin_node_modules` | the frontend dev servers | Installed npm packages |

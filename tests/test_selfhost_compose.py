@@ -79,6 +79,11 @@ def test_the_restore_runner_has_no_network_and_no_secrets() -> None:
     assert "networks" not in runner
     assert "env_file" not in runner and "environment" not in runner
     assert runner["pids_limit"] and runner["mem_limit"]
+    # The per-restore container's caps: one CPU, no swap, no shared IPC.
+    assert runner["cpus"] == 1
+    assert runner["memswap_limit"] == runner["mem_limit"]
+    assert runner["ipc"] == "none"
+    assert "init" not in runner, "the sidecar must be the first process, so its exit ends the job"
     assert runner["profiles"] == ["restore"]
     # The socket volume is the one thing it shares, and only with the restore job.
     assert runner["volumes"] == ["restore-socket:/run/dossiermd-restore-runner"]
@@ -88,6 +93,9 @@ def test_the_restore_runner_has_no_network_and_no_secrets() -> None:
         if any(str(v).startswith("restore-socket:") for v in s.get("volumes") or [])
     }
     assert sharers == {"restore-runner", "restore"}
+    socket_volume = COMPOSE["volumes"]["restore-socket"]["driver_opts"]
+    assert socket_volume["type"] == "tmpfs"
+    assert "uid=10001" in socket_volume["o"] and "mode=0700" in socket_volume["o"]
 
 
 def test_the_restore_job_uses_the_runner_and_never_starts_on_its_own() -> None:
@@ -100,6 +108,8 @@ def test_the_restore_job_uses_the_runner_and_never_starts_on_its_own() -> None:
         "/run/dossiermd-restore-runner/runner.sock"
     )
     assert "${DM_RESTORE_DIR:-./restore}:/restore:ro" in job["volumes"]
+    # The spool is an unnamed volume, removed with the job, never left holding a backup.
+    assert "/var/lib/dossiermd/restore" in job["volumes"]
     assert job["depends_on"]["restore-runner"]["condition"] == "service_started"
 
 
