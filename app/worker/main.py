@@ -2188,11 +2188,6 @@ async def on_startup(ctx: dict[str, Any]) -> None:
     both, and this is a no-op outside production/staging exactly like the API's check."""
     from app.process_guard import assert_parent_protected
 
-    # arq passes its Redis pool; a caller without one (the tests) gets no heartbeat.
-    redis = ctx.get("redis")
-    if redis is not None and not ctx.get("authority_repair_only"):
-        # A restarted container keeps its name: drop the last run's beat until this one starts.
-        await redis.delete(_heartbeat_key())
     # ARQ's CLI runs dictConfig after importing these settings; cover its handlers too.
     install_private_logging()
     assert_parent_protected()
@@ -2300,9 +2295,15 @@ async def on_startup(ctx: dict[str, Any]) -> None:
         )
     ctx["secops_loop"] = flusher.start_loop("worker", lambda: ctx.get("redis"))
     ctx["kms_alarm"] = kms_alarm.start("worker")
-    # Last: a worker still starting up, or one that refused to start, never reads as healthy.
-    if redis is not None:
-        ctx["heartbeat"] = asyncio.create_task(_worker_heartbeat(redis))
+
+
+async def on_worker_startup(ctx: dict[str, Any]) -> None:
+    """`on_startup`, then the heartbeat: a worker still starting up, or one that refused to
+    start, never reads as healthy."""
+    # A restarted container keeps its name: drop the last run's beat until this one starts.
+    await ctx["redis"].delete(_heartbeat_key())
+    await on_startup(ctx)
+    ctx["heartbeat"] = asyncio.create_task(_worker_heartbeat(ctx["redis"]))
 
 
 async def on_shutdown(ctx: dict[str, Any]) -> None:
@@ -2432,7 +2433,7 @@ _EXTENSION_JOBS = extension_worker_jobs(instrument)
 class WorkerSettings:
     job_serializer = serialize_job
     job_deserializer = deserialize_job
-    on_startup = on_startup
+    on_startup = on_worker_startup
     on_shutdown = on_shutdown
     functions = [
         instrument(erasure_wake),
