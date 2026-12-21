@@ -18,7 +18,7 @@ from app.api import measurement as measurement_api
 from app.api.measurement import _out, _source_labels
 from app.api.v1.state import get_v1_redis
 from app.db import get_session
-from app.deps import ApiCaller, refresh_api_caller, require_scope
+from app.deps import OFFSET_MAX, ApiCaller, refresh_api_caller, require_scope
 from app.models.api_key import PersonalAccessToken
 from app.models.measurement import MetricType
 from app.schemas import MeasurementBatch, MeasurementBatchOut, MeasurementCreate, MeasurementOut
@@ -134,7 +134,7 @@ async def list_measurements(
     limit: int | None = Query(default=None, ge=1, le=10000),
     # Bounded like the internal route (which this bypasses by calling the function directly):
     # offset + limit becomes the SQL LIMIT, so an absurd value overflowed into a 500.
-    offset: int | None = Query(default=None, ge=0, le=1_000_000_000),
+    offset: int | None = Query(default=None, ge=0, le=OFFSET_MAX),
     caller: ApiCaller = Depends(require_scope("measurements:read")),
     session=Depends(get_session),
 ) -> list[MeasurementOut]:

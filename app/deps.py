@@ -32,6 +32,10 @@ from app.services.secops import SignalKind, emit
 from app.services.secops.collector import note_fault
 from app.tasks import InlineDispatcher, TaskDispatcher
 
+# The largest ``offset`` a list endpoint takes. Past the database's integer range an offset
+# is an unhandled 500; a smaller absurd value only skips everything.
+OFFSET_MAX = 1_000_000_000
+
 
 def get_dispatcher(request: Request) -> TaskDispatcher:
     """The background-task dispatcher chosen at startup (ARQ, or inline fallback)."""

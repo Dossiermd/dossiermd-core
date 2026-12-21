@@ -123,6 +123,57 @@ async def test_mirror_into_a_second_tno_family_stays_one_way_under_the_first_fam
     assert envelope_version(mirror[0].value_ciphertext) == ENVELOPE_V3
 
 
+@pytest.mark.asyncio
+async def test_an_overwrite_of_a_mirrored_copy_never_files_a_second_reading(client):
+    """The reading was logged in the other family. Without keys a re-import finds the copy
+    stored and adds nothing; with keys it leaves an equal copy alone and updates another."""
+    uid, fid, mid, tv, dk_std, _dkp, vault_kp, _vpkp = await _seed_tno_family(
+        email="mirrored-overwrite@example.com"
+    )
+    other_fid, other_mid = await _second_tno_family(uid)
+    token = create_token(str(uid), "access", token_version=tv)
+    auth = {"Authorization": f"Bearer {token}"}
+    at = "2026-06-01T10:00:00Z"
+    other = f"/families/{other_fid}/measurements/batch"
+    r = await client.post(
+        other, headers={**auth, **MARKER}, json={"measurements": [_reading(other_mid, at)]}
+    )
+    assert r.status_code == 201, r.text
+    [primary] = await _rows(other_fid)
+    [mirror] = await _rows(fid)
+    assert mirror.origin_id == primary.id
+
+    batch = f"/families/{fid}/measurements/batch"
+    single = f"/families/{fid}/measurements"
+    r = await client.post(
+        batch,
+        headers={**auth, **MARKER},
+        json={"measurements": [_reading(mid, at, overwrite=True)]},
+    )
+    assert (r.status_code, r.json()) == (201, [])
+    r = await client.post(
+        single, headers={**auth, **MARKER}, json=_reading(mid, at, overwrite=True, source="device")
+    )
+    assert r.json() == {"id": str(mirror.id), "idempotent_replay": True}
+
+    for value, changed in ((68.0, False), (71.0, True)):
+        r = await client.post(
+            batch,
+            headers={
+                **auth,
+                "X-Vault-Grant": _grant(fid, dk_std, token, "POST", batch, seed=vault_kp.seed),
+            },
+            json={"measurements": [_reading(mid, at, overwrite=True) | {"value": value}]},
+        )
+        assert r.status_code == 201, r.text
+        assert [(m["id"], m["value"]) for m in r.json()] == [(str(mirror.id), value)]
+        [stored] = await _rows(fid)
+        assert (stored.value_ciphertext != mirror.value_ciphertext) is changed
+        assert stored.origin_id == primary.id
+        [kept] = await _rows(other_fid)
+        assert (kept.id, kept.value_ciphertext) == (primary.id, primary.value_ciphertext)
+
+
 def test_the_key_check_is_family_specific():
     EPOCH_STORE.reset_for_tests()
     fid, other = uuid.uuid4(), uuid.uuid4()

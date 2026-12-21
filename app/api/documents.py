@@ -35,6 +35,7 @@ from app.audit.log import record_audit
 from app.config import get_settings
 from app.db import get_session
 from app.deps import (
+    OFFSET_MAX,
     CurrentUser,
     get_current_user,
     get_dispatcher,
@@ -881,7 +882,9 @@ async def list_documents(
         le=100000,
         description="Cap rows returned (use with offset to page).",
     ),
-    offset: int | None = Query(default=None, ge=0, description="Skip rows (use with limit)."),
+    offset: int | None = Query(
+        default=None, ge=0, le=OFFSET_MAX, description="Skip rows (use with limit)."
+    ),
     current: CurrentUser = Depends(require_family_access),
     session: AsyncSession = Depends(get_session),
 ) -> list[DocumentOut]:

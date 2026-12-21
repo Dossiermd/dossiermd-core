@@ -40,6 +40,7 @@ from app.audit.log import record_audit
 from app.config import get_settings
 from app.db import get_session
 from app.deps import (
+    OFFSET_MAX,
     CurrentUser,
     get_current_user,
     get_redis,
@@ -176,6 +177,7 @@ from app.services.measurement import (
     measurement_computation,
     measurement_writer_source,
     overwrite_chunk_readings,
+    overwrite_mirrored_copies,
     recompute_rollups,
     require_keys_to_replace,
     retire_sealed_mirror_series,
@@ -183,6 +185,7 @@ from app.services.measurement import (
     rollup_coverage,
     rollup_key,
     rollup_stats,
+    stale_mirror_rollups,
     update_measurement_value,
 )
 from app.services.measurement_export import build_measurements_csv
@@ -499,6 +502,9 @@ async def log_measurement(
     )
 
     measured_at = req.measured_at or datetime.datetime.now(tz=datetime.UTC)
+    reading = MeasurementValue(value=req.value, value2=req.value2, notes=req.notes)
+    copies: list[Measurement] = []
+    cascaded = False
     if req.overwrite and keyless:
         # A reading already there is acknowledged, not replaced: a changed value waits for a
         # keyed write. Only a reading this same login wrote matches (``written_by_user_id``,
@@ -525,9 +531,10 @@ async def log_measurement(
             await session.commit()
             return MeasurementCreateReplayOut(id=existing, idempotent_replay=True)
     # Re-import overwrite: drop an existing reading at the same (member, metric, time) so a
-    # document re-parse replaces rather than duplicates.
+    # document re-parse replaces rather than duplicates. A copy mirrored from another unit is
+    # never dropped: it takes the value itself.
     elif req.overwrite:
-        replacing = await find_overwrite_measurements(
+        matches = await find_overwrite_measurements(
             session,
             family_id=family_id,
             member_id=req.member_id,
@@ -536,9 +543,13 @@ async def log_measurement(
             measured_at=measured_at,
             principal=current.principal,
         )
+        replacing = [m for m in matches if m.origin_id is None]
+        copies = [m for m in matches if m.origin_id is not None]
         await require_replaceable_mirrors(
             session, primaries=replacing, acting_user_id=current.user_id
         )
+        if copies:
+            cascaded = await stale_mirror_rollups(session, [r.id for r in replacing])
         if replacing:
             await retire_sealed_series(
                 session, family_id, [(r.member_id, r.metric_type, r.measured_at) for r in replacing]
@@ -547,30 +558,45 @@ async def log_measurement(
             await session.execute(
                 delete(Measurement).where(Measurement.id.in_([r.id for r in replacing]))
             )
-    reading = MeasurementValue(value=req.value, value2=req.value2, notes=req.notes)
-    measurement = await create_measurement(
-        session,
-        family_id=family_id,
-        member_id=req.member_id,
-        metric_type=req.metric_type,
-        unit=req.unit,
-        measured_at=measured_at,
-        reading=reading,
-        principal=current.principal,
-        source=req.source,
-        source_app=req.source_app,
-        custom_metric=req.custom_metric,
-    )
-    # Mirror into this person's selves in their other units (only the person's
-    # own readings propagate, and only to units they belong to — see profile_sync).
-    mirrored = await mirror_measurement(
-        session,
-        primary=measurement,
-        member=member,
-        principal=current.principal,
-        reading=reading,
-        acting_user_id=current.user_id,
-    )
+    if copies:
+        draft = MeasurementDraft(
+            member_id=req.member_id,
+            metric_type=req.metric_type,
+            unit=req.unit,
+            measured_at=measured_at,
+            reading=reading,
+            source=req.source,
+            source_app=req.source_app,
+            custom_metric=req.custom_metric,
+        )
+        [(measurement, reading)] = await overwrite_mirrored_copies(
+            session, family_id=family_id, items=[(copies, draft)], principal=current.principal
+        )
+        mirrored = 0
+    else:
+        measurement = await create_measurement(
+            session,
+            family_id=family_id,
+            member_id=req.member_id,
+            metric_type=req.metric_type,
+            unit=req.unit,
+            measured_at=measured_at,
+            reading=reading,
+            principal=current.principal,
+            source=req.source,
+            source_app=req.source_app,
+            custom_metric=req.custom_metric,
+        )
+        # Mirror into this person's selves in their other units (only the person's
+        # own readings propagate, and only to units they belong to — see profile_sync).
+        mirrored = await mirror_measurement(
+            session,
+            primary=measurement,
+            member=member,
+            principal=current.principal,
+            reading=reading,
+            acting_user_id=current.user_id,
+        )
     if reservation is not None:
         reservation.resource_id = measurement.id
     await session.commit()
@@ -578,7 +604,7 @@ async def log_measurement(
     # Logging a reading can satisfy a measurement reminder for the day (decoupled
     # model — doneness is computed from readings), so refresh the bell.
     await publish_change(redis, family_id, "notifications")
-    if mirrored:
+    if mirrored or cascaded:
         await _publish_member_families(
             session, redis, member.user_id, "measurements", skip=family_id
         )
@@ -782,9 +808,12 @@ async def batch_log_measurements(
         else None,
     )
     # Match overwrite_chunk_readings' raw delete: another writer's untouched
-    # mirror must not prevent this write.
+    # mirror must not prevent this write. An overwrite that finds a copy mirrored from
+    # another unit updates that copy instead of inserting beside it.
+    copies_by_draft: dict[int, list[Measurement]] = {}
+    cascaded = False
     for draft in raw_overwrites:
-        replacing = await find_overwrite_measurements(
+        matches = await find_overwrite_measurements(
             session,
             family_id=family_id,
             member_id=draft.member_id,
@@ -796,9 +825,16 @@ async def batch_log_measurements(
             filter_source=True,
             principal=current.principal,
         )
+        replacing = [m for m in matches if m.origin_id is None]
         await require_replaceable_mirrors(
             session, primaries=replacing, acting_user_id=current.user_id
         )
+        copies = [m for m in matches if m.origin_id is not None]
+        if copies:
+            copies_by_draft[id(draft)] = copies
+            cascaded |= await stale_mirror_rollups(session, [m.id for m in replacing])
+    inserts = [i for i, d in enumerate(drafts) if id(d) not in copies_by_draft]
+    updates = [i for i, d in enumerate(drafts) if id(d) in copies_by_draft]
     async with overwrite_chunk_readings(
         session,
         family_id=family_id,
@@ -810,18 +846,28 @@ async def batch_log_measurements(
         rows = await create_measurements_bulk(
             session,
             family_id=family_id,
-            drafts=drafts,
+            drafts=[drafts[i] for i in inserts],
             write_mode="ingest",
             principal=current.principal,
             cipher=cipher,
         )
-    out = [_out(m, d.reading) for m, d in zip(rows, drafts, strict=True)]
+        updated = await overwrite_mirrored_copies(
+            session,
+            family_id=family_id,
+            items=[(copies_by_draft[id(drafts[i])], drafts[i]) for i in updates],
+            principal=current.principal,
+            cipher=cipher,
+        )
+    stored = dict(zip(updates, updated, strict=True)) | {
+        i: (m, drafts[i].reading) for i, m in zip(inserts, rows, strict=True)
+    }
+    out = [_out(*stored[i]) for i in range(len(drafts))]
     # Mirror into this person's selves in their other units — batched: one sibling
     # lookup for the whole batch, one boundary open per target family.
     mirrored = await mirror_measurements_bulk(
         session,
         primaries=[
-            (m, member, d.reading) for m, member, d in zip(rows, draft_members, drafts, strict=True)
+            (m, draft_members[i], drafts[i].reading) for i, m in zip(inserts, rows, strict=True)
         ],
         principal=current.principal,
         acting_user_id=current.user_id,
@@ -831,7 +877,7 @@ async def batch_log_measurements(
     await _bump_source(session, family_id, effective_source_id, len(out))
     await session.commit()
     await publish_change(redis, family_id, "measurements")
-    if mirrored:
+    if mirrored or cascaded:
         # Only the acting user's own readings mirror, so theirs are the units to refresh.
         await _publish_member_families(
             session, redis, current.user_id, "measurements", skip=family_id
@@ -915,7 +961,7 @@ async def get_measurements(
     offset: int | None = Query(
         default=None,
         ge=0,
-        le=1_000_000_000,
+        le=OFFSET_MAX,
         description="Skip the newest N rows before applying `limit` — with `limit`, "
         "server-side pagination newest-first (page 2 is older data). Bounded so an "
         "absurd value is a 422, not a Postgres bigint-overflow 500.",

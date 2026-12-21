@@ -27,7 +27,7 @@ from sqlalchemy import and_, delete, func, or_, select, text, tuple_
 from sqlalchemy import inspect as sa_inspect
 from sqlalchemy.exc import DBAPIError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import undefer
+from sqlalchemy.orm import aliased, undefer
 
 from app.audit.log import AuditDetails, record_audit
 from app.config import get_settings
@@ -1380,7 +1380,9 @@ async def find_overwrite_measurements(
     principal: Principal | None = None,
 ) -> list[Measurement]:
     """Locate existing raw ``Measurement`` rows matching an ``overwrite=True`` write,
-    resolving blinded ``tno_v3`` and ``h1:v3blind`` ``custom_metric`` rows safely.
+    mirrored copies (``origin_id`` set) included: a caller replaces only its own rows and
+    hands the copies to ``overwrite_mirrored_copies``. Resolves blinded ``tno_v3`` and
+    ``h1:v3blind`` ``custom_metric`` rows safely.
 
     A custom series on a ``tno_v3`` family is stored under a keyed blind index, so matching it
     needs the family's keys: without them this raises the 428 the boundary raises (it never
@@ -1429,6 +1431,95 @@ async def find_overwrite_measurements(
     finally:
         if tc is not None:
             tc.close()
+
+
+async def stale_mirror_rollups(session: AsyncSession, primary_ids: Iterable[uuid.UUID]) -> bool:
+    """Primaries are about to be deleted with no replacement to mirror: the families whose
+    copies cascade away with them need their rollups rebuilt. Returns whether there are any."""
+    ids = list(primary_ids)
+    if not ids:
+        return False
+    families = set(
+        await session.scalars(select(Measurement.family_id).where(Measurement.origin_id.in_(ids)))
+    )
+    for family_id in sorted(families):
+        await mark_rollups_stale(session, family_id)
+    return bool(families)
+
+
+async def overwrite_mirrored_copies(
+    session: AsyncSession,
+    *,
+    family_id: uuid.UUID,
+    items: list[tuple[list[Measurement], MeasurementDraft]],
+    principal: Principal,
+    cipher: FamilyCipher | None = None,
+) -> list[tuple[Measurement, MeasurementValue]]:
+    """Apply an overwrite that landed on mirrored copies, without inserting a row.
+
+    A copy already holding the incoming values is left alone. Otherwise it takes them in
+    place, like an edit of that copy (local to this unit: the original in the other unit
+    keeps its own value). Deleting the copy, or inserting beside it, would list the reading
+    twice in one of the two units. Returns the first copy and its reading for each item."""
+    if not items:
+        return []
+
+    def _apply(active: FamilyCipher) -> tuple[list[MeasurementValue], list[Measurement]]:
+        readings, changed = [], []
+        for copies, d in items:
+            unit, _ = measurement_units.measurement_storage_unit(d.metric_type, d.unit)
+            for i, m in enumerate(copies):
+                stored = decrypt_measurement(active, m)
+                same = (stored.value, stored.value2, m.unit) == (
+                    d.reading.value,
+                    d.reading.value2,
+                    unit,
+                ) and d.reading.notes in (None, stored.notes)
+                if not same:
+                    m.unit, m.original_unit = d.unit, None
+                    m.source, m.source_id, m.source_app = d.source, d.source_id, d.source_app
+                    write_measurement_value(active, m, reading=d.reading, mode="ingest")
+                    changed.append(m)
+                if i == 0:
+                    readings.append(stored if same else d.reading)
+        return readings, changed
+
+    rows = [m for copies, _ in items for m in copies]
+    async with family_cipher_scope(
+        session, family_id, principal, reason="record measurements", cipher=cipher
+    ) as active:
+        # Also covers a day whose own duplicate of the reading the caller just deleted.
+        keys = {rollup_key(m) for m in rows}
+        readings, changed = await asyncio.to_thread(_apply, active)
+        if changed:
+            await retire_sealed_series(
+                session, family_id, [(m.member_id, m.metric_type, m.measured_at) for m in changed]
+            )
+        await session.flush()
+        await _refresh_rollups(
+            session,
+            family_id=family_id,
+            cipher=active,
+            keys=keys | {rollup_key(m) for m in rows},
+            principal=principal,
+        )
+        await session.flush()
+    from sqlalchemy.orm.attributes import set_committed_value
+
+    for m in rows:
+        raw_cm = getattr(m, "_raw_custom_metric", None)
+        if raw_cm:
+            set_committed_value(m, "custom_metric", raw_cm)
+    if changed:
+        await record_audit(
+            session,
+            actor_type=principal.actor_type,
+            actor_id=principal.actor_id,
+            action=AuditAction.measurement_update,
+            family_id=family_id,
+            details=AuditDetails(count=len(changed)),
+        )
+    return [(copies[0], reading) for (copies, _), reading in zip(items, readings, strict=True)]
 
 
 def _writer_user_id(principal: Principal, origin_id: uuid.UUID | None) -> uuid.UUID | None:
@@ -1485,8 +1576,9 @@ async def find_keyless_duplicate(
     Matches what the keyed overwrite would replace — same person, metric, instant, writer
     source family and ``source_app`` — on columns readable without keys, and only a reading
     the calling login itself wrote (``written_by_user_id``, stamped by the server from the
-    authenticated principal). ``source`` and ``source_app`` come from the request body, so on
-    their own they let a write-only caller probe (person, metric, instant, guessed app) for
+    authenticated principal), or the mirrored copy of one. ``source`` and ``source_app`` come
+    from the request body, so on their own they let a write-only caller probe (person, metric,
+    instant, guessed app) for
     other writers' readings and learn their row ids; the login binding is what a caller cannot
     forge. A reading written before an earlier migration has no writer and is never matched: its
     re-post is added once, and the next keyed overwrite collapses the pair. Readings still waiting
@@ -1512,8 +1604,15 @@ async def find_keyless_duplicate(
     # and app. A missing source_app matches a missing one (SQL equality never matches NULL,
     # which would file a duplicate on every re-post).
     writer = measurement_writer_source(draft.source)
+    # A mirrored copy carries no writer of its own; its original does.
+    original = aliased(Measurement)
     stmt = stmt.where(
-        Measurement.written_by_user_id == writer_user_id,
+        or_(
+            Measurement.written_by_user_id == writer_user_id,
+            Measurement.origin_id.in_(
+                select(original.id).where(original.written_by_user_id == writer_user_id)
+            ),
+        ),
         Measurement.source.in_((ObservationSource.device, ObservationSource.health_app))
         if writer == ObservationSource.device
         else Measurement.source == writer,
@@ -1535,6 +1634,7 @@ async def overwrite_chunk_readings(
     principal: Principal,
 ) -> AsyncIterator[FamilyCipher | None]:
     """Apply same-writer (source family + origin) overwrite to raw and packed samples.
+    A mirrored copy is never deleted here (see ``overwrite_mirrored_copies``).
     Query only the overwrite members/metrics/UTC days, never history; refresh any
     touched days not covered by the caller's inserted drafts."""
     from app.services.measurement_compaction import _cutoffs
@@ -1586,7 +1686,7 @@ async def overwrite_chunk_readings(
     # Keep every validated overwrite's raw delete, including superseded in-batch drafts.
     await lock_rollup_families(session, [family_id])
     for d in raw_overwrites:
-        to_delete = await find_overwrite_measurements(
+        matches = await find_overwrite_measurements(
             session,
             family_id=family_id,
             member_id=d.member_id,
@@ -1598,6 +1698,7 @@ async def overwrite_chunk_readings(
             filter_source=True,
             principal=principal,
         )
+        to_delete = [m for m in matches if m.origin_id is None]
         if to_delete:
             await retire_sealed_series(
                 session, family_id, [(r.member_id, r.metric_type, r.measured_at) for r in to_delete]
@@ -3537,7 +3638,9 @@ def _minmax_decimate(
     exactly the hyper/hypo excursion the chart exists to show.
 
     Min/max decimation emits, per bucket, the minimum-value and maximum-value
-    readings in their true time order (plus both window endpoints). So every local
+    readings in their true time order (plus both window endpoints). A paired series (blood
+    pressure) also keeps the readings holding each bucket's minimum and maximum second
+    value, from fewer, wider buckets so the budget still holds. So every local
     excursion survives at whatever resolution the caller asked for, the global
     extremes always survive, and the line renders as a range envelope rather than a
     sample. Cost is O(n) — cheaper than LTTB's per-bucket area arithmetic.
@@ -3548,11 +3651,13 @@ def _minmax_decimate(
     n = len(points)
     if threshold >= n:
         return points
-    # Correctness floor: below 4 points a bucket can't carry two endpoints AND an
-    # extreme. Charting an honest extreme beats honouring a pathological budget, and
-    # the API floor for max_points is 10, so this only guards internal callers.
-    threshold = max(threshold, 4)
-    buckets = max(1, (threshold - 2) // 2)
+    seconds = [p[1].value2 for p in points]
+    per_bucket = 4 if any(v is not None for v in seconds) else 2
+    # Correctness floor: below 4 points (6 when paired) a bucket can't carry two
+    # endpoints AND its extremes. Charting an honest extreme beats honouring a
+    # pathological budget, and the API floor for max_points is 10, so this only guards
+    # internal callers.
+    buckets = max(1, (threshold - 2) // per_bucket)
     keep = {0, n - 1}
     for b in range(buckets):
         # Contiguous, near-equal index ranges over the interior (endpoints are already
@@ -3570,6 +3675,10 @@ def _minmax_decimate(
                 hi = j
         keep.add(lo)
         keep.add(hi)
+        paired = [(s2, j) for j in range(start, end) if (s2 := seconds[j]) is not None]
+        if paired:
+            keep.add(min(paired)[1])
+            keep.add(max(paired)[1])
     return [points[i] for i in sorted(keep)]
 
 
@@ -3626,7 +3735,7 @@ async def list_measurements(
     caller can't tell which store a reading came from). ``start``/``end`` window by
     time; ``limit`` caps most-recent-N of the merged stream and ``offset`` skips the
     newest first (server-side table pagination — page 2 is older data);
-    ``max_points`` LTTB-downsamples each metric series after decryption so long
+    ``max_points`` min/max-downsamples each metric series after decryption so long
     histories scale (downsampling must happen after decryption — values are Tier-1).
     ``custom_metric`` narrows to ONE custom series (a Tier-0 column, filtered in SQL
     before anything is decrypted), so ``limit`` means "newest N of this series" rather
