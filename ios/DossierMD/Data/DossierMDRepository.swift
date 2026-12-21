@@ -1923,9 +1923,7 @@ final class DossierMDRepository: @unchecked Sendable {
 
     /// Log a cycle day; offline-capturable.
     func logCycleDay(_ familyId: String, _ body: CycleLogCreate, idempotencyKey: String? = nil) async throws -> QuickLogOutcome {
-        // The live send is observed so the day editor sees a 409 `cycle_day_conflict` itself
-        // (TWIN: Android logCycleDay).
-        try await quickLog(familyId, "cycle_log", "cycle-logs", body, idempotencyKey: idempotencyKey, observeSend: true) { [api] captured in
+        try await quickLog(familyId, "cycle_log", "cycle-logs", body, idempotencyKey: idempotencyKey) { [api] captured in
             return try await api.logCycle(familyId, idempotencyKey: captured.idempotencyKey, bodyJson: captured.bodyJson).verifiedId()
         }
     }

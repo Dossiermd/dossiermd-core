@@ -2054,10 +2054,8 @@ class DossierMDRepository(
     }
 
     /** Log a cycle day; offline-capturable. The only cycle-day create (the health import is headless). */
-    /** Log a cycle day; offline-capturable. The live send is observed so the day editor sees a
-     *  409 `cycle_day_conflict` itself (TWIN: iOS logCycleDay). */
     suspend fun logCycleDay(familyId: String, body: CycleLogCreate, idempotencyKey: String? = null): QuickLogOutcome =
-        quickLog(familyId, "cycle_log", "cycle-logs", body, explicitKey = idempotencyKey, observeSend = true) { captured -> api.logCycle(familyId, captured.idempotencyKey, captured.bodyJson.toRequestBody("application/json; charset=utf-8".toMediaType())).also { it.verifiedId() } }
+        quickLog(familyId, "cycle_log", "cycle-logs", body, explicitKey = idempotencyKey) { captured -> api.logCycle(familyId, captured.idempotencyKey, captured.bodyJson.toRequestBody("application/json; charset=utf-8".toMediaType())).also { it.verifiedId() } }
 
     /** Log a newborn feed / pump / nappy; offline-capturable. */
     suspend fun logNewborn(familyId: String, body: NewbornLogCreate, idempotencyKey: String? = null): QuickLogOutcome =
