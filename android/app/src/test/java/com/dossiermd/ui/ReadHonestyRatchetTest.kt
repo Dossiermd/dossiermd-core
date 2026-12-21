@@ -93,8 +93,15 @@ class ReadHonestyRatchetTest {
      * Lowered to **184** on 2026-09-29: Measurements' Recent list reuses the
      * time-ordered readings the screen already derives, so its own second collapse of that read
      * is gone.
+     *
+     * Lowered to **155** on 2026-12-21: every remaining site was read. The ones that stated
+     * something from a failed read (the person page, Me, Nutrition, Exercise, Cycle, Connections)
+     * now go through `ui/design/ReadFact.kt`, and each one left says why it is safe ([SAFE]).
      */
-    private val CEILING = 184
+    private val CEILING = 155
+
+    /** The reason a site may stay: a comment naming what tells the failure, or why nothing needs to. */
+    private val SAFE = "// Read-safe: "
 
     /** Files that no longer collapse a read in ANY shape. Add; never remove. */
     private val HONEST_FILES = setOf(
@@ -162,5 +169,26 @@ class ReadHonestyRatchetTest {
                 perFile[name] ?: 0,
             )
         }
+    }
+
+    /** Directly above the site, or above a run of neighbouring sites that share the reason. */
+    @Test
+    fun every_remaining_site_says_why_a_failed_read_is_safe_there() {
+        val unexplained = uiSources().flatMap { file ->
+            val lines = file.readLines().map { it.trimStart() }
+            fun isSite(line: String) = !line.startsWith("//") && !line.startsWith("*") &&
+                !line.startsWith("/*") && COLLAPSE.containsMatchIn(line)
+            lines.indices.filter { isSite(lines[it]) }.filterNot { site ->
+                var above = site - 1
+                while (above >= 0 && isSite(lines[above])) above--
+                above >= 0 && lines[above].startsWith(SAFE)
+            }.map { "${file.name}:${it + 1}" }
+        }
+        assertEquals(
+            "A read collapsed into an empty list needs \"$SAFE<why>\" on the line above it, or " +
+                "ui/design/ReadFact.kt if a failure would state something about the person",
+            emptyList<String>(),
+            unexplained,
+        )
     }
 }

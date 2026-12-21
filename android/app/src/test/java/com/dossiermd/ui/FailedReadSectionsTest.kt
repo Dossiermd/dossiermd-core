@@ -1,0 +1,337 @@
+package com.dossiermd.ui
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createComposeRule
+import com.dossiermd.data.WorkoutSessionOut
+import com.dossiermd.ui.design.sectionReadError
+import com.google.gson.Gson
+import java.time.LocalDate
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/**
+ * The sections inside a screen that used to say "none", "0" or nothing at all after a failed read.
+ * [FailedReadEmptyStateTest] covers whole screens. Each test fails one read, checks that the
+ * section says so and does not make its empty claim, then retries and checks the claim comes back.
+ */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [36], application = android.app.Application::class)
+class FailedReadSectionsTest {
+    @get:Rule val compose = createComposeRule()
+
+    private lateinit var api: FakeApi
+    private val base = "families/$FAMILY_ID"
+    private val today = LocalDate.of(2026, 9, 7)
+
+    private fun reset() {
+        ActivePerson.memberId = null
+        PendingAdd.target = null
+        PendingNav.route = null
+        OfflineState.markOnline()
+        runBlocking { WorkoutDraftStore.clear(RuntimeEnvironment.getApplication()) }
+    }
+
+    @Before fun setup() {
+        reset()
+        api = FakeApi().withEmptyAssessments()
+        member("1950-01-15")
+        api.on("$base/usage", "{}")
+        api.on("$base/cycle-preference", "{}")
+        api.on("$base/cycle-logs", CYCLE_LOG)
+    }
+
+    @After fun teardown() { api.stop(); reset() }
+
+    private fun member(born: String) {
+        val json = """{"id":"mem-1","display_name":"Maya Ellison","is_self":true,"sex":"female","birth_date":"$born"}"""
+        api.on("$base/members", "[$json]")
+        api.on("$base/members/mem-1", json)
+    }
+
+    private fun absent(text: String) = compose.onNodeWithText(text, substring = true).assertDoesNotExist()
+
+    /** Taps the "Try again" that belongs to [subject]: the nearest one below its sentence. */
+    private fun retry(subject: String) {
+        val sentence = compose.onNodeWithText(sectionReadError(subject)).performScrollTo().getUnclippedBoundsInRoot()
+        val buttons = compose.onAllNodesWithText("Try again")
+        val index = buttons.fetchSemanticsNodes().indices.first { buttons[it].getUnclippedBoundsInRoot().top >= sentence.top }
+        buttons[index].assertHasClickAction().performScrollTo().performClick()
+    }
+
+    private fun failsThenRecovers(path: String, subject: String, claim: String, good: String = "[]") {
+        compose.awaitText(sectionReadError(subject))
+        absent(claim)
+        api.on(path, good)
+        retry(subject)
+        compose.awaitText(claim)
+    }
+
+    private fun person(tab: String? = null) {
+        val vm = testViewModel(api.repository())
+        compose.renderScreen { PersonScreen(vm, testSession(), "mem-1", {}, today = today) }
+        tab?.let { compose.awaitText(it); compose.onNodeWithText(it).performClick() }
+    }
+
+    // --- Person ------------------------------------------------------------------------------
+
+    @Test fun personVitalsNeverSayNoneAfterAFailedReading() {
+        api.on("$base/measurements", "{}", 503)
+        person()
+        failsThenRecovers("$base/measurements", "this person's measurements", "No readings or lab results yet.")
+    }
+
+    @Test fun personVitalsNeverSayNoneAfterFailedLabs() {
+        api.on("$base/lab-panels", "{}", 503)
+        person()
+        compose.awaitText(sectionReadError("this person's lab results"))
+        absent("No readings or lab results yet.")
+    }
+
+    @Test fun personSleepCardSaysItFailed() {
+        api.on("$base/sleep-entries", "{}", 503)
+        person()
+        compose.awaitText(sectionReadError("this person's sleep"))
+        absent("No sleep logged")
+    }
+
+    @Test fun personNutritionCardSaysItFailed() {
+        api.on("$base/food-entries", "{}", 503)
+        person()
+        compose.awaitText(sectionReadError("this person's food diary"))
+    }
+
+    @Test fun personExerciseCardSaysItFailed() {
+        api.on("$base/workout-sessions", "{}", 503)
+        person()
+        compose.awaitText(sectionReadError("this person's workouts"))
+        absent("No workouts logged yet.")
+    }
+
+    @Test fun personDocumentsNeverSayNoneAfterAFailedRead() {
+        api.on("$base/documents", "{}", 503)
+        person("Docs")
+        failsThenRecovers("$base/documents", "this person's documents", "No documents yet.")
+    }
+
+    @Test fun caregiverOverviewSeparatesFailedReadsFromNone() {
+        api.on("$base/supplements", "{}", 503)
+        api.on("$base/records", "{}", 503)
+        api.on("$base/events", "{}", 503)
+        person("Profile")
+        compose.awaitText(sectionReadError("this person's falls and incidents"))
+        compose.awaitText(sectionReadError("this person's medications"))
+        compose.awaitText(sectionReadError("this person's appointments"))
+        absent("0 active")
+        absent("None scheduled")
+
+        api.on("$base/events", "[]")
+        retry("this person's appointments")
+        compose.awaitText("None scheduled")
+        // One answer never stands in for the others.
+        compose.onNodeWithText(sectionReadError("this person's falls and incidents")).assertExists()
+    }
+
+    // --- Me ----------------------------------------------------------------------------------
+
+    @Test fun meNeverSaysNoMedicationsAfterAFailedRead() {
+        api.on("$base/supplements", "{}", 503)
+        val vm = testViewModel(api.repository())
+        compose.renderScreen { MeScreen(vm, testSession(), {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, today = today, hour = 14) }
+        failsThenRecovers("$base/supplements", "your medications and supplements", "No active medications or supplements.")
+    }
+
+    // --- Nutrition and exercise ----------------------------------------------------------------
+
+    @Test fun savedMealsNeverSayNoneAfterAFailedRead() {
+        api.on("$base/meal-presets", "{}", 503)
+        api.on("$base/nutrition-goal", """{"member_id":"mem-1"}""")
+        val vm = testViewModel(api.repository())
+        api.on("$base/food-entries", FOOD)
+        compose.renderScreen { NutritionScreen(vm, testSession(), currentDay = today.toString()) }
+        failsThenRecovers("$base/meal-presets", "your saved meals", "No saved meals yet.")
+    }
+
+    @Test fun exerciseNeverSaysNothingLoggedAfterAFailedHistory() {
+        api.on("$base/workout-goal", """{"member_id":"mem-1"}""")
+        api.on("$base/workout-sessions", "{}", 503)
+        val repo = api.repository()
+        compose.renderScreen { ExerciseScreen(repo, testSession(), todayDate = today) }
+        openExerciseDetails()
+        compose.awaitText(sectionReadError("this person's workouts"))
+        absent("No workouts logged yet")
+        absent("Nothing logged today yet.")
+    }
+
+    @Test fun exerciseRoutinesSayTheyFailed() {
+        api.on("$base/workout-goal", """{"member_id":"mem-1"}""")
+        api.on("$base/workout-sessions", WORKOUTS)
+        api.on("$base/workout-routines", "{}", 503)
+        val repo = api.repository()
+        compose.renderScreen { ExerciseScreen(repo, testSession(), todayDate = today) }
+        openExerciseDetails()
+        compose.onNodeWithText("Manage routines, plans & goal", substring = true).performScrollTo().performClick()
+        compose.awaitText(sectionReadError("your routines and plans"))
+    }
+
+    @Test fun muscleSetsSayTheCatalogueFailed() {
+        api.on("$base/workout-goal", """{"member_id":"mem-1"}""")
+        api.on("$base/workout-sessions", WORKOUTS)
+        api.on("$base/exercise-catalog", "{}", 503)
+        val repo = api.repository()
+        compose.renderScreen { ExerciseScreen(repo, testSession(), view = "strength", todayDate = today) }
+        compose.awaitText(sectionReadError("the muscles worked"))
+    }
+
+    private fun openExerciseDetails() {
+        compose.awaitText("Workouts, goals & details")
+        compose.onNodeWithText("Workouts, goals & details", substring = true).performScrollTo().performClick()
+    }
+
+    // --- Cycle and growth ------------------------------------------------------------------------
+
+    private fun cycle() {
+        member("1990-01-15")
+        val vm = testViewModel(api.repository())
+        compose.renderScreen { CycleScreen(vm, testSession()) }
+    }
+
+    private val basisFailed = "Your pregnancies or cycle settings could not be loaded"
+
+    /** A failed pregnancy read is not "not pregnant". */
+    @Test fun cycleWithholdsPredictionsAfterAFailedPregnancyRead() {
+        api.on("$base/pregnancies", "{}", 503)
+        cycle()
+        compose.awaitText(basisFailed)
+        absent("Cycle insights")
+        api.on("$base/pregnancies", "[]")
+        compose.onAllNodesWithText("Try again").onFirst().performScrollTo().performClick()
+        compose.waitUntilGone(basisFailed)
+    }
+
+    /** Saving replaces the stored settings, so a blank form after a failed read would erase them. */
+    @Test fun cycleSettingsStayClosedAfterAFailedRead() {
+        api.on("$base/cycle-preference", "{}", 503)
+        cycle()
+        compose.awaitText(basisFailed)
+        compose.onNodeWithText("Cycle tools").performScrollTo().performClick()
+        compose.awaitText(sectionReadError("your cycle settings"))
+    }
+
+    @Test fun cycleHistoryFailureNeverSaysNoEntries() {
+        api.on("$base/cycle-logs", "{}", 503)
+        cycle()
+        compose.awaitText("Your cycle history could not be loaded")
+        absent("No entries yet")
+        absent("Log a few periods")
+    }
+
+    @Test fun cycleReminderIsNotOfferedAfterAFailedRead() {
+        api.on("$base/events", "{}", 503)
+        cycle()
+        compose.awaitText("Cycle tools")
+        compose.onNodeWithText("Cycle tools").performScrollTo().performClick()
+        failsThenRecovers("$base/events", "your cycle reminders", "Remind me daily")
+    }
+
+    /** The birth date is unknown after a failed people read, not missing. */
+    @Test fun growthNeverAsksForABirthDateAfterAFailedPeopleRead() {
+        ActivePerson.memberId = "mem-1"
+        api.on("$base/members", "{}", 503)
+        val repo = api.repository()
+        compose.renderScreen { GrowthScreen(repo, testSession()) }
+        compose.awaitText("Couldn't load this list")
+        absent("date of birth")
+    }
+
+    // --- Journal, treatment, notifications, sharing, connections -------------------------------
+
+    @Test fun journalNeverSaysNoConditionsAfterAFailedRead() {
+        api.on("$base/members", """[{"id":"mem-1","display_name":"Maya Ellison","is_self":true,"user_id":"user-1","journal_visibility":"private"}]""")
+        api.on("$base/records", "{}", 503)
+        val repo = api.repository()
+        compose.renderScreen { JournalScreen(repo, testSession(), todayDate = today) }
+        openJournalDetails()
+        failsThenRecovers("$base/records", "this person's conditions", "No conditions recorded for this person yet.")
+    }
+
+    private fun openJournalDetails() {
+        compose.awaitText("Tags & linked conditions")
+        compose.onNodeWithText("Tags & linked conditions", substring = true).performScrollTo().performClick()
+    }
+
+    @Test fun treatmentSectionSaysItFailedInsteadOfHiding() {
+        api.on("$base/treatment-cycles", "{}", 503)
+        val repo = api.repository()
+        compose.renderScreen {
+            Column(Modifier.verticalScroll(rememberScrollState())) { TreatmentsPersonSection(repo, FAMILY_ID, "mem-1") }
+        }
+        compose.awaitText(sectionReadError("this person's treatment cycles"))
+        api.on("$base/treatment-cycles", "[]")
+        retry("this person's treatment cycles")
+        compose.waitUntilGone(sectionReadError("this person's treatment cycles"))
+    }
+
+    @Test fun reminderDialogSaysItFailedInsteadOfLoadingForever() {
+        api.on("$base/notifications", """[{"id":"n1","kind":"reminder","title":"Take Metformin","read":false,"due_on":"2026-09-07","event_type":"supplement","supplement_id":"m1","member_id":"mem-1"}]""")
+        api.on("$base/supplements", "{}", 503)
+        val repo = api.repository()
+        compose.renderScreen { NotificationsScreen(repo, testSession(), {}, {}) }
+        compose.awaitText("Take Metformin")
+        compose.onNodeWithText("Take Metformin", substring = false).performClick()
+        compose.awaitText(sectionReadError("this regimen"))
+        compose.onNode(hasText("Try again") and hasAnyAncestor(isDialog())).assertHasClickAction()
+    }
+
+    /** Without the list a person cannot share less than the whole profile, so they must be told. */
+    @Test fun doctorSharingSaysTheConditionLimitFailed() {
+        api.on("$base/records", "{}", 503)
+        val repo = api.repository()
+        compose.renderScreen { DoctorSharingFlow(repo, testSession(), DoctorSharingPreset("mem-1", null, emptyList(), null, null), {}) }
+        compose.waitUntil(20_000) {
+            compose.onAllNodes(hasText("Continue", substring = false) and isEnabled()).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText("Continue", substring = false).performClick()
+        compose.awaitText(sectionReadError("this person's conditions"))
+        absent("Limit to conditions (optional)")
+        api.on("$base/records", """[{"id":"r1","member_id":"mem-1","record_type":"condition","title":"Asthma"}]""")
+        compose.onNodeWithText("Try again").performScrollTo().performClick()
+        compose.awaitText("Limit to conditions (optional)")
+    }
+
+    @Test fun linkingPeopleSaysItFailed() {
+        api.on("units/$FAMILY_ID/connections",
+            """[{"id":"c1","status":"accepted","direction":"incoming","other_family_id":"fam-2","other_family_name":"Nguyen household"}]""")
+        api.on("units/$FAMILY_ID/connection-code", """{"exists":false}""")
+        api.on("$base/members", "{}", 503)
+        val repo = api.repository()
+        compose.renderScreen { ConnectionsScreen(repo, testSession()) }
+        compose.awaitText("People and access")
+        compose.onNodeWithText("People and access").performScrollTo().performClick()
+        compose.awaitText("Manage links")
+        compose.onNodeWithText("Manage links").performScrollTo().performClick()
+        compose.awaitText(sectionReadError("who can be linked"))
+        assertTrue(api.requests.none { it.startsWith("POST ") })
+    }
+
+    private fun androidx.compose.ui.test.junit4.ComposeContentTestRule.waitUntilGone(text: String) = waitUntil(20_000) { countOf(text) == 0 }
+
+    private companion object {
+        const val CYCLE_LOG = """[{"id":"c1","member_id":"mem-1","logged_on":"2026-09-01","flow":"medium","symptoms":[]}]"""
+        const val FOOD = """[{"id":"f1","member_id":"mem-1","logged_on":"2026-09-07","meal":"lunch","name":"Soup","quantity":1,"nutrients":{"calories":200}}]"""
+        val WORKOUTS: String = Gson().toJson(listOf(WorkoutSessionOut("w1", "mem-1", "2026-09-05", duration_min = 40.0)))
+    }
+}

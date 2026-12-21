@@ -197,6 +197,7 @@ private suspend fun readOnlineMeasurements(
     // A bucketed window whose buckets cannot stand in falls back to raw: with the index refused, that
     // raw is the series' own window (the screen's coverage fallback charts it).
     if (query.grain != Grain.RAW) {
+        // Read-safe: the rollup result is carried on, failure included.
         val days = rollupResult.getOrNull()?.days.orEmpty().filter { custom == null || it.custom_metric == custom }
         val usable = canRenderBuckets(rollupResult.getOrNull()?.coverage) && days.none { it.mixed_units }
         if (needsSeriesRawRead(indexRefused, query.grain, usable)) {
@@ -207,6 +208,7 @@ private suspend fun readOnlineMeasurements(
     // Never promote a refused window back into raw: raw is exactly what the server refused.
     val promoted = if (rawRefused) null else promotedReadings(repo, query, selected, metric, custom, rollupResult.getOrNull(),
         budgetMs = promotionBudgetMs(attemptStarted))
+    // Read-safe: the rollup result is carried on, failure included.
     val history = if (readings.isEmpty() && recentFeed.isEmpty() && rollupResult.getOrNull()?.days.orEmpty().isEmpty()) measurementAttempt {
         // An explicit limit disables the server's default 90-day window.
         // One newest reading establishes existence without an arbitrary earliest date.
