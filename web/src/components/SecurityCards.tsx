@@ -18,7 +18,7 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { NewPasswordField } from "@/components/NewPasswordField";
 import { passwordPolicyError, PASSWORD_LENGTH_MESSAGE, reauthFactorMessage, RESET_HOLD_PROOF_REQUIRED } from "@/lib/authMessages";
-import { accountCredentialKind, ACCOUNT_KIND_UNREADABLE, changeOpaquePassword, newPasswordLengthError, opaqueEmailChangeFields, PasswordProofRefusal } from "@/lib/opaqueAccount";
+import { accountCredentialKind, ACCOUNT_KIND_UNREADABLE, changeOpaquePassword, checkRecoveryPhrase, newPasswordLengthError, opaqueEmailChangeFields, PasswordProofRefusal } from "@/lib/opaqueAccount";
 import { RecentAuthDialog } from "@/components/RecentAuthDialog";
 import { REAUTH_PASSKEY_NOTE, reauthErrorMessage, SecondFactorFields, useSecondFactor } from "@/components/ReauthFields";
 import { RECENT_AUTH_CANCELLED, RECENT_AUTH_PASSKEY_UNAVAILABLE } from "@/lib/recentAuth";
@@ -1101,7 +1101,7 @@ export function EncryptionKeysCard() {
   const [phrase, setPhrase] = useState("");
   const check = useMutation({
     onMutate: () => ({ record: retry.record, clear: retry.clear }),
-    mutationFn: (familyId: string) => api.verifyRecoveryPhrase(familyId, phrase),
+    mutationFn: (familyId: string) => checkRecoveryPhrase(familyId, phrase),
     onSuccess: (_result, familyId, flow) => flow?.clear(`check:${familyId}`),
     onError: (err, familyId, flow) => {
       if (!flow?.record(`check:${familyId}`, err)) toast.error("Couldn't check the phrase — try again.");
