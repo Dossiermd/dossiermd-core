@@ -74,6 +74,7 @@ def _covered_starts(
     connected_at: datetime.datetime,
     last_synced_at: datetime.datetime | None,
     unavailable: str | None,
+    coverage_withheld: str | None = None,
     last_error: str | None,
     now: datetime.datetime,
     registration_confirmed_at: datetime.datetime | None = None,
@@ -86,6 +87,8 @@ def _covered_starts(
     last_ok = _utc(last_synced_at)
     # A kind is withheld when ANY endpoint supplying it is unavailable to this grant.
     withheld = _kinds_of(definition, (unavailable or "").split(","))
+    # ... or when the last pull skipped a row of it: only the phone may have that one.
+    withheld |= set((coverage_withheld or "").split(","))
     if last_error is not None:
         # Any sync error leaves optional capabilities uncertain until a complete pull clears
         # last_error and replaces the unavailable snapshot (controller U4 / T2-R1).
@@ -125,6 +128,7 @@ async def cloud_coverage(
                 Integration.connected_at,
                 Integration.last_synced_at,
                 Integration.unavailable,
+                Integration.coverage_withheld,
                 Integration.last_error,
                 Integration.registration_confirmed_at,
             ).where(
@@ -138,7 +142,7 @@ async def cloud_coverage(
     now = _now()
     starts: dict[str, dict[str, datetime.datetime]] = {}
     for row in rows:
-        provider, connected_at, last_synced_at, unavailable, last_error, confirmed = row
+        provider, connected_at, last_synced_at, unavailable, skipped, last_error, confirmed = row
         definition = get_integration(provider)
         if (
             definition is None
@@ -158,6 +162,7 @@ async def cloud_coverage(
             connected_at=connected_at,
             last_synced_at=last_synced_at,
             unavailable=unavailable,
+            coverage_withheld=skipped,
             last_error=last_error,
             now=now,
             registration_confirmed_at=confirmed,

@@ -11,7 +11,16 @@ from __future__ import annotations
 import datetime
 import uuid
 
-from sqlalchemy import DateTime, ForeignKey, Integer, LargeBinary, String, UniqueConstraint, func
+from sqlalchemy import (
+    DateTime,
+    ForeignKey,
+    Integer,
+    LargeBinary,
+    String,
+    Text,
+    UniqueConstraint,
+    func,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base, Timestamps, UUIDPrimaryKey
@@ -45,6 +54,10 @@ class Integration(UUIDPrimaryKey, Timestamps, Base):
     # FetchResult.unavailable; Tier-0, no health data). Drives the "Reconnect to add workouts"
     # nudge only — never status or the cursor.
     unavailable: Mapped[str | None] = mapped_column(String(200), default=None)
+    # Covered kinds of which the last pull skipped a row it could not map or store
+    # (comma-joined registry kinds; Tier-0, no health data). Cloud/device precedence accepts
+    # the phone's copy of these. Server-only: never in the API.
+    coverage_withheld: Mapped[str | None] = mapped_column(Text, default=None)
     # When this grant was connected, or last reconnected/reactivated (Tier-0). created_at stays
     # the row's birth; this is the coverage anchor cloud/device precedence uses.
     connected_at: Mapped[datetime.datetime] = mapped_column(
@@ -69,6 +82,28 @@ class Integration(UUIDPrimaryKey, Timestamps, Base):
 
     def aad_context(self, column: str) -> bytes:
         return field_aad("integration", self.id, column)
+
+
+class ConnectorDeletion(UUIDPrimaryKey, Timestamps, Base):
+    """A cloud-connector night or workout the person deleted, so no later sync or reconnect
+    backfill writes it again. Tier-0 identity only (never a medical value): the workout's
+    vendor id, or the night's wake date. Kept for good; keyed on the person and provider, not
+    on the connection, so it outlives a disconnect."""
+
+    __tablename__ = "connector_deletions"
+    __table_args__ = (
+        UniqueConstraint("member_id", "provider", "item_key", name="uq_connector_deletion_item"),
+    )
+
+    family_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("families.id", ondelete="CASCADE"), index=True
+    )
+    member_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("family_members.id", ondelete="CASCADE"), index=True
+    )
+    provider: Mapped[str] = mapped_column(String(40))
+    # A workout's external_id ("oura:…") or "night:<YYYY-MM-DD>".
+    item_key: Mapped[str] = mapped_column(String(120))
 
 
 class IntegrationDedupLedger(UUIDPrimaryKey, Timestamps, Base):

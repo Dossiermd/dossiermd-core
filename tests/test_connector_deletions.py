@@ -1,0 +1,494 @@
+"""A cloud connector never brings back a night or workout the person deleted, and a pull that
+skipped a row lets the phone supply that kind.
+
+Every sync re-reads the last days and a reconnect re-reads the whole backfill window, so a
+deleted row was written again. And a skipped malformed row left its kind cloud-covered, so the
+phone's copy was refused and the night or workout existed nowhere.
+"""
+
+import datetime as dt
+import json
+import uuid
+from dataclasses import replace
+from unittest.mock import AsyncMock
+
+import httpx
+import pytest
+from sqlalchemy import func, select
+
+from app import db
+from app.models.exercise import WorkoutSession
+from app.models.integration import ConnectorDeletion, Integration
+from app.models.measurement import ObservationSource
+from app.models.sleep import SleepEntry
+from app.security.principal import Principal
+from app.services import oauth_health as oh
+from app.services.connector_activity import night_of
+from tests.test_connector_activity import night, workout
+from tests.test_device_precedence import (  # noqa: F401 — _providers_enabled is autouse
+    _auth,
+    _ctx,
+    _providers_enabled,
+    ago,
+    covered_kinds,
+    reconnect,
+    set_row,
+    singleton,
+)
+from tests.test_oauth_sync import _creator_user_id, _make_integration
+
+BUNDLES = {
+    "oura": {"access_token": "AT"},
+    "strava": {"access_token": "AT"},
+    "polar": {"access_token": "AT", "x_user_id": 42, "polar_registered_user_id": 42},
+}
+
+
+@pytest.fixture(autouse=True)
+def _configured(monkeypatch):
+    monkeypatch.setattr(oh, "is_enabled", lambda provider: True)
+
+    async def fresh(client, provider, bundle):
+        return bundle
+
+    monkeypatch.setattr(oh, "ensure_fresh", fresh)
+
+
+async def connection(unit: str, member: str, provider: str) -> uuid.UUID:
+    row_id = await _make_integration(
+        unit,
+        member,
+        BUNDLES[provider],
+        provider,
+        connected_by_user_id=await _creator_user_id(unit),
+    )
+    await set_row(row_id, connected_at=ago(5), registration_confirmed_at=ago(5))
+    return row_id
+
+
+def recent_night():
+    end = ago(0.5)
+    start = end - dt.timedelta(hours=8)
+    return replace(night(), start=start, end=end, tz_offset_min=0, duration_min=420, stages=[])
+
+
+def recent_workout(provider: str):
+    start = ago(0.6)
+    return replace(
+        workout(),
+        external_id=f"{provider}:1",
+        start=start,
+        end=start + dt.timedelta(hours=1),
+        tz_offset_min=0,
+    )
+
+
+async def sync(monkeypatch, row_id: uuid.UUID, **pulled) -> Integration:
+    """One sync of ``row_id`` whose vendor answers exactly ``pulled``."""
+    result = oh.FetchResult(samples=[], failures=pulled.pop("failures", []), **pulled)
+    monkeypatch.setattr(oh, "fetch_readings", AsyncMock(return_value=result))
+    return await run_sync(row_id)
+
+
+async def run_sync(row_id: uuid.UUID) -> Integration:
+    async with db.SessionLocal() as session:
+        row = await session.get(Integration, row_id)
+        await oh.sync_oauth_integration(session, row, Principal.worker("test"))
+        await session.commit()
+        await session.refresh(row)
+        return row
+
+
+async def rows(model) -> list:
+    async with db.SessionLocal() as session:
+        return list((await session.scalars(select(model))).all())
+
+
+@pytest.mark.parametrize("provider", ["oura", "polar"])
+async def test_a_deleted_night_and_workout_stay_deleted(client, monkeypatch, provider):
+    token, unit, member = await _ctx(client, f"deleted-{provider}@example.com")
+    row_id = await connection(unit, member, provider)
+
+    def pulled():
+        return {"nights": [recent_night()], "workouts": [recent_workout(provider)]}
+
+    await sync(monkeypatch, row_id, **pulled())
+    (stored_night,), (stored_workout,) = await rows(SleepEntry), await rows(WorkoutSession)
+    for path in (f"sleep-entries/{stored_night.id}", f"workout-sessions/{stored_workout.id}"):
+        response = await client.delete(f"/families/{unit}/{path}", headers=_auth(token))
+        assert response.status_code == 204, response.text
+
+    row = await sync(monkeypatch, row_id, **pulled())
+    assert await rows(SleepEntry) == [] and await rows(WorkoutSession) == []
+    # Not a malformed row: coverage stays, so the phone's copy does not come back either.
+    assert row.status == "active" and row.coverage_withheld is None
+    assert {"sleep", "workouts"} <= await covered_kinds(unit, member, oh.PROVIDER_LABELS[provider])
+
+    # A reconnect resets the cursor and reads the whole backfill window again.
+    await reconnect(row_id, connected_at=ago(0.01))
+    await sync(monkeypatch, row_id, **pulled())
+    assert await rows(SleepEntry) == [] and await rows(WorkoutSession) == []
+
+    # Only the deleted items: the next night and workout still arrive.
+    later = replace(
+        recent_night(), start=ago(1.5) - dt.timedelta(hours=8), end=ago(1.5), duration_min=400
+    )
+    other = replace(recent_workout(provider), external_id=f"{provider}:2")
+    await sync(
+        monkeypatch,
+        row_id,
+        nights=[recent_night(), later],
+        workouts=[recent_workout(provider), other],
+    )
+    assert [n.night_of for n in await rows(SleepEntry)] == [night_of(later)]
+    assert [w.external_id for w in await rows(WorkoutSession)] == [f"{provider}:2"]
+
+    # The tombstones hold the identity only.
+    stones = await rows(ConnectorDeletion)
+    assert {(s.provider, s.item_key) for s in stones} == {
+        (provider, f"night:{night_of(recent_night()).isoformat()}"),
+        (provider, f"{provider}:1"),
+    }
+    assert {str(s.member_id) for s in stones} == {member}
+
+
+async def test_a_deletion_is_scoped_to_its_person_and_provider(client, monkeypatch):
+    token, unit, member = await _ctx(client, "deleted-scope@example.com")
+    created = await client.post(
+        f"/families/{unit}/members", headers=_auth(token), json={"display_name": "Sam"}
+    )
+    assert created.status_code == 201, created.text
+    sibling = created.json()["id"]
+    async with db.SessionLocal() as session:
+        for who, provider in [(member, "polar"), (sibling, "oura")]:
+            session.add(
+                ConnectorDeletion(
+                    family_id=uuid.UUID(unit),
+                    member_id=uuid.UUID(who),
+                    provider=provider,
+                    item_key=f"night:{night_of(recent_night()).isoformat()}",
+                )
+            )
+        await session.commit()
+    await sync(monkeypatch, await connection(unit, member, "oura"), nights=[recent_night()])
+    assert len(await rows(SleepEntry)) == 1
+
+
+async def test_deleting_manual_and_phone_rows_records_nothing(client):
+    token, unit, member = await _ctx(client, "deleted-manual@example.com")
+    for source, source_app in [("manual", None), ("health_app", "Oura")]:
+        for route in ("sleep-entries", "workout-sessions"):
+            body = singleton(route, member, source=source, source_app=source_app)
+            created = await client.post(
+                f"/families/{unit}/{route}", headers=_auth(token), json=body
+            )
+            assert created.status_code == 201, created.text
+            path = f"/families/{unit}/{route}/{created.json()['id']}"
+            assert (await client.delete(path, headers=_auth(token))).status_code == 204
+    assert await rows(ConnectorDeletion) == []
+
+
+async def test_a_night_logged_by_hand_after_the_deletion_survives_and_deletes_again(
+    client, monkeypatch
+):
+    token, unit, member = await _ctx(client, "deleted-relogged@example.com")
+    row_id = await connection(unit, member, "oura")
+    await sync(monkeypatch, row_id, nights=[recent_night()])
+    (stored,) = await rows(SleepEntry)
+    await client.delete(f"/families/{unit}/sleep-entries/{stored.id}", headers=_auth(token))
+    # The web app's Undo recreates the entry under its original source.
+    for source, source_app in [("manual", None), ("device", "Oura")]:
+        created = await client.post(
+            f"/families/{unit}/sleep-entries",
+            headers=_auth(token),
+            json={
+                "member_id": member,
+                "night_of": night_of(recent_night()).isoformat(),
+                "duration_min": 300,
+                "source": source,
+                "source_app": source_app,
+            },
+        )
+        assert created.status_code == 201, created.text
+        await sync(monkeypatch, row_id, nights=[recent_night()])
+        (kept,) = await rows(SleepEntry)
+        assert str(kept.id) == created.json()["id"]
+        path = f"/families/{unit}/sleep-entries/{kept.id}"
+        assert (await client.delete(path, headers=_auth(token))).status_code == 204
+    assert len(await rows(ConnectorDeletion)) == 1
+
+
+async def test_a_deleted_workout_costs_no_route_request(client, monkeypatch):
+    """Without a stored row, a listed Polar exercise with a route is a route candidate again
+    on every sync, and the vendor's limit is shared by every user."""
+    token, unit, member = await _ctx(client, "deleted-route@example.com")
+    row_id = await connection(unit, member, "polar")
+    pulled = recent_workout("polar")
+
+    async def fetch(client, provider, token, since, until, *, scopes=None):
+        return oh._PolarFetch(
+            samples=[],
+            failures=[],
+            workouts=[replace(pulled)],
+            route_hints={pulled.external_id: pulled.start},
+        )
+
+    requested: list[str] = []
+
+    async def attach(client, token, w):
+        requested.append(w.external_id)
+        return "no_route"
+
+    monkeypatch.setattr(oh, "fetch_readings", fetch)
+    monkeypatch.setattr(oh, "_attach_polar_route", attach)
+    await run_sync(row_id)
+    assert requested == ["polar:1"]
+    (stored,) = await rows(WorkoutSession)
+    await client.delete(f"/families/{unit}/workout-sessions/{stored.id}", headers=_auth(token))
+    await run_sync(row_id)
+    assert requested == ["polar:1"] and await rows(WorkoutSession) == []
+
+
+async def test_a_deletion_made_during_the_pull_is_honoured(client, monkeypatch):
+    token, unit, member = await _ctx(client, "deleted-midpull@example.com")
+    row_id = await connection(unit, member, "oura")
+    await sync(monkeypatch, row_id, nights=[recent_night()])
+    (stored,) = await rows(SleepEntry)
+
+    async def fetch(*args, **kwargs):
+        response = await client.delete(
+            f"/families/{unit}/sleep-entries/{stored.id}", headers=_auth(token)
+        )
+        assert response.status_code == 204, response.text
+        return oh.FetchResult(samples=[], failures=[], nights=[recent_night()])
+
+    monkeypatch.setattr(oh, "fetch_readings", fetch)
+    await run_sync(row_id)
+    assert await rows(SleepEntry) == []
+
+
+async def test_deletions_ride_the_encrypted_backup(client, db_session):
+    from app.backup.archive import create_backup_archive
+
+    _, unit, member = await _ctx(client, "deleted-backup@example.com")
+    async with db.SessionLocal() as session:
+        session.add(
+            ConnectorDeletion(
+                family_id=uuid.UUID(unit),
+                member_id=uuid.UUID(member),
+                provider="oura",
+                item_key="oura:1",
+            )
+        )
+        await session.commit()
+        spool, _ = await create_backup_archive(session, uuid.UUID(unit), Principal.worker("b"))
+    import zipfile
+
+    with zipfile.ZipFile(spool) as archive:
+        manifest = json.loads(archive.read("manifest.json"))
+    assert [r["item_key"] for r in manifest["tables"]["connector_deletions"]] == ["oura:1"]
+
+
+# --- A pull that skipped a row withholds that kind -----------------------------------------
+
+
+async def polar_nights_result(*bodies) -> oh.FetchResult:
+    from tests.test_polar_activity import run_nights
+
+    return await run_nights(lambda request: httpx.Response(200, json={"nights": list(bodies)}))
+
+
+async def oura_result(name: str, *items) -> oh.FetchResult:
+    from tests.test_oura_activity import EMPTY, endpoint, fetch
+
+    return await fetch(
+        lambda request: httpx.Response(
+            200,
+            json={"data": list(items), "next_token": None} if endpoint(request) == name else EMPTY,
+        )
+    )
+
+
+async def polar_malformed_sleep():
+    from tests.test_polar_activity import sleep_night
+
+    return await polar_nights_result(
+        sleep_night("2024-01-15"), sleep_night("2024-01-16", sleep_start_time=None)
+    )
+
+
+async def oura_malformed_sleep():
+    from tests.test_oura_activity import sleep_row
+
+    return await oura_result("sleep", sleep_row(), sleep_row(bedtime_end="not a time"))
+
+
+async def oura_malformed_workout():
+    from tests.test_oura_activity import workout_row
+
+    return await oura_result("workout", workout_row(), workout_row(end_datetime=None))
+
+
+@pytest.mark.parametrize(
+    "provider,broken,kind,route",
+    [
+        ("polar", polar_malformed_sleep, "sleep", "sleep-entries"),
+        ("oura", oura_malformed_sleep, "sleep", "sleep-entries"),
+        ("oura", oura_malformed_workout, "workouts", "workout-sessions"),
+    ],
+)
+async def test_a_skipped_row_lets_the_phone_supply_the_kind(
+    client, monkeypatch, provider, broken, kind, route
+):
+    label = oh.PROVIDER_LABELS[provider]
+    token, unit, member = await _ctx(client, f"skip-{provider}-{kind}@example.com")
+    row_id = await connection(unit, member, provider)
+
+    async def upload() -> int:
+        body = singleton(route, member, label=label)
+        response = await client.post(f"/families/{unit}/{route}", headers=_auth(token), json=body)
+        return response.status_code
+
+    await sync(monkeypatch, row_id)
+    assert kind in await covered_kinds(unit, member, label)
+    assert await upload() == 409
+
+    # What the real mapper makes of the malformed row, through a real sync.
+    skipped = await broken()
+    assert skipped.failures == [] and skipped.skipped
+    row = await sync(monkeypatch, row_id, skipped=skipped.skipped)
+    assert row.status == "active" and kind in row.coverage_withheld.split(",")
+    # The connect cards read this column ("Reconnect to add workouts"); a skip is not that.
+    assert row.unavailable is None
+    kinds = await covered_kinds(unit, member, label)
+    assert kind not in kinds and "heart_rate" in kinds
+    assert await upload() == 201
+
+    row = await sync(monkeypatch, row_id)
+    assert row.coverage_withheld is None
+    assert kind in await covered_kinds(unit, member, label)
+
+
+@pytest.mark.parametrize("kind", ["sleep", "workouts"])
+async def test_a_pulled_item_the_canonical_service_refuses_withholds_its_kind(
+    client, monkeypatch, kind
+):
+    _, unit, member = await _ctx(client, f"refused-{kind}@example.com")
+    row_id = await connection(unit, member, "oura")
+    pulled = (
+        {"nights": [replace(recent_night(), tz_offset_min=900)]}
+        if kind == "sleep"
+        else {"workouts": [recent_workout("oura")]}
+    )
+    if kind == "workouts":
+        monkeypatch.setattr(
+            "app.services.connector_activity.create_workout_session",
+            AsyncMock(side_effect=ValueError("rejected")),
+        )
+    row = await sync(monkeypatch, row_id, **pulled)
+    assert row.status == "active" and row.coverage_withheld == kind
+    assert kind not in await covered_kinds(unit, member, "Oura")
+
+
+async def test_a_night_the_phone_already_supplied_does_not_withhold_sleep(client, monkeypatch):
+    """The upsert leaves another source's night alone. That is no malformed row: withholding
+    on it would keep the phone supplying nights and the cloud skipping them, for good."""
+    _, unit, member = await _ctx(client, "phone-night-wins@example.com")
+    row_id = await connection(unit, member, "oura")
+    async with db.SessionLocal() as session:
+        session.add(
+            SleepEntry(
+                family_id=uuid.UUID(unit),
+                member_id=uuid.UUID(member),
+                night_of=night_of(recent_night()),
+                source=ObservationSource.health_app,
+                source_app="Oura",
+                payload_ciphertext=b"unused",
+            )
+        )
+        await session.commit()
+    row = await sync(monkeypatch, row_id, nights=[recent_night()])
+    assert row.coverage_withheld is None
+    assert "sleep" in await covered_kinds(unit, member, "Oura")
+
+
+async def test_a_partial_pull_only_adds_to_the_withheld_kinds(client, monkeypatch):
+    _, unit, member = await _ctx(client, "skip-partial@example.com")
+    row_id = await connection(unit, member, "oura")
+    await sync(monkeypatch, row_id, skipped=["workout"])
+    row = await sync(monkeypatch, row_id, skipped=["daily_activity"], failures=["heartrate"])
+    assert row.status == "error" and row.coverage_withheld == "steps,workouts"
+
+
+@pytest.mark.parametrize(
+    "mapper,body",
+    [
+        (oh.map_withings, {"measuregrps": [{"measures": [{"type": 1, "value": 7, "unit": 99}]}]}),
+        (oh.map_withings, {"measuregrps": [{"measures": [{"type": 1, "value": None}]}]}),
+        (oh.map_oura_heartrate, {"data": [{"timestamp": "bad", "bpm": 60}]}),
+        (oh.map_oura_activity, {"data": [{"day": "bad", "steps": 60}]}),
+        (oh.map_oura_spo2, {"data": [{"day": "bad", "spo2_percentage": {"average": 97}}]}),
+        (oh.map_oura_readiness, {"data": [{"day": "bad", "temperature_deviation": 0.1}]}),
+        (oh.map_oura_vo2max, {"data": [{"day": "bad", "vo2_max": 40}]}),
+        (oh.map_dexcom, {"records": [{"systemTime": "bad", "value": 100}]}),
+        (oh.map_polar_continuous_hr, [{"heart_rate_samples": []}]),
+        (
+            oh.map_polar_continuous_hr,
+            [{"date": "2024-01-15", "heart_rate_samples": [{"heart_rate": 60}]}],
+        ),
+        (oh.map_polar_spo2, [{"test_status": "SPO2_TEST_PASSED", "blood_oxygen_percent": 97}]),
+        (oh.map_polar_body_temperature, [{"measurement_type": "TM_CORE_TEMPERATURE"}]),
+        (oh.map_polar_sleep_skin_temperature, [{"deviation_from_baseline_celsius": 0.1}]),
+    ],
+)
+def test_every_measurement_mapper_reports_the_row_it_leaves_out(mapper, body):
+    skipped: list[str] = []
+    with oh._watch_skipped("endpoint", skipped):
+        assert mapper(body) == []
+    assert skipped == ["endpoint"]
+
+
+async def test_the_fetchers_name_the_endpoint_that_skipped_a_row():
+    result = await oura_result("daily_activity", {"day": "bad", "steps": 60})
+    assert result.failures == [] and result.skipped == ["daily_activity"]
+
+    def withings(request):
+        groups = [{"date": 1705300000, "measures": [{"type": 1, "value": 7, "unit": 99}]}]
+        return httpx.Response(200, json={"status": 0, "body": {"measuregrps": groups}})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(withings)) as vendor:
+        now = dt.datetime(2024, 1, 16, tzinfo=dt.UTC)
+        result = await oh._fetch_withings(vendor, "token", now - dt.timedelta(days=2), now)
+    assert result.failures == [] and result.skipped == ["measure"]
+
+
+async def test_a_row_without_a_value_is_no_data_not_a_skip():
+    result = await oura_result("daily_spo2", {"day": "2024-01-15", "spo2_percentage": None})
+    assert result.failures == [] and result.skipped == []
+
+
+async def test_the_api_never_returns_the_withheld_kinds(client, monkeypatch):
+    token, unit, member = await _ctx(client, "skip-api@example.com")
+    await sync(monkeypatch, await connection(unit, member, "oura"), skipped=["workout"])
+    listed = await client.get(f"/families/{unit}/integrations", headers=_auth(token))
+    (row,) = listed.json()
+    assert row["unavailable"] == [] and "coverage_withheld" not in row
+
+
+async def test_count_of_tombstones_is_one_per_item(client):
+    """Deleting the same identity twice (an Undo in between) must not hit the unique key."""
+    from app.services.connector_activity import remember_deleted
+
+    _, unit, member = await _ctx(client, "deleted-twice@example.com")
+    row = WorkoutSession(
+        family_id=uuid.UUID(unit),
+        member_id=uuid.UUID(member),
+        source="oura",
+        external_id="oura:1",
+    )
+    async with db.SessionLocal() as session:
+        await remember_deleted(session, row)
+        await session.commit()
+        await remember_deleted(session, row)
+        await session.commit()
+        assert await session.scalar(select(func.count()).select_from(ConnectorDeletion)) == 1

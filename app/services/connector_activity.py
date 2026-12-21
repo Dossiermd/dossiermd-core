@@ -14,6 +14,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.exercise import WorkoutSession
+from app.models.integration import ConnectorDeletion
 from app.models.measurement import ObservationSource
 from app.models.sleep import SleepEntry
 from app.schemas import SleepEntryCreate, SleepStageIn
@@ -288,6 +289,61 @@ async def upsert_pulled_workout(
         session, family_id=family_id, ws=existing, data=data, principal=principal, cipher=cipher
     )
     return "updated"
+
+
+def _night_key(day: date) -> str:
+    return f"night:{day.isoformat()}"
+
+
+async def remember_deleted(session: AsyncSession, row: SleepEntry | WorkoutSession) -> None:
+    """Called as ``row`` is deleted, under the family crypto lock a sync also writes under:
+    a night or workout a cloud connector owns stays deleted on every later sync. A manual,
+    phone or imported row records nothing."""
+    from app.services.oauth_health import PROVIDER_LABELS
+
+    provider: str | None = None
+    if isinstance(row, WorkoutSession):
+        if row.source in PROVIDER_LABELS and row.external_id:
+            provider, key = row.source, row.external_id
+    elif row.source == ObservationSource.device:
+        provider = next(
+            (p for p, label in PROVIDER_LABELS.items() if label == row.source_app), None
+        )
+        key = _night_key(row.night_of)
+    if provider is None:
+        return
+    identity = {"member_id": row.member_id, "provider": provider, "item_key": key}
+    if await session.scalar(select(ConnectorDeletion.id).filter_by(**identity)) is None:
+        session.add(ConnectorDeletion(family_id=row.family_id, **identity))
+
+
+async def drop_deleted(
+    session: AsyncSession,
+    *,
+    family_id: uuid.UUID,
+    member_id: uuid.UUID,
+    provider: str,
+    nights: list[PulledNight],
+    workouts: list[PulledWorkout],
+) -> tuple[list[PulledNight], list[PulledWorkout]]:
+    """Drop pulled items the person deleted (``remember_deleted``). One Tier-0 query."""
+    if not nights and not workouts:
+        return nights, workouts
+    deleted = set(
+        (
+            await session.scalars(
+                select(ConnectorDeletion.item_key).where(
+                    ConnectorDeletion.family_id == family_id,
+                    ConnectorDeletion.member_id == member_id,
+                    ConnectorDeletion.provider == provider,
+                )
+            )
+        ).all()
+    )
+    return (
+        [n for n in nights if _night_key(night_of(n)) not in deleted],
+        [w for w in workouts if w.external_id not in deleted],
+    )
 
 
 async def drop_stored_before(

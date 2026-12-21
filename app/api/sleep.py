@@ -38,6 +38,7 @@ from app.schemas import (
 )
 from app.security.boundary import open_family_cipher
 from app.security.locks import acquire_family_crypto_lock
+from app.services.connector_activity import remember_deleted
 from app.services.device_precedence import (
     CLOUD_PRECEDENCE_DETAIL,
     SLEEP_KIND,
@@ -313,6 +314,7 @@ async def delete_sleep(
     entry = await session.get(SleepEntry, entry_id, populate_existing=True)
     if entry is None or entry.family_id != family_id:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "sleep entry not found")
+    await remember_deleted(session, entry)
     await session.delete(entry)
     await record_audit(
         session,
