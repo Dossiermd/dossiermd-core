@@ -357,6 +357,7 @@ function IntakeHistory({ rows, selectedId, intakes, name, known }: { rows: Suppl
             <TR>
               <TH>What</TH>
               <TH>When</TH>
+              <TH>Dose</TH>
               <TH>Logged by</TH>
             </TR>
           </THead>
@@ -371,6 +372,7 @@ function IntakeHistory({ rows, selectedId, intakes, name, known }: { rows: Suppl
                       {intake.taken_at ? formatDateTime(intake.taken_at) : formatDate(intake.taken_on)}
                     </button>
                   </TD>
+                  <TD>{intake.dose ?? "Usual dose"}</TD>
                   <TD>{intake.source}</TD>
                 </TR>
               ))}

@@ -1313,6 +1313,10 @@ async def create_backup(
             # not_scanned file. Older v1 payloads lack them (true / not_scanned on restore).
             "file_available",
             "scan_status",
+            # Review state; older v1 payloads lack it (open review, no extraction count).
+            "extracted_count",
+            "extraction_reviewed_at",
+            "extraction_review_method",
         }
         if is_v3:
             member_fields = member_fields | {"display_name_ciphertext"}

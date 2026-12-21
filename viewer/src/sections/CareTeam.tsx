@@ -80,9 +80,15 @@ function ProviderCard({
         {provider.specialty && (
           <span className="text-sm text-muted-foreground">{provider.specialty}</span>
         )}
+        {provider.roles?.includes("emergency_contact") && (
+          <span className="rounded-full border px-2 py-0.5 text-xs font-medium">Emergency contact</span>
+        )}
         {who && <span className="text-xs text-muted-foreground">{who}</span>}
       </div>
       <dl className="mt-2 grid gap-x-6 gap-y-1 sm:grid-cols-2">
+        {provider.contact_relationship && (
+          <Line label="Relationship" value={provider.contact_relationship} />
+        )}
         {provider.phone && <Line label="Phone" value={provider.phone} />}
         {provider.email && <Line label="Email" value={provider.email} />}
         {provider.address && <Line label="Address" value={provider.address} />}
