@@ -245,9 +245,10 @@ The operator commands run in the `worker` container. Inside it only `/tmp` is wr
 ```bash
 # Operator readable export (JSON or FHIR), decrypted and audited. A zero-standing-key (tno_v3)
 # family, the default, also needs its recovery phrase: "-" reads it from standard input.
-# With no --out the export is printed, so the shell writes it to your computer.
-docker compose exec -T worker python -m app.cli export --family <id> --format fhir \
-  --recovery-code - < phrase.txt > my-data.fhir.json
+# With no --out the export is printed, so the shell writes it to your computer;
+# umask 077 keeps that file readable by you only.
+(umask 077; docker compose exec -T worker python -m app.cli export --family <id> --format fhir \
+  --recovery-code - < phrase.txt > my-data.fhir.json)
 # Encrypted, restorable backup: write it under /tmp, copy it out, then delete it there
 docker compose exec -T worker python -m app.cli backup --family <id> --out /tmp/backup.zip
 docker compose exec -T worker cat /tmp/backup.zip > backup.zip
