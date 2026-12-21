@@ -9417,9 +9417,10 @@ export interface paths {
          * Get Unit Recovery Wrap
          * @description The recovery-phrase wrap of a zero-standing-key family, so "Check your recovery phrase"
          *     runs on the device and the phrase never reaches the server. The wrap is an Argon2id-sealed
-         *     copy of the family keys: without the phrase it opens nothing. A legacy family answers null:
-         *     its phrase is a BIP39 mnemonic the server checks (``POST …/recovery-phrase/verify``),
-         *     because the server already holds that family's key.
+         *     copy of the family keys: without the phrase it opens nothing. The family's published vault
+         *     key comes with it, so a phrase that opens a stale wrap is not reported as correct. A legacy
+         *     family answers null: its phrase is a BIP39 mnemonic the server checks
+         *     (``POST …/recovery-phrase/verify``), because the server already holds that family's key.
          */
         get: operations["get_unit_recovery_wrap_units__family_id__recovery_phrase_wrap_get"];
         put?: never;
@@ -22077,9 +22078,12 @@ export interface components {
         /**
          * RecoveryWrapOut
          * @description A zero-standing-key family's recovery wrap (base64url), for checking a phrase on the
-         *     device; null for a legacy family, whose phrase the server checks.
+         *     device, with the family's published vault key (base64url) the opened bundle must match;
+         *     both null for a legacy family, whose phrase the server checks.
          */
         RecoveryWrapOut: {
+            /** Pub Vault */
+            pub_vault?: string | null;
             /** Recovery Wrapped */
             recovery_wrapped: string | null;
         };

@@ -5026,6 +5026,7 @@ data class RecoveryVerifyResponse(
 )
 
 data class RecoveryWrapOut(
+    val pub_vault: String? = null,
     val recovery_wrapped: String? = null,
 )
 

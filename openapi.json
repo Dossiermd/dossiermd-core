@@ -32498,8 +32498,19 @@
         "type": "object"
       },
       "RecoveryWrapOut": {
-        "description": "A zero-standing-key family's recovery wrap (base64url), for checking a phrase on the\ndevice; null for a legacy family, whose phrase the server checks.",
+        "description": "A zero-standing-key family's recovery wrap (base64url), for checking a phrase on the\ndevice, with the family's published vault key (base64url) the opened bundle must match;\nboth null for a legacy family, whose phrase the server checks.",
         "properties": {
+          "pub_vault": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pub Vault"
+          },
           "recovery_wrapped": {
             "anyOf": [
               {
@@ -98747,7 +98758,7 @@
     },
     "/units/{family_id}/recovery-phrase/wrap": {
       "get": {
-        "description": "The recovery-phrase wrap of a zero-standing-key family, so \"Check your recovery phrase\"\nruns on the device and the phrase never reaches the server. The wrap is an Argon2id-sealed\ncopy of the family keys: without the phrase it opens nothing. A legacy family answers null:\nits phrase is a BIP39 mnemonic the server checks (``POST \u2026/recovery-phrase/verify``),\nbecause the server already holds that family's key.",
+        "description": "The recovery-phrase wrap of a zero-standing-key family, so \"Check your recovery phrase\"\nruns on the device and the phrase never reaches the server. The wrap is an Argon2id-sealed\ncopy of the family keys: without the phrase it opens nothing. The family's published vault\nkey comes with it, so a phrase that opens a stale wrap is not reported as correct. A legacy\nfamily answers null: its phrase is a BIP39 mnemonic the server checks\n(``POST \u2026/recovery-phrase/verify``), because the server already holds that family's key.",
         "operationId": "get_unit_recovery_wrap_units__family_id__recovery_phrase_wrap_get",
         "parameters": [
           {

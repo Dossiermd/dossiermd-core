@@ -1019,6 +1019,7 @@ struct RecoveryVerifyResponse: Codable, Hashable {
 
 struct RecoveryWrapOut: Codable, Hashable {
     var recovery_wrapped: String?
+    var pub_vault: String?
 }
 
 // Move a login member out to their own personal family (seeded with their slice; their person

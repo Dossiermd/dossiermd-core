@@ -77,7 +77,7 @@ import {
   ZeroKnowledgeCustodyCard,
 } from "@/components/SecurityCards";
 import { SESSION_ENDED_EVENT, ApiError, api, clearTokens, hasSession } from "@/lib/api";
-import { b64uEncode, opaqueClientFinishLogin, sealTier1ToRecovery, wrapVaultToRecoveryKey } from "@/lib/tnoCrypto";
+import { b64uEncode, opaqueClientFinishLogin, sealTier1ToRecovery, wrapVaultToRecoveryKey, xwingKeygenDerand } from "@/lib/tnoCrypto";
 import { getUnlockedTier1ForEscrow, verifyPinnedRecoveryKey } from "@/lib/vaultCustody";
 import { createQueryClient } from "@/lib/queryClient";
 import { clearUserFormatPreferences, formatDateTime, setUserFormatPreferences } from "@/lib/utils";
@@ -231,12 +231,16 @@ describe("EncryptionKeysCard", () => {
     return (await screen.findByText(/^[✓✗]/, {}, { timeout: 15_000 })).textContent;
   }
 
+  const vaultKey = (fill: number) => b64uEncode(xwingKeygenDerand(new Uint8Array(32).fill(fill)).publicKey);
+
   it.each([
-    [PHRASE, "✓ That's the correct phrase — it unlocks this family's key."],
-    [PHRASE.replace("anchor", "zircon"), "✗ That's a valid-looking phrase, but it doesn't match this family."],
-  ])("checks a zero-standing-key family's phrase on the device and never sends it", async (typed, shown) => {
+    ["the right phrase", PHRASE, 7, "✓ That's the correct phrase — it unlocks this family's key."],
+    ["a wrong phrase", PHRASE.replace("anchor", "zircon"), 7, "✗ That's a valid-looking phrase, but it doesn't match this family."],
+    // The wrap opens, but its bundle is not the one behind the family's published vault key.
+    ["a stale wrap", PHRASE, 8, "✗ That's a valid-looking phrase, but it doesn't match this family."],
+  ])("checks a zero-standing-key family's phrase on the device and never sends it (%s)", async (_case, typed, vaultFill, shown) => {
     const wrapped = await wrapVaultToRecoveryKey({ recoveryKey: PHRASE, familyId: "fam-1", bundle128: new Uint8Array(128).fill(7) });
-    fetchMock.mockResolvedValueOnce(jsonResp(200, { recovery_wrapped: b64uEncode(wrapped) }));
+    fetchMock.mockResolvedValueOnce(jsonResp(200, { recovery_wrapped: b64uEncode(wrapped), pub_vault: vaultKey(vaultFill) }));
     expect(await checkPhrase(typed)).toBe(shown);
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [url, init] = fetchMock.mock.calls[0];
@@ -247,7 +251,7 @@ describe("EncryptionKeysCard", () => {
 
   it("asks the server only for a legacy family, which serves no wrap", async () => {
     fetchMock
-      .mockResolvedValueOnce(jsonResp(200, { recovery_wrapped: null }))
+      .mockResolvedValueOnce(jsonResp(200, { recovery_wrapped: null, pub_vault: null }))
       .mockResolvedValueOnce(jsonResp(200, { valid: true, well_formed: true }));
     expect(await checkPhrase("legacy words")).toBe("✓ That's the correct phrase — it unlocks this family's key.");
     const [url, init] = fetchMock.mock.calls[1];

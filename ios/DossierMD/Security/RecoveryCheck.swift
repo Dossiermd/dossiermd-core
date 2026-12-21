@@ -5,7 +5,8 @@ import Foundation
 /// server, which already holds that family's key. Twins: web `lib/opaqueAccount.ts`
 /// `checkRecoveryPhrase` ↔ Android `security/RecoveryCheck.kt`.
 func checkRecoveryPhrase(api: ApiService, familyId: String, phrase: String) async throws -> RecoveryVerifyResponse {
-    guard let served = try await api.recoveryPhraseWrap(familyId).recovery_wrapped else {
+    let wrap = try await api.recoveryPhraseWrap(familyId)
+    guard let served = wrap.recovery_wrapped else {
         return try await api.verifyRecoveryPhrase(familyId, RecoveryVerifyRequest(phrase: phrase))
     }
     let wrapped = try TnoCrypto.b64uDecode(served)
@@ -13,8 +14,15 @@ func checkRecoveryPhrase(api: ApiService, familyId: String, phrase: String) asyn
         throw TnoCryptoError.invalidInput("invalid v4 recovery wrap blob")
     }
     // Argon2id: off the main actor.
-    let opened = await Task.detached {
-        (try? TnoCrypto.unwrapRecoveryKeyV4(recoveryKey: phrase, familyId: familyId, blob: wrapped)) != nil
+    let pubVault = wrap.pub_vault
+    let valid = await Task.detached { () -> Bool in
+        guard var bundle = try? TnoCrypto.unwrapRecoveryKeyV4(recoveryKey: phrase, familyId: familyId, blob: wrapped) else {
+            return false
+        }
+        // A phrase that opens a stale wrap would not restore this family's keys: not "correct".
+        let matches = vaultSeedMatches(bundle, pubVault)
+        bundle.resetBytes(in: 0..<bundle.count)
+        return matches
     }.value
-    return RecoveryVerifyResponse(valid: opened, well_formed: true)
+    return RecoveryVerifyResponse(valid: valid, well_formed: true)
 }

@@ -490,9 +490,10 @@ async def get_unit_recovery_wrap(
 ) -> RecoveryWrapOut:
     """The recovery-phrase wrap of a zero-standing-key family, so "Check your recovery phrase"
     runs on the device and the phrase never reaches the server. The wrap is an Argon2id-sealed
-    copy of the family keys: without the phrase it opens nothing. A legacy family answers null:
-    its phrase is a BIP39 mnemonic the server checks (``POST …/recovery-phrase/verify``),
-    because the server already holds that family's key."""
+    copy of the family keys: without the phrase it opens nothing. The family's published vault
+    key comes with it, so a phrase that opens a stale wrap is not reported as correct. A legacy
+    family answers null: its phrase is a BIP39 mnemonic the server checks
+    (``POST …/recovery-phrase/verify``), because the server already holds that family's key."""
     reservation = await admit_authenticated(redis, current, request, "security_read")
     try:
         row = await session.scalar(select(FamilyKey).where(FamilyKey.family_id == family_id))
@@ -502,7 +503,10 @@ async def get_unit_recovery_wrap(
             )
         if not _checked_on_device(row):
             return RecoveryWrapOut(recovery_wrapped=None)
-        return RecoveryWrapOut(recovery_wrapped=b64u_encode(row.recovery_wrapped_dek))
+        return RecoveryWrapOut(
+            recovery_wrapped=b64u_encode(row.recovery_wrapped_dek),
+            pub_vault=b64u_encode(row.pub_vault) if row.pub_vault else None,
+        )
     finally:
         await auth_finish(redis, reservation, outcome="passed")
 

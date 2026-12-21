@@ -19,7 +19,7 @@ from sqlalchemy import select
 import app.db as _appdb
 from app import cli
 from app.models.family_key import FamilyKey
-from app.security.opaque import b64u_decode, unwrap_recovery_v4, wrap_recovery_v4
+from app.security.opaque import b64u_decode, b64u_encode, unwrap_recovery_v4, wrap_recovery_v4
 from app.security.recovery import generate_recovery_code
 from app.security.tokens import create_token
 from tests.test_tno_backup_key_commitments import _register
@@ -66,6 +66,11 @@ async def test_the_in_app_check_runs_on_the_device(client, monkeypatch):
     wrapped = b64u_decode(served.json()["recovery_wrapped"])
     raw = reg["dk_std"] + reg["pv_seed"] + reg["dk_priv"] + reg["pvp_seed"]
     assert unwrap_recovery_v4(reg["family_id"], phrase, wrapped) == raw
+    # The published vault key comes with it, so the app can tell a stale wrap from the live one.
+    async with _appdb.SessionLocal() as session:
+        row = await session.scalar(select(FamilyKey).where(FamilyKey.family_id == reg["family_id"]))
+        assert row is not None and row.pub_vault
+        assert served.json()["pub_vault"] == b64u_encode(row.pub_vault)
 
     import app.security.opaque as opaque
     import app.security.recovery as recovery

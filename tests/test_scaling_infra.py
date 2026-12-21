@@ -143,7 +143,7 @@ async def test_recovery_phrase_verify(client):
     # A legacy family serves no wrap: its phrase is checked here, not on the device.
     wrap = await client.get(f"/units/{unit_id}/recovery-phrase/wrap", headers=_auth(token))
     assert wrap.status_code == 200, wrap.text
-    assert wrap.json() == {"recovery_wrapped": None}
+    assert wrap.json() == {"recovery_wrapped": None, "pub_vault": None}
 
 
 # --- Shared realtime subscriber (fake pubsub, no Redis) ----------------------------

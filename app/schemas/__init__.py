@@ -871,9 +871,11 @@ class RecoveryVerifyResponse(BaseModel):
 
 class RecoveryWrapOut(BaseModel):
     """A zero-standing-key family's recovery wrap (base64url), for checking a phrase on the
-    device; null for a legacy family, whose phrase the server checks."""
+    device, with the family's published vault key (base64url) the opened bundle must match;
+    both null for a legacy family, whose phrase the server checks."""
 
     recovery_wrapped: str | None
+    pub_vault: str | None = None
 
 
 class UnitCreate(PasskeyReauthRequest):

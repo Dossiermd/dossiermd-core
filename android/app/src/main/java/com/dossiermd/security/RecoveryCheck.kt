@@ -13,7 +13,8 @@ import kotlinx.coroutines.withContext
  * ↔ iOS `Security/RecoveryCheck.swift`.
  */
 suspend fun checkRecoveryPhrase(api: ApiService, familyId: String, phrase: String): RecoveryVerifyResponse {
-    val served = api.recoveryPhraseWrap(familyId).recovery_wrapped
+    val wrap = api.recoveryPhraseWrap(familyId)
+    val served = wrap.recovery_wrapped
         ?: return api.verifyRecoveryPhrase(familyId, RecoveryVerifyRequest(phrase))
     val wrapped = TnoCrypto.b64uDecode(served)
     require(wrapped.size == TnoCrypto.RECOVERY_WRAP_V4_LEN && wrapped[0] == 0x04.toByte()) {
@@ -21,11 +22,14 @@ suspend fun checkRecoveryPhrase(api: ApiService, familyId: String, phrase: Strin
     }
     // Argon2id: off the main thread.
     return withContext(Dispatchers.Default) {
-        try {
-            TnoCrypto.unwrapRecoveryV4(phrase, familyId, wrapped).fill(0)
-            RecoveryVerifyResponse(valid = true, well_formed = true)
+        val bundle = try {
+            TnoCrypto.unwrapRecoveryV4(phrase, familyId, wrapped)
         } catch (e: Exception) {
-            RecoveryVerifyResponse(valid = false, well_formed = true)
+            return@withContext RecoveryVerifyResponse(valid = false, well_formed = true)
         }
+        // A phrase that opens a stale wrap would not restore this family's keys: not "correct".
+        val valid = vaultSeedMatches(bundle, wrap.pub_vault)
+        bundle.fill(0)
+        RecoveryVerifyResponse(valid = valid, well_formed = true)
     }
 }
