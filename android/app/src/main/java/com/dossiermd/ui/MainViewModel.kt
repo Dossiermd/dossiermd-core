@@ -2474,16 +2474,32 @@ class MainViewModel(
     /** Whether the sign-in screen shows the sign-up form ([SignUpScreen]). */
     var signupOpen by mutableStateOf(false)
 
+    /** A sign-up waiting for its emailed code, and a finished one whose recovery phrase is on
+     *  screen. Kept here, not in the screen, so a rotation never loses the one-time phrase. */
+    var signupPending by mutableStateOf<com.dossiermd.data.PendingSignup?>(null)
+    var signupDone by mutableStateOf<com.dossiermd.data.RegisterOutcome?>(null)
+
     fun openSignup() {
         if (loggingIn) return
         loginError = null
         signupOpen = true
     }
 
-    /** A sign-up finished and its recovery phrase was shown: sign in as on the sign-in form. */
-    fun signedUp(session: Session) {
+    /** Leave the sign-up form; a sign-up waiting for its code is dropped and its keys wiped. */
+    fun closeSignup() {
+        signupPending?.wipe()
+        signupPending = null
         signupOpen = false
-        viewModelScope.launch { onLoggedIn(session) }
+    }
+
+    /** The recovery phrase was acknowledged: sign in as on the sign-in form. When the session
+     *  could not be read just after the sign-up, it is read again the way a cold start does. */
+    fun signedUp(outcome: com.dossiermd.data.RegisterOutcome) {
+        signupDone = null
+        signupOpen = false
+        val session = outcome.session
+        if (session != null) viewModelScope.launch { onLoggedIn(session) }
+        else restoreJob = viewModelScope.launch { restore(consultPlatform = false) }
     }
 
     /** Complete the 2FA login step with a TOTP or recovery code. */

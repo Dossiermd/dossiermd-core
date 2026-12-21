@@ -2089,10 +2089,16 @@ final class MainViewModel: ObservableObject {
         return await serverKeysVerified(retry: retry)
     }
 
-    /// A sign-up finished and its recovery phrase was shown: sign in as the sign-in form does.
-    func signedUp(_ session: Session) {
+    /// A sign-up finished and its recovery phrase was shown: sign in as the sign-in form does. When
+    /// the session could not be read just after the sign-up, it is read again as a cold start does.
+    func signedUp(_ outcome: DossierMDRepository.OpaqueRegisterOutcome) {
         signupOpen = false
-        Task { await onLoggedIn(session) }
+        if let session = outcome.session {
+            Task { await onLoggedIn(session) }
+        } else {
+            restoreError = nil
+            restoreTask = Task { await restore() }
+        }
     }
 
     /// The passkey check after a correct password. The two POSTs are bounded one by one; the

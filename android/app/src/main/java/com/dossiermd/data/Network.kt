@@ -268,12 +268,30 @@ internal class OpaquePasswordProofInterceptor(
             return localAnswer(request, 409, copy)
         }
         val password = com.dossiermd.security.OpaqueAccount.passwordIn(fields) ?: return chain.proceed(request)
+        // Any surprise in the exchange (an HTML page from a proxy, a JSON body without `ke2`) is a
+        // failure to ask, never an unchecked exception: OkHttp would rethrow that on its own thread.
+        val outcome = try {
+            prove(request, fields, password)
+        } catch (e: IOException) {
+            throw e
+        } catch (e: RuntimeException) {
+            throw IOException("The password proof could not be prepared", e)
+        }
+        return when (outcome) {
+            is Response -> outcome
+            else -> chain.proceed(outcome as Request)
+        }
+    }
 
+    /** The proven request, or the answer that ends the call here. */
+    private fun prove(request: Request, fields: com.google.gson.JsonObject, password: String): Any {
+        val path = request.url.encodedPath
         val keys = get("auth/vault-keys") { return it.newBuilder().request(request).build() }
         if (keys.get("has_secret_key")?.takeIf { it.isJsonPrimitive }?.asBoolean != false) {
             return localAnswer(request, 409, com.dossiermd.security.OpaqueAccount.SECRET_KEY_UNAVAILABLE)
         }
-        val email = get("me") { return it.newBuilder().request(request).build() }.get("email")?.asString
+        val email = get("me") { return it.newBuilder().request(request).build() }.get("email")
+            ?.takeIf { it.isJsonPrimitive }?.asString
             ?: throw IOException("DossierMD is offline")
         var refused: Response? = null
         val proof = try {
@@ -287,6 +305,8 @@ internal class OpaquePasswordProofInterceptor(
                     throw StartRefused()
                 }
                 started.use { gson.fromJson(it.body?.string(), OpaqueProofStartOut::class.java) }
+                    ?.takeIf { !it.ceremony_id.isNullOrEmpty() && !it.ke2.isNullOrEmpty() }
+                    ?: throw IOException("DossierMD is offline")
             }
         } catch (_: StartRefused) {
             return refused!!.newBuilder().request(request).build()
@@ -294,7 +314,7 @@ internal class OpaquePasswordProofInterceptor(
             return localAnswer(request, 400, com.dossiermd.security.OpaqueAccount.WRONG_CURRENT_PASSWORD)
         }
         val proven = com.dossiermd.security.OpaqueAccount.provenBody(fields, path, proof)
-        return chain.proceed(request.newBuilder().method(request.method, proven.toString().toRequestBody(json)).build())
+        return request.newBuilder().method(request.method, proven.toString().toRequestBody(json)).build()
     }
 
     private class StartRefused : RuntimeException()

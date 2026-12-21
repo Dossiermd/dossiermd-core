@@ -20,7 +20,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
- * Issue #46: a login whose password is never sent can still use every password-confirmed form.
+ * A login whose password is never sent can still use every password-confirmed form.
  * The body's password becomes the OPAQUE proof on the device, and the password never reaches the
  * server, whichever request carried it.
  * TWIN: iOS OpaqueAccountTests.swift.
@@ -113,6 +113,42 @@ class OpaquePasswordProofTest {
         assertEquals(409, code)
         assertEquals(OpaqueAccount.PASSWORD_CHANGE_NOT_PREPARED, JsonParser.parseString(body).asJsonObject.get("detail").asString)
         assertTrue(fake.requests.isEmpty())
+    }
+
+    /** An auth proxy's HTML page where the exchange's JSON should be is a failure to ask (an
+     *  IOException the forms already handle), never an unchecked exception that OkHttp would
+     *  rethrow on its own thread and crash the app with. */
+    @Test fun aNonJsonExchangeAnswerIsATransportFailure() {
+        server().onMethodResponse("auth/opaque/reauth/start", "POST") {
+            MockResponse().setHeader("Content-Type", "text/html").setBody("<html>Sign in to the network</html>")
+        }
+        val thrown = runCatching { post(client(true), "families/fam-1/leave", """{"password":"$password"}""") }.exceptionOrNull()
+        assertTrue("expected an IOException, got $thrown", thrown is java.io.IOException)
+        assertTrue(sent("families/fam-1/leave").isEmpty())
+        neverOnTheWire(password)
+    }
+
+    /** A mistyped current password in Change password reads as the server's own 400 ("check
+     *  your current one"), never as a change that may have happened; nothing is changed. */
+    @Test fun aWrongCurrentPasswordInChangePasswordIsTheServersRefusal() {
+        server().onMethodResponse("auth/opaque/change-password/start", "POST") { request ->
+            val ke1 = JsonParser.parseString(request.body.readUtf8()).asJsonObject.get("ke1").asString
+            MockResponse().setHeader("Content-Type", "application/json").setBody(gson.toJson(mapOf(
+                "ceremony_id" to "change-1", "ke2" to TnoCrypto.b64uEncode(account.ke2(TnoCrypto.b64uDecode(ke1))),
+                "cred_version" to 1, "evaluated_element" to "AA", "server_public_key" to "AA",
+            )))
+        }
+        val repo = fake.repository()
+        val thrown = runCatching {
+            kotlinx.coroutines.runBlocking {
+                repo.changeOpaquePassword(email, "wrong horse", "a brand new passphrase") { SecondFactor(null, null) }
+            }
+        }.exceptionOrNull()
+        val http = thrown as? retrofit2.HttpException ?: throw AssertionError("expected the 400, got $thrown")
+        assertEquals(400, http.code())
+        assertFalse(outcomeUnknown(http))
+        assertTrue(fake.requests.none { it.contains("change-password/finish") })
+        neverOnTheWire("wrong horse")
     }
 
     @Test fun aPasswordAccountsFormIsUntouched() {

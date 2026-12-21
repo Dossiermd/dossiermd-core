@@ -95,7 +95,7 @@ struct SignUpScreen: View {
                     PhraseBlock(phrase: done.recoveryPhrase)
                     Button("Copy recovery phrase") { copyShareText(done.recoveryPhrase, sensitive: true) }
                         .buttonStyle(.bordered)
-                    Button("I've written it down") { vm.signedUp(done.session) }
+                    Button("I've written it down") { vm.signedUp(done) }
                         .buttonStyle(.borderedProminent)
                         .accessibilityIdentifier("signup.done")
                 } else if let step = pending {

@@ -523,8 +523,10 @@ final class DossierMDRepository: @unchecked Sendable {
         try await rawApi.exchangeSigninLink(body)
     }
 
+    /// A finished sign-up. `session` is nil when the account was made but the session could not be
+    /// read yet: the recovery phrase is still shown, and the session is read again afterwards.
     struct OpaqueRegisterOutcome {
-        let session: Session
+        let session: Session?
         let recoveryPhrase: String
     }
 
@@ -667,7 +669,16 @@ final class DossierMDRepository: @unchecked Sendable {
             persistWrap: true,
             appLockEnabled: lockEnabled
         )
-        let session = try await loadSession()
+        // The account exists from here on: its one-time recovery phrase is returned whatever the
+        // session read does, or it would be lost. TWIN: Android `finishSignup`.
+        let session: Session?
+        do {
+            session = try await loadSession()
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            session = nil
+        }
         return OpaqueRegisterOutcome(session: session, recoveryPhrase: pending.built.recoveryPhrase)
     }
 
@@ -1144,12 +1155,15 @@ final class DossierMDRepository: @unchecked Sendable {
         email: String, current: String, next: String,
         secondFactor: () async throws -> SecondFactor
     ) async throws {
-        let vaultKeys = try await api.vaultKeys()
-        if vaultKeys.has_secret_key { throw OpaqueAccount.Refusal(message: OpaqueAccount.secretKeyUnavailable) }
-        let (built, credential) = try await OpaqueAccount.changePasswordFinish(
-            email: email, currentPassword: current, newPassword: next, secretKey: nil, vaultKeys: vaultKeys
-        ) { [api] ke1, blinded in
-            try await api.opaqueChangePasswordStart(OpaqueChangePasswordStartIn(ke1: ke1, blinded_element: blinded))
+        let (vaultKeys, built, credential) = try await beforeChange(OpaqueAccount.passwordChangeNotPrepared) { [api] () async throws -> (VaultKeysOut, OpaqueChangePasswordFinishIn, OpaqueAccount.Credential) in
+            let vaultKeys = try await api.vaultKeys()
+            if vaultKeys.has_secret_key { throw OpaqueAccount.Refusal(message: OpaqueAccount.secretKeyUnavailable) }
+            let (built, credential) = try await OpaqueAccount.changePasswordFinish(
+                email: email, currentPassword: current, newPassword: next, secretKey: nil, vaultKeys: vaultKeys
+            ) { ke1, blinded in
+                try await api.opaqueChangePasswordStart(OpaqueChangePasswordStartIn(ke1: ke1, blinded_element: blinded))
+            }
+            return (vaultKeys, built, credential)
         }
         let factor = try await secondFactor()
         var finish = built
@@ -1178,13 +1192,15 @@ final class DossierMDRepository: @unchecked Sendable {
     /// form, which the record is built for.
     /// TWIN: Android DossierMDRepository.opaqueEmailChange ↔ web lib/opaqueAccount.ts `opaqueEmailChangeFields`.
     func opaqueEmailChange(email: String, _ body: ChangeEmailRequest) async throws -> ChangeEmailStartOut? {
-        let vaultKeys = try await api.vaultKeys()
-        if vaultKeys.has_secret_key { throw OpaqueAccount.Refusal(message: OpaqueAccount.secretKeyUnavailable) }
         let newEmail = OpaqueAccount.storedEmail(body.new_email)
-        let (proof, rebind) = try await OpaqueAccount.emailChange(
-            email: email, newEmail: newEmail, password: body.current_password, secretKey: nil, vaultKeys: vaultKeys
-        ) { [api] ke1, blinded in
-            try await api.opaqueReauthStart(OpaqueProofStartIn(ke1: ke1, blinded_element: blinded))
+        let (proof, rebind) = try await beforeChange(OpaqueAccount.emailChangeNotPrepared) { [api] () async throws -> (OpaqueAccount.Proof, OpaqueRebindRequest) in
+            let vaultKeys = try await api.vaultKeys()
+            if vaultKeys.has_secret_key { throw OpaqueAccount.Refusal(message: OpaqueAccount.secretKeyUnavailable) }
+            return try await OpaqueAccount.emailChange(
+                email: email, newEmail: newEmail, password: body.current_password, secretKey: nil, vaultKeys: vaultKeys
+            ) { ke1, blinded in
+                try await api.opaqueReauthStart(OpaqueProofStartIn(ke1: ke1, blinded_element: blinded))
+            }
         }
         var sent = body
         sent.new_email = newEmail
@@ -1193,6 +1209,26 @@ final class DossierMDRepository: @unchecked Sendable {
         sent.opaque_ke3 = proof.ke3
         sent.opaque_rebind = rebind
         return try await api.changeEmail(sent)
+    }
+
+    /// The steps of a password or email change before anything is changed. A wrong current
+    /// password keeps the server-shaped 400 (`OpaqueAccount.wrongPasswordError`) and a wait keeps
+    /// its retry; anything else is `notPrepared`, never "we couldn't confirm the change".
+    /// TWIN: Android DossierMDRepository.beforeChange ↔ web lib/opaqueAccount.ts.
+    private func beforeChange<T>(_ notPrepared: String, _ steps: () async throws -> T) async throws -> T {
+        do {
+            return try await steps()
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch let refusal as OpaqueAccount.Refusal {
+            throw refusal
+        } catch let api as ApiError where api.status == 400 && errorDetailCode(api) == OpaqueAccount.wrongCurrentPassword {
+            throw api
+        } catch let api as ApiError where api.status == 429 || api.status == 503 {
+            throw api
+        } catch {
+            throw OpaqueAccount.Refusal(message: notPrepared)
+        }
     }
 
     // ONE serial chain for every change that replaces this login's session: password and factor

@@ -12,7 +12,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -30,9 +29,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.dossiermd.data.AccountAcceptanceRequest
 import com.dossiermd.data.AccountPolicyOut
-import com.dossiermd.data.PendingSignup
 import com.dossiermd.data.ResendSignupRequest
-import com.dossiermd.data.Session
 import com.dossiermd.data.offline.OfflinePolicy
 import com.dossiermd.ui.design.DossierScreen
 import com.dossiermd.ui.design.DossierTextField
@@ -131,11 +128,8 @@ internal fun SignUpScreen(vm: MainViewModel, onClose: () -> Unit) {
     var error by remember { mutableStateOf<String?>(null) }
     var passwordIssue by remember { mutableStateOf<String?>(null) }
     var restartHint by remember { mutableStateOf(false) }
-    var pending by remember { mutableStateOf<PendingSignup?>(null) }
     var code by remember { mutableStateOf("") }
     var resent by remember { mutableStateOf(false) }
-    var done by remember { mutableStateOf<Pair<Session, String>?>(null) }
-    DisposableEffect(Unit) { onDispose { pending?.wipe() } }
 
     LaunchedEffect(policyRead) {
         policyError = false
@@ -149,8 +143,8 @@ internal fun SignUpScreen(vm: MainViewModel, onClose: () -> Unit) {
     }
 
     fun back() {
-        pending?.wipe()
-        pending = null
+        vm.signupPending?.wipe()
+        vm.signupPending = null
         code = ""
         resent = false
     }
@@ -158,20 +152,19 @@ internal fun SignUpScreen(vm: MainViewModel, onClose: () -> Unit) {
     fun apply(failure: SignUpFailure) {
         if (failure.restart) back()
         if (failure.reloadPolicy) policyRead++
-        failure.passwordIssue?.let { passwordIssue = it; restartHint = pending == null && failure.restart }
+        failure.passwordIssue?.let { passwordIssue = it; restartHint = vm.signupPending == null && failure.restart }
         error = failure.message
     }
 
-    done?.let { (session, phrase) ->
-        RecoveryPhraseResultDialog(phrase = phrase, title = "Save your recovery phrase", onAcknowledged = {
-            done = null
-            vm.signedUp(session)
+    vm.signupDone?.let { outcome ->
+        RecoveryPhraseResultDialog(phrase = outcome.recoveryPhrase, title = "Save your recovery phrase", onAcknowledged = {
+            vm.signedUp(outcome)
         })
         return
     }
 
     DossierScreen(contentSpacing = 12.dp) {
-        val step = pending
+        val step = vm.signupPending
         if (step != null) {
             Text("Check your email", style = MaterialTheme.typography.headlineSmall)
             Text(codeSentCopy(step.email))
@@ -185,11 +178,12 @@ internal fun SignUpScreen(vm: MainViewModel, onClose: () -> Unit) {
                     error = null
                     scope.launch {
                         try {
-                            val outcome = withTimeoutOrNull(OfflinePolicy.FORM_WRITE_DEADLINE_MS) { vm.repo.finishSignup(step, code) }
-                                ?: throw java.io.InterruptedIOException("sign-up timed out")
+                            // No deadline here: once the finish is accepted the phrase must come
+                            // back, and the request has its own network timeouts.
+                            val outcome = vm.repo.finishSignup(step, code)
                             retries.clear("confirm")
-                            pending = null
-                            done = outcome.session to outcome.recoveryPhrase
+                            vm.signupPending = null
+                            vm.signupDone = outcome
                         } catch (e: kotlinx.coroutines.CancellationException) {
                             throw e
                         } catch (e: Exception) {
@@ -274,10 +268,13 @@ internal fun SignUpScreen(vm: MainViewModel, onClose: () -> Unit) {
                                 retries.clear("register")
                                 restartHint = false
                                 if (started.needsCode) {
-                                    pending = started
+                                    vm.signupPending = started
                                 } else {
-                                    val outcome = vm.repo.finishSignup(started, emailCode = null)
-                                    done = outcome.session to outcome.recoveryPhrase
+                                    try {
+                                        vm.signupDone = vm.repo.finishSignup(started, emailCode = null)
+                                    } finally {
+                                        started.wipe()
+                                    }
                                 }
                             } catch (e: kotlinx.coroutines.CancellationException) {
                                 throw e

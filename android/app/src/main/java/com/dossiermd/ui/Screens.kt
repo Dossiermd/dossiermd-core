@@ -1873,6 +1873,10 @@ fun ChangePasswordDialog(
     var passwordError by remember { mutableStateOf<String?>(null) }
     val passwordFocus = remember { FocusRequester() }
     var busy by remember { mutableStateOf(false) }
+    // A password-never-sent login enters its authenticator code here; the sign-in-code entry
+    // below is the legacy path's.
+    val opaque = remember(repo) { repo.zeroKnowledgeAccount() }
+    var factorCode by remember { mutableStateOf("") }
     val valid = current.isNotBlank() && next.isNotEmpty()
     LaunchedEffect(passwordError) {
         if (passwordError != null) passwordFocus.requestFocus()
@@ -1894,9 +1898,9 @@ fun ChangePasswordDialog(
                         // Through the repository, which publishes the pair the change answers
                         // with: the change kills this device's own tokens too.
                         val r = runCatching {
-                            if (repo.zeroKnowledgeAccount()) {
+                            if (opaque) {
                                 val email = me?.email ?: repo.api.me().email
-                                repo.changeOpaquePassword(email, current, next) { reauth.secondFactor(familyId, owner.factor) }
+                                repo.changeOpaquePassword(email, current, next) { reauth.secondFactor(familyId, factorCode) }
                             } else {
                                 owner.attempt { proof -> repo.changePassword(ChangePasswordRequest(current, next, preauth_nonce = proof?.nonce, attempt_grant = proof?.grant, totp_code = owner.factor.ifBlank { null })) }
                             }
@@ -1945,8 +1949,12 @@ fun ChangePasswordDialog(
                     visualTransformation = PasswordVisualTransformation(),
                     modifier = Modifier.fillMaxWidth().focusRequester(passwordFocus),
                 )
-                SigninCodeEntry(repo, owner, enabled = !busy)
-                if (reauth.needed) Text(REAUTH_PASSKEY_NOTE, style = MaterialTheme.typography.bodySmall)
+                if (opaque) {
+                    SecondFactorFields(totpStatus?.getOrNull()?.enabled == true, factorCode, { factorCode = it }, reauth, !busy)
+                } else {
+                    SigninCodeEntry(repo, owner, enabled = !busy)
+                    if (reauth.needed) Text(REAUTH_PASSKEY_NOTE, style = MaterialTheme.typography.bodySmall)
+                }
                 error?.let { Text(retries.errorMessage(it, retryNow, "password"), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
             }
         },

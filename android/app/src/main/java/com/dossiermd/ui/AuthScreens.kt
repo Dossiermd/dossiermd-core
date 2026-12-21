@@ -400,7 +400,7 @@ internal fun LoginScreen(
         )
     }
     if (vm.signupOpen) {
-        SignUpScreen(vm, onClose = { vm.signupOpen = false })
+        SignUpScreen(vm, onClose = vm::closeSignup)
         return
     }
     if (recoveryScreenOpen) {

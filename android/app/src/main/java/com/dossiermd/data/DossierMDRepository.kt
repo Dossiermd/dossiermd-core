@@ -197,7 +197,11 @@ data class ScreenTimeStatus(
 enum class QuickLogOutcome { SYNCED, SAVED_OFFLINE, CAPTURED }
 
 /** Outcome of an OPAQUE account registration: live session plus the one-time 24-word recovery phrase. */
-data class RegisterOutcome(val session: Session, val recoveryPhrase: String)
+/** A finished sign-up. [session] is null when the account was made but the session could not be
+ *  read yet: the recovery phrase is still shown, and the session is read again afterwards. */
+data class RegisterOutcome(val session: Session?, val recoveryPhrase: String) {
+    override fun toString() = "RegisterOutcome([redacted])"
+}
 
 /** A sign-up built on this device and started on the server, waiting for its finish (and the
  *  mailed code when [needsCode]). Holds the new keys: [wipe] when it is done with. */
@@ -791,7 +795,16 @@ class DossierMDRepository(
         } finally {
             pending.wipe()
         }
-        return RegisterOutcome(session = loadSession(), recoveryPhrase = pending.recoveryPhrase)
+        // The account exists from here on: its one-time recovery phrase is returned whatever the
+        // session read does, or it would be lost.
+        val session = try {
+            loadSession()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
+        return RegisterOutcome(session = session, recoveryPhrase = pending.recoveryPhrase)
     }
 
     /**
@@ -893,13 +906,16 @@ class DossierMDRepository(
         secondFactor: suspend () -> com.dossiermd.ui.SecondFactor,
     ): Unit = credentialChangeLock.withLock {
         suspend fun attempt() {
-            val vaultKeys = api.vaultKeys()
-            if (vaultKeys.has_secret_key) throw com.dossiermd.security.OpaqueAccount.Refusal(com.dossiermd.security.OpaqueAccount.SECRET_KEY_UNAVAILABLE)
-            val (finish, credential) = withContext(Dispatchers.Default) {
-                com.dossiermd.security.OpaqueAccount.changePasswordFinish(email, current, next, null, vaultKeys) { ke1, blinded ->
-                    kotlinx.coroutines.runBlocking { api.opaqueChangePasswordStart(OpaqueChangePasswordStartIn(ke1, blinded)) }
+            val (vaultKeys, prepared) = beforeChange(com.dossiermd.security.OpaqueAccount.PASSWORD_CHANGE_NOT_PREPARED) {
+                val vaultKeys = api.vaultKeys()
+                if (vaultKeys.has_secret_key) throw com.dossiermd.security.OpaqueAccount.Refusal(com.dossiermd.security.OpaqueAccount.SECRET_KEY_UNAVAILABLE)
+                vaultKeys to withContext(Dispatchers.Default) {
+                    com.dossiermd.security.OpaqueAccount.changePasswordFinish(email, current, next, null, vaultKeys) { ke1, blinded ->
+                        kotlinx.coroutines.runBlocking { api.opaqueChangePasswordStart(OpaqueChangePasswordStartIn(ke1, blinded)) }
+                    }
                 }
             }
+            val (finish, credential) = prepared
             try {
                 val factor = secondFactor()
                 val body = finish.copy(totp_code = factor.totpCode, passkey_handle = factor.passkey?.handle, passkey_assertion = factor.passkey?.assertion)
@@ -948,12 +964,14 @@ class DossierMDRepository(
      * TWIN: web lib/opaqueAccount.ts `opaqueEmailChangeFields` ↔ iOS DossierMDRepository.opaqueEmailChange.
      */
     suspend fun opaqueEmailChange(email: String, body: ChangeEmailRequest): retrofit2.Response<ChangeEmailStartOut> {
-        val vaultKeys = api.vaultKeys()
-        if (vaultKeys.has_secret_key) throw com.dossiermd.security.OpaqueAccount.Refusal(com.dossiermd.security.OpaqueAccount.SECRET_KEY_UNAVAILABLE)
         val newEmail = com.dossiermd.security.OpaqueAccount.storedEmail(body.new_email)
-        val change = withContext(Dispatchers.Default) {
-            com.dossiermd.security.OpaqueAccount.emailChange(email, newEmail, body.current_password, null, vaultKeys) { ke1, blinded ->
-                kotlinx.coroutines.runBlocking { api.opaqueReauthStart(OpaqueProofStartIn(ke1, blinded)) }
+        val change = beforeChange(com.dossiermd.security.OpaqueAccount.EMAIL_CHANGE_NOT_PREPARED) {
+            val vaultKeys = api.vaultKeys()
+            if (vaultKeys.has_secret_key) throw com.dossiermd.security.OpaqueAccount.Refusal(com.dossiermd.security.OpaqueAccount.SECRET_KEY_UNAVAILABLE)
+            withContext(Dispatchers.Default) {
+                com.dossiermd.security.OpaqueAccount.emailChange(email, newEmail, body.current_password, null, vaultKeys) { ke1, blinded ->
+                    kotlinx.coroutines.runBlocking { api.opaqueReauthStart(OpaqueProofStartIn(ke1, blinded)) }
+                }
             }
         }
         return api.changeEmail(
@@ -965,6 +983,35 @@ class DossierMDRepository(
                 opaque_rebind = change.rebind,
             ),
         )
+    }
+
+    /**
+     * The steps of a password or email change before anything is changed. Their failures say so:
+     * a wrong current password reads as the server's own 400 (as for every other form), and
+     * anything else is [notPrepared], never "we couldn't confirm the change".
+     * TWIN: web lib/opaqueAccount.ts (`PASSWORD_CHANGE_NOT_PREPARED`) ↔ iOS
+     * DossierMDRepository.beforeChange.
+     */
+    private suspend fun <T> beforeChange(notPrepared: String, steps: suspend () -> T): T = try {
+        steps()
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (e: com.dossiermd.security.OpaqueAccount.Refusal) {
+        throw e
+    } catch (_: com.dossiermd.security.OpaqueAccount.WrongPasswordException) {
+        throw retrofit2.HttpException(
+            retrofit2.Response.error<Any>(
+                400,
+                com.google.gson.JsonObject().apply { addProperty("detail", com.dossiermd.security.OpaqueAccount.WRONG_CURRENT_PASSWORD) }
+                    .toString().toResponseBody("application/json".toMediaType()),
+            ),
+        )
+    } catch (e: retrofit2.HttpException) {
+        // DossierMD's own wait (429/503) keeps its retry handling; any other refusal is "not prepared".
+        if (e.code() == 429 || e.code() == 503) throw e
+        throw com.dossiermd.security.OpaqueAccount.Refusal(notPrepared)
+    } catch (_: Exception) {
+        throw com.dossiermd.security.OpaqueAccount.Refusal(notPrepared)
     }
 
     // ONE serial slot for every change that replaces this login's session: password and factor
