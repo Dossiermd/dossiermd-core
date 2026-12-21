@@ -1846,6 +1846,20 @@ async def _collect(
         for it in supplement_intakes:
             if it.supplement_id not in kept_sup_ids:
                 continue
+            # The dose taken when it differed from the regimen's (Tier-1); null = as usual.
+            # Without it a re-imported dose counts as a usual one.
+            try:
+                dose = (
+                    cipher.decrypt(
+                        it.dose_ciphertext, context=it.aad_context("dose_ciphertext")
+                    ).decode()
+                    if it.dose_ciphertext
+                    else None
+                )
+            except PrivateSlotUnavailableError:
+                if cipher._dk_private is None:
+                    continue
+                raise
             supplement_intakes_out.append(
                 {
                     "id": str(it.id),
@@ -1854,15 +1868,7 @@ async def _collect(
                     "taken_on": it.taken_on.isoformat(),
                     "taken_at": it.taken_at.isoformat() if it.taken_at else None,
                     "source": it.source,
-                    # The dose taken when it differed from the regimen's (Tier-1); null = as
-                    # usual. Without it a re-imported dose counts as a usual one.
-                    "dose": (
-                        cipher.decrypt(
-                            it.dose_ciphertext, context=it.aad_context("dose_ciphertext")
-                        ).decode()
-                        if it.dose_ciphertext
-                        else None
-                    ),
+                    "dose": dose,
                 }
             )
 
@@ -3925,8 +3931,13 @@ async def apply_portable_import(
                 payload_ciphertext=b"",
             )
             session.add(provider)
-            # An archive written before roles rode it imports as a care provider.
-            roles = [r for r in cp.get("roles") or [] if r in get_args(CareProviderRole)]
+            # An archive written before roles rode it imports as a care provider; a role this
+            # server doesn't know is dropped, and cleared roles stay cleared.
+            roles = (
+                [r for r in cp["roles"] or [] if r in get_args(CareProviderRole)]
+                if "roles" in cp
+                else None
+            )
             relationship = cp.get("contact_relationship")
             payload = provider_payload(
                 cp["name"],
@@ -3935,7 +3946,7 @@ async def apply_portable_import(
                 cp.get("email"),
                 cp.get("address"),
                 cp.get("notes"),
-                roles=roles or None,
+                roles=roles,
                 contact_relationship=relationship if isinstance(relationship, str) else None,
             )
             provider.payload_ciphertext = cipher.encrypt_str(

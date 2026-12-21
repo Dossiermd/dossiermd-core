@@ -214,7 +214,7 @@ async def test_provider_links_round_trip_portable_archive(client):
 async def test_emergency_contact_roles_round_trip_portable_archive(client):
     """An emergency contact keeps its role and relationship through the portable archive,
     on its remapped person; an archive row written before roles rode it imports as a plain
-    care provider, and a role this server doesn't know is dropped."""
+    care provider, a role this server doesn't know is dropped, and cleared roles stay cleared."""
     token, unit_id, self_id = await _ctx(client, "cp-ice-src@example.com")
     made = await client.post(
         f"/families/{unit_id}/care-providers",
@@ -241,8 +241,13 @@ async def test_emergency_contact_roles_round_trip_portable_archive(client):
             (["emergency_contact"], "Daughter")
         ]
         old = {k: v for k, v in providers[0].items() if k not in ("roles", "contact_relationship")}
-        unknown = {**providers[0], "roles": ["next_of_kin"], "contact_relationship": None}
-        providers += [{**old, "name": "Dr Old"}, {**unknown, "name": "Dr Unknown"}]
+        unknown = {**providers[0], "roles": ["next_of_kin", "care_provider"]}
+        cleared = {**providers[0], "roles": [], "contact_relationship": None}
+        providers += [
+            {**old, "name": "Dr Old"},
+            {**unknown, "name": "Dr Unknown", "contact_relationship": None},
+            {**cleared, "name": "Cleared"},
+        ]
         rewritten = io.BytesIO()
         with zipfile.ZipFile(rewritten, "w") as out:
             for name in z.namelist():
@@ -256,7 +261,7 @@ async def test_emergency_contact_roles_round_trip_portable_archive(client):
         headers=_auth(token2),
     )
     assert imp.status_code == 200, imp.text
-    assert imp.json()["counts"]["care_providers"] == 3
+    assert imp.json()["counts"]["care_providers"] == 4
     listed = (await client.get(f"/families/{unit2}/care-providers", headers=_auth(token2))).json()
     by_name = {p["name"]: p for p in listed}
     contact = by_name["Maya Lee"]
@@ -266,6 +271,7 @@ async def test_emergency_contact_roles_round_trip_portable_archive(client):
     for name in ("Dr Old", "Dr Unknown"):
         assert by_name[name]["roles"] == ["care_provider"]
         assert by_name[name]["contact_relationship"] is None
+    assert by_name["Cleared"]["roles"] == []
 
 
 @pytest.mark.asyncio
