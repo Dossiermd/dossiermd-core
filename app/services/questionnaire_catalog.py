@@ -826,6 +826,112 @@ _READINESS = Questionnaire(
 )
 
 
+# --------------------------------------------------------------------------------------
+# Harvey-Bradshaw Index — Crohn's disease activity (a 1980 scoring rule, in our own wording).
+# The abdominal-mass item needs an examination, so it records what a clinician last found;
+# "No, or not checked" scores 0, as the index scores no mass.
+# --------------------------------------------------------------------------------------
+_YES_NO = (("No", 0), ("Yes", 1))
+
+
+def _hbi_complication(qid: str, text: str) -> Question:
+    return Question(id=qid, text=text, options=_opts(*_YES_NO))
+
+
+_HBI = Questionnaire(
+    key="hbi",
+    attribution=(
+        "Harvey-Bradshaw Index (Harvey and Bradshaw, 1980), in DossierMD's own wording. "
+        "The lump question records what a clinician last found."
+    ),
+    name="Harvey-Bradshaw Index (Crohn's disease activity)",
+    short_name="HBI",
+    category="digestive",
+    description="A short score of how active Crohn's disease has been over the last day.",
+    instructions="Answer about yesterday, from waking to going to bed.",
+    min_age=18,
+    citation=(
+        "Harvey RF, Bradshaw JM. A simple index of Crohn's-disease activity. "
+        "Lancet 1980;1(8167):514."
+    ),
+    disclaimer=(
+        "This measures Crohn's disease activity; it is not a diagnosis. Your IBD team reads "
+        "the score alongside your tests and examination."
+    ),
+    questions=(
+        Question(
+            "wellbeing",
+            "How was your general wellbeing yesterday?",
+            _opts(
+                ("Very well", 0),
+                ("Slightly below par", 1),
+                ("Poor", 2),
+                ("Very poor", 3),
+                ("Terrible", 4),
+            ),
+        ),
+        Question(
+            "pain",
+            "How bad was any tummy (abdominal) pain yesterday?",
+            _opts(("None", 0), ("Mild", 1), ("Moderate", 2), ("Severe", 3)),
+        ),
+        Question(
+            "liquid_stools",
+            "How many liquid or very soft stools did you pass yesterday?",
+            input="count",
+            count_min=0,
+            count_max=30,
+        ),
+        Question(
+            "mass",
+            "At your last examination, did a clinician feel a lump (mass) in your tummy?",
+            _opts(
+                ("No, or not checked", 0),
+                ("Possibly", 1),
+                ("Yes", 2),
+                ("Yes, and it was tender", 3),
+            ),
+        ),
+        _hbi_complication("joints", "Do you have joint pain (arthralgia)?"),
+        _hbi_complication("eyes", "Do you have a red, painful eye (uveitis)?"),
+        _hbi_complication(
+            "erythema_nodosum", "Do you have tender red lumps on your shins (erythema nodosum)?"
+        ),
+        _hbi_complication("mouth_ulcers", "Do you have mouth ulcers?"),
+        _hbi_complication(
+            "pyoderma", "Do you have a deep, painful skin ulcer (pyoderma gangrenosum)?"
+        ),
+        _hbi_complication("fissure", "Do you have a tear near your bottom (anal fissure)?"),
+        _hbi_complication("fistula", "Do you have a new fistula?"),
+        _hbi_complication("abscess", "Do you have an abscess?"),
+    ),
+    bands=(
+        Band(0, 4, "Remission", "none"),
+        Band(5, 7, "Mild activity", "low"),
+        Band(
+            8,
+            16,
+            "Moderate activity",
+            "moderate",
+            advice=(
+                "A score of 8 or more usually means active disease. Tell your IBD team, "
+                "especially if it is new or getting worse."
+            ),
+        ),
+        Band(
+            17,
+            48,
+            "Severe activity",
+            "high",
+            advice=(
+                "Contact your IBD team or doctor promptly. Seek urgent care for severe pain, a "
+                "high temperature, heavy bleeding, or if you cannot keep fluids down."
+            ),
+        ),
+    ),
+)
+
+
 CATALOG: dict[str, Questionnaire] = {
     q.key: q
     for q in (
@@ -834,6 +940,7 @@ CATALOG: dict[str, Questionnaire] = {
         _PHQ15,
         _AUDITC,
         _MRC,
+        _HBI,
         _KATZ,
         _STEADI,
         _READINESS,

@@ -1343,3 +1343,31 @@ async def test_existing_unavailable_can_be_edited_and_round_trips_archive(client
     assert restored["score"] == len(retired.questions)
     assert restored["notes"] == "Corrected historical note"
     assert restored["taken_on"] == "2026-10-02"
+
+
+def test_harvey_bradshaw_index_scores_like_the_published_index():
+    hbi = qcatalog.get("hbi")
+    assert hbi is not None and hbi.category == "digestive"
+    quiet = {q.id: 0 for q in hbi.questions}
+    _, _, band = qcatalog.score_answers(hbi, quiet)
+    assert band.label == "Remission" and band.severity == "none"
+    # Each liquid stool counts one point and each complication one point.
+    score, _, band = qcatalog.score_answers(
+        hbi, {**quiet, "wellbeing": 1, "pain": 1, "liquid_stools": 3}
+    )
+    assert (score, band.label) == (5, "Mild activity")
+    score, _, band = qcatalog.score_answers(
+        hbi, {**quiet, "wellbeing": 2, "pain": 2, "liquid_stools": 4, "joints": 1}
+    )
+    assert (score, band.label, band.severity) == (9, "Moderate activity", "moderate")
+    assert band.advice
+    score, _, band = qcatalog.score_answers(
+        hbi, {**quiet, "wellbeing": 4, "pain": 3, "liquid_stools": 10}
+    )
+    assert (score, band.label, band.severity) == (17, "Severe activity", "high")
+    # The abdominal-mass item needs an examination: "not checked" scores as no mass.
+    mass = next(q for q in hbi.questions if q.id == "mass")
+    assert mass.options[0].label == "No, or not checked" and mass.options[0].value == 0
+    # The bands cover every possible score.
+    covered = {s for b in hbi.bands for s in range(b.min, b.max + 1)}
+    assert covered == set(range(hbi.max_score + 1))

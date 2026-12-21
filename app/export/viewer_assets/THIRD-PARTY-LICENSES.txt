@@ -18,7 +18,7 @@ listed below, and every dependency named in the THIRD-PARTY-LICENSES files and
 licence screens, stays under its own licence and terms.
 
 Clinical questionnaires: PHQ-9, PHQ-15, GAD-7, AUDIT-C, the MRC Dyspnoea Scale,
-Katz ADL and CDC STEADI Stay Independent. PHQ-9, PHQ-15 and GAD-7 use the
+the Harvey-Bradshaw Index, Katz ADL and CDC STEADI Stay Independent. PHQ-9, PHQ-15 and GAD-7 use the
 original wording. They were developed by Drs. Robert L. Spitzer, Janet B.W.
 Williams, Kurt Kroenke and colleagues, with an educational grant from Pfizer Inc.
 No permission is required to reproduce, translate, display or distribute them.
@@ -37,7 +37,10 @@ Breathlessness Scale, grades 1 to 5. Used with the permission of the Medical
 Research Council. Change made: each grade is put as a first-person statement so
 that one choice gives the grade. The Medical Research Council does not endorse
 DossierMD. Reuse terms:
-https://www.ukri.org/councils/mrc/facilities-and-resources/find-an-mrc-facility-or-resource/mrc-dyspnoea-scale/ Author credits,
+https://www.ukri.org/councils/mrc/facilities-and-resources/find-an-mrc-facility-or-resource/mrc-dyspnoea-scale/
+The Harvey-Bradshaw Index is the scoring rule published by Harvey and Bradshaw
+(Lancet 1980;1(8167):514), with its questions put in DossierMD's own words; the
+abdominal mass item records what a clinician last found. Author credits,
 source citations and rights notices are carried by
 app/services/questionnaire_catalog.py, served by the questionnaire catalog API,
 and displayed as a Source line in the web, Android and iOS take flows, embedded
