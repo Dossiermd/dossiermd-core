@@ -50,3 +50,24 @@ def test_a_failed_write_does_not_stop_the_heartbeat(monkeypatch: Any) -> None:
     redis = _Redis(fail_first=True)
     asyncio.run(_beats(redis, monkeypatch, rounds=2))
     assert redis.writes == [(KEY, worker.WORKER_HEARTBEAT_TTL_SECONDS)]
+
+
+def test_a_restart_clears_the_last_beat_before_start_up(monkeypatch: Any) -> None:
+    deleted: list[str] = []
+
+    class _Pool:
+        async def delete(self, key: str) -> None:
+            deleted.append(key)
+
+    class _Stop(Exception):
+        pass
+
+    def stop() -> None:
+        raise _Stop
+
+    monkeypatch.setattr(worker, "install_private_logging", stop)
+    try:
+        asyncio.run(worker.on_startup({"redis": _Pool()}))
+    except _Stop:
+        pass
+    assert deleted == [KEY]

@@ -242,8 +242,16 @@ async def test_startup_enqueues_sleep_repair_with_its_single_flight_id(client, m
         async def enqueue_job(self, name, **kwargs):
             self.calls.append((name, kwargs))
 
+        async def delete(self, key):
+            pass
+
+        async def set(self, key, value, ex):
+            pass
+
     monkeypatch.setattr(worker, "SessionLocal", db.SessionLocal)
     monkeypatch.setattr(get_settings(), "environment", "development")
     queue = Queue()
-    await on_startup({"redis": queue})
+    ctx = {"redis": queue}
+    await on_startup(ctx)
+    ctx["heartbeat"].cancel()
     assert ("sleep_semantics_backfill", {"_job_id": "repair:sleep_semantics_v1"}) in queue.calls
