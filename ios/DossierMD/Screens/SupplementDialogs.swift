@@ -761,7 +761,9 @@ struct AddSupplementDialog: View {
 
         // Not in draft mode: the Inbox filing's own Keep private decides.
         if !draftMode {
-            ToggleRow(label: "Keep private", checked: keepPrivate, onChange: {
+            // Locked until the family default has settled: the fail-closed "on" shown meanwhile
+            // is a placeholder the seed may still replace. TWIN: Android AddSupplementDialog.
+            ToggleRow(label: "Keep private", checked: keepPrivate, enabled: privacyReady, onChange: {
                 privacyTouched = true
                 keepPrivate = $0
             })

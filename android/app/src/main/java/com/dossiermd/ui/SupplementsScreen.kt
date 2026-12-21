@@ -3283,7 +3283,10 @@ internal fun AddSupplementDialog(
 
                     // Not in draft mode: the Inbox filing's own Keep private decides.
                     if (!draftMode) {
-                        ToggleRow("Keep private", keepPrivate, enabled = !busy) {
+                        // Locked until the family default has settled: the fail-closed "on" shown
+                        // meanwhile is a placeholder the seed may still replace, so it must not read
+                        // as a choice the person can rely on (or make) yet.
+                        ToggleRow("Keep private", keepPrivate, enabled = !busy && privacyReady) {
                             privacyTouched = true
                             keepPrivate = it
                         }
