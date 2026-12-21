@@ -12020,6 +12020,11 @@
             "title": "Recovery Escrow Active",
             "type": "boolean"
           },
+          "recovery_escrow_stale": {
+            "default": false,
+            "title": "Recovery Escrow Stale",
+            "type": "boolean"
+          },
           "signature": {
             "default": "",
             "title": "Signature",
@@ -43913,6 +43918,11 @@
           },
           "recovery_escrow_active": {
             "title": "Recovery Escrow Active",
+            "type": "boolean"
+          },
+          "recovery_escrow_stale": {
+            "default": false,
+            "title": "Recovery Escrow Stale",
             "type": "boolean"
           },
           "strict_tno": {

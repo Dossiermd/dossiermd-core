@@ -58,6 +58,12 @@ class FamilyKey(UUIDPrimaryKey, Timestamps, Base):
     # never DK_Private or VK_Journal). NULL when Strict Zero-Knowledge Mode is ON or on
     # self-hosted installs without recovery-hsm configured.
     recovery_hsm_wrapped: Mapped[bytes | None] = mapped_column(LargeBinary, default=None)
+    # The copy names its owner's sign-in address at sealing time, and the recovery service
+    # refuses a hold for any other address. An email change marks it out of date until the
+    # owner's device seals it again under the new address (``POST /auth/strict-tno``).
+    recovery_escrow_stale: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default="false"
+    )
     strict_tno: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
 
     # 24-word BIP39 recovery wrap (covers full bundle in v3, enabling disaster-recovery

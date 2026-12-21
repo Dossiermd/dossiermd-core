@@ -1481,6 +1481,11 @@ export function ZeroKnowledgeCustodyCard() {
                   ? "A 72-hour email-warned recovery is active. If nobody cancels it, it can restore access to standard records (not private records or your personal diary). 72-hour recovery does not restore sealed diary text."
                   : "No 72-hour server-assisted recovery is stored on this server. Your self-custodied 24-word recovery-phrase backup stays because only the phrase holder can open it."}
             </p>
+            {fk.recovery_escrow_stale && (
+              <p className="mt-1 text-xs font-medium text-foreground" role="status">
+                {RECOVERY_ESCROW_COPY.escrow_stale}
+              </p>
+            )}
           </div>
           <div className="flex flex-wrap items-center gap-1.5">
             {vaultKeys.data?.has_secret_key && (

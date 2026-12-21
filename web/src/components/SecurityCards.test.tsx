@@ -80,6 +80,7 @@ import { SESSION_ENDED_EVENT, ApiError, api, clearTokens, hasSession } from "@/l
 import { b64uEncode, opaqueClientFinishLogin, sealTier1ToRecovery } from "@/lib/tnoCrypto";
 import { getUnlockedTier1ForEscrow, verifyPinnedRecoveryKey } from "@/lib/vaultCustody";
 import { createQueryClient } from "@/lib/queryClient";
+import { RECOVERY_ESCROW_COPY } from "@/lib/recoveryEscrow";
 import { clearUserFormatPreferences, formatDateTime, setUserFormatPreferences } from "@/lib/utils";
 import { resetOfflineState } from "@/lib/offlineState";
 import type { Me } from "@/lib/types";
@@ -1189,6 +1190,16 @@ describe("ZeroKnowledgeCustodyCard (C4/D5 copy, C6 no SEV-SNP badge, token swap)
     await waitFor(() => expect(storedSession()?.access_token).toBe("fresh-access-after-strict"));
     expect(strictAnswers).toHaveBeenCalledTimes(1);
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("says when an email change left the 72-hour recovery out of date", async () => {
+    vi.spyOn(api, "vaultKeys").mockResolvedValue({
+      ...vaultKeysOff,
+      family_keys: [{ ...vaultKeysOff.family_keys[0], recovery_escrow_stale: true }],
+    } as never);
+    vi.spyOn(api, "vaultEpoch").mockResolvedValue({ epoch: null, pub_recovery: null, tno_mode: "enforce" } as never);
+    renderCard();
+    expect(await screen.findByText(RECOVERY_ESCROW_COPY.escrow_stale)).toBeTruthy();
   });
 
   it("asks for the authenticator code and sends it with the change, not with the challenge", async () => {

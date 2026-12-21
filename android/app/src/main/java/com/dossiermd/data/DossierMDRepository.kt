@@ -596,6 +596,21 @@ class DossierMDRepository(
                 appLockEnabled = lockEnabled,
             )
             onVaultUnlocked()
+            // An email change left a 72-hour recovery copy under the old address: seal it again
+            // now the keys are open. Twin of web `resealRecoveryCopiesInBackground` (lib/api.ts).
+            if (vk.family_keys.orEmpty().any { it.recovery_escrow_stale }) {
+                val origin = activeBaseUrl
+                vaultScope.launch {
+                    com.dossiermd.security.VaultCustody.resealStaleRecoveryCopies(
+                        vk,
+                        origin,
+                        email = { rawApi.me().email },
+                        pubRecovery = { rawApi.vaultEpoch().pub_recovery },
+                        send = { setStrictTno(it) },
+                        context = appContext,
+                    )
+                }
+            }
         } catch (error: Exception) {
             withContext(kotlinx.coroutines.NonCancellable) { runCatching { abandonSignIn() } }
             throw when {

@@ -85,6 +85,8 @@ enum RECOVERY_ESCROW_COPY {
     static let ready_now = "Ready now"
     static let start_unconfirmed =
         "We couldn't confirm that the 72-hour recovery started. Try again. If the reset link no longer works, request a new one and start again on this device: a new request replaces any earlier one, and its 72 hours start again."
+    static let escrow_stale =
+        "Your sign-in email changed, so your 72-hour recovery needs updating before it can be used. It updates by itself the next time you sign in or unlock your vault."
 
     /// Every single-string entry by its key (the web object's keys): the refusal table names its
     /// copy by key, and the fixture test compares the whole set.
@@ -107,7 +109,7 @@ enum RECOVERY_ESCROW_COPY {
         "error_pending": error_pending, "error_key_required": error_key_required,
         "error_stale": error_stale, "error_key_mismatch": error_key_mismatch,
         "error_device_key": error_device_key, "error_storage": error_storage, "ready_now": ready_now,
-        "start_unconfirmed": start_unconfirmed,
+        "start_unconfirmed": start_unconfirmed, "escrow_stale": escrow_stale,
     ]
 }
 
