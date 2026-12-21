@@ -240,12 +240,18 @@ For recovery, security checks and version compatibility, follow
 relationships, medical records and document metadata; FHIR includes Patients and mapped
 medical records. Neither includes original files or promises every modern domain.
 
+The operator commands run in the `worker` container. Inside it only `/tmp` is writable.
+
 ```bash
-# Operator readable export (JSON or FHIR) — decrypted, audited. A zero-standing-key (tno_v3)
+# Operator readable export (JSON or FHIR), decrypted and audited. A zero-standing-key (tno_v3)
 # family, the default, also needs its recovery phrase: "-" reads it from standard input.
-python -m app.cli export --family <id> --format fhir --out my-data.fhir.json --recovery-code - < phrase.txt
-# Encrypted, restorable backup
-python -m app.cli backup  --family <id> --out backup.zip
+# With no --out the export is printed, so the shell writes it to your computer.
+docker compose exec -T worker python -m app.cli export --family <id> --format fhir \
+  --recovery-code - < phrase.txt > my-data.fhir.json
+# Encrypted, restorable backup: write it under /tmp, copy it out, then delete it there
+docker compose exec -T worker python -m app.cli backup --family <id> --out /tmp/backup.zip
+docker compose exec -T worker cat /tmp/backup.zip > backup.zip
+docker compose exec -T worker rm /tmp/backup.zip
 # Restore: devdocs/docs/how-to/self-hosting/back-up-and-restore.md
 ```
 
