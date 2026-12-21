@@ -2,6 +2,7 @@ package com.dossiermd.ui
 
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -170,12 +171,10 @@ class CycleDayCaptureTest {
         // is not one of the flow labels, so it stays unambiguous with the editor open.)
         compose.onNodeWithText("Bleeding", substring = false).performScrollTo().performClick()
         compose.awaitText("Log a day · Bleeding")
-        // Still offline, so the privacy default is still unreadable: this day's privacy is chosen here too.
-        compose.onNodeWithContentDescription("Keep this day private").performScrollTo().performClick()
-        saveDay()
-        compose.waitUntilShowing(20_000) { queue(repo).size == 2 }
-        val second = JsonParser.parseString(queue(repo).last().bodyJson).asJsonObject
-        assertEquals("medium", second["flow"].asString)
+        // The day is already queued, so it counts as saved: a second offline capture would name
+        // no revision and be refused as a conflict on replay, so it needs a connection.
+        compose.onNodeWithText("Save day").performScrollTo().assertIsNotEnabled()
+        assertEquals(1, queue(repo).size)
     }
 
     @Test fun aRejectedDayKeepsTheDraftAndTheReasonAndQueuesNothing() {

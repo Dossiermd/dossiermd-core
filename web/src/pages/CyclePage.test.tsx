@@ -245,3 +245,29 @@ it("sends the revision it read, and reviews a day another device changed", async
   } finally { save.mockRestore(); vi.useRealTimers(); }
 });
 
+
+it("edits after a save against the revision that save returned, before any refetch", async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-10-16T12:00:00Z"));
+  const day = { id: "c1", member_id: "m1", logged_on: "2026-10-16", flow: "light", notes: "first", symptoms: [], exclude_from_processing: false, updated_at: "2026-10-16T08:00:00.000001Z" };
+  const saved = { ...day, notes: "second", updated_at: "2026-10-16T12:00:00.000003Z" };
+  const save = vi.spyOn(api, "logCycle").mockResolvedValue(saved as never);
+  try {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+    // The refetch never lands: only the save's own answer can move the revision.
+    vi.spyOn(client, "invalidateQueries").mockImplementation(async () => {});
+    for (const [key, value] of [["members", [{ id: "m1", is_self: true, sex: "female", display_name: "Maya" }]], ["cycle", [day]], ["pregnancies", []], ["cycle-preference", {}], ["usage", {}], ["events", []]] as const) client.setQueryData(key === "members" || key === "usage" ? [key, "f1"] : [key, "f1", "m1"], value);
+    render(<QueryClientProvider client={client}><MemoryRouter><CyclePage /></MemoryRouter></QueryClientProvider>);
+    fireEvent.click(screen.getByRole("button", { name: "Log today" }));
+    fireEvent.change(screen.getByLabelText("Notes"), { target: { value: "second" } });
+    fireEvent.click(screen.getByRole("button", { name: "Update entry" }));
+    await waitFor(() => expect(save).toHaveBeenCalledOnce());
+    expect(save.mock.calls[0][1]).toMatchObject({ expected_updated_at: day.updated_at });
+    await waitFor(() => expect(screen.queryByLabelText("Notes")).toBeNull());
+    fireEvent.click(screen.getByRole("button", { name: "Log today" }));
+    fireEvent.change(screen.getByLabelText("Notes"), { target: { value: "third" } });
+    fireEvent.click(screen.getByRole("button", { name: "Update entry" }));
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
+    expect(save.mock.calls[1][1]).toMatchObject({ notes: "third", expected_updated_at: saved.updated_at });
+  } finally { save.mockRestore(); vi.useRealTimers(); }
+});
