@@ -1,0 +1,443 @@
+# The production Compose file for a self-hosted installation on one Linux server. The install
+# guide (devdocs: "Install DossierMD on a server") uses it, with COMPOSE_FILE=compose.selfhost.yml
+# in .env so that a plain `docker compose` picks it:
+#
+#     docker compose up -d --wait
+#
+# docker-compose.yml is the development file; this one replaces it on a server, it does not sit
+# beside it. Only the edge publishes ports (80 and 443). Every long-running service restarts
+# after a crash or a reboot.
+#
+# Images. Each service takes its image from a DM_IMAGE_* variable in .env, so the same file
+# runs the published images (e.g. DM_IMAGE_API=ghcr.io/dossiermd/dossiermd-api:0.2.0) or a local build:
+# with the variable unset, `docker compose build` builds the image from
+# this checkout under a local name.
+#
+# Settings. .env holds the secrets and the choices only you can make; this file derives the
+# rest (addresses, issuers, origins, the proxy profile) from DM_APP_HOST and DM_ADMIN_HOST,
+# and fixes the production values, so a value in .env cannot weaken them.
+#
+# Optional parts, turned on with COMPOSE_PROFILES in .env (comma-separated):
+#   ai        the model host and the local LLM (also set DM_AI_SERVICE_URL=http://ai:8001
+#             and DM_EMBEDDING_BACKEND=remote)
+#   scan      malware scanning of uploads (also set DM_CLAMAV_HOST=clamav)
+#   recovery  the 72-hour recovery service (also set its token, seed and SMTP)
+
+x-hardened: &hardened
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+
+# The settings the api, the worker and the one-shot migration share. Values written here win
+# over .env, so a development value left in .env cannot reach production.
+x-app-env: &app-env
+  DM_ENVIRONMENT: production
+  DM_AUTO_CREATE_SCHEMA: "false"
+  DM_SESSION_MODE: enforce
+  DM_TNO_MODE: enforce
+  DM_EXTENSIONS: ${DM_EXTENSIONS-}
+  DM_BROWSER_COOKIE_MODE: secure
+  DM_AUTH_DEPLOYMENT_EPOCH: ${DM_AUTH_DEPLOYMENT_EPOCH:?set DM_AUTH_DEPLOYMENT_EPOCH in .env}
+  # The tokens' namespace. One installation, so one fixed name.
+  DM_AUTH_REGION: home
+  DM_AUTH_USER_ISSUER: https://${DM_APP_HOST:?set DM_APP_HOST in .env}
+  DM_AUTH_ADMIN_ISSUER: https://${DM_ADMIN_HOST:?set DM_ADMIN_HOST in .env}
+  DM_AUTH_USER_AUDIENCE: dossiermd:home:user
+  DM_AUTH_ADMIN_AUDIENCE: dossiermd:home:admin
+  DM_BROWSER_USER_ORIGINS: '["https://${DM_APP_HOST}"]'
+  DM_BROWSER_ADMIN_ORIGINS: '["https://${DM_ADMIN_HOST}"]'
+  DM_ADMIN_CONSOLE_ORIGIN: https://${DM_ADMIN_HOST}
+  DM_CORS_ORIGINS: '["https://${DM_APP_HOST}","https://${DM_ADMIN_HOST}"]'
+  DM_WEB_BASE_URL: https://${DM_APP_HOST}
+  DM_WEBAUTHN_RP_ID: ${DM_APP_HOST}
+  DM_WEBAUTHN_ORIGINS: https://${DM_APP_HOST}
+  # Only the edge, by its Compose service name, may tell the API the client's address.
+  DM_CLIENT_IP_MODE: caddy
+  DM_TRUSTED_PROXY_PEERS: service:edge
+  # Key custody: the master key and the key-service tokens other than the caller's own live
+  # only in the kms container (see the kms service).
+  DM_KMS_BACKEND: service
+  DM_KMS_SERVICE_URL: http://kms:8002
+  DM_MASTER_KEY: ""
+  DM_KHS_SEED: ""
+  DM_KMS_WORKER_TOKEN: ""
+  DM_KMS_RATE_LIMIT_PER_MIN: ""
+  DM_KMS_API_SPREAD_ALERT: ""
+  DM_KMS_API_SPREAD_LIMIT: ""
+  DM_KMS_SPREAD_WINDOW_SECONDS: ""
+  DM_KMS_CANARY_FAMILIES: ""
+  DM_RECOVERY_HSM_URL: http://recovery-hsm:8003
+  DM_RECOVERY_HSM_TOKEN: ${DM_RECOVERY_HSM_TOKEN:-}
+  DM_RECOVERY_HSM_SEED: ""
+  DM_DATABASE_URL: postgresql+asyncpg://dossiermd:${DM_POSTGRES_PASSWORD:?set DM_POSTGRES_PASSWORD in .env}@db:5432/dossiermd
+  DM_REDIS_URL: redis://redis:6379/0
+  DM_AI_SERVICE_URL: ${DM_AI_SERVICE_URL:-}
+  DM_AI_SERVICE_TOKEN: ${DM_AI_SERVICE_TOKEN:-}
+  DM_AI_RECORD_EXPLANATION_ALLOWED_ORIGINS: ${DM_AI_RECORD_SIDECAR_ORIGINS:-}
+  DM_EMBEDDING_BACKEND: ${DM_EMBEDDING_BACKEND:-local-stub}
+  DM_PARSER_SANDBOX: "true"
+  DM_PARSER_RUNNER_URL: http://parser-runner:8004
+  DM_PARSER_RUNNER_TOKEN: ${DM_PARSER_RUNNER_TOKEN:?set DM_PARSER_RUNNER_TOKEN in .env}
+  DM_ERASURE_LEDGER_DIR: /var/lib/dossiermd/erasure-ledger
+
+services:
+  db:
+    image: pgvector/pgvector:pg16@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f
+    restart: unless-stopped
+    networks: [data_internal]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      POSTGRES_USER: dossiermd
+      # Postgres reads it only when it first creates the database: change it later with
+      # ALTER USER as well.
+      POSTGRES_PASSWORD: ${DM_POSTGRES_PASSWORD:?set DM_POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: dossiermd
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U dossiermd"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine@sha256:6ab0b6e7381779332f97b8ca76193e45b0756f38d4c0dcda72dbb3c32061ab99
+    restart: unless-stopped
+    networks: [data_internal]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # The key service: holds DM_MASTER_KEY so the api and worker don't. Only they reach it.
+  kms:
+    image: ${DM_IMAGE_KMS:-dossiermd/kms:local}
+    build:
+      context: .
+      dockerfile: kms/Dockerfile
+    restart: unless-stopped
+    networks: [kms_internal]
+    <<: *hardened
+    tmpfs:
+      - /tmp:size=16m,noexec,nosuid,nodev
+    environment:
+      DM_MASTER_KEY: ${DM_MASTER_KEY:?set DM_MASTER_KEY in .env}
+      DM_KHS_SEED: ${DM_KHS_SEED:-}
+      DM_KMS_SERVICE_TOKEN: ${DM_KMS_SERVICE_TOKEN:?set DM_KMS_SERVICE_TOKEN in .env}
+      DM_KMS_WORKER_TOKEN: ${DM_KMS_WORKER_TOKEN:?set DM_KMS_WORKER_TOKEN in .env}
+      DM_KMS_PROBE_TOKEN: ${DM_KMS_PROBE_TOKEN:?set DM_KMS_PROBE_TOKEN in .env}
+      DM_ENVIRONMENT: production
+      DM_TNO_MODE: enforce
+      DM_KMS_RATE_LIMIT_PER_MIN: ${DM_KMS_RATE_LIMIT_PER_MIN:-6000}
+      DM_KMS_API_SPREAD_ALERT: ${DM_KMS_API_SPREAD_ALERT:-100}
+      DM_KMS_API_SPREAD_LIMIT: ${DM_KMS_API_SPREAD_LIMIT:-0}
+      DM_KMS_SPREAD_WINDOW_SECONDS: ${DM_KMS_SPREAD_WINDOW_SECONDS:-600}
+      DM_KMS_CANARY_FAMILIES: ${DM_KMS_CANARY_FAMILIES:-}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8002/health')"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  # Parses uploaded files (ADR-0068): the broker and, for each job, a fresh child process with
+  # no environment. No outside network: only the api and worker reach it, on parser_internal.
+  parser-runner:
+    image: ${DM_IMAGE_PARSER_SIDECAR:-dossiermd/parser-sidecar:local}
+    build:
+      context: .
+      dockerfile: deploy/parser-runner/Dockerfile
+      target: sidecar
+    restart: unless-stopped
+    networks: [parser_internal]
+    <<: *hardened
+    # tini reaps what a job leaves behind; the broker kills it when the job ends.
+    init: true
+    # Two jobs at a time, each held to 2 GiB of address space and a 256 MiB scratch directory.
+    mem_limit: 5g
+    pids_limit: 128
+    tmpfs:
+      - /tmp:size=640m,noexec,nosuid,nodev
+    environment:
+      DM_PARSER_RUNNER_TOKEN: ${DM_PARSER_RUNNER_TOKEN:?set DM_PARSER_RUNNER_TOKEN in .env}
+    healthcheck:
+      # The broker answers 401 to a request without its token; any answer means it is up.
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('localhost', 8004), 3).close()"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  # Brings the database schema up to date, then exits. The api and worker start after it.
+  migrate:
+    image: ${DM_IMAGE_API:-dossiermd/api:local}
+    build: .
+    command: ["python", "-m", "app.cli", "migrate"]
+    env_file: .env
+    networks: [data_internal]
+    <<: *hardened
+    environment:
+      <<: *app-env
+      DM_KMS_SERVICE_TOKEN: ""
+      DM_KMS_PROBE_TOKEN: ""
+    depends_on:
+      db:
+        condition: service_healthy
+
+  api:
+    image: ${DM_IMAGE_API:-dossiermd/api:local}
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    # No published port: only the edge reaches it, on the default network.
+    networks: [default, ai_internal, data_internal, kms_internal, recovery_hsm_internal, scan_internal, parser_internal]
+    <<: *hardened
+    environment:
+      <<: *app-env
+      DM_KMS_SERVICE_TOKEN: ${DM_KMS_SERVICE_TOKEN:?set DM_KMS_SERVICE_TOKEN in .env}
+      DM_KMS_PROBE_TOKEN: ${DM_KMS_PROBE_TOKEN:?set DM_KMS_PROBE_TOKEN in .env}
+      DM_DB_ROLE: api
+      DM_DB_POOL_SIZE: "10"
+      DM_DB_MAX_OVERFLOW: "10"
+      DM_API_WORKERS: ${DM_API_WORKERS:-2}
+    volumes:
+      - erasure-ledger:/var/lib/dossiermd/erasure-ledger
+      - api-tmp:/tmp
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+      kms:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/readyz')"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+
+  worker:
+    image: ${DM_IMAGE_API:-dossiermd/api:local}
+    build: .
+    command: ["arq", "app.worker.main.WorkerSettings"]
+    restart: unless-stopped
+    env_file: .env
+    networks: [default, ai_internal, data_internal, kms_internal, recovery_hsm_internal, scan_internal, parser_internal]
+    <<: *hardened
+    environment:
+      <<: *app-env
+      # The worker's own key-service token; the probe credential is the api's alone.
+      DM_KMS_SERVICE_TOKEN: ${DM_KMS_WORKER_TOKEN:?set DM_KMS_WORKER_TOKEN in .env}
+      DM_KMS_PROBE_TOKEN: ""
+      # The worker takes no requests from a proxy.
+      DM_CLIENT_IP_MODE: unverified_proxy
+      DM_TRUSTED_PROXY_PEERS: ""
+      DM_DB_ROLE: worker
+      DM_DB_POOL_SIZE: "5"
+      DM_DB_MAX_OVERFLOW: "5"
+    volumes:
+      - erasure-ledger:/var/lib/dossiermd/erasure-ledger
+      - worker-tmp:/tmp
+    depends_on:
+      api:
+        condition: service_healthy
+
+  # The one published service: HTTPS for the web app on DM_APP_HOST and the operator console
+  # on DM_ADMIN_HOST, with certificates from Let's Encrypt, and /api passed to the API.
+  edge:
+    image: ${DM_IMAGE_EDGE:-dossiermd/edge:local}
+    build:
+      context: .
+      dockerfile: deploy/edge/Dockerfile
+    restart: unless-stopped
+    # No capability but binding ports 80 and 443; it writes only /data, /config and /tmp.
+    <<: *hardened
+    cap_add: [NET_BIND_SERVICE]
+    tmpfs:
+      - /tmp:size=16m,noexec,nosuid,nodev
+    # recovery_cancel_internal: the one way to the recovery service's public links.
+    networks: [default, recovery_cancel_internal]
+    environment:
+      DM_APP_ADDRESS: ${DM_APP_HOST:?set DM_APP_HOST in .env}
+      DM_ADMIN_ADDRESS: ${DM_ADMIN_HOST:?set DM_ADMIN_HOST in .env}
+      # "local_certs" for a private installation: Caddy signs the certificates itself.
+      DM_EDGE_GLOBAL_OPTIONS: ${DM_EDGE_GLOBAL_OPTIONS:-}
+    ports:
+      # A private installation sets DM_EDGE_BIND to the server's private address.
+      - "${DM_EDGE_BIND:-0.0.0.0}:80:80"
+      - "${DM_EDGE_BIND:-0.0.0.0}:443:443"
+    volumes:
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      api:
+        condition: service_healthy
+
+  # --- Optional: the 72-hour recovery service (profile "recovery") ---
+  recovery-hsm:
+    image: ${DM_IMAGE_RECOVERY_HSM:-dossiermd/recovery-hsm:local}
+    build:
+      context: .
+      dockerfile: recovery_hsm/Dockerfile
+    profiles: ["recovery"]
+    restart: unless-stopped
+    networks: [recovery_hsm_internal, recovery_cancel_internal, recovery_hsm_egress]
+    <<: *hardened
+    tmpfs:
+      - /tmp:size=16m,noexec,nosuid,nodev
+    volumes:
+      - recovery-hsm-data:/data
+    environment:
+      DM_RECOVERY_HSM_SEED: ${DM_RECOVERY_HSM_SEED:-}
+      DM_RECOVERY_HSM_TOKEN: ${DM_RECOVERY_HSM_TOKEN:-}
+      DM_RECOVERY_HSM_DB_PATH: /data/recovery-hsm.sqlite3
+      DM_WEB_BASE_URL: https://${DM_APP_HOST}
+      DM_ENVIRONMENT: production
+      DM_SMTP_HOST: ${DM_SMTP_HOST:-}
+      DM_SMTP_PORT: ${DM_SMTP_PORT:-587}
+      DM_SMTP_USE_TLS: ${DM_SMTP_USE_TLS:-true}
+      DM_SMTP_USERNAME: ${DM_SMTP_USERNAME:-}
+      DM_SMTP_PASSWORD: ${DM_SMTP_PASSWORD:-}
+      DM_EMAIL_FROM: ${DM_EMAIL_FROM:-}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8003/health')"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  # --- Optional: AI features (profile "ai"). Neither service has outside network access. ---
+  ai:
+    image: ${DM_IMAGE_AI:-dossiermd/ai:local}
+    build:
+      context: .
+      dockerfile: ai/Dockerfile
+    profiles: ["ai"]
+    restart: unless-stopped
+    networks: [ai_internal]
+    <<: *hardened
+    tmpfs:
+      - /tmp:size=64m,noexec,nosuid,nodev
+    environment:
+      DM_AI_EMBED_MODEL: sentence-transformers/all-MiniLM-L6-v2
+      DM_AI_CHAT_PROVIDER: openai
+      DM_AI_CHAT_BASE_URL: http://ollama:11434/v1
+      DM_AI_CHAT_MODEL: ${DM_AI_CHAT_MODEL:-llama3.2:3b}
+      DM_AI_VISION_MODEL: ${DM_AI_VISION_MODEL:-}
+      DM_AI_CHAT_ALLOWED_HOSTS: ${DM_AI_CHAT_ALLOWED_HOSTS:-}
+      DM_AI_RECORD_EXPLANATION_ALLOWED_ORIGINS: ${DM_AI_RECORD_PROVIDER_ORIGINS:-}
+      DM_AI_RECORD_EXPLANATION_PROFILE: ${DM_AI_RECORD_EXPLANATION_PROFILE:-}
+      DM_AI_WHISPER_MODEL: large-v3-turbo
+      DM_AI_OCR_BASE_URL: ${DM_AI_OCR_BASE_URL:-}
+      DM_AI_OCR_MODEL: ${DM_AI_OCR_MODEL:-}
+      DM_AI_EXTERNAL_ENABLED: ${DM_AI_EXTERNAL_ENABLED:-false}
+      DM_AI_SERVICE_TOKEN: ${DM_AI_SERVICE_TOKEN:-}
+    depends_on:
+      ollama:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8001/health')"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 40s
+
+  ollama:
+    image: ollama/ollama:0.31.1@sha256:f1a705f2bd113fb8d15f85f7c217f0dc5f6bebda6b0cc42b82c3ad165ffcb9dc
+    profiles: ["ai"]
+    restart: unless-stopped
+    networks: [ai_internal]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    volumes:
+      - ollama_models:/root/.ollama
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+  # One-shot model download, the only AI container with outside network access. It never sees
+  # health data: docker compose -f compose.selfhost.yml --profile setup run --rm ollama-pull
+  ollama-pull:
+    image: ollama/ollama:0.31.1@sha256:f1a705f2bd113fb8d15f85f7c217f0dc5f6bebda6b0cc42b82c3ad165ffcb9dc
+    profiles: ["setup"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    volumes:
+      - ollama_models:/root/.ollama
+    entrypoint: ["/bin/sh", "-c"]
+    command: >
+      "ollama serve & for i in $$(seq 1 30); do ollama list >/dev/null 2>&1 && break; sleep 1; done;
+       ollama pull $${DM_AI_CHAT_MODEL:-llama3.2:3b} &&
+       { test -z $${DM_AI_VISION_MODEL:-} || ollama pull $${DM_AI_VISION_MODEL}; }"
+    environment:
+      DM_AI_CHAT_MODEL: ${DM_AI_CHAT_MODEL:-llama3.2:3b}
+      DM_AI_VISION_MODEL: ${DM_AI_VISION_MODEL:-}
+
+  # --- Optional: malware scanning of uploads (profile "scan"), as in docker-compose.yml ---
+  clamav:
+    image: clamav/clamav:1.4@sha256:4cc4350d3fded380caf1799e76c0d1c93f3fa40af99c0cb2862ec0c9b117718a
+    profiles: ["scan"]
+    restart: unless-stopped
+    networks: [scan_internal]
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      CLAMAV_NO_FRESHCLAMD: "true"
+    # Keep this override identical to docker-compose.yml's clamav command.
+    command: ["/bin/sh", "-ec", "sed -i -E \"/^[#[:space:]]*(ConcurrentDatabaseReload|StreamMaxLength|MaxFileSize|MaxScanSize|AlertExceedsMax)[[:space:]]/d\" /etc/clamav/clamd.conf; printf \"%s\\n\" \"ConcurrentDatabaseReload no\" \"StreamMaxLength 50M\" \"MaxFileSize 50M\" \"MaxScanSize 100M\" \"AlertExceedsMax yes\" >> /etc/clamav/clamd.conf; unset CLAMAV_NO_CLAMD; export TINI_SUBREAPER=1; exec /init"]
+    volumes:
+      - clamav_db:/var/lib/clamav
+
+  clamav-update:
+    image: clamav/clamav:1.4@sha256:4cc4350d3fded380caf1799e76c0d1c93f3fa40af99c0cb2862ec0c9b117718a
+    profiles: ["scan"]
+    restart: unless-stopped
+    user: "100:101"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs:
+      - /tmp:size=16m,noexec,nosuid,nodev
+    entrypoint: ["/bin/sh", "-ec"]
+    command: ["sed -E '/^(NotifyClamd|UpdateLogFile)[[:space:]]/d' /etc/clamav/freshclam.conf > /tmp/freshclam.conf; exec freshclam --config-file=/tmp/freshclam.conf --daemon --foreground --stdout --checks=12"]
+    volumes:
+      - clamav_db:/var/lib/clamav
+    healthcheck:
+      disable: true
+
+networks:
+  # The edge, the api and the worker: outside access for certificates, OAuth and SMTP.
+  default:
+  data_internal:
+    internal: true
+  ai_internal:
+    internal: true
+  kms_internal:
+    internal: true
+  parser_internal:
+    internal: true
+  recovery_hsm_internal:
+    internal: true
+  recovery_cancel_internal:
+    internal: true
+  scan_internal:
+    internal: true
+  recovery_hsm_egress:
+
+volumes:
+  pgdata:
+  erasure-ledger:
+  recovery-hsm-data:
+  api-tmp:
+  worker-tmp:
+  caddy_data:
+  caddy_config:
+  ollama_models:
+  clamav_db:

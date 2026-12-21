@@ -745,6 +745,10 @@ OPAQUE_PROOF_REQUIRED = {
     "code": "opaque_proof_required",
     "message": "Confirm your password to continue.",
 }
+OPAQUE_REBIND_REQUIRED = {
+    "code": "opaque_rebind_required",
+    "message": "Update the app to change the email of this account.",
+}
 
 
 @dataclass(frozen=True)
@@ -1100,8 +1104,12 @@ async def prepare_reauth(
         verified_passkey = await _verify_reauth_passkey(
             session, redis, current, request, reservation, passkey
         )
-    if current.user.opaque_record is not None and verified_passkey is not None:
-        require_password = False
+    if (
+        current.user.opaque_record is not None
+        and verified_passkey is not None
+        and reauth_opaque(owner_proof) is None
+    ):
+        require_password = False  # a KE3 that is sent is always checked
     family = kdf_family_options(session, family_id)
     proof = await verify_reauth(
         redis,
@@ -3946,16 +3954,26 @@ async def change_email(
     confirmation. With verification off, switch immediately and bump ``token_version`` so
     every session signs in again. Both paths notify the OLD and NEW addresses after the switch.
     """
+    from app.api.opaque_auth import (
+        OPAQUE_NOT_ENROLLED,
+        STALE_CREDENTIAL_VERSION,
+        apply_email_rebind,
+        email_rebind,
+    )
+
+    # The OPAQUE record proves the address with the password: it is rebuilt on the device
+    # under the new address and changes with it, proved by this request's own KE3.
+    rebind = None
     if current.user.opaque_record is not None:
-        raise HTTPException(
-            status.HTTP_409_CONFLICT,
-            {
-                "code": "opaque_rebind_required",
-                "message": (
-                    "Changing email on an OPAQUE account requires OPAQUE credential rebinding."
-                ),
-            },
-        )
+        if req.opaque_rebind is None:
+            raise HTTPException(status.HTTP_409_CONFLICT, OPAQUE_REBIND_REQUIRED)
+        # The new record replaces the password, so the old one must be proved here, whatever
+        # second factor comes with it: both the ceremony and its KE3.
+        if reauth_opaque(req) is None:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, OPAQUE_PROOF_REQUIRED)
+        rebind = email_rebind(req.opaque_rebind.model_dump(), current.user)
+    elif req.opaque_rebind is not None:
+        raise HTTPException(status.HTTP_409_CONFLICT, OPAQUE_NOT_ENROLLED)
     await require_settled_device(session, current)
     membership_proof = set(
         await session.scalars(
@@ -4000,16 +4018,8 @@ async def change_email(
         raise HTTPException(409, "Your family access changed. Please try again.")
     if user.is_demo:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "the demo account can't change its email")
-    if user.opaque_record is not None:
-        raise HTTPException(
-            status.HTTP_409_CONFLICT,
-            {
-                "code": "opaque_rebind_required",
-                "message": (
-                    "Changing email on an OPAQUE account requires OPAQUE credential rebinding."
-                ),
-            },
-        )
+    if (user.opaque_record is not None) != (rebind is not None):
+        raise HTTPException(409, "Your sign-in settings changed. Please try again.")
     await recheck_owner_session(session, current, proof)
     link_epoch = auth_links.auth_credential_epoch(user)
     await recheck_reauth(session, user, proof)
@@ -4019,6 +4029,8 @@ async def change_email(
     new_email = req.new_email
     if new_email == old_email:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "that's already your email address")
+    if rebind is not None and rebind.cred_version != user.opaque_cred_version + 1:
+        raise HTTPException(status.HTTP_409_CONFLICT, STALE_CREDENTIAL_VERSION)
     if ev.verification_enabled():
         issued = await ev.issue_challenge(
             session,
@@ -4028,7 +4040,10 @@ async def change_email(
             user_id=current.user_id,
             # The link needs no session, so bind it to the credentials it started under,
             # as they stand after the proof (spending a recovery code changes them).
-            payload={"credential_epoch": auth_links.auth_credential_epoch(user)},
+            payload={
+                "credential_epoch": auth_links.auth_credential_epoch(user),
+                **({"opaque_rebind": rebind.as_payload()} if rebind is not None else {}),
+            },
         )
         await session.commit()
         await auth_links.invalidate_changed_auth_links(redis, user, link_epoch)
@@ -4048,6 +4063,8 @@ async def change_email(
 
     await mark_creator_grants_for_rekey(session, current.user_id)
     user.email = new_email
+    if rebind is not None:
+        apply_email_rebind(user, rebind)
     user.email_verified_at = None  # unproven: verification is off
     await reset_hold.cancel_hold(session, user.id, reason=reset_hold.CANCELLED_BY_EMAIL_CHANGE)
     rescue_token = await issue_rescue_link(session, user, "email_change", restore_email=old_email)

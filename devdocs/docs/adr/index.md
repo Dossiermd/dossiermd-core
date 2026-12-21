@@ -172,15 +172,18 @@ or address.
 | ADR | Decision | Date |
 | --- | --- | --- |
 | 0015 | [Operator feature flags, composed with per-user hiding](/adr/0015-operator-feature-flags) | 2026-06-29 |
-| 0019 | [Third-party code is pinned by hash: SHA-pinned actions, digest-pinned images, hash-locked Python](/adr/0019-hash-locked-dependencies-and-pinned-actions) | 2026-06-29 |
+| 0019 | [Third-party code is pinned by hash: SHA-pinned actions, digest-pinned images, hash-locked Python](/adr/0019-hash-locked-dependencies-and-pinned-actions) (Python locks superseded by [ADR-0070](/adr/0070-python-dependencies-in-a-uv-workspace)) | 2026-06-29 |
 | 0020 | [A public, read-only demo mode](/adr/0020-public-read-only-demo) | 2026-07-02 |
 | 0030 | [Release images are built once, signed by digest, and deployed by digest](/adr/0030-signed-digest-pinned-releases) | 2026-07-17 |
 | 0034 | [Unready and higher-risk features ship switched off, and off is real on every install](/adr/0034-new-features-ship-switched-off) | 2026-08-24 |
 | 0042 | [Files are scanned after they are stored, and every egress checks the result](/adr/0042-scan-after-store-egress-gate) | 2026-10-11 |
-| 0047 | [Documents are parsed in a restricted runner on a separate host](/adr/0047-restricted-parser-runner) | 2026-10-20 |
+| 0047 | [Documents are parsed in a restricted runner on a separate host](/adr/0047-restricted-parser-runner) (a one-machine install uses a sidecar since [ADR-0068](/adr/0068-single-machine-parser-sidecar)) | 2026-10-20 |
 | 0048 | [An enforced Content Security Policy, generated at build time, with one owner per header](/adr/0048-enforced-content-security-policy) | 2026-10-22 |
 | 0053 | [A security operations console for operators, off by default](/adr/0053-security-operations-console) | 2026-11-08 |
-| 0064 | [Public releases are signed in the public repository, from the release tag](/adr/0064-public-releases-signed-from-tags) | 2026-12-13 |
+| 0064 | [Public releases are signed in the public repository, from the release tag](/adr/0064-public-releases-signed-from-tags) (superseded by [ADR-0069](/adr/0069-signed-multi-architecture-release-images)) | 2026-12-13 |
+| 0068 | [A single-machine install parses documents in a locked-down sidecar](/adr/0068-single-machine-parser-sidecar) | 2026-12-17 |
+| 0069 | [Public releases publish signed multi-architecture images](/adr/0069-signed-multi-architecture-release-images) | 2026-12-17 |
+| 0070 | [Python dependencies are one uv workspace with one hash lock](/adr/0070-python-dependencies-in-a-uv-workspace) | 2026-12-17 |
 
 ### All records in number order
 
@@ -204,7 +207,7 @@ or address.
 | 0016 | [openapi.json is the contract; web types are generated, mobile DTOs are reconciled](/adr/0016-openapi-contract-and-codegen) | 2026-06-29 |
 | 0017 | [Shared client logic is kept as paired twins, pinned by shared vectors](/adr/0017-shared-logic-twins) | 2026-06-29 |
 | 0018 | [OCR, speech and language models run inside the deployment by default](/adr/0018-ai-runs-inside-the-deployment) | 2026-06-29 |
-| 0019 | [Third-party code is pinned by hash: SHA-pinned actions, digest-pinned images, hash-locked Python](/adr/0019-hash-locked-dependencies-and-pinned-actions) | 2026-06-29 |
+| 0019 | [Third-party code is pinned by hash: SHA-pinned actions, digest-pinned images, hash-locked Python](/adr/0019-hash-locked-dependencies-and-pinned-actions) (Python locks superseded by [ADR-0070](/adr/0070-python-dependencies-in-a-uv-workspace)) | 2026-06-29 |
 | 0020 | [A public, read-only demo mode](/adr/0020-public-read-only-demo) | 2026-07-02 |
 | 0021 | [List reads are bounded by default](/adr/0021-bounded-reads-by-default) | 2026-07-06 |
 | 0022 | [Backups are a versioned zip archive (v2)](/adr/0022-zip-backup-format-v2) | 2026-07-06 |
@@ -232,7 +235,7 @@ or address.
 | 0044 | [New passwords are screened against a pinned list of breached passwords](/adr/0044-breached-password-screening) | 2026-10-18 |
 | 0045 | [Canonical values are stored beside originals, with a versioned unit registry](/adr/0045-canonical-measurement-values) | 2026-10-19 |
 | 0046 | [Sessions are server-side records](/adr/0046-server-side-sessions) | 2026-10-19 |
-| 0047 | [Documents are parsed in a restricted runner on a separate host](/adr/0047-restricted-parser-runner) | 2026-10-20 |
+| 0047 | [Documents are parsed in a restricted runner on a separate host](/adr/0047-restricted-parser-runner) (a one-machine install uses a sidecar since [ADR-0068](/adr/0068-single-machine-parser-sidecar)) | 2026-10-20 |
 | 0048 | [An enforced Content Security Policy, generated at build time, with one owner per header](/adr/0048-enforced-content-security-policy) | 2026-10-22 |
 | 0049 | [Operators sign in with a password and a passkey, and confirm privileged actions with a fresh passkey](/adr/0049-operator-passkeys) | 2026-10-26 |
 | 0050 | [Live updates authenticate with one-use tickets](/adr/0050-one-use-live-update-tickets) | 2026-10-26 |
@@ -249,7 +252,10 @@ or address.
 | 0061 | [Outward shares are sealed on a member's device](/adr/0061-device-sealed-outward-sharing) | 2026-12-05 |
 | 0062 | [Clients state their version and capabilities, and the server can require a minimum version](/adr/0062-client-version-signal-and-minimum-version) | 2026-12-05 |
 | 0063 | [Public core in two repositories, with the public one canonical](/adr/0063-public-core-in-two-repositories) (licence set by [ADR-0065](/adr/0065-source-available-under-polyform-shield)) | 2026-12-08 |
-| 0064 | [Public releases are signed in the public repository, from the release tag](/adr/0064-public-releases-signed-from-tags) | 2026-12-13 |
+| 0064 | [Public releases are signed in the public repository, from the release tag](/adr/0064-public-releases-signed-from-tags) (superseded by [ADR-0069](/adr/0069-signed-multi-architecture-release-images)) | 2026-12-13 |
 | 0065 | [The public code is source-available under the PolyForm Shield License](/adr/0065-source-available-under-polyform-shield) | 2026-12-13 |
 | 0066 | [The phone apps connect to a server address the person types](/adr/0066-phone-apps-connect-to-your-own-server) | 2026-12-14 |
 | 0067 | [An encrypted field's associated data names its column](/adr/0067-column-bound-field-context) | 2026-12-14 |
+| 0068 | [A single-machine install parses documents in a locked-down sidecar](/adr/0068-single-machine-parser-sidecar) | 2026-12-17 |
+| 0069 | [Public releases publish signed multi-architecture images](/adr/0069-signed-multi-architecture-release-images) | 2026-12-17 |
+| 0070 | [Python dependencies are one uv workspace with one hash lock](/adr/0070-python-dependencies-in-a-uv-workspace) | 2026-12-17 |

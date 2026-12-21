@@ -446,8 +446,11 @@ Twin: iOS `Security/VaultCustody.swift` / `App/MainViewModel.swift`, Android
     replaces the shell's pages with the notice, and the unlock prompt is not raised for it. An
     owner/admin shares the key from the Logins inventory (`ShareFamilyKeyDialog`): named person,
     explicit click, never automatic.
-  - **Not built on the server yet, refused plainly here:** email change for these accounts
-    (`EMAIL_CHANGE_UNAVAILABLE`) and phrase-only recovery (`PHRASE_ONLY_RECOVERY_UNAVAILABLE`).
+  - **Email change** rebuilds the OPAQUE record under the new address in the same proof
+    (`opaqueEmailChangeFields`: reauth/start returns the OPRF evaluation at the next
+    `cred_version`, the key pair is kept and rewrapped). **Phrase-only recovery** is
+    `OpaqueResetFlow authority="phrase"` on `/recover-account`: the phrase is the reset authority,
+    sent once for the server to check, and the reset applies at once (no 72-hour hold).
   - **The 72-hour recovery** starts from the reset flow's "I don't have my recovery phrase"
     (`OpaqueResetFlow`, offered by `recoveryEscrowOffered`) and continues on `/recovery`
     (`pages/RecoveryEscrowPage.tsx`: none / waiting / ready / closed, test ids `recovery.*`;

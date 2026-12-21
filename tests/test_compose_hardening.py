@@ -132,7 +132,7 @@ def test_development_ports_are_published_on_this_computer_only():
     published = {
         name: service["ports"] for name, service in SERVICES.items() if service.get("ports")
     }
-    assert set(published) == {"api", "web", "admin"}
+    assert set(published) == {"api", "web", "admin", "edge"}
     for name, ports in published.items():
         assert all(str(port).startswith("127.0.0.1:") for port in ports), name
 

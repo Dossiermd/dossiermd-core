@@ -71,6 +71,9 @@ const COMMON_ERRORS = {
   404: errorResponse(
     "Not found (`not_found`). Also returned when the operator has switched the public API, or the feature behind this operation, off for the family.",
   ),
+  428: errorResponse(
+    "The server could not open a zero-standing-key family for this request. `code` says why: `vault_pending_batches`, `vault_key_epoch_mismatch` or `vault_locked`.",
+  ),
   429: {
     ...errorResponse(
       "Too many requests for this token (`rate_limited`). Wait for the number of seconds in `Retry-After`.",

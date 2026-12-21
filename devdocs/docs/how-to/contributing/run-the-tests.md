@@ -27,6 +27,14 @@ It assumes the tools from [Set up a development environment](set-up-a-dev-enviro
 | `android/` | Android lint, unit tests, screenshot verification and debug build |
 | `ios/` | the iOS build and tests on a Mac |
 
+Any change to JavaScript or TypeScript, in any of the Node projects, also needs the Biome
+lint. From the repository root:
+
+```bash
+npm ci --ignore-scripts     # once: the root repository tools
+npm run lint:js             # Biome, configured in biome.json
+```
+
 A change to shared client logic touches several rows at once. See
 [Change shared client logic](change-shared-client-logic.md).
 
@@ -206,10 +214,11 @@ From `android/`:
 ./gradlew assembleDebug
 ```
 
-The pre-merge gate runs them as one command:
+The pre-merge gate runs the same tasks in parallel jobs, the unit tests split by test class
+across six of them. One slice of that split runs locally too (shard 2 of 6 here):
 
 ```bash
-./gradlew --no-daemon lintDebug createDebugUnitTestCoverageReport assembleDebug verifyRoborazziDebug
+./gradlew :app:verifyRoborazziDebug -Pdm.testShard=2/6
 ```
 
 The unit tests run on the JVM with Robolectric; no emulator is needed. Screenshot goldens live in

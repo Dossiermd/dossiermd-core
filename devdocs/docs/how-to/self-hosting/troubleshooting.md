@@ -16,6 +16,9 @@ docker compose logs api
 
 Use `worker`, `kms`, `ai` or `clamav` in place of `api` for the other services.
 
+Once the API starts, `docker compose exec api python -m app.cli doctor` checks the settings,
+database, storage, proxy and HTTPS address in one go and says what to fix for each failure.
+
 ## The API does not start
 
 ### `Insecure development configuration:`
@@ -93,8 +96,7 @@ not cover a whole range means a value such as `10.0.0.0/8` is too wide: name the
 ### The Compose file is rejected
 
 Docker Compose older than 2.20 does not understand `required: false` on a dependency and rejects
-the whole file. The production override in this documentation also needs 2.24 or later for
-`!reset`. Check with `docker compose version` and update Docker.
+the whole file. `compose.selfhost.yml` needs 2.24 or later. Check with `docker compose version` and update Docker.
 
 ## The key service
 
@@ -131,8 +133,8 @@ again once `api` is healthy:
 docker compose up -d worker
 ```
 
-In production, run the migrations before you start anything, as in [Install DossierMD on a
-server](install-on-a-server.md#6-create-the-database), and this does not happen.
+In production, `compose.selfhost.yml` runs the migrations in its `migrate` service before the API
+starts, and this does not happen. If `migrate` failed, read `docker compose logs migrate`.
 
 ### `restore replay is incomplete; run reapply-erasures before serving`
 
@@ -156,6 +158,14 @@ docker compose logs api | grep "DossierMD code"
 ```
 
 With `smtp`, check the `DM_SMTP_*` settings, and look in the API log for a failed send.
+`docker compose exec api python -m app.cli doctor --send-to you@example.com` sends a test
+message with them.
+
+### "This setup link has expired or was already used."
+
+A first-owner link from `bootstrap-owner` works once, for an hour, and stops working once any
+account owns a family. If no owner exists yet, run `docker compose exec api python -m app.cli
+bootstrap-owner` again for a new link. Otherwise the owner invites you.
 
 ### Sign-up or sign-in fails with `session_not_enabled`
 
@@ -188,9 +198,11 @@ passkeys.
 ### "Document processing is unavailable. Please try again."
 
 Uploading documents, importing health-data files and GPS routes, filing emailed attachments and
-voice logging use an isolated parser runner. The Compose file does not start one, so on a default
-installation these actions answer with this message. Meal photos also go through the runner, and
-are refused as unreadable. The rest of the app works.
+voice logging use an isolated parser runner. `compose.selfhost.yml` starts it as the
+`parser-runner` service: check that it is running and healthy with `docker compose ps
+parser-runner`, and read `docker compose logs parser-runner`. The development file,
+`docker-compose.yml`, does not start one, so there these actions answer with this message. Meal
+photos also go through the runner, and are refused as unreadable. The rest of the app works.
 
 ### Files stay on "Checking file…"
 

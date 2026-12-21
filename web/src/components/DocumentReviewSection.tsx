@@ -1,16 +1,17 @@
-import { useMutation } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef, useState } from "react";
 import { WriteGate } from "@/components/WriteGate";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/feedback";
 import { SectionCard } from "@/components/ui/section";
-import { api } from "@/lib/api";
+import { api, sessionEpoch } from "@/lib/api";
 import {
-  MARK_REVIEW_COMPLETE, REFRESH_SUGGESTIONS, REOPEN_REVIEW, REVIEW_CHANGED_MESSAGE, REVIEW_HELPER, REVIEW_MARK_FAILED,
+  MARK_REVIEW_COMPLETE, REFRESH_REVIEW, REFRESH_SUGGESTIONS, REOPEN_REVIEW, REVIEW_CHANGED_MESSAGE, REVIEW_HELPER, REVIEW_MARK_FAILED,
   REVIEW_REOPEN_FAILED, completeReviewBody, panelSavedMessage, reopenReviewBody, documentReviewRefusalMessage, documentReviewRefusalOf,
-  reviewStatusLabel, type ReviewPin,
+  isReviewable, pinReview, retireReview, reviewStatusLabel, type ReviewPin,
 } from "@/lib/documentReview";
 import type { DocumentMeta } from "@/lib/types";
+import { useAuth } from "@/providers/AuthProvider";
 
 /**
  * The ONE document-review control: "Mark review complete" with the version the review
@@ -21,6 +22,7 @@ import type { DocumentMeta } from "@/lib/types";
  */
 export function DocumentReviewSection({
   familyId, document, pin, scopeKey, isCurrent, settling, panelSaved, onRetire, onRefresh, onReviewed,
+  refreshLabel = REFRESH_SUGGESTIONS,
 }: {
   familyId: string;
   /** The latest server-confirmed metadata (its stamp is the status shown). */
@@ -39,6 +41,8 @@ export function DocumentReviewSection({
   onRetire: () => void;
   onRefresh: () => void;
   onReviewed: (document: DocumentMeta) => void;
+  /** "Refresh suggestions" on the extraction screen; "Refresh review" where no preview runs. */
+  refreshLabel?: string;
 }) {
   const [message, setMessage] = useState<string | null>(null);
   useEffect(() => setMessage(null), [scopeKey]);
@@ -75,7 +79,7 @@ export function DocumentReviewSection({
       {needsRefresh && (
         <Button variant="outline" className="mt-2" onClick={onRefresh} disabled={settling}>
           {settling && <Spinner className="size-4" />}
-          {REFRESH_SUGGESTIONS}
+          {refreshLabel}
         </Button>
       )}
       <WriteGate>
@@ -98,5 +102,75 @@ export function DocumentReviewSection({
       </WriteGate>
       {message && <p role="alert" className="mt-2 text-sm text-destructive">{message}</p>}
     </SectionCard>
+  );
+}
+
+/**
+ * The review section where no suggestion preview runs (the ordinary document page): it works
+ * with automatic extraction off and sends no /extract, /lab-extract or /reparse request. The pin
+ * comes from its own live metadata read; "Refresh review" re-reads the metadata only. Twins:
+ * Android ui/DocumentReviewSection.kt MetadataDocumentReview ↔ iOS UI/DocumentReviewSection.swift
+ * MetadataDocumentReview.
+ */
+export function MetadataDocumentReview({ familyId, document, panelSaved }: {
+  familyId: string;
+  document: DocumentMeta;
+  panelSaved: boolean;
+}) {
+  const qc = useQueryClient();
+  const userId = useAuth().user?.id ?? "";
+  const scope = `${sessionEpoch()}|${userId}|${familyId}|${document.id}`;
+  const scopeRef = useRef(scope); scopeRef.current = scope;
+  const mounted = useRef(true);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  const isCurrent = (key: string) => mounted.current && key === scopeRef.current && key.startsWith(`${sessionEpoch()}|`);
+  const [pinned, setPinned] = useState<{ key: string; pin: ReviewPin } | null>(null);
+  const pin = pinned?.key === scope ? pinned.pin : null;
+  // Its own live read (never the cached metadata, never the offline cache): a failure leaves the
+  // version unknown, which never sends.
+  const read = useQuery({
+    queryKey: ["document-review-pin", scope],
+    queryFn: ({ signal }) => api.getDocument(familyId, document.id, signal),
+    enabled: !pin && isReviewable(document.parse_status),
+    staleTime: 0, gcTime: 0, retry: false,
+    refetchOnWindowFocus: false, refetchOnReconnect: false,
+  });
+  const fresh = read.isSuccess && read.isFetchedAfterMount && !read.isFetching && read.data.id === document.id ? read.data : undefined;
+  useEffect(() => {
+    if (!pin && fresh) setPinned({ key: scope, pin: pinReview(fresh) });
+  }, [pin, fresh, scope]);
+  const [refreshingKey, setRefreshingKey] = useState<string | null>(null);
+  const refresh = async () => {
+    const key = scope;
+    setRefreshingKey(key);
+    try {
+      const out = await api.getDocument(familyId, document.id);
+      if (!isCurrent(key) || out.id !== document.id) return;
+      qc.setQueryData(["document", familyId, document.id], out);
+      setPinned({ key, pin: pinReview(out) });
+    } catch {
+      // The version stays unknown: "Refresh review" is offered again.
+    } finally {
+      setRefreshingKey(k => (k === key ? null : k));
+    }
+  };
+  return (
+    <DocumentReviewSection
+      key={scope}
+      familyId={familyId}
+      document={document}
+      pin={pin}
+      scopeKey={scope}
+      isCurrent={isCurrent}
+      settling={refreshingKey === scope || read.isFetching}
+      panelSaved={panelSaved}
+      refreshLabel={REFRESH_REVIEW}
+      onRetire={() => setPinned(prev => (prev && prev.key === scopeRef.current ? { ...prev, pin: retireReview(prev.pin) } : prev))}
+      onRefresh={() => { void refresh(); }}
+      onReviewed={(out) => {
+        qc.setQueryData(["document", familyId, document.id], out);
+        void qc.invalidateQueries({ queryKey: ["documents", familyId] });
+      }}
+    />
   );
 }

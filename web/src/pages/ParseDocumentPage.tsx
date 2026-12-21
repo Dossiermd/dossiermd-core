@@ -9,11 +9,11 @@ import { FormWriteError } from "@/components/FormWriteError";
 import { ownWrite } from "@/lib/realtime";
 import { ArrowLeft, Check, Eye, FileSearch, FlaskConical, Sparkles, Trash2, X } from "lucide-react";
 import { useEffect, useRef, useState, useId } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { DecimalInput } from "@/components/DecimalInput";
 import { Badge } from "@/components/ui/badge";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
 import { DocumentViewer } from "@/components/DocumentViewer";
 import { DocumentLabPanelButton } from "@/components/DocumentLabPanelButton";
 import { DocumentReviewSection } from "@/components/DocumentReviewSection";
@@ -26,13 +26,13 @@ import { Input, Select } from "@/components/ui/input";
 import { Field } from "@/components/ui/label";
 import { DividedList, IconTile, SectionCard } from "@/components/ui/section";
 import { api, ApiError, privateEgressMessage, sessionEpoch } from "@/lib/api";
-import { historyWindow } from "@/lib/historyPage";
+import { DocumentLabPanels, useDocumentLabPanels } from "@/components/DocumentLabPanels";
 import { scanRefetchInterval, SCAN_PENDING_HINT, SCAN_BLOCKED_HINT, isFileServable, SCAN_BLOCKED_ERROR, SCAN_PENDING_ERROR } from "@/lib/fileScan";
 import { newIdempotencyKey } from "@/lib/idempotency";
 import { useFormatPreferences } from "@/lib/formatPreferences";
 import { formatLabValue } from "@/lib/labs";
 import { AddLabPanelDialog, type LabPanelSeed } from "@/components/AddLabPanelDialog";
-import type { ExtractedMeasurement, LabPanel, MetricType } from "@/lib/types";
+import type { ExtractedMeasurement, MetricType } from "@/lib/types";
 import { METRICS, metricIsPaired } from "@/lib/schedule";
 import { CaptureRangeContext } from "@/components/CaptureRangeContext";
 import type { CaptureDraft } from "@/lib/measurementSummary";
@@ -248,19 +248,13 @@ export function ParseDocumentPage() {
   const currentPreview = (labs = false) => {
     try { if (labs) assertLabs(); else assertPreview(); return true; } catch { return false; }
   };
-  const savedPanels = useFeatureQuery(["labs"], {
-    queryKey: ["lab-panels", familyId, selectedDoc?.member_id],
-    queryFn: ({ signal }) => historyWindow((page) => api.listLabPanels(familyId!, selectedDoc!.member_id, page), signal),
-    // Whether this document already has a panel is known only from the whole list: an
-    // incomplete one says nothing (no "create" over a panel that may exist further back).
-    select: (history) => (history.complete ? history.items : undefined),
-    enabled: !!familyId && !!selectedDoc,
-  });
-  const [confirmedPanel, setConfirmedPanel] = useState<{ docId: string; panel: LabPanel } | null>(null);
-  const savedPanel = confirmedPanel?.docId === docId ? confirmedPanel.panel
-    : savedPanels.data?.find((p) => p.document_id === docId);
-  const canCreateLabPanel = savedPanels.isSuccess && !!savedPanels.data && !savedPanel;
-  const rememberSavedPanel = (panel: LabPanel) => setConfirmedPanel({ docId, panel });
+  const linkedPanels = useDocumentLabPanels(familyId, docId, !!selectedDoc);
+  const savedPanels = linkedPanels.query;
+  const hasSavedPanel = linkedPanels.panels.length > 0;
+  // A create is offered only from a whole read that found no linked panel; further panels are
+  // the deliberate "Add another lab panel" in the linked list, never the extraction seed.
+  const canCreateLabPanel = linkedPanels.loaded && !hasSavedPanel;
+  const rememberSavedPanel = linkedPanels.remember;
 
   // Resolve the member the readings will be saved to, so the subtitle can name them.
   const members = useQuery({
@@ -656,14 +650,7 @@ const importing = useFormWrite<{ documentId: string; entries: { key: string; pay
         title="Couldn't load this document. Try again."
         onRetry={() => { void document.refetch().catch(() => {}); }} />}
 
-      {savedPanel && <SectionCard label="Lab results" className="mt-5">
-        <p className="mb-3 text-sm text-muted-foreground">Saved as a lab panel</p>
-        <Link className={buttonVariants({ variant: "outline" })} to={`/labs/${encodeURIComponent(savedPanel.member_id)}?panel=${encodeURIComponent(savedPanel.id)}`}>Open saved panel</Link>
-      </SectionCard>}
-      {!savedPanel && savedPanels.isError && <div className="mt-4" role="alert">
-        <p className="text-sm text-destructive">Couldn't check saved lab panels. Try again.</p>
-        <Button variant="outline" onClick={() => void savedPanels.refetch()}>Try again</Button>
-      </div>}
+      {selectedDoc && familyId && <DocumentLabPanels familyId={familyId} doc={selectedDoc} state={linkedPanels} />}
       {labQ.isFetching && <p className="mt-4 text-sm text-muted-foreground" role="status">Looking for lab results…</p>}
       {canCreateLabPanel && canPreviewLabs && labQ.data && labQ.data.candidates.length > 0 && (
         <SectionCard label="Lab results" className="mt-5">
@@ -733,7 +720,7 @@ const importing = useFormWrite<{ documentId: string; entries: { key: string; pay
               <EmptyState
                 icon={<FileSearch />}
                 title={labQ.isFetching ? "Looking for lab results…" : labQ.data?.candidates.length ? "No vital signs found" : labQ.error ? "Lab results couldn't be checked" : "No results recognised"}
-                description={savedPanel ? "Lab results are saved in the linked panel above." : savedPanels.isError ? "Saved lab panels couldn't be checked. Try again before adding these results." : labQ.data?.candidates.length ? "Lab results are ready to review above." : "You can read the original document and add lab results by hand, linked to this report."}
+                description={hasSavedPanel ? "Lab results are saved in the linked panel above." : savedPanels.isError ? "Saved lab panels couldn't be checked. Try again before adding these results." : labQ.data?.candidates.length ? "Lab results are ready to review above." : "You can read the original document and add lab results by hand, linked to this report."}
               />
             ) : (
               <DividedList>
@@ -974,7 +961,7 @@ const importing = useFormWrite<{ documentId: string; entries: { key: string; pay
           scopeKey={reviewScope}
           isCurrent={isReviewCurrent}
           settling={refreshing || pinRead.isPending || pinRead.isFetching || extractQ.isFetching || labQ.isFetching}
-          panelSaved={confirmedPanel?.docId === docId}
+          panelSaved={linkedPanels.savedThisVisit}
           onRetire={() => setReviewPin(prev => (prev && prev.key === reviewScopeRef.current ? { ...prev, pin: retireReview(prev.pin) } : prev))}
           onRefresh={() => { void refreshSuggestions(); }}
           onReviewed={(out) => {

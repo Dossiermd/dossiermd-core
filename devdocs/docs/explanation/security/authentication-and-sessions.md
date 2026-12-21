@@ -76,6 +76,10 @@ each as a `start` and `finish` pair under `/auth/opaque/`.
   the wrapped keys.
 - **Second factors still apply.** An authenticator app or passkey is asked for after the OPAQUE
   step, as for a legacy sign-in.
+- **An email change rebuilds the credential.** The OPAQUE record is bound to the email, so the
+  device sends a new record for the new address, with the user keys rewrapped and the same key
+  pair, alongside the re-authentication proof. It applies only when the change does (after the
+  emailed code when verification is on), and any credential change in between voids it.
 - **The password rule is length only, checked in the app.** The server never sees the password,
   so the common-password list and the breach check below do not apply.
 - **An optional Secret Key.** An account can add a 120-bit Client Secret Key
@@ -391,7 +395,7 @@ off, and the account is active ([`_still_bound`](gh:app/services/password_reset_
 **The recovery phrase** is the 24-word phrase shown when a family is created
 ([`app/security/recovery.py`](gh:app/security/recovery.py)). It exists first to restore backups
 ([ADR-0010](/adr/0010-recovery-phrase-for-backups)), and it can also authenticate
-[`POST /auth/recover-account`](gh:app/api/auth.py#L4328) for someone who has lost their password
+[`POST /auth/recover-account`](gh:app/api/auth.py#L4651) for someone who has lost their password
 and access to their inbox. The request carries the owner's email address, the phrase and a new
 password, and needs nothing from the inbox. The phrase must unwrap a family's key, the login must
 be the one recorded as holding that phrase, the login must still own that family, and the phrase
@@ -410,7 +414,7 @@ no session: the person then signs in with the new password and any second factor
 Forgetting the password loses the key derived from it, so an OPAQUE reset carries a whole new
 credential: a new record, key pair and wrapped keys, and for each family the family keys wrapped to
 the new key pair, with a proof that the device held them
-([`opaque_reset_finish`](gh:app/api/opaque_auth.py#L2910-L2934)). The device can get those keys
+([`opaque_reset_finish`](gh:app/api/opaque_auth.py#L3372-L3395)). The device can get those keys
 from another of the person's signed-in devices, from the family's recovery phrase or from the
 72-hour recovery escrow. The server cannot tell which.
 
@@ -419,7 +423,12 @@ from another of the person's signed-in devices, from the family's recovery phras
   of a family's key and the reset carries no proof for that family, nothing is staged
   (`409 recovery_key_required`), so an inbox alone never replaces the only copy of a family's key.
 - **The recovery phrase** opens the family's standard and private keys, so a person holding it
-  can stage a reset for that family.
+  can supply them to a reset for that family. An owner who has lost both the password and the
+  inbox can also reset with only the phrase (`recovery_phrase` in place of the link, web `/recover`).
+  The server checks it once, by opening a recovery wrap of a family this login still owns and is
+  the named phrase holder of, and does not keep it; the phrase does reach the server for that
+  check. That reset is not held: it applies at once, ends every session and emails the owner.
+  Android opens this page in the browser; iOS has no entry for it yet.
 - **The 72-hour recovery escrow** is a separate service (`recovery-hsm`) that holds a copy of each
   family's standard keys, sealed so only it can open them, never `DK_Private`. A release starts a
   72-hour hold, inside the service, with a notice to the owner, and then re-seals the standard

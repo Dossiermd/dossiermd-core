@@ -47,6 +47,7 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from mnemonic import Mnemonic
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from app.security.opaque import normalize_recovery_key
 from app.services.cost_admission import run_kdf
 
 _NONCE_LEN = 12
@@ -74,8 +75,9 @@ def generate_recovery_code() -> str:
 
 
 def normalize_recovery_code(code: str) -> str:
-    """Canonical form: lowercase words separated by single spaces."""
-    return " ".join(code.lower().split())
+    """Canonical form: lowercase words separated by single spaces, by the one rule every
+    platform shares (``opaque.normalize_recovery_key``)."""
+    return normalize_recovery_key(code)
 
 
 def is_valid_recovery_code(code: str) -> bool:

@@ -60,13 +60,11 @@ one for one.
 
    ```bash
    cd web
-   npx openapi-typescript ../openapi.json -o src/lib/api.gen.ts
+   npm run gen:api
    cd ..
    ```
 
-   Do not use `npm run gen:api` in `web/`. It fetches the schema over HTTP
-   (`DM_OPENAPI_URL`, default `http://localhost:7400/openapi.json`), and the API refuses that path
-   in every environment, so the command fails.
+   `gen:api` runs `openapi-typescript` on `../openapi.json`. It needs no running service.
 
 4. Copy the web types to the operator console. The console uses the same contract:
 

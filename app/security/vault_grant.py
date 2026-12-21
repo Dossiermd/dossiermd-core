@@ -131,6 +131,28 @@ class VaultKeyBundle:
             self.priv_vault_private_seed[:] = b"\x00" * len(self.priv_vault_private_seed)
 
 
+def server_key_fingerprint(issuer_public_key: bytes, pub_recovery: bytes) -> str:
+    """``RFC4648-base32(SHA-256("dm-server-keys-v1|" || issuer_pk || pub_recovery))[:32]`` in
+    groups of four: what the web app's "Verify server security keys" dialog shows when the
+    server publishes a recovery key. Twin: ``serverKeyFingerprint`` in ``web/src/lib/tnoCrypto.ts``
+    (pinned by ``server_key_fingerprint_v1`` in ``tests/fixtures/tno_crypto_vectors_v1.json``)."""
+    if len(issuer_public_key) != 32:
+        raise ValueError("issuer public key must be 32 bytes")
+    if len(pub_recovery) != 1216:
+        raise ValueError("pub_recovery must be 1216 bytes")
+    digest = hashlib.sha256(b"dm-server-keys-v1|" + issuer_public_key + pub_recovery).digest()
+    raw = base64.b32encode(digest).decode("ascii")[:32]
+    return "-".join(raw[i : i + 4] for i in range(0, 32, 4))
+
+
+def server_key_dialog_value(issuer_public_key: bytes, pub_recovery: bytes | None) -> str:
+    """The value the web app's dialog shows: the fingerprint with a recovery key, else the
+    issuer key in base64url (``web/src/lib/vaultCustody.ts``)."""
+    if pub_recovery is None:
+        return _b64u_encode(issuer_public_key)
+    return server_key_fingerprint(issuer_public_key, pub_recovery)
+
+
 def _b64u_encode(raw: bytes) -> str:
     return base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
 

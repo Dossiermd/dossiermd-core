@@ -73,3 +73,4 @@ ds-bundle/
 # Local design exports and screenshots (root only).
 /*.html
 /*.png
+/node_modules/

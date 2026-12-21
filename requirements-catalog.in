@@ -1,9 +1,0 @@
-# Imports used by scripts/check_catalog_releases.py, constrained to the dev lock.
-# app.services.email (imported by app.services.catalog_releases) needs fastapi and redis;
-# app.config validates the sender with pydantic's EmailStr, which needs email-validator.
-email-validator>=2.0
-fastapi>=0.110
-httpx>=0.27
-pydantic-settings>=2.3
-redis>=5.0
-sqlalchemy[asyncio]>=2.0.30

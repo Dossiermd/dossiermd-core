@@ -151,7 +151,8 @@ The key service is the right choice for every Compose installation. Two other ba
 | `local` | The API and worker processes | You run the API outside Compose, for example with `uvicorn` on your machine. |
 | `vault` | HashiCorp Vault's transit engine | You already run Vault, and you start a new installation on it. |
 
-To use `vault`, or to stay on `local` under Compose, create a `docker-compose.override.yml` that
+To use `vault`, or to stay on `local` under Compose, create an override file ([Configure your
+installation](configure.md#how-dossiermd-reads-settings) explains how Compose reads one) that
 keeps the `kms` container from starting and sets the backend on both services:
 
 ```yaml

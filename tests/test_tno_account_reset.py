@@ -86,9 +86,13 @@ async def _reset(
     *,
     new_password: str = NEW_PASSWORD,
     keys: dict[str, tuple[bytes, bytes]] | None = None,
+    finish_authority: dict[str, str] | None = None,
+    between=None,
 ):
     """Run start + finish. ``keys`` maps a family id to (vault private seed, the key bundle
-    to wrap): what a device holding the recovery phrase or a released escrow can rebuild."""
+    to wrap): what a device holding the recovery phrase or a released escrow can rebuild.
+    The finish repeats a token or grant, never the phrase. ``finish_authority`` replaces what the
+    finish sends; ``between`` runs before it."""
     email = account["email"]
     blind_scalar, blinded = oprf_blind(new_password)
     started = await client.post(
@@ -136,6 +140,8 @@ async def _reset(
                 ),
             }
         )
+    if between is not None:
+        await between()
     finished = await client.post(
         "/auth/opaque/reset/finish",
         json={
@@ -145,7 +151,11 @@ async def _reset(
             "has_secret_key": False,
             **credential["body"],
             "family_keys": family_keys,
-            **authority,
+            **(
+                finish_authority
+                if finish_authority is not None
+                else {k: v for k, v in authority.items() if k != "recovery_phrase"}
+            ),
         },
     )
     return finished, credential, start

@@ -1589,6 +1589,8 @@ export const api = {
     country: Schemas["OpaqueRegisterStartIn"]["country"];
     acceptance: Schemas["AccountAcceptanceRequest"];
     strict_tno?: boolean;
+    /** A first-owner setup link's token (`bootstrap-owner`): opens a closed sign-up once. */
+    setup_token?: string | null;
   }): Promise<RegisterResponse | PendingOpaqueSignup | LegacySignupPending> => {
     const { blindScalar, blindedElementB64 } = await prepareOpaqueRegistration(
       params.password,
@@ -1601,6 +1603,7 @@ export const api = {
       family_name: params.family_name,
       country: params.country,
       acceptance: params.acceptance,
+      ...(params.setup_token ? { setup_token: params.setup_token } : {}),
     });
     if (isVerificationSent(startOut)) {
       // The password-era reply shape: only a server that is not in the new mode may be given
@@ -1618,7 +1621,9 @@ export const api = {
       blindScalar,
       startOut,
       strictTno: params.strict_tno,
-    }).catch((err: unknown) => {
+    }).then((built) =>
+      params.setup_token ? { ...built, finishIn: { ...built.finishIn, setup_token: params.setup_token } } : built,
+    ).catch((err: unknown) => {
       // A recovery key the pins do not accept: say so, rather than the form's generic line.
       throw err instanceof Error && err.message === SERVER_KEY_MISMATCH_MESSAGE ? custodyError(err, err.message) : err;
     });
@@ -1842,7 +1847,7 @@ export const api = {
       body: { email },
       auth: false,
     }),
-  changeEmail: (new_email: string, current_password: string, proof?: Pick<Schemas["ChangeEmailRequest"], "preauth_nonce" | "attempt_grant" | "totp_code" | "passkey_handle" | "passkey_assertion">) =>
+  changeEmail: (new_email: string, current_password: string, proof?: Pick<Schemas["ChangeEmailRequest"], "preauth_nonce" | "attempt_grant" | "totp_code" | "passkey_handle" | "passkey_assertion" | "opaque_ceremony_id" | "opaque_ke3" | "opaque_rebind">) =>
     // 202 + body when this server verifies new addresses; 204 (undefined) when it doesn't.
     request<Schemas["ChangeEmailStartOut"] | undefined>("/auth/change-email", {
       method: "POST",

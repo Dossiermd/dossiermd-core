@@ -17,7 +17,8 @@ to a tunnel.
 
 - `docker-compose.yml` is for local use on your own computer. It binds ports 7400 to 7402 to
   `127.0.0.1` only and serves plain HTTP, with no TLS. To reach DossierMD from other devices on
-  your network or from the internet, follow the server install, which puts it behind HTTPS.
+  your network or from the internet, follow the server install: it runs `compose.selfhost.yml`,
+  which puts DossierMD behind HTTPS with production settings.
 - Do not forward ports on your router to it, and do not edit the compose file to publish the
   ports on other interfaces: on Linux, Docker's port publishing bypasses host firewalls such as
   `ufw` and `firewalld`.
@@ -31,8 +32,8 @@ to a tunnel.
 installation by itself. You install and upgrade by hand, from a release tag, after checking its
 signature.
 
-The project's release workflow signs a map of each release (`release.json`: the tag and the
-commit it names) with [cosign](https://docs.sigstore.dev/cosign/system_config/installation/),
+The project's release workflow signs a map of each release (`release.json`: the tag, the commit
+it names and the digest of every image it published) with [cosign](https://docs.sigstore.dev/cosign/system_config/installation/),
 under the identity of that workflow at that tag, and attaches it to the release as
 `release-envelope.zip`. To check one you need cosign 3 or later, `jq`, `unzip` and a clone of
 this repository with the tags fetched (`git fetch --tags`). Download the asset with the GitHub
@@ -43,7 +44,7 @@ VERSION=v0.2.0   # the release you want
 gh release download "$VERSION" --repo Dossiermd/dossiermd-core --pattern release-envelope.zip
 unzip release-envelope.zip -d envelope
 SOURCE_SHA=$(jq -r .source_sha envelope/release.json)
-SIGNER=https://github.com/Dossiermd/dossiermd-core/.github/workflows/release-sign.yml@refs/tags/$VERSION
+SIGNER=https://github.com/Dossiermd/dossiermd-core/.github/workflows/publish-release.yml@refs/tags/$VERSION
 ISSUER=https://token.actions.githubusercontent.com
 
 # The map was signed by the release workflow for that tag, at that commit:
@@ -58,9 +59,10 @@ cosign verify-blob --bundle envelope/release.sigstore.json \
 git rev-parse "$VERSION^{commit}"            # must equal $SOURCE_SHA
 ```
 
-If any check fails, do not use the release. The project publishes no prebuilt images: a Compose
-installation builds its images from the checkout, so the commit is what you check.
-[Verify a release](devdocs/docs/how-to/security/verify-a-release.md) has the full steps.
+If any check fails, do not use the release. Each release also publishes signed images for amd64
+and arm64 at `ghcr.io/dossiermd/dossiermd-<name>`, which you can pull instead of building.
+[Verify a release](devdocs/docs/how-to/security/verify-a-release.md) has the full steps, including
+how to check an image.
 
 [Upgrade to a new release](devdocs/docs/how-to/self-hosting/upgrade.md) is the full procedure
 (back up first), and [Verify a release](devdocs/docs/how-to/security/verify-a-release.md)
@@ -99,7 +101,7 @@ encryption and auditability as essential architecture, not a feature:
   patient, a self-hoster, and a homelab enthusiast each get a fitting surface
   over one shared core. Crypto is never the price of entry.
 
-Read these before contributing:
+Read these before contributing, then [`CONTRIBUTING.md`](CONTRIBUTING.md):
 - [Design principles](devdocs/docs/explanation/design/design-principles.md) — progressive
   disclosure + backup/export as binding constraints.
 - [`SECURITY.md`](SECURITY.md) — threat model and the deliberate trade-off
@@ -157,6 +159,10 @@ computer only. Do not use it for real records; for those, follow
    with `0.0.0.0:` or `[::]:` means something changed the published ports (for example a
    `docker-compose.override.yml`); stop the stack.
 
+The web app and the console on 7401 and 7402 are built and served by the `edge` container, with
+the same security headers as a server install. Document uploads need the parser runner, which
+only `compose.selfhost.yml` starts.
+
 - API: http://localhost:7400 (its `/docs` page is switched off)
 - Patient web app: http://localhost:7401
 - Operator console: http://localhost:7402 (a **separate** admin app — its own login)
@@ -193,11 +199,11 @@ On macOS or Windows, prefer Docker; native development uses the unlocked fallbac
 on those platforms.
 
 ```bash
-python -m venv .venv && source .venv/bin/activate
-# Python 3.14 on Linux (amd64/arm64); install the committed hash locks first.
-pip install --require-hashes --no-deps -r requirements-build.txt
-pip install --require-hashes --no-deps --no-build-isolation -r requirements-dev.txt
-pip install --no-deps --no-build-isolation -e .       # local dev install
+# Python 3.14 on Linux (amd64/arm64), with uv at pyproject.toml's required-version.
+# Installs the committed hash lock (uv.lock) into .venv: the build backends first.
+uv sync --locked --only-group build
+uv sync --locked --extra dev --extra s3 --group build --no-build-isolation
+source .venv/bin/activate
 # Point DM_DATABASE_URL/DM_REDIS_URL at local services, set DM_MASTER_KEY.
 uvicorn app.main:app --no-proxy-headers --no-access-log --reload
 arq app.worker.main.WorkerSettings   # background worker, separate terminal

@@ -893,3 +893,38 @@ async def test_health_issue_worker_collects_before_returning_frames():
     assert len(result.samples) == 6 and len(result.issues) == 1
     assert result.issues[0].row == 8 and result.issues[0].value == "abc"
     assert result.errors == ("Row 8: 'abc' isn't a number.",)
+
+
+async def test_plain_http_reaches_only_a_private_sidecar(monkeypatch):
+    """A self-hosted parser is a sidecar on an internal Compose network, reached over HTTP
+    (ADR-0068); the opt-in still refuses public, metadata and loopback addresses."""
+    import asyncio
+    import socket
+
+    from app.services.net_guard import resolve_private_service_url
+
+    async def resolve(host, *args, **kwargs):
+        address = {"parser-runner": "172.19.0.2", "public": "8.8.8.8"}[host]
+        return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", (address, 8004))]
+
+    monkeypatch.setattr(asyncio.get_running_loop(), "getaddrinfo", resolve)
+    assert await resolve_private_service_url("http://parser-runner:8004", allow_http=True) == (
+        "172.19.0.2",
+    )
+    with pytest.raises(ValueError):
+        await resolve_private_service_url("http://parser-runner:8004")
+    for url in ("http://public:8004", "http://169.254.169.254", "http://127.0.0.1"):
+        with pytest.raises(ValueError):
+            await resolve_private_service_url(url, allow_http=True)
+
+
+def test_only_a_self_hosted_server_lets_the_parser_client_use_http(monkeypatch):
+    from app.config import get_settings
+    from app.services.parser_client import get_parser_client
+
+    settings = get_settings()
+    monkeypatch.setattr(settings, "parser_sandbox", True)
+    monkeypatch.setattr(settings, "deployment_kind", "self_hosted")
+    assert get_parser_client().allow_http is True
+    monkeypatch.setattr(settings, "deployment_kind", "hosted")
+    assert get_parser_client().allow_http is False

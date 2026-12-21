@@ -22,26 +22,31 @@ the reference says which.
 With Docker Compose, three things decide what a container sees:
 
 1. `.env` in the repository folder. The `api` and `worker` services load it whole.
-2. The `environment:` block of each service in [`docker-compose.yml`](gh:docker-compose.yml).
-   It wins over `.env`.
-3. Your own `docker-compose.override.yml`, which wins over both.
+2. The `environment:` block of each service in the Compose file: on a server
+   [`compose.selfhost.yml`](gh:compose.selfhost.yml), in development
+   [`docker-compose.yml`](gh:docker-compose.yml). It wins over `.env`.
+3. Your own override file, which wins over both. In development, Compose reads
+   `docker-compose.override.yml` beside the main file by itself. On a server, name it in `.env`
+   after the main file: `COMPOSE_FILE=compose.selfhost.yml:compose.override.yml`.
 
-The main file fixes some values on purpose. It points the API and the worker at the `db`,
-`redis`, `kms` and `ai` containers, sets the key-service backend, and blanks `DM_MASTER_KEY` on
-the API and the worker so that only the `kms` container holds it. Setting these in `.env` has no
-effect: `DM_DATABASE_URL`, `DM_REDIS_URL`, `DM_KMS_BACKEND`, `DM_KMS_SERVICE_URL`,
-`DM_AI_SERVICE_URL`, `DM_EMBEDDING_BACKEND`, `DM_DB_POOL_SIZE`, `DM_DB_MAX_OVERFLOW` and
-`DM_API_WORKERS`. To change one, override it per service:
+The Compose file fixes some values on purpose. It points the API and the worker at the `db`,
+`redis`, `kms` and parser-runner containers, sets the key-service backend, and blanks
+`DM_MASTER_KEY` on the API and the worker so that only the `kms` container holds it. On a server,
+it also fixes the production values (`DM_ENVIRONMENT`, `DM_SESSION_MODE`, the cookie and proxy
+rules) and builds every address from `DM_APP_HOST` and `DM_ADMIN_HOST`. Setting these in `.env`
+has no effect: `DM_DATABASE_URL`, `DM_REDIS_URL`, `DM_KMS_BACKEND`, `DM_KMS_SERVICE_URL`,
+`DM_PARSER_RUNNER_URL`, `DM_DB_POOL_SIZE` and `DM_DB_MAX_OVERFLOW`. To change one, override it
+per service:
 
 ```yaml
-# docker-compose.override.yml
+# compose.override.yml
 services:
   api:
     environment:
-      DM_API_WORKERS: "4"
+      DM_DB_POOL_SIZE: "20"
 ```
 
-After you change `.env` or an override, run `docker compose up -d`. Compose recreates the
+After you change `.env` or an override, run `docker compose up -d --wait`. Compose recreates the
 containers whose configuration changed.
 
 ## Production or development
@@ -71,6 +76,7 @@ check.
 | `DM_KMS_WORKER_TOKEN` | The worker's credential for the key service. | At least 32 characters, different from the API's token. |
 | `DM_KMS_PROBE_TOKEN` | The API's readiness-check credential. It can only wrap a block of zeros. | At least 32 characters, different from both other tokens. |
 | `DM_AI_SERVICE_TOKEN` | The API's and the worker's credential for the AI service. | At least 32 characters. |
+| `DM_PARSER_RUNNER_TOKEN` | The API's and the worker's credential for the parser runner. | At least 32 characters. |
 
 Generate the tokens and the JWT secret with
 `python3 -c "import secrets;print(secrets.token_urlsafe(48))"`. [Keep the master key in the KMS

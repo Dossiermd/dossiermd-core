@@ -16,13 +16,14 @@ export interface Question {
   id: string;
   legend: string;
   default: string;
+  when?: When;
   options: Option[];
 }
 export interface Field {
   id: string;
   label: string;
   default: string;
-  kind: "host" | "service" | "email" | "port" | "text" | "url";
+  kind: "host" | "email" | "port" | "text" | "url" | "version" | "ip";
   derive?: "emailFrom" | "smtpHost" | "termsUrl" | "privacyUrl";
   optional?: boolean;
   when?: When;
@@ -43,7 +44,7 @@ export interface FileTemplate {
   id: string;
   name: string;
   path: string;
-  language: "ini" | "yaml" | "caddy" | "text";
+  language: "ini" | "yaml" | "bash";
   when?: When;
   parts: Part[];
 }
@@ -60,12 +61,6 @@ export const FIELDS = data.fields as Field[];
 export const PLACEHOLDERS = data.placeholders as Placeholder[];
 const FILES = data.files as FileTemplate[];
 const CONSTANTS = data.constants as Record<string, string>;
-
-/** The Compose services a proxy's service name must not reuse. */
-const COMPOSE_SERVICES = new Set([
-  "api", "worker", "kms", "db", "redis", "ollama", "ai", "web", "admin", "clamav",
-  "clamav-update", "ollama-pull",
-]);
 
 export function defaultAnswers(): Answers {
   return Object.fromEntries(QUESTIONS.map((q) => [q.id, q.default]));
@@ -118,18 +113,21 @@ export function variables(inputs: Record<string, string>): Record<string, string
   return vars;
 }
 
+/** The files these answers produce. A file none of whose parts apply is left out. */
 export function render(answers: Answers, vars: Record<string, string>): RenderedFile[] {
-  return FILES.filter((file) => matches(file.when, answers)).map((file) => {
+  return FILES.filter((file) => matches(file.when, answers)).flatMap((file) => {
     const lines = file.parts.filter((p) => matches(p.when, answers)).flatMap((p) => p.lines);
+    if (lines.length === 0) return [];
     const text = `${lines.join("\n")}\n`.replace(/\{\{(\w+)\}\}/g, (_, name: string) => vars[name] ?? "");
-    return { id: file.id, name: file.name, path: file.path, language: file.language, text };
+    return [{ id: file.id, name: file.name, path: file.path, language: file.language, text }];
   });
 }
 
 const HOST = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
-const SERVICE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 const EMAIL = /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/;
-const URL = /^https?:\/\/[^\s"'<>#]+$/;
+const URL = /^https?:\/\/[^\s"'<>#$\\]+$/;
+const VERSION = /^\d{1,4}\.\d{1,4}\.\d{1,4}$/;
+const IPV4 = /^(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)$/;
 
 /** A plain-language problem with one typed value, or null. Empty inputs use the default. */
 export function fieldError(field: Field, raw: string, vars: Record<string, string>): string | null {
@@ -144,10 +142,6 @@ export function fieldError(field: Field, raw: string, vars: Record<string, strin
         return "The console needs its own name, different from the web app's.";
       }
       return null;
-    case "service":
-      if (!SERVICE.test(value)) return "Use lowercase letters, digits and hyphens.";
-      if (COMPOSE_SERVICES.has(value)) return `"${value}" is already a DossierMD service. Choose another name.`;
-      return null;
     case "email":
       return EMAIL.test(value) ? null : "Use an address such as dossiermd@example.com.";
     case "port": {
@@ -156,8 +150,12 @@ export function fieldError(field: Field, raw: string, vars: Record<string, strin
     }
     case "url":
       return URL.test(value) ? null : "Use a full address that starts with https://.";
+    case "version":
+      return VERSION.test(value) ? null : "Use a release number such as 0.2.0, without the v.";
+    case "ip":
+      return IPV4.test(value) ? null : "Use the server's IPv4 address, such as 192.168.1.20.";
     case "text":
-      return /[#"'\\]/.test(value) ? "Leave out #, quotes and backslashes: .env would read them differently." : null;
+      return /[#"'\\$]/.test(value) ? "Leave out #, $, quotes and backslashes: .env would read them differently." : null;
   }
 }
 

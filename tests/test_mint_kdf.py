@@ -130,6 +130,9 @@ ALLOWED_PRIMITIVE_SITES = {
     # run_kdf's lane.
     ("app/security/boundary.py", "_wrap_v3_recovery_sync", "wrap_recovery_v4"),
     ("app/backup/archive.py", "_unwrap_v3_recovery_sync", "unwrap_recovery_v4"),
+    # Phrase-only OPAQUE reset: the per-family try, run inside one operation handed to
+    # run_kdf by _phrase_authority.
+    ("app/api/opaque_auth.py", "_try_phrase", "unwrap_recovery_v4"),
 }
 
 

@@ -2,31 +2,34 @@ name: Warm CI caches
 
 # Pull request jobs can restore only the caches their own pull request saved and those saved on
 # the default branch, and no CI lane runs on the default branch. So until this workflow existed
-# every pull request started from an empty pip, npm and Gradle cache, and the Gradle one was
+# every pull request started from an empty Python, npm and Gradle cache, and the Gradle one was
 # never saved at all (setup-gradle saves only on the default branch).
 #
 # This saves each cache on the default branch, under the key the pull request jobs ask for:
 #
-#   * pip  — setup-python's key: Python 3.14 and the hash of requirements*.txt (backend.yml and
-#            the other Python lanes use the same `cache-dependency-path`).
+#   * uv   — setup-uv's key: Python 3.14 and the hash of every uv.lock (backend.yml and the
+#            other Python lanes use the same `cache-dependency-glob`).
 #   * npm  — setup-node's key: the hash of the exact `cache-dependency-path` list. One entry per
 #            list the lanes use (web.yml; viewer-gate.yml and clinical-correctness-gate.yml).
 #            devdocs' is saved by docs-pages.yml, which already runs on the default branch.
-#   * Gradle — setup-gradle restores the newest entry saved by a job with the same id, so the job
-#            below is named `android` like android.yml's. It resolves the dependencies and
-#            compiles the app and its unit tests, not the ~100 min test run.
+#   * Gradle — setup-gradle restores the newest entry saved by a job with the same id, else the
+#            newest on the same OS, so every Gradle job of android.yml starts from the one saved
+#            here (named `android` like android.yml's first job). It resolves the dependencies,
+#            lints, assembles and compiles the app and its unit tests with the build cache on, so
+#            the Gradle home it saves holds the build cache too (caches/build-cache-1): a pull
+#            request's job takes every task whose inputs it did not change from there.
 #
-# It runs when a lock file changes on the default branch, twice a week (GitHub evicts a cache
-# nobody read for seven days), and by hand.
+# It runs when a lock file or the Android sources change on the default branch (so the build
+# cache follows main), twice a week (GitHub evicts a cache nobody read for seven days), and by
+# hand.
 
 on:
   push:
     branches: [main]
     paths:
-      - "requirements*.txt"
+      - "**/uv.lock"
       - "**/package-lock.json"
-      - "android/**/*.kts"
-      - "android/gradle/**"
+      - "android/**"
       - ".github/workflows/cache-warm.yml"
   schedule:
     - cron: "17 4 * * 1,4"
@@ -40,8 +43,8 @@ permissions:
   contents: read
 
 jobs:
-  pip:
-    name: pip
+  uv:
+    name: uv
     # This job reads no secrets — keep it that way.
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -52,11 +55,15 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.14"
-          cache: pip
-          cache-dependency-path: requirements*.txt
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.14"
+          activate-environment: true
+          require-checksums: true
+          cache-dependency-glob: "**/uv.lock"
       - run: |
-          pip install --require-hashes --no-deps -r requirements-build.txt
-          pip install --require-hashes --no-deps -r requirements-dev.txt --no-build-isolation
+          uv sync --locked --only-group build
+          uv sync --locked --extra dev --extra s3 --group build --no-build-isolation --no-install-project
 
   npm:
     name: npm (${{ matrix.name }})
@@ -93,7 +100,7 @@ jobs:
     # The same job id as android.yml's job: setup-gradle restores by job id.
     name: Gradle
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -107,9 +114,10 @@ jobs:
           # android.yml explains why the retired `tools` package is left out.
           packages: platform-tools
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
-      - name: Resolve dependencies and compile the app and its unit tests
+      - name: Resolve dependencies, lint, assemble and compile the app and its unit tests
         working-directory: android
+        # Separate runs, as in android.yml: together they do not fit the runner's memory.
         run: |
           chmod +x ./gradlew
-          ./gradlew --no-daemon assembleDebug
-          ./gradlew --no-daemon compileDebugUnitTestKotlin
+          ./gradlew --no-daemon --build-cache lintDebug assembleDebug
+          ./gradlew --no-daemon --build-cache compileDebugUnitTestKotlin

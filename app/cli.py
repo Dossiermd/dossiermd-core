@@ -32,7 +32,7 @@ from typing import IO, Any
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app import operator_cli, secops_cli
+from app import operator_cli, secops_cli, selfhost_cli
 from app.backup.archive import create_backup_archive
 from app.db import SessionLocal
 from app.export.exporter import export_family
@@ -2074,6 +2074,7 @@ def build_parser() -> argparse.ArgumentParser:
     # Operator console realm: create-admin, issue-admin-enrollment, reset-admin-factor.
     operator_cli.add_parsers(sub)
     secops_cli.add_parsers(sub)
+    selfhost_cli.add_parsers(sub)
 
     p_off = sub.add_parser("import-off", help="bulk-import an Open Food Facts CSV/JSONL export")
     p_off.add_argument("--file", required=True, help="path/URL to the .csv[.gz] or .jsonl[.gz]")
@@ -2356,6 +2357,12 @@ def _dispatch(args: argparse.Namespace) -> None:
         try:
             asyncio.run(operator_cli.COMMANDS[args.command](args))
         except operator_cli.OperatorCliError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            raise SystemExit(1) from None
+    elif args.command in selfhost_cli.COMMANDS:
+        try:
+            asyncio.run(selfhost_cli.COMMANDS[args.command](args))
+        except selfhost_cli.SelfHostCliError as exc:
             print(f"error: {exc}", file=sys.stderr)
             raise SystemExit(1) from None
     elif args.command == "secops":

@@ -19,10 +19,11 @@ import {
 import styles from "./ConfigGenerator.module.css";
 
 /**
- * The configuration generator on "Generate your configuration files". The reader answers a few
- * questions and gets the .env, the Compose override and the Caddyfile (or the rules for their
- * own proxy). Everything happens in the browser: nothing is sent anywhere, and no secret is
- * generated here. Without JavaScript it renders the files for the default answers.
+ * The quick-start builder on "Generate your configuration files". The reader answers a few
+ * questions and gets the .env that compose.selfhost.yml reads, a compose.override.yml when a
+ * choice needs one, and the commands to run. Everything happens in the browser: nothing is sent
+ * anywhere, and no secret is generated here. Without JavaScript it renders the files for the
+ * default answers.
  */
 /** Fields start filled in with their default, except the ones that follow the web app address. */
 function initialInputs(): Record<string, string> {
@@ -75,7 +76,7 @@ export default function ConfigGenerator(): ReactNode {
               {groupFields(["appHost", "adminHost"]).map(fieldInput)}
             </fieldset>
 
-            {QUESTIONS.map((question) => (
+            {QUESTIONS.filter((question) => matches(question.when, answers)).map((question) => (
               <fieldset key={question.id} className={styles.group}>
                 <legend className={styles.legend}>{question.legend}</legend>
                 <div className={styles.options}>
@@ -315,10 +316,8 @@ function FileBar({
   canCopy: boolean;
   showName?: boolean;
 }) {
-  // As text/plain, Chrome saves "Caddyfile" as "Caddyfile.txt"; a name with a text extension
-  // keeps it. No type keeps the leading dot of ".env": browsers drop it, and the page says so.
-  const type = /\.(ya?ml|txt)$/.test(file.name) ? "text/plain;charset=utf-8" : "application/octet-stream";
-  const href = `data:${type},${encodeURIComponent(file.text)}`;
+  // No type keeps the leading dot of ".env": browsers drop it, and the page says so.
+  const href = `data:application/octet-stream,${encodeURIComponent(file.text)}`;
   return (
     <div className={styles.bar}>
       <div className={styles.barText}>
@@ -349,51 +348,19 @@ function withPlaceholders(text: string, key: string): ReactNode[] {
   );
 }
 
-/** A small, fixed highlighter: comments, keys and placeholders. */
-function highlight(line: string, language: RenderedFile["language"], key: string): ReactNode {
+/** A small, fixed highlighter: comments, .env keys and placeholders. */
+function highlight(line: string, key: string, language: RenderedFile["language"]): ReactNode {
   const trimmed = line.trimStart();
   if (trimmed.startsWith("#")) return <span className={styles.tComment}>{line}</span>;
-  if (language === "ini") {
-    const eq = line.indexOf("=");
-    if (eq > 0) {
-      return (
-        <>
-          <span className={styles.tKey}>{line.slice(0, eq)}</span>
-          <span className={styles.tPunct}>=</span>
-          {withPlaceholders(line.slice(eq + 1), key)}
-        </>
-      );
-    }
-  }
-  if (language === "yaml") {
-    const m = /^(\s*)([\w.-]+)(:)(.*)$/.exec(line);
-    if (m) {
-      return (
-        <>
-          {m[1]}
-          <span className={styles.tKey}>{m[2]}</span>
-          <span className={styles.tPunct}>{m[3]}</span>
-          <span className={styles.tValue}>{m[4]}</span>
-        </>
-      );
-    }
-    return <span className={styles.tValue}>{line}</span>;
-  }
-  if (language === "caddy") {
-    const m = /^(\s*)(\S+)(.*)$/.exec(line);
-    if (m) {
-      const isSite = m[1] === "" && m[3].trim() === "{";
-      return (
-        <>
-          {m[1]}
-          <span className={isSite ? styles.tSite : m[2].startsWith("@") ? styles.tValue : styles.tKey}>{m[2]}</span>
-          {m[3]}
-        </>
-      );
-    }
-  }
-  if (language === "text" && line && !line.startsWith(" ")) {
-    return <span className={styles.tSite}>{line}</span>;
+  const eq = language === "ini" ? line.indexOf("=") : -1;
+  if (eq > 0) {
+    return (
+      <>
+        <span className={styles.tKey}>{line.slice(0, eq)}</span>
+        <span className={styles.tPunct}>=</span>
+        {withPlaceholders(line.slice(eq + 1), key)}
+      </>
+    );
   }
   return withPlaceholders(line, key);
 }
@@ -413,7 +380,7 @@ function Code({ file }: { file: RenderedFile }) {
           const fresh = before !== null && !before.has(line) && line.trim() !== "";
           return (
             <span key={`${i}:${line}`} className={clsx(styles.line, fresh && styles.fresh)}>
-              {highlight(line, file.language, `${i}`)}
+              {highlight(line, `${i}`, file.language)}
             </span>
           );
         })}
@@ -441,7 +408,7 @@ function Placeholders({
       <p className={styles.fillIntro}>
         The page does not make secrets for you. Run each command on your own computer or on the
         server, and paste the result in place of the value. Until you replace the secrets, the API
-        and the key service refuse to start.
+        and the key service refuse to start. Each tab above counts the values it still needs.
       </p>
       <ul className={styles.fillList}>
         {open.map((p) => (

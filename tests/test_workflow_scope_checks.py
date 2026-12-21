@@ -67,7 +67,7 @@ def test_patient_formatting_guard_runs_before_scope_and_expensive_setup(filename
     scope = next(step for step in steps if step.get("id") == "scope")
     assert steps.index(guard) < steps.index(scope)
     assert not any(
-        "pip install" in step.get("run", "") or "npm ci" in step.get("run", "")
+        any(tool in step.get("run", "") for tool in ("pip install", "uv sync", "npm ci"))
         for step in steps[: steps.index(guard)]
     )
 
@@ -127,24 +127,17 @@ def test_backend_scope_separates_dependency_changes_and_fails_open(tmp_path) -> 
         # The workflow that runs every lane runs the whole suite; other CI files run a subset
         # (test_backend_scope_runs_only_client_readers_for_a_client_only_change).
         (".github/workflows/ci.yml", "true", "pull_request", False, "true", "false"),
-        (".githooks/pre-commit", "true", "pull_request", False, "true", "false"),
+        ("lefthook.yml", "true", "pull_request", False, "true", "false"),
         ("sha-local-artifact", "true", "pull_request", False, "true", "false"),
         ("unrelated/sha-local-artifact", "true", "pull_request", False, "false", "false"),
     ]
     dependencies = [
-        "requirements.txt",
-        "requirements-dev.txt",
-        "requirements-build.in",
-        "requirements-lock-tools.in",
-        "requirements-sast.txt",
-        "requirements-audit.in",
-        "requirements-catalog.txt",
+        "uv.lock",
         "pyproject.toml",
-        "python-lock.toml",
-        "ai/requirements.txt",
-        "ai/requirements.lock.txt",
-        "kms/requirements.txt",
-        "kms/requirements.lock.txt",
+        "ai/pyproject.toml",
+        "kms/pyproject.toml",
+        "scripts/sast/pyproject.toml",
+        "scripts/sast/uv.lock",
         "scripts/lock_python.py",
         "Dockerfile",
         "ai/Dockerfile",
@@ -371,6 +364,10 @@ def test_the_backend_check_holds_the_floor_over_every_shard() -> None:
     # The floor is pyproject's fail_under; only a client-only subset turns it off.
     assert '[ -z "$TESTS" ] || floor="--fail-under=0"' in combine["run"]
     assert "coverage report $floor" in combine["run"]
+    # coverage xml exits 2 below fail_under as well, so it must take the same floor,
+    # or every subset run fails on the full-suite floor.
+    assert "coverage xml $floor" in combine["run"]
+    assert re.search(r"^\s*coverage xml\s*$", combine["run"], re.MULTILINE) is None
 
 
 @pytest.mark.parametrize(
@@ -571,13 +568,15 @@ CI_LANES = {
     "api-compat": "api-compat-gate.yml",
     "secret-scan": "secret-scan.yml",
     "sharing-portability": "sharing-portability-browser-gate.yml",
+    "lint": "lint.yml",
     "web-browser": "web-browser.yml",
     "browser-session-policy": "browser-session-policy.yml",
+    "selfhost": "selfhost.yml",
     "clinical": "clinical-correctness-gate.yml",
 }
 # The lanes that start the whole app and skip when scripts/ci_changes.py says nothing the app runs
 # changed. Every other lane decides for itself (its scope step) and only skips drafts here.
-APP_LANES = {"web-browser", "browser-session-policy"}
+APP_LANES = {"web-browser", "browser-session-policy", "selfhost"}
 # An extension tree's own pull_request gates, listed beside its tests.
 try:
     _EXTENSION_PR_GATES = extension_tests("ci_inputs").PR_GATES
@@ -778,7 +777,7 @@ def test_browser_session_gate_uses_locked_local_harness_and_failure_only_artifac
     assert any(step.get("with", {}).get("python-version") == "3.14" for step in steps)
     assert any(step.get("with", {}).get("node-version") == "24" for step in steps)
     script = "\n".join(step.get("run", "") for step in steps)
-    assert "--require-hashes --no-deps" in script
+    assert "uv sync --locked" in script
     assert "scripts/run_browser_sessions.mjs" in script
     assert "DM_SESSION_E2E_PROFILE" in job["env"]
     # The stack is throwaway, so failure traces are uploaded: SHA-pinned, failure-only, short-lived.
@@ -911,7 +910,7 @@ def test_sharing_browser_scope_and_safe_runtime(tmp_path):
     assert cleanup["if"] == "always() && steps.scope.outputs.run == 'true'"
     scripts = "\n".join(step.get("run", "") for step in steps)
     assert "/health/ready" in scripts and "--no-access-log --no-proxy-headers" in scripts
-    assert "--require-hashes --no-deps" in scripts
+    assert "uv sync --locked" in scripts
     assert "npm --prefix shared ci" in scripts and "npm --prefix web ci" in scripts
     assert "npm run build:shared" in scripts
     assert job["env"]["DM_DEPLOYMENT_KIND"] == "self_hosted"
@@ -936,8 +935,7 @@ def test_sharing_browser_scope_and_safe_runtime(tmp_path):
         "web/e2e/package-lock.json",
         "web/package-lock.json",
         "shared/package-lock.json",
-        "requirements-dev.txt",
-        "requirements-build.txt",
+        "uv.lock",
         "pyproject.toml",
         "package-lock.json",
         ".github/workflows/sharing-portability-browser-gate.yml",
@@ -987,7 +985,7 @@ def test_decimal_guard_runs_before_scope_and_setup(filename, job):
     assert "if" not in guard and "continue-on-error" not in guard
     assert steps.index(guard) < next(i for i, step in enumerate(steps) if step.get("id") == "scope")
     assert not any(
-        "pip install" in step.get("run", "") or "npm ci" in step.get("run", "")
+        any(tool in step.get("run", "") for tool in ("pip install", "uv sync", "npm ci"))
         for step in steps[: steps.index(guard)]
     )
 

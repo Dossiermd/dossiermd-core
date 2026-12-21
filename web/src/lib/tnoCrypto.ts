@@ -772,14 +772,22 @@ export async function unwrapUserPrivateBundle(
 export const RECOVERY_WRAP_V4_VERSION = 0x04;
 export const RECOVERY_WRAP_V4_BLOB_LEN = 1 + 16 + 12 + 128 + 16; // 173 bytes
 
+// One rule for a typed or pasted recovery phrase on every platform: server
+// `app/security/opaque.py` `normalize_recovery_key` ↔ Android `TnoCrypto.normalizeRecoveryKey`
+// ↔ iOS `TnoCrypto.normalizeRecoveryKey`, pinned by `recovery_phrase_normalization` in
+// tests/fixtures/tno_crypto_vectors_v1.json. NFKC, then split on this explicit separator set
+// (Unicode White_Space plus U+200B and the byte-order mark U+FEFF; never `\s`, whose set
+// differs per language) and drop empty words, then lowercase ASCII A-Z only.
+const RECOVERY_PHRASE_SEPARATORS =
+  /[\t\n\v\f\r \u0085\u00a0\u1680\u2000-\u200b\u2028\u2029\u202f\u205f\u3000\ufeff]+/;
+
 export function normalizeRecoveryKey(recoveryKey: string): string {
   return recoveryKey
     .normalize("NFKC")
-    .trim()
-    .toLowerCase()
-    .split(/\s+/)
+    .split(RECOVERY_PHRASE_SEPARATORS)
     .filter(Boolean)
-    .join(" ");
+    .join(" ")
+    .replace(/[A-Z]/g, (c) => c.toLowerCase());
 }
 
 export async function wrapVaultToRecoveryKey(params: {

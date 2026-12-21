@@ -1095,13 +1095,33 @@ enum TnoCrypto {
 
     // MARK: - Recovery Key Wrap (`0x04` Argon2id, 173 B)
 
+    // One rule for a typed or pasted recovery phrase on every platform: server
+    // `app/security/opaque.py` `normalize_recovery_key` ↔ web `tnoCrypto.ts` `normalizeRecoveryKey`
+    // ↔ Android `TnoCrypto.normalizeRecoveryKey`, pinned by `recovery_phrase_normalization` in
+    // tests/fixtures/tno_crypto_vectors_v1.json. NFKC, then split on this explicit separator set
+    // (Unicode White_Space plus U+200B and the byte-order mark U+FEFF; never `isWhitespace`,
+    // whose set differs per language) and drop empty words, then lowercase ASCII A-Z only.
+    // It works on Unicode scalars: a Character can join a separator to a following combining mark.
+    private static let recoveryPhraseSeparators: Set<UInt32> =
+        Set<UInt32>([0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x20, 0x85, 0xA0, 0x1680, 0x2028, 0x2029, 0x202F, 0x205F, 0x3000, 0xFEFF])
+            .union(0x2000...0x200B)
+
     static func normalizeRecoveryKey(_ key: String) -> String {
-        key
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .lowercased()
-            .split(whereSeparator: { $0.isWhitespace })
-            .joined(separator: " ")
-            .precomposedStringWithCompatibilityMapping
+        var out = String.UnicodeScalarView()
+        var gap = false
+        for scalar in key.precomposedStringWithCompatibilityMapping.unicodeScalars {
+            if recoveryPhraseSeparators.contains(scalar.value) {
+                gap = !out.isEmpty
+                continue
+            }
+            if gap {
+                out.append(" ")
+                gap = false
+            }
+            let isAsciiUpper = (0x41...0x5A).contains(scalar.value)
+            out.append(isAsciiUpper ? Unicode.Scalar(UInt8(scalar.value + 0x20)) : scalar)
+        }
+        return String(out)
     }
 
     static func wrapRecoveryKeyV4(

@@ -335,6 +335,34 @@ class TnoCryptoTest {
     }
 
     @Test
+    fun recoveryPhraseNormalisationMatchesTheSharedVectors() {
+        val block = loadVectors().getAsJsonObject("recovery_phrase_normalization")
+        val cases = block.getAsJsonArray("cases")
+        assertTrue(cases.size() > 0)
+        for (case in cases) {
+            val c = case.asJsonObject
+            assertEquals(
+                c.get("name").asString,
+                c.get("normalized").asString,
+                TnoCrypto.normalizeRecoveryKey(c.get("input").asString),
+            )
+        }
+        // A phrase pasted from a file with a byte-order mark opens the golden wrap.
+        val rw4 = loadVectors().getAsJsonObject("recovery_wrap_v4")
+        val pasted = "\uFEFF" + rw4.get("recovery_key").asString.uppercase().replace(" ", "\u00A0") + "\r\n"
+        assertEquals(
+            rw4.get("raw_128").asString,
+            TnoCrypto.bytesToHex(
+                TnoCrypto.unwrapRecoveryV4(
+                    recoveryKey = pasted,
+                    familyId = rw4.get("family_id").asString,
+                    blob = TnoCrypto.hexToBytes(rw4.get("wrapped_hex").asString),
+                ),
+            ),
+        )
+    }
+
+    @Test
     fun base64DecodeAndSecretKeyHelpers() {
         val raw = byteArrayOf(0xfb.toByte(), 0xff.toByte(), 0xfe.toByte(), 0x01, 0x02)
         val stdB64 = Base64.getEncoder().encodeToString(raw) // "+//+AQI="

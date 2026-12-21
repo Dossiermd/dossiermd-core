@@ -5,12 +5,13 @@ import com.dossiermd.data.LabPanelOut
 import com.dossiermd.ui.DocumentLabReview
 import com.dossiermd.ui.autoFlag
 import com.dossiermd.ui.extractionNote
-import com.dossiermd.ui.extractionPrompt
 import com.dossiermd.ui.SeedRange
 import com.dossiermd.ui.seedRange
 import com.dossiermd.ui.suggestedRangeIn
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import com.google.gson.JsonParser
+import java.io.File
 import org.junit.Test
 
 /**
@@ -46,9 +47,20 @@ class DocumentExtractionNoteTest {
         org.junit.Assert.assertTrue(review.canCreate)
         review = review.saved(panel).copy(panels = emptyList())
         org.junit.Assert.assertFalse(review.canCreate)
-        assertEquals("panel1", review.savedPanel?.id)
+        assertEquals(listOf("panel1"), review.linked.map { it.id })
         org.junit.Assert.assertFalse(DocumentLabReview("d1", listOf(panel)).canCreate)
         org.junit.Assert.assertTrue(DocumentLabReview("other", listOf(panel)).canCreate)
+    }
+
+    @Test
+    fun `every panel linked to the document is listed once, whoever it belongs to`() {
+        val mine = LabPanelOut("p1", "m1", "d1", "custom", "Mine", "2026-09-01")
+        val theirs = LabPanelOut("p2", "m2", "d1", "custom", "Theirs", "2026-09-01")
+        val other = LabPanelOut("p3", "m1", "d2", "custom", "Other", "2026-09-01")
+        val review = DocumentLabReview("d1", listOf(mine, theirs, other)).saved(theirs.copy(panel_name = "Theirs edited"))
+        assertEquals(listOf("p1", "p2"), review.linked.map { it.id })
+        org.junit.Assert.assertTrue(review.canAddAnother)
+        org.junit.Assert.assertFalse(DocumentLabReview("d1").canAddAnother)
     }
     @Test
     fun `review ranges use the reported unit or remain blank`() {
@@ -61,40 +73,27 @@ class DocumentExtractionNoteTest {
         assertEquals(5.7, suggestedRangeIn("hba1c", 5.7, null, "%", "%")!!.first!!, 0.0)
     }
 
-    private fun doc(count: Int, reviewedAt: String? = null) = DocumentOut(
-        id = "d1",
-        member_id = "m1",
-        filename = "labs.pdf",
-        content_type = "application/pdf",
-        document_type = "lab_report",
-        extracted_count = count,
-        parse_status = "parsed",
-        extraction_reviewed_at = reviewedAt,
-    )
-
+    // TWIN: web DocumentExtractionNote.test.ts ↔ iOS DocumentExtractionNoteTests, all on
+    // tests/fixtures/document_extraction_note_v1.json. A letter with no suggestions never reads as
+    // a failed lab report, and a review is named by its method.
     @Test
-    fun `empty parse offers a next step`() {
-        assertEquals("Text read. No results recognised. You can add lab results by hand.", extractionNote(doc(0)))
-        assertEquals("Text read. No results recognised. Review this document or add lab results by hand.", extractionPrompt(doc(0)))
-    }
-
-    @Test
-    fun `unavailable extraction offers manual entry rather than implying failure`() {
-        assertEquals("Automatic suggestions aren't available here. You can add lab results by hand.", extractionNote(doc(3), false))
-        assertNull(extractionNote(doc(0).copy(exclude_from_processing = true)))
-        assertNull(extractionNote(doc(0).copy(parse_status = "pending")))
-    }
-
-    @Test
-    fun `found readings invite a review`() {
-        assertEquals("3 reading(s) found", extractionNote(doc(3)))
-        assertEquals("3 candidate reading(s) — open Extract to review.", extractionPrompt(doc(3)))
-    }
-
-    @Test
-    fun `reviewed readings stop inviting one`() {
-        val reviewed = doc(3, reviewedAt = "2026-09-30T10:00:00Z")
-        assertEquals("3 reading(s) reviewed", extractionNote(reviewed))
-        assertEquals("3 reading(s) reviewed — open Extract to see them again.", extractionPrompt(reviewed))
+    fun `the note follows the shared table`() {
+        val file = sequenceOf(File("../tests/fixtures/document_extraction_note_v1.json"), File("../../tests/fixtures/document_extraction_note_v1.json"))
+            .first { it.exists() }
+        val cases = JsonParser.parseString(file.readText()).asJsonObject.getAsJsonArray("cases").map { it.asJsonObject }
+        org.junit.Assert.assertTrue(cases.size >= 10)
+        cases.forEach { c ->
+            fun str(key: String) = c[key]?.takeUnless { it.isJsonNull }?.asString
+            val doc = DocumentOut(
+                id = "d1", member_id = "m1", filename = "file.pdf", content_type = "application/pdf",
+                document_type = c["document_type"].asString,
+                extracted_count = c["extracted_count"].asInt,
+                parse_status = c["parse_status"].asString,
+                exclude_from_processing = c["exclude_from_processing"].asBoolean,
+                extraction_reviewed_at = if (c["reviewed"].asBoolean) "2026-09-02T10:00:00Z" else null,
+                extraction_review_method = str("method"),
+            )
+            assertEquals(c["id"].asString, str("expected"), extractionNote(doc))
+        }
     }
 }

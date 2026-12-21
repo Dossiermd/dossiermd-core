@@ -9,7 +9,7 @@ description: "A release of the public code is a version tag in the public reposi
 
 # ADR-0064: Public releases are signed in the public repository, from the release tag
 
-- **Status:** Accepted
+- **Status:** Superseded by [ADR-0069](/adr/0069-signed-multi-architecture-release-images)
 - **Date:** 2026-12-13
 - **Deciders:** Project owner
 

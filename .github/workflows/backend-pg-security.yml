@@ -70,16 +70,19 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.14"
-          cache: pip
-          cache-dependency-path: requirements*.txt
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.14"
+          activate-environment: true
+          require-checksums: true
+          cache-dependency-glob: "**/uv.lock"
       - name: Install hash-locked test environment
         run: |
-          pip install --require-hashes --no-deps -r requirements-build.txt
-          pip install --require-hashes --no-deps --no-build-isolation -r requirements-dev.txt
+          uv sync --locked --only-group build
+          uv sync --locked --extra dev --extra s3 --group build --no-build-isolation --no-editable
           extension="$(python3 scripts/load_extension_env.py --get DM_EXTENSION_DIR)"
-          if [ -n "$extension" ]; then pip install --require-hashes --no-deps -r "$extension/backend/requirements-extension.txt"; fi
-          pip install --no-deps --no-build-isolation .
-          if [ -n "$extension" ]; then pip install --no-deps --no-build-isolation "./$extension"; fi
+          if [ -n "$extension" ]; then uv pip install --require-hashes --no-deps -r "$extension/backend/requirements-extension.txt"; fi
+          if [ -n "$extension" ]; then uv pip install --no-deps --no-build-isolation "./$extension"; fi
       # The hosted runner image left 7.5 GB free, and every restore reserves its 10 GiB spool with
       # posix_fallocate before a container starts, so all 28 restore cases refused with
       # runner_unavailable. Remove preinstalled toolchains this job never uses (no network).
@@ -153,8 +156,10 @@ jobs:
                   out.write(f"dossiermd-parser-remap:{start}:65536\n")
           PYSETUP
           sudo mkdir -p /run/dossiermd-parser-engine
+          # The log stays the runner's own file, so the redirect deliberately runs without sudo.
+          # shellcheck disable=SC2024
           sudo dockerd --config-file deploy/parser-runner/daemon.json --data-root /var/lib/dossiermd-parser-test --exec-root /run/dossiermd-parser-engine/exec --pidfile /run/dossiermd-parser-engine/pid --bridge=none --iptables=false --ip-forward=false --ip-masq=false > /tmp/parser-daemon.log 2>&1 &
-          for attempt in $(seq 1 60); do
+          for _ in $(seq 1 60); do
             if sudo docker --host unix:///run/dossiermd-parser-engine/docker.sock info > /dev/null 2>&1; then break; fi
             sleep 1
           done
@@ -276,16 +281,19 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.14"
-          cache: pip
-          cache-dependency-path: requirements*.txt
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.14"
+          activate-environment: true
+          require-checksums: true
+          cache-dependency-glob: "**/uv.lock"
       - name: Install hash-locked test environment
         run: |
-          pip install --require-hashes --no-deps -r requirements-build.txt
-          pip install --require-hashes --no-deps --no-build-isolation -r requirements-dev.txt
+          uv sync --locked --only-group build
+          uv sync --locked --extra dev --extra s3 --group build --no-build-isolation --no-editable
           extension="$(python3 scripts/load_extension_env.py --get DM_EXTENSION_DIR)"
-          if [ -n "$extension" ]; then pip install --require-hashes --no-deps -r "$extension/backend/requirements-extension.txt"; fi
-          pip install --no-deps --no-build-isolation .
-          if [ -n "$extension" ]; then pip install --no-deps --no-build-isolation "./$extension"; fi
+          if [ -n "$extension" ]; then uv pip install --require-hashes --no-deps -r "$extension/backend/requirements-extension.txt"; fi
+          if [ -n "$extension" ]; then uv pip install --no-deps --no-build-isolation "./$extension"; fi
       # The merge starts the real API against this database to take its route inventory.
       - name: Migrate disposable PostgreSQL to head
         # The core chain, then each extension's (none in the public repository).

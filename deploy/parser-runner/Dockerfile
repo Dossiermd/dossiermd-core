@@ -1,24 +1,28 @@
 FROM python:3.14-slim@sha256:9aaa474097d094040649f2162a627c0049b408f52138d980916788d80f04802f AS dependencies
+# The installer, pinned by digest, only in the build stages (the API Dockerfile's copy).
+COPY --from=ghcr.io/astral-sh/uv:0.12.12@sha256:73d2665b478d8fa2de1cf105c6841f8e9cb6b09e568fc7700440c09f8fcd7ac4 /uv /usr/local/bin/uv
+ENV UV_NO_CACHE=1 \
+    UV_PYTHON_DOWNLOADS=never
 WORKDIR /build
-COPY requirements-build.txt requirements.txt ./
-RUN pip install --require-hashes --no-deps -r requirements-build.txt \
-    && python -m venv --system-site-packages --without-pip /opt/venv
-# Copy only the audited installer into the venv; build backends stay in this stage.
-RUN awk '/^pip==/{printing=1} printing && /^[^ ]/ && !/^pip==/{exit} printing{print}' requirements-build.txt > /tmp/pip.txt \
-    && grep -q '^pip==' /tmp/pip.txt \
-    && python -m pip --python /opt/venv install --require-hashes --no-deps --ignore-installed -r /tmp/pip.txt \
-    && /opt/venv/bin/python -m pip --version | grep -q ' from /opt/venv/'
-# RapidOCR declares headless OpenCV; the lock and --no-deps guard against GUI OpenCV.
+COPY pyproject.toml uv.lock ./
+COPY kms/pyproject.toml ./kms/
+COPY ai/pyproject.toml ./ai/
+# Build backends (the lock's build group) stay in this stage; the venv sees them through its
+# system site-packages to build dkimpy without build isolation.
+RUN uv export --quiet --frozen --only-group build --no-emit-project -o /tmp/build.txt \
+    && uv pip install --system --require-hashes --no-deps -r /tmp/build.txt \
+    && uv venv --system-site-packages /opt/venv
+# RapidOCR declares headless OpenCV; the lock overrides GUI OpenCV away.
 # [s3] includes boto3 for the production blob store (app/services/blobstore.py).
-RUN python -m pip --python /opt/venv install --require-hashes --no-deps --no-build-isolation --ignore-installed -r requirements.txt
-
+RUN uv export --quiet --frozen --extra s3 --no-emit-project -o /tmp/runtime.txt \
+    && uv pip install --python /opt/venv --require-hashes --no-deps --no-build-isolation --reinstall --compile-bytecode -r /tmp/runtime.txt
 
 FROM python:3.14-slim@sha256:9aaa474097d094040649f2162a627c0049b408f52138d980916788d80f04802f AS runtime
 RUN apt-get update \
     && apt-get upgrade -y --no-install-recommends \
     && apt-get install -y --no-install-recommends tesseract-ocr poppler-utils \
     && rm -rf /var/lib/apt/lists/*
-# The venv supplies the audited pip; remove the base interpreter's bundled copy.
+# Nothing installs at runtime; remove the base interpreter's bundled, unpinned pip.
 RUN /usr/local/bin/python -m pip uninstall --yes pip
 COPY --from=dependencies /opt/venv /opt/venv
 ENV PATH=/opt/venv/bin:/usr/local/bin:/usr/bin:/bin LANG=C.UTF-8 \
@@ -37,6 +41,16 @@ LABEL org.opencontainers.image.licenses="LicenseRef-PolyForm-Shield-1.0.0"
 USER 10001:10001
 ENTRYPOINT ["/opt/venv/bin/python", "-m", "app.services.sandbox_worker"]
 
+# The broker and its jobs in one locked-down container, for a single-machine install (ADR-0068):
+# compose.selfhost.yml runs it. Each job is a fresh child process of the broker, with the job
+# image's own code, limits and empty environment; there is no container engine.
+FROM runtime AS sidecar
+COPY parser_runner/main.py parser_runner/process_runtime.py parser_runner/observer.py parser_runner/scheduler.py parser_runner/
+COPY app/route_freeze.py app/
+ENV DM_PARSER_RUNTIME=process
+EXPOSE 8004
+ENTRYPOINT ["/opt/venv/bin/uvicorn", "--factory", "parser_runner.main:create_app", "--host", "0.0.0.0", "--port", "8004", "--no-access-log", "--no-server-header"]
+
 FROM runtime AS probe
 COPY tests/parser_probe_worker.py /srv/parser_probe_worker.py
 ENTRYPOINT ["/opt/venv/bin/python", "-m", "parser_probe_worker"]
@@ -45,15 +59,20 @@ ENTRYPOINT ["/opt/venv/bin/python", "-m", "parser_probe_worker"]
 # host copies this interpreter (/usr/local) and /opt/dossiermd-parser out of the image by digest
 # and runs it as a service. Only the broker's import closure and its hash-locked packages.
 FROM python:3.14-slim@sha256:9aaa474097d094040649f2162a627c0049b408f52138d980916788d80f04802f AS broker-dependencies
+COPY --from=ghcr.io/astral-sh/uv:0.12.12@sha256:73d2665b478d8fa2de1cf105c6841f8e9cb6b09e568fc7700440c09f8fcd7ac4 /uv /usr/local/bin/uv
+ENV UV_NO_CACHE=1 \
+    UV_PYTHON_DOWNLOADS=never
 WORKDIR /build
-COPY requirements.txt ./
-RUN awk -v names="annotated-doc annotated-types anyio click dnspython email-validator fastapi h11 idna opentelemetry-api pydantic pydantic-core python-multipart starlette typing-extensions typing-inspection uvicorn" \
+COPY pyproject.toml uv.lock ./
+COPY kms/pyproject.toml ./kms/
+COPY ai/pyproject.toml ./ai/
+RUN uv export --quiet --frozen --no-emit-project --no-annotate -o /tmp/runtime.txt \
+    && awk -v names="annotated-doc annotated-types anyio click dnspython email-validator fastapi h11 idna opentelemetry-api pydantic pydantic-core python-multipart starlette typing-extensions typing-inspection uvicorn" \
       'BEGIN { n = split(names, list, " "); for (i = 1; i <= n; i++) want[list[i]] = 1 } /^[^ #]/ { split($1, pin, "=="); keep = (pin[1] in want) } keep { print }' \
-      requirements.txt > /tmp/broker.txt \
+      /tmp/runtime.txt > /tmp/broker.txt \
     && test "$(grep -c '^[a-z]' /tmp/broker.txt)" = 17 \
-    && python -m venv --without-pip /opt/dossiermd-parser/venv \
-    && python -m pip --python /opt/dossiermd-parser/venv install --require-hashes --no-deps --no-compile -r /tmp/broker.txt
-
+    && uv venv /opt/dossiermd-parser/venv \
+    && uv pip install --python /opt/dossiermd-parser/venv --require-hashes --no-deps -r /tmp/broker.txt
 
 FROM python:3.14-slim@sha256:9aaa474097d094040649f2162a627c0049b408f52138d980916788d80f04802f AS broker
 RUN apt-get update \

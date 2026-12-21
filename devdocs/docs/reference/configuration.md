@@ -35,7 +35,7 @@ Some checks run in every environment: [`validate_startup_secrets`](gh:app/config
 | `DM_KMS_PROBE_TOKEN` | secret | empty | The API's separate credential for its readiness probe. The key service lets it wrap 32 zero bytes and nothing else. Required with `service`, checked at API startup in every environment: at least 32 ASCII characters and different from `DM_KMS_SERVICE_TOKEN`. The key service also requires it to differ from the worker's token. |
 | `DM_AI_SERVICE_TOKEN` | secret | empty | The credential the API and the worker present to the AI service, which refuses every call but `/health` without it. The AI service reads the same variable and refuses to start without one of at least 32 characters. **Startup check:** in `staging` and `production`, at least 32 characters whenever `DM_AI_SERVICE_URL` is set. |
 
-[`scripts/make_env.py`](gh:scripts/make_env.py) creates a `.env` from `.env.example` with all six generated. By default it also sets `DM_ENVIRONMENT=production`, `DM_AUTO_CREATE_SCHEMA=false` and `DM_BROWSER_COOKIE_MODE=secure`, so the production start-up checks run; `--dev` keeps the development values for a stack on your own computer. The Compose file has no fallback for the three key-service tokens or the AI service token: Docker Compose refuses to start until `.env` sets them.
+[`scripts/make_env.py`](gh:scripts/make_env.py) creates a `.env` from `.env.example` with all six generated. By default it also sets `DM_ENVIRONMENT=production`, `DM_AUTO_CREATE_SCHEMA=false` and `DM_BROWSER_COOKIE_MODE=secure`, so the production start-up checks run, and asks for the server's names, its data controller, its terms links and SMTP (or takes them as flags, listed by `--help`); `--dev` keeps the development values for a stack on your own computer. The Compose file has no fallback for the three key-service tokens or the AI service token: Docker Compose refuses to start until `.env` sets them.
 
 ## Installation
 
@@ -243,13 +243,13 @@ Uploaded documents are parsed in a separate runner that holds no keys and no dat
 | --- | --- | --- | --- |
 | `DM_PARSER_SANDBOX` | bool | `true` | Uses the parser runner. `false` turns document parsing off; there is no in-process fallback. Email in's message splitting and calendar-invite parsing normally run in a separate child process; with `false` they run inside the calling API or worker process. |
 | `DM_PARSER_SANDBOX_TIMEOUT_SECONDS` | float | `120.0` | Wall-clock limit for one parse job on the runner; values above 120 count as 120. Also the limit for Email in's message-splitting child process, without that cap. |
-| `DM_PARSER_RUNNER_URL` | string | empty | Base URL of the parser runner. Empty means there is no runner to call, so text extraction, OCR and the other parser jobs answer a retryable `503 parser_unavailable`. The Compose file does not start a runner. |
+| `DM_PARSER_RUNNER_URL` | string | empty | Base URL of the parser runner. Empty means there is no runner to call, so text extraction, OCR and the other parser jobs answer a retryable `503 parser_unavailable`. `compose.selfhost.yml` sets `http://parser-runner:8004`, its sidecar; `docker-compose.yml` starts no runner. A self-hosted server may use plain `http` here, because the address must be private; the hosted service requires `https`. |
 | `DM_PARSER_RUNNER_TOKEN` | secret | empty | Shared secret with the parser runner. |
 
 | `DM_MAIL_SPLIT_URL` | string | empty | Base URL of a separate mail-splitting service. When set, the API and worker send Email in message splitting and calendar-invite parsing to its `/mail-split` endpoint and no longer run them in a local child process. A failure is not retried locally. The repository contains the service's application ([`mail_split_service.py`](gh:app/services/inbound_mail/mail_split_service.py)) but no container or Compose service that runs it. |
 | `DM_MAIL_SPLIT_TOKEN` | secret | empty | Shared secret with that service, at least 32 bytes. |
 
-The parser runner itself ([`parser_runner/main.py`](gh:parser_runner/main.py)) reads `DM_PARSER_RUNNER_TOKEN` (the same secret) and `DM_PARSER_IMAGE`, the container image it starts for each job, given as an immutable `repository@sha256:…` digest or a local `sha256:…` image id.
+The parser runner itself ([`parser_runner/main.py`](gh:parser_runner/main.py)) reads `DM_PARSER_RUNNER_TOKEN` (the same secret) and `DM_PARSER_RUNTIME`: `container` (the default) starts a fresh container for each job from `DM_PARSER_IMAGE`, given as an immutable `repository@sha256:…` digest or a local `sha256:…` image id; `process` runs each job as a child process inside the runner's own container, the way `compose.selfhost.yml` runs it ([ADR-0068](/adr/0068-single-machine-parser-sidecar)).
 
 ## Malware scanning
 
@@ -516,6 +516,18 @@ Read by the Vite builds of the web app ([`web/`](gh:web/)) and the operator cons
 | `DM_APP_VERSION` | web | the `version` in `web/package.json` | The version the web app states to the API in `X-Client-Version`, such as `v1.6.0`. The release build sets it to the newest release tag. `DM_MIN_CLIENT_VERSION_WEB` is compared with it. |
 | `VITE_WHISPER_MODEL_ID` | web | `onnx-community/whisper-large-v3-turbo` | The model id loaded from that origin. |
 | `VITE_DEVELOPMENT_DOCS` | web dev server | unset | `true` shows the API reference page in development. The API itself does not serve `/docs` or `/openapi.json` in any environment. |
+
+## Production Compose file variables
+
+Read by [`compose.selfhost.yml`](gh:compose.selfhost.yml) itself, from `.env`, not by the application.
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `DM_APP_HOST` | none, required | The web app's host name, such as `app.example.com`. Compose derives the public URL, the allowed origins and the passkey settings from it, and the edge gets a certificate for it. |
+| `DM_ADMIN_HOST` | none, required | The operator console's host name, such as `admin.example.com`. |
+| `DM_EDGE_BIND` | `0.0.0.0` | The host address the edge publishes ports 80 and 443 on. Set `127.0.0.1` to keep the installation on this machine, or a VPN address. |
+| `DM_EDGE_GLOBAL_OPTIONS` | empty | Text placed in the global options block of the edge's Caddyfile. `local_certs` makes Caddy issue certificates from its own local authority instead of a public one. |
+| `DM_IMAGE_API`, `DM_IMAGE_EDGE`, `DM_IMAGE_KMS`, `DM_IMAGE_AI`, `DM_IMAGE_RECOVERY_HSM`, `DM_IMAGE_PARSER_SIDECAR` | a local build | The image each service runs, such as a published release image. Each one left empty is built from the checkout. `DM_IMAGE_API` also runs the worker and the migration job. |
 
 ## Not covered
 

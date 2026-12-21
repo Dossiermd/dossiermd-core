@@ -18,6 +18,8 @@ const val REVIEW_MARKED_COMPLETE = "Review marked complete"
 const val PREVIOUSLY_REVIEWED = "Previously marked reviewed"
 const val REOPEN_REVIEW = "Reopen review"
 const val REFRESH_SUGGESTIONS = "Refresh suggestions"
+/** The document page's refresh: re-reads the document metadata only, never a suggestion. */
+const val REFRESH_REVIEW = "Refresh review"
 const val REVIEW_HELPER = "This clears the review reminder; it does not save any more results."
 const val REVIEW_CHANGED_MESSAGE = "This document changed. Refresh suggestions and review it again."
 const val REVIEW_UPGRADE_MESSAGE = "Update the app, then mark review complete."

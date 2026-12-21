@@ -174,9 +174,5 @@ See [Monitor your installation](monitor-your-install.md).
 - [ ] Malware scanning: on or off. See [Turn on malware scanning](enable-malware-scanning.md).
 - [ ] `DM_EXTENSIONS` is empty. Extensions are for the project's own hosted service.
 
-:::note[Document uploads need a parser runner]
-The Compose file does not start the isolated parser runner. Without it, uploading documents,
-importing health-data files, filing emailed attachments and voice logging answer "Document
-processing is unavailable. Please try again." Decide whether your family can live with that before
-they start.
-:::
+- [ ] `docker compose ps parser-runner` shows it healthy, so documents, health-data files,
+  emailed attachments and voice logs can be read.

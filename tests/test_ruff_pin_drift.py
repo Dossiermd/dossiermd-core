@@ -1,7 +1,7 @@
 """Ruff version drift guard: the pre-commit hook vs. the dev lock and pyproject pin.
 
-`.githooks/pre-commit` runs a dockerised ruff at an exact `RUFF_VERSION`, while CI
-installs the exact release in `requirements-dev.txt`. The hook reads its version
+`scripts/hooks/ruff.sh` (a pre-commit step in lefthook.yml) runs a dockerised ruff at an exact
+`RUFF_VERSION`, while CI installs the exact release in `uv.lock`. The hook reads its version
 from that lock to prevent drift: different minors let the hook pass files CI rejects.
 
 That is not hypothetical: ruff 0.16 began formatting python blocks inside markdown
@@ -28,11 +28,11 @@ _REPO = Path(__file__).resolve().parents[1]
 
 
 def _hook_ruff_version() -> tuple[int, int, int]:
-    """The exact version `.githooks/pre-commit` builds its docker image from."""
-    text = (_REPO / ".githooks" / "pre-commit").read_text()
+    """The exact version `scripts/hooks/ruff.sh` builds its docker image from."""
+    text = (_REPO / "scripts" / "hooks" / "ruff.sh").read_text()
     match = re.search(r"^RUFF_VERSION=.*$", text, re.MULTILINE)
-    assert match is not None, "could not find RUFF_VERSION in .githooks/pre-commit"
-    assert "requirements-dev.txt" in match[0], "read the version from the audited lock"
+    assert match is not None, "could not find RUFF_VERSION in scripts/hooks/ruff.sh"
+    assert "uv.lock" in match[0], "read the version from the audited lock"
     result = subprocess.run(  # noqa: S603 — trusted hook assignment, no Docker or git writes
         ["bash", "-c", match[0] + '\nprintf "%s" "$RUFF_VERSION"'],  # noqa: S607
         env={"REPO_ROOT": str(_REPO)},
@@ -61,7 +61,7 @@ def test_hook_ruff_version_satisfies_pyproject_pin() -> None:
     major, minor, patch = _hook_ruff_version()
     lo, hi = _pyproject_ruff_bounds()
     assert lo <= (major, minor) < hi, (
-        f".githooks/pre-commit pins ruff {major}.{minor}.{patch}, which is outside "
+        f"scripts/hooks/ruff.sh pins ruff {major}.{minor}.{patch}, which is outside "
         f"pyproject's >={lo[0]}.{lo[1]},<{hi[0]}.{hi[1]}. The hook and CI would run "
         f"different ruff minors, so the hook passes files CI then fails. Move both."
     )
@@ -78,16 +78,18 @@ def test_pyproject_ruff_pin_spans_one_minor() -> None:
 
 
 def test_hook_ruff_version_matches_dev_lock() -> None:
-    text = (_REPO / "requirements-dev.txt").read_text()
-    match = re.search(r"^ruff==(\d+)\.(\d+)\.(\d+)(?: |$)", text, re.MULTILINE)
-    assert match is not None, "could not parse ruff pin from requirements-dev.txt"
-    locked = tuple(int(part) for part in match.groups())
+    lock = tomllib.loads((_REPO / "uv.lock").read_text())
+    [version] = [package["version"] for package in lock["package"] if package["name"] == "ruff"]
+    locked = tuple(int(part) for part in version.split("."))
     assert _hook_ruff_version() == locked, "The hook and CI must run the same ruff release."
 
 
 def test_hook_reads_a_changed_lock_version(tmp_path, monkeypatch) -> None:
-    (tmp_path / ".githooks").mkdir()
-    shutil.copyfile(_REPO / ".githooks/pre-commit", tmp_path / ".githooks/pre-commit")
-    (tmp_path / "requirements-dev.txt").write_text("ruff==0.16.99 \\\n    --hash=sha256:fixture\n")
+    (tmp_path / "scripts" / "hooks").mkdir(parents=True)
+    shutil.copyfile(_REPO / "scripts/hooks/ruff.sh", tmp_path / "scripts/hooks/ruff.sh")
+    (tmp_path / "uv.lock").write_text(
+        '[[package]]\nname = "ruff-lsp"\nversion = "1.0.0"\n\n'
+        '[[package]]\nname = "ruff"\nversion = "0.16.99"\nsource = { registry = "x" }\n'
+    )
     monkeypatch.setattr(sys.modules[__name__], "_REPO", tmp_path)
     assert _hook_ruff_version() == (0, 16, 99)

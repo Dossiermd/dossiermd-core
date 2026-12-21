@@ -113,15 +113,19 @@ def workflow_errors(workflow, caller):
         commands = [step.get("run", "") for step in steps]
         require(
             any(
-                "--require-hashes --no-deps -r requirements-build.txt" in c
-                and "--require-hashes --no-deps --no-build-isolation -r requirements-dev.txt" in c
-                and "--no-deps --no-build-isolation ." in c
+                "uv sync --locked --only-group build" in c
+                and "uv sync --locked --extra dev --extra s3 --group build --no-build-isolation"
+                " --no-editable"
+                in c
                 for c in commands
             ),
             f"{label} locked environment",
         )
+        pythons = [
+            s["with"]["python-version"] for s in steps if "python-version" in s.get("with", {})
+        ]
         require(
-            any(s.get("with", {}).get("python-version") == "3.14" for s in steps),
+            bool(pythons) and set(pythons) == {"3.14"},
             f"{label} authoritative python",
         )
         for step in steps:
@@ -497,7 +501,8 @@ def test_gate_checks_reject_weakened_workflows(mutation):
     elif mutation == "python":
         job["steps"][1]["with"]["python-version"] = "3.12"
     elif mutation == "install":
-        job["steps"][2]["run"] = "pip install ."
+        install = next(s for s in job["steps"] if "uv sync" in s.get("run", ""))
+        install["run"] = "pip install ."
     elif mutation == "caller":
         caller["backend"]["jobs"]["postgresql"]["uses"] = "./.github/workflows/backend.yml"
     elif mutation == "draft":
@@ -584,6 +589,11 @@ REVIEWED_PRIMITIVE_ADOPTERS = {
         "Zero-standing-key custody: build_tno_family_key hands the recovery-phrase Argon2id "
         "(the v4 wrap of a server-built client-key family) to run_kdf's process lane, off the "
         "event loop (tests/test_mint_kdf.py)"
+    ),
+    "app/api/opaque_auth.py": (
+        "Phrase-only OPAQUE reset: the start, after its anonymous and per-address admission, "
+        "hands every recovery-phrase Argon2id unwrap to run_kdf's process lane as one "
+        "operation, off the event loop (tests/test_mint_kdf.py)"
     ),
 }
 # The hosted extension's adopters are reviewed beside its own tests, where the tree has them.

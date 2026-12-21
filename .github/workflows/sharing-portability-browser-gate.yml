@@ -67,7 +67,7 @@ jobs:
             echo 'run=true' >> "$GITHUB_OUTPUT"
           elif ! changed="$(git diff --name-only "$BASE" HEAD)"; then
             echo 'run=true' >> "$GITHUB_OUTPUT"
-          elif grep -qE '^(app/|migrations/|shared/|web/|tests/test_workflow_scope_checks\.py|requirements[^/]*\.txt|pyproject\.toml|package(-lock)?\.json|\.github/workflows/sharing-portability-browser-gate\.yml)$|^(app/|migrations/|shared/|web/)' <<< "$changed"; then
+          elif grep -qE '^(app/|migrations/|shared/|web/|tests/test_workflow_scope_checks\.py|uv\.lock|pyproject\.toml|package(-lock)?\.json|\.github/workflows/sharing-portability-browser-gate\.yml)$|^(app/|migrations/|shared/|web/)' <<< "$changed"; then
             echo 'run=true' >> "$GITHUB_OUTPUT"
           # The backend of an extension tree (scripts/load_extension_env.py), when there is one.
           elif extension="$(python3 scripts/load_extension_env.py --get DM_EXTENSION_DIR)" \
@@ -80,6 +80,13 @@ jobs:
         if: steps.scope.outputs.run == 'true'
         with:
           python-version: "3.14"
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        if: steps.scope.outputs.run == 'true'
+        with:
+          python-version: "3.14"
+          activate-environment: true
+          require-checksums: true
+          cache-dependency-glob: "**/uv.lock"
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         if: steps.scope.outputs.run == 'true'
         with:
@@ -87,11 +94,10 @@ jobs:
       - name: Install committed Python and app locks
         if: steps.scope.outputs.run == 'true'
         run: |
-          pip install --require-hashes --no-deps -r requirements-build.txt
-          pip install --require-hashes --no-deps --no-build-isolation -r requirements-dev.txt
-          pip install --no-deps --no-build-isolation .
+          uv sync --locked --only-group build
+          uv sync --locked --extra dev --extra s3 --group build --no-build-isolation --no-editable
           extension="$(python3 scripts/load_extension_env.py --get DM_EXTENSION_DIR)"
-          if [ -n "$extension" ]; then pip install --no-deps --no-build-isolation "./$extension"; fi
+          if [ -n "$extension" ]; then uv pip install --no-deps --no-build-isolation "./$extension"; fi
           npm --prefix shared ci --ignore-scripts
           npm --prefix web ci --ignore-scripts
           npm run build:shared
@@ -138,7 +144,7 @@ jobs:
             setsid "${command[@]}" > "$RUNNER_TEMP/portability/$service.log" 2>&1 &
             echo "$!" > "$RUNNER_TEMP/portability/$service.pid"
           done
-          for attempt in $(seq 1 60); do
+          for _ in $(seq 1 60); do
             if curl --silent --fail http://localhost:7400/health/ready > /dev/null && curl --silent --fail http://localhost:7401 > /dev/null; then
               exit 0
             fi
@@ -167,7 +173,7 @@ jobs:
         run: npx playwright test --project=sharing-portability-browser
       - name: Fictional screenshots only
         if: always() && steps.scope.outputs.run == 'true'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sharing-portability-fictional-screenshots
           if-no-files-found: ignore
@@ -178,7 +184,7 @@ jobs:
       # Traces exist only for a failed test (retain-on-failure); fictional data, short-lived.
       - name: Failure traces
         if: always() && steps.scope.outputs.run == 'true'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sharing-portability-failure-traces
           if-no-files-found: ignore

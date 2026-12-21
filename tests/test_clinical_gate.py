@@ -17,6 +17,7 @@ PINNED = {
     "actions/checkout": "3d3c42e5aac5ba805825da76410c181273ba90b1",
     "actions/setup-node": "949feb2413d6458794dcd2491c4babbbce0c15c1",
     "actions/setup-python": "6d4fd22b20465ccc0f7354476588e8df7c9ca0e0",  # v7.1.0
+    "astral-sh/setup-uv": "36300bab3f61b84e19f32b6bd26b7897f3c7e951",  # v10.4.2
 }
 
 
@@ -97,7 +98,7 @@ def test_the_browser_gate_is_dispatch_only_pinned_and_runs_the_whole_runner():
             action, _, ref = step["uses"].partition("@")
             assert pinned[action] == ref, step["uses"]
     runs = "\n".join(s.get("run", "") for s in job["steps"])
-    assert "--require-hashes --no-deps" in runs
+    assert "uv sync --locked" in runs
     assert "bash .github/scripts/clinical-browser-gate.sh" in runs
     text = BROWSER_WORKFLOW.read_text()
     for bypass in ("continue-on-error", "|| true", "test.skip"):

@@ -253,6 +253,32 @@ describe("useFormWrite", () => {
     }
   });
 
+  // A 503 the form names as definite (an upload refused by the document parser's admission
+  // lane) stored nothing: it reads as a refusal, never as "we couldn't confirm".
+  it("a_definite_5xx_refusal_is_failed_not_unknown", async () => {
+    const refused = new ApiError(503, "Document processing is unavailable. Please try again.");
+    const send = vi.fn().mockRejectedValueOnce(refused).mockResolvedValue({ outcome: "confirmed", result: { id: "saved" } });
+    const { result } = renderHook(() => useFormWrite<ReturnType<typeof body>, { id: string }>({
+      owner: owner(), send, correctable: (f) => f === refused, failureMessage: (f) => (f as Error).message }));
+    await act(async () => { await result.current.submit(body()); });
+    expect(result.current.phase).toBe("failed");
+    expect(result.current.editsLocked).toBe(false);
+    expect(result.current.error).toMatch(/^Document processing is unavailable\. Please try again\. /);
+    expect(result.current.error).not.toMatch(/couldn't confirm/i);
+  });
+
+  it("a_definite_5xx_refusal_after_a_lost_answer_stays_unknown", async () => {
+    const refused = new ApiError(503, "Document processing is unavailable. Please try again.");
+    const send = vi.fn().mockRejectedValueOnce(new Error("lost")).mockRejectedValue(refused);
+    const { result } = renderHook(() => useFormWrite<ReturnType<typeof body>, { id: string }>({
+      owner: owner(), send, correctable: (f) => f === refused }));
+    await act(async () => { await result.current.submit(body()); });
+    await act(async () => { await result.current.retry(); });
+    // The lost first answer may have stored the upload: a later refusal proves nothing about it.
+    expect(result.current.phase).toBe("unknown");
+    expect(result.current.editsLocked).toBe(true);
+  });
+
   it("unknown_then_validation_never_unlocks_old_attempt", async () => {
     const { result, send } = setup(vi.fn().mockRejectedValueOnce(new Error("lost"))
       .mockRejectedValue(new ApiError(422, "invalid", { field: "value" })));

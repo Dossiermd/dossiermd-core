@@ -96628,9 +96628,12 @@
           "app.api.auth._spawn_change_mail",
           "app.api.auth._spawn_email_changed_notices",
           "app.api.auth.prepare_reauth",
+          "app.api.auth.reauth_opaque",
           "app.api.auth.reauth_passkey",
           "app.api.auth.recheck_owner_session",
           "app.api.auth.recheck_reauth",
+          "app.api.opaque_auth.apply_email_rebind",
+          "app.api.opaque_auth.email_rebind",
           "app.audit.log.record_audit",
           "app.deps.refresh_current_user",
           "app.deps.session_refused",
@@ -102246,7 +102249,10 @@
         ],
         "direct_calls": [
           "app.api.opaque_auth.OpaqueProofStartOut",
-          "app.api.opaque_auth._charged_proof_start"
+          "app.api.opaque_auth._charged_proof_start",
+          "app.api.opaque_auth._decode_b64_exact",
+          "app.security.khs_client.get_khs_client",
+          "app.security.opaque.b64u_encode"
         ],
         "endpoint": "app.api.opaque_auth.opaque_reauth_start",
         "key": {
@@ -102488,6 +102494,7 @@
           "app.services.email_verification.is_live",
           "app.services.email_verification.verification_enabled",
           "app.services.measurement.mark_rollups_current",
+          "app.services.owner_setup.consume",
           "app.services.quota.admit_person_creation",
           "app.services.ratelimit.client_identity",
           "app.services.secops.response.unusable_password_hash",
@@ -102704,10 +102711,13 @@
           "app.services.account_acceptance.validate_account_acceptance",
           "app.services.account_rescue.email_reserved",
           "app.services.email_budgets.MailIntent",
+          "app.services.email_verification.is_live",
           "app.services.email_verification.issue_challenge",
+          "app.services.email_verification.pending_signup",
           "app.services.email_verification.spawn_already_registered_mail",
           "app.services.email_verification.spawn_code_mail",
           "app.services.email_verification.verification_enabled",
+          "app.services.owner_setup.check",
           "app.services.ratelimit.auth_store_transaction",
           "app.services.recovery_hsm_client.get_recovery_hsm_client",
           "app.services.secops.response.unusable_password_hash"
@@ -102902,11 +102912,13 @@
           "app.api.auth._enforced",
           "app.api.auth.admit_request",
           "app.api.opaque_auth.OpaqueResetOut",
+          "app.api.opaque_auth._apply_phrase_reset",
+          "app.api.opaque_auth._authority_digest",
           "app.api.opaque_auth._consume_reset_authority_locked",
           "app.api.opaque_auth._credential",
-          "app.api.opaque_auth._grant_digest",
           "app.api.opaque_auth._grant_hold_still_live",
           "app.api.opaque_auth._live_grant",
+          "app.api.opaque_auth._phrase_family_still_holds",
           "app.api.opaque_auth._pop_ceremony",
           "app.api.opaque_auth._possession_tag",
           "app.api.opaque_auth._reset_subject",
@@ -103122,10 +103134,12 @@
           "app.api.auth.admit_request",
           "app.api.opaque_auth.OpaqueResetStartOut",
           "app.api.opaque_auth.ResetFamilyOut",
+          "app.api.opaque_auth._authority_digest",
           "app.api.opaque_auth._decode_b64_exact",
-          "app.api.opaque_auth._grant_digest",
           "app.api.opaque_auth._grant_hold_still_live",
           "app.api.opaque_auth._live_grant",
+          "app.api.opaque_auth._phrase_authority",
+          "app.api.opaque_auth._phrase_wrap_digest",
           "app.api.opaque_auth._reset_families",
           "app.api.opaque_auth._reset_subject",
           "app.api.opaque_auth._reset_token_authority",
@@ -167243,13 +167257,13 @@
       "duplicate_v1_alias_reason": "The sole public developer data-plane prefix is /api/v1. The self-host sample refuses the canonical doubled alias /api/api/v1 and its descendants on both hosts; the backend guard denies normalised docs paths under every prefix.",
       "probe_paths": "The self-host sample does not deny probes: /api/health, /api/healthz, /api/health/ready and /api/readyz reach the API's unauthenticated health routes, which return no data and single-flight the readiness check (app/api/health.py).",
       "sources": [
-        "examples/self-host/Caddyfile"
+        "deploy/edge/Caddyfile"
       ]
     },
     "sources": [
       {
-        "path": "examples/self-host/Caddyfile",
-        "sha256": "c1be2cdc0562e4ecd0db753ce9d9f6d30082950070bd26c895d299951ee578ba"
+        "path": "deploy/edge/Caddyfile",
+        "sha256": "4082d7f1be8c2198b34e58b5496a666d2ec6872d5ac0e73a1d152cc3ce322e57"
       }
     ]
   },

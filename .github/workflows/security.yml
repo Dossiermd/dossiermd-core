@@ -33,21 +33,36 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.14"
-          cache: pip
-          cache-dependency-path: requirements*.txt
-      - run: |
-          pip install --require-hashes --no-deps -r requirements-audit.txt
-      # Audits the shipped hash lock (the app's third-party + transitive deps). Exits
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.14"
+          activate-environment: true
+          require-checksums: true
+          cache-dependency-glob: "**/uv.lock"
+      - run: uv sync --locked --only-group audit
+      # Each dependency set an image or a CI tool installs, exported from its lock with the
+      # hash of every artifact, so each audit reads exactly what is installed.
+      - name: Export the locked dependency sets
+        run: |
+          locks="$RUNNER_TEMP/locks"
+          mkdir -p "$locks"
+          export="uv export --quiet --frozen --no-emit-project"
+          $export --extra s3 -o "$locks/runtime.txt"
+          $export --package dossiermd-ai -o "$locks/ai.txt"
+          $export --package dossiermd-kms -o "$locks/kms.txt"
+          for group in build audit catalog; do $export --only-group "$group" -o "$locks/$group.txt"; done
+          $export --project scripts/sast -o "$locks/sast.txt"
+      # Audits the shipped runtime set (the app's third-party + transitive deps). Exits
       # non-zero on a known vulnerability; --desc prints the advisory details.
       - name: pip-audit
-        run: pip-audit --desc --strict --disable-pip --require-hashes -r requirements.txt
+        run: pip-audit --desc --strict --disable-pip --require-hashes -r "$RUNNER_TEMP/locks/runtime.txt"
       # The ai/ sidecar ships its own dependency tree (sentence-transformers etc.);
-      # audit its lock too so a sidecar CVE cannot hide behind the API audit.
+      # audit it too so a sidecar CVE cannot hide behind the API audit.
       - name: pip-audit (ai sidecar requirements)
         run: |
           # Audit the public Torch release underlying the CPU build. This temporary
-          # copy is only for advisory lookup; installations still use the CPU hash lock.
-          sed 's/^torch==\([^ ;]*\)+cpu/torch==\1/' ai/requirements.lock.txt > "$RUNNER_TEMP/ai-audit.txt"
+          # copy is only for advisory lookup; installations still use the CPU build's hashes.
+          sed 's/^torch==\([^ ;]*\)+cpu/torch==\1/' "$RUNNER_TEMP/locks/ai.txt" > "$RUNNER_TEMP/ai-audit.txt"
           # PYSEC-2026-139: pt2 loading; sidecar loads only models fetched at build time.
           # PYSEC-2025-194: JIT scripting; sidecar runs model graphs fetched at build time.
           # PYSEC-2025-195: lstm_cell corruption; sidecar runs model graphs fetched at build time.
@@ -61,10 +76,10 @@ jobs:
             --ignore-vuln PYSEC-2026-1856
 
       - name: pip-audit (kms sidecar requirements)
-        run: pip-audit --desc --strict --disable-pip --require-hashes -r kms/requirements.lock.txt
+        run: pip-audit --desc --strict --disable-pip --require-hashes -r "$RUNNER_TEMP/locks/kms.txt"
 
       - name: pip-audit (build requirements)
-        run: pip-audit --desc --strict --disable-pip --require-hashes -r requirements-build.txt
+        run: pip-audit --desc --strict --disable-pip --require-hashes -r "$RUNNER_TEMP/locks/build.txt"
 
       - name: pip-audit (SAST requirements)
         run: |
@@ -93,7 +108,7 @@ jobs:
           # CVE-2026-115563: MCP client OAuth credentials; this CLI connects to no MCP server.
           # CVE-2026-132276: multi-star pattern backtracking; the scanner only matches this
           # checkout's own file paths, so the worst case is a slow scan job.
-          pip-audit --desc --strict --disable-pip --require-hashes -r requirements-sast.txt \
+          pip-audit --desc --strict --disable-pip --require-hashes -r "$RUNNER_TEMP/locks/sast.txt" \
             --ignore-vuln PYSEC-2026-3481 \
             --ignore-vuln PYSEC-2026-3482 \
             --ignore-vuln PYSEC-2026-3483 \
@@ -118,10 +133,10 @@ jobs:
             --ignore-vuln CVE-2026-115563 \
             --ignore-vuln CVE-2026-132276
       - name: pip-audit (audit tool requirements)
-        run: pip-audit --desc --strict --disable-pip --require-hashes -r requirements-audit.txt
+        run: pip-audit --desc --strict --disable-pip --require-hashes -r "$RUNNER_TEMP/locks/audit.txt"
 
       - name: pip-audit (catalog tool requirements)
-        run: pip-audit --desc --strict --disable-pip --require-hashes -r requirements-catalog.txt
+        run: pip-audit --desc --strict --disable-pip --require-hashes -r "$RUNNER_TEMP/locks/catalog.txt"
       # An extension tree's additions to the API lock (ADR-0063), when this checkout has one.
       - name: Load the extension tree
         run: python3 scripts/load_extension_env.py

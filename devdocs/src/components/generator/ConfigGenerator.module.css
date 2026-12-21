@@ -378,13 +378,6 @@
 .tPunct {
   color: var(--gen-muted);
 }
-.tValue {
-  color: var(--gen-text);
-}
-.tSite {
-  font-weight: 600;
-  color: #f6f2ea;
-}
 .ph {
   padding: 0.05rem 0.2rem;
   color: var(--gen-ph-text);
