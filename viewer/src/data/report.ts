@@ -180,6 +180,12 @@ export function buildReport(rows: LoadedRows, opts: BuildReportOptions = {}): Re
       window: { startMs: measurementStart == null ? null : Date.parse(measurementStart),
         endExclusiveMs: measurementEnd == null ? null : Date.parse(measurementEnd), tz: zone },
     }),
+    // Several people: the renderer names each one's readings and reads them against their own age.
+    ...(members.length > 1 && {
+      measurement_people: Object.fromEntries(
+        members.map((m) => [m.id, { name: m.display_name, profile: want("profile") ? profileOf(m) : null }]),
+      ),
+    }),
     measurement_counts: opts.measurementsComplete === false ? undefined : { total: measurementRows.length, included, excluded: measurementRows.length - included },
     measurement_excluded_unconvertible: measurementRows.length - included,
     measurement_unavailable_reason: opts.measurementsComplete === false ? "Measurement data unavailable — this archive could not deliver the complete dataset." :
@@ -253,11 +259,11 @@ function toReportImmunization(
 }
 
 /**
- * One complete summary per series, reduced from the FULL selected rows (before
+ * One complete summary per person and series, reduced from the FULL selected rows (before
  * any thinning) against the archive's REPORT-scope policy — never the owner's, never a local
  * resolution. A series without an exported report policy gets none (the report says the summary
- * is unavailable). Several people with the same series are never joined into one summary: the
- * report view matches a summary by series alone, so such a series gets none either.
+ * is unavailable). Several people with the same series are never joined into one summary: each
+ * keeps their own, which the report view matches on person as well as series.
  */
 function measurementSummariesOf(
   rows: NonNullable<LoadedRows["measurements"]>,
@@ -265,17 +271,13 @@ function measurementSummariesOf(
 ): NonNullable<Report["measurement_summaries"]> {
   const policies = archivePolicies(context.archive);
   if (policies.status !== "ready") return [];
-  const people = new Map<string, Set<string>>();
   const keys = new Map<string, ReturnType<typeof seriesKeyOf>>();
   for (const m of rows) {
     const key = seriesKeyOf(m);
-    const id = JSON.stringify([key.metric, key.customMetric, key.unit]);
-    people.set(id, (people.get(id) ?? new Set()).add(key.memberId));
-    keys.set(id, key);
+    keys.set(JSON.stringify([key.memberId, key.metric, key.customMetric, key.unit]), key);
   }
   const out: NonNullable<Report["measurement_summaries"]> = [];
-  for (const [id, key] of keys) {
-    if (people.get(id)!.size !== 1) continue;
+  for (const key of keys.values()) {
     const policy = policyFor(policies.report, key);
     if (!policy) continue;
     const state = archiveSummaryState(() => reduceMeasurementSummary(rows, {
@@ -304,6 +306,7 @@ function measurementsOf(
     for (const m of thin(list, MAX_POINTS_PER_SERIES)) {
       const checked = archiveMeasurement(m, policy);
       out.push({
+        member_id: m.member_id,
         metric_type: m.metric_type,
         custom_metric: m.custom_metric,
         unit: m.unit,

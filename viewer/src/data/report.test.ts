@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { DoseSchedule } from "@/lib/doseSchedule";
-import { reportRendererComplete } from "@/lib/report";
 import { setUserFormatPreferences, setUserTimeZone } from "@/lib/utils";
 import { FIXTURES, MAYA, THEO } from "~/test/fixtures";
 import { buildReport, ReportSelectionError, VIEWER_REPORT_SECTIONS } from "./report";
@@ -517,16 +516,26 @@ describe("report-scoped measurement summaries", () => {
       .measurement_summaries).toEqual([]);
   });
 
-  it("never joins the same series across two people", () => {
+  it("summarises the same series separately for two people", () => {
     const meta = clinicalPolicyMetadata(MAYA);
     const theo = clinicalPolicyMetadata(THEO).resolved_measurement_ranges;
     const both = { ...meta, resolved_measurement_ranges: { ...meta.resolved_measurement_ranges,
       app: [...meta.resolved_measurement_ranges.app, ...theo.app], report: [...meta.resolved_measurement_ranges.report, ...theo.report] } };
-    const measurements = [...clinicalArchiveRows(MAYA), ...clinicalArchiveRows(THEO).map((m) => ({ ...m, id: `t-${m.id}` }))];
+    const measurements = [...clinicalArchiveRows(MAYA), ...clinicalArchiveRows(THEO).slice(1).map((m) => ({ ...m, id: `t-${m.id}` }))];
     const r = buildReport({ members: FIXTURES.members, measurements }, {
       archive: archiveWith(both), memberIds: [MAYA, THEO], sections: ["measurements"], generatedAt: CLINICAL_AS_OF,
     });
-    expect(r.measurement_summaries).toEqual([]);
+    expect(r.measurement_summaries!.map((x) => [x.member_id, x.n_total]))
+      .toEqual([[MAYA, clinicalArchiveRows(MAYA).length], [THEO, clinicalArchiveRows(THEO).length - 1]]);
+    expect(r.measurements.filter((m) => m.member_id === THEO)).toHaveLength(clinicalArchiveRows(THEO).length - 1);
+    expect(r.measurement_people).toMatchObject({ [MAYA]: { name: "Maya Rivera", profile: null }, [THEO]: { name: "Theo Rivera" } });
+  });
+
+  it("names people only when the report covers several, with a profile only when chosen", () => {
+    expect(report({ memberIds: [MAYA] }).measurement_people).toBeUndefined();
+    const theo = FIXTURES.members.find((m) => m.id === THEO)!;
+    expect(report({ memberIds: [MAYA, THEO], sections: ["profile", "measurements"] }).measurement_people![THEO].profile)
+      .toMatchObject({ birth_year: theo.birth_year, sex: theo.sex });
   });
 });
 
@@ -553,22 +562,6 @@ describe("section policy offline", () => {
     expect(refused).toBeInstanceOf(ReportSelectionError);
     expect((refused as ReportSelectionError).code).toBe("report_sections_empty");
     expect(JSON.stringify(FIXTURES)).toBe(before);
-  });
-
-  // Renderer hold: the viewer's Print reads this predicate over the built report.
-  it("keeps selected documents in the report, which the renderer cannot yet show in full", () => {
-    const r = report();
-    expect(r.sections).toContain("documents");
-    expect(r.documents.length).toBeGreaterThan(0);
-    expect(reportRendererComplete(r)).toBe(false);
-  });
-
-  it("treats a records-only report, and an empty documents section, as completely rendered", () => {
-    expect(reportRendererComplete(report({ sections: ["records"] }))).toBe(true);
-    const noDocuments = buildReport({ ...FIXTURES, documents: [] }, { memberIds: [MAYA], sections: ["records", "documents"] });
-    expect(noDocuments.sections).toEqual(["records", "documents"]);
-    expect(noDocuments.documents).toEqual([]);
-    expect(reportRendererComplete(noDocuments)).toBe(true);
   });
 
   it("still builds an explicitly selected sensitive section", () => {

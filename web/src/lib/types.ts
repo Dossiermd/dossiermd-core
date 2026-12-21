@@ -764,6 +764,9 @@ export interface ReportMeasurement extends Pick<Measurement, "canonical_value" |
   measured_at: string;
   value: number | null;
   value2: number | null;
+  /** Whose reading it is. Only the offline viewer's report covers several people; a server
+   *  report is about one person and leaves this out. */
+  member_id?: string;
 }
 export interface ReportLabResult {
   analyte: string;
@@ -933,6 +936,9 @@ export interface Report {
   measurement_unavailable_reason?: string | null;
   /** Exact counts supplied only by a complete offline measurement dataset. */
   measurement_counts?: { total:number; included:number; excluded:number };
+  /** Who each `ReportMeasurement.member_id` is, supplied only by an offline report that covers
+   *  several people. `profile` is null unless the profile section was chosen. */
+  measurement_people?: Record<string, { name: string; profile: ReportProfile | null }>;
   labs: ReportLabPanel[];
   immunizations: ReportImmunizationItem[];
   hereditary: HereditaryRiskItem[];

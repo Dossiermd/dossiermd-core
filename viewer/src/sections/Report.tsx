@@ -21,17 +21,13 @@ import { useFormatPreferences } from "@/lib/formatPreferences";
  *
  * **Printing is held until what prints is what was shown.** `ReportView`'s own Print
  * button is suppressed; this page owns the ONE "Print / Save PDF" action, enabled only once
- * every selected dataset has loaded without a shard error and `reportRendererComplete` says the
- * renderer draws the whole payload. `ReportView` does not render document metadata yet, so a
- * report carrying documents is held with an explanation — Documents stays ticked (only the
- * reader changes scope) and the archived files stay reachable on their own pages. Any edit to
- * the people or sections discards the built report: Print waits for another "Build report".
+ * every selected dataset has loaded without a shard error. Any edit to the people or sections
+ * discards the built report: Print waits for another "Build report".
  * Nothing prints on mount or navigation.
  */
 import { ReportView } from "@/components/ReportView";
 import { EmptyState } from "@/components/ui/feedback";
-import { reportRendererComplete, reportSectionLabel } from "@/lib/report";
-import { REPORT_REVIEW_COPY } from "@/lib/reportReview";
+import { reportSectionLabel } from "@/lib/report";
 import type { ReportSection } from "@/lib/types";
 import { formatDate } from "@/lib/utils";
 import { Card } from "@dossiermd/shared/ui/card";
@@ -231,14 +227,10 @@ function ReportBody({
     [ready, rows, memberIds, sections, generatedAt, boot],
   );
 
-  // Print only a complete, fully loaded report the renderer draws in full.
-  const printable = report != null && errors.length === 0 && reportRendererComplete(report);
-  const held = report != null && !reportRendererComplete(report);
+  // Print only a complete, fully loaded report.
+  const printable = report != null && errors.length === 0;
   const actions = (
-    <div className="mb-4 flex flex-wrap items-center justify-between gap-3 print:hidden">
-      <p role="status" aria-live="polite" className="text-sm text-muted-foreground">
-        {held ? REPORT_REVIEW_COPY.VIEWER_RENDERER_HOLD : ""}
-      </p>
+    <div className="mb-4 flex justify-end print:hidden">
       <button
         type="button"
         disabled={!printable}
