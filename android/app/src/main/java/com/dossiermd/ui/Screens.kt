@@ -1342,6 +1342,22 @@ fun DataExportScreen(vm: MainViewModel, session: Session, onFamilyErased: () -> 
     }
 }
 
+/** What an archive import left out as impossible, or null when nothing was: dates (a future
+ *  birth, a death before birth) and relationships that contradict the family tree.
+ *  TWIN: web `lib/archiveImport.ts` ↔ iOS `Screens/DataExportScreen.swift` `importLeftOut`. */
+internal fun importLeftOut(counts: Map<String, Int>): String? {
+    val dates = counts["life_dates_skipped"] ?: 0
+    val relationships = counts["relationships_skipped"] ?: 0
+    val parts = buildList {
+        if (dates > 0) add(if (dates == 1) "1 impossible date" else "$dates impossible dates")
+        if (relationships > 0) add(
+            if (relationships == 1) "1 relationship that contradicts the family tree"
+            else "$relationships relationships that contradict the family tree",
+        )
+    }
+    return if (parts.isEmpty()) null else "Left out ${parts.joinToString(" and ")}."
+}
+
 /** Download a complete, browsable, re-importable portable archive (.zip), or import
  *  one back into this unit. Mirrors the web DataExportPage. */
 @Composable
@@ -1406,7 +1422,8 @@ private fun DataPortabilityCard(
             onImported()
             message = "Imported ${c.counts["members"] ?: 0} people, ${c.counts["records"] ?: 0} " +
                 "records, ${c.counts["measurements"] ?: 0} measurements, " +
-                "${c.counts["documents"] ?: 0} documents."
+                "${c.counts["documents"] ?: 0} documents." +
+                importLeftOut(c.counts)?.let { " $it" }.orEmpty()
             c.suggested_self_member_id?.let { claimMemberId = it }
         }.onFailure { e ->
             // The exact archive was already imported before — offer to re-import anyway rather

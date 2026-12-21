@@ -2455,6 +2455,7 @@ data class MemberDataQuality(
     val member_id: String,
     val is_deceased: Boolean = false,
     val missing_demographics: List<String> = emptyList(),
+    val problems: List<String> = emptyList(), // impossible_dates | ancestry_loop
     val domains: Map<String, DomainFreshness> = emptyMap(),
 )
 

@@ -226,6 +226,40 @@ async def test_intake_merges_a_condition_the_person_already_has(client):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "demographics",
+    [{"birth_date": "2999-05-15"}, {"birth_year": 2199}, {"birth_date": "1995-01-01"}],
+)
+async def test_intake_never_stores_an_impossible_birth(client, demographics):
+    """A future birth, or one after the date of passing on record, is left out; the rest of
+    the submission still applies."""
+    token, unit_id, _ = await _ctx(client, "impossible-birth@example.com")
+    created = await client.post(
+        f"/families/{unit_id}/members",
+        json={
+            "display_name": "Gran",
+            "birth_year": 1930,
+            "is_deceased": True,
+            "deceased_on": "1990-02-01",
+        },
+        headers=_auth(token),
+    )
+    assert created.status_code == 201, created.text
+    person = created.json()["id"]
+    r = await client.post(
+        f"/families/{unit_id}/members/{person}/intake-submissions",
+        json={"answers": {"demographics": {"sex": "female", **demographics}}},
+        headers=_auth(token),
+    )
+    assert r.status_code == 201, r.text
+    member = (
+        await client.get(f"/families/{unit_id}/members/{person}", headers=_auth(token))
+    ).json()
+    assert (member["birth_year"], member["birth_date"]) == (1930, None)
+    assert member["sex"] == "female"
+
+
+@pytest.mark.asyncio
 async def test_local_wizard_applies_immediately(client):
     token, unit_id, _ = await _ctx(client, "local@example.com")
     person = await _member(client, token, unit_id, "Grandma Jo")

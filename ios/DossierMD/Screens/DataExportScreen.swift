@@ -385,7 +385,8 @@ private struct DataPortabilityCard: View {
             pendingBytes = nil
             onImported()
             message = "Imported \(c.counts["members"] ?? 0) people, \(c.counts["records"] ?? 0) records, " +
-                "\(c.counts["measurements"] ?? 0) measurements, \(c.counts["documents"] ?? 0) documents."
+                "\(c.counts["measurements"] ?? 0) measurements, \(c.counts["documents"] ?? 0) documents." +
+                (importLeftOut(c.counts).map { " \($0)" } ?? "")
             if let suggested = c.suggested_self_member_id { claimMemberId = suggested }
         } catch let e as ApiError where e.status == 409 && (e.detail?.hasPrefix("archive_already_imported") ?? false) {
             // The exact archive was already imported before — offer to re-import anyway rather
@@ -496,4 +497,22 @@ private func presentShareSheet(url: URL) {
     var top = root
     while let presented = top.presentedViewController { top = presented }
     top.present(controller, animated: true)
+}
+
+/// What an archive import left out as impossible, or nil when nothing was: dates (a future
+/// birth, a death before birth) and relationships that contradict the family tree.
+/// TWIN: web `lib/archiveImport.ts` ↔ Android `ui/Screens.kt` `importLeftOut`.
+func importLeftOut(_ counts: [String: Int]) -> String? {
+    let dates = counts["life_dates_skipped"] ?? 0
+    let relationships = counts["relationships_skipped"] ?? 0
+    var parts: [String] = []
+    if dates > 0 { parts.append(dates == 1 ? "1 impossible date" : "\(dates) impossible dates") }
+    if relationships > 0 {
+        parts.append(
+            relationships == 1
+                ? "1 relationship that contradicts the family tree"
+                : "\(relationships) relationships that contradict the family tree"
+        )
+    }
+    return parts.isEmpty ? nil : "Left out \(parts.joined(separator: " and "))."
 }

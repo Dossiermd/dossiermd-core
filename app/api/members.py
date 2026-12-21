@@ -104,6 +104,7 @@ from app.services.family_tree import (
     DEFAULT_MAX_UNITS,
     assemble_connected_tree,
     group_representations,
+    own_person,
     visible_logical_ids,
 )
 from app.services.feature_flags import PolicyAction, PolicyActor, require_target_policy
@@ -111,6 +112,7 @@ from app.services.file_safety import SIGNATURE_BYTES, classify_file
 from app.services.file_scan import commit_and_purge
 from app.services.hereditary import compute_hereditary_risk
 from app.services.idempotency import Replayed, form_endpoint, reserve
+from app.services.life_dates import LIFE_DATE_FIELDS, life_date_errors
 from app.services.link_revoke import link_revoke_rights, may_revoke_link, require_link_revoker
 from app.services.malware import MalwareScanner, get_scanner
 from app.services.measurement import require_keys_to_replace
@@ -147,9 +149,10 @@ from app.services.schedule import silence_member_reminders
 from app.services.share_link import preflight_then_prepare, require_capability_release
 from app.services.tree import (
     DEFAULT_MAX_DEGREE,
+    EdgeGuard,
+    ParentEdge,
     classify_relations,
     compute_tree,
-    creates_ancestry_cycle,
     relation_label,
     shared_parent_edges,
 )
@@ -216,61 +219,6 @@ def _member_out(m: FamilyMember, caller_id: uuid.UUID) -> FamilyMemberOut:
 
 # --- People ----------------------------------------------------------------
 
-_LIFE_DATE_FIELDS = frozenset(
-    {"birth_year", "birth_date", "is_deceased", "deceased_on", "deceased_on_approximate"}
-)
-
-
-def _life_date_errors(
-    *,
-    birth_year: int | None,
-    birth_date: datetime.date | None,
-    is_deceased: bool | None,
-    deceased_on: datetime.date | None,
-    deceased_on_approximate: bool | None,
-    changed: set[str] | frozenset[str],
-) -> list[dict[str, Any]]:
-    """Impossible life dates as FastAPI-validation-shaped errors (the clients already render
-    a list detail as sentences). Messages name the field, never the value.
-
-    Compares at the coarsest precision the data has: an approximate date of passing is only
-    its year. The death checks run only when the person IS deceased, so a stale
-    ``deceased_on`` left on a living person (Android can't clear it) never blocks an edit.
-    There is deliberately no ``birth_year == birth_date.year`` rule — Android can't clear
-    ``birth_date``, so it would refuse a legitimate year-only correction.
-    Assist twin (never the guard): web/src/lib/lifeDates.ts ``lifeDatesProblem``."""
-    # +1 day: a caller whose local date is already ahead of UTC may enter "today".
-    latest = datetime.datetime.now(datetime.UTC).date() + datetime.timedelta(days=1)
-    errors: list[tuple[str, str]] = []
-    if birth_year is not None and birth_year > latest.year:
-        errors.append(("birth_year", "Birth year can't be in the future."))
-    if birth_date is not None and birth_date > latest:
-        errors.append(("birth_date", "Date of birth can't be in the future."))
-    if is_deceased and deceased_on is not None:
-        if deceased_on > latest:
-            errors.append(("deceased_on", "Date of passing can't be in the future."))
-        before_birth = (birth_year is not None and deceased_on.year < birth_year) or (
-            birth_date is not None
-            and (
-                deceased_on.year < birth_date.year
-                if deceased_on_approximate
-                else deceased_on < birth_date
-            )
-        )
-        if before_birth:
-            # Point at what the caller changed: the date of passing unless only a birth
-            # field was sent (then that field — the stored death is not what they edited).
-            if "deceased_on" in changed or "is_deceased" in changed:
-                loc = "deceased_on"
-            elif "birth_date" in changed:
-                loc = "birth_date"
-            elif "birth_year" in changed:
-                loc = "birth_year"
-            else:  # only deceased_on_approximate was sent
-                loc = "deceased_on"
-            errors.append((loc, "Date of passing can't be before the date of birth."))
-    return [{"type": "value_error", "loc": ["body", f], "msg": m} for f, m in errors]
-
 
 async def _maybe_record_cause_of_death(
     session: AsyncSession,
@@ -332,13 +280,13 @@ async def create_member(
     redis=Depends(get_redis),
     dispatcher: TaskDispatcher = Depends(get_dispatcher),
 ) -> FamilyMemberOut:
-    errors = _life_date_errors(
+    errors = life_date_errors(
         birth_year=req.birth_year,
         birth_date=req.birth_date,
         is_deceased=req.is_deceased,
         deceased_on=req.deceased_on,
         deceased_on_approximate=req.deceased_on_approximate,
-        changed=_LIFE_DATE_FIELDS,
+        changed=LIFE_DATE_FIELDS,
     )
     if errors:
         raise HTTPException(422, detail=errors)  # int literal: the constant was renamed
@@ -804,8 +752,8 @@ async def update_member(
             member.display_name = str(new_display_name)
     # Validate the MERGED dates (what the row will hold), and only when a date field was
     # sent: a legacy row with an impossible date stays renameable. A raise rolls back.
-    if _LIFE_DATE_FIELDS & data.keys():
-        errors = _life_date_errors(
+    if LIFE_DATE_FIELDS & data.keys():
+        errors = life_date_errors(
             birth_year=member.birth_year,
             birth_date=member.birth_date,
             is_deceased=member.is_deceased,
@@ -1142,17 +1090,6 @@ async def _add_relationship(
             new_is_half=half,
             new_is_biological=biological,
         )
-    explicit = (
-        [(req.from_member_id, req.to_member_id)] if req.relation_type == RelationType.parent else []
-    )
-    # Per unit only: checking across connected units would reveal another family's edges.
-    if creates_ancestry_cycle(existing, explicit + implied):
-        raise HTTPException(
-            status.HTTP_409_CONFLICT,
-            "That would make someone their own ancestor — check which person is the parent "
-            "and which is the child.",
-        )
-
     rel = MemberRelationship(
         family_id=family_id,
         from_member_id=req.from_member_id,
@@ -1162,6 +1099,9 @@ async def _add_relationship(
         half=half,
         biological=biological,
     )
+    refusal = EdgeGuard(existing).add(rel, *(ParentEdge(p, c) for p, c in implied))
+    if refusal is not None:
+        raise HTTPException(status.HTTP_409_CONFLICT, refusal)
     session.add(rel)
     await session.flush()
     await record_audit(
@@ -1388,17 +1328,7 @@ async def get_connected_tree(
     relatives from farther units — whose units are never named and whose family ids
     never appear, so such a person's ``representations`` is empty."""
     if root_member_id is None:
-        mine = list(
-            (
-                await session.execute(
-                    select(FamilyMember).where(
-                        FamilyMember.family_id == family_id,
-                        FamilyMember.user_id == current.user.id,
-                    )
-                )
-            ).scalars()
-        )
-        root = next((m for m in mine if m.is_self), None) or (mine[0] if mine else None)
+        root = await own_person(session, family_id, current.user.id)
         if root is None:
             raise HTTPException(
                 status.HTTP_400_BAD_REQUEST, "no person record for caller; pass root_member_id"

@@ -20,6 +20,13 @@ from app.deps import get_dispatcher
 from app.main import app
 from app.models.family import FamilyMember
 from app.models.relationship import MemberRelationship, RelationType
+from app.services.tree import (
+    ANCESTRY_LOOP,
+    PARENT_IS_SIBLING,
+    SIBLING_IS_ANCESTOR,
+    EdgeGuard,
+    importable_edges,
+)
 from app.tasks import InlineDispatcher
 from tests.account_acceptance import valid_acceptance
 from tests.recent_auth_cases import proof_headers
@@ -398,11 +405,12 @@ async def test_implied_shared_parent_cycle_rejected(client):
     assert (await _relate(client, token, unit, b, p, "parent")).status_code == 201
     resp = await _relate(client, token, unit, x, b, "sibling")
     assert resp.status_code == 409, resp.text
-    assert resp.json()["detail"] == CYCLE_MSG
+    assert resp.json()["detail"] == SIBLING_IS_ANCESTOR
     assert _edges(await _rels(client, token, unit)) == {(p, x, "parent"), (b, p, "parent")}
-    # Without shared parentage no parent edge is implied, so there's no cycle to refuse.
+    # Without shared parentage no parent edge is implied, but B is still X's grandparent.
     resp = await _relate(client, token, unit, x, b, "sibling", link_shared_parents=False)
-    assert resp.status_code == 201, resp.text
+    assert resp.status_code == 409, resp.text
+    assert resp.json()["detail"] == SIBLING_IS_ANCESTOR
 
 
 @pytest.mark.asyncio
@@ -415,40 +423,70 @@ async def test_pedigree_collapse_accepted(client):
         assert resp.status_code == 201, (frm, to, resp.text)
 
 
-def test_creates_ancestry_cycle_pure():
-    from app.services.tree import creates_ancestry_cycle
+def _edge(frm, to, kind=RelationType.parent, *, biological=True):
+    return MemberRelationship(
+        from_member_id=frm, to_member_id=to, relation_type=kind, biological=biological
+    )
 
+
+def test_edge_guard_refuses_ancestry_cycles():
     a, b, c, p, x, g, c1, c2, k, y = (uuid.uuid4() for _ in range(10))
 
-    def parent(frm, to, *, biological=True):
-        return MemberRelationship(
-            from_member_id=frm,
-            to_member_id=to,
-            relation_type=RelationType.parent,
-            biological=biological,
-        )
-
-    def sym(frm, to, kind):
-        return MemberRelationship(from_member_id=frm, to_member_id=to, relation_type=kind)
-
-    assert creates_ancestry_cycle([parent(a, b)], [(b, a)])
-    assert creates_ancestry_cycle([parent(a, b), parent(b, c)], [(c, a)])
-    assert creates_ancestry_cycle([parent(a, b, biological=False)], [(b, a)])
+    assert EdgeGuard([_edge(a, b)]).add(_edge(b, a)) == ANCESTRY_LOOP
+    assert EdgeGuard([_edge(a, b), _edge(b, c)]).add(_edge(c, a)) == ANCESTRY_LOOP
+    assert EdgeGuard([_edge(a, b, biological=False)]).add(_edge(b, a)) == ANCESTRY_LOOP
     # The implied shared-parent edge closes the loop.
-    assert creates_ancestry_cycle([parent(p, x), parent(b, p)], [(p, b)])
-    # Two new edges that only form a cycle together.
-    assert creates_ancestry_cycle([], [(a, b), (b, a)])
+    assert EdgeGuard([_edge(p, x), _edge(b, p)]).add(_edge(p, b)) == ANCESTRY_LOOP
+    # Two new edges that only form a cycle together: neither is kept.
+    guard = EdgeGuard()
+    assert guard.add(_edge(a, b), _edge(b, a)) == ANCESTRY_LOOP
+    assert guard.add(_edge(b, a)) is None
     # Pedigree collapse is a DAG, not a cycle.
-    collapse = [parent(g, a), parent(g, b), parent(a, c1), parent(b, c2), parent(c1, k)]
-    assert not creates_ancestry_cycle(collapse, [(c2, k)])
-    # Sibling/partner edges carry no ancestry.
-    assert not creates_ancestry_cycle(
-        [sym(a, b, RelationType.sibling), sym(a, b, RelationType.partner)], [(a, b)]
-    )
-    # A unit with a LEGACY cycle can still add edges that don't pass through a new cycle.
-    legacy = [parent(a, b), parent(b, a)]
-    assert not creates_ancestry_cycle(legacy, [(x, y)])
-    assert not creates_ancestry_cycle(legacy, [(x, a)])
+    collapse = [_edge(g, a), _edge(g, b), _edge(a, c1), _edge(b, c2), _edge(c1, k)]
+    assert EdgeGuard(collapse).add(_edge(c2, k)) is None
+    # Partner edges carry no ancestry.
+    assert EdgeGuard([_edge(a, b, RelationType.partner)]).add(_edge(a, b)) is None
+    # A family with a LEGACY cycle can still add edges that don't pass through a new cycle.
+    legacy = EdgeGuard([_edge(a, b), _edge(b, a)])
+    assert legacy.people_in_loops() == {a, b}
+    assert legacy.add(_edge(x, y)) is None
+    assert legacy.add(_edge(x, a)) is None
+
+
+def test_edge_guard_refuses_blood_siblings_who_are_ancestor_and_descendant():
+    a, b, c = (uuid.uuid4() for _ in range(3))
+    sibling = RelationType.sibling
+    line = [_edge(a, b), _edge(b, c)]
+    for pair in ((a, b), (b, a), (a, c), (c, a)):
+        assert EdgeGuard(line).add(_edge(*pair, sibling)) == SIBLING_IS_ANCESTOR
+    # The other order, directly and through a generation in between.
+    assert EdgeGuard([_edge(a, b, sibling)]).add(_edge(b, a)) == PARENT_IS_SIBLING
+    assert EdgeGuard([_edge(a, c, sibling), _edge(a, b)]).add(_edge(b, c)) == PARENT_IS_SIBLING
+    # Adoption makes both true: an older sister adopts, or a parent's parent does.
+    assert EdgeGuard([_edge(a, b, sibling)]).add(_edge(a, b, biological=False)) is None
+    assert EdgeGuard([_edge(a, b)]).add(_edge(a, b, sibling, biological=False)) is None
+
+
+def test_importable_edges_keeps_what_fits():
+    a, b, c = (uuid.uuid4() for _ in range(3))
+    sibling = _edge(a, b, RelationType.sibling)  # listed first, judged after the parents
+    first, second, closing = _edge(a, b), _edge(b, c), _edge(c, a)
+    kept, refused = importable_edges([sibling, first, second, closing, _edge(a, b), _edge(a, a)])
+    assert kept == [first, second]
+    assert refused == 3  # the loop, the sibling and the self edge; a repeat isn't a problem
+
+
+@pytest.mark.asyncio
+async def test_sibling_of_own_parent_rejected(client):
+    token, unit, _ = await _context(client, "h2g@example.com")
+    a = await _add(client, token, unit, display_name="A")
+    b = await _add(client, token, unit, display_name="B")
+    assert (await _relate(client, token, unit, a, b, "parent")).status_code == 201
+    for frm, to in ((a, b), (b, a)):
+        resp = await _relate(client, token, unit, frm, to, "sibling")
+        assert resp.status_code == 409, resp.text
+        assert resp.json()["detail"] == SIBLING_IS_ANCESTOR
+    assert _edges(await _rels(client, token, unit)) == {(a, b, "parent")}
 
 
 @pytest.mark.asyncio
