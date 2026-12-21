@@ -408,8 +408,9 @@ async def _preserve_other_unit_members(
     """Before disconnecting, copy the other unit's people who appear in MY combined
     tree (and the genetic edges among them) into MY unit as **managed** members, so
     the family tree/history survives. Copies only Tier-0 data (names/demographics/
-    relationships) — exactly what my unit could already see; the other unit's
-    encrypted health data I was never shared stays inaccessible. Returns the count.
+    relationships, with their half/adoptive flags) about people my unit could already
+    see; the other unit's encrypted health data I was never shared stays inaccessible.
+    Returns the count.
 
     Someone my tree still shows without this connection (through another linked family) is
     not copied: they would appear twice.

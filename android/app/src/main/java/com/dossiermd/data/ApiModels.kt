@@ -2455,7 +2455,8 @@ data class MemberDataQuality(
     val member_id: String,
     val is_deceased: Boolean = false,
     val missing_demographics: List<String> = emptyList(),
-    val problems: List<String> = emptyList(), // impossible_dates | ancestry_loop
+    // impossible_dates | ancestry_loop. Null from an older server (Gson skips the default).
+    val problems: List<String>? = null,
     val domains: Map<String, DomainFreshness> = emptyMap(),
 )
 

@@ -123,10 +123,10 @@ private fun DataQualityContent(
                     RowTrail.Tag("Resolve", Tone.OCHRE), onOpenCalendar))
                 data.members.forEach { m ->
                     val name = memberById[m.member_id]?.display_name ?: return@forEach
-                    if ("impossible_dates" in m.problems) add(RecordRow("$name · impossible dates",
+                    if ("impossible_dates" in m.problems.orEmpty()) add(RecordRow("$name · impossible dates",
                         "Check the dates of birth and passing on their profile.",
                         RowTrail.Tag("Review", Tone.OCHRE), { onOpenPerson(m.member_id) }))
-                    if ("ancestry_loop" in m.problems) add(RecordRow("$name · recorded as their own ancestor",
+                    if ("ancestry_loop" in m.problems.orEmpty()) add(RecordRow("$name · recorded as their own ancestor",
                         "Remove the parent link that is wrong.",
                         RowTrail.Tag("Review", Tone.OCHRE), { onOpenPerson(m.member_id) }))
                 }
@@ -148,7 +148,7 @@ private fun DataQualityContent(
                 if (data.overdue_events == 0) add(RecordRow("Calendar", "No scheduled events past due without an outcome",
                     RowTrail.Tag("Clear", Tone.SAGE), onOpenCalendar))
                 if (members?.isSuccess == true && data.members.any { !it.is_deceased } &&
-                    data.members.all { it.problems.isEmpty() } &&
+                    data.members.all { it.problems.isNullOrEmpty() } &&
                     data.members.filter { !it.is_deceased }.all { it.missing_demographics.isEmpty() }) {
                     add(RecordRow("Profile details", "Sex at birth and birth year recorded for living people",
                         RowTrail.Tag("Clear", Tone.SAGE)))
