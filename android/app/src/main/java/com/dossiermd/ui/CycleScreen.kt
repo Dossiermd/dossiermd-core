@@ -738,6 +738,12 @@ private fun CycleContent(vm: MainViewModel, session: Session, preselectMemberId:
                 .mapValues { (_, day) -> day.maxByOrNull { it.capturedAtEpochMs }!! }
         }
     }
+    // Days with ANY capture this device will still send (not only the newest): CYCLE_DAY_SENDING.
+    val sendingDays = remember(pending, fid, memberId, logs) {
+        if (memberId == null) emptySet()
+        else queuedCycleLogs(pending.filter { it.confirmedId !in logs.map { row -> row.id } }, fid, memberId)
+            .filter { it.willReplay }.map { it.body.logged_on }.toSet()
+    }
 
     // --- day-log editor (upsert) ---------------------------------------------
     var date by remember { mutableStateOf(currentDay) }
@@ -824,6 +830,7 @@ private fun CycleContent(vm: MainViewModel, session: Session, preselectMemberId:
                 prefill = cycleChipPrefill(logChip),
                 chipLabel = CYCLE_LOG_CHIP_LABEL[logChip],
                 queued = queuedByDay[date],
+                sending = date in sendingDays,
                 defaultPrivate = privacyDefault?.getOrNull(),
                 privacyFailed = privacyDefault?.isFailure == true,
                 onRetryPrivacy = { privacyRefresh++ },
@@ -1181,9 +1188,9 @@ private data class CycleDaySeed(val source: List<Any?>, val fields: List<Any?>)
 /** A whole-day save names the revision it replaces; DossierMD refuses a stale one with 409
  *  `cycle_day_conflict` and writes nothing. TWIN (copy byte-identical): web `lib/cycle.ts` /
  *  iOS `Screens/CycleScreen.swift` `CYCLE_DAY_CONFLICT`, and the server's message. */
-/** Offline, while this device still has a save of the day to send, another save of it waits: it
- *  would name no revision and be refused on replay. Online it may go (a stalled queue must not lock
- *  the day; a refusal against the pending save stays reviewable). A refused capture doesn't count. TWIN (copy byte-identical): iOS `Screens/CycleScreen.swift` `CYCLE_DAY_SENDING`. */
+/** While this device still has a save of the day to send, another save of it waits (online too):
+ *  it would name the revision before that save, so on replay the older save would land and the
+ *  newer one be refused. A refused capture doesn't count (saving replaces it). TWIN (copy byte-identical): iOS `Screens/CycleScreen.swift` `CYCLE_DAY_SENDING`. */
 internal const val CYCLE_DAY_SENDING = "Your last save of this day hasn't sent yet."
 internal const val CYCLE_DAY_CONFLICT = "This day changed on another device. Review it before saving."
 internal fun isCycleDayConflict(e: Throwable): Boolean {
@@ -1207,6 +1214,7 @@ private fun DayEditorCard(
     prefill: CycleDayPrefill = CycleDayPrefill(),
     chipLabel: String? = null,
     queued: QueuedWrite<CycleLogCreate>? = null,
+    sending: Boolean = false,
     defaultPrivate: Boolean?,
     privacyFailed: Boolean,
     onRetryPrivacy: () -> Unit,
@@ -1361,10 +1369,10 @@ private fun DayEditorCard(
             modifier = Modifier.fillMaxWidth(),
         )
 
-        if (queued?.willReplay == true && OfflineState.offline) MutedText(CYCLE_DAY_SENDING)
+        if (sending) MutedText(CYCLE_DAY_SENDING)
         else if (current != null && OfflineState.offline) MutedText("Connect to update or delete an existing cycle day.")
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(enabled = !write.editsLocked && (bbt.isBlank() || parseNumber(bbt) != null) && privacyReady && cycleDaySubmitAllowed(current != null || queued?.willReplay == true, OfflineState.offline), onClick = {
+            Button(enabled = !write.editsLocked && (bbt.isBlank() || parseNumber(bbt) != null) && privacyReady && !sending && cycleDaySubmitAllowed(current != null, OfflineState.offline), onClick = {
                 chosenPrivacy = keepPrivate
                 val captured = CycleLogCreate(
                         member_id = "", // filled by caller
