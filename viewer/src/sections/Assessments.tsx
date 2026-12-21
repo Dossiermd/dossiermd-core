@@ -12,7 +12,6 @@ import { useFormatPreferences } from "@/lib/formatPreferences";
  * computed at the time is shown rather than recomputed from bands nothing carries.
  */
 import { MeasurementChart } from "@/components/MeasurementChart";
-import { EmptyState } from "@/components/ui/feedback";
 import { severityBadgeClass } from "@/lib/questionnaires";
 import type { BucketPoint } from "@/lib/rollup";
 import { formatDate } from "@/lib/utils";
@@ -22,6 +21,7 @@ import { Table, TBody, TD, TH, THead, TR } from "@dossiermd/shared/ui/table";
 import { ClipboardList } from "lucide-react";
 import { useMemo } from "react";
 import { PageHeader } from "~/components/PageHeader";
+import { SectionEmpty } from "~/components/SectionEmpty";
 import type { DatasetRows } from "~/data/datasets";
 import { useMemberRows } from "~/data/hooks";
 import { useMemberScope } from "~/data/scope";
@@ -48,9 +48,11 @@ export function Assessments() {
         subtitle="Every questionnaire in this archive, grouped by instrument, with the score and interpretation recorded at the time."
       />
       {groups.length === 0 ? (
-        <EmptyState
+        <SectionEmpty
+          status={status}
           icon={<ClipboardList />}
-          title={status === "loading" ? "Loading assessments…" : "No assessments in this archive"}
+          loading="Loading assessments…"
+          title="No assessments in this archive"
           description="Questionnaires taken in the app appear here with their score, band and trend."
         />
       ) : (
