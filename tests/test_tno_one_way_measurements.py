@@ -378,47 +378,6 @@ async def test_keyless_overwrite_of_a_custom_series_is_refused_not_duplicated(cl
     assert envelope_version(rows[0].value_ciphertext) == ENVELOPE_V2_1
 
 
-@pytest.mark.asyncio
-@pytest.mark.parametrize("via", ["single", "batch"])
-async def test_an_overwrite_with_a_spelling_variant_replaces_a_sealed_reading(client, via):
-    """The stored names are blind indexes here, so the variant is matched on the decrypted name
-    and the new reading keeps the stored spelling. A device's name is still matched as sent."""
-    uid, fid, mid, tv, dk_std, _dkp, vault_kp, _vpkp = await _seed_tno_family(
-        email=f"sealed-variant-{via}@example.com"
-    )
-    token = create_token(str(uid), "access", token_version=tv)
-    path = f"/families/{fid}/measurements" + ("/batch" if via == "batch" else "")
-
-    async def send(name: str, value: float, source: str) -> dict:
-        body = _reading(
-            mid,
-            "2026-06-01T10:00:00Z",
-            metric_type="other",
-            custom_metric=name,
-            unit="mmol/L",
-            value=value,
-            overwrite=True,
-            source=source,
-        )
-        r = await client.post(
-            path,
-            headers={
-                "Authorization": f"Bearer {token}",
-                "X-Vault-Grant": _grant(fid, dk_std, token, "POST", path, seed=vault_kp.seed),
-            },
-            json={"measurements": [body]} if via == "batch" else body,
-        )
-        assert r.status_code == 201, r.text
-        return r.json()[0] if via == "batch" else r.json()
-
-    await send("Ketones", 0.4, "manual")
-    stored = await send("ketones", 0.9, "manual")
-    assert (stored["custom_metric"], stored["value"]) == ("Ketones", 0.9)
-    assert len(await _rows(fid)) == 1
-    await send("KETONES", 0.7, "device")
-    assert len(await _rows(fid)) == 2
-
-
 async def _sealed_batch(email: str):
     """``(send, fid)``: ``send`` posts one manual batch of (name, hour, value, overwrite) items to
     a sealed family, with its keys, and returns the (name, value) pairs answered."""
@@ -457,39 +416,17 @@ async def _sealed_batch(email: str):
 
 
 @pytest.mark.asyncio
-async def test_two_sealed_series_that_differ_in_case_are_each_replaced(client):
+async def test_a_sealed_overwrite_replaces_only_the_spelling_it_names(client):
+    """Writes cannot read the sealed names, so each spelling is a series of its own there. An
+    overwrite of one must not delete the reading another has at that instant."""
     send, fid = await _sealed_batch("sealed-pair@example.com")
-    await send(client, ("Ketones", 10, 0.1, False))
-    await send(client, ("ketones", 10, 0.2, False))  # not an overwrite: a second series
-    pair = [("ketones", 0.9), ("Ketones", 0.4)]
-    assert await send(client, *[(name, 10, value, True) for name, value in pair]) == pair
+    await send(client, ("Ketones", 10, 0.1, True))
+    await send(client, ("ketones", 10, 0.9, True))
     assert len(await _rows(fid)) == 2
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("stored", [None, "Blood  Ketones"])
-async def test_sealed_spellings_of_one_reading_leave_the_last_value(client, stored):
-    send, fid = await _sealed_batch(f"sealed-last-{bool(stored)}@example.com")
-    if stored:
-        await send(client, (stored, 10, 0.1, True))
-    answer = await send(client, ("blood ketones", 10, 0.4, True), ("BLOOD KETONES", 10, 0.9, True))
-    assert answer == [(stored or "blood ketones", 0.9)]
-    assert len(await _rows(fid)) == 1
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("stored", [None, "KETONES"])
-async def test_one_sealed_overwrite_batch_keeps_one_spelling(client, stored):
-    """Different instants, so one series with one name: the one on file where the batch replaces
-    a reading, else the first one sent."""
-    send, fid = await _sealed_batch(f"sealed-one-{stored}@example.com")
-    if stored:
-        await send(client, (stored, 12, 0.1, True))
-    answer = await send(
-        client, ("Ketones", 10, 0.4, True), ("ketones", 11, 0.4, False), ("kEtones", 12, 0.4, True)
-    )
-    assert {name for name, _ in answer} == {stored or "Ketones"}
-    assert len(await _rows(fid)) == 3
+    kept = {r.id for r in await _rows(fid)}
+    await send(client, ("ketones", 10, 0.8, True))
+    after = {r.id for r in await _rows(fid)}
+    assert len(after) == 2 and len(after & kept) == 1
 
 
 @pytest.mark.asyncio
@@ -544,6 +481,6 @@ async def test_a_renamed_batch_overwrite_never_reaches_a_reading_it_was_not_chec
     refused = await send(editor_id, editor_tv, ("Blood ketones", 10, True))
     assert refused.status_code == 409, refused.text
     r = await send(editor_id, editor_tv, ("Blood ketones", 12, False), ("Blood  ketones", 10, True))
-    assert r.status_code == 409, r.text
+    assert r.status_code == 201, r.text  # its name matches nothing, so it is added
     assert original.id in {m.id for m in await _rows(fid)}
     assert [m.id for m in await _rows(other_fid)] == [copy.id]

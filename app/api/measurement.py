@@ -8,7 +8,6 @@ the matching due measurement reminder for that person+metric.
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import datetime
 import json
 import logging
@@ -194,7 +193,6 @@ from app.services.measurement import (
     rollup_coverage,
     rollup_key,
     rollup_stats,
-    sealed_names_at,
     stored_custom_name,
     stored_spelling,
     update_measurement_value,
@@ -432,38 +430,6 @@ async def _held_copies(
         return [None] * len(items)
     return await find_held_copies(
         session, family_id=family_id, items=items, principal=current.principal
-    )
-
-
-async def _sealed_names_overwritten(
-    session: AsyncSession,
-    family_id: uuid.UUID,
-    req: MeasurementBatch,
-    member_ids: set[uuid.UUID],
-    current: CurrentUser,
-) -> dict[uuid.UUID, set[str]]:
-    """The names on file where this batch overwrites a typed custom series, for a family whose
-    names are sealed. Empty for any other family, and without its keys (nothing is replaced)."""
-    instants = set()
-    for raw in req.measurements:
-        if raw.get("custom_metric") and raw.get("overwrite"):
-            with contextlib.suppress(ValidationError):
-                item = MeasurementCreate.model_validate(raw, context={"measurement_ingest": True})
-                source = item.source if "source" in item.model_fields_set else req.source
-                if (
-                    item.measured_at
-                    and item.member_id in member_ids
-                    and _folds_custom_name(item.metric_type, source, None)
-                ):
-                    instants.add((item.member_id, item.measured_at))
-    if (
-        not instants
-        or not await is_tno_v3_family(session, family_id)
-        or await lacks_keys_to_replace(session, family_id)
-    ):
-        return {}
-    return await sealed_names_at(
-        session, family_id=family_id, instants=instants, principal=current.principal
     )
 
 
@@ -774,7 +740,7 @@ async def batch_log_measurements(
     # the name an overwrite sent before it took one of them.
     spellings: dict[uuid.UUID, set[str]] = {}
     sent_names: dict[int, str] = {}
-    sealed = await _sealed_names_overwritten(session, family_id, req, set(members), current)
+    sealed_names = await is_tno_v3_family(session, family_id)
     skipped = 0
     skipped_cloud = 0
     coverage_by_member: dict[uuid.UUID, dict[str, CloudCoverage]] = {}
@@ -828,12 +794,13 @@ async def batch_log_measurements(
                 skipped_cloud += 1
                 continue
         # A typed series name takes its stored spelling (or the first one in this batch) before
-        # it is matched against other readings; a device's name is matched exactly as sent.
+        # it is matched against other readings. A device's name is matched exactly as sent, and so
+        # is any name where the stored ones are sealed.
         custom_metric = item.custom_metric
         typed = bool(custom_metric) and _folds_custom_name(item.metric_type, effective_source, None)
-        if custom_metric and typed:
+        if custom_metric and typed and not sealed_names:
             if item.member_id not in spellings:
-                spellings[item.member_id] = sealed.get(item.member_id, set()).union(
+                spellings[item.member_id] = set(
                     await custom_metric_names(session, family_id, item.member_id)
                 )
             custom_metric = stored_spelling(spellings[item.member_id], custom_metric)
@@ -969,7 +936,7 @@ async def batch_log_measurements(
             write_mode="ingest",
             principal=current.principal,
             cipher=cipher,
-            names_resolved=True,
+            names_resolved=not sealed_names,
         )
     for i, m in zip(new, rows, strict=True):
         answers[i] = _out(m, drafts[i].reading)
