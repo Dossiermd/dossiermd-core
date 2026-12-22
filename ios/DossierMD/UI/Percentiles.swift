@@ -159,6 +159,17 @@ func memberAgeYears(_ birthDate: String?, _ birthYear: Int?,
     return birthYear.map { ref.year - $0 }.flatMap { $0 >= 0 ? $0 : nil }
 }
 
+/// Whether the birth date or the birth year makes someone under 18 today, or at their death (today
+/// when that date isn't recorded). Either one is enough, because an edit can leave the other stale.
+/// TWIN: server `is_known_minor` (`app/services/measurement_summary.py`), Android `isKnownMinor`.
+func isKnownMinor(_ birthDate: String?, _ birthYear: Int?,
+                  _ isDeceased: Bool = false, _ deceasedOn: String? = nil,
+                  _ today: LocalDate = LocalDate.now()) -> Bool {
+    let on = ageReferenceDay(isDeceased, deceasedOn, today) ?? today
+    return [memberAgeYears(birthDate, nil, false, nil, on), memberAgeYears(nil, birthYear, false, nil, on)]
+        .contains { $0.map { $0 < ADULT_BMI_MIN_AGE } ?? false }
+}
+
 /// Ordinal suffix for a percentile ("70th", "1st", "22nd").
 func ordinal(_ n: Int) -> String {
     let v = n % 100

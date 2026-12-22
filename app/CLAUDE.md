@@ -1673,8 +1673,8 @@ other **preset** gets a bespoke insight block (blood_pressure → paired avg + A
 "Below 130/80", the stage-1 share of readings with BOTH values, both adults' cut-points: someone known
 to be under 18 (at death for the deceased) gets the average alone. The server summary withholds them
 (`is_known_minor`: `bp_below_stage1` null, no stage verdict, only the person's own range judges;
-viewer twin `isKnownMinor`), so web, shared reports and the AI connector follow it, and the phones gate
-`metricInsightTiles` on `ageYears`;
+twin `isKnownMinor` in the viewer and both phone apps), so web, shared reports and the AI connector
+follow it, and the phones pass `minor` to `metricInsightTiles`;
 heart_rate → resting/peak/% in 60–100; weight → net change + lowest; bmi → category (adult cut-points, so only for an adult or an unknown age —
 a known child under 18 — aged at death for the deceased — gets `BMI_CHILD_NOTE` pointing to Growth instead, here and on the body-composition
 tile; `bmiCategory(bmi, ageYears)` twin in `web/src/lib/analytics.ts` ↔ Android `ui/Analytics.kt` ↔ iOS

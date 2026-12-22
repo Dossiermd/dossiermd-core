@@ -895,7 +895,7 @@ def is_known_minor(member: FamilyMember, tz: str | None, as_of: datetime.datetim
     """Whether a stored birth date or year makes them under 18 on that day in ``tz``.
 
     A deceased person is judged at their death. TWIN: ``isKnownMinor`` in
-    viewer/src/data/measurementSummary.ts.
+    viewer/src/data/measurementSummary.ts and in Percentiles.kt / Percentiles.swift.
     """
     return is_underage(
         member,
