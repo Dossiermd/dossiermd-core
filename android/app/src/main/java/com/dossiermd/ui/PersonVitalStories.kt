@@ -14,6 +14,8 @@ import androidx.compose.ui.unit.sp
 import com.dossiermd.data.*
 import com.dossiermd.ui.design.StatusTag
 import com.dossiermd.ui.design.ValueUnit
+import com.dossiermd.ui.design.ReadFactSection
+import com.dossiermd.ui.design.readFact
 import com.dossiermd.ui.theme.*
 
 /** Latest values and decorative shapes only: these rows may be max_points-decimated. */
@@ -110,6 +112,8 @@ internal fun PersonVitalStories(
     // The delivered policy for each story's latest reading.
     repo: com.dossiermd.data.DossierMDRepository? = null,
     familyId: String? = null,
+    onRetryReadings: () -> Unit = {},
+    onRetryPanels: () -> Unit = {},
 ) {
     // The stories are drawn as soon as the READINGS resolve; panels and ranges only decorate them
     // (an HbA1c card, a reference band and its status tag) and arrive on their own schedule. Waiting
@@ -120,14 +124,21 @@ internal fun PersonVitalStories(
         MutedText("Loading vitals…")
         return
     }
+    // Read-safe: the failure is shown in the Vitals card below.
     val rows = readings.getOrNull().orEmpty()
     val latestRows = rows.groupBy { measurementComputationKey(it) }.values.mapNotNull { group -> group.maxByOrNull { measuredMillis(it.measured_at) } }
     val policyFor = rememberReadingPolicies(repo, familyId, latestRows)
+    // Read-safe: the failure is shown in the Vitals card below.
     val stories = personVitalStories(rows, panels?.getOrNull().orEmpty(), ranges?.getOrNull(), me, policyFor)
-    if (stories.isEmpty()) SectionCard("Vitals") {
-        MutedText(if (readings.isFailure || panels?.isFailure == true) "Couldn't load vitals." else "No readings or lab results yet.")
+    // Each read speaks for itself: a story from one never hides that the other failed, and "none
+    // yet" needs both to have landed.
+    val failed = readings.isFailure || panels?.isFailure == true
+    if (stories.isEmpty() || failed) SectionCard("Vitals") {
+        ReadFactSection(readings.readFact(), "this person's measurements", onRetryReadings) {}
         if (readings.isFailure) TextButton(onClick = { onOpenMetric("blood_pressure") }) { Text("Open blood pressure chart") }
+        ReadFactSection(panels.readFact(), "this person's lab results", onRetryPanels) {}
         if (panels?.isFailure == true) TextButton(onClick = onOpenLabs) { Text("Open lab results") }
+        if (stories.isEmpty() && !failed && panels != null) MutedText("No readings or lab results yet.")
     }
     if (stories.any { !it.lab && it.tone == Tone.MUTED && it.status.isBlank() }) {
         MutedText("Targets unavailable. Measurement values are shown without range status.")

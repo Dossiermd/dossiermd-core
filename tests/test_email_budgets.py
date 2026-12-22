@@ -68,7 +68,10 @@ async def test_definite_failure_keeps_charge_for_all_retries(monkeypatch, fresh_
 
 @pytest.mark.parametrize(
     "stage",
-    ["connect", "tls", "auth", "mail", "rcpt", "data", "body", "body_451", "body_554", "quit"],
+    [
+        *("connect", "tls", "auth", "mail", "rcpt", "rcpt_450", "rcpt_550"),
+        *("data", "body", "body_451", "body_554", "quit"),
+    ],
 )
 async def test_smtp_delivery_phase_controls_retry(monkeypatch, fresh_budget, stage):
     import smtplib
@@ -102,6 +105,8 @@ async def test_smtp_delivery_phase_controls_retry(monkeypatch, fresh_budget, sta
             phase = "body"
             if failing and stage in {"body_451", "body_554"}:
                 return int(stage.removeprefix("body_")), b"rejected"
+        if failing and stage in {"rcpt_450", "rcpt_550"} and phase == "rcpt":
+            return int(stage.removeprefix("rcpt_")), b"refused"
         if failing and phase == stage:
             raise smtplib.SMTPServerDisconnected("private relay reply")
         return {"data": (354, b"continue"), "quit": (221, b"bye")}.get(phase, (250, b"ok"))
@@ -121,7 +126,10 @@ async def test_smtp_delivery_phase_controls_retry(monkeypatch, fresh_budget, sta
     )
     monkeypatch.setattr(mail, "get_email_sender", lambda: sender)
     event = intent("ordinary")
-    result = await mail.send_email(event, "subject", "body")
+    reservation = await mail.reserve_email(event)
+    result = await mail.send_email(event, "subject", "body", reservation=reservation)
+    # Only the relay's permanent answer about this message is a refusal; an outage is not.
+    assert reservation.refused is (stage in {"rcpt_550", "body_554"})
     assert result == ("sent" if stage == "quit" else "uncertain" if stage == "body" else "failed")
     uncertain = stage in {"body", "quit"}
     assert fresh_budget.values[budgets._event_key(event)][0]["state"] == (

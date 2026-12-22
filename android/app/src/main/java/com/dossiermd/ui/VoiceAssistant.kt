@@ -183,6 +183,7 @@ private fun VoiceAssistantContent(
     val membersState by load(fid to membersRetry) { repo.api.members(fid) }
     val rosterFailed = membersState?.isFailure == true
     val rosterLoaded = membersState != null && !rosterFailed
+    // Read-safe: people's names and the picker; a failed roster only drops names.
     val members = membersState?.getOrNull().orEmpty().filter { it.linked_unit_name == null }
     var captureMember by remember(fid) { mutableStateOf(initialMemberId ?: ActivePerson.memberId ?: session.selfMemberId) }
     val defaultMember = if (rosterLoaded) {

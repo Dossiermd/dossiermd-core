@@ -24,7 +24,7 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); clearUserFormatPreferences(); vi.useRealTimers(); vi.restoreAllMocks(); });
 
-function renderPage(seed?: (client: QueryClient) => void) {
+function renderPage(seed?: (client: QueryClient) => void, view?: "strength") {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
   client.setQueryData(["members", "f1"], [{ id: "m1", user_id: "u1", display_name: "Alice" }]);
   for (const day of ["2026-06-20", "2026-06-21", "2026-06-22"]) {
@@ -40,7 +40,7 @@ function renderPage(seed?: (client: QueryClient) => void) {
   client.setQueryData(["feature-flags", "u1", sessionEpoch(), "f1"], {});
   // The wearables card reads its own account-zone week window, so answer the fetch.
   vi.spyOn(api, "listMeasurements").mockResolvedValue([{ id: "reading", member_id: "m1", metric_type: "steps", value: 5000, measured_at: "2026-06-22T23:30:00Z", source: "device" }] as never);
-  render(<QueryClientProvider client={client}><FeatureFlagProvider><MemoryRouter><ExercisePage /></MemoryRouter></FeatureFlagProvider></QueryClientProvider>);
+  render(<QueryClientProvider client={client}><FeatureFlagProvider><MemoryRouter><ExercisePage view={view} /></MemoryRouter></FeatureFlagProvider></QueryClientProvider>);
 }
 
 it("formats the complete last-sync instant while keeping workout civil dates stable", async () => {
@@ -95,4 +95,18 @@ it("names the routine copy in text while it is on the wire", async () => {
   expect(busy.disabled).toBe(true);
   expect(screen.queryByRole("button", { name: "Copy" })).toBeNull();
   await act(async () => { land({ id: "copied", name: "Fictional push day", exercises: [] }); });
+});
+
+it("dates every point of the exercise progress chart", async () => {
+  const session = (id: string, performed_on: string, weight: number) => ({ id, member_id: "m1", title: "Lift",
+    activity_type: "strength", performed_on, source: "manual",
+    exercises: [{ name: "Bench press", sets: [{ reps: 5, weight, set_type: "normal", completed: true }] }] });
+  const rows = completeHistoryOf([session("w1", "2026-06-15", 60), session("w2", "2026-06-20", 65)]);
+  renderPage((client) => {
+    client.setQueryData(["workouts", "f1", "m1", "all-time"], rows);
+    for (const day of ["2026-06-20", "2026-06-21", "2026-06-22"]) {
+      client.setQueryData(["workouts", "f1", "m1", addDaysIso(day, -29), day], rows);
+    }
+  }, "strength");
+  expect((await screen.findByText(/^Latest .* · /)).textContent).toContain("20/06/2026");
 });

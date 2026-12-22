@@ -183,6 +183,7 @@ fun NewHubDialog(
     val loadOptions = visible || writes.snapshot != null
     val templates by load(listOf(familyId, "hub-templates", templateRetry, loadOptions)) { if (loadOptions) repo.api.hubTemplates(familyId) else emptyList() }
     val records by featureLoad(session, emptyList(), listOf(familyId, memberId, "hub-conditions", loadOptions)) { if (loadOptions) repo.api.records(familyId, memberId) else emptyList() }
+    // Read-safe: an optional link to a condition.
     val conditions = records?.getOrNull().orEmpty().filter { it.record_type == "condition" && it.ended_on == null }
     var title by memory.state("title") { "" }
     var templateKey by memory.state<String?>("template") { null }
