@@ -2341,8 +2341,9 @@ provider, `night:<vendor's date>` or the `external_id`; never a medical value, n
 across reconnect). `drop_deleted` filters each pull before route requests and again under the lock.
 Any new way to delete a night or workout must call `remember_deleted` too. Moving a synced night to
 another date records its vendor date the same way and keeps it in `SleepEntry.synced_night_of`;
-recreating the night (Undo) forgets the record. A recreated night whose own wake date differs from
-its `night_of` was moved: `create_sleep_entry` sets `synced_night_of` again. A synced workout has no Undo: create cannot restore
+recreating the night (Undo) forgets the record. Undo, the portable archive and a move-out carry
+`synced_night_of` so a recreated night stays moved; never infer it from the night's times, because
+the web editor stores a corrected time in UTC. A synced workout has no Undo: create cannot restore
 it whole. `log_sleep`
 also refuses the phone's copy of a deleted synced night. The records are backed up and follow a
 move-out and a claimed profile, but are not in the portable archive.

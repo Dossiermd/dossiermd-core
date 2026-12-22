@@ -195,7 +195,9 @@ export function SearchableSelect({
       />
       <ChevronDown aria-hidden="true" className="pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
       {open && (
-        <div ref={listContainer} className="absolute z-50 mt-1 max-h-60 w-full overflow-auto rounded-lg border bg-card py-1 text-card-foreground shadow-lg">
+        // A scrollable box is a Tab stop in Chromium, but this one closes as the field loses focus:
+        // the Tab would land on nothing.
+        <div ref={listContainer} tabIndex={-1} className="absolute z-50 mt-1 max-h-60 w-full overflow-auto rounded-lg border bg-card py-1 text-card-foreground shadow-lg">
           <ul
             id={listboxId}
             role="listbox"
