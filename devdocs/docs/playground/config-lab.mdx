@@ -119,7 +119,7 @@ stops each part at its first failing round, as the server does:
   the two audiences must differ), the session lifetimes, the schema,
   SQL logging, the web address, email and email verification, file storage, the Email in clean-up
   setting, and the passkey host and origins.
-- **The readiness token and the master key** ([the API's start-up](gh:app/main.py#L220-L230), every
+- **The readiness token and the master key** ([the API's start-up](gh:app/main.py#L221-L231), every
   environment). `DM_KMS_PROBE_TOKEN` with the key service, and `DM_MASTER_KEY` with the `local`
   backend.
 - **The key service** ([`kms/main.py`](gh:kms/main.py#L154-L251), every environment). The master

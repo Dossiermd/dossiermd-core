@@ -183,4 +183,6 @@ apply. Production refuses `local` unless you accept that risk with `DM_ALLOW_LOC
 :::
 
 Moving from `local` to `service` needs no data migration, because both wrap keys in the same
-format. Add the three tokens and run `docker compose up -d`.
+format. Delete the override file above and any `DM_ALLOW_LOCAL_KMS_IN_PROD` line in `.env`, add
+the three tokens, and run `docker compose up -d`. With the override still in place, the API keeps
+the keys.
