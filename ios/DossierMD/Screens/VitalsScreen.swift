@@ -25,7 +25,7 @@ struct VitalsScreen: View {
             .buttonStyle(.bordered)
 
             SectionCard("Recent readings") {
-                ListState(state: readings, empty: "No readings yet — sync from Apple Health.", onRetry: { retry += 1 }) { list in
+                ListState(state: readings, empty: "No readings yet — sync from Apple Health. Synced nights are on the Sleep page.", onRetry: { retry += 1 }) { list in
                     ForEach(Array(list.sorted { $0.measured_at > $1.measured_at }.prefix(30))) { m in
                         RowItem(
                             title: prettyMetric(m.metric_type, m.custom_metric),

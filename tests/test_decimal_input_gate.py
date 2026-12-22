@@ -571,9 +571,9 @@ def test_number_references_pin_the_complete_member_or_callback(source, expressio
             '(() => Number)()("1e3")',
         ),
         (
-            "web/src/components/AddSupplementDialog.tsx",
-            "Number.parseInt(regimen.courseDays, 10)",
-            "(() => Number)()(regimen.courseDays)",
+            "web/src/components/BreakGlassPanel.tsx",
+            "Number.parseInt(delayHours, 10)",
+            "(() => Number)()(delayHours)",
         ),
     ],
 )

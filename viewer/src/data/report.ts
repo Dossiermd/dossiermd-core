@@ -26,7 +26,8 @@ import { type FoodEvidence, isApprox } from "@/lib/nutrition";
 import { normalizeSleepEntry, summarise } from "@/lib/sleep";
 import { initialReportSections, REPORT_SECTION_KEYS } from "@/lib/report";
 import { clampMeasurementWindow, measurementFetchBounds } from "@/lib/timeRange";
-import { effectiveTimeZone } from "@/lib/utils";
+import { ageInYears } from "@/lib/age";
+import { effectiveTimeZone, isoDateInZone } from "@/lib/utils";
 import { cycleStatus } from "@/lib/treatment";
 import { formatDistance, sessionDistanceM, sessionDurationSeconds } from "@/lib/workouts";
 import type {
@@ -47,7 +48,7 @@ import type {
   ReportWorkout,
   WorkoutSession,
 } from "@/lib/types";
-import { toWorkoutSession, type LoadedRows, type MemberRow } from "./datasets";
+import { type DocumentRow, toWorkoutSession, type LoadedRows, type MemberRow } from "./datasets";
 import type { BootPayload } from "./contract";
 import { archiveMeasurement, archiveMeasurementPolicy } from "./measurement";
 import { archivedReference, foodInterpretationFor } from "./nutrientReference";
@@ -180,6 +181,9 @@ export function buildReport(rows: LoadedRows, opts: BuildReportOptions = {}): Re
       window: { startMs: measurementStart == null ? null : Date.parse(measurementStart),
         endExclusiveMs: measurementEnd == null ? null : Date.parse(measurementEnd), tz: zone },
     }),
+    people: Object.fromEntries(
+      members.map((m) => [m.id, { name: m.display_name, age: ageInYears(m, isoDateInZone(generatedAt, zone) ?? generatedAt.slice(0, 10))?.years ?? null, sex: m.sex }]),
+    ),
     measurement_counts: opts.measurementsComplete === false ? undefined : { total: measurementRows.length, included, excluded: measurementRows.length - included },
     measurement_excluded_unconvertible: measurementRows.length - included,
     measurement_unavailable_reason: opts.measurementsComplete === false ? "Measurement data unavailable — this archive could not deliver the complete dataset." :
@@ -253,11 +257,11 @@ function toReportImmunization(
 }
 
 /**
- * One complete summary per series, reduced from the FULL selected rows (before
+ * One complete summary per person and series, reduced from the FULL selected rows (before
  * any thinning) against the archive's REPORT-scope policy — never the owner's, never a local
  * resolution. A series without an exported report policy gets none (the report says the summary
- * is unavailable). Several people with the same series are never joined into one summary: the
- * report view matches a summary by series alone, so such a series gets none either.
+ * is unavailable). Several people with the same series are never joined into one summary: each
+ * keeps their own, which the report view matches on person as well as series.
  */
 function measurementSummariesOf(
   rows: NonNullable<LoadedRows["measurements"]>,
@@ -265,17 +269,13 @@ function measurementSummariesOf(
 ): NonNullable<Report["measurement_summaries"]> {
   const policies = archivePolicies(context.archive);
   if (policies.status !== "ready") return [];
-  const people = new Map<string, Set<string>>();
   const keys = new Map<string, ReturnType<typeof seriesKeyOf>>();
   for (const m of rows) {
     const key = seriesKeyOf(m);
-    const id = JSON.stringify([key.metric, key.customMetric, key.unit]);
-    people.set(id, (people.get(id) ?? new Set()).add(key.memberId));
-    keys.set(id, key);
+    keys.set(JSON.stringify([key.memberId, key.metric, key.customMetric, key.unit]), key);
   }
   const out: NonNullable<Report["measurement_summaries"]> = [];
-  for (const [id, key] of keys) {
-    if (people.get(id)!.size !== 1) continue;
+  for (const key of keys.values()) {
     const policy = policyFor(policies.report, key);
     if (!policy) continue;
     const state = archiveSummaryState(() => reduceMeasurementSummary(rows, {
@@ -304,6 +304,7 @@ function measurementsOf(
     for (const m of thin(list, MAX_POINTS_PER_SERIES)) {
       const checked = archiveMeasurement(m, policy);
       out.push({
+        member_id: m.member_id,
         metric_type: m.metric_type,
         custom_metric: m.custom_metric,
         unit: m.unit,
@@ -573,23 +574,71 @@ function assessmentsOf(rows: LoadedRows, ids: Set<string>): ReportAssessment[] {
     }));
 }
 
+/** An image slice, including one off a hospital CD, which is often stored as plain bytes. TWIN:
+ *  `_is_scan_image` in `app/services/report_share.py`. */
+export function isScanImage(contentType: string, filename: string): boolean {
+  if (contentType === "application/octet-stream") {
+    return !/\.(?!(?:dcm|dicom|ima|img|mr|ct)$)[a-z][a-z0-9]*$/i.test(filename);
+  }
+  return contentType === "application/dicom" || contentType.startsWith("image/");
+}
+
 function documentsOf(rows: LoadedRows, ids: Set<string>): ReportDocument[] {
-  return (rows.documents ?? [])
+  // Privacy follows the links, as on the server (`app/services/private_egress.py`): a file linked
+  // to a private record, or to a record or study this copy can't resolve, stays out.
+  const openRecords = new Map(
+    (rows.records ?? []).filter((r) => !r.exclude_from_processing).map((r) => [r.id, r.member_id]),
+  );
+  const linksOpen = (row: { member_id: string; linked_record_ids?: string[] | null }) =>
+    (row.linked_record_ids ?? []).every((id) => openRecords.get(id) === row.member_id);
+  const allCollections = new Map((rows.collections ?? []).map((c) => [c.id, c]));
+  const isOpen = (d: DocumentRow) => {
+    const c = d.collection_id ? allCollections.get(d.collection_id) : undefined;
+    return !d.exclude_from_processing && linksOpen(d) && (!d.collection_id || (!!c && linksOpen(c)));
+  };
+  // A study holding anything private keeps its name out; its other files are listed one by one.
+  const mixed = new Set((rows.documents ?? []).filter((d) => !isOpen(d)).map((d) => d.collection_id));
+  const collections = new Map(
+    [...allCollections].filter(([id, c]) => c.document_type === "imaging" && !c.files_left_out && !mixed.has(id)),
+  );
+  const studies = new Map<string, { line: ReportDocument; name: string; count: number }>();
+  const out: ReportDocument[] = [];
+  const kept = (rows.documents ?? [])
     .filter((d) => ids.size === 0 || ids.has(d.member_id))
     // Tier-2 documents never ride a report — the file bytes never do either, only this
     // metadata (hand out a share link for the file itself).
-    .filter((d) => !d.exclude_from_processing)
+    .filter(isOpen)
     // A file the security check removed is left out, as the server's report does
     // (`app/services/report_share.py`, scan_status != blocked); a pending one stays.
     .filter((d) => d.scan_status !== "blocked")
-    .sort(byDesc((d) => d.document_date ?? ""))
-    .map((d) => ({
+    .sort(byDesc((d) => d.document_date ?? ""));
+  for (const d of kept) {
+    // One line per scan study, not one per image slice. A written report filed with the scan,
+    // an image the person named, images dated differently and every other folder's files stay
+    // apart. The line counts its files, so none is folded in unseen. TWIN: the server's
+    // report (`app/services/report_share.py`).
+    const groups = d.document_type === "imaging" && isScanImage(d.content_type, d.filename) && !d.display_name;
+    const study = groups && d.collection_id ? collections.get(d.collection_id) : undefined;
+    const key = `${study?.id}|${d.document_date}`;
+    const listed = study && studies.get(key);
+    if (listed) {
+      listed.count += 1;
+      listed.line.size_bytes += d.size_bytes;
+      listed.line.display_name = `${listed.name} (${listed.count} files)`;
+      continue;
+    }
+    const item: ReportDocument = {
+      member_id: d.member_id,
       filename: d.filename,
-      display_name: d.display_name,
+      display_name: study ? study.name : d.display_name,
       document_type: d.document_type,
       document_date: d.document_date,
       size_bytes: d.size_bytes,
-    }));
+    };
+    out.push(item);
+    if (study) studies.set(key, { line: item, name: study.name, count: 1 });
+  }
+  return out;
 }
 
 function cycleOf(rows: LoadedRows, ids: Set<string>): Report["cycle"] {

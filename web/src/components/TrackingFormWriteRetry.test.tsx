@@ -51,7 +51,7 @@ for (const kind of ["food", "supplement"] as const) it(`${kind}: confirmed catal
       fireEvent.mouseDown(screen.getByRole("tab", { name: "Custom" }), { button: 0, ctrlKey: false });
       fireEvent.click(screen.getByRole("tab", { name: "Custom" }));
       input(food ? "Food name" : "Name", "Fictional custom entry");
-      if (food) input("Calories (kcal)", "210"); else input("Dose", "1.5");
+      if (food) input("Calories (kcal)", "210"); else { input("Dose", "1.5"); input("Dose unit", "mg"); }
       fireEvent.click(screen.getByRole("checkbox", { name: food ? "Save to my foods for next time" : "Save to my supplements for next time" }));
     },
     submit: () => click(food ? "Add to diary" : "Add supplement"),

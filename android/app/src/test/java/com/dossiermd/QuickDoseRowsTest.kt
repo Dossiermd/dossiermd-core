@@ -13,6 +13,7 @@ import com.dossiermd.ui.ADHERENCE_BUILDING
 import com.dossiermd.ui.supplementAdherencePill
 import com.dossiermd.ui.QUICK_DOSE_COUNT_UNKNOWN
 import com.dossiermd.ui.QuickDoseRow
+import com.dossiermd.ui.RegimenDose
 import com.dossiermd.ui.customMetricNames
 import com.dossiermd.ui.derivedSupplementNutrient
 import com.dossiermd.ui.doseLine
@@ -26,6 +27,7 @@ import com.dossiermd.ui.parseAmount
 import com.dossiermd.ui.quickDoseDay
 import com.dossiermd.ui.quickDoseRows
 import com.dossiermd.ui.quickDoseTimeProblem
+import com.dossiermd.ui.regimenDose
 import com.dossiermd.ui.regimenQueuedCounts
 import com.dossiermd.ui.scheduleProblem
 import com.dossiermd.ui.supplementAdherenceLabel
@@ -263,15 +265,7 @@ class QuickDoseRowsTest {
     }
 
     private fun editBody(slot: DoseSlotDto, legacy: String?) =
-        sent(supplementEditBody(SupplementUpdate(name = "Metformin", schedule = oneDose(slot)), legacy, doseText = ""))
-
-    /** The edit body uses the shared decimal grammar on every device. */
-    private fun doseBody(text: String) = sent(
-        supplementEditBody(
-            SupplementUpdate(name = "Metformin", schedule = oneDose(DoseSlotDto("08:00"))),
-            legacyTiming = null, doseText = text,
-        ),
-    )
+        sent(supplementEditBody(SupplementUpdate(name = "Metformin", schedule = oneDose(slot)), legacy, dose = RegimenDose(null, null)))
 
     @Test
     fun `once a dose says when, the legacy time of day is cleared with an explicit null`() {
@@ -293,7 +287,7 @@ class QuickDoseRowsTest {
     fun `an untouched schedule is omitted, and so is its legacy time of day`() {
         // An unrelated save never re-sends the schedule (no zone stamp, no echo of a
         // stored label/time conflict) and never clears `timing` behind it.
-        val body = sent(supplementEditBody(SupplementUpdate(name = "Metformin"), legacyTiming = null, doseText = ""))
+        val body = sent(supplementEditBody(SupplementUpdate(name = "Metformin"), legacyTiming = null, dose = RegimenDose(null, null)))
         assertFalse(body.has("schedule"))
         assertFalse(body.has("timing"))
         assertTrue(body.get("brand").isJsonNull)
@@ -330,7 +324,7 @@ class QuickDoseRowsTest {
             notes = "with food",
             schedule = oneDose(DoseSlotDto("08:00")),
         )
-        val body = sent(supplementEditBody(update, legacyTiming = null, doseText = "500"))
+        val body = sent(supplementEditBody(update, legacyTiming = null, dose = RegimenDose(500.0, "mg")))
         assertEquals("Metformin", body.get("name").asString)
         assertEquals("Acme", body.get("brand").asString)
         assertEquals(500.0, body.get("dose").asDouble, 0.0)
@@ -345,7 +339,7 @@ class QuickDoseRowsTest {
 
     @Test
     fun `switching Track supply off sends an explicit supply null`() {
-        val body = sent(supplementEditBody(SupplementUpdate(name = "Metformin"), legacyTiming = null, doseText = "", stopSupply = true))
+        val body = sent(supplementEditBody(SupplementUpdate(name = "Metformin"), legacyTiming = null, dose = RegimenDose(null, null), stopSupply = true))
         assertTrue("supply is sent", body.has("supply"))
         assertTrue("supply is null", body.get("supply").isJsonNull)
     }
@@ -353,14 +347,14 @@ class QuickDoseRowsTest {
     @Test
     fun `an untouched Track supply section sends no supply at all`() {
         // Omitted means unchanged: a null here would stop tracking on every unrelated edit.
-        val body = sent(supplementEditBody(SupplementUpdate(name = "Metformin"), legacyTiming = null, doseText = ""))
+        val body = sent(supplementEditBody(SupplementUpdate(name = "Metformin"), legacyTiming = null, dose = RegimenDose(null, null)))
         assertFalse(body.has("supply"))
     }
 
     @Test
     fun `a changed supply sends all five settings, a blank one as null, and no count unless set`() {
         val update = SupplementUpdate(name = "Metformin", supply = SupplyIn(unit = "tablet", per_dose = 0.5, warn_days = 10))
-        val supply = sent(supplementEditBody(update, legacyTiming = null, doseText = "")).getAsJsonObject("supply")
+        val supply = sent(supplementEditBody(update, legacyTiming = null, dose = RegimenDose(null, null))).getAsJsonObject("supply")
         assertEquals(setOf("unit", "per_dose", "pack_size", "warn_days", "warn_left"), supply.keySet())
         assertEquals("tablet", supply["unit"].asString)
         assertEquals(0.5, supply["per_dose"].asDouble, 0.0)
@@ -370,12 +364,12 @@ class QuickDoseRowsTest {
         // A count goes with them only when the editor sets one (tracking starts, the unit changes, or
         // the person changed the number).
         val counted = sent(supplementEditBody(update.copy(supply = update.supply!!.copy(on_hand = 30.0, pack_size = 30.0)),
-            legacyTiming = null, doseText = "")).getAsJsonObject("supply")
+            legacyTiming = null, dose = RegimenDose(null, null))).getAsJsonObject("supply")
         assertEquals(30.0, counted["on_hand"].asDouble, 0.0)
         assertEquals(30.0, counted["pack_size"].asDouble, 0.0)
     }
 
-    // --- edit dialog body: the Dose field (a comma-decimal keyboard types "2,5") ---------------
+    // --- edit dialog body: the dose ---------------
 
     @Test fun amountGrammarIsIndependentOfTheDeviceSeparator() {
         for (locale in listOf(java.util.Locale.US, java.util.Locale.GERMANY)) {
@@ -386,7 +380,7 @@ class QuickDoseRowsTest {
                 assertEquals(1.234, parseAmount("1,234")!!, 0.0)
                 assertNull(parseAmount("1,234,567"))
                 assertNull(parseAmount("1e3"))
-                assertEquals(1.234, doseBody("1,234").get("dose").asDouble, 0.0)
+                assertEquals(RegimenDose(1.234, "mg"), regimenDose("1,234", "mg", unknown = false))
                 assertEquals("vitamin_c_mg" to 6.2, derivedSupplementNutrient("Vitamin C", "6,2", "mg"))
                 assertNull(derivedSupplementNutrient("Vitamin C", "1e3", "mg"))
             } finally { java.util.Locale.setDefault(previous) }
@@ -394,15 +388,13 @@ class QuickDoseRowsTest {
     }
 
     @Test
-    fun `a dose that doesn't read as a number is never sent as a null, only an emptied one`() {
-        // An explicit null CLEARS the stored dose, so unreadable text leaves the key out (the
-        // PATCH reads omitted as unchanged) — the old dose stays instead of being wiped.
-        val body = doseBody("two")
+    fun `an untouched dose is left out, so an old half-filled one stays as stored`() {
+        // An explicit null CLEARS the stored dose; an omitted key reads as unchanged.
+        val body = sent(supplementEditBody(SupplementUpdate(name = "Metformin"), legacyTiming = null, dose = null))
         assertFalse(body.has("dose"))
+        assertFalse(body.has("dose_unit"))
         // Every other emptied field still clears.
         assertTrue(body.get("notes").isJsonNull)
-        assertTrue(doseBody("").get("dose").isJsonNull)
-        assertTrue(doseBody("  ").get("dose").isJsonNull)
     }
 
     @Test
