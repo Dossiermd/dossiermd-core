@@ -533,6 +533,8 @@ struct MainShell: View {
     /// One live-update resource from the stream.
     private func liveUpdate(_ resource: String) {
         Task { @MainActor in
+            // A changed schedule, reminder or person changes the doses the poll schedules.
+            if ["supplements", "events", "members"].contains(resource) { Reminders.pollNow() }
             applyMainShellRealtimeResource(resource,
                 notifications: { Reminders.pollNow(); notifRefresh += 1 },
                 reloadSession: vm.reloadSession, measurements: vm.refreshGlanceSurfaces)

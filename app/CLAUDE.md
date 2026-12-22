@@ -1401,12 +1401,13 @@ reads the distinct zones in play and bounds each at its own local date), and aft
 The same publish covers `supply_low`/`supply_out` refill alerts (also `due_at`-gated, see "supplements"),
 so an overnight alert appears at 09:00 on open clients.
 **`GET /families/{id}/notifications/next-due`** → `NextDueOut {next_due_at}`: the earliest
-`due_at > now` among reminders the bell would show once due (same user scoping, snooze and
-inactive/satisfied/deceased and non-null unknown/unavailable questionnaire filters — both
-endpoints share `_surfacing_reminders`; key-less assessment reminders keep their legacy
-behaviour; no cipher opened). **Android** arms a one-shot poll just after it once every
+`due_at > now` among reminders and refill alerts the bell would show once due (same user scoping,
+snooze and inactive/satisfied/deceased and non-null unknown/unavailable questionnaire filters — both
+endpoints share `_surfacing_reminders` and `_surfacing_supply_alerts`; key-less assessment reminders
+keep their legacy behaviour; no cipher opened). **Android** arms a one-shot poll just after it once every
 reminder poll finishes
-(`notify/ReminderWake.kt` `nextWakeDelayMs`: at most 24 h ahead, +30 s slack; `Reminders.pollAfter`,
+(`notify/ReminderWake.kt` `nextWakeDelayMs`: at most 24 h ahead, +30 s slack, counted from the
+answer's own `Date` header so a phone clock that runs ahead can't lose it; `Reminders.pollAfter`,
 unique work `reminder-next-due`) with the periodic poll's CONNECTED constraint — deliberately not
 Wi-Fi-gated, the reminder poll's medical-safety exemption. iOS has no background poll (so no
 wake), and measurement reminders carry no timezone (still day-granular) — both
