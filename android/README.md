@@ -30,7 +30,8 @@ that touches `android/` (`.github/workflows/android.yml`).
 
 ## Requirements
 
-- Android Studio matching the project's **AGP 9.2.1** and the Gradle wrapper. JDK 17.
+- Android Studio matching the project's **AGP 9.2.1** and the Gradle wrapper. JDK 21:
+  install it yourself, because Gradle is set not to download one.
 - A device/emulator on **API 26+**. For Health Connect: it's built into Android 14+,
   or install the *Health Connect* app from Play on Android 13.
 - The DossierMD API running (repo root: `docker compose up`).

@@ -135,6 +135,19 @@ internal fun agpRuns(profile: List<AgpSlot>): List<List<AgpSlot>> {
     return runs
 }
 
+/**
+ * Where a run's outline is drawn, in minutes: each slot at its MIDPOINT, because the value describes
+ * the whole slot, not its edge. A slot with no neighbour spans its own width instead: one point draws
+ * nothing, and someone testing at fixed times of day would see an empty chart.
+ * TWIN: web components/AgpChart.tsx ↔ iOS UI/AgpChart.swift `agpRunPoints`.
+ */
+internal fun agpRunPoints(run: List<AgpSlot>): List<Pair<AgpSlot, Float>> =
+    if (run.size == 1) {
+        listOf(run[0] to run[0].fromMinute.toFloat(), run[0] to run[0].toMinute.toFloat())
+    } else {
+        run.map { it to (it.fromMinute + it.toMinute) / 2f }
+    }
+
 /** The Y-axis title. TWIN: web components/AgpChart.tsx ↔ iOS UI/AgpChart.swift `agpYAxisTitle`. */
 fun agpYAxisTitle(unit: String?): String = unit?.trim()?.takeIf { it.isNotEmpty() }?.let { "Glucose ($it)" } ?: "Glucose"
 
@@ -192,8 +205,7 @@ fun AgpChart(
             val padBottom = 8f
             val plotW = size.width - padLeft - padRight
             val plotH = size.height - padTop - padBottom
-            // x is the MIDPOINT of the slot — the value describes the whole slot, not its edge.
-            fun x(p: AgpSlot) = padLeft + ((p.fromMinute + p.toMinute) / 2f / 1440f) * plotW
+            fun x(minute: Float) = padLeft + (minute / 1440f) * plotW
             fun y(v: Double) = padTop + (1f - ((v - minV) / (maxV - minV)).toFloat()) * plotH
 
             if (low != null && high != null) {
@@ -206,11 +218,12 @@ fun AgpChart(
             }
 
             for (run in agpRuns(profile)) {
-                drawAgpBand(run, ::x, ::y, { it.p5 }, { it.p95 }, primary.copy(alpha = 0.12f))
-                drawAgpBand(run, ::x, ::y, { it.p25 }, { it.p75 }, primary.copy(alpha = 0.28f))
+                val points = agpRunPoints(run)
+                drawAgpBand(points, ::x, ::y, { it.p5 }, { it.p95 }, primary.copy(alpha = 0.12f))
+                drawAgpBand(points, ::x, ::y, { it.p25 }, { it.p75 }, primary.copy(alpha = 0.28f))
                 val line = Path()
-                run.forEachIndexed { i, p ->
-                    if (i == 0) line.moveTo(x(p), y(p.p50)) else line.lineTo(x(p), y(p.p50))
+                points.forEachIndexed { i, (p, minute) ->
+                    if (i == 0) line.moveTo(x(minute), y(p.p50)) else line.lineTo(x(minute), y(p.p50))
                 }
                 drawPath(line, color = primary, style = Stroke(width = 3f))
             }
@@ -246,18 +259,18 @@ fun AgpChart(
 }
 
 private fun DrawScope.drawAgpBand(
-    run: List<AgpSlot>,
-    x: (AgpSlot) -> Float,
+    points: List<Pair<AgpSlot, Float>>,
+    x: (Float) -> Float,
     y: (Double) -> Float,
     lo: (AgpSlot) -> Double,
     hi: (AgpSlot) -> Double,
     color: Color,
 ) {
     val path = Path()
-    run.forEachIndexed { i, p ->
-        if (i == 0) path.moveTo(x(p), y(hi(p))) else path.lineTo(x(p), y(hi(p)))
+    points.forEachIndexed { i, (p, minute) ->
+        if (i == 0) path.moveTo(x(minute), y(hi(p))) else path.lineTo(x(minute), y(hi(p)))
     }
-    for (p in run.asReversed()) path.lineTo(x(p), y(lo(p)))
+    for ((p, minute) in points.asReversed()) path.lineTo(x(minute), y(lo(p)))
     path.close()
     drawPath(path, color = color)
 }

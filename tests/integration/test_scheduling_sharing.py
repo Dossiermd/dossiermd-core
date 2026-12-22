@@ -31,6 +31,7 @@ from tests.capability_client import (
     intake_submit,
     report_content,
 )
+from tests.event_helpers import resolve_body
 from tests.integration.helpers import add_member, register
 from tests.report_review_cases import (  # noqa: F401 — enforced_mode is a fixture
     enforced_mode,
@@ -103,7 +104,11 @@ async def test_calendar_event_create_list_complete(client):
     events = (await client.get(f"/families/{ctx.family_id}/events", headers=ctx.h)).json()
     assert any(e["title"] == "GP appointment" for e in events)  # decrypted on read
 
-    done = await client.post(f"/families/{ctx.family_id}/events/{event_id}/complete", headers=ctx.h)
+    done = await client.post(
+        f"/families/{ctx.family_id}/events/{event_id}/resolve",
+        json=await resolve_body(event_id),
+        headers=ctx.h,
+    )
     assert done.status_code == 200, done.text
     assert done.json()["status"] == "completed"
 
@@ -124,7 +129,9 @@ async def test_calendar_event_create_list_complete(client):
     ).json()
     nxt = (
         await client.post(
-            f"/families/{ctx.family_id}/events/{created['id']}/complete", headers=ctx.h
+            f"/families/{ctx.family_id}/events/{created['id']}/resolve",
+            json=await resolve_body(created["id"]),
+            headers=ctx.h,
         )
     ).json()
     assert nxt["id"] != created["id"] and nxt["status"] == "scheduled"
