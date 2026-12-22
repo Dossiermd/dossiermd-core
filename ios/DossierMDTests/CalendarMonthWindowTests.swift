@@ -21,7 +21,7 @@ import XCTest
         }
     }
 
-    private func has(_ text: String, in host: DecimalFormHost) -> Bool {
+    private func has<V: View>(_ text: String, in host: DecimalFormHost<V>) -> Bool {
         host.accessibleObjects.contains { ($0.accessibilityLabel ?? "").contains(text) }
     }
 

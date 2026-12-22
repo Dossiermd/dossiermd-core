@@ -49,7 +49,7 @@ class CalendarMonthWindowTest {
         compose.onNodeWithText("Go back").performClick()
         compose.onNodeWithTag("date-2024-09-10").performScrollTo().performClick()
         compose.awaitText("2 events")
-        compose.onNodeWithText("Old visit").performClick()
+        compose.onNode(hasText("Old visit") and hasText("Robert · Appointment")).performClick()
         compose.awaitText("Close")
         compose.onNode(hasText("Old visit") and hasAnyAncestor(isDialog())).assertExists()
     }
