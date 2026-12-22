@@ -834,19 +834,21 @@ const log = useFormWrite<{ payload: Parameters<typeof api.createMeasurement>[1];
   }
   const undoScope = JSON.stringify(waterKey);
   const undo = useMutation({
-    mutationFn: async ({ scope, id }: { scope: string; id: string }) => {
-      unconfirmedUndo.current = { scope, id };
+    mutationFn: async ({ id }: { scope: string; id: string }) => {
       await ownWrite(qc, familyId, "measurements", () => api.deleteMeasurement(familyId, id));
     },
     onSuccess: () => {
       unconfirmedUndo.current = null;
       return awaitOwnRefresh(qc, waterKey);
     },
-    onError: (error) => {
+    onError: (error, target) => {
       const unknown = outcomeUnknown(error);
-      if (!unknown) unconfirmedUndo.current = null;
-      if (alreadyDeleted(error)) toast.info("That drink was already removed.");
-      else toast.error(unknown
+      // A later refusal says nothing about the request that went unanswered: keep its drink.
+      if (unknown) unconfirmedUndo.current = target;
+      if (alreadyDeleted(error)) {
+        unconfirmedUndo.current = null;
+        toast.info("That drink was already removed.");
+      } else toast.error(unknown
         ? "DossierMD didn't answer, so the last drink may already be removed. You can safely try again."
         : "Could not undo the last drink. Try again.");
       return qc.invalidateQueries({ queryKey: ["measurements", familyId] });

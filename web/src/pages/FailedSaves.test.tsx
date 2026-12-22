@@ -2,7 +2,7 @@
 // the person believed the change was made (or lost what they typed). Every case here fails the
 // request and asserts the dialog is still open, keeps its input, and announces the failure.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -56,6 +56,7 @@ function mount(node: ReactNode, data: [unknown[], unknown][] = []) {
   for (const [key, value] of data) qc.setQueryData(key, value);
   vi.spyOn(qc, "invalidateQueries").mockResolvedValue();
   render(<QueryClientProvider client={qc}><MemoryRouter>{node}</MemoryRouter></QueryClientProvider>);
+  return qc;
 }
 const dialog = () => within(screen.getByRole("dialog"));
 
@@ -169,7 +170,8 @@ describe("water Undo", () => {
     const del = vi.spyOn(api, "deleteMeasurement").mockImplementationOnce(async () => {
       stored = stored.filter((d) => d.id !== "undo"); // The server removed it; only the answer is lost.
       throw lost();
-    }).mockRejectedValue(new ApiError(404, "not found", undefined, true));
+    }).mockRejectedValueOnce(new ApiError(428, "Vault unlock required.", undefined, true))
+      .mockRejectedValue(new ApiError(404, "not found", undefined, true));
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
     render(<QueryClientProvider client={qc}><MemoryRouter>
       <WaterCard familyId="f" memberId="m" day={DAY} units="metric" targetMl={2000} />
@@ -181,7 +183,10 @@ describe("water Undo", () => {
     await waitFor(() => expect(again.disabled).toBe(false));
     fireEvent.click(again);
     await waitFor(() => expect(del).toHaveBeenCalledTimes(2));
-    expect(del.mock.calls.map((c) => c[1])).toEqual(["undo", "undo"]);
+    await waitFor(() => expect(again.disabled).toBe(false));
+    fireEvent.click(again); // The refused second try did not forget which drink this is about.
+    await waitFor(() => expect(del).toHaveBeenCalledTimes(3));
+    expect(del.mock.calls.map((c) => c[1])).toEqual(["undo", "undo", "undo"]);
   });
 
   it("a drink logged after an unanswered Undo is the one the next Undo removes", async () => {
@@ -317,7 +322,7 @@ describe("delete confirmations", () => {
 });
 
 function mountCycle(events: unknown[] = []) {
-  mount(<CyclePage />, [
+  return mount(<CyclePage />, [
     [["cycle", "f", "m"], [{ id: "c1", member_id: "m", logged_on: "2026-10-18", flow: "light", symptoms: [] }]],
     [["pregnancies", "f", "m"], completeHistoryOf([])],
     [["cycle-preference", "f", "m"], {}],
@@ -334,6 +339,17 @@ it("cycle reminder: a failed Clear is announced and can be tried again", async (
   fireEvent.click(screen.getByRole("button", { name: "Clear" }));
   await waitFor(() => expect(del).toHaveBeenCalledTimes(2));
   await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+});
+
+it("cycle reminder: a lost Clear never shows beside another reminder", async () => {
+  const reminder = (id: string) => ({ id, member_id: "m", event_type: "cycle", status: "scheduled", scheduled_for: DAY, scheduled_time: "08:05" });
+  vi.spyOn(api, "deleteEvent").mockRejectedValue(lost());
+  const qc = mountCycle([reminder("r1")]);
+  fireEvent.click(screen.getByRole("button", { name: "Clear" }));
+  await screen.findByRole("alert");
+  act(() => { qc.setQueryData(["events", "f", "m"], [reminder("r2")]); });
+  await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+  expect(screen.getByRole("button", { name: "Clear" })).toBeTruthy();
 });
 
 function mountPregnancy() {

@@ -1060,7 +1060,10 @@ function CycleReminderCard({ familyId, memberId }: { familyId: string; memberId:
               </Button>
             </div>
           ))}
-          <FormError message={deleteFailure(remove.error, "Could not clear the reminder. Try again.")} />
+          {/* Only while the reminder it is about is still listed. */}
+          {reminders.some((r) => r.id === remove.variables) && (
+            <FormError message={deleteFailure(remove.error, "Could not clear the reminder. Try again.")} />
+          )}
         </div>
       ) : (
         <fieldset disabled={create.editsLocked} aria-describedby={create.error ? errorId : undefined} className="flex flex-wrap items-end gap-2">

@@ -1044,7 +1044,10 @@ function SavedMealsTab({
       renderContent={(content) => renderContent(creating ? content : (
     <div className="mt-3 space-y-3">
       <FormWriteError id={logPresetErrorId} write={logPreset} onRetry={logPreset.retry} onStartNewAfterReview={logPreset.startNewAfterReview} />
-      <FormError message={deleteFailure(remove.error, "Could not delete the saved meal. Try again.")} />
+      {/* Only while the meal it is about is still listed. */}
+      {presets.data?.some((p) => p.id === remove.variables) && (
+        <FormError message={deleteFailure(remove.error, "Could not delete the saved meal. Try again.")} />
+      )}
       <Button disabled={logPreset.editsLocked} variant="outline" size="sm" className="w-full" onClick={() => setCreating(true)}>
         <BookmarkPlus className="size-4" /> Save a new meal
       </Button>
