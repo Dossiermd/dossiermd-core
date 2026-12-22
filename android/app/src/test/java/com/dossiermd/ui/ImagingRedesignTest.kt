@@ -147,28 +147,28 @@ class ImagingRedesignTest {
     @Test fun dismissalGuardPinsDistanceDirectionScaleAndPointerCount() {
         val threshold = 96f
         Assert.assertTrue(
-            shouldDismissDicomSwipe(1f, Offset(70f, threshold), threshold, pointerCount = 1),
+            shouldDismissZoomSwipe(1f, Offset(70f, threshold), threshold, pointerCount = 1),
         )
         val rejected = listOf(
-            "below 96 px" to shouldDismissDicomSwipe(
+            "below 96 px" to shouldDismissZoomSwipe(
                 1f,
                 Offset(0f, threshold - 0.01f),
                 threshold,
                 pointerCount = 1,
             ),
-            "exactly on the 1.25 diagonal boundary" to shouldDismissDicomSwipe(
+            "exactly on the 1.25 diagonal boundary" to shouldDismissZoomSwipe(
                 1f,
                 Offset(80f, 100f),
                 threshold,
                 pointerCount = 1,
             ),
-            "started above base scale" to shouldDismissDicomSwipe(
+            "started above base scale" to shouldDismissZoomSwipe(
                 1.01f,
                 Offset(0f, 120f),
                 threshold,
                 pointerCount = 1,
             ),
-            "used two pointers" to shouldDismissDicomSwipe(
+            "used two pointers" to shouldDismissZoomSwipe(
                 1f,
                 Offset(0f, 120f),
                 threshold,
