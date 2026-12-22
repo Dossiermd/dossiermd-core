@@ -982,15 +982,16 @@ _LAB_MONTH = (
     r"(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?"
     r"|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b\.?"
 )
+_LAB_MONTH_FIRST = rf"{_LAB_MONTH}\s?\d{{1,2}}(?:st|nd|rd|th)?,?\s\d{{4}}\b"
 _LAB_DATE = (
     r"(?:\b\d{1,4}(?P<sep>[/.\-])\d{1,2}(?P=sep)\d{2,4}\b"
     rf"|\b\d{{1,2}}(?:st|nd|rd|th)?[\s\-]?{_LAB_MONTH},?[\s\-]?(?:\d{{4}}|\d{{2}})\b"
-    rf"|\b{_LAB_MONTH}\s?\d{{1,2}}(?:st|nd|rd|th)?,?\s\d{{4}}\b)"
+    rf"|\b{_LAB_MONTH_FIRST})"
 )
 # Not the start of "2.1 - 0.4 - 4.0" (a dash before the range) or of "42 - 5 Jun 2025".
 _LAB_RANGE = (
     rf"(?P<low>{_LAB_NUM})\s*(?:[-–—]|to\b)\s*(?P<high>{_LAB_NUM})"
-    rf"(?![-/]\d|\s*(?:[-–—]|to\b)\s*\d|[\s\-]?{_LAB_MONTH},?[\s\-]?\d)"
+    rf"(?![-/]\d|\s*(?:[-–—]|to\b)\s*\d|[\s\-]?(?!{_LAB_MONTH_FIRST}){_LAB_MONTH},?[\s\-]?\d)"
 )
 _LAB_COMPARATOR = (
     r"(?:[<>]\s?=|=\s?[<>]|[<>≤≥＜＞]|\b(?:(?:less|greater|more) than(?: or equal to)?"
@@ -1077,7 +1078,7 @@ def _read_lab_tail(value: float, tail: str) -> _LabTail:
     units = [m[0] for kind, m in tokens if kind == "unit"]
     unit = None
     if units and re.fullmatch(r"x?10\^\d+\s?/?\s?L", units[0], re.I):
-        unit = re.sub(r"\s?/?\s?L$", "/L", units[0], flags=re.I)
+        unit = re.sub(r"\s?/?\s?L$", "/L", units[0].lstrip("xX"), flags=re.I)
     elif units and not re.match(r"x?\s?10", units[0], re.I):
         # "10^3/uL" keeps the catalogue's equal "10^9/L", like "K/uL".
         printed = _LAB_UNIT_RE.match(units[0])
@@ -1174,6 +1175,20 @@ def _lab_flag_agrees(value: float, low: float | None, high: float | None, flag: 
     return True
 
 
+def _lab_line_date(printed: list[re.Match[str]], day_first: bool) -> str | None:
+    """The date printed on a lab line, never read out of a range such as "13.5-17.5"."""
+    for m in printed:
+        if m["low"] or m["comparator"]:
+            continue
+        text = m[0]
+        if month := re.search(r"[a-z]{3,}", text, re.I):
+            day, year = re.findall(r"\d+", text)
+            text = f"{day} {month[0]} {year}"
+        if found := _find_datetime(text, day_first):
+            return found
+    return None
+
+
 def _lab_unit_key(unit: str) -> str:
     """One spelling for the ways a report writes the same unit: "µmol/L" and "umol/L"."""
     return re.sub(r"^(?:x|i(?=u/))", "", unit.lower().translate({0xB5: "u", 0x3BC: "u"}))
@@ -1262,9 +1277,13 @@ def _extract_lab_results(
             continue
         first = nums[0].start(1)
         before = [p for p in printed if p.start() < first]
-        # "CRP < 0.5": a result given only as a limit is not the number 0.5.
+        # "CRP < 0.5 mg/L 12": the result is the limit, and 12 is an earlier one. Only a number
+        # straight after the limit, with the line's unit, is the result: "< 5.0 5.4 mmol/L".
         if any(p["comparator"] for p in before):
-            continue
+            unit_after = _LAB_TOKEN_RE.match(text[nums[0].end(1) :].lstrip())
+            if before[-1].end() != nums[0].start() or not (unit_after and unit_after["unit"]):
+                continue
+            unsure = True
         # The analyte name is the text before the FIRST standalone number.
         name = text[: min([first, *(p.start() for p in before)])].strip(" :\t-.–")
         key = lab_catalog.match_analyte(name)
@@ -1316,7 +1335,7 @@ def _extract_lab_results(
             tail = _LabTail(tail.unit, unread=True)
         # A lab panel's collected_on is a DATE — slice off any time so it satisfies the
         # date-only LabPanelCreate.collected_on (a datetime string would 422 on save).
-        found_at = _find_datetime(line, day_first)
+        found_at = _lab_line_date(printed, day_first)
         collected = (found_at[:10] if found_at else None) or (
             doc_date.isoformat() if doc_date else None
         )

@@ -153,6 +153,8 @@ def test_report_flags_and_one_sided_ranges_are_read():
         ("CRP 24 H 5", 24, None, None, None, True),
         ("Sodium 1 142 mmol/L 135-145", 142, None, None, None, True),
         ("eGFR 2021 85 mL/min/1.73m2 >60", 85, None, None, None, True),
+        ("Sodium 142 mmol/L 135-145 May 27, 2025", 142, 135, 145, None, False),
+        ("Cholesterol < 5.0 5.4 mmol/L", 5.4, None, None, None, True),
         # Only a number with the unit can take the place of the first one.
         ("Ferritin 3 30 300", 3, None, None, None, True),
         ("CRP 1 12", 1, None, None, None, True),
@@ -261,3 +263,24 @@ def test_a_repeated_value_from_another_visit_changes_nothing():
     # An undated line is from the document's own date.
     (c,) = extract_lab_results("Collected: 05/06/2025\nALT 52 U/L\nALT 52 U/L < 41 H 01/02/2024")
     assert (c.collected_on, c.ref_high, c.report_flag) == ("2025-06-05", None, None)
+
+    # A date with its month first is a date too.
+    (c,) = extract_lab_results("Collected: 05/06/2025\nALT 52 U/L\nALT 52 U/L H Jan 2, 2024")
+    assert (c.collected_on, c.report_flag) == ("2025-06-05", None)
+
+
+def test_a_range_is_not_read_as_a_date():
+    text = "Collected: 05/06/2025\nHemoglobin 18.2 g/dL\nHemoglobin 18.2 g/dL 13.5-17.5 H"
+    (c,) = extract_lab_results(text)
+    assert (c.collected_on, c.ref_low, c.ref_high, c.report_flag) == (
+        "2025-06-05",
+        13.5,
+        17.5,
+        "high",
+    )
+
+
+@pytest.mark.parametrize("unit", ["×10⁹/L", "x10⁹/L", "× 10⁹/L", "10^9/L"])
+def test_every_spelling_of_a_cell_count_gives_one_unit(unit):
+    (c,) = extract_lab_results(f"WBC 6.1 {unit} 4-11")
+    assert (c.unit, c.ref_high) == ("10^9/L", 11)

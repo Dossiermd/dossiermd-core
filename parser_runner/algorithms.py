@@ -619,8 +619,9 @@ def _lab_key(c: LabCandidate) -> tuple[str, float]:
 
 def _compare_lab_details(r: LabCandidate, other: LabCandidate) -> tuple[LabCandidate, str | None]:
     """Compare the printed range and marker of one result as each reader read it. The second reader
-    never supplies or removes either: whatever it saw differently marks the row unread, so the
-    review asks the person to check and suggests no range of its own."""
+    never supplies either: whatever it saw differently marks the row unread, so the review asks
+    the person to check and suggests no range of its own. A printed range that would then call
+    the value normal is left out."""
     new_range = (other.ref_low, other.ref_high) not in ((None, None), (r.ref_low, r.ref_high))
     # Its "abnormal" (also a "CRITICAL" without a side) agrees with any marker.
     same_flags = (None, r.report_flag, "abnormal" if r.report_flag else None)
@@ -628,6 +629,10 @@ def _compare_lab_details(r: LabCandidate, other: LabCandidate) -> tuple[LabCandi
     no_range = r.ref_low is None and r.ref_high is None
     if new_range or new_flag or (other.range_unread and no_range):
         r = _replace(r, range_unread=True)
+        below = r.ref_low is not None and r.value < r.ref_low
+        above = r.ref_high is not None and r.value > r.ref_high
+        if r.report_flag is None and not below and not above:
+            r = _replace(r, ref_low=None, ref_high=None)
     if not new_range and not new_flag:
         return r, None
     seen = [

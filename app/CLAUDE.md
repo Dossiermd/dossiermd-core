@@ -3499,8 +3499,9 @@ regex+OCR result):
 - **The LLM second reader** (`app/services/extract_llm.py`, `POST /extract-entities`) — a
   schema-constrained model reads the same text and its candidates are MERGED with the regexes,
   stamping `source` (`regex`/`llm`/`both`) + `confidence` + `conflict`. **It can never drop or
-  demote a regex candidate** (unit-tested invariant); for labs it also never supplies or removes a
-  range or flag: one it saw differently becomes a `conflict` note plus `range_unread`; every field is re-validated locally
+  demote a regex candidate** (unit-tested invariant); for labs it also never supplies a range or
+  flag: one it saw differently becomes a `conflict` note plus `range_unread`, and a range that would then
+  call the value normal is left out; every field is re-validated locally
   against `MetricType`/`lab_catalog`, and `context` is located in the document rather than
   taken from the model. Stored encrypted (`llm_candidates_ciphertext`,
   rotation-registered, rides backup) because the pass is far too slow for the interactive
