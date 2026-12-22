@@ -603,6 +603,8 @@ item says what does not work or is simplified and, where there is one, the worka
   were taken.
 - Scheduled report emails carry a revocable, expiring, password-protected link, never a PDF. A
   compromised mailbox then holds a link, not the health data.
+- A scheduled report whose email is refused is tried three times in all, on daily runs, and then
+  skipped until its next date. Only the schedule's status says so; nobody is emailed about it.
 - A report link's label is stored unencrypted. Do not put health details in it.
 - Report sharing needs `DM_SESSION_MODE=enforce`.
 - Reports keeps saved templates, schedules and links, but no list of earlier generated reports. A

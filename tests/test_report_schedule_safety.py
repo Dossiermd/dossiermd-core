@@ -427,6 +427,67 @@ async def test_schedule_uncertainty_advances_but_definite_failure_retries(
     } == charged
 
 
+async def _refused(**kwargs):
+    return False
+
+
+async def _daily_sweep(schedule_id, monkeypatch, now, send):
+    monkeypatch.setattr(report_schedule, "send_link_email", send)
+    async with db.SessionLocal() as session:
+        sent = await report_schedule.send_due_report_schedules(session, now=now)
+    async with db.SessionLocal() as session:
+        row = await session.get(ReportSchedule, uuid.UUID(schedule_id))
+        links = (await session.scalars(select(ProfileShareLink))).all()
+        return sent, row, links
+
+
+async def test_a_refused_address_stops_retrying_and_moves_to_the_next_date(client, monkeypatch):
+    token, fid, mid = await _ctx(client, "refused-schedule@example.com")
+    created = await _schedule(client, token, fid, mid)
+    now = report_schedule._now()
+    await _make_due(created["id"], now=now)
+    run_at = now - datetime.timedelta(days=1)
+    day = datetime.timedelta(days=1)
+    for attempt in (1, 2):
+        sent, row, links = await _daily_sweep(created["id"], monkeypatch, now, _refused)
+        assert sent == 0 and len(links) == attempt
+        assert report_schedule._aware(row.next_run_at) == run_at
+        assert row.last_status == report_schedule.DELIVERY_RETRY_STATUS
+        now += day
+    # The last attempt gives up on this run: next cadence date, every unsent link revoked.
+    sent, row, links = await _daily_sweep(created["id"], monkeypatch, now, _refused)
+    next_at = report_schedule.next_run_after(run_at, row.cadence)
+    assert sent == 0 and len(links) == 3 and all(link.revoked_at for link in links)
+    assert row.active and report_schedule._aware(row.next_run_at) == next_at
+    assert row.last_status == report_schedule.DELIVERY_SKIPPED_STATUS
+    _, _, links = await _daily_sweep(created["id"], monkeypatch, now + day, _refused)
+    assert len(links) == 3, "a skipped run must not be tried again"
+    # The next date starts a fresh set of attempts, and a delivery clears the count.
+    _, row, _ = await _daily_sweep(created["id"], monkeypatch, next_at, _refused)
+    assert row.last_status == report_schedule.DELIVERY_RETRY_STATUS and row.delivery_failures == 1
+    sent, row, _ = await _daily_sweep(created["id"], monkeypatch, next_at + day, _sent)
+    assert sent == 1 and row.last_status == "sent" and row.delivery_failures == 0
+
+
+async def test_editing_a_schedule_gives_its_email_fresh_attempts(client, monkeypatch):
+    token, fid, mid = await _ctx(client, "refused-edit@example.com")
+    created = await _schedule(client, token, fid, mid)
+    now = report_schedule._now()
+    await _make_due(created["id"], now=now)
+    for _ in range(2):
+        _, row, _ = await _daily_sweep(created["id"], monkeypatch, now, _refused)
+    assert row.delivery_failures == 2
+    edited = await client.patch(
+        f"/families/{fid}/report-schedules/{created['id']}",
+        json={"cadence": "monthly"},
+        headers=_auth(token),
+    )
+    assert edited.status_code == 200, edited.text
+    async with db.SessionLocal() as session:
+        row = await session.get(ReportSchedule, uuid.UUID(created["id"]))
+        assert row.delivery_failures == 0
+
+
 @pytest.mark.parametrize("ok", [True, False])
 async def test_cron_sends_after_commit_and_audits_real_link_id(client, monkeypatch, ok):
     token, fid, mid = await _ctx(client, "commit-schedule@example.com")
@@ -470,9 +531,8 @@ async def test_cron_sends_after_commit_and_audits_real_link_id(client, monkeypat
         assert all(str(link.id) in audit.evidence_ids for audit in audits)
         assert all(audit.reason == "Action recorded." for audit in audits)
         row = await session.get(ReportSchedule, uuid.UUID(created["id"]))
-        assert row.last_status == (
-            "sent" if ok else "email failed — link minted; revoke if unwanted"
-        )
+        assert row.last_status == ("sent" if ok else report_schedule.DELIVERY_RETRY_STATUS)
+        assert (link.revoked_at is None) is ok
 
 
 async def test_failed_link_commit_sends_nothing(client, monkeypatch):
