@@ -435,7 +435,6 @@ def test_viewer_scope_runs_only_for_viewer_inputs_and_fails_open(tmp_path) -> No
         assert output.read_text().splitlines() == [f"run={run}"], (changed, event)
 
 
-
 def test_ios_scope_runs_only_for_ios_inputs_and_fails_open(tmp_path) -> None:
     import os
 
@@ -452,11 +451,19 @@ def test_ios_scope_runs_only_for_ios_inputs_and_fails_open(tmp_path) -> None:
         scope = next(step for step in steps if step.get("id") == "scope")
         # Every step after the scope check is skipped with it; the scope step itself always runs.
         assert "if" not in scope
-        assert all("steps.scope.outputs.run == 'true'" in step["if"] for step in steps[steps.index(scope) + 1 :])
+        assert all(
+            "steps.scope.outputs.run == 'true'" in step["if"]
+            for step in steps[steps.index(scope) + 1 :]
+        )
         scopes.append(scope)
+
     # Both jobs decide on the same paths, so neither skips a change the other runs for.
     def paths(scope: dict) -> list[str]:
-        return [line.strip() for line in scope["run"].splitlines() if line.strip().startswith("pattern=")]
+        return [
+            line.strip()
+            for line in scope["run"].splitlines()
+            if line.strip().startswith("pattern=")
+        ]
 
     assert paths(scopes[0]) == paths(scopes[1]) and len(paths(scopes[0])) == 1
     scope = scopes[0]
@@ -470,7 +477,12 @@ def test_ios_scope_runs_only_for_ios_inputs_and_fails_open(tmp_path) -> None:
         (".github/workflows/ios.yml", "pull_request", False, "true"),
         (".github/workflows/ios-tests.yml", "pull_request", False, "true"),
         ("scripts/ios_test_report.py", "pull_request", False, "true"),
-        ("android/app/src/main/java/com/dossiermd/ui/SleepScreen.kt", "pull_request", False, "false"),
+        (
+            "android/app/src/main/java/com/dossiermd/ui/SleepScreen.kt",
+            "pull_request",
+            False,
+            "false",
+        ),
         ("tests/test_labs.py", "pull_request", False, "false"),
         ("web/src/lib/sleep.ts", "pull_request", False, "false"),
         ("web/src/lib/sleep.ts", "workflow_dispatch", False, "true"),
@@ -671,8 +683,13 @@ def test_ci_passed_needs_every_job_and_fails_on_anything_but_success_or_skip() -
     # An advisory lane is advisory only while its reason stands.
     for lane, reason in ADVISORY_LANES.items():
         assert lane in jobs and lane not in passed["needs"], lane
-        listed = [line.split("#", 1)[0].strip() for line in (WORKFLOWS.parent.parent / reason).read_text().splitlines()]
-        assert any(listed), f"{reason} is empty: add {lane} to CI passed and drop it from ADVISORY_LANES"
+        listed = [
+            line.split("#", 1)[0].strip()
+            for line in (WORKFLOWS.parent.parent / reason).read_text().splitlines()
+        ]
+        assert any(listed), (
+            f"{reason} is empty: add {lane} to CI passed and drop it from ADVISORY_LANES"
+        )
     # Runs after a failed lane (which would otherwise skip it, and a skipped required check
     # passes); only a draft skips it.
     assert passed["if"] == "${{ !cancelled() && (" + DRAFT_SKIP + ") }}"

@@ -63,7 +63,9 @@ def report(summary: dict, tree: dict, known: list[str]) -> tuple[list[str], bool
     new = sorted(name for name in failures if name not in known_set)
     remaining = sorted(name for name in failures if name in known_set)
     # Only a listed test that RAN and passed is stale: a subset run says nothing of the rest.
-    now_pass = sorted(name for name in known_set if ran.get(name) == "Passed" and name not in failures)
+    now_pass = sorted(
+        name for name in known_set if ran.get(name) == "Passed" and name not in failures
+    )
     not_run = sorted(name for name in known_set if name not in ran and name not in failures)
 
     lines = [
@@ -72,7 +74,8 @@ def report(summary: dict, tree: dict, known: list[str]) -> tuple[list[str], bool
         "",
         f"- **New failures (not on the known list): {len(new)}**",
         f"- Known failures still failing: {len(remaining)} of {len(known_set)} listed",
-        f"- Listed tests that now pass (remove them from `ios/known-test-failures.txt`): {len(now_pass)}",
+        "- Listed tests that now pass (remove them from `ios/known-test-failures.txt`): "
+        f"{len(now_pass)}",
     ]
     if not_run:
         lines.append(f"- Listed tests not run here: {len(not_run)}")
@@ -101,8 +104,11 @@ def report(summary: dict, tree: dict, known: list[str]) -> tuple[list[str], bool
 
 def main(argv: list[str]) -> int:
     summary_path, tests_path, known_path = (Path(arg) for arg in argv)
-    lines, ok = report(json.loads(summary_path.read_text()), json.loads(tests_path.read_text()),
-                       read_known(known_path))
+    lines, ok = report(
+        json.loads(summary_path.read_text()),
+        json.loads(tests_path.read_text()),
+        read_known(known_path),
+    )
     print("\n".join(lines))
     return 0 if ok else 1
 
