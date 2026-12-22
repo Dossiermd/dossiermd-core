@@ -142,7 +142,7 @@ jobs:
             -parallel-testing-enabled NO \
             -only-testing:DossierMDTests/TnoCryptoTwinTests \
             -resultBundlePath TnoCryptoTwinTests.xcresult \
-            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER= \
             2>&1 | tee tno-crypto-twin-tests.log | tail -60
           xcrun xcresulttool get test-results summary \
             --path TnoCryptoTwinTests.xcresult > tno-crypto-twin-test-summary.json
