@@ -2500,14 +2500,14 @@
   },
   {
     "path": "ios/DossierMD/Screens/MeasurementsScreen.swift",
-    "symbol": "MeasurementsScreen.resolvedContent.rows",
+    "symbol": "MeasurementsScreen.resolvedContent.withReads.rows",
     "expression": "Double ( edge . endMs )",
     "count": 1,
     "reason": "E10: Typed numeric arithmetic/cast in MeasurementsScreen.resolvedContent.rows; typed epoch milliseconds of a bucket edge, no editable string input."
   },
   {
     "path": "ios/DossierMD/Screens/MeasurementsScreen.swift",
-    "symbol": "MeasurementsScreen.resolvedContent.rows",
+    "symbol": "MeasurementsScreen.resolvedContent.withReads.rows",
     "expression": "Double ( edge . startMs )",
     "count": 1,
     "reason": "E10: Typed numeric arithmetic/cast in MeasurementsScreen.resolvedContent.rows; typed epoch milliseconds of a bucket edge, no editable string input."
@@ -2570,7 +2570,7 @@
   },
   {
     "path": "ios/DossierMD/Screens/NutritionScreen.swift",
-    "symbol": "NutritionBody.body",
+    "symbol": "NutritionBody.page",
     "expression": "Double ( g ?. water_target_ml ?? 2000 )",
     "count": 1,
     "reason": "E10: Typed numeric arithmetic/cast in NutritionBody.body; no editable string input."

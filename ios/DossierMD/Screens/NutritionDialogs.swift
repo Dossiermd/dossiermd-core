@@ -10,8 +10,6 @@ import SwiftUI
 // UI/Nutrients.swift — never redefined here.
 
 fileprivate extension String {
-    var trimmed: String { trimmingCharacters(in: .whitespacesAndNewlines) }
-    var isBlank: Bool { trimmed.isEmpty }
     /// Kotlin `.trim().ifBlank { null }`.
     var blankToNil: String? {
         let t = trimmed
@@ -420,6 +418,7 @@ struct AddFoodDialog: View {
 
     init(
         repo: DossierMDRepository,
+        photoPolicyAllowed: Bool = false,
         familyId: String,
         memberId: String,
         day: String,
@@ -429,6 +428,7 @@ struct AddFoodDialog: View {
         onLogged: @escaping (FoodEntryBatch?) -> Void
     ) {
         self.repo = repo
+        self.photoPolicyAllowed = photoPolicyAllowed
         self.familyId = familyId
         self.memberId = memberId
         self.day = day
@@ -845,7 +845,7 @@ struct AddFoodDialog: View {
             if let parent, parent.confirmedId == nil {
                 try await saveToMyFoodsRow { [repo] in
                     do {
-                        let created = try await repo.api.createFood(snapshot.owner.familyId, idempotencyKey: parent.key, parent.body)
+                        let created = try await repo.api.createFood(snapshot.owner.familyId, idempotencyKey: parent.key, bodyJson: parent.bodyJson)
                         await MainActor.run { if catalogParent?.key == parent.key { catalogParent?.confirmedId = created.id; catalogParent?.entryKey = snapshot.key } }
                     } catch let refusal as ApiError where refusal.status >= 400 && refusal.status < 500 && !OfflinePolicy.isUnreachable(refusal) {
                         // Only a definitive refusal frees the next Save to mint a new parent (TWIN: supplements).
@@ -875,11 +875,22 @@ typealias FoodSender = @MainActor (WriteSnapshot, FoodCatalogParent?) async -> F
 struct FoodCatalogParent: Equatable {
     let key: String
     let body: FoodCatalogCreate
+    /// The bytes the first send put on the wire: a Retry resends exactly these (its nutrient map
+    /// would otherwise encode in another key order).
+    let bodyJson: String
     var confirmedId: String? = nil
     /// The server definitively refused this parent (nothing filed): the next Save mints a new key.
     var refused = false
     /// The entry attempt (its key) the confirmation belongs to: only that entry keeps the parent.
     var entryKey: String? = nil
+
+    init(key: String, body: FoodCatalogCreate) {
+        self.key = key
+        self.body = body
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        bodyJson = (try? encoder.encode(body)).map { String(decoding: $0, as: UTF8.self) } ?? "{}"
+    }
 }
 
 // MARK: - Save to my foods

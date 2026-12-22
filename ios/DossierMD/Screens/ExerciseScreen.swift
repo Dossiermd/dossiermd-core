@@ -1090,7 +1090,9 @@ private struct ConnectionSharedRoutines: View {
 
     var body: some View {
         let routines = shared.value ?? []
-        Group {
+        // A stack, not a Group: a Group with no rows yet holds no view, so its load never ran and
+        // the shared routines never appeared. The card's own spacing keeps the layout unchanged.
+        VStack(alignment: .leading, spacing: 8) {
             if !routines.isEmpty {
                 MutedText(connection.other_family_name)
                 ForEach(routines) { r in

@@ -124,11 +124,12 @@ private struct MeScreenContent: View {
     }
 
     @Environment(\.regimenDisplay) private var display
-    var body: some View {
+    // Split from `body` (the reads): as one expression it passed the type checker's time limit.
+    private var observedContent: some View {
         let repo = vm.repo
         let fid = session.activeFamilyId
         let meId = me?.id ?? ""
-        Group {
+        return Group {
             if membersState.isLoading {
                 CenteredLoader()
             } else if let me {
@@ -147,6 +148,13 @@ private struct MeScreenContent: View {
         .onChange(of: "\(session.me.id)|\(fid)|\(meId)|\(today())") { _, _ in doseProjection = PendingProjection<SupplementIntakeOut>() }
         .onReceive(captures.$writes) { writes in doseLog.handoff(writes, Set((todayIntakes.value ?? []).map(\.id))) }
         .onChange(of: Set((todayIntakes.value ?? []).map(\.id))) { _, ids in doseLog.handoff(captures.current(repo).writes, ids) }
+    }
+
+    var body: some View {
+        let repo = vm.repo
+        let fid = session.activeFamilyId
+        let meId = me?.id ?? ""
+        return observedContent
         .loadTask(id: "\(fid)|\(meId)|intakes|\(suppRefresh.version)", into: $todayIntakes) {
             guard !meId.isEmpty else { return [] }
             let day = today()
