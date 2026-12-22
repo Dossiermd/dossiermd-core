@@ -84,10 +84,16 @@ A write that started under one key epoch cannot be saved after the family moves 
 
 Email in, health connectors, intake forms, profile mirroring and write-only access tokens add data with no key present. They encrypt each batch to `Pub_Vault` (envelope version 3, one X-Wing encapsulation per batch). The server cannot read a batch it wrote this way. The next request that carries a key folds the pending batches into ordinary rows. A family can hold at most 2,000 pending batches, and 200 from senders outside it.
 
+### Changing the keys
+
+When someone who held the keys has left, an owner can change them ([ADR-0078](/adr/0078-an-owner-changes-the-family-keys)). The feature flag `family_key_change` turns this on, and it is off by default. The owner's device makes the new keys and a new recovery phrase, and seals the keys to every member who holds the current ones. A worker job then re-encrypts the family in one transaction ([`app/services/key_change.py`](gh:app/services/key_change.py)). It receives the current and the new keys in two single-use tickets. If anything fails, the family keeps its old keys.
+
+A stored file is not encrypted again: only its file key is wrapped under the new key. Someone who unwrapped that file key before the change, and has the stored file, can still open it.
+
 ### Limits of this mode
 
 - **Keys can be generated on the server.** When the server itself creates a family (`POST /units`, a move-out, re-provisioning a survivor after an erasure), it generates the keys with `os.urandom`, writes them and discards them ([`build_tno_family_key`](gh:app/security/rotation.py#L1056-L1128)).
-- **There is no key rotation.** `rotate-dek` refuses a `tno_v3` family ([`app/security/rotation.py`](gh:app/security/rotation.py#L895-L898)). Removing a member does not revoke the keys that member's devices already hold.
+- **Only an owner can change the keys.** `rotate-dek` refuses a `tno_v3` family ([`app/security/rotation.py`](gh:app/security/rotation.py#L895-L898)). Removing a member does not revoke the keys that member's devices already hold; see [Changing the keys](#changing-the-keys).
 - **The apps trust the server's keys on first use.** The server keys the apps check against are not pinned yet.
 - **Metadata stays readable.** See [What is encrypted, and what is not](#what-is-encrypted-and-what-is-not).
 - **The phone apps cannot create such an account** or complete the password-confirmed forms yet.

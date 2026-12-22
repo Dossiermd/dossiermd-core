@@ -126,6 +126,7 @@ or address.
 | 0061 | [Outward shares are sealed on a member's device](/adr/0061-device-sealed-outward-sharing) | 2026-12-05 |
 | 0067 | [An encrypted field's associated data names its column](/adr/0067-column-bound-field-context) | 2026-12-14 |
 | 0075 | [Remove the HashiCorp Vault key backend](/adr/0075-remove-the-vault-key-backend) | 2026-12-22 |
+| 0078 | [An owner changes a family's keys](/adr/0078-an-owner-changes-the-family-keys) | 2026-12-22 |
 
 ### Accounts and access
 
@@ -267,3 +268,4 @@ or address.
 | 0072 | [A Compose install checks a backup in a locked-down runner on the same server](/adr/0072-compose-restore-runner) | 2026-12-21 |
 | 0073 | [The operator console has its own port, closed to the network by default](/adr/0073-operator-console-off-the-public-ports) | 2026-12-22 |
 | 0075 | [Remove the HashiCorp Vault key backend](/adr/0075-remove-the-vault-key-backend) | 2026-12-22 |
+| 0078 | [An owner changes a family's keys](/adr/0078-an-owner-changes-the-family-keys) | 2026-12-22 |

@@ -58,8 +58,9 @@ them. How the app keeps them depends on the app lock
   the app is unlocked.
 
 The keys are deleted when the session ends. Removing a person from the family stops the server
-answering their requests, but it does not take back keys their phone already held, and the family
-cannot yet be given new keys.
+answering their requests, but it does not take back keys their phone already held. An owner can
+then [change the family's keys](encryption-model.md#changing-the-keys), so that the old ones do not
+open later data.
 
 The web app keeps the keys in the memory of a shared worker. To survive a page reload it splits
 the key that protects them in two: one share in session storage, the other a non-extractable key
