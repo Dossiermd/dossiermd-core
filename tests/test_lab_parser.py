@@ -187,6 +187,15 @@ def test_report_flags_and_one_sided_ranges_are_read():
         ("Glucose 01 95 mg/dL 70-99", 95, None, None, None, True),
         ("eGFR 10 85 mL/min/1.73m2 >60", 85, None, None, None, True),
         ("Potassium 5.6 4.1 mmol/L 3.5-5.1", 5.6, None, None, None, True),
+        ("HbA1c 42 Jan 12, 2025", 42, None, None, None, False),
+        ("Ferritin 20 Mar 12, 2025", 20, None, None, None, False),
+        ("Ferritin 40 Mar 2025", 40, None, None, None, True),
+        ("Glucose 2H 140", 140, None, None, None, True),
+        ("Creatinine 24H 82 60-110", 82, None, None, None, True),
+        # A remark about the result, not its usual range.
+        ("Potassium 3.0 mmol/L below 3.5", 3.0, None, None, None, True),
+        ("Potassium 5.6 mmol/L above 5.1", 5.6, None, None, None, True),
+        ("Potassium 5.6 mmol/L below 5.1", 5.6, None, 5.1, None, False),
         # A marker before the value.
         ("Potassium ↑ 5.0 mmol/L", 5.0, None, None, None, True),
         ("Potassium ↓↓ 5.0 mmol/L 3.5-5.1", 5.0, None, None, None, True),

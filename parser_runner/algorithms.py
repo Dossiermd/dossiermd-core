@@ -622,7 +622,9 @@ def _compare_lab_details(r: LabCandidate, other: LabCandidate) -> tuple[LabCandi
     never supplies either: whatever it saw differently marks the row unread, so the review asks
     the person to check and suggests no range of its own. A printed range that would then call
     the value normal is left out."""
-    new_range = (other.ref_low, other.ref_high) not in ((None, None), (r.ref_low, r.ref_high))
+    # A lower limit of 0 says the same as none.
+    theirs, ours = ((c.ref_low or None, c.ref_high) for c in (other, r))
+    new_range = theirs not in ((None, None), ours)
     # Its "abnormal" (also a "CRITICAL" without a side) agrees with any marker.
     same_flags = (None, r.report_flag, "abnormal" if r.report_flag else None)
     new_flag = other.report_flag not in same_flags
@@ -772,8 +774,8 @@ def _candidate(value: object, lab: bool) -> Candidate | LabCandidate:
     return cls(**value)
 
 
-# What the second reader writes for a result that the report doesn't mark.
-_NO_MARKER = frozenset(
+# What the second reader writes where the report prints no marker or no limit.
+_NOT_PRINTED = frozenset(
     ("", "-", "–", "—", "n", "normal", "none", "null", "n/a", "na", "f", "final", "ok", "wnl")
     + ("in range", "within range", "within limits", "within normal limits", "false")
 )
@@ -843,7 +845,9 @@ def _coerce_optional(data: dict[str, Any], index: SourceContextIndex) -> Candida
             continue
         ref_low, ref_high = bound(row.get("ref_low"), ">≥="), bound(row.get("ref_high"), "<≤=")
         flag = marker(row.get("flag"))
-        printed_flag = str(row.get("flag") or "").strip().lower()
+        printed_flag, printed_low, printed_high = (
+            str(row.get(k) or "").strip().lower() for k in ("flag", "ref_low", "ref_high")
+        )
         labs.append(
             LabCandidate(
                 key,
@@ -854,9 +858,9 @@ def _coerce_optional(data: dict[str, Any], index: SourceContextIndex) -> Candida
                 ref_high,
                 report_flag=flag,
                 # A bound or marker we can't use still says that the report prints one.
-                range_unread=(flag is None and printed_flag not in _NO_MARKER)
-                or (ref_low is None and bool(row.get("ref_low")))
-                or (ref_high is None and bool(row.get("ref_high"))),
+                range_unread=(flag is None and printed_flag not in _NOT_PRINTED)
+                or (ref_low is None and printed_low not in _NOT_PRINTED)
+                or (ref_high is None and printed_high not in _NOT_PRINTED),
                 label=name,
                 source="llm",
                 confidence=LLM_ONLY_CONFIDENCE,

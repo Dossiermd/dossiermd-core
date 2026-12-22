@@ -988,7 +988,9 @@ _LAB_DATE = (
     r"(?:\b(?:\d{4}(?P<ysep>[/.\-])\d{1,2}(?P=ysep)\d{1,2}"
     r"|\d{1,4}(?P<sep>[/.\-])\d{1,2}(?P=sep)\d{2,4})"
     r"(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+\-]\d{2}:?\d{2})?)?\b"
-    rf"|\b\d{{1,2}}(?:st|nd|rd|th)?[\s\-]?{_LAB_MONTH},?[\s\-]?(?:\d{{4}}|\d{{2}})\b"
+    # The 42 of "42 Jan 12, 2025" is a result, not a day.
+    rf"|\b(?:0?[1-9]|[12]\d|3[01])(?:st|nd|rd|th)?[\s\-]?(?!{_LAB_MONTH_FIRST}){_LAB_MONTH}"
+    r",?[\s\-]?(?:\d{4}|\d{2})\b"
     rf"|\b{_LAB_MONTH_FIRST})"
 )
 # Not the start of "2.1 - 0.4 - 4.0" (a dash before the range) or of "42 - 5 Jun 2025".
@@ -1043,6 +1045,10 @@ _LAB_VALUE_RE = re.compile(
 
 # A number that belongs to the analyte's name: "Vitamin D 25(OH)", "Glucose 2 (h)", "24H".
 _LAB_NAME_NUMBER_RE = re.compile(r"\d+[\s(\[\-]*(?:OH|hydroxy\w*|(?-i:h)|hrs?|hours?)\b", re.I)
+_LAB_TIMED = {
+    "glucose_random": ("1", "2", "3"),
+    "creatinine": ("24",),
+}  # hours these tests are run over
 _LAB_HOURS_RE = re.compile(r"(?:[123]|24)( ?)H\b")
 # "high normal" is a normal result, whichever way round it is printed.
 _LAB_NORMAL_SIDE_RE = re.compile(
@@ -1142,6 +1148,10 @@ def _read_lab_tail(value: float, tail: str) -> _LabTail:
                 low = bound
             else:
                 high = bound
+            # "3.0 below 3.5" can be a remark that the result is low, not the usual range.
+            remark = comparator in ("below", "under", "above", "over")
+            if remark and not _lab_flag_agrees(value, low, high, "abnormal"):
+                return unread
         if restated:
             # The range has to be in the result's own unit, not in the restated one.
             other = float(restated[1])
@@ -1348,7 +1358,8 @@ def _extract_lab_results(
             ):
                 mval = later
                 continue
-            if hours and unit_later:
+            timed = hours and not hours[1] and mval[1] in _LAB_TIMED.get(key, ())
+            if hours and (unit_later or timed):
                 # "Glucose 2 H 7.4 mmol/L" is hours; "CRP 24 H 5 mg/L" could be a marker.
                 mval, unsure = later, True
             elif adjacent:
