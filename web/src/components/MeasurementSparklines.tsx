@@ -20,8 +20,7 @@ import {
 import { classifyRange, readingStatus } from "@/lib/measurementSummary";
 import { useReadingPolicies } from "@/lib/useMeasurementSummary";
 import { bucketTileLine, lastBucketPerSeries, tileSeriesKey } from "@/lib/tileSeries";
-import { useTileReads } from "@/lib/useMeasurementIndex";
-import { listMeasurementIndex } from "@/lib/useMeasurementSeries";
+import { rawIndexQuery, useTileReads } from "@/lib/useMeasurementIndex";
 import type { Measurement } from "@/lib/types";
 import { useAuth } from "@/providers/AuthProvider";
 import { Sparkline } from "@/components/ui/sparkline";
@@ -63,10 +62,9 @@ export function MeasurementSparklines({
   useFormatPreferences();
   // Buckets answer first; lib/tileSeries.ts decides whether they can carry these tiles. Until
   // they land, any raw readings another card already holds show straight away.
-  const { on, source, days: buckets = [], latest: latestReadings, latestRefused: headlineRefused } = useTileReads(familyId, memberId);
+  const { on, source, days: buckets = [], latest: latestReadings, latestRefused } = useTileReads(familyId, memberId);
   const measurements = useQuery({
-    queryKey: ["measurements", familyId, memberId],
-    queryFn: () => listMeasurementIndex(familyId, memberId),
+    ...rawIndexQuery(familyId, memberId),
     enabled: on && source === "raw",
   });
   // Favourited metrics (starred) are pinned into the snapshot regardless of recency.
@@ -90,7 +88,9 @@ export function MeasurementSparklines({
   }, []);
   const cutoff = days > 0 ? Date.now() - days * 86_400_000 : 0;
 
-  // Refused newest readings keep the lines, and each figure says it is unavailable.
+  // Refused newest readings keep the lines, and each figure says it is unavailable, unless the page
+  // around the tiles has read the raw rows since.
+  const headlineRefused = latestRefused && !(measurements.dataUpdatedAt > latestReadings.errorUpdatedAt);
   const fromBuckets = source === "buckets" && (!!latestReadings.data || headlineRefused);
   const all = fromBuckets ? [] : measurements.data ?? [];
   const groups = new Map<string, Measurement[]>();

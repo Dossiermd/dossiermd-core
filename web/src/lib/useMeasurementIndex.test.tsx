@@ -107,4 +107,29 @@ describe("useMeasurementIndex", () => {
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(listRaw).not.toHaveBeenCalled();
   });
+
+  it("keeps a held index on screen when a refresh of its reads fails", async () => {
+    const glucose = reading("g", "blood_glucose");
+    const { qc, result, listRaw, listLatest } = mount({ days: [bucket("blood_glucose")], latest: [glucose] });
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+
+    vi.mocked(api.getMeasurementsDaily).mockRejectedValue(new Error("offline"));
+    listLatest.mockRejectedValue(new Error("offline"));
+    await qc.invalidateQueries({ queryKey: ["measurements", FAM] });
+
+    expect(result.current).toMatchObject({ data: [glucose], isSuccess: true, isError: false });
+    expect(listRaw).not.toHaveBeenCalled();
+  });
+
+  it("names the series from the newest readings when the 90-day read is refused as too large", async () => {
+    const { result, listRaw } = mount({ days: [], coverage: { ...covered, complete: false }, latest: [] });
+    const newest = [reading("n", "heart_rate")];
+    listRaw.mockImplementation(async (_family, params) => {
+      if (params?.limit === 50) return newest;
+      throw Object.assign(new Error("too large"), { status: 422, detail: { code: "raw_window_too_large" } });
+    });
+
+    await waitFor(() => expect(result.current.data).toEqual(newest));
+    expect(result.current).toMatchObject({ isSuccess: true, isError: false, newestOnly: false });
+  });
 });

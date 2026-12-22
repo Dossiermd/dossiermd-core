@@ -118,24 +118,6 @@ export function rawSeriesQuery(
   };
 }
 
-/**
- * The person's measurement INDEX — the decimated all-metric read behind the metric picker, the
- * defaults and the latest figure — shared by the Measurements page and the person-page card (one
- * query key, so one reader). A person whose last 90 days hold more than 100,000 readings
- * (a 5-second heart-rate device) is refused that window read (422 `raw_window_too_large`). The
- * index only names the series that exist, so the newest readings answer instead, bounded; each
- * chart reads its own buckets. TWIN: Android MeasurementsRead (the newest-50 feed names the
- * series) ↔ iOS MeasurementsScreen (the same fallback read).
- */
-export async function listMeasurementIndex(familyId: string, memberId: string) {
-  try {
-    return await api.listMeasurements(familyId, { member_id: memberId, max_points: 1000 });
-  } catch (e) {
-    if (!isRawWindowRefusal(e)) throw e;
-    return api.listMeasurements(familyId, { member_id: memberId, limit: 50 });
-  }
-}
-
 export function useMeasurementSeries({
   familyId,
   memberId,

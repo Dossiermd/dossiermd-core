@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { api } from "@/lib/api";
+import { isRawWindowRefusal } from "@/lib/rollup";
 import {
   TILE_WINDOW_DAYS,
   indexFromLatest,
@@ -10,7 +11,6 @@ import {
   tileReadSource,
 } from "@/lib/tileSeries";
 import type { Measurement, MetricType } from "@/lib/types";
-import { listMeasurementIndex } from "@/lib/useMeasurementSeries";
 
 /**
  * A person's day buckets and, when those can carry the tiles, the newest reading of each series.
@@ -24,7 +24,7 @@ export function useTileReads(familyId: string | undefined, memberId: string | un
     queryFn: () => api.getMeasurementsDaily(familyId!, { member_id: memberId, grain: "day", ...fetchWindow }),
     enabled: on,
   });
-  const source = buckets.isError ? "raw"
+  const source = buckets.isError && !buckets.data ? "raw"
     : buckets.data ? tileReadSource({ coverage: buckets.data.coverage, days: buckets.data.days ?? [] }) : null;
   const latest = useQuery({
     queryKey: tileLatestKey(familyId ?? "", memberId ?? ""),
@@ -36,6 +36,15 @@ export function useTileReads(familyId: string | undefined, memberId: string | un
     settled: !buckets.isFetching && !latest.isFetching,
     // A refetch clears a failed read's error, so a refusal stands until an answer lands.
     latestRefused: source === "buckets" && !latest.data && latest.errorUpdateCount > 0,
+  };
+}
+
+/** Every reading of the last 90 days, thinned to 1,000 points: what the tiles and pages share when
+ *  the buckets cannot answer. */
+export function rawIndexQuery(familyId: string | undefined, memberId: string | undefined) {
+  return {
+    queryKey: ["measurements", familyId, memberId],
+    queryFn: () => api.listMeasurements(familyId!, { member_id: memberId, max_points: 1000 }),
   };
 }
 
@@ -52,22 +61,29 @@ export function useMeasurementIndex(familyId: string | undefined, memberId: stri
   );
   // A write refetches both reads and either can land first: compare them once both have.
   const readRaw = source === "raw" || latestRefused || (source === "buckets" && !newest && !!latest.data && settled);
-  const raw = useQuery({
-    queryKey: ["measurements", familyId, memberId],
-    queryFn: () => listMeasurementIndex(familyId!, memberId!),
-    enabled: on && readRaw,
+  const raw = useQuery({ ...rawIndexQuery(familyId, memberId), enabled: on && readRaw });
+  // Over 100,000 readings in 90 days (a 5-second heart-rate device) are refused as one read. The
+  // index only names series, so the newest readings answer instead. TWIN: Android
+  // MeasurementsRead ↔ iOS MeasurementsScreen (the same fallback read).
+  const refused = readRaw && isRawWindowRefusal(raw.error);
+  const bounded = useQuery({
+    queryKey: ["measurements", familyId, memberId, "newest"],
+    queryFn: () => api.listMeasurements(familyId!, { member_id: memberId, limit: 50 }),
+    enabled: on && refused,
   });
-  const read = readRaw ? raw : latest;
-  const answered = newest ?? raw.data;
-  // Between a write's two answers the newest readings stay on screen, but never in place of a raw
-  // read that is still loading or has failed.
-  const data: Measurement[] | undefined = answered ?? (readRaw ? undefined : latest.data);
+  const read = refused ? bounded : raw;
+  const answered = newest ?? read.data;
+  const failed = readRaw && read.isError;
+  // While a raw read is on its way the newest readings stay on screen, marked as only that. A
+  // failed one is said, never covered by them.
+  const held = !answered && !failed && latest.data?.length ? latest.data : undefined;
+  const data: Measurement[] | undefined = answered ?? held;
   return {
     data,
-    newestOnly: data !== undefined && data !== raw.data,
-    isError: read.isError,
-    isSuccess: answered !== undefined && !read.isError,
-    error: read.error,
+    newestOnly: !!newest || !!held,
+    isError: !newest && failed,
+    isSuccess: answered !== undefined && (!!newest || !failed),
+    error: !newest && failed ? read.error : null,
     refetch: () => read.refetch(),
   };
 }
