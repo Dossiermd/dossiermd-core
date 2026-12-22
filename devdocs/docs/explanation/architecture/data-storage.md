@@ -170,8 +170,8 @@ large blobs are compressed before encryption, because ciphertext does not compre
 
 Deleting a document, a route or a meal photo deletes its file only after the database has
 committed ([`blob_mutation.py`](gh:app/services/blob_mutation.py)), so a slow blob store does not
-hold up the family's other changes. If the store cannot be reached, the row is still gone, and the
-server logs the reference of each encrypted file it could not delete (`could not delete the
+hold up the family's other changes. If the store cannot be reached, the row is still gone; the
+server tries the file again for about six minutes, then logs the reference of each encrypted file it could not delete (`could not delete the
 unreferenced blob`). Each call to an S3 store gives up after 30 seconds without an answer, and is
 tried at most three times.
 

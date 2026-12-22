@@ -11,6 +11,8 @@ import uuid
 
 import pytest
 from sqlalchemy import func, select
+from sqlalchemy.engine.base import RootTransaction
+from sqlalchemy.exc import OperationalError
 
 from app import db
 from app.config import get_settings
@@ -166,6 +168,7 @@ async def test_a_store_that_is_down_never_keeps_the_rows(client, blob_root, monk
         raise OSError("store is down")
 
     monkeypatch.setattr(FsBlobStore, "delete", delete)
+    monkeypatch.setattr(blob_mutation, "_RETRY_PAUSES_S", (0.0,))
     gone = await client.delete(
         f"/families/{family}/collections/{collection}?delete_documents=true", headers=_auth(token)
     )
@@ -173,13 +176,58 @@ async def test_a_store_that_is_down_never_keeps_the_rows(client, blob_root, monk
     await drain_scheduled_settlements()
     async with db.SessionLocal() as session:
         assert await session.scalar(select(func.count(Document.id))) == 0
-    assert len(tried) == blob_mutation._STORE_DOWN_AFTER
+    assert len(tried) == blob_mutation._STORE_DOWN_AFTER * 2
     # Every file left behind is named, so an operator can find it.
     for n in range(6):
         assert f"fs:{family}/{n}.bin" in caplog.text
 
 
-async def test_a_store_that_is_down_does_not_stop_another_stores_deletes():
+async def test_a_short_outage_leaves_no_file_behind(monkeypatch, caplog):
+    monkeypatch.setattr(blob_mutation, "_RETRY_PAUSES_S", (0.0,))
+    tried, deleted = [], []
+
+    class Store:
+        backend = "s3"
+
+        async def delete(self, ref):
+            tried.append(ref)
+            if len(tried) <= blob_mutation._STORE_DOWN_AFTER:
+                raise OSError("store is down")
+            deleted.append(ref)
+
+    store = Store()
+    await blob_mutation._delete_all([(store, str(n)) for n in range(8)])
+    assert deleted == [str(n) for n in range(8)]
+    assert "could not delete" not in caplog.text
+
+
+async def test_a_delete_with_an_unknown_outcome_names_its_file(
+    client, blob_root, monkeypatch, caplog
+):
+    token, family, member = await _ctx(client, "blob-unknown-delete@example.com")
+    ref = f"{family}/unknown.bin"
+    document = await _add_document(family, member, ref)
+    defer, commit, armed = blob_mutation.defer_blob_delete, RootTransaction._do_commit, []
+
+    def arming(*args, **kwargs):
+        defer(*args, **kwargs)
+        armed.append(True)
+
+    def losing_commit(self):
+        commit(self)
+        if armed:
+            armed.clear()
+            raise OperationalError("COMMIT", {}, ConnectionError("connection is closed"))
+
+    monkeypatch.setattr(blob_mutation, "defer_blob_delete", arming)
+    monkeypatch.setattr(RootTransaction, "_do_commit", losing_commit)
+    gone = await client.delete(f"/families/{family}/documents/{document}", headers=_auth(token))
+    assert gone.status_code == 500
+    assert f"fs:{ref} may be unreferenced" in caplog.text
+
+
+async def test_a_store_that_is_down_does_not_stop_another_stores_deletes(monkeypatch):
+    monkeypatch.setattr(blob_mutation, "_RETRY_PAUSES_S", ())
     deleted = []
 
     class Store:
@@ -250,9 +298,7 @@ async def test_a_stopping_server_names_the_files_it_leaves(client, blob_root, mo
         f"/families/{family}/collections/{collection}?delete_documents=true", headers=_auth(token)
     )
     assert gone.status_code == 204, gone.text
-    for task in list(blob_mutation._SCHEDULED):
-        task.cancel()
-    await drain_scheduled_settlements()
+    await drain_scheduled_settlements(timeout=0.05)
     for n in range(3):
         assert f"fs:{family}/{n}.bin" in caplog.text
 

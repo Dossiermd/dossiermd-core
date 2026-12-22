@@ -60,8 +60,10 @@ _SCHEDULED: set[asyncio.Task[None]] = set()
 _OUTCOME_MAX = 256
 # How long an owning adapter waits for its deletes before leaving them to the tracked task.
 _SETTLE_WAIT_S = 5.0
-# A store that fails this many deletes in a row is down: log the other refs, stop trying.
+# A store that fails this many deletes in a row is down: leave its other refs for the next try.
 _STORE_DOWN_AFTER = 3
+# The waits before trying again what failed; after the last try the refs are only logged.
+_RETRY_PAUSES_S = (5.0, 60.0, 300.0)
 # Bounds the wait for a pool connection, the family lock and the lookup after a failed commit.
 _OUTCOME_TIMEOUT_S = 60.0
 
@@ -140,6 +142,13 @@ def _abandon_rolled_back(session: Session, transaction: SessionTransaction) -> N
     if deferred:
         if transaction.parent is None:
             session.info.pop(_DEFERRED, None)
+            if unknown:
+                for store, ref in deferred:
+                    logger.warning(
+                        "a commit's outcome is unknown; the blob %s:%s may be unreferenced",
+                        store.backend,
+                        ref,
+                    )
             _schedule(session)
         else:
             for key, owners in list(deferred.items()):
@@ -207,20 +216,30 @@ def _spawn(settlement: Coroutine[Any, Any, None]) -> asyncio.Task[None] | None:
 
 
 async def _delete_all(pending: list[tuple[BlobStore, str]]) -> None:
+    left = dict.fromkeys(pending)
+    try:
+        for pause in (0.0, *_RETRY_PAUSES_S):
+            await asyncio.sleep(pause)
+            await _try_deletes(left)
+            if not left:
+                return
+    finally:  # also when the process is stopping
+        for store, ref in left:
+            _log_kept(store.backend, ref)
+
+
+async def _try_deletes(left: dict[tuple[BlobStore, str], None]) -> None:
     failed_in_a_row: Counter[str] = Counter()
-    for index, (store, ref) in enumerate(pending):
-        if failed_in_a_row[store.backend] < _STORE_DOWN_AFTER:
-            try:
-                await store.delete(ref)
-                failed_in_a_row[store.backend] = 0
-                continue
-            except asyncio.CancelledError:  # the process is stopping
-                for left_store, left_ref in pending[index:]:
-                    _log_kept(left_store.backend, left_ref)
-                raise
-            except Exception:  # noqa: BLE001 - best effort; the crash-orphan residual covers it
-                failed_in_a_row[store.backend] += 1
-        _log_kept(store.backend, ref)
+    for store, ref in list(left):
+        if failed_in_a_row[store.backend] >= _STORE_DOWN_AFTER:
+            continue
+        try:
+            await store.delete(ref)
+        except Exception:  # noqa: BLE001 - tried again, then logged
+            failed_in_a_row[store.backend] += 1
+        else:
+            failed_in_a_row[store.backend] = 0
+            del left[(store, ref)]
 
 
 def _log_kept(backend: str, ref: str) -> None:
@@ -249,7 +268,11 @@ async def _delete_unreferenced(staged: list[tuple[tuple[BlobStore, str], _Staged
 
 
 async def drain_scheduled_settlements(timeout: float = 30.0) -> None:
-    """Wait for background settlements (worker shutdown, CLI exit, tests)."""
+    """Wait for background settlements (server and worker shutdown, CLI exit, tests), then stop
+    those still running, which log the files they leave."""
     if not _SCHEDULED:
         return
-    await asyncio.wait(set(_SCHEDULED), timeout=timeout)
+    _, running = await asyncio.wait(set(_SCHEDULED), timeout=timeout)
+    for task in running:
+        task.cancel()
+    await asyncio.gather(*running, return_exceptions=True)
