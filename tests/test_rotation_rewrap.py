@@ -85,38 +85,3 @@ async def test_interrupted_rewrap_resumes_and_verifies_completed_families(db_ses
         assert new.unwrap(row.wrapped_dek, aad=_family_aad(row.family_id)) == deks[row.family_id]
         if row.family_id in completed:
             assert row.wrapped_dek == completed[row.family_id]
-
-
-async def test_rewrap_accepts_a_new_backend_with_a_different_envelope(db_session):
-    import base64
-
-    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-
-    from app.security.kms import VaultKMS
-
-    old = LocalKMS(b"1" * 32)
-    inner = LocalKMS(b"2" * 32)
-
-    class AsciiEnvelopeKMS(VaultKMS):
-        async def wrap_async(self, dek, *, aad, owner_id=None):
-            return b"vault:v1:" + base64.b64encode(inner.wrap(dek, aad=aad))
-
-        async def unwrap_async(self, wrapped, *, aad, owner_id=None):
-            # Exercise Vault's actual input framing without a network service.
-            payload = self._payload("decrypt", wrapped, aad)
-            if not payload["ciphertext"].startswith("vault:v1:"):
-                raise InvalidTag
-            return inner.unwrap(base64.b64decode(wrapped[9:]), aad=aad)
-
-    new = AsciiEnvelopeKMS(addr="https://kms.invalid", key_name="test", token="synthetic")
-    fid = uuid.uuid4()
-    dek = b"D" * 32
-    # A normal binary AES envelope cannot be decoded as Vault's UTF-8 frame.
-    nonce = b"\xff" * 12
-    wrapped = nonce + AESGCM(b"1" * 32).encrypt(nonce, dek, _family_aad(fid))
-    db_session.add(FamilyKey(family_id=fid, wrapped_dek=wrapped))
-    await db_session.commit()
-    assert await rewrap_all_families(db_session, old, new) == 1
-    assert await rewrap_all_families(db_session, old, new) == 0
-    row = await db_session.scalar(select(FamilyKey))
-    assert await new.unwrap_async(row.wrapped_dek, aad=_family_aad(fid)) == dek

@@ -679,7 +679,7 @@ async def test_an_absurdly_long_content_length_is_refused_without_parsing(monkey
 
 
 async def test_the_client_reads_the_report_and_raises_on_a_refusal(monkeypatch):
-    from app.security.kms import KMS, LocalKMS, ServiceKMS, VaultKMS
+    from app.security.kms import KMS, LocalKMS, ServiceKMS
 
     kms = _load(monkeypatch, DM_KMS_WORKER_TOKEN=WORKER_TOKEN)
     transport = httpx.ASGITransport(app=kms.app)
@@ -692,7 +692,7 @@ async def test_the_client_reads_the_report_and_raises_on_a_refusal(monkeypatch):
         with pytest.raises(httpx.HTTPStatusError):
             await api.tripwires_async()
     assert report["config"]["split_tokens"] is True
-    for backend in (KMS, LocalKMS, VaultKMS):
+    for backend in (KMS, LocalKMS):
         assert not hasattr(backend, "tripwires_async")
 
 

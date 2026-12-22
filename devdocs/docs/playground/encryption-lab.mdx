@@ -36,7 +36,7 @@ These are the results the lab produces, for readers who cannot run it.
 | Part | In the lab and on the server | Server code |
 | --- | --- | --- |
 | Data key | 32 random bytes per family | [`generate_dek`](gh:app/security/envelope.py#L62-L64) |
-| Wrapped data key | AES-256-GCM under the 32-byte master key, 12-byte random nonce, associated data `family:<family-id>`, stored as nonce, ciphertext and 16-byte tag (60 bytes) | [`LocalKMS`](gh:app/security/kms.py#L130-L144) |
+| Wrapped data key | AES-256-GCM under the 32-byte master key, 12-byte random nonce, associated data `family:<family-id>`, stored as nonce, ciphertext and 16-byte tag (60 bytes) | [`LocalKMS`](gh:app/security/kms.py#L129-L143) |
 | Record subkey | HKDF-SHA256 of the data key, no salt, 32 bytes, info `dossiermd/envelope/v2\|` followed by the associated data | [`FamilyCipher._subkey`](gh:app/security/envelope.py#L170-L177) |
 | Field associated data | `<family-id>\|record:<record-id>` | [`FamilyCipher._aad`](gh:app/security/envelope.py#L167-L168) |
 | Field envelope | version byte `02`, 12-byte random nonce, ciphertext, 16-byte tag | [`FamilyCipher.encrypt`](gh:app/security/envelope.py#L111-L119) |
@@ -46,7 +46,7 @@ The lab's bytes are the server's bytes. [`tests/test_devdocs_playground_envelope
 
 ## What the lab leaves out
 
-- **Where the master key lives.** The lab keeps it in the page. On a server it is in the key service container, or in `DM_MASTER_KEY` with the `local` backend. The key service wraps in the same format byte for byte. The lab does not model the Vault backend, which has its own format.
+- **Where the master key lives.** The lab keeps it in the page. On a server it is in the key service container, or in `DM_MASTER_KEY` with the `local` backend. The key service wraps in the same format byte for byte.
 - **The plaintext boundary.** The lab has no database, crypto lock or audit log. On the server, family data is decrypted only through [`open_family_cipher`](gh:app/security/boundary.py#L1344-L1372), which takes the family's crypto lock and writes a `key_unwrap` audit row naming who unwrapped the key.
 - **The recovery wrap.** On the server each data key is wrapped a second time, under a key derived from the family's recovery phrase with Argon2id. Web Crypto has no Argon2id, so the lab leaves this wrap out.
 - **Other contexts.** The lab encrypts medical-record fields only. Other models bind their fields to their own context, such as `measurement:<id>`.

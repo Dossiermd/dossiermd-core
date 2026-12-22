@@ -367,14 +367,6 @@
         "DM_KMS_API_SPREAD_LIMIT": "0",
         "DM_KMS_SPREAD_WINDOW_SECONDS": "600",
         "DM_KMS_CANARY_FAMILIES": "",
-        "DM_VAULT_ADDR": "",
-        "DM_VAULT_ROLE_ID": "",
-        "DM_VAULT_SECRET_ID": "",
-        "DM_VAULT_TOKEN": "",
-        "DM_VAULT_TRANSIT_MOUNT": "transit",
-        "DM_VAULT_TRANSIT_KEY": "dossiermd-dek",
-        "DM_VAULT_NAMESPACE": "",
-        "DM_VAULT_TIMEOUT_SECONDS": "5",
         "DM_PARSER_SANDBOX": "true",
         "DM_PARSER_SANDBOX_TIMEOUT_SECONDS": "120",
         "DM_PARSER_RUNNER_TOKEN": "H2QX93eXA86Q02QBad5V1PF8AdK6V3hMSsl2h5jN7wkhJdmOsF2bg2tyOtkTp7hz",
@@ -536,14 +528,6 @@
         "DM_KMS_API_SPREAD_LIMIT": "0",
         "DM_KMS_SPREAD_WINDOW_SECONDS": "600",
         "DM_KMS_CANARY_FAMILIES": "",
-        "DM_VAULT_ADDR": "",
-        "DM_VAULT_ROLE_ID": "",
-        "DM_VAULT_SECRET_ID": "",
-        "DM_VAULT_TOKEN": "",
-        "DM_VAULT_TRANSIT_MOUNT": "transit",
-        "DM_VAULT_TRANSIT_KEY": "dossiermd-dek",
-        "DM_VAULT_NAMESPACE": "",
-        "DM_VAULT_TIMEOUT_SECONDS": "5",
         "DM_PARSER_SANDBOX": "true",
         "DM_PARSER_SANDBOX_TIMEOUT_SECONDS": "120",
         "DM_PARSER_RUNNER_TOKEN": "H2QX93eXA86Q02QBad5V1PF8AdK6V3hMSsl2h5jN7wkhJdmOsF2bg2tyOtkTp7hz",
@@ -706,14 +690,6 @@
         "DM_KMS_API_SPREAD_LIMIT": "0",
         "DM_KMS_SPREAD_WINDOW_SECONDS": "600",
         "DM_KMS_CANARY_FAMILIES": "",
-        "DM_VAULT_ADDR": "",
-        "DM_VAULT_ROLE_ID": "",
-        "DM_VAULT_SECRET_ID": "",
-        "DM_VAULT_TOKEN": "",
-        "DM_VAULT_TRANSIT_MOUNT": "transit",
-        "DM_VAULT_TRANSIT_KEY": "dossiermd-dek",
-        "DM_VAULT_NAMESPACE": "",
-        "DM_VAULT_TIMEOUT_SECONDS": "5",
         "DM_PARSER_SANDBOX": "true",
         "DM_PARSER_SANDBOX_TIMEOUT_SECONDS": "120",
         "DM_PARSER_RUNNER_TOKEN": "H2QX93eXA86Q02QBad5V1PF8AdK6V3hMSsl2h5jN7wkhJdmOsF2bg2tyOtkTp7hz",
@@ -874,14 +850,6 @@
         "DM_KMS_API_SPREAD_LIMIT": "0",
         "DM_KMS_SPREAD_WINDOW_SECONDS": "600",
         "DM_KMS_CANARY_FAMILIES": "",
-        "DM_VAULT_ADDR": "",
-        "DM_VAULT_ROLE_ID": "",
-        "DM_VAULT_SECRET_ID": "",
-        "DM_VAULT_TOKEN": "",
-        "DM_VAULT_TRANSIT_MOUNT": "transit",
-        "DM_VAULT_TRANSIT_KEY": "dossiermd-dek",
-        "DM_VAULT_NAMESPACE": "",
-        "DM_VAULT_TIMEOUT_SECONDS": "5",
         "DM_PARSER_SANDBOX": "true",
         "DM_PARSER_SANDBOX_TIMEOUT_SECONDS": "120",
         "DM_PARSER_RUNNER_TOKEN": "H2QX93eXA86Q02QBad5V1PF8AdK6V3hMSsl2h5jN7wkhJdmOsF2bg2tyOtkTp7hz",
@@ -1245,6 +1213,18 @@
       },
       "fail": [
         "DM_MASTER_KEY"
+      ]
+    },
+    {
+      "id": "local-direct-unknown-key-backend",
+      "title": "On your computer without Compose and with a key backend that does not exist",
+      "base": "local-development",
+      "run": "direct",
+      "set": {
+        "DM_KMS_BACKEND": "vault"
+      },
+      "fail": [
+        "DM_KMS_BACKEND"
       ]
     },
     {
@@ -1767,22 +1747,6 @@
       },
       "fail": [
         "DM_ACCOUNT_TERMS_VERSION"
-      ]
-    },
-    {
-      "id": "vault-without-credentials",
-      "title": "Without Compose: Vault over http with no credential",
-      "base": "server-production",
-      "run": "direct",
-      "set": {
-        "DM_KMS_BACKEND": "vault",
-        "DM_VAULT_ADDR": "http://vault.example.com:8200",
-        "DM_TNO_MODE": "enforce",
-        "DM_DATABASE_URL": "postgresql+asyncpg://dossiermd:TestOnly_ConfigLab_DbPassword@localhost:5432/dossiermd"
-      },
-      "fail": [
-        "DM_KMS_BACKEND",
-        "DM_VAULT_ADDR"
       ]
     },
     {
