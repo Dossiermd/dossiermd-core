@@ -231,7 +231,7 @@ struct SecurityScreen: View {
         }
         .toast(message: $holdToast)
         .sheet(isPresented: $changePwOpen) {
-            ChangePasswordDialog(repo: repo, onDismiss: { changePwOpen = false })
+            ChangePasswordDialog(repo: repo, familyId: session.activeFamilyId, me: session.me, onDismiss: { changePwOpen = false })
         }
         .sheet(isPresented: $changeEmailOpen, onDismiss: { vm.reloadSession() }) {
             ChangeEmailDialog(
