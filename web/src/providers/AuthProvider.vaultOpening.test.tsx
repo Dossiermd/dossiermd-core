@@ -4,6 +4,8 @@
 // provider and the real exchange, with the key read held open while /me answers at once.
 import { vi } from "vitest";
 vi.unmock("@/lib/api");
+const passkey = vi.hoisted(() => ({ prompt: async (): Promise<unknown> => ({ id: "cred-1" }) }));
+vi.mock("@simplewebauthn/browser", () => ({ startAuthentication: () => passkey.prompt() }));
 
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { useEffect } from "react";
@@ -125,6 +127,40 @@ describe("a sign-in that is still opening its keys", () => {
     await act(async () => { challenge = await auth.login(EMAIL, PASSWORD); });
     expect(challenge).toBe("ch-1");
     await expectHeldUntilKeysOpen(() => auth.completeTwofa("ch-1", "123456"));
+  });
+
+  /** An account whose password sign-in goes on to a passkey, with that first step done. */
+  async function atPasskeyStep() {
+    await existingAccount();
+    server.extra.set("/auth/opaque/login/finish", () => json({ passkey_required: true, challenge: "ch-2" }));
+    server.extra.set("/auth/passkey-factor/begin", () => json({ handle: "h-2", options: {} }));
+    server.extra.set("/auth/passkey-factor/complete", () => json(access(1, `access-${server.current}`)));
+    server.extra.set("/auth/passkeys/login/complete", () => json(access(1, `access-${server.current}`)));
+    open();
+    await act(async () => { await auth.login(EMAIL, PASSWORD); });
+  }
+
+  it("holds the same way when a passkey finishes the sign-in", async () => {
+    await atPasskeyStep();
+    await expectHeldUntilKeysOpen(() => auth.completePasskeyFactor!("ch-2"));
+  });
+
+  it("does not hold another session back while a passkey prompt waits for the person", async () => {
+    await atPasskeyStep();
+    const answered = passkey.prompt;
+    let cancel!: () => void;
+    let asked = false;
+    passkey.prompt = () => new Promise((_resolve, reject) => { asked = true; cancel = () => reject(new Error("cancelled")); });
+    try {
+      let round!: Promise<unknown>;
+      act(() => { round = auth.completePasskeyFactor!("ch-2").catch(() => {}); });
+      await waitFor(() => expect(asked).toBe(true));
+      await act(async () => { await api.passkeyLoginComplete({ handle: "h-1", credential: {} }); });
+      await waitFor(() => expect(signedInAs()).toBe(server.current));
+      await act(async () => { cancel(); await round; });
+    } finally {
+      passkey.prompt = answered;
+    }
   });
 
   it("holds an accepted invitation until its keys are open", async () => {

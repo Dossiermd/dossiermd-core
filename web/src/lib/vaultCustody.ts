@@ -984,28 +984,30 @@ export function parseSignedEpoch(raw: unknown): SignedGrantEpochWire | null {
   return null;
 }
 
-const openings = new Set<Promise<unknown>>();
+const openings = new Set<Promise<void>>();
 
 /**
  * Hold the app back while a sign-in stores its session and then opens the keys. The session is
  * active before the keys are in place, and a record read in that gap is answered `vault_locked`,
- * which would ask for the password that was typed a moment ago. `run` settles whether or not the
- * keys opened, so a vault that really stays locked still asks. A sign-up needs no hold: nobody is
- * published until its recovery phrase is acknowledged (`recovery_pending`).
+ * which would ask for the password that was typed a moment ago. Returns the release, to call
+ * whether or not the keys opened, so a vault that really stays locked still asks. Never held
+ * across a step that waits for the person: any session this tab adopts meanwhile waits too. A
+ * sign-up needs no hold: nobody is published until its recovery phrase is acknowledged
+ * (`recovery_pending`).
  */
-export async function whileOpeningVault<T>(run: () => Promise<T>): Promise<T> {
-  const opening = run();
+export function holdForVaultOpening(): () => void {
+  let settle!: () => void;
+  const opening = new Promise<void>((resolve) => { settle = resolve; });
   openings.add(opening);
-  try {
-    return await opening;
-  } finally {
+  return () => {
     openings.delete(opening);
-  }
+    settle();
+  };
 }
 
 /** Resolves once no sign-in is still opening its keys. Never rejects. */
 export async function vaultOpeningSettled(): Promise<void> {
-  while (openings.size) await Promise.allSettled(openings);
+  while (openings.size) await Promise.all(openings);
 }
 
 /**

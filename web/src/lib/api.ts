@@ -36,6 +36,7 @@ import {
   familyIdFromApiPath,
   finishOpaqueLoginClient,
   hasVaultBundle,
+  holdForVaultOpening,
   heldKeyEpoch,
   holdsPasswordNeverSentEvidence,
   journalKeyLockedError,
@@ -54,7 +55,6 @@ import {
   markDemoSession,
   updateVaultClockSkew,
   vaultClockSkewSec,
-  whileOpeningVault,
   wipeVaultBundle,
   withPendingTwofaMuk,
 } from "./vaultCustody";
@@ -1697,20 +1697,20 @@ export const api = {
       // A wrong password is detected here, in the browser; it reads as any refused sign-in.
       throw new ApiError(401, "Invalid email, password, or Secret Key", undefined, true);
     }
+    const release = holdForVaultOpening();
     try {
-      return await whileOpeningVault(async () => {
-        const res = await api.opaqueLoginFinish({ ceremony_id: startOut.ceremony_id, ke3: ke3B64 });
-        if (
-          (("totp_required" in res && res.totp_required) || "passkey_required" in res) &&
-          res.challenge
-        ) {
-          stashPendingTwofaMuk(muk, res.challenge);
-        } else {
-          await unlockAfterOpaqueSignin(muk);
-        }
-        return res;
-      });
+      const res = await api.opaqueLoginFinish({ ceremony_id: startOut.ceremony_id, ke3: ke3B64 });
+      if (
+        (("totp_required" in res && res.totp_required) || "passkey_required" in res) &&
+        res.challenge
+      ) {
+        stashPendingTwofaMuk(muk, res.challenge);
+      } else {
+        await unlockAfterOpaqueSignin(muk);
+      }
+      return res;
     } finally {
+      release();
       muk.fill(0);
     }
   },
@@ -1721,12 +1721,26 @@ export const api = {
    * rather than opening a session with a locked vault. A challenge that never had a key (a
    * passkey sign-in asking for a code) is untouched.
    */
-  completeOpaqueFactor: <T>(challenge: string, round: () => Promise<T>): Promise<T> => whileOpeningVault(async () => {
-    const { result, muk, lapsed } = await withPendingTwofaMuk(challenge, round);
-    if (muk) await unlockAfterOpaqueSignin(muk);
-    else if (lapsed) throw await abandonSignin(null);
-    return result;
-  }),
+  completeOpaqueFactor: async <T>(
+    challenge: string,
+    round: () => Promise<T>,
+    /** What the person does first (the passkey prompt): keeps the key, never holds the app. */
+    prompt?: () => Promise<void>,
+  ): Promise<T> => {
+    let release = () => {};
+    try {
+      const { result, muk, lapsed } = await withPendingTwofaMuk(challenge, async () => {
+        await prompt?.();
+        release = holdForVaultOpening();
+        return round();
+      });
+      if (muk) await unlockAfterOpaqueSignin(muk);
+      else if (lapsed) throw await abandonSignin(null);
+      return result;
+    } finally {
+      release();
+    }
+  },
   unlockVaultInPlace: async (params: {
     email: string;
     password: string;

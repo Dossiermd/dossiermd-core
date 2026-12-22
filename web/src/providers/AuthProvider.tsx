@@ -512,12 +512,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // The signed challenge carries the owner lane (`owner_attempt`), so a sign-in link needs no
   // proof here, as /2fa/verify's does not.
   const completePasskeyFactor = async (challenge: string) => {
-    await api.completeOpaqueFactor(challenge, async () => {
+    let answer!: { handle: string; credential: Record<string, unknown> };
+    await api.completeOpaqueFactor(challenge, () => api.passkeyFactorComplete({ challenge, ...answer }), async () => {
       const { handle, options } = await api.passkeyFactorBegin({ challenge });
       const { startAuthentication } = await import("@simplewebauthn/browser");
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const credential = await startAuthentication({ optionsJSON: options as any });
-      await api.passkeyFactorComplete({ challenge, handle, credential: credential as unknown as Record<string, unknown> });
+      answer = { handle, credential: credential as unknown as Record<string, unknown> };
     });
     clearUserFormatPreferences();
     setUser(null);
