@@ -435,12 +435,14 @@ private fun IntegrationsContent(
         // Primary LibreView path: pull on THIS device so your Libre password never reaches our
         // server. Writing readings needs edit rights.
         if (editable && libreEnabled) {
+            // Read-safe: people's names and the picker; a failed roster only drops names.
             CgmOnDeviceCard(vm, session, members?.getOrNull().orEmpty(), owner, onAuthorizationError)
         }
 
         // Pushed glucose from another app on this phone. Deliberately NOT gated on the LibreView
         // flag: this path has nothing to do with LibreView, and the people it exists for
         // (GlucoDataHandler / Juggluco users) never connect one.
+        // Read-safe: people's names and the picker; a failed roster only drops names.
         if (editable) CgmBroadcastCard(vm, session, members?.getOrNull().orEmpty(), owner)
 
         // On-device screen time (Android UsageStats). Android-only — Apple walls Screen Time off.
@@ -464,6 +466,7 @@ private fun IntegrationsContent(
                     // enabledWearables holds only the providers the server offers.
                     val retiredNote = retiredConnectNote(key, offered = true)
                     val actionLabel =
+                        // Read-safe: wording of a connect offer; the connected list shows the failure.
                         connectActionLabel(integrations?.getOrNull().orEmpty(), key, label, activeMember)
                     if (retiredNote != null) MutedText(retiredNote) else {
                         if (key in BETA_INTEGRATIONS) BetaBadge()
@@ -506,9 +509,11 @@ private fun IntegrationsContent(
                             },
                             modifier = Modifier.fillMaxWidth(),
                         ) { Text(actionLabel) }
+                        // Read-safe: wording of a connect offer; the connected list shows the failure.
                         if (integrations?.getOrNull().orEmpty().none { it.provider == key && it.member_id == activeMember }) {
                             cloudPrecedenceNote(key)?.let { MutedText(it) }
                         }
+                        // Read-safe: wording of a connect offer; the connected list shows the failure.
                         if (key == "polar" && integrations?.getOrNull().orEmpty().none {
                             it.provider == key && it.member_id == activeMember
                         }) {

@@ -319,6 +319,7 @@ services:
   # taking every process in it along, so each restore gets a fresh one.
   restore-runner:
     image: ${DM_IMAGE_RESTORE_RUNNER:-dossiermd/restore-runner:local}
+    logging: *logging
     build:
       context: .
       dockerfile: restore_runner/Dockerfile
@@ -345,6 +346,7 @@ services:
   restore:
     extends: worker
     profiles: ["restore"]
+    logging: *logging
     restart: "no"
     logging: *logging
     entrypoint: ["python", "-m", "app.cli", "restore"]
