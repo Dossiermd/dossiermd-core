@@ -14,7 +14,6 @@ import { useFormatPreferences } from "@/lib/formatPreferences";
  * the episodes themselves, exactly as every other archive chart is.
  */
 import { MeasurementChart } from "@/components/MeasurementChart";
-import { EmptyState } from "@/components/ui/feedback";
 import { episodeDuration, episodeKindLabel } from "@/lib/episodes";
 import type { BucketPoint } from "@/lib/rollup";
 import { formatDate, formatDateTime, titleCase } from "@/lib/utils";
@@ -23,6 +22,7 @@ import { Table, TBody, TD, TH, THead, TR } from "@dossiermd/shared/ui/table";
 import { Zap } from "lucide-react";
 import { useMemo } from "react";
 import { PageHeader } from "~/components/PageHeader";
+import { SectionEmpty } from "~/components/SectionEmpty";
 import type { DatasetRows } from "~/data/datasets";
 import { useMemberRows } from "~/data/hooks";
 import { useMemberScope } from "~/data/scope";
@@ -44,9 +44,11 @@ export function Episodes() {
         subtitle="Flares, attacks and bad days as they were logged — newest first, grouped by what they were."
       />
       {rows.length === 0 ? (
-        <EmptyState
+        <SectionEmpty
+          status={status}
           icon={<Zap />}
-          title={status === "loading" ? "Loading episodes…" : "No episodes in this archive"}
+          loading="Loading episodes…"
+          title="No episodes in this archive"
           description="Episodes logged in the app appear here with their window, severity and notes."
         />
       ) : (

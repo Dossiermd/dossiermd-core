@@ -21,6 +21,7 @@ import {
   DialogTitle,
 } from "@dossiermd/shared/ui/dialog";
 import { focusFirstAvailable } from "@dossiermd/shared/ui/focus";
+import { LoadError } from "@/components/ui/feedback";
 import { cn } from "@/lib/utils";
 import { useFormatPreferences } from "@/lib/formatPreferences";
 import type { LoadedRows } from "~/data/datasets";
@@ -118,7 +119,7 @@ export function SearchDialog({
   useEffect(() => {
     if (open) setStarted(true);
   }, [open]);
-  const { ready } = useDatasets(started ? SEARCH_DATASETS : []);
+  const { ready, errors } = useDatasets(started ? SEARCH_DATASETS : []);
   const loaded = started ? SEARCH_DATASETS.filter(settled).length : 0;
   const exportedOn = (useBoot()?.manifest.created_at ?? "").slice(0, 10);
   const index = useMemo(
@@ -158,6 +159,7 @@ export function SearchDialog({
         {index ? (
           <SearchBody
             index={index}
+            incomplete={errors.length > 0}
             onDone={() => {
               navigated.current = true;
               onOpenChange(false);
@@ -209,7 +211,16 @@ function LoadProgress({ loaded, total }: { loaded: number; total: number }) {
   );
 }
 
-function SearchBody({ index, onDone }: { index: SearchEntry[]; onDone: () => void }) {
+function SearchBody({
+  index,
+  incomplete,
+  onDone,
+}: {
+  index: SearchEntry[];
+  /** Some of the archive couldn't be read, so no match doesn't mean no such entry. */
+  incomplete: boolean;
+  onDone: () => void;
+}) {
   const navigate = useNavigate();
   const { setMemberId } = useMemberScope();
   const [query, setQuery] = useState("");
@@ -278,6 +289,14 @@ function SearchBody({ index, onDone }: { index: SearchEntry[]; onDone: () => voi
         />
       </div>
 
+      {incomplete && (
+        <LoadError
+          variant="inline"
+          className="mt-2"
+          title="Results may be incomplete."
+          description="Some of this archive couldn’t be read, so it can’t be searched."
+        />
+      )}
       {query.trim() && flat.length === 0 && (
         <p className="px-1 py-6 text-center text-sm text-muted-foreground">
           Nothing in this archive matches “{query.trim()}”.

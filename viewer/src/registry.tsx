@@ -294,7 +294,7 @@ export const SECTIONS: SectionDef[] = [
     id: "history",
     path: "/history",
     label: "Medical history",
-    datasets: ["records", "events", "immunizations", "pregnancies", "documents", "collections"],
+    datasets: ["records", "events", "immunizations", "pregnancies", "episodes", "documents", "collections"],
     element: () => <History />,
   },
   {

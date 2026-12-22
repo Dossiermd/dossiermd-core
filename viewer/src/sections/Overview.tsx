@@ -11,7 +11,9 @@ import { useFormatPreferences } from "@/lib/formatPreferences";
 import { MemberAvatar } from "@/components/MemberAvatar";
 import { formatDate, titleCase } from "@/lib/utils";
 import { Card } from "@dossiermd/shared/ui/card";
+import { Users } from "lucide-react";
 import { Link, useLocation } from "react-router-dom";
+import { SectionEmpty } from "~/components/SectionEmpty";
 import { useBoot, useDataset } from "~/data/hooks";
 import type { MemberRow } from "~/data/datasets";
 import { sectionForRoute, tileFor, type SectionDef } from "~/registry";
@@ -21,7 +23,7 @@ import { memberSummary } from "./People";
 export function Overview({ sections }: { sections: SectionDef[] }) {
   useFormatPreferences();
   const boot = useBoot();
-  const { rows: members } = useDataset("members");
+  const { rows: members, status } = useDataset("members");
   const { pathname } = useLocation();
   // The family-name h1 is this route's heading: Back to the overview, and a dialog
   // whose launcher is gone, land on it.
@@ -57,10 +59,15 @@ export function Overview({ sections }: { sections: SectionDef[] }) {
           {members.map((member) => (
             <PersonCard key={member.id} member={member} sections={sections} />
           ))}
-          {members.length === 0 && (
-            <p className="text-sm text-muted-foreground">This archive lists no people.</p>
-          )}
         </div>
+        {members.length === 0 && (
+          <SectionEmpty
+            status={status}
+            icon={<Users />}
+            loading="Loading people…"
+            title="This archive lists no people"
+          />
+        )}
       </section>
 
       <section aria-labelledby="overview-contents">
