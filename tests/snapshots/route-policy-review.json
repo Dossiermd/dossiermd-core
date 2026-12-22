@@ -21522,7 +21522,7 @@
             "regression_node": ""
           }
         ],
-        "reason": "list_export_jobs selects at most 50 family jobs; endpoint hides another user's archive and hides backups from non-admins. No artifact loading or rebuild; bounded metadata still has no closed admission. The foreground-admission work owns the missing shared foreground non-auth admission on this path; no additional missing KDF/ZIP/parser class is implied.",
+        "reason": "list_export_jobs selects at most 50 family jobs; its query hides another user's archive and hides backups from non-admins. No artifact loading or rebuild; bounded metadata still has no closed admission. The foreground-admission work owns the missing shared foreground non-auth admission on this path; no additional missing KDF/ZIP/parser class is implied.",
         "role": "viewer|member|admin|owner",
         "scope": null,
         "subject_rule": "Current active session user has Membership for the explicit path family. Read membership; another requester's archive is hidden, backups require inline user_is_admin."
@@ -34987,6 +34987,155 @@
       "key": {
         "method": "POST",
         "path": "/admin/admins/{admin_id}/factor-reset"
+      },
+      "legacy_cost_debt": null,
+      "limiter_ids": [
+        "admin.privileged.user"
+      ],
+      "overlap_reasons": [],
+      "payload_bounds": [],
+      "realm": "operator-session",
+      "session_adapter": null,
+      "terminal_refusal": null
+    },
+    {
+      "absence_reasons": [
+        [
+          "family",
+          "No patient family authority or medical family binding is granted by this operation. Operator query selectors, where present, are described in subject_rule; the enum lacks query source."
+        ],
+        [
+          "capability",
+          "No FAMILY capability applies. Session, inline credential/provider proof, configuration or public admission semantics are described in authentication/subject_rule."
+        ],
+        [
+          "feature",
+          "No registered feature evaluator gates this operation. Demo and verification configuration checks, and operator flag configuration, are described in subject_rule where applicable."
+        ]
+      ],
+      "authentication": [
+        {
+          "arguments": [],
+          "call_chain": [],
+          "callable": "app.deps.get_current_admin",
+          "kind": "dependency",
+          "phase": "handler",
+          "regression_node": "tests/test_family_owner.py::test_super_admin_only"
+        }
+      ],
+      "authority": {
+        "enforcement": [
+          {
+            "arguments": [
+              [
+                "minimum",
+                "super_admin"
+              ]
+            ],
+            "call_chain": [],
+            "callable": "app.deps.require_admin_role.<locals>._dep",
+            "kind": "dependency",
+            "phase": "handler",
+            "regression_node": "tests/test_family_owner.py::test_super_admin_only"
+          }
+        ],
+        "reason": "super_admin only. Closed per-operator budget. Lists families that have logins but no owner, page-limited: family id and each login's id, name, email, role and why it can't own; never the family's name, people or records. Audited as admin_user_list.",
+        "role": "super_admin",
+        "scope": null,
+        "subject_rule": "super_admin only. Closed per-operator budget. Lists families that have logins but no owner, page-limited: family id and each login's id, name, email, role and why it can't own; never the family's name, people or records. Audited as admin_user_list."
+      },
+      "capability": null,
+      "cost": [
+        "bounded-db"
+      ],
+      "endpoint": "app.api.admin.admin_ownerless_families",
+      "exposure": "operator",
+      "family_source": "none",
+      "feature_actions": [],
+      "key": {
+        "method": "GET",
+        "path": "/admin/ownerless-families"
+      },
+      "legacy_cost_debt": null,
+      "limiter_ids": [
+        "admin.privileged.user"
+      ],
+      "overlap_reasons": [],
+      "payload_bounds": [],
+      "realm": "operator-session",
+      "session_adapter": null,
+      "terminal_refusal": null
+    },
+    {
+      "absence_reasons": [
+        [
+          "family",
+          "No patient family authority or medical family binding is granted by this operation. Operator query selectors, where present, are described in subject_rule; the enum lacks query source."
+        ],
+        [
+          "capability",
+          "No FAMILY capability applies. Session, inline credential/provider proof, configuration or public admission semantics are described in authentication/subject_rule."
+        ],
+        [
+          "feature",
+          "No registered feature evaluator gates this operation. Demo and verification configuration checks, and operator flag configuration, are described in subject_rule where applicable."
+        ]
+      ],
+      "authentication": [
+        {
+          "arguments": [],
+          "call_chain": [],
+          "callable": "app.deps.get_current_admin",
+          "kind": "dependency",
+          "phase": "handler",
+          "regression_node": "tests/test_family_owner.py::test_super_admin_only"
+        }
+      ],
+      "authority": {
+        "enforcement": [
+          {
+            "arguments": [
+              [
+                "minimum",
+                "super_admin"
+              ]
+            ],
+            "call_chain": [],
+            "callable": "app.deps.require_admin_role.<locals>._dep",
+            "kind": "dependency",
+            "phase": "handler",
+            "regression_node": "tests/test_family_owner.py::test_super_admin_only"
+          },
+          {
+            "arguments": [],
+            "call_chain": [
+              "app.api.admin.admin_assign_family_owner",
+              "app.api.admin._consume_step_up",
+              "app.services.admin_factors.consume_operator_step_up_locked"
+            ],
+            "callable": "app.services.admin_factors.consume_operator_step_up_locked",
+            "kind": "service-call",
+            "phase": "handler",
+            "regression_node": "tests/test_family_owner.py::test_needs_a_fresh_confirmation_of_exactly_this_member"
+          }
+        ],
+        "reason": "super_admin only. Closed per-operator budget. Under the family crypto lock, the locked roster and the locked login: refuses while the family has any owner whose login is not being erased, for a login outside the family, and for one that is inactive, being erased, demo, unverified or (zero-standing-key family) without a usable key copy. A fresh destructive receipt for exactly this membership is consumed with the effect; the member becomes owner, their token version is bumped, and the audit row commits together. Grants the operator no family access; the family's logins are mailed.",
+        "role": "super_admin",
+        "scope": null,
+        "subject_rule": "super_admin only. Closed per-operator budget. Under the family crypto lock, the locked roster and the locked login: refuses while the family has any owner whose login is not being erased, for a login outside the family, and for one that is inactive, being erased, demo, unverified or (zero-standing-key family) without a usable key copy. A fresh destructive receipt for exactly this membership is consumed with the effect; the member becomes owner, their token version is bumped, and the audit row commits together. Grants the operator no family access; the family's logins are mailed."
+      },
+      "capability": null,
+      "cost": [
+        "bounded-db",
+        "email"
+      ],
+      "endpoint": "app.api.admin.admin_assign_family_owner",
+      "exposure": "operator",
+      "family_source": "none",
+      "feature_actions": [],
+      "key": {
+        "method": "POST",
+        "path": "/admin/families/{family_id}/memberships/{membership_id}/owner"
       },
       "legacy_cost_debt": null,
       "limiter_ids": [

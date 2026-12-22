@@ -100,6 +100,13 @@ export default function ConfigGenerator(): ReactNode {
                     </label>
                   ))}
                 </div>
+                {question.options
+                  .filter((option) => option.warning && answers[question.id] === option.value)
+                  .map((option) => (
+                    <p key={option.value} role="alert" className={styles.warning}>
+                      {option.warning}
+                    </p>
+                  ))}
                 {fieldsFor(question.id).map(fieldInput)}
               </fieldset>
             ))}

@@ -439,8 +439,9 @@ async def admit_operator_password_change(redis: RedisScriptClient | None, admin_
 
 
 async def admit_operator_privileged(redis: RedisScriptClient | None, admin_id: UUID) -> None:
-    """Closed per-operator budget (30/minute) for an operator-on-operator privileged action
-    (the online factor reset); runs after authentication, before any lock or effect."""
+    """Closed per-operator budget (30/minute) for a super_admin's privileged actions (the
+    online factor reset, and finding and rescuing families without an owner); runs after
+    authentication, before any lock or effect."""
     await _admit_closed(
         redis,
         key=f"rl:admin-privileged:admin:{admin_id}",
