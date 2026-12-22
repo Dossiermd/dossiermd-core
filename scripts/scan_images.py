@@ -40,7 +40,7 @@ from pathlib import Path
 
 # The same pinned scanner the release build runs (a test keeps the two in step).
 TRIVY = (
-    "aquasec/trivy:0.69.3@sha256:bcc376de8d77cfe086a917230e818dc9f8528e3c852f7b1aff648949b6258d1c"
+    "aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36"
 )
 # Released images are published under the repository owner on GHCR (the Actions variable), as
 # ghcr.io/<owner>/dossiermd-<name>. "example" is a placeholder outside Actions.

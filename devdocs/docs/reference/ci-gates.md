@@ -157,7 +157,8 @@ Workflow: [android.yml](gh:.github/workflows/android.yml).
   with the screenshot tests against the committed goldens (`verifyRoborazziDebug`), split by test
   class into six jobs with `-Pdm.testShard=N/6`. A last job merges the shards' coverage data into
   one JaCoCo report. Every Gradle run but the tests' uses the build cache, which `cache-warm.yml` keeps filled
-  from the default branch.
+  from the default branch. Every run checks the libraries it downloads against the SHA-256 in
+  [android/gradle/verification-metadata.xml](gh:android/gradle/verification-metadata.xml).
 - **Run locally:** `./gradlew lintDebug createDebugUnitTestCoverageReport assembleDebug verifyRoborazziDebug`
   in `android/` (without `-Pdm.testShard` every test class runs), and the two Python scripts from
   the repository root.

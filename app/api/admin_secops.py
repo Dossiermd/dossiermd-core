@@ -21,7 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.admin import _STEP_UP_REFUSAL, StepUpReceipt, _consume_step_up
 from app.config import get_settings
 from app.db import get_session
-from app.deps import CurrentAdmin, get_redis, require_admin, require_admin_role
+from app.deps import OFFSET_MAX, CurrentAdmin, get_redis, require_admin, require_admin_role
 from app.models.admin_user import ADMIN_ROLE_RANK, AdminRole, AdminUser
 from app.models.api_key import PersonalAccessToken
 from app.models.secops import SecopsAlert
@@ -77,7 +77,6 @@ router = APIRouter(prefix="/admin/secops", tags=["admin"])
 _PURPOSE = "security_response"
 _STEP_UP_SEVERITIES = ("high", "critical")
 _MAX_HOURS = 168
-_MAX_OFFSET = 1_000_000_000  # Past this an offset overflows the driver and answers 500.
 
 
 def _require_enabled() -> None:
@@ -204,7 +203,7 @@ async def secops_alerts(
     category: RuleCategory | None = Query(default=None),
     assignee: UUID | None = Query(default=None),
     limit: int = Query(default=50, ge=1, le=200),
-    offset: int = Query(default=0, ge=0, le=_MAX_OFFSET),
+    offset: int = Query(default=0, ge=0, le=OFFSET_MAX),
     _: CurrentAdmin = Depends(secops_read_gate),
     session: AsyncSession = Depends(get_session),
 ) -> SecopsAlertListOut:
@@ -290,7 +289,7 @@ async def secops_events(
     category: str | None = Query(default=None, max_length=16),
     route_class: str | None = Query(default=None, max_length=32),
     limit: int = Query(default=100, ge=1, le=500),
-    offset: int = Query(default=0, ge=0, le=_MAX_OFFSET),
+    offset: int = Query(default=0, ge=0, le=OFFSET_MAX),
     _: CurrentAdmin = Depends(secops_read_gate),
     session: AsyncSession = Depends(get_session),
 ) -> SecopsEventListOut:

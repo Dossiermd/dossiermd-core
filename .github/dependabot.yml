@@ -153,6 +153,8 @@ updates:
         patterns: ["*"]
         update-types: ["minor", "patch"]
 
+  # A bump here also needs its checksums in android/gradle/verification-metadata.xml, or the
+  # Android lane stops with "Dependency verification failed" (android/README.md).
   - package-ecosystem: gradle
     directory: "/android"
     schedule:
