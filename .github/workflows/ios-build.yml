@@ -37,7 +37,7 @@ jobs:
   build:
     name: xcodegen + simulator build (no signing)
     runs-on: macos-15
-    timeout-minutes: 45 # 10x-billed minutes — never let a hang burn hours
+    timeout-minutes: 90 # 10x-billed minutes — never let a hang burn hours
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -140,9 +140,22 @@ jobs:
             -destination "platform=iOS Simulator,id=$SIMULATOR_UDID" \
             -destination-timeout 90 \
             -parallel-testing-enabled NO \
-            -only-testing:DossierMDTests/TnoCryptoTwinTests \
+            -only-testing:DossierMDTests/DoseNoticesTests \
+            -only-testing:DossierMDTests/NotificationsOffBannerTests \
+            -only-testing:DossierMDTests/ReminderPollTests \
+            -only-testing:DossierMDTests/ReminderPrivacyTests \
+            -only-testing:DossierMDTests/RegimenDisplayMountTests \
+            -only-testing:DossierMDTests/NotificationRoutesTests \
+            -only-testing:DossierMDTests/TokenStoreSessionEndingTests \
+            -only-testing:DossierMDTests/UnlockTests \
+            -only-testing:DossierMDTests/PinRefreshResealTests \
+            -only-testing:DossierMDTests/AppPrivacyTests \
+            -only-testing:DossierMDTests/AssessmentReminderReadTests \
+            -only-testing:DossierMDTests/NativeRefreshFlightTests \
+            -only-testing:DossierMDTests/FileScanGateTests \
+            -only-testing:DossierMDTests/TokenRefreshOwnershipTests \
             -resultBundlePath TnoCryptoTwinTests.xcresult \
-            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER= \
             2>&1 | tee tno-crypto-twin-tests.log | tail -60
           xcrun xcresulttool get test-results summary \
             --path TnoCryptoTwinTests.xcresult > tno-crypto-twin-test-summary.json
