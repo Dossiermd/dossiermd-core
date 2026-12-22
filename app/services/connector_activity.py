@@ -330,6 +330,31 @@ async def remember_deleted(session: AsyncSession, identity: dict[str, Any] | Non
         session.add(ConnectorDeletion(**identity))
 
 
+async def deleted_night(
+    session: AsyncSession,
+    *,
+    family_id: uuid.UUID,
+    member_id: uuid.UUID,
+    source_app: str | None,
+    day: date,
+) -> bool:
+    """Whether the person deleted this provider's synced night: the phone holds the same one."""
+    from app.services.oauth_health import PROVIDER_LABELS
+
+    provider = next((p for p, label in PROVIDER_LABELS.items() if label == source_app), None)
+    return provider is not None and (
+        await session.scalar(
+            select(ConnectorDeletion.id).filter_by(
+                family_id=family_id,
+                member_id=member_id,
+                provider=provider,
+                item_key=_night_key(day),
+            )
+        )
+        is not None
+    )
+
+
 async def forget_deleted(session: AsyncSession, identity: dict[str, Any] | None) -> None:
     """The item is back (Undo recreates a night under its original source): syncs own it again."""
     if identity is not None:

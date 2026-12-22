@@ -218,6 +218,54 @@ async def test_a_night_logged_by_hand_after_the_deletion_survives_and_deletes_ag
     assert len(await rows(ConnectorDeletion)) == 1
 
 
+async def test_the_phone_does_not_bring_a_deleted_night_back(client, monkeypatch):
+    """The phone re-sends its recent nights, and a skipped row turns their coverage off."""
+    token, unit, member = await _ctx(client, "deleted-phone@example.com")
+    row_id = await connection(unit, member, "oura")
+    await sync(monkeypatch, row_id, nights=[recent_night()])
+    (stored,) = await rows(SleepEntry)
+    path = f"/families/{unit}/sleep-entries"
+    await client.delete(f"{path}/{stored.id}", headers=_auth(token))
+    await sync(monkeypatch, row_id, skipped=["sleep"])
+
+    async def upload(label: str, day: dt.date):
+        return await client.post(
+            path,
+            headers=_auth(token),
+            json={
+                "member_id": member,
+                "night_of": day.isoformat(),
+                "duration_min": 420,
+                "source": "health_app",
+                "source_app": label,
+            },
+        )
+
+    refused = await upload("Oura", stored.night_of)
+    assert refused.status_code == 409 and refused.json()["detail"]["code"] == "cloud_precedence"
+    assert (await upload("Oura", stored.night_of - dt.timedelta(days=1))).status_code == 201
+    assert (await upload("Garmin", stored.night_of)).status_code == 201
+
+
+async def test_two_connections_keep_both_withheld_periods(client):
+    from app.services.device_precedence import cloud_covered
+    from tests.test_device_precedence import coverage_for
+
+    _, unit, member = await _ctx(client, "withheld-two@example.com")
+    for first in (30, 20):
+        await set_row(
+            await connection(unit, member, "oura"),
+            last_synced_at=ago(0.1),
+            coverage_withheld=json.dumps(
+                {"steps": [[ago(first).isoformat(), ago(first - 2).isoformat()]]}
+            ),
+        )
+    coverage = await coverage_for(unit, member)
+    for days, covered in [(29, False), (25, True), (19, False), (10, True)]:
+        found = cloud_covered(coverage, source_app="Oura", kind="steps", at=ago(days))
+        assert found is covered, days
+
+
 async def test_undoing_a_synced_night_lets_syncs_correct_it_again(client, monkeypatch):
     token, unit, member = await _ctx(client, "deleted-undo@example.com")
     row_id = await connection(unit, member, "oura")
@@ -440,7 +488,7 @@ async def test_a_skip_no_later_pull_read_again_stays_with_the_phone(client, monk
     for _ in range(2):  # and no later clean pull forgets it either
         await sync(monkeypatch, row_id)
         coverage = await coverage_for(unit, member)
-        for days, covered in [(60, False), (3, False), (1, True)]:
+        for days, covered in [(60, False), (3, False), (0.9, True)]:
             assert cloud_covered(coverage, at=ago(days), **asked) is covered, days
         assert not cloud_covered_date(coverage, day=ago(2).date(), **asked)
     # A reconnect reads the whole window again.
@@ -455,12 +503,13 @@ def test_withheld_periods_follow_the_pulls():
     def at(day: int) -> dt.datetime:
         return dt.datetime(2026, 9, day, tzinfo=dt.UTC)
 
-    def after(column, day, skipped=(), complete=True, listed=None):
+    def after(column, day, skipped=(), complete=True, listed=None, unread=()):
         return next_withheld(
             column,
             skipped=set(skipped),
             since=at(day),
             list_since={"sleep": at(listed)} if listed else {},
+            unread=set(unread),
             complete=complete,
         )
 
@@ -475,23 +524,24 @@ def test_withheld_periods_follow_the_pulls():
     assert after(skipped, 10) is None  # read again in full
     assert spans(after(skipped, 12, complete=False)) == {"sleep": [[9, None]]}
     trimmed = after(skipped, 12)
-    assert spans(trimmed) == {"sleep": [[9, 12]]}
-    assert spans(after(trimmed, 20)) == {"sleep": [[9, 12]]}  # never grows on a clean pull
+    assert spans(trimmed) == {"sleep": [[9, 13]]}  # local dates: the 12th may be unread
+    assert after(skipped, 12, unread=["sleep"]) == skipped
+    assert spans(after(trimmed, 20)) == {"sleep": [[9, 13]]}  # never grows on a clean pull
     # A second skip opens a period of its own: what was read in between stays the cloud's.
     twice = after(trimmed, 20, ["sleep"])
-    assert spans(twice) == {"sleep": [[9, 12], [19, None]]}
-    assert spans(after(twice, 21, ["sleep"])) == {"sleep": [[9, 12], [19, None]]}
-    assert spans(after(twice, 22)) == {"sleep": [[9, 12], [19, 22]]}
+    assert spans(twice) == {"sleep": [[9, 13], [19, None]]}
+    assert spans(after(twice, 21, ["sleep"])) == {"sleep": [[9, 13], [19, None]]}
+    assert spans(after(twice, 22)) == {"sleep": [[9, 13], [19, 23]]}
     assert spans(after(trimmed, 13, ["sleep"])) == {"sleep": [[9, None]]}  # they touch
     assert spans(after(trimmed, 20, ["workouts"])) == {
-        "sleep": [[9, 12]],
+        "sleep": [[9, 13]],
         "workouts": [[19, None]],
     }
     # A list that reaches further back than the window restores all it read.
     listed = after(None, 20, ["sleep"], listed=5)
     assert spans(listed) == {"sleep": [[4, None]]}
     assert after(listed, 20, listed=5) is None
-    assert spans(after(listed, 21, listed=6)) == {"sleep": [[4, 6]]}
+    assert spans(after(listed, 21, listed=6)) == {"sleep": [[4, 7]]}
 
 
 def test_a_date_with_a_withheld_period_inside_it_is_the_phones():

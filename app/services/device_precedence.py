@@ -90,14 +90,17 @@ def next_withheld(
     skipped: set[str],
     since: datetime.datetime,
     list_since: dict[str, datetime.datetime],
+    unread: set[str],
     complete: bool,
 ) -> str | None:
     """The column after a pull that read every row from ``since`` on (from ``list_since`` for a
-    kind whose list always reaches further back). A kind it skipped a row of is withheld from
-    there, open-ended. A complete pull that skipped nothing of a kind restores it, but only for
-    what it read: only the phone can supply a row skipped earlier than that."""
+    kind whose list reaches back a fixed time instead). A kind it skipped a row of is withheld
+    from there, open-ended. A complete pull that skipped nothing of a kind restores it, but only
+    for what it read: only the phone can supply a row skipped earlier than that. ``unread``: the
+    kinds of an endpoint that refused this grant, so nothing is known about their rows."""
     withheld = _withheld_spans(column)
-    # A daily total is stamped at noon and a phone's day can start 14 hours before UTC's.
+    # Vendors list by the wearer's local date, up to 14 hours from UTC's: a row this close to
+    # the start of the window may or may not have been read.
     margin = datetime.timedelta(days=1)
     for kind in skipped:
         first = list_since.get(kind, since) - margin
@@ -106,10 +109,10 @@ def next_withheld(
             first = min(first, spans.pop()[0])
         spans.append((first, None))
     if complete:
-        for kind in withheld.keys() - skipped:
+        for kind in withheld.keys() - skipped - unread:
             read = list_since.get(kind, since)
             withheld[kind] = [
-                (first, min(end or read, read))
+                (first, min(end or read + margin, read + margin))
                 for first, end in withheld[kind]
                 if first < read - margin
             ]
@@ -230,7 +233,9 @@ async def cloud_coverage(
                 if kind not in coverage.kinds or start < coverage.kinds[kind]:
                     coverage.kinds[kind] = start
                 if kind in gaps:
-                    coverage.gaps[kind] = [(first, end) for first, end in gaps[kind] if end]
+                    coverage.gaps.setdefault(kind, []).extend(
+                        (first, end) for first, end in gaps[kind] if end
+                    )
     return found
 
 

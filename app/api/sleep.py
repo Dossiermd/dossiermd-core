@@ -40,6 +40,7 @@ from app.security.boundary import open_family_cipher
 from app.security.locks import acquire_family_crypto_lock
 from app.services.connector_activity import (
     connector_identity,
+    deleted_night,
     forget_deleted,
     remember_deleted,
 )
@@ -149,6 +150,16 @@ async def log_sleep(
         source_app=req.source_app,
         kind=SLEEP_KIND,
         at=req.sleep_end or req.night_of,
+    ) or (
+        # The phone re-sends recent nights, and coverage is withheld after a skipped row.
+        req.source == ObservationSource.health_app
+        and await deleted_night(
+            session,
+            family_id=family_id,
+            member_id=req.member_id,
+            source_app=req.source_app,
+            day=req.night_of,
+        )
     ):
         raise HTTPException(status.HTTP_409_CONFLICT, detail=CLOUD_PRECEDENCE_DETAIL)
 

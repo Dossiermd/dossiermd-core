@@ -2294,7 +2294,9 @@ across reconnect). `drop_deleted` filters each pull before route requests and ag
 Any new way to delete a night or workout must call `remember_deleted` too. Moving a synced night to
 another date records its vendor date the same way and keeps it in `SleepEntry.synced_night_of`;
 recreating the night (Undo) forgets the record. A synced workout has no Undo: create cannot restore
-it whole. The records are backed up and copied by move-out, but not in the portable archive.
+it whole. `log_sleep`
+also refuses the phone's copy of a deleted synced night. The records are backed up and follow a
+move-out and a claimed profile, but are not in the portable archive.
 **Skipped rows withhold coverage:** a mapper reports malformed rows through `_note_skipped`, which
 names the endpoint in `FetchResult.skipped`; a night or workout the canonical service refuses goes
 in `FetchResult.rejected`. The sync stores the affected kinds in `Integration.coverage_withheld`

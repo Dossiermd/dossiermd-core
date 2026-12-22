@@ -120,6 +120,8 @@ async def test_import_suggests_a_self_and_claiming_it_retires_the_placeholder(cl
     # A remembered connector deletion is not data the placeholder has.
     import uuid
 
+    from sqlalchemy import select
+
     from app import db
     from app.models.integration import ConnectorDeletion
 
@@ -142,6 +144,10 @@ async def test_import_suggests_a_self_and_claiming_it_retires_the_placeholder(cl
     assert claimed.status_code == 200, claimed.text
     assert claimed.json()["id"] == suggested
     assert claimed.json()["is_self"] is True
+    # It follows the login to the claimed person, so a reconnect does not bring the item back.
+    async with db.SessionLocal() as session:
+        kept = (await session.scalars(select(ConnectorDeletion))).all()
+    assert [(str(k.member_id), k.item_key) for k in kept] == [(suggested, "oura:1")]
 
     after = (await client.get(f"/families/{unit_id}/members", headers=h)).json()
     assert {m["id"] for m in after} == {m["id"] for m in before} - {placeholder_id}

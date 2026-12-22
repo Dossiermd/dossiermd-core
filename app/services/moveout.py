@@ -538,7 +538,9 @@ async def move_out_member(
     # The archive leaves these out: reconnecting in the new family must not bring back what the
     # person deleted here.
     for deleted in await session.scalars(
-        select(ConnectorDeletion).where(ConnectorDeletion.member_id == member_id)
+        select(ConnectorDeletion).where(
+            ConnectorDeletion.family_id == family_id, ConnectorDeletion.member_id == member_id
+        )
     ):
         session.add(
             ConnectorDeletion(

@@ -3492,11 +3492,15 @@ async def _persist_pulled_activities(
 def _withheld_kinds(provider: str, result: FetchResult) -> set[str]:
     """The covered kinds this pull could not supply in full: a mapper or a canonical service
     left a row out, and the phone may be the only one to have it."""
+    return set(result.rejected) | _kinds_of_endpoints(provider, result.skipped)
+
+
+def _kinds_of_endpoints(provider: str, endpoints: list[str]) -> set[str]:
     from app.services.device_precedence import _kinds_of
     from app.services.integration_registry import get_integration
 
     definition = get_integration(provider)
-    return set(result.rejected) | (_kinds_of(definition, result.skipped) if definition else set())
+    return _kinds_of(definition, endpoints) if definition else set()
 
 
 def unavailable_column(names: list[str]) -> str | None:
@@ -3894,10 +3898,11 @@ async def sync_oauth_integration(
         since=since,
         # Polar lists the last 28 nights and 30 days of exercises whatever `since` is.
         list_since=(
-            dict.fromkeys(("sleep", "workouts"), min(since, until - datetime.timedelta(days=27)))
+            dict.fromkeys(("sleep", "workouts"), until - datetime.timedelta(days=27))
             if provider == "polar"
             else {}
         ),
+        unread=_kinds_of_endpoints(provider, result.unavailable),
         complete=not result.failures,
     )
     try:
