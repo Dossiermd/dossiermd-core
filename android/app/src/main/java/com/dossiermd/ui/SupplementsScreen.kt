@@ -3427,7 +3427,7 @@ internal fun EditSupplementDialog(
     val keptTiming = remember { legacyTiming(supplement) }
     var isCourse by remember { mutableStateOf(supplement.is_course) }
     var courseDays by remember {
-        mutableStateOf(if (supplement.is_course) courseDaysBetween(supplement.started_on, supplement.ended_on) else "")
+        mutableStateOf(if (supplement.is_course) courseDaysBetween(courseStart(supplement.started_on, supplement.spans), supplement.ended_on) else "")
     }
     var intakeTiming by remember { mutableStateOf(supplement.intake_timing.orEmpty()) } // "" = unset
     var sourceUrl by remember { mutableStateOf(supplement.source_url.orEmpty()) }
@@ -3523,7 +3523,7 @@ internal fun EditSupplementDialog(
                         is_course = isCourse,
                         exclude_from_processing = keepPrivate,
                         ended_on = if (isCourse) {
-                            courseEnd(supplement.started_on ?: today(), courseDays)
+                            courseEnd(courseStart(supplement.started_on, supplement.spans) ?: today(), courseDays)
                         } else {
                             null
                         },

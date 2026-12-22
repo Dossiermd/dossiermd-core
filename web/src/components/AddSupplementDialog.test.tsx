@@ -1197,6 +1197,25 @@ describe("dose and course choices", () => {
     expect((Date.parse(ended_on) - Date.parse(started_on)) / 86_400_000).toBe(6);
   });
 
+  it("counts a course started again from its new start, not its first", async () => {
+    openEdit(supplement({
+      is_course: true, started_on: "2026-12-01", ended_on: null,
+      spans: [{ started_on: "2026-12-20", ended_on: null }, { started_on: "2026-12-01", ended_on: "2026-12-05" }],
+    }));
+    type(screen.getByLabelText("Course length (days)"), "7");
+    fireEvent.click(save());
+    await waitFor(() => expect(state.updateSupplement).toHaveBeenCalledTimes(1));
+    expect(state.updateSupplement.mock.calls[0][2]).toMatchObject({ is_course: true, ended_on: "2026-12-26" });
+  });
+
+  it("opens a course started again on the length of its new period", () => {
+    openEdit(supplement({
+      is_course: true, started_on: "2026-12-01", ended_on: "2026-12-26",
+      spans: [{ started_on: "2026-12-01", ended_on: "2026-12-05" }, { started_on: "2026-12-20", ended_on: "2026-12-26" }],
+    }));
+    expect((screen.getByLabelText("Course length (days)") as HTMLInputElement).value).toBe("7");
+  });
+
   it("holds an old course without an end until it gets a length or becomes ongoing", () => {
     openEdit(supplement({ is_course: true, ended_on: null }));
     expect(screen.getByText("Enter how many days the course lasts.")).toBeTruthy();

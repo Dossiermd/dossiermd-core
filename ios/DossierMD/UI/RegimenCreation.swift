@@ -33,6 +33,12 @@ func parseCourseDays(_ raw: String) -> Int? {
     return days
 }
 
+/// The day a course's length counts from: the start of its latest period, so a course started again
+/// counts from that day and not from its first start. ISO dates; nil when none is known.
+func courseStart(_ startedOn: String?, _ spans: [SupplementSpanOut]?) -> String? {
+    (spans ?? []).map(\.started_on).max() ?? startedOn
+}
+
 // MARK: - a possible duplicate
 
 /// The fixed copy of the duplicate review. TWIN: web `DUPLICATE_REVIEW_COPY` ↔ Android `DuplicateReviewCopy`.

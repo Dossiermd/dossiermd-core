@@ -7,8 +7,10 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import com.dossiermd.data.MemberDto
 import com.dossiermd.data.SupplementCreate
 import com.dossiermd.data.SupplementOut
+import com.dossiermd.data.SupplementSpanOut
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
+import okhttp3.RequestBody
 import okio.Buffer
 import org.junit.After
 import org.junit.Assert.*
@@ -143,6 +145,21 @@ class RegimenCreationTest {
         compose.renderScreen { EditSupplementDialog(item(null, null), "Robin", false, {}, {}) }
         notKnown().performScrollTo().assertIsOn()
         save("Save changes").assertIsEnabled()
+    }
+
+    @Test fun aCourseStartedAgainCountsFromItsNewStart() {
+        var sent: RequestBody? = null
+        val spans = listOf(SupplementSpanOut("2026-12-20"), SupplementSpanOut("2026-12-01", "2026-12-05"))
+        compose.renderScreen {
+            EditSupplementDialog(item(500.0, "mg").copy(is_course = true, started_on = "2026-12-01", spans = spans),
+                "Robin", false, {}, { sent = it })
+        }
+        field("Course length (days)").performScrollTo().performTextReplacement("7")
+        save("Save changes").performClick()
+        val body = Buffer().also { sent!!.writeTo(it) }.readUtf8()
+        assertTrue(body, body.contains("\"ended_on\":\"2026-12-26\""))
+        assertEquals("2026-12-01", courseStart("2026-12-01", emptyList()))
+        assertNull(courseStart(null, null))
     }
 
     @Test fun anOldCourseWithoutAnEndIsHeldUntilItGetsALengthOrBecomesOngoing() {

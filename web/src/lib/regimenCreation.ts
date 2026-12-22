@@ -30,6 +30,12 @@ export function parseCourseDays(raw: string): number | null {
   return /^[0-9]{1,4}$/.test(text) && Number(text) > 0 ? Number(text) : null;
 }
 
+/** The day a course's length counts from: the start of its latest period, so a course started
+ *  again counts from that day and not from its first start. ISO dates; null when none is known. */
+export function courseStart(startedOn: string | null, spans: { started_on: string }[] | null | undefined): string | null {
+  return (spans ?? []).reduce<string | null>((last, s) => (last === null || s.started_on > last ? s.started_on : last), null) ?? startedOn;
+}
+
 // ---- a possible duplicate -------------------------------------------------------------------
 
 /** The fixed copy of the duplicate review. TWIN: Android / iOS `DuplicateReviewCopy`. */

@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.dp
 import com.dossiermd.data.RegimenDuplicateCandidate
 import com.dossiermd.data.RegimenDuplicateReviewDetail
 import com.dossiermd.data.RegimenIntentChangedDetail
+import com.dossiermd.data.SupplementSpanOut
 import com.dossiermd.data.offline.OfflinePolicy
 import com.google.gson.Gson
 import com.google.gson.JsonObject
@@ -53,6 +54,11 @@ internal fun regimenDose(amount: String, unit: String, unknown: Boolean): Regime
 /** A course's length in whole days, 1 to 9999: ASCII digits only. Null for anything else. */
 internal fun parseCourseDays(raw: String): Int? =
     raw.jsTrim().takeIf { Regex("^[0-9]{1,4}$").matches(it) }?.toInt()?.takeIf { it > 0 }
+
+/** The day a course's length counts from: the start of its latest period, so a course started again
+ *  counts from that day and not from its first start. ISO dates; null when none is known. */
+internal fun courseStart(startedOn: String?, spans: List<SupplementSpanOut>?): String? =
+    spans.orEmpty().maxOfOrNull { it.started_on } ?: startedOn
 
 // ---- a possible duplicate -------------------------------------------------------------------
 
