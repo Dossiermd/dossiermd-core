@@ -2133,7 +2133,9 @@ final class MainViewModel: ObservableObject {
     /// the session could not be read just after the sign-up, it is read again as a cold start does.
     func signedUp(_ outcome: DossierMDRepository.OpaqueRegisterOutcome) {
         signupOpen = false
-        if let session = outcome.session {
+        if outcome.signInRequired {
+            loginError = outcome.keyProblem ?? SIGNUP_SIGN_IN_AFTER
+        } else if let session = outcome.session {
             Task { await onLoggedIn(session) }
         } else {
             restoreError = nil
