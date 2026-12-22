@@ -235,6 +235,7 @@ struct PregnancyScreen: View {
     }
 
     @State private var membersState: LoadState<[MemberDto]> = .loading
+    @State private var membersRetry = 0
     @State private var pregState: LoadState<[PregnancyOut]> = .loading
     @State private var pregnancyReadScope: String?
     @State private var logsState: LoadState<[PregnancyLogOut]> = .loading
@@ -347,14 +348,15 @@ struct PregnancyScreen: View {
                         available: memberId != nil && !pregnancyRead.isLoading && pregnancyRead.error == nil && active == nil
                     )
             if memberId == nil {
-                MutedText("Add a person to start tracking.")
+                ListState(state: membersState, empty: "Add a person to start tracking.",
+                          onRetry: { membersRetry += 1 }) { _ in CenteredLoader() }
             } else if pregnancyRead.isLoading {
                 CenteredLoader()
-            } else if let error = pregnancyRead.error {
-                MutedText("Could not load pregnancy tracking")
-                WriteErrorText(message: error)
-                MutedText("This person's record could not be read. Try again before starting or changing tracking.")
-                Button("Try again") { refresh += 1 }
+            } else if pregnancyRead.error != nil {
+                SectionCard("Could not load pregnancy tracking") {
+                    SectionReadError(message: "This person's pregnancy record could not be read, so nothing here is up to date. "
+                        + "Try again before starting or changing anything.") { refresh += 1 }
+                }
             } else {
                 if let active {
                     let ga = gestationalAge(active, pregTodayIso())
@@ -391,6 +393,8 @@ struct PregnancyScreen: View {
 
                     RecentLogsCard(
                         logs: logs,
+                        readFailed: logRead.error != nil,
+                        onRetry: { refresh += 1 },
                         // Deleting a log is a write — viewers get the read-only list.
                         onDelete: !editable ? nil : { id in
                             Task {
@@ -439,7 +443,7 @@ struct PregnancyScreen: View {
                 })
             }
         }
-        .loadTask(id: fid, into: $membersState) { try await repo.api.members(fid) }
+        .loadTask(id: "\(fid)|\(membersRetry)", into: $membersState) { try await repo.api.members(fid) }
         .loadTask(id: "preg|\(readPersonScope)|\(refresh)", into: $pregState) {
             await MainActor.run { if !Task.isCancelled { pregnancyReadScope = readPersonScope } }
             guard let memberId = readMemberId else { return [] }
@@ -888,6 +892,8 @@ private struct WeightCard: View {
 // Null onDelete = read-only (viewer): the list renders without delete actions.
 private struct RecentLogsCard: View {
     let logs: [PregnancyLogOut]
+    let readFailed: Bool
+    let onRetry: () -> Void
     let onDelete: ((String) -> Void)?
 
     // Deleting a log is irreversible and the trash icon is the only affordance on each row, so
@@ -907,8 +913,14 @@ private struct RecentLogsCard: View {
                 )
             }
             if logs.isEmpty {
-                MutedText("No logs yet.")
+                // A read that failed is not a pregnancy with nothing logged.
+                if readFailed { SectionReadError(message: "Recent logs could not be loaded.", onRetry: onRetry) }
+                else { MutedText("No logs yet.") }
             } else {
+                // Sessions captured on this device still render; the line says the rest is missing.
+                if readFailed {
+                    SectionReadError(message: "Couldn't load earlier sessions — showing what is saved on this device.", onRetry: onRetry)
+                }
                 ForEach(logs.prefix(12)) { l in
                     logRow(l)
                 }

@@ -119,7 +119,7 @@ final class OnboardingWriteSitesTests: XCTestCase {
         XCTAssertTrue(upload.contains("@State private var submit = CreateSubmit()"), "the upload lost its canonical attempt")
         XCTAssertTrue(upload.contains("begin(snapshot:"), "the upload no longer freezes its attempt")
         XCTAssertTrue(upload.contains("runFormWrite(snapshot:"), "the upload is not bounded")
-        XCTAssertTrue(upload.contains("readUploadPart("), "the upload no longer reads its file once")
+        XCTAssertTrue(upload.contains(#"readUploadParts([url], field: "file")"#), "the upload no longer reads its file once")
         XCTAssertTrue(upload.contains("case .Success:"), "the upload no longer checks its outcome")
         XCTAssertTrue(upload.contains("FormActionMessage("), "the upload no longer shows why it did not complete")
         XCTAssertTrue(upload.contains("onRetry:"), "the upload no longer offers Retry of the same attempt")
