@@ -1348,7 +1348,9 @@ private val supplements = listOf(
             Block.Bullets(
                 listOf(
                     "It's schedule-aware: the target is the doses your schedule expects on each day. A twice-daily supplement needs two doses a day to reach 100%, not one, and days your schedule skips — the days between Monday, Wednesday and Friday doses, or the off days of a cycle — don't count against you.",
-                    "A new supplement isn't penalised for days before it started — only the days it was actually active count toward the total.",
+                    "A new supplement isn't penalised for days before it started — only the days it was actually active count toward the total. Days it was paused don't count either.",
+                    "A dose still due today doesn't count as missed until the day is over.",
+                    "After you change the schedule, only the days since the change count, so the percentage may go away until there is enough new history.",
                     "An as-needed supplement has no fixed target, so it shows \"As needed\" instead of a percentage.",
                     "A scheduled supplement with no dose due in the last 30 days — say a Monday-only item added on a Wednesday — shows no percentage until a dose falls due.",
                 ),

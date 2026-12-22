@@ -45363,6 +45363,18 @@
           "schedule": {
             "$ref": "#/components/schemas/DoseSchedule"
           },
+          "schedule_from": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Schedule From"
+          },
           "source_url": {
             "anyOf": [
               {

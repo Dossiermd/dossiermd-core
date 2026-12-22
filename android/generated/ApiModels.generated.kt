@@ -6967,6 +6967,7 @@ data class SupplementOut(
     val reminder_times: List<String>? = null,
     val route: String? = null,
     val schedule: DoseSchedule,
+    val schedule_from: String? = null,
     val source_url: String? = null,
     val spans: List<SupplementSpanOut>? = null,
     val started_on: String? = null,

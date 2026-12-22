@@ -73,15 +73,15 @@ class TrackerSummariesTest {
 
     @Test fun regimenWeightsByExpectedDosesNotByRegimenCount() {
         // A twice-daily med at 50% and a weekly one at 100% weight by the doses each SCHEDULE
-        // expected over the 30-day window — 60 : 5 (the weekly one is anchored on today, so its
-        // weekday falls five times in the window: today, -7, -14, -21, -28) — the same weight
-        // RegimenAdherenceCard combines regimens with (expectedDosesBetween). Not an unweighted
-        // mean of the two percentages (which would read 75%): (30 + 5) / 65 = 53.8%.
+        // expected over the 30-day window — 58 : 4 (the weekly one is anchored on today, so its
+        // weekday falls on -7, -14, -21 and -28; doses still due today don't count yet) — the same
+        // weight RegimenAdherenceCard combines regimens with (scoredDoses). Not an unweighted
+        // mean of the two percentages (which would read 75%): (29 + 4) / 62 = 53.2%.
         val s = regimenSummary(listOf(
             regimen("a", adherence = 0.5, frequency = "twice_daily"),
             regimen("b", adherence = 1.0, frequency = "weekly"),
         ))
-        assertEquals("54%", s.value)
+        assertEquals("53%", s.value)
     }
 
     @Test fun regimenExcludesInactiveAndFinishedCourses() {

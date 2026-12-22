@@ -321,10 +321,10 @@ def test_compute_adherence_window():
         payload_ciphertext=b"",
     )
     # 14-day window, twice-daily → expected 28 doses; 14 logged → 0.5.
-    assert compute_adherence(supp, {today: 14}, today, window=14) == pytest.approx(0.5)
+    assert compute_adherence(supp, {today: 14}, today, spans=(), window=14) == pytest.approx(0.5)
     # as_needed has no measurable schedule.
     supp.frequency = "as_needed"
-    assert compute_adherence(supp, {today: 5}, today) is None
+    assert compute_adherence(supp, {today: 5}, today, spans=()) is None
 
 
 def test_adherence_is_unknown_until_there_is_enough_history():
@@ -346,20 +346,20 @@ def test_adherence_is_unknown_until_there_is_enough_history():
         )
 
     # Day one: one dose logged is not 100% adherence, and zero is not 0%.
-    assert compute_adherence(supp("daily", 0), {today: 1}, today) is None
-    assert compute_adherence(supp("daily", 0), {today: 0}, today) is None
+    assert compute_adherence(supp("daily", 0), {today: 1}, today, spans=()) is None
+    assert compute_adherence(supp("daily", 0), {today: 0}, today, spans=()) is None
     # A weekly medication three days in has expected == 0.43 -- above zero, so the old
     # `expected <= 0` guard let it through and reported 0%.
-    assert compute_adherence(supp("weekly", 2), {today: 0}, today) is None
+    assert compute_adherence(supp("weekly", 2), {today: 0}, today, spans=()) is None
     # Four-times-a-day clears the expected-doses floor on day one but not the days floor.
-    assert compute_adherence(supp("thrice_daily", 0), {today: 3}, today) is None
+    assert compute_adherence(supp("thrice_daily", 0), {today: 3}, today, spans=()) is None
     # Established regimens are unaffected -- the fix is a floor, not a change of definition.
-    assert compute_adherence(supp("daily", 29), {today: 30}, today) == pytest.approx(1.0)
-    assert compute_adherence(supp("daily", 29), {today: 15}, today) == pytest.approx(0.5)
+    assert compute_adherence(supp("daily", 29), {today: 30}, today, spans=()) == pytest.approx(1.0)
+    assert compute_adherence(supp("daily", 29), {today: 15}, today, spans=()) == pytest.approx(0.5)
     # Schedule-aware since the dose schedules (0156, merged 2026-09-30): a weekly item anchored
     # on its start day holds exactly 5 dose days in these 30 (days -29, -22, -15, -8, -1), not
     # the old per-frequency 30/7 = 4.29, so 4 doses read 0.8.
-    assert compute_adherence(supp("weekly", 29), {today: 4}, today) == pytest.approx(0.8)
+    assert compute_adherence(supp("weekly", 29), {today: 4}, today, spans=()) == pytest.approx(0.8)
 
 
 @pytest.mark.asyncio
@@ -423,7 +423,7 @@ async def test_unscored_regimen_is_tracked_and_finished_course_is_not(db_session
             for n, a in enumerate((2 / 3, 0.75, 0.75, 0.75, 0.75, 0.75, 0.75))
         ],
         # A regimen 14 days can score keeps that window, so a recent lapse still shows.
-        (1, 60, tuple(range(3, 61)), (11 / 14, 14, 1)),
+        (1, 60, tuple(range(4, 61)), (10 / 13, 14, 1)),
     ],
     ids=[
         "weekly",

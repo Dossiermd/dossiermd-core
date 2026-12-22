@@ -274,7 +274,7 @@ export function HubPage() {
               tiles={tiles}
               scopeKey={JSON.stringify([familyId, memberId, h.id, hubWindowKey(hubWindow), data.data?.window])}
               renderTile={(t, _i, report) => (
-                <HubTileView tile={t} result={results.get(t.id)} loading={data.isLoading} failed={data.isError} memberId={memberId} recordId={h.record_id ?? null} subject={member} timeZone={data.data?.tz} inApp={inApp} onPresentation={report} />
+                <HubTileView tile={t} result={results.get(t.id)} loading={data.isLoading} failed={data.isError} memberId={memberId} recordId={h.record_id ?? null} subject={member} timeZone={data.data?.tz} generatedAt={data.data?.generated_at} inApp={inApp} onPresentation={report} />
               )}
             />
           )}
