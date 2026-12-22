@@ -239,7 +239,7 @@ fun RecordExplanation(repo: DossierMDRepository, session: Session, source: Sourc
     var candidatesFailedMore by remember { mutableStateOf(false) }
     var relatedUnchecked by remember { mutableStateOf(false) }
     var comparisonFailed by remember { mutableStateOf<String?>(null) }
-    // A failed open reports only while nothing newer happened: another tap, a comparison that opened, a discovery.
+    // A failed open says nothing over a newer tap or a comparison that opened.
     var comparisonAttempt by remember { mutableStateOf(0) }
     var savedComparison by remember { mutableStateOf<ExplanationRead?>(null) }
     var savedFromCache by remember { mutableStateOf(false) }
@@ -322,7 +322,7 @@ fun RecordExplanation(repo: DossierMDRepository, session: Session, source: Sourc
         val previousSource = preview?.source
         val oldMember = preview?.source?.member_id ?: read?.out?.result?.sources?.firstOrNull()?.member_id
         val said = status.discoveryStarted()
-        checking = true; relatedUnchecked = false; comparisonFailed = null; comparisonAttempt++
+        checking = true; relatedUnchecked = false; comparisonFailed = null
         try {
             val opening = if (openedOwner.allowed) openedOwner.read { repo.openRecordExplanation(family, openedSource) }
             else {
@@ -532,7 +532,11 @@ fun RecordExplanation(repo: DossierMDRepository, session: Session, source: Sourc
         else if (offline) {
             val epoch = authorizationEpoch
             scope.launch {
-                try { askAgainPastFence { repo.readRecordExplanation(family, id) }.let { if (epoch == authorizationEpoch) { accept(it); comparisonFailed = null; comparisonAttempt++ } } }
+                try { askAgainPastFence {
+                    // A revocation moves the fence too, and withdrew the reader: nothing to ask again for.
+                    if (epoch != authorizationEpoch) throw CancellationException("The reader moved on")
+                    repo.readRecordExplanation(family, id)
+                }.let { if (epoch == authorizationEpoch) { accept(it); comparisonFailed = null; comparisonAttempt++ } } }
                 catch (e: CancellationException) { throw e }
                 catch (e: Exception) {
                     if (epoch != authorizationEpoch || attempt != comparisonAttempt) return@launch

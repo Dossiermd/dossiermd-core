@@ -940,6 +940,23 @@ class RecordExplanationReadStateTest {
 
     /** A discovery that starts while a saved comparison is opening does not throw its answer away. */
     @Test fun aDiscoveryMeanwhileDoesNotDropAComparisonThatOpened() {
+        openComparisonAcrossADiscovery { java.net.ConnectException("offline") }
+
+        compose.waitUntilShowing(10_000) { compose.countOf("The record describes condition X") == 0 }
+    }
+
+    /** Nor does it silence one that failed. */
+    @Test fun aDiscoveryMeanwhileDoesNotSilenceAComparisonThatFailed() {
+        openComparisonAcrossADiscovery { proxyNotFound() }
+
+        compose.awaitText(unreachable)
+        compose.onNodeWithText("Try again").assertExists()
+        compose.onNodeWithText("The record describes condition X", substring = true).assertExists()
+    }
+
+    /** Opens the saved comparison offline and ends its request with [failure] only after another
+     *  discovery has run. */
+    private fun openComparisonAcrossADiscovery(failure: () -> Exception) {
         val (vault, _, comparison) = savedWithComparison()
         val asked = CompletableDeferred<Unit>()
         val release = CompletableDeferred<Unit>()
@@ -950,7 +967,7 @@ class RecordExplanationReadStateTest {
                 discoveries.incrementAndGet(); throw java.net.ConnectException("offline")
             }
             override suspend fun explanation(familyId: String, id: String): ExplanationOut {
-                if (id == comparison.id) { asked.complete(Unit); release.await() }
+                if (id == comparison.id) { asked.complete(Unit); release.await(); throw failure() }
                 throw java.net.ConnectException("offline")
             }
         }
@@ -966,8 +983,37 @@ class RecordExplanationReadStateTest {
         compose.waitUntilShowing(10_000) { discoveries.get() > before && compose.countOf("Checking access") == 0 }
         compose.awaitText("The record describes condition X")
         release.complete(Unit)
+    }
 
-        compose.waitUntilShowing(10_000) { compose.countOf("The record describes condition X") == 0 }
+    /** A revocation while a saved comparison is opening ends it: no second request, only the
+     *  withdrawal's own line. */
+    @Test fun aRevocationWhileAComparisonOpensIsNotAskedPast() {
+        val (vault, _, comparison) = savedWithComparison()
+        val asks = java.util.concurrent.atomic.AtomicInteger()
+        val release = CompletableDeferred<Unit>()
+        val live = api.service()
+        val offlineApi = object : ApiService by live {
+            override suspend fun explanationSource(familyId: String, kind: String, id: String): SourcePreviewOut = throw java.net.ConnectException("offline")
+            override suspend fun explanation(familyId: String, id: String): ExplanationOut {
+                if (id == comparison.id) { asks.incrementAndGet(); release.await() }
+                throw java.net.ConnectException("offline")
+            }
+        }
+        OfflineState.markOffline(null)
+        val ctx = RuntimeEnvironment.getApplication()
+        open(DossierMDRepository(offlineApi, TokenStore(ctx), HealthConnectManager(ctx), vault = vault))
+        compose.awaitText("The record describes condition X")
+        compose.awaitText("View saved comparison")
+        compose.onNodeWithText("View saved comparison").performScrollTo().performClick()
+        compose.waitUntilShowing(10_000) { asks.get() == 1 }
+        compose.runSessionIo { RecordExplanationCache(vault).removeIds(vault.scopeStamp(), listOf(comparison.id)) }
+        compose.awaitText("The saved explanation is no longer available")
+        release.complete(Unit)
+        // A repeat would hop between the disk and main threads a few times before it asks.
+        repeat(20) { compose.waitForIdle(); Thread.sleep(50) }
+
+        assertEquals(1, asks.get())
+        compose.onNodeWithText(unreachable).assertDoesNotExist()
     }
 
     @Test fun retainedOriginalRetryCannotRestartReadsAfterExplanationOffAndReenable() {
