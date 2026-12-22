@@ -54,7 +54,11 @@ final class OnboardingWriteSitesTests: XCTestCase {
     /// Every create carries a key, so a retry after a lost answer replays the first one.
     func testEveryOnboardingCreateIsKeyed() throws {
         let source = try Self.source()
-        for call in ["repo.api.createMember(", "repo.api.createRelationship(", "repo.api.createRecord(", "vm.uploadDocument("] {
+        // The relationship rides on the person's own create (POST /members carries it), so there is
+        // no separate relationship write to key.
+        XCTAssertTrue(Self.callArguments("repo.api.createRelationship(", in: source).isEmpty,
+                      "onboarding sends the relationship as a second write")
+        for call in ["repo.api.createMember(", "repo.api.createRecord(", "vm.uploadDocument("] {
             let calls = Self.callArguments(call, in: source)
             XCTAssertFalse(calls.isEmpty, "Onboarding.swift no longer calls \(call): update this tripwire")
             for arguments in calls {
@@ -84,7 +88,7 @@ final class OnboardingWriteSitesTests: XCTestCase {
             XCTAssertTrue(form.contains("if failure == nil { onSaved() }"), "\(name) advances on a failed save")
         }
         guard let member = Self.form("OnboardMemberForm", in: source) else { return }
-        XCTAssertTrue(member.contains("relationshipSubmit"), "the edge's key is not minted once the person exists")
+        XCTAssertTrue(member.contains("relationship: memberRelationship("), "the person's create lost its relationship")
     }
 
     /// The onboarding record delegates its dates to the canonical fields and body builder
@@ -107,7 +111,7 @@ final class OnboardingWriteSitesTests: XCTestCase {
             return XCTFail("OnboardMeasurementForm moved: update this tripwire")
         }
         XCTAssertTrue(reading.contains("try await repo.logMeasurement("), "the reading no longer reports its answer")
-        XCTAssertTrue(reading.contains("WriteErrorText("), "the reading no longer shows why a save failed")
+        XCTAssertTrue(reading.contains("FormActionMessage("), "the reading no longer shows why a save failed")
         guard let upload = Self.form("OnboardDocumentForm", in: source) else {
             return XCTFail("OnboardDocumentForm moved: update this tripwire")
         }
@@ -130,7 +134,7 @@ final class OnboardingWriteSitesTests: XCTestCase {
             XCTAssertTrue(form.contains("editsLocked"), name)
             XCTAssertTrue(form.contains("onRetry:"), name)
         }
-        for call in ["repo.api.createMember(", "repo.api.createRelationship(", "repo.api.createRecord("] {
+        for call in ["repo.api.createMember(", "repo.api.createRecord("] {
             for arguments in Self.callArguments(call, in: source) {
                 XCTAssertTrue(arguments.contains("bodyJson:"), call)
             }
@@ -274,7 +278,8 @@ final class OnboardingWriteSitesTests: XCTestCase {
                 XCTAssertTrue(arguments.contains("idempotencyKey: snapshot.key"), "\(name) sends its write without the attempt's key")
                 XCTAssertTrue(arguments.contains("bodyJson: snapshot.bodyJson"), "\(name) does not send the frozen body")
             }
-            XCTAssertTrue(text.contains("@State private var submit = CreateSubmit()"), "\(name) lost its retained attempt")
+            // The wizard holds the attempt (`scope.write`), so an unconfirmed save outlives the step.
+            XCTAssertTrue(text.contains("@ObservedObject private var write: FollowUpWrite"), "\(name) lost its retained attempt")
             XCTAssertTrue(text.contains("formWriteOwner(repo, scope.familyId, scope.selfId, \"\(endpoint)\")"), "\(name) lost its write owner")
             XCTAssertTrue(text.contains("begin(snapshot:"), "\(name) no longer freezes its attempt")
             XCTAssertTrue(text.contains("runFormWrite(snapshot:"), "\(name) is not bounded")
@@ -297,7 +302,7 @@ final class OnboardingWriteSitesTests: XCTestCase {
         let relatives = try Self.step("RelativesStep")
         XCTAssertFalse(relatives.contains("createRelationship("), "the relative's link must ride the person's request")
         XCTAssertTrue(relatives.contains("peopleLimitRefusal(error, billing: billing)"), "the person limit is no longer mapped to its sentence")
-        XCTAssertTrue(try Self.step("OnboardingStepsLogic").contains("relationship: NewMemberRelationship("), "the relative's body lost its relationship")
+        XCTAssertTrue(try Self.step("OnboardingStepsLogic").contains("relationship: choice.map { choice in NewMemberRelationship("), "the relative's body lost its relationship")
         XCTAssertFalse(try Self.step("InviteStep").contains("member_id"), "the invite step invites a login, not a managed person")
     }
 
