@@ -89,6 +89,8 @@ object RecoveryEscrowCopy {
     const val ready_now = "Ready now"
     const val start_unconfirmed =
         "We couldn't confirm that the 72-hour recovery started. Try again. If the reset link no longer works, request a new one and start again on this device: a new request replaces any earlier one, and its 72 hours start again."
+    const val escrow_stale =
+        "Your sign-in email changed, so your 72-hour recovery needs updating before it can be used. It updates by itself the next time you sign in or unlock your vault."
 
     /** The text strings by fixture key (every key but `start_points`), in fixture order. */
     val text: Map<String, String> = linkedMapOf(
@@ -110,7 +112,7 @@ object RecoveryEscrowCopy {
         "error_pending" to error_pending, "error_key_required" to error_key_required,
         "error_stale" to error_stale, "error_key_mismatch" to error_key_mismatch,
         "error_device_key" to error_device_key, "error_storage" to error_storage, "ready_now" to ready_now,
-        "start_unconfirmed" to start_unconfirmed,
+        "start_unconfirmed" to start_unconfirmed, "escrow_stale" to escrow_stale,
     )
 }
 

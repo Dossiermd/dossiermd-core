@@ -25,6 +25,7 @@ struct TravelScreen: View {
     @State private var refresh = 0
     @State private var membersState: LoadState<[MemberDto]> = .loading
     @State private var catalogState: LoadState<TravelCatalogOut> = .loading
+    @State private var catalogRetry = 0
     @State private var immsState: LoadState<[ImmunizationOut]> = .loading
     @State private var destKey: String? = nil
     // One-tap creates: each Record / Add row keys on its tap target. A tap retried after a
@@ -59,7 +60,7 @@ struct TravelScreen: View {
                 }
             }
             if let memberId {
-                ListState(state: catalogState, empty: "No destinations available.") { catalog in
+                ListState(state: catalogState, empty: "No destinations available.", onRetry: { catalogRetry += 1 }) { catalog in
                     let destinations = catalog.destinations
                     let dest = destinations.first { $0.key == destKey } ?? destinations.first
 
@@ -174,7 +175,7 @@ struct TravelScreen: View {
             rowWrites = rowWrites.filter { !$0.key.hasPrefix("vaccine|") }
         }
         .loadTask(id: "members|\(fid)", into: $membersState) { try await repo.api.members(fid) }
-        .loadTask(id: "catalog|\(fid)", into: $catalogState) { try await repo.api.travelCatalog(fid) }
+        .loadTask(id: "catalog|\(fid)|\(catalogRetry)", into: $catalogState) { try await repo.api.travelCatalog(fid) }
         .loadTask(id: "imms|\(fid)|\(memberId ?? "")|\(refresh)", into: $immsState) {
             guard let memberId else { return [] }
             return try await repo.immunizations(fid, memberId)
