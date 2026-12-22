@@ -765,8 +765,10 @@ struct CycleScreen: View {
                     // it from that person's retained attempt.
                     .id("editor|\(memberId ?? "")|\(date)|\(reviewDay?.idempotencyKey ?? "")|\(dayReseed)")
                     .onChange(of: memberId) { _, _ in dayReseedOnRead = false }
-                    .onChange(of: current?.updated_at) { _, _ in
-                        guard dayReseedOnRead else { return }
+                    // Only a landed read re-seeds: while the day reloads it reads nil, and an editor
+                    // made then would lose the day it shows (and its privacy) until the read lands.
+                    .onChange(of: dayLanded) { _, landed in
+                        guard dayReseedOnRead, landed != nil else { return }
                         dayReseedOnRead = false
                         dayReseed += 1
                     }
@@ -1361,11 +1363,12 @@ private struct DayEditorCard: View {
     // TWIN: Android `privacyReady`: a chosen, stored or reviewed privacy, or a known default.
     private var privacyReady: Bool { chosenPrivacy != nil || current != nil || shownDay != nil || draft != nil || defaultPrivate != nil }
 
-    /// The fields the person types, as seeded: privacy is derived, so it counts only once chosen.
+    /// The fields the person types, as seeded. Privacy is not one of them: it is derived, and a
+    /// choice made before the read landed stays on top of the saved day.
     private var untouched: Bool {
         var now = fieldsNow, seeded = seededFields
         now.keepPrivate = false; seeded.keepPrivate = false
-        return chosenPrivacy == nil && now == seeded
+        return now == seeded
     }
 
     private var fieldsNow: DayFields {
