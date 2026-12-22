@@ -20,8 +20,6 @@ func photoEstimateAvailable(_ policyAllowed: Bool, _ status: FoodEstimateStatusO
 // "save all".
 
 fileprivate extension String {
-    var trimmed: String { trimmingCharacters(in: .whitespacesAndNewlines) }
-    var isBlank: Bool { trimmed.isEmpty }
     /// Kotlin `.trim().ifBlank { null }`.
     var blankToNil: String? {
         let t = trimmed

@@ -692,10 +692,10 @@ private struct GiveLoginAccessDialog: View {
         // A navigation push hides this retained launcher without retiring its attempt.
         // A person switch hides the attempt (CreateSubmitStore); that person's own retained attempt,
         // if any, reseeds the email.
-        .retainsCreateSubmit(owner: inviteOwner) { restored in
+        .retainsCreateSubmit(owner: inviteOwner, onShow: { restored in
             email = (try? restored?.decoded(InvitationCreate.self))?.email ?? ""
             invite = nil; isPresented?.wrappedValue = false
-        }
+        })
         .onReceive(NotificationCenter.default.publisher(for: TokenStore.sessionBoundaryChanged, object: repo.tokens).receive(on: DispatchQueue.main)) { _ in
             email = ""; invite = nil; isPresented?.wrappedValue = false
         }

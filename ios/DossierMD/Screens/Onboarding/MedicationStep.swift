@@ -3,9 +3,6 @@ import SwiftUI
 // TWIN: web/src/components/onboarding/MedicationStep.tsx ↔ Android ui/onboarding/MedicationStep.kt.
 // Body, name rules and recap: Onboarding/OnboardingStepsLogic.swift.
 
-fileprivate extension String {
-    var trimmed: String { trimmingCharacters(in: .whitespacesAndNewlines) }
-}
 
 /// Quick-add of one REAL medication (`kind: "medication"`) for the signed-in person, inline in the
 /// wizard: a name from the same catalogue typeahead as the Medications page, and a schedule from the
