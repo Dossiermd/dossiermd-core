@@ -181,7 +181,6 @@ extension RecentAuthTests {
                 state.setFamily("family")
                 var performed = 0
                 var released: Data?
-                // Its own name: an earlier action's file still waits on its share sheet.
                 let fileId = UUID().uuidString.lowercased()
                 let before = Set((try? FileManager.default.contentsOfDirectory(atPath: LocalPHI.exports.path)) ?? [])
                 let cancelled = Task {
@@ -229,6 +228,8 @@ extension RecentAuthTests {
                     XCTAssertEqual(released, Data("file".utf8))
                     // The file stays only while its share sheet is open.
                     XCTAssertTrue(after.subtracting(before).isSubset(of: ["\(fileId).zip"]))
+                    // The app deletes it once it sees that the sheet never opened, which can be during the next action.
+                    try? FileManager.default.removeItem(at: LocalPHI.exports.appendingPathComponent("\(fileId).zip"))
                 }
                 XCTAssertEqual(AuthStubURLProtocol.count(pathSuffix: "/billing"), 0)
                 state.dispose()
