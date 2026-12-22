@@ -50,6 +50,9 @@ struct CreateSubmit {
     /// send's late answer can never settle a restored attempt or its Retry ([settle]).
     /// TWIN: Android FormWriteState `version` / web useFormWrite scope `version`.
     private(set) var attempt = 0
+    /// A key-only send (`sendEdit`) may be stored, in whole or part: no answer came, or only
+    /// part was refused. Its fields stay as sent and leaving the sheet reads again.
+    private(set) var maybeStored = false
     private var uncertain = false
     private var correctable = false
     private var lastWall: Int64?
@@ -163,9 +166,11 @@ struct CreateSubmit {
     /// and returns whether it did. A host runs its after-answer side effects only on true; a send
     /// hidden by a person switch (its entry dropped or superseded) is ignored — the canonical rule.
     @discardableResult
-    mutating func settle(attempt sent: Int, error failure: String?) -> Bool {
+    mutating func settle(attempt sent: Int, error failure: String?, maybeStored stored: Bool = false) -> Bool {
         guard saving, snapshot == nil, attempt == sent else { return false }
         end(failure)
+        // A later definite refusal says nothing about an earlier send that had no answer.
+        maybeStored = failure != nil && (maybeStored || stored)
         return true
     }
 

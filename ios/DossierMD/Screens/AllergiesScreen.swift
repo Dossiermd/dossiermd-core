@@ -54,6 +54,7 @@ struct AllergiesScreen: View {
     // The person comes from the top-bar switcher (ActivePerson); a deep-link arg wins.
     @ObservedObject private var activePerson = ActivePerson.shared
 
+    @StateObject private var actions = ActionWrites()
     @State private var refresh = 0
     @State private var addOpen = false
     @State private var addOpenRevision = 0
@@ -82,11 +83,11 @@ struct AllergiesScreen: View {
     }
 
     private func deleteAllergy(_ rec: RecordOut) {
-        Task {
-            try? await repo.api.deleteRecord(fid, rec.id)
-            edit = nil
-            refresh += 1
-        }
+        // The sheet goes first: a failure is said, with its retry, on the list behind it.
+        edit = nil
+        actions.run("delete|\(rec.id)", "Couldn't delete the record.", deleting: true) {
+            try await repo.api.deleteRecord(fid, rec.id)
+        } onDone: { refresh += 1 }
     }
 
     private func activeBySeverity(_ shown: [RecordOut]) -> [RecordOut] {
@@ -192,6 +193,7 @@ struct AllergiesScreen: View {
                 }
             }
         }
+        .actionWriteErrors(actions)
         .background { addDialog(memberId: memberId, preferred: preferred) }
         .sheet(item: $edit) { rec in editDialog(rec, preferred: preferred, editable: editable) }
         .onChange(of: fid) { _, _ in edit = nil }

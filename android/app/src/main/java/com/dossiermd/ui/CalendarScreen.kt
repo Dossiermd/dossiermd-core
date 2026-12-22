@@ -341,6 +341,7 @@ fun RemindersScreen(repo: DossierMDRepository, session: Session, onChanged: () -
                 session,
                 events,
                 members,
+                todayDate.toString(),
                 selection.onOpen,
                 { onOpenRegimen?.invoke(it) },
                 onOpenTreatments,
@@ -761,7 +762,7 @@ private fun EventAgendaContent(
                     if (
                         showAgenda &&
                         selectedEvent != null &&
-                        !isReminderScheduleSourceEvent(selectedEvent)
+                        !isReminderScheduleSourceEvent(selectedEvent, today)
                     ) {
                         selectedEventId = null
                     }

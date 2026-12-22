@@ -10,6 +10,7 @@ import com.google.gson.Gson
 import java.time.LocalDate
 import org.junit.After
 import org.junit.Before
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith

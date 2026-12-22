@@ -15,6 +15,8 @@ import java.net.SocketTimeoutException
 import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.runBlocking
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.ResponseBody.Companion.toResponseBody
@@ -69,6 +71,8 @@ class CycleImportReadFailureTest {
             exclude_from_processing = true,
         ),
     )
+    /** Runs while `GET /cycle-logs` is answered. */
+    @Volatile private var onRead: () -> Unit = {}
     private val written = java.util.concurrent.CopyOnWriteArrayList<CycleLogCreate>()
 
     @Before fun setUp() {
@@ -78,9 +82,12 @@ class CycleImportReadFailureTest {
         repo.rebindApi(object : ApiService by raw {
             override suspend fun cycleLogs(familyId: String, memberId: String?, since: String?, limit: Int?, intimacyOnly: Boolean?): List<CycleLogOut> {
                 readFailure?.let { throw it }
+                onRead()
                 return existing.map { it.copy(logged_on = day) }
             }
             override suspend fun logCycle(familyId: String, idempotencyKey: String?, body: CycleLogCreate): CycleLogOut {
+                // Like Retrofit, which never sends a request its coroutine was cancelled before.
+                currentCoroutineContext().ensureActive()
                 saveFailure(body.logged_on)?.let { throw it }
                 written += body
                 return CycleLogOut("c1", body.member_id, body.logged_on, flow = body.flow)
@@ -168,6 +175,17 @@ class CycleImportReadFailureTest {
 
         assertTrue("found days that were not saved must reach the caller as a failure, got $outcome", outcome.isFailure)
         assertEquals(503, (outcome.exceptionOrNull() as? HttpException)?.code())
+    }
+
+    // TWIN: iOS HealthSyncCursorTests.swift, the cycle import case.
+    @Test fun aSignOutDuringTheImportSavesNoDay() {
+        onRead = { nextPersonSignsIn(repo.tokens) }
+
+        val outcome = runCatching { import() }
+
+        assertTrue("the import outlived its login: $outcome", outcome.exceptionOrNull() is LoginEndedException)
+        assertEquals(emptyList<CycleLogCreate>(), written)
+        runBlocking { repo.tokens.clear() }
     }
 
     @Test fun aPartialImportSaysHowManyLanded() {

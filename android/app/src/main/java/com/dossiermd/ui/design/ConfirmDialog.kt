@@ -8,6 +8,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.unit.dp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -17,6 +21,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -24,7 +29,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.window.DialogProperties
 import com.dossiermd.ui.theme.ControlShape
@@ -70,6 +77,7 @@ fun ConfirmDialog(
     extraContent: (@Composable () -> Unit)? = null,
 ) {
     FocusPresentation { focusModifier ->
+        val errorInView = remember { BringIntoViewRequester() }
         var typed by remember { mutableStateOf("") }
         val unlocked = (typeToConfirm == null || typed.trim() == typeToConfirm) && confirmEnabled
         AlertDialog(
@@ -94,7 +102,8 @@ fun ConfirmDialog(
             shape = DialogShape,
             title = { Text(title, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.routeFocusFallback()) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                // A long body at large text must scroll: the dialog bounds its height and would clip it.
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(body, style = MaterialTheme.typography.bodyMedium)
                     extraContent?.invoke()
                     if (typeToConfirm != null) {
@@ -114,7 +123,16 @@ fun ConfirmDialog(
                             )
                         }
                     }
-                    error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
+                    error?.let {
+                        // Below a long body the refusal would go unseen, so it scrolls itself into view and is spoken.
+                        LaunchedEffect(it) { errorInView.bringIntoView() }
+                        Text(
+                            it,
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.bringIntoViewRequester(errorInView).semantics { liveRegion = LiveRegionMode.Polite },
+                        )
+                    }
                 }
             },
             confirmButton = {

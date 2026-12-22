@@ -126,6 +126,7 @@ struct EpisodesScreen: View {
     var preselectMemberId: String? = nil
 
     @ObservedObject private var activePerson = ActivePerson.shared
+    @StateObject private var actions = ActionWrites()
     @State private var refresh = 0
     @State private var addOpen = false
     @StateObject private var captures = PendingCaptures()
@@ -272,6 +273,7 @@ struct EpisodesScreen: View {
                 }
             }
         }
+        .actionWriteErrors(actions)
         .observeCaptures(repo, captures, "\(session.me.id)|\(fid)|\(memberId)")
         .onChange(of: captures.confirmations) { _ in refresh += 1 }
         .loadTask(id: "episodes|\(scope)|\(refresh)", into: $episodes) {
@@ -318,11 +320,9 @@ struct EpisodesScreen: View {
             confirmLabel: "Delete"
         ) {
             if let e = confirmDelete {
-                Task {
-                    _ = try? await repo.api.deleteEpisode(fid, e.id)
-                    confirmDelete = nil
-                    refresh += 1
-                }
+                actions.run("delete|\(e.id)", "Could not delete episode.", deleting: true) {
+                    _ = try await repo.api.deleteEpisode(fid, e.id)
+                } onDone: { refresh += 1 }
             }
         }
     }
@@ -341,14 +341,13 @@ struct EpisodesScreen: View {
                         )
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    if editable {
+                    if editable && !e.id.hasPrefix("pending:") {
                         Button("End now") {
-                            Task {
-                                _ = try? await repo.api.updateEpisode(
-                                    fid, e.id, EpisodeUpdate(ended_at: nowIso())
-                                )
-                                refresh += 1
-                            }
+                            // A retry keeps the end time of the tap.
+                            let ended = EpisodeUpdate(ended_at: nowIso())
+                            actions.run("end|\(e.id)", "Could not end episode.") {
+                                _ = try await repo.api.updateEpisode(fid, e.id, ended)
+                            } onDone: { refresh += 1 }
                         }
                     }
                 }
@@ -474,7 +473,7 @@ struct EpisodesScreen: View {
                         )
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    if editable {
+                    if editable && !e.id.hasPrefix("pending:") {
                         Button("✕") { confirmDelete = e }
                             .accessibilityLabel("Delete this episode")
                     }

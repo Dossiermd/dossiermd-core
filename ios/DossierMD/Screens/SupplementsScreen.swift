@@ -52,6 +52,7 @@ private struct RegimenScreenContent: View {
     @StateObject private var captures = PendingCaptures()
     @State private var projection = PendingProjection<SupplementIntakeOut>()
 
+    @StateObject private var actions = ActionWrites()
     @State private var refresh = 0
     @State private var addOpen = false
     @State private var editTarget: SupplementOut? = nil
@@ -267,10 +268,9 @@ private struct RegimenScreenContent: View {
                                 },
                                 // Explicit undo of one specific logged dose.
                                 onRemoveDose: { intakeId in
-                                    Task {
-                                        try? await repo.api.deleteSupplementIntake(fid, intakeId)
-                                        refresh += 1
-                                    }
+                                    actions.run("dose|\(intakeId)", "Couldn't remove this dose.", deleting: true) {
+                                        try await repo.api.deleteSupplementIntake(fid, intakeId)
+                                    } onDone: { refresh += 1 }
                                 },
                                 onLogEarlier: { logEarlierTarget = s },
                                 onOpen: { editTarget = s },
@@ -335,6 +335,7 @@ private struct RegimenScreenContent: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
+        .actionWriteErrors(actions)
         // Quick add → "Add a medication" / the dose sheet's "Add a new medication|supplement"
         // land here with this page's add dialog open.
         .consumeQuickAdd(isMed ? "medication" : "supplement") {
@@ -1591,6 +1592,7 @@ struct RegimenEditor: View {
     let onDismiss: () -> Void
     let onSaved: () -> Void
     @State private var confirmDelete = false
+    @StateObject private var actions = ActionWrites()
 
     var body: some View {
         EditSupplementDialog(
@@ -1618,16 +1620,12 @@ struct RegimenEditor: View {
             },
             onDelete: { confirmDelete = true }
         )
+        .actionWriteErrors(actions)
         .alert("Delete \(supplement.name)?", isPresented: $confirmDelete) {
             Button("Delete", role: .destructive) {
-                Task {
-                    do {
-                        try await repo.api.deleteSupplement(familyId, supplement.id)
-                        onSaved()
-                    } catch {
-                        OfflineState.shared.toast = friendlyWriteError(error, "Could not delete.")
-                    }
-                }
+                actions.run("delete|\(supplement.id)", "Couldn't delete \(supplement.name). Try again.", deleting: true, {
+                    try await repo.api.deleteSupplement(familyId, supplement.id)
+                }, onLanded: onSaved, onDone: {})
             }
             Button("Cancel", role: .cancel) {}
         } message: {

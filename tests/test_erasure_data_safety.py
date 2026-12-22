@@ -571,8 +571,8 @@ async def test_person_replay_reports_ownerless_family_and_completes_recorded_era
     assert json.loads(captured.out)["ownerless_families"] == [str(fid)]
     assert str(fid) in captured.err
     assert (
-        "No ownership-recovery tool is available" in captured.err
-        and "operator export/archive" in captured.err
+        "python -m app.cli assign-owner --family" in captured.err
+        and "python -m app.cli archive --family" in captured.err
         and "python -m app.cli erase --scope family" in captured.err
     )
     assert "re-invite" not in captured.err.lower()

@@ -17,7 +17,7 @@ final class PeopleOfflineActionGateTests: XCTestCase {
         XCTAssertTrue(edit.contains("guard !offline.offline else { return }"))
         XCTAssertTrue(edit.contains("valid: !name.isEmpty && !offline.offline"))
         XCTAssertTrue(edit.contains("Connect to update this person. Your draft is kept."))
-        XCTAssertTrue(edit.contains(".disabled(offline.offline)"))
+        XCTAssertTrue(edit.contains(".disabled(offline.offline || submit.saving)"))
     }
 
     func testRelationshipFieldsRemainMountedAndOnlySubmitIsBlocked() throws {

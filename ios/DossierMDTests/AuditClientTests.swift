@@ -189,6 +189,12 @@ final class AuditClientTests: XCTestCase {
         XCTAssertEqual(request.value(forHTTPHeaderField: "X-Step-Up-Token"), "receipt")
     }
 
+    /// Only the changed field is sent: echoing a stale read could undo another admin's narrowing.
+    func testAPolicyUpdateEncodesOnlyWhatChanged() throws {
+        let body = try JSONSerialization.jsonObject(with: JSONEncoder().encode(SharingPolicyUpdate(max_degree: 2))) as? [String: Int]
+        XCTAssertEqual(body, ["max_degree": 2])
+    }
+
     // --- Remaining client halves -----------------------------------------------------------------
 
     func testAnUploaderWhoHasNotAgreedIsNotTheCallersConsentPrompt() {

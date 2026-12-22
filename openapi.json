@@ -902,6 +902,101 @@
         "title": "AdminLoginRequest",
         "type": "object"
       },
+      "AdminOwnerAssignedOut": {
+        "properties": {
+          "family_id": {
+            "format": "uuid",
+            "title": "Family Id",
+            "type": "string"
+          },
+          "user_id": {
+            "format": "uuid",
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "family_id",
+          "user_id"
+        ],
+        "title": "AdminOwnerAssignedOut",
+        "type": "object"
+      },
+      "AdminOwnerCandidateOut": {
+        "properties": {
+          "blocker": {
+            "anyOf": [
+              {
+                "enum": [
+                  "member_inactive",
+                  "member_erasure_pending",
+                  "member_demo",
+                  "member_email_unverified",
+                  "member_has_no_key"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Blocker"
+          },
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "email": {
+            "title": "Email",
+            "type": "string"
+          },
+          "membership_id": {
+            "format": "uuid",
+            "title": "Membership Id",
+            "type": "string"
+          },
+          "role": {
+            "$ref": "#/components/schemas/Role"
+          },
+          "user_id": {
+            "format": "uuid",
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "membership_id",
+          "user_id",
+          "display_name",
+          "email",
+          "role",
+          "blocker"
+        ],
+        "title": "AdminOwnerCandidateOut",
+        "type": "object"
+      },
+      "AdminOwnerlessFamilyOut": {
+        "properties": {
+          "family_id": {
+            "format": "uuid",
+            "title": "Family Id",
+            "type": "string"
+          },
+          "members": {
+            "items": {
+              "$ref": "#/components/schemas/AdminOwnerCandidateOut"
+            },
+            "title": "Members",
+            "type": "array"
+          }
+        },
+        "required": [
+          "family_id",
+          "members"
+        ],
+        "title": "AdminOwnerlessFamilyOut",
+        "type": "object"
+      },
       "AdminPasskeyCompleteRequest": {
         "additionalProperties": false,
         "properties": {
@@ -41699,7 +41794,7 @@
         "type": "object"
       },
       "ShareOverviewItem": {
-        "description": "One active outbound share/grant, for the central \"Sharing & access\" dashboard.\n\n`kind` tells the client which revoke endpoint to call with `id`:\ndocument_link \u2192 DELETE /document-share-links/{id}; report_link \u2192\nDELETE /report-links/{id}; connection \u2192 POST /connections/{id}/revoke;\nrecord_share \u2192 POST /shares/{id}/revoke. All fields are Tier-0 (no decryption).",
+        "description": "One active outbound share/grant, for the central \"Sharing & access\" dashboard.\n\n`kind` tells the client which revoke endpoint to call with `id`:\ndocument_link \u2192 DELETE /document-share-links/{id}; report_link \u2192\nDELETE /report-links/{id}; connection \u2192 POST /connections/{id}/revoke\n(a pending request the other unit sent \u2192 POST /connections/{id}/reject);\nrecord_share \u2192 POST /shares/{id}/revoke. All fields are Tier-0 (no decryption).",
         "properties": {
           "access_count": {
             "anyOf": [
@@ -55155,6 +55250,98 @@
         ]
       }
     },
+    "/admin/families/{family_id}/memberships/{membership_id}/owner": {
+      "post": {
+        "description": "Make an existing member the owner of a family that has none (fresh step-up for that\nmembership). Gives the operator no access to the family's records; its logins are told.",
+        "operationId": "admin_assign_family_owner_admin_families__family_id__memberships__membership_id__owner_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "family_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Family Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "membership_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Membership Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "One-use operator step-up receipt for exactly this action and target.",
+            "in": "header",
+            "name": "X-Operator-Step-Up",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "One-use operator step-up receipt for exactly this action and target.",
+              "title": "X-Operator-Step-Up"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminOwnerAssignedOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuditErrorOut"
+                }
+              }
+            },
+            "description": "Fresh operator step-up required"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Admin Assign Family Owner",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
     "/admin/feature-flags": {
       "get": {
         "description": "Every flag. Ensures the curated KNOWN_FLAGS exist first, so the console always\nshows the standard product switches even on a fresh install.",
@@ -55987,6 +56174,78 @@
           }
         },
         "summary": "History ",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/admin/ownerless-families": {
+      "get": {
+        "description": "Families whose logins have no owner among them, with who could become it. Shows logins\nonly: never the family's name, its people or its records.",
+        "operationId": "admin_ownerless_families_admin_ownerless_families_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "maximum": 1000000000,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AdminOwnerlessFamilyOut"
+                  },
+                  "title": "Response Admin Ownerless Families Admin Ownerless Families Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Admin Ownerless Families",
         "tags": [
           "admin"
         ]
@@ -67398,6 +67657,28 @@
               "description": "True: also permanently revoke every record YOUR unit shared with the other unit (outgoing only). Records the other unit shared with you are never touched here; only their owner can revoke them. False (default): leave shared copies in place. Works with either mode.",
               "title": "Revoke Shares",
               "type": "boolean"
+            }
+          },
+          {
+            "description": "The status the caller saw when it asked. If the connection has another status by now, the answer is 409 `connection_changed` and nothing changes, so cancelling a request can't end a connection that was just accepted.",
+            "in": "query",
+            "name": "expected_status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "pending",
+                    "accepted"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The status the caller saw when it asked. If the connection has another status by now, the answer is 409 `connection_changed` and nothing changes, so cancelling a request can't end a connection that was just accepted.",
+              "title": "Expected Status"
             }
           },
           {

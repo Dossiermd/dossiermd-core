@@ -284,6 +284,8 @@ suspend fun refreshMeasurements(context: Context, repo: DossierMDRepository, ses
     // about once a minute (privacy-egress-07). The count is the diagnostic; the value never was.
     DevLog.i(WEAR_LOG_TAG) { "fast refresh: ${snapshot.measurementsTotal} series" }
     updateAllWidgets(context)
+    // The render swallows a cancellation too, and a sign-out has already blanked the watch by then.
+    currentCoroutineContext().ensureActive()
     runCatching { pushSnapshot(context, repo, snapshot) }
 }
 
@@ -352,8 +354,11 @@ suspend fun applyGlucoseReading(
         // The head row now shows THIS reading, so the wrist ages it from this reading's time.
         if (patchesHead) it.copy(latestReadingAt = at.toEpochMilli(), latestReadingMetric = GLUCOSE_KEY) else it
     }
+    currentCoroutineContext().ensureActive()
     runCatching { repo.tokens.setWidgetSnapshot(snapshot.toJson()) }
     updateAllWidgets(context)
+    // The render swallows a cancellation too, and a sign-out has already blanked the watch by then.
+    currentCoroutineContext().ensureActive()
     runCatching { pushSnapshot(context, repo, snapshot) }
 }
 
@@ -680,6 +685,7 @@ suspend fun refreshWidget(context: Context, repo: DossierMDRepository, session: 
 
     // Wear: everything the watch shows now rides the snapshot, so this is the same one-liner every
     // other push site uses.
+    currentCoroutineContext().ensureActive()
     runCatching { pushSnapshot(context, repo, snapshot) }
     return true
 }

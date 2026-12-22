@@ -10,8 +10,8 @@ import com.dossiermd.ui.theme.Tone
 private val ELSEWHERE_EVENT_TYPES = setOf("supplement", "cycle", "journal")
 
 /** Source schedules are distinct from resolved occurrences; only real source state becomes On/Off. */
-internal fun isReminderScheduleSourceEvent(event: EventOut): Boolean =
-    event.status == "scheduled" && showsInReminders(event) && event.event_type !in ELSEWHERE_EVENT_TYPES
+internal fun isReminderScheduleSourceEvent(event: EventOut, todayIso: String): Boolean =
+    event.status == "scheduled" && showsInReminders(event, todayIso) && event.event_type !in ELSEWHERE_EVENT_TYPES
 
 /**
  * [onOpenRegimen] opens the Medications screen for a member; [onOpenSupplements] opens the
@@ -19,7 +19,7 @@ internal fun isReminderScheduleSourceEvent(event: EventOut): Boolean =
  * never lands on the medication list where the row the user tapped is not shown.
  */
 @Composable
-internal fun ReminderSchedules(repo: DossierMDRepository, session: Session, events: List<EventOut>, members: List<MemberDto>,
+internal fun ReminderSchedules(repo: DossierMDRepository, session: Session, events: List<EventOut>, members: List<MemberDto>, todayIso: String,
     onOpenEvent: (EventOut) -> Unit, onOpenRegimen: (String) -> Unit, onOpenTreatments: (String) -> Unit,
     selectedEventId: String? = null, selectionEnabled: Boolean = false,
     authorizationGeneration: Int = 0,
@@ -91,7 +91,7 @@ internal fun ReminderSchedules(repo: DossierMDRepository, session: Session, even
     }
     if (doseRows.isNotEmpty()) sections.add(RecordSection("Doses", doseRows))
     fun eventRows(kind: (EventOut) -> Boolean) = events.filter {
-        isReminderScheduleSourceEvent(it) && kind(it)
+        isReminderScheduleSourceEvent(it, todayIso) && kind(it)
     }.map { event ->
         val time = eventTimeLabel(event)
         val subtitle = listOfNotNull(
@@ -117,7 +117,7 @@ internal fun ReminderSchedules(repo: DossierMDRepository, session: Session, even
     if (care.isNotEmpty()) sections.add(RecordSection("Appointments & treatments", care))
     val others = eventRows { isReminderEvent(it) && it.event_type != "measurement" }
     if (others.isNotEmpty()) sections.add(RecordSection("Sleep & other reminders", others))
-    RegimenDisplayFeedback(doseRows.isNotEmpty() || events.any { isReminderScheduleSourceEvent(it) && it.supplement_id != null })
+    RegimenDisplayFeedback(doseRows.isNotEmpty() || events.any { isReminderScheduleSourceEvent(it, todayIso) && it.supplement_id != null })
     RecordListBody(sections)
     if (doses?.isFailure == true) MutedText("Dose schedules couldn't be loaded.")
     if (treatments?.isFailure == true) MutedText("Treatment reminders couldn't be loaded.")

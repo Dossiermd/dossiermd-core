@@ -262,6 +262,48 @@ class GlucoseBroadcastReceiverTest {
     }
 
     @Test
+    fun aSignOutDuringAFlushLeavesTheNextPersonsBufferAlone() {
+        api = FakeApi()
+        val ctx: Context = ApplicationProvider.getApplicationContext()
+        val tokens = TokenStore(ctx)
+        val at = System.currentTimeMillis()
+        val live = api.service()
+        val signsOut = object : ApiService by live {
+            override suspend fun batch(familyId: String, body: MeasurementBatch, backgroundWrite: String?): List<MeasurementOut> {
+                if (batchCalls.getAndIncrement() == 0) kotlin.concurrent.thread {
+                    runBlocking {
+                        tokens.clear()
+                        // The next person is set up too, and their own first reading is the same
+                        // one: a late clear of what this flush sent would drop it.
+                        armBroadcast(tokens)
+                        body.measurements.forEach {
+                            val taken = Instant.parse(it.measured_at)
+                            tokens.appendCgmBroadcastReading(GlucoseReading(taken, 142.0), at)
+                        }
+                    }
+                }.join()
+                return emptyList()
+            }
+        }
+        val repo = DossierMDRepository(signsOut, tokens, HealthConnectManager(ctx))
+        runBlocking {
+            armBroadcast(tokens)
+            val opened = at - 6 * 60_000L
+            tokens.appendCgmBroadcastReading(GlucoseReading(Instant.ofEpochMilli(opened), 110.0), opened)
+        }
+
+        deliverGlucodata(contextWithApp(repo), mgdl = 142, atMillis = at, what = "a flush")
+
+        assertEquals("the flush must actually have been sent", 1, batchCalls.get())
+        runBlocking {
+            assertNull("the next person got a watermark", tokens.cgmWatermark())
+            assertNull(tokens.cgmLastSync())
+            val probe = tokens.appendCgmBroadcastReading(GlucoseReading(Instant.now(), 120.0), at)
+            assertEquals("the next person's readings were dropped", 3, probe.pending.size)
+        }
+    }
+
+    @Test
     fun anAlreadyDeliveredSliceDoesNotMoveLastSync() {
         // A flush cut off after its first slice landed: the retry's first slice filters to nothing
         // under the watermark (no request), then the next slice fails. Nothing was synced, so the

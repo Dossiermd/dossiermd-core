@@ -26,6 +26,7 @@ import com.dossiermd.data.PinLock
 import com.dossiermd.data.DossierMDRepository
 import com.dossiermd.data.DossierMDRepository.RefreshOutcome
 import com.dossiermd.data.ImportPreviewOut
+import com.dossiermd.data.LoginEndedException
 import com.dossiermd.data.Session
 import com.dossiermd.data.SupplementIntakeCreate
 import com.dossiermd.data.allowBackgroundRun
@@ -466,6 +467,23 @@ class MainViewModel(
         clearIntegrationsPresentation()
         onAuthorizationError(error)
         return true
+    }
+
+    /** The outcome of a sync or of the permission check before it. Ends the calling launch instead
+     *  when the login it began under is over: neither the rest of the sync nor its message is for
+     *  the next person. TWIN: iOS, the sync tasks `onSessionEnding` cancels. */
+    private suspend fun <T> loginResult(block: suspend () -> T): Result<T> {
+        val login = repo.tokens.loginGeneration()
+        return runCatching { block() }.also {
+            if (repo.tokens.loginGeneration() != login) throw LoginEndedException()
+        }
+    }
+
+    /** A signed-out app shows no sync, its message or its spinner. */
+    private fun clearSyncState() {
+        clearIntegrationsPresentation()
+        cycleImporting = false
+        cycleImportMessage = null
     }
 
     // --- Biometric app-lock (see data/AppLock.kt) ---
@@ -1452,9 +1470,13 @@ class MainViewModel(
         // is looking at anyway.
         glanceRefresh?.cancel()
         glanceRefresh = viewModelScope.launch {
-            if (debounceMs > 0) kotlinx.coroutines.delay(debounceMs)
+            // A sign-out ends it, wait included: a late publish would put these readings back on
+            // the widgets and the watch.
             runCatching {
-                com.dossiermd.widget.refreshMeasurements(getApplication(), repo, session)
+                repo.tokens.duringLogin {
+                    if (debounceMs > 0) kotlinx.coroutines.delay(debounceMs)
+                    com.dossiermd.widget.refreshMeasurements(getApplication(), repo, session)
+                }
             }
         }
     }
@@ -2026,6 +2048,7 @@ class MainViewModel(
                     unlocking = false
                     invalidateUploadPresentation()
                     forgetDoseLog()
+                    clearSyncState()
                     clearAccountFormatState()
                     auth = AuthState.LoggedOut
                 }
@@ -2246,6 +2269,7 @@ class MainViewModel(
         unlocking = false
         invalidateUploadPresentation()
         forgetDoseLog()
+        clearSyncState()
         // The sign-in form starts online: its POST goes through `KnownOfflineApi`, and nothing on
         // a signed-out screen would clear an offline flag the connectivity monitor set before the
         // session ended (a vault end already clears it, a held or absent one did not).
@@ -3193,7 +3217,7 @@ class MainViewModel(
         cgmSyncing = true
         cgmMessage = null
         viewModelScope.launch {
-            val r = runCatching {
+            val r = loginResult {
                 repo.connectCgm(session, memberId, email.trim(), password, region.trim().ifBlank { null })
             }.getOrElse {
                 com.dossiermd.data.CgmSyncResult(0, friendlyWriteError(it, "Could not connect."), it)
@@ -3223,7 +3247,7 @@ class MainViewModel(
         cgmSyncing = true
         cgmMessage = null
         viewModelScope.launch {
-            val r = runCatching { repo.syncCgm(session) }
+            val r = loginResult { repo.syncCgm(session) }
                 .getOrElse {
                     com.dossiermd.data.CgmSyncResult(0, friendlyWriteError(it, "Sync failed."), it)
                 }
@@ -3273,7 +3297,7 @@ class MainViewModel(
         screenTimeSyncing = true
         screenTimeMessage = null
         viewModelScope.launch {
-            val r = runCatching { repo.enableScreenTime(session, memberId) }
+            val r = loginResult { repo.enableScreenTime(session, memberId) }
                 .getOrElse {
                     com.dossiermd.data.ScreenTimeSyncResult(0, friendlyWriteError(it, "Couldn't turn on."), it)
                 }
@@ -3302,7 +3326,7 @@ class MainViewModel(
         screenTimeSyncing = true
         screenTimeMessage = null
         viewModelScope.launch {
-            val r = runCatching { repo.syncScreenTime(session) }
+            val r = loginResult { repo.syncScreenTime(session) }
                 .getOrElse {
                     com.dossiermd.data.ScreenTimeSyncResult(0, friendlyWriteError(it, "Sync failed."), it)
                 }
@@ -3440,7 +3464,7 @@ class MainViewModel(
         val claim = claimIntegrationsAction(integrationsOwner) ?: return
         if (syncing) return
         viewModelScope.launch {
-            val permissions = runCatching { repo.health.hasAllPermissions() }
+            val permissions = loginResult { repo.health.hasAllPermissions() }
             if (!isCurrent(claim)) return@launch
             if (rejectIntegrationsAction(claim, permissions.exceptionOrNull(), onAuthorizationError)) {
                 return@launch
@@ -3463,7 +3487,7 @@ class MainViewModel(
         syncing = true
         syncMessage = null
         viewModelScope.launch {
-            val result = runCatching { repo.syncHealth(session) }
+            val result = loginResult { repo.syncHealth(session) }
             if (!isCurrent(claim)) return@launch
             if (rejectIntegrationsAction(claim, result.exceptionOrNull(), onAuthorizationError)) {
                 return@launch
@@ -3499,7 +3523,7 @@ class MainViewModel(
         syncing = true
         syncMessage = null
         viewModelScope.launch {
-            val result = runCatching { repo.resyncHealthFromScratch(session) }
+            val result = loginResult { repo.resyncHealthFromScratch(session) }
             if (!isCurrent(claim)) return@launch
             if (rejectIntegrationsAction(claim, result.exceptionOrNull(), onAuthorizationError)) {
                 return@launch
@@ -3517,6 +3541,7 @@ class MainViewModel(
         // A read-only viewer can't post readings (the batch endpoint 403s) — skip.
         if (syncing || session.selfMemberId == null || !canEdit(session)) return
         viewModelScope.launch {
+            val login = repo.tokens.loginGeneration()
             // Automatic syncing is exactly what the Data & background settings govern: the health
             // job's own switch, and "Sync only on Wi-Fi" when we're on a metered network. The
             // manual paths (startSync/syncHealth/resyncHealth) stay ungated — an explicit tap is
@@ -3524,12 +3549,13 @@ class MainViewModel(
             val wifiOnly = runCatching { repo.tokens.bgWifiOnly() }.getOrDefault(false)
             val jobHealth = runCatching { repo.tokens.bgJobHealthEnabled() }.getOrDefault(true)
             if (!jobHealth || !allowBackgroundRun(wifiOnly, isMetered(getApplication()))) return@launch
-            if (runCatching { repo.health.hasReadablePermissions() }.getOrDefault(false)) {
+            if (loginResult { repo.health.hasReadablePermissions() }.getOrDefault(false)) {
                 // Arm the loss-detection flag while access is confirmed, so the background
                 // worker can notify if it's later revoked (see HealthSyncWorker).
                 runCatching { repo.tokens.setHealthGranted(true) }
+                if (repo.tokens.loginGeneration() != login) return@launch
                 syncing = true
-                runCatching { repo.syncHealth(session) }
+                loginResult { repo.syncHealth(session) }
                     .onSuccess { r ->
                         recordHealthSync(session, r.count, r.incremental, nights = r.sleepImported)
                         if (healthSyncHasFigure(r)) syncMessage = "Synced ${healthSyncFigure(r)}."
@@ -3545,7 +3571,7 @@ class MainViewModel(
     fun startCycleImport(session: Session, memberId: String, requestPermissions: () -> Unit) {
         if (cycleImporting) return
         viewModelScope.launch {
-            if (runCatching { repo.health.hasCyclePermissions() }.getOrDefault(false)) {
+            if (loginResult { repo.health.hasCyclePermissions() }.getOrDefault(false)) {
                 importCycle(session, memberId)
             } else {
                 requestPermissions()
@@ -3561,7 +3587,7 @@ class MainViewModel(
         viewModelScope.launch {
             val until = java.time.Instant.now()
             val since = until.minus(java.time.Duration.ofDays(days))
-            runCatching { repo.importCycleFromHealthConnect(session.activeFamilyId, memberId, since, until) }
+            loginResult { repo.importCycleFromHealthConnect(session.activeFamilyId, memberId, since, until) }
                 .onSuccess { cycleImportMessage = cycleImportSummary(it, days) }
                 .onFailure { cycleImportMessage = friendlyWriteError(it, "Import failed.") }
             cycleImporting = false
