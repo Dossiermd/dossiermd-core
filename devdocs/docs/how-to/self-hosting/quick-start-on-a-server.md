@@ -68,6 +68,10 @@ install](install-on-a-server.md#5-create-the-first-accounts) describes.
 
 Open `https://app.example.com` and sign up.
 
+The operator console, where you run the installation, is at `https://admin.example.com:7402`. At
+first only the server itself can open it. [Create an operator account](create-an-operator-account.md)
+shows how to reach it and how to add the first operator.
+
 ## Read uploaded documents
 
 Reading the text of uploaded files (lab reports, letters, health-data exports) runs in the
@@ -90,7 +94,7 @@ stops, so Docker restarts it:
 | --- | --- | --- |
 | Key service | `kms` | The master key and the key service's tokens, nothing else |
 | Migrations, API, worker | `appuser` | Everything but the master key; each its own key-service token |
-| Caddy (HTTPS on 80 and 443) | `edge` | The two site names |
+| Caddy (HTTPS on 80 and 443, and on 7402 for the operator console) | `edge` | The two site names |
 
 The container may only switch users: it has no other capability, and its file system is
 read-only. [ADR-0071](/adr/0071-three-container-quick-start) explains the trade against the full
@@ -107,10 +111,12 @@ containers. On the quick start:
   `docker compose exec server dossiermd-server doctor` or
   `docker compose exec server dossiermd-server backup --family <family-id> --out /tmp/family-backup.zip`.
   It runs the command as the API's user, with the API's settings, so it can reach the key
-  service. Don't run plain `docker compose exec server python …`: that runs as root, beside the
+  service. For any other program, put `exec` first, for example
+  `docker compose exec server dossiermd-server exec ls -l /tmp`. Don't run plain `docker compose exec server python …`: that runs as root, beside the
   master key.
 - **Copying files in and out.** Use the server's `/tmp`, for example
-  `docker compose exec -T server cat /tmp/family-backup.zip > family-backup.zip`.
+  `docker compose exec -T server dossiermd-server exec cat /tmp/family-backup.zip > family-backup.zip`.
+  Plain `cat` cannot read the file, because it belongs to the API's user.
 - **Database backups.** The `db` container is the same as in the full setup, so
   [Back up and restore](back-up-and-restore.md) applies as written for `pg_dump`.
 - **Health and logs.** `docker compose ps` shows one health state for `server`. It reads

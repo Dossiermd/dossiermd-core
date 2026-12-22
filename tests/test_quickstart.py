@@ -37,7 +37,7 @@ ENV = {
     "DM_ENVIRONMENT": "production",
     "DM_TNO_MODE": "enforce",
     "DM_APP_ADDRESS": "app.example.org",
-    "DM_ADMIN_ADDRESS": "admin.example.org",
+    "DM_ADMIN_ADDRESS": "admin.example.org:7402",
     "DM_CLIENT_IP_MODE": "caddy",
     "DM_TRUSTED_PROXY_PEERS": "127.0.0.1/32",
 }
@@ -141,6 +141,12 @@ def test_the_api_and_the_worker_cannot_read_each_other() -> None:
     assert argv["api"][0] == argv["worker"][0] == supervisor.SEALED_PYTHON
     dockerfile = (ROOT / "Dockerfile").read_text()
     assert f"install -m 0111 /usr/local/bin/python3.14 {supervisor.SEALED_PYTHON}" in dockerfile
+
+
+def test_operator_commands_and_the_files_they_write() -> None:
+    assert supervisor.cli_command(["doctor", "--json"])[-3:] == ["app.cli", "doctor", "--json"]
+    # The files are private to the API's user, so root cannot read them without this.
+    assert supervisor.cli_command(["exec", "cat", "x.zip"]) == ["cat", "x.zip"]
 
 
 def test_the_parts_listen_on_loopback_only() -> None:

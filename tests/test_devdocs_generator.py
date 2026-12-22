@@ -586,9 +586,10 @@ def test_compose_runs_what_the_answers_describe(answers: dict[str, str], tmp_pat
             published = answers["images"] == "prebuilt"
             assert services[name]["image"].startswith("ghcr.io/dossiermd/") == published, name
     edge = services["edge"]
-    hosts = {port.get("host_ip", "") for port in edge["ports"]}
+    hosts = {str(port["published"]): port.get("host_ip", "") for port in edge["ports"]}
     if answers["exposure"] == "private":
-        assert hosts == {"192.168.1.20"}
+        assert hosts == dict.fromkeys(("80", "443", "7402"), "192.168.1.20")
         assert edge["environment"]["DM_EDGE_GLOBAL_OPTIONS"] == "local_certs"
     else:
-        assert hosts == {"0.0.0.0"}  # noqa: S104 - the default publishes on every interface
+        # The web app is published on every interface, the operator console on this server only.
+        assert hosts == {"80": "0.0.0.0", "443": "0.0.0.0", "7402": "127.0.0.1"}  # noqa: S104

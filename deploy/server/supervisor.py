@@ -174,10 +174,18 @@ def _wait_listening(port: int, child: subprocess.Popen[bytes], timeout: float) -
     raise SystemExit(f"nothing listened on port {port} after {timeout:.0f} s")
 
 
+def cli_command(args: list[str]) -> list[str]:
+    """An operator command, or with ``exec`` any program: the files an operator command writes
+    are private to the API's user, and root in this container may not read them."""
+    if args[0] == "exec":
+        return args[1:]
+    return ["/usr/local/bin/python", "-m", "app.cli", *args]
+
+
 def cli(args: list[str]) -> int:
-    """An operator command (python -m app.cli), as the API's user with the API's settings."""
-    return subprocess.run(  # noqa: S603 - fixed argv, operator's own CLI arguments, no shell
-        ["/usr/local/bin/python", "-m", "app.cli", *args],
+    """Run one command as the API's user with the API's settings."""
+    return subprocess.run(  # noqa: S603 - the operator's own command, no shell
+        cli_command(args),
         user=APP_USER,
         group=APP_USER,
         extra_groups=[],
@@ -209,12 +217,13 @@ def main() -> int:
     signal.signal(signal.SIGTERM, on_signal)
     signal.signal(signal.SIGINT, on_signal)
     try:
-        # The edge first: once Caddy holds 80 and 443, no other user in the container can bind
+        # The edge first: once Caddy holds 80, 443 and 7402, no other user in the container can bind
         # them (the container lets every user bind ports from 80 up).
         edge = _start(argv["edge"], EDGE_USER, edge_env(env), "/")
         running.append(edge)
         _wait_listening(80, edge, 60)
         _wait_listening(443, edge, 60)
+        _wait_listening(7402, edge, 60)
         kms = _start(argv["kms"], KMS_USER, kms_env(env), "/opt/kms")
         running.append(kms)
         _wait_ready(KMS_URL, kms, 60)

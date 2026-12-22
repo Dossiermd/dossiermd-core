@@ -54,7 +54,8 @@ flowchart LR
 
 The browser loads the web app from `https://app.example.com` and calls the API under
 `https://app.example.com/api`. The operator console works the same way on
-`https://admin.example.com`. Because each app and its API share an origin, the browser makes no
+`https://admin.example.com:7402`, a port that only the server itself can open until you choose
+otherwise. Because each app and its API share an origin, the browser makes no
 cross-origin calls. The database, Redis, the key service, the parser runner and the AI service
 sit on internal Docker networks that only the API and the worker join. The parser runner, which
 reads uploaded files, can reach nothing else at all.
@@ -331,11 +332,10 @@ If the API does not become healthy, run `docker compose logs migrate api`. A ref
 listed under `Insecure production configuration:`. [Troubleshooting](troubleshooting.md) explains
 each message.
 
-The console only needs to be reachable by the people who run the installation, but this setup
-serves it through the same public proxy as the web app. Leaving `admin.example.com` out of public
-DNS does not hide it: the proxy answers anyone who sends that name to the server's address. We do
-not ship a tested rule that limits it to your own network yet. Until we do, the console's own
-sign-in, which always asks for a password and a passkey, is what keeps others out.
+The operator console is not on the internet. It has its own port, 7402, which Docker publishes on
+`127.0.0.1`, and ports 80 and 443 never serve it. [Open the console on a
+server](create-an-operator-account.md#open-the-console-on-a-server) shows how to reach it through an
+SSH tunnel, and how to open it to your home network or VPN with `DM_ADMIN_BIND`.
 
 ## 5. Create the first accounts
 
@@ -366,7 +366,7 @@ sign-in, which always asks for a password and a passkey, is what keeps others ou
    signed in, this phrase is how you get back in.
 
 3. [Create an operator account](create-an-operator-account.md) for the console at
-   `https://admin.example.com`.
+   `https://admin.example.com:7402`. That guide starts with how to open it.
 
 4. Close sign-up, so that only people you invite can create an account: add
    `DM_SIGNUP_MODE=invite` to `.env` and run `docker compose up -d --wait` again. Until then anyone who
