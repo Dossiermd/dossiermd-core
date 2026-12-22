@@ -23,7 +23,7 @@ const BLOCKERS: Record<NonNullable<Member["blocker"]>, string> = {
 export function OwnerlessFamilies({ refresh }: { refresh: unknown }) {
   const stepUp = useStepUp();
   const [offset, setOffset] = useState(0);
-  const { data, error, reload } = useLoad(() => api.ownerlessFamilies(PAGE, offset), [refresh, offset]);
+  const { data, loading, error, reload } = useLoad(() => api.ownerlessFamilies(PAGE, offset), [refresh, offset]);
   const [busy, setBusy] = useState(false);
 
   async function assign(familyId: string, member: Member) {
@@ -101,14 +101,14 @@ export function OwnerlessFamilies({ refresh }: { refresh: unknown }) {
         <div className="flex items-center gap-2">
           <Button
             variant="outline"
-            disabled={busy || offset === 0}
+            disabled={busy || loading || offset === 0}
             onClick={() => setOffset(offset - PAGE)}
           >
             Previous families
           </Button>
           <Button
             variant="outline"
-            disabled={busy || data.length < PAGE}
+            disabled={busy || loading || data.length < PAGE}
             onClick={() => setOffset(offset + PAGE)}
           >
             Next families

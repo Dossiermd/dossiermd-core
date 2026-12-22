@@ -196,8 +196,9 @@ ledger.
    those families have no owner after the replay. For each one, list its members with
    `docker compose run --rm worker python -m app.cli assign-owner --family <id>`, then run the
    command again with `--user <id>` to make one of them the owner. See
-   [`assign-owner`](../../reference/cli.md#assign-owner). If no member qualifies, save the
-   family's records with [`archive`](../../reference/cli.md#archive) before you consider erasing it.
+   [`assign-owner`](../../reference/cli.md#assign-owner). If no member qualifies, do not
+   erase the family yet: finish these steps, then save its records with an
+   [archive](#save-a-family-nobody-can-own).
 
 8. Tell security operations about the restore:
 
@@ -220,6 +221,20 @@ The API refuses to start while a restore replay is unfinished. `python -m app.cl
 restore-status` shows what is still pending. [Backups, restore and
 erasure](../../explanation/security/backup-and-erasure-safeguards.md) explains why the replay is
 required.
+
+### Save a family nobody can own
+
+An archive needs no owner, only the family's recovery phrase when the family is a
+zero-standing-key one. With the installation running:
+
+```bash
+docker compose exec worker python -m app.cli archive --family <family-id> --out /tmp/family.zip --recovery-code -
+docker compose exec -T worker cat /tmp/family.zip > family.zip
+docker compose exec worker rm /tmp/family.zip
+```
+
+Leave out `--recovery-code -` for any other family. Open `family.zip` and check it before you
+erase anything. It is readable health data, so store it with care.
 
 ## Restore a family from an encrypted backup
 

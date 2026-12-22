@@ -115,13 +115,18 @@ it("says when the check failed instead of looking clear", async () => {
 
 it("pages past the first 50 families, so stuck ones never hide a newer one", async () => {
   const full = Array.from({ length: 50 }, (_, i) => ({ family_id: `stuck-${i}`, members: [] }));
+  let arrive!: (page: (typeof family)[]) => void;
+  const nextPage = new Promise<(typeof family)[]>((resolve) => (arrive = resolve));
   const list = vi
     .spyOn(api, "ownerlessFamilies")
-    .mockImplementation(async (_limit, offset) => (offset === 0 ? full : [family]));
+    .mockImplementation((_limit, offset) => (offset === 0 ? Promise.resolve(full) : nextPage));
   await render();
   const named = (name: string) =>
     [...container.querySelectorAll("button")].find((b) => b.textContent === name)!;
   await act(async () => named("Next families").click());
+  // A second click while the page loads must not skip a page.
+  expect(named("Next families").disabled).toBe(true);
+  await act(async () => arrive([family]));
   expect(list).toHaveBeenLastCalledWith(50, 50);
   expect(container.textContent).toContain("Family family-1");
   expect(named("Next families").disabled).toBe(true);
