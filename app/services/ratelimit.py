@@ -134,8 +134,8 @@ async def network_rate_limit(
             await rate_limit(redis, key, limit=limit, window_seconds=window_seconds)
 
 
-# The shared pool sets no socket timeout, so a half-open or black-holed Redis never errors;
-# it just never answers. Callers may hold a lock (AI rate limit: the family crypto lock).
+# One deadline for a whole check, shorter than the shared pool's per-reply timeout, because
+# callers may hold a lock (AI rate limit: the family crypto lock).
 _REDIS_TIMEOUT_S = 1
 
 # SET EX creates the first count with its expiry; INCR retains that expiry.
@@ -4110,6 +4110,7 @@ def _tno_auth_bindings(definitions: dict[str, LimiterDefinition]) -> None:
     for read_ep in (
         "app.api.opaque_auth.get_vault_keys",
         "app.api.units.list_member_public_keys",
+        "app.api.units.get_unit_recovery_wrap",
     ):
         vk_admit = (
             read_ep,

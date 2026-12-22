@@ -339,6 +339,29 @@ Calendar/Day, Reminders, Latest readings/Vitals, Readiness, **Water**, **Meds**,
   the default Balanced background-activity level) — it is NOT Android's floor for background work.
   See "Fast CGM ingest" below for the two paths that beat it.
 
+## Dose alarms and notification channels
+
+`notify/DoseAlarms.kt`: after every feed read, `publishFeed` saves the next 24 hours of timed doses
+(`upcomingDoseSlots`, pure) and arms system alarms for the earliest only; each firing arms the next.
+
+- **The feed is the authority.** An alarm runs the same `publishFeed` as `ReminderWorker`. Only when
+  that fails does it post `postDoseFallback`, which names nothing and has no "✓ Taken"; the next feed
+  read removes it. Never put a name in the saved slots.
+- **Never `loadSession` in an alarm.** Session reads cancel each other, so it would break an app that is
+  just opening. The alarm restores the family keys and reads only whose feed to ask for.
+- **Doses not sent yet.** Both paths hold back a reminder that the offline queue already covers, and
+  every dose write outside a screen (notice, widget, queue drain) ends in `pollForSession` or
+  `pollNow`, so the saved counts follow it.
+- **Two alarms per moment.** `setWindow` is held back in Doze and `setAndAllowWhileIdle` can be an hour
+  late outside it, so both are armed. No exact-alarm permission.
+- **Two looks per dose.** The server lists a dose on a five-minute tick, so a dose just added or just
+  after midnight may be missing at its own time; a second slot six minutes later reads the feed again.
+- **Ownership.** Saving slots and arming is one `ReminderPublication.commit`; `Reminders.cancelPolls`
+  cancels the alarms and the retirement drain clears the slots, so sign-out, a family switch and an
+  app lock leave nothing armed.
+- **Channels.** A feed row's channel comes only from `notificationChannelFor`. A new feed kind is added
+  there, and a new channel goes in `CHANNELS`, which is also what the app-lock shade sweep covers.
+
 ## Fast CGM ingest — how glucose actually arrives quickly
 
 A CGM reading every 5 minutes is useless behind a 15-minute poll. Two paths beat it, and the first
@@ -792,4 +815,4 @@ comes only from the vault seed this device holds (`ownSafetyCode`). Tests: `Outw
 
 ### File safety
 
-File previews/saves use `ui/FileSafety.kt`, paired with TS/Swift goldens. `DocumentDownload.kt` stages one approved version before SAF and copies only that prepared file with its classified MIME/name; owner change, cancellation and picker dismissal clean it. PDFs open in canonical PdfRenderer previews; external ACTION_SEND is explicit. Never restore ACTION_VIEW as a default document/Inbox/reader action or export uploader-only pending bytes.
+File previews/saves use `ui/FileSafety.kt`, paired with TS/Swift goldens. `DocumentDownload.kt` stages one approved version before SAF and copies only that prepared file with its classified MIME/name; owner change, cancellation and picker dismissal clean it. PDFs and images open in the canonical `ui/DocumentPreview.kt` (PdfRenderer pages; an image refused by its header size before a bounded decode), and zoom full screen on `ui/ZoomableImage.kt`, the one zoomable surface, shared with the DICOM viewers; external ACTION_SEND is explicit. Never restore ACTION_VIEW as a default document/Inbox/reader action or export uploader-only pending bytes.

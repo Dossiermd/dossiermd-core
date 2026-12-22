@@ -91,6 +91,7 @@ internal fun PendingWorkouts(repo: DossierMDRepository, familyId: String, member
         runCatching { withContext(Dispatchers.IO) { action() } }
             .onFailure { error = "Could not update saved workout. Please retry." }
     } }
+    // Read-safe: a queue on this device; the card hides itself.
     val queued = rows?.getOrNull().orEmpty()
     if (queued.isEmpty()) return
     // The queued-entry vocabulary is the app's, not this screen's: an ochre "Queued" row while it

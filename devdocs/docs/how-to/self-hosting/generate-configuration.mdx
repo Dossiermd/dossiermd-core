@@ -1,7 +1,7 @@
 ---
 title: "Quick-start builder"
 sidebar_label: "Quick-start builder"
-sidebar_position: 1.1
+sidebar_position: 0.45
 description: "Choose how to run DossierMD on a server and get the .env, any Compose addition and the commands to run, built in your browser."
 hide_table_of_contents: true
 ---
@@ -12,7 +12,7 @@ import ConfigGenerator from "@site/src/components/generator/ConfigGenerator";
 
 [Install DossierMD on a server](install-on-a-server.md) runs `compose.selfhost.yml`, which reads
 your choices and secrets from one file, `.env`. Choose below how you want to run DossierMD: from
-images you build or from the published ones, on the internet or on a private network, with AI on
+the published images or from images you build, on the internet or on a private network, with AI on
 this server, on your own model server or at a cloud provider, and with or without malware
 scanning. The builder writes:
 
@@ -26,6 +26,12 @@ sets.
 
 The page runs entirely in your browser. It sends nothing to any server and stores nothing, and it
 does not make your secrets: it shows the commands that do.
+
+:::warning[Decide who can reach the server first]
+We recommend a private installation: one your family reaches on your home network or through a
+private tunnel, with no port open to the internet. Read [Keep your installation
+private](keep-your-installation-private.md), then answer **Who can reach it** below.
+:::
 
 <ConfigGenerator />
 

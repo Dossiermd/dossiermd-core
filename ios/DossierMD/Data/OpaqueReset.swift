@@ -28,7 +28,12 @@ struct OpaqueResetRefusal: Error, LocalizedError {
 /// Whether a recovered bundle's vault seed is the one behind the family's published vault key.
 /// TWIN: web `opaqueAccount.ts` `bundleMatchesVault`.
 func bundleMatchesVault(_ bundle: Data, _ family: ResetFamilyOut) -> Bool {
-    guard let pubVault = family.pub_vault, bundle.count == 64 || bundle.count == 128,
+    vaultSeedMatches(bundle, family.pub_vault)
+}
+
+/// Whether a bundle's vault seed derives `pubVault` (base64url); false when there is none.
+func vaultSeedMatches(_ bundle: Data, _ pubVault: String?) -> Bool {
+    guard let pubVault, bundle.count == 64 || bundle.count == 128,
           let published = try? TnoCrypto.b64uDecode(pubVault) else { return false }
     let raw = Data(bundle)
     let seed = Data(raw[32..<64])

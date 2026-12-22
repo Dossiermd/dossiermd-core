@@ -304,7 +304,7 @@ a code {
   white-space: nowrap;
 }
 /* Between the mobile breakpoint and a wide window the seven links do not fit at full padding. */
-@media (min-width: 997px) and (max-width: 1240px) {
+@media (min-width: 997px) and (max-width: 1320px) {
   .navbar__link {
     padding: 8px 7px;
     font-size: 14px;
@@ -319,6 +319,22 @@ a code {
   }
   .navbar [class*="searchHint"] {
     display: none;
+  }
+  /* Room for the Quick start pill: GitHub stays in the footer. */
+  .navbar__link.navbar-github {
+    display: none;
+  }
+}
+@media (min-width: 997px) and (max-width: 1100px) {
+  .navbar__link {
+    padding: 8px 5px;
+  }
+  .navbar__link.navbar-pill {
+    padding: 7px 10px;
+  }
+  .navbar .navbar__search-input,
+  .navbar input[type="search"] {
+    width: 6rem;
   }
 }
 .navbar__link:hover {

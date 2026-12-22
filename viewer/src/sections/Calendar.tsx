@@ -21,7 +21,6 @@ import { useFormatPreferences } from "@/lib/formatPreferences";
  * (`/reminders` is NA).
  */
 import { MonthGrid, isoOf, monthGridCells } from "@/components/MonthGrid";
-import { EmptyState } from "@/components/ui/feedback";
 import {
   eventStatusBadge,
   eventTypeLabel,
@@ -36,6 +35,7 @@ import { Card } from "@dossiermd/shared/ui/card";
 import { CalendarDays } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import { PageHeader } from "~/components/PageHeader";
+import { SectionEmpty } from "~/components/SectionEmpty";
 import type { DatasetRows } from "~/data/datasets";
 import { monthOf } from "~/data/display";
 import { useMemberRows } from "~/data/hooks";
@@ -70,9 +70,11 @@ export function Calendar() {
         subtitle="Appointments, tests and reminders as they stood when this archive was exported."
       />
       {events.length === 0 ? (
-        <EmptyState
+        <SectionEmpty
+          status={status}
           icon={<CalendarDays />}
-          title={status === "loading" ? "Loading the calendar…" : "No events in this archive"}
+          loading="Loading the calendar…"
+          title="No events in this archive"
           description="Appointments and reminders scheduled in the app appear here on a month grid."
         />
       ) : (
