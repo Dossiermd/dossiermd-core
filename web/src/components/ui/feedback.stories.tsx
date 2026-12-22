@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from "@storybook/react";
 import { expect, fn, userEvent, within } from "storybook/test";
 import { HeartPulse } from "lucide-react";
 import { Button } from "./button";
-import { BlurredPreview, EmptyState, LoadingScreen, PageSkeleton, Spinner } from "./feedback";
+import { BlurredPreview, EmptyState, LoadError, LoadingScreen, PageSkeleton, Spinner } from "./feedback";
 
 // The file exports several feedback primitives (Spinner, LoadingScreen, EmptyState,
 // BlurredPreview). EmptyState is the richest / prop-typed one, so meta.component points at
@@ -49,6 +49,29 @@ export const Empty: Story = {
     const canvas = within(canvasElement);
     await expect(canvas.getByRole("heading", { name: /no measurements yet/i })).toBeVisible();
     await userEvent.click(canvas.getByRole("button", { name: /log a reading/i }));
+  },
+};
+
+/** A failed read: never the empty state. The panel replaces the content; the inline notice sits
+ *  above content that loaded earlier. Both announce themselves and offer a retry. */
+const retryRead = fn();
+export const FailedRead: Story = {
+  render: () => (
+    <div className="space-y-6">
+      <LoadError
+        title="Couldn't load your family"
+        description="Your relatives are safe. We just couldn't fetch them."
+        onRetry={retryRead}
+      />
+      <LoadError variant="inline" title="Couldn't load linked people" onRetry={retryRead} retrying />
+    </div>
+  ),
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await expect(canvas.getAllByRole("alert")).toHaveLength(2);
+    retryRead.mockClear();
+    await userEvent.click(canvas.getAllByRole("button")[0]);
+    await expect(retryRead).toHaveBeenCalledTimes(1);
   },
 };
 

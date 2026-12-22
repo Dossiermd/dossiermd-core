@@ -23,6 +23,7 @@ internal fun measurementListPreviews(rows: List<MeasurementOut>): Map<String, Me
 internal fun MeasurementMetricList(keys: List<String>, selectedKey: String, memberName: String,
     recent: Result<List<MeasurementOut>>?, onSelect: (String) -> Unit,
     below: (@Composable ColumnScope.() -> Unit)? = null) {
+    // Read-safe: the list shows "Recent readings unavailable" below.
     val previews = measurementListPreviews(recent?.getOrNull().orEmpty())
     // Do not reorder when asynchronous previews arrive: LazyColumn preserves its visible key,
     // which otherwise scrolls the selected row above the header without a user scroll.
