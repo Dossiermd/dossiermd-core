@@ -604,27 +604,35 @@ async def run_export_job(
     is :class:`ExportBuildBusy`, after the job is committed back to ``pending``."""
     from app.security.worker_ticket import with_worker_vault_ticket
 
-    claimed = (
+    row = (
         await session.execute(
-            update(ExportJob)
-            .where(
-                ExportJob.id == job_id,
-                ExportJob.status.in_(("pending", "running") if resume else ("pending",)),
+            select(ExportJob.kind, ExportJob.family_id, ExportJob.requested_by).where(
+                ExportJob.id == job_id
             )
-            .values(status="running")
-            .returning(ExportJob.kind, ExportJob.family_id, ExportJob.requested_by)
         )
     ).one_or_none()
-    await session.commit()
-    if claimed is None:
+    if row is None:
         return
-    kind, family_id, requested_by = claimed
+    kind, family_id, requested_by = row
+    # Before the claim: a process that cannot open the ticket leaves the job to one that can.
     with with_worker_vault_ticket(
         worker_ticket,
         purpose="export",
         family_id=family_id,
         resource_id=job_id,
     ):
+        claimed = await session.scalar(
+            update(ExportJob)
+            .where(
+                ExportJob.id == job_id,
+                ExportJob.status.in_(("pending", "running") if resume else ("pending",)),
+            )
+            .values(status="running")
+            .returning(ExportJob.id)
+        )
+        await session.commit()
+        if claimed is None:
+            return
         if kind in {"archive", "backup"}:
             await _run_download_job(
                 session, job_id, redis=redis, authority_sessions=authority_sessions

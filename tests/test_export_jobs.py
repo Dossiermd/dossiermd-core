@@ -26,6 +26,7 @@ from app.models.family import Family, FamilyMember
 from app.models.feature_flag import FeatureFlag
 from app.models.record import MedicalRecord
 from app.security.kms import KMSBusy
+from app.security.worker_ticket import WorkerTicketError
 from app.services import export_jobs
 from app.services.archive_import import InvalidPeriodArchive, UnsupportedArchive
 from app.services.blobstore import BlobNotFound, FsBlobStore, S3BlobStore
@@ -1058,6 +1059,29 @@ async def test_a_job_queued_twice_runs_once(client, monkeypatch, kind, step):
         )
         assert posted.status_code == 202, posted.text
         assert steps == ["work", "running"]
+
+
+@pytest.mark.asyncio
+async def test_a_run_that_cannot_open_its_ticket_leaves_the_job_unclaimed(client):
+    """The inline fallback may lack the worker's key; the queued copy must still find the job."""
+    token, family_id, _ = await _ctx(client, "no-ticket-key@example.com")
+    me = (await client.get("/me", headers=_auth(token))).json()
+    async with db.SessionLocal() as session:
+        job = await export_jobs.create_export_job(
+            session,
+            family_id=uuid.UUID(family_id),
+            requested_by=uuid.UUID(me["id"]),
+            kind="import",
+            source=b"synthetic-source",
+        )
+        job_id = job.id
+        await session.commit()
+    async with db.SessionLocal() as session:
+        with pytest.raises(WorkerTicketError):
+            await export_jobs.run_export_job(session, job_id, worker_ticket="not-a-ticket")
+    async with db.SessionLocal() as session:
+        stored = await _stored_job(session, job_id)
+        assert stored.status == "pending"
 
 
 @pytest.mark.asyncio
