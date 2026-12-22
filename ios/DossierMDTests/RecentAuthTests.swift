@@ -152,7 +152,12 @@ extension RecentAuthTests {
             for name in after.subtracting(filesBefore) { try? FileManager.default.removeItem(at: LocalPHI.exports.appendingPathComponent(name)) }
         }
         // The test host's scene can be inactive, and a download waits for an active one.
+        // The probe takes each share sheet without opening it, so the next one has nothing to wait for.
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = try XCTUnwrap(scene.keyWindow)
+        let previous = window.rootViewController
+        window.rootViewController = FileShareProbeController()
+        defer { window.rootViewController = previous }
         for usage in try portabilityUsageStates() {
             XCTAssertFalse(usage.archive_import_enabled)
             for action in actions {

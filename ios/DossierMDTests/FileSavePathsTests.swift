@@ -97,6 +97,23 @@ final class FileSavePathsTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: share.target.path))
     }
 
+    @MainActor func testAShareSheetWaitsForAnotherAndClosesWhenTheAppLocks() async throws {
+        let share = try InactiveShare()
+        defer { share.close() }
+        let root = UIViewController()
+        share.window.rootViewController = root
+        share.front = true
+        try await share.start().value
+        for _ in 0..<100 where root.presentedViewController?.isBeingPresented != false { try await Task.sleep(nanoseconds: 50_000_000) }
+        XCTAssertTrue(root.presentedViewController is FileShareSheet)
+        XCTAssertNil(sharePresenter(over: share.scene, whateverIsOpen: true), "one share sheet at a time")
+        share.tokens.clearMemory() // what the app lock does
+        for _ in 0..<100 where root.presentedViewController != nil { try await Task.sleep(nanoseconds: 50_000_000) }
+        XCTAssertNil(root.presentedViewController)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: share.target.path))
+        XCTAssertTrue(sharePresenter(over: share.scene, whateverIsOpen: false) === root)
+    }
+
     @MainActor func testNoSceneIsSharedOverBeforeTheLockIsDecided() {
         let decided = AppFront.lockDecided
         defer { AppFront.lockDecided = decided }
@@ -121,7 +138,7 @@ final class FileSavePathsTests: XCTestCase {
 
 }
 
-@MainActor private final class FileShareProbeController: UIViewController {
+@MainActor final class FileShareProbeController: UIViewController {
     var onPresent: ((UIViewController) -> Void)?
     override func present(_ viewControllerToPresent: UIViewController, animated flag: Bool, completion: (() -> Void)? = nil) {
         onPresent?(viewControllerToPresent)
@@ -138,8 +155,8 @@ final class FileSavePathsTests: XCTestCase {
     var owned = true
     private(set) var presented = false
     private var fetched = false
-    private let scene: UIWindowScene
-    private let window: UIWindow
+    let scene: UIWindowScene
+    let window: UIWindow
     private let previous: UIViewController?
 
     init() throws {

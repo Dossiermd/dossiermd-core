@@ -586,7 +586,7 @@ struct ReportsScreen: View {
                         // Print/PDF substitution for Android's chrome-free print route (see the
                         // renderReportPDF doc). Withheld while the native report body is
                         // partial (NATIVE_RENDERER_COMPLETE) — it cannot print what it doesn't show.
-                        Button { printFailed = !printReport(report) } label: {
+                        Button { printFailed = !printReport(report, tokens: repo.tokens) } label: {
                             Label("Print / Save as PDF", systemImage: "printer")
                                 .frame(maxWidth: .infinity)
                         }
@@ -1244,10 +1244,10 @@ private func renderReportPDF(_ report: ReportOut) -> URL? {
 
 /// False when the PDF couldn't be made or the app isn't in front; no file is left behind.
 @MainActor
-private func printReport(_ report: ReportOut) -> Bool {
-    guard let root = activeScene()?.keyWindow?.rootViewController,
+private func printReport(_ report: ReportOut, tokens: TokenStore) -> Bool {
+    guard let top = sharePresenter(over: activeScene(), whateverIsOpen: true),
           let url = renderReportPDF(report) else { return false }
-    presentShareSheet(url: url, from: root)
+    presentShareSheet(url: url, over: top, tokens: tokens)
     return true
 }
 
