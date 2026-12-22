@@ -258,10 +258,10 @@ enum Reminders {
             doseCovered($0.id, $0.scheduled(neutral: lockArmed), by: queued, familyId: lease.scope.familyId)
         }.map(\.id))
         publication.takeDown(Array(covered), lease: lease)
-        let wanted = dosesToSchedule(slots.filter {
+        let open = slots.filter {
             !covered.contains($0.id) && (scheduled[$0.id]?.takenDown != true || undone.contains($0.id))
-        },
-                                     listed: Set(feed.compactMap { doseNoticeId($0) }), now: now)
+        }
+        let wanted = dosesToSchedule(open, listed: Set(feed.compactMap { doseNoticeId($0) }), now: now)
         let wantedIds = Set(wanted.map(\.id))
         publication.remove(pending.map(\.identifier).filter { !wantedIds.contains($0) && !covered.contains($0) }, lease: lease)
         let waiting = Dictionary(pending.map { ($0.identifier, $0) }, uniquingKeysWith: { a, _ in a })
