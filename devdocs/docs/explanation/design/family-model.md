@@ -256,7 +256,7 @@ half-siblings instead (`splits_full_siblings`). These functions are in
 The tree answers two different questions, and they use different edges.
 
 **Degree of relatedness** decides hereditary reach: which relatives a condition is relevant to.
-[`compute_tree`](gh:app/services/tree.py#L609) walks only genetic edges (biological parent and
+[`compute_tree`](gh:app/services/tree.py#L617) walks only genetic edges (biological parent and
 sibling). It is a breadth-first search over states of (person, still ascending). From a person
 you may step up to a parent only while ascending, sideways to a full sibling, and down to a child,
 which ends ascending. That rule stops a path from going down to a shared child and back up to

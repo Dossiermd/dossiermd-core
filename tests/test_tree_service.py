@@ -68,6 +68,8 @@ def test_closure_reaches_siblings_of_siblings_but_not_a_contradictory_group():
     assert set(closure_parent_edges(rels)) == {(mum, a), (dad, b), (mum, b), (dad, c)}
     # Three recorded parents: these can't all be full siblings, so nothing is copied.
     assert closure_parent_edges([*rels, _rel(other, b, P)]) == []
+    # Nor can they when two of them are recorded as half-siblings.
+    assert closure_parent_edges([*rels, _rel(a, c, S, half=True)]) == []
 
 
 def _reach(existing, parent, child):
@@ -122,6 +124,16 @@ def test_a_new_full_sibling_gets_both_parents_or_neither():
     # a's recorded full sibling b has another parent: not an arbitrary one of the two.
     rels += [_rel(a, b, S), _rel(other, b, P)]
     assert shared_parent_edges(rels, new_from=a, new_to=x, relation_type=S) == []
+
+
+def test_a_new_full_sibling_never_overrides_a_recorded_half_link():
+    dad, mum, a, b, c = (uuid.uuid4() for _ in range(5))
+    P, S = RelationType.parent, RelationType.sibling
+    rels = [_rel(p, kid, P) for p, kid in ((dad, a), (mum, a), (dad, b), (mum, b), (dad, c))]
+    rels.append(_rel(a, b, S))
+    assert shared_parent_edges(rels, new_from=c, new_to=b, relation_type=S) == [(mum, c)]
+    half = _rel(a, c, S, half=True)
+    assert shared_parent_edges([*rels, half], new_from=c, new_to=b, relation_type=S) == []
 
 
 def test_a_new_full_sibling_never_gets_a_third_parent():

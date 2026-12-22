@@ -247,8 +247,11 @@ def shared_parent_edges(
         out.extend((p, child) for p in parents if (p, child) not in linked)
 
     if relation_type == RelationType.sibling:
-        share(parents_of.get(new_from, set()), new_to)
-        share(parents_of.get(new_to, set()), new_from)
+        # A half link anywhere between the two groups says they aren't all full siblings.
+        sides = [_reachable(m, full_siblings) | {m} for m in (new_from, new_to)]
+        if not any(recorded_half.get(m, set()) & sides[1] for m in sides[0]):
+            share(parents_of.get(new_from, set()), new_to)
+            share(parents_of.get(new_to, set()), new_from)
     elif relation_type == RelationType.parent:
         # A half link on any of the child's full siblings speaks for the child too.
         group = _reachable(new_to, full_siblings) | {new_to}
@@ -273,8 +276,9 @@ DIFFERENT_PARENTS = (
     "sharing parents to add them as half-siblings."
 )
 SIBLING_HAS_OTHER_PARENTS = (
-    "This person has a full sibling with different parents recorded. Remove that sibling link "
-    "and add it again as half-siblings first."
+    "This person has a full sibling with different parents recorded. If one of the sibling's "
+    "parents is wrong, remove that parent first. If they are half-siblings, remove the sibling "
+    "link and add it again as half-siblings."
 )
 ANCESTRY_LOOP = (
     "That would make someone their own ancestor — check which person is the parent "
@@ -439,19 +443,23 @@ def closure_parent_edges(
 
     Nobody is there to ask, so unlike a live edit this never guesses: children who only
     share a parent may be half-siblings, and stay as they are. Siblings of siblings count.
-    A group whose recorded parents number more than two can't all be full siblings, so it is
-    left alone. Pure: returns ``(parent_id, child_id)`` pairs not already present; the caller
+    A group with more than two recorded parents, or with two people recorded as
+    half-siblings, can't all be full siblings, so it is left alone. Pure: returns ``(parent_id, child_id)`` pairs not already present; the caller
     persists them.
     """
     parents_of: dict[uuid.UUID, set[uuid.UUID]] = defaultdict(set)
     full_siblings: dict[uuid.UUID, set[uuid.UUID]] = defaultdict(set)
+    half_pairs: list[set[uuid.UUID]] = []
     existing: set[tuple[uuid.UUID, uuid.UUID]] = set()
     for r in relationships:
         if r.relation_type == RelationType.parent:
             existing.add((r.from_member_id, r.to_member_id))
             if _bio(r):
                 parents_of[r.to_member_id].add(r.from_member_id)
-        elif r.relation_type == RelationType.sibling and _bio(r) and not r.half:
+        elif r.relation_type == RelationType.sibling and _bio(r):
+            if r.half:
+                half_pairs.append({r.from_member_id, r.to_member_id})
+                continue
             full_siblings[r.from_member_id].add(r.to_member_id)
             full_siblings[r.to_member_id].add(r.from_member_id)
 
@@ -463,7 +471,7 @@ def closure_parent_edges(
         group = _reachable(start, full_siblings)
         done |= group
         parents = {p for child in group for p in parents_of.get(child, ())}
-        if len(parents) <= MAX_BLOOD_PARENTS:
+        if len(parents) <= MAX_BLOOD_PARENTS and not any(pair <= group for pair in half_pairs):
             added += [
                 (p, child)
                 for child in group
