@@ -602,8 +602,11 @@ def prepare_measurement_value(
             raise refusal(code="measurement_value_out_of_bounds", field=field, min=low, max=high)
         return converted
 
-    canonical = checked("value", value)
+    # An old custom reading may hold no value at all; a known metric always needs one.
+    canonical = checked("value", value) if value is not None else None
     canonical2 = checked("value2", value2) if value2 is not None else None
+    if d is not None and canonical is None:
+        raise TypeError("a reading of a known metric needs a value")
     return PreparedMeasurementValue(
         value,
         value2,

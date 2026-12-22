@@ -95,6 +95,15 @@ def test_a_prepared_entry_and_its_refusals_match_the_separate_checks(metric):
     assert outcomes == {tuple, dict}
 
 
+def test_an_old_custom_reading_without_a_value_stays_custom():
+    prepared = mu.prepare_measurement_value(MetricType.other, None, None, "points")
+    assert (prepared.canonical_status, prepared.canonical_value) == ("custom", None)
+    with pytest.raises(mu.MeasurementRefusal):
+        mu.prepare_measurement_value(MetricType.weight, None, math.inf, "kg")
+    with pytest.raises(TypeError):
+        mu.prepare_measurement_value(MetricType.weight, None, None, "kg")
+
+
 def _reference_integrate(points, bands):
     counts, seconds = [0] * len(bands), [0.0] * len(bands)
     for _, value in points:
