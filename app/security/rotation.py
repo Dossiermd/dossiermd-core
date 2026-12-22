@@ -30,7 +30,8 @@ import base64
 import binascii
 import os
 import uuid
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import AsyncIterator, Callable, Mapping, Sequence
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from functools import partial
@@ -38,7 +39,7 @@ from typing import Any
 
 from cryptography.exceptions import InvalidSignature, InvalidTag
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
-from sqlalchemy import delete, or_, select, update
+from sqlalchemy import delete, null, or_, select, update
 from sqlalchemy import inspect as sa_inspect
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -110,7 +111,7 @@ from app.security.envelope import (
 )
 from app.security.field_aad import field_aad
 from app.security.key_commitment import commit_private, commit_standard
-from app.security.kms import KMS, KMSBusy, get_kms
+from app.security.kms import KMS, KMSBusy, VaultKMS, get_kms, is_integrity_failure
 from app.security.kms_preparation import OperatorPacer
 from app.security.locks import (
     _LEASES,
@@ -126,6 +127,9 @@ from app.services.blobstore import BACKEND_DB, get_blob_store, new_ref
 from app.services.inbound_mail.addresses import InvalidTokenFrame, token_from_frame
 
 _REWRAP_BATCH = 200
+# Rows a DEK rotation holds in memory at a time. asyncpg's cursor fetches at least 50 at once,
+# so a smaller number would not lower the bound.
+_REENCRYPT_BATCH = 200
 
 # rotate_family_dek stashes the OLD blob-store refs it superseded here, on the session,
 # so the caller can delete them AFTER a successful commit (fs writes aren't transactional,
@@ -412,6 +416,17 @@ def _is_private_slot(blob: bytes) -> bool:
     return len(blob) >= 2 and blob[0] in (ENVELOPE_V2_1, ENVELOPE_V3) and blob[1] == SLOT_PRIVATE
 
 
+@asynccontextmanager
+async def _streamed(session: AsyncSession, statement: Any) -> AsyncIterator[Any]:
+    """The statement's rows, ``_REENCRYPT_BATCH`` in memory at a time. The cursor reads one
+    snapshot, so rows the caller updates on the way are not returned again."""
+    rows = await session.stream(statement.execution_options(yield_per=_REENCRYPT_BATCH))
+    try:
+        yield rows
+    finally:
+        await rows.close()
+
+
 async def _reencrypt_model(
     session: AsyncSession,
     spec: EncryptedModel,
@@ -426,6 +441,10 @@ async def _reencrypt_model(
     (never touches deferred attributes on a loaded instance, which would trigger a
     forbidden async lazy-load) and writes via a per-row UPDATE.
 
+    Rows arrive in batches from one cursor, so memory does not grow with the family. A column
+    the model defers can hold a whole file, so it is left out of the batch and read for one
+    row at a time.
+
     For a fs-offloaded blob field (``_Field.backend_col`` set, row backend == "fs") the
     real ciphertext lives in the blob store, not the DB column: it is read from the store,
     re-encrypted, and WRITTEN TO A NEW ref (never overwriting the old — fs writes aren't
@@ -435,14 +454,22 @@ async def _reencrypt_model(
     """
     store = get_blob_store()
     # Build the select: id, then each field's ciphertext column, plus backend+ref columns
-    # for fs-capable blob fields. Track each field's positional index into the row.
+    # for fs-capable blob fields. Track each field's positional index into the row. A deferred
+    # column's place is held by NULL and filled per row below.
     select_cols: list[Any] = [spec.model.id]
+    column_attrs: Any = sa_inspect(spec.model).column_attrs
+    deferred_cols: list[tuple[int, Any]] = []
     plan: list[tuple[_Field, int, int | None, int | None]] = []
     idx = 1
     wrapped_file_dek_idx: int | None = None
     for f in spec.fields:
         attr_idx = idx
-        select_cols.append(getattr(spec.model, f.attr))
+        column = getattr(spec.model, f.attr)
+        if column_attrs[f.attr].deferred:
+            deferred_cols.append((attr_idx, column))
+            select_cols.append(null().label(f.attr))
+        else:
+            select_cols.append(column)
         if spec.model is Document and f.attr == "wrapped_file_dek":
             wrapped_file_dek_idx = attr_idx
         idx += 1
@@ -456,48 +483,87 @@ async def _reencrypt_model(
             idx += 1
         plan.append((f, attr_idx, backend_idx, ref_idx))
 
-    rows = (
-        await session.execute(select(*select_cols).where(spec.scope(spec.model, family_id)))
-    ).all()
     changed = 0
-    for row in rows:
-        rid = row[0]
-        values: dict[str, Any] = {}
-        # TNO v3 documents encrypt content under a per-document File_DEK (wrapped in
-        # Document.wrapped_file_dek) rather than directly under the family DEK.
-        doc_wrapped_fdek = row[wrapped_file_dek_idx] if wrapped_file_dek_idx is not None else None
-        old_file_dek: bytes | None = None
-        fresh_file_dek: bytes | None = None
-        if doc_wrapped_fdek:
-            old_file_dek = old.unwrap_file_dek(doc_wrapped_fdek, doc_id=rid)
-            fresh_file_dek = generate_dek()
-        for f, attr_idx, backend_idx, ref_idx in plan:
-            aad = field_aad(f.aad_prefix, rid, f.attr)
-            if spec.model is Document and f.attr == "wrapped_file_dek" and fresh_file_dek:
-                assert doc_wrapped_fdek is not None  # noqa: S101
-                values[f.attr] = new.wrap_file_dek(
-                    fresh_file_dek,
-                    doc_id=rid,
-                    private=_is_private_slot(doc_wrapped_fdek),
+    async with _streamed(
+        session, select(*select_cols).where(spec.scope(spec.model, family_id))
+    ) as rows:
+        async for streamed in rows:
+            row = list(streamed)
+            rid = row[0]
+            if deferred_cols:
+                large = await session.execute(
+                    select(*(column for _, column in deferred_cols)).where(select_cols[0] == rid)
                 )
-                changed += 1
-                continue
-            if spec.model is Document and f.attr == "content_ciphertext" and old_file_dek:
-                assert fresh_file_dek is not None  # noqa: S101
+                values_now = large.one_or_none()
+                if values_now is None:
+                    continue  # deleted since the cursor opened: nothing left to re-encrypt
+                for (at, _), value in zip(deferred_cols, values_now, strict=True):
+                    row[at] = value
+            values: dict[str, Any] = {}
+            # TNO v3 documents encrypt content under a per-document File_DEK (wrapped in
+            # Document.wrapped_file_dek) rather than directly under the family DEK.
+            doc_wrapped_fdek = (
+                row[wrapped_file_dek_idx] if wrapped_file_dek_idx is not None else None
+            )
+            old_file_dek: bytes | None = None
+            fresh_file_dek: bytes | None = None
+            if doc_wrapped_fdek:
+                old_file_dek = old.unwrap_file_dek(doc_wrapped_fdek, doc_id=rid)
+                fresh_file_dek = generate_dek()
+            for f, attr_idx, backend_idx, ref_idx in plan:
+                aad = field_aad(f.aad_prefix, rid, f.attr)
+                if spec.model is Document and f.attr == "wrapped_file_dek" and fresh_file_dek:
+                    assert doc_wrapped_fdek is not None  # noqa: S101
+                    values[f.attr] = new.wrap_file_dek(
+                        fresh_file_dek,
+                        doc_id=rid,
+                        private=_is_private_slot(doc_wrapped_fdek),
+                    )
+                    changed += 1
+                    continue
+                if spec.model is Document and f.attr == "content_ciphertext" and old_file_dek:
+                    assert fresh_file_dek is not None  # noqa: S101
+                    if backend_idx is not None and row[backend_idx] != BACKEND_DB:
+                        old_ref = row[ref_idx]
+                        if not old_ref:
+                            continue
+                        raw_ct = await store.get(old_ref)
+                        plaintext = decrypt_with_file_dek(
+                            old_file_dek, raw_ct, family_id=str(family_id), doc_id=rid
+                        )
+                        fresh_ref = new_ref(family_id)
+                        await store.put(
+                            fresh_ref,
+                            encrypt_with_file_dek(
+                                fresh_file_dek, plaintext, family_id=str(family_id), doc_id=rid
+                            ),
+                        )
+                        new_refs.append(fresh_ref)
+                        stale_refs.append(old_ref)
+                        values[f.ref_col] = fresh_ref
+                        changed += 1
+                    else:
+                        blob = row[attr_idx]
+                        if not blob:
+                            continue
+                        plaintext = decrypt_with_file_dek(
+                            old_file_dek, blob, family_id=str(family_id), doc_id=rid
+                        )
+                        values[f.attr] = encrypt_with_file_dek(
+                            fresh_file_dek, plaintext, family_id=str(family_id), doc_id=rid
+                        )
+                        changed += 1
+                    continue
                 if backend_idx is not None and row[backend_idx] != BACKEND_DB:
                     old_ref = row[ref_idx]
-                    if not old_ref:
+                    if not old_ref:  # fs-flagged but no blob (shouldn't happen) — nothing to do
                         continue
-                    raw_ct = await store.get(old_ref)
-                    plaintext = decrypt_with_file_dek(
-                        old_file_dek, raw_ct, family_id=str(family_id), doc_id=rid
-                    )
+                    raw_blob = await store.get(old_ref)
+                    plaintext = old.decrypt(raw_blob, context=aad)
                     fresh_ref = new_ref(family_id)
                     await store.put(
                         fresh_ref,
-                        encrypt_with_file_dek(
-                            fresh_file_dek, plaintext, family_id=str(family_id), doc_id=rid
-                        ),
+                        new.encrypt(plaintext, context=aad, private=_is_private_slot(raw_blob)),
                     )
                     new_refs.append(fresh_ref)
                     stale_refs.append(old_ref)
@@ -505,43 +571,18 @@ async def _reencrypt_model(
                     changed += 1
                 else:
                     blob = row[attr_idx]
-                    if not blob:
+                    if not blob:  # None or b"" — nothing to re-encrypt
                         continue
-                    plaintext = decrypt_with_file_dek(
-                        old_file_dek, blob, family_id=str(family_id), doc_id=rid
-                    )
-                    values[f.attr] = encrypt_with_file_dek(
-                        fresh_file_dek, plaintext, family_id=str(family_id), doc_id=rid
+                    values[f.attr] = new.encrypt(
+                        old.decrypt(blob, context=aad),
+                        context=aad,
+                        private=_is_private_slot(blob),
                     )
                     changed += 1
-                continue
-            if backend_idx is not None and row[backend_idx] != BACKEND_DB:
-                old_ref = row[ref_idx]
-                if not old_ref:  # fs-flagged but no blob (shouldn't happen) — nothing to do
-                    continue
-                raw_blob = await store.get(old_ref)
-                plaintext = old.decrypt(raw_blob, context=aad)
-                fresh_ref = new_ref(family_id)
-                await store.put(
-                    fresh_ref,
-                    new.encrypt(plaintext, context=aad, private=_is_private_slot(raw_blob)),
+            if values:
+                await session.execute(
+                    update(spec.model).where(spec.model.id == rid).values(**values)
                 )
-                new_refs.append(fresh_ref)
-                stale_refs.append(old_ref)
-                values[f.ref_col] = fresh_ref
-                changed += 1
-            else:
-                blob = row[attr_idx]
-                if not blob:  # None or b"" — nothing to re-encrypt
-                    continue
-                values[f.attr] = new.encrypt(
-                    old.decrypt(blob, context=aad),
-                    context=aad,
-                    private=_is_private_slot(blob),
-                )
-                changed += 1
-        if values:
-            await session.execute(update(spec.model).where(spec.model.id == rid).values(**values))
     return changed
 
 
@@ -597,22 +638,22 @@ async def _rewrap_shared_ceks(
         (SharedRecord.cek_wrapped_owner, SharedRecord.owner_family_id),
         (SharedRecord.cek_wrapped_recipient, SharedRecord.recipient_family_id),
     ):
-        rows = (
-            await session.execute(select(SharedRecord.id, column).where(family_col == family_id))
-        ).all()
-        for sid, wrapped in rows:
-            if not wrapped:
-                continue
-            aad = field_aad("cek", sid, column.key)
-            rewrapped = new.encrypt(
-                old.decrypt(wrapped, context=aad),
-                context=aad,
-                private=_is_private_slot(wrapped),
-            )
-            await session.execute(
-                update(SharedRecord).where(SharedRecord.id == sid).values({column: rewrapped})
-            )
-            changed += 1
+        async with _streamed(
+            session, select(SharedRecord.id, column).where(family_col == family_id)
+        ) as rows:
+            async for sid, wrapped in rows:
+                if not wrapped:
+                    continue
+                aad = field_aad("cek", sid, column.key)
+                rewrapped = new.encrypt(
+                    old.decrypt(wrapped, context=aad),
+                    context=aad,
+                    private=_is_private_slot(wrapped),
+                )
+                await session.execute(
+                    update(SharedRecord).where(SharedRecord.id == sid).values({column: rewrapped})
+                )
+                changed += 1
     return changed
 
 
@@ -1381,6 +1422,29 @@ async def _call(pacer: OperatorPacer | None, operation: Callable[[], Any]) -> An
     return await (pacer.call(operation) if pacer is not None else operation())
 
 
+async def _unwrap_or_none(
+    kms: KMS, pacer: OperatorPacer | None, wrapped: bytes, **context: Any
+) -> bytes | None:
+    """The key or secret, or None when this KMS says the bytes are not one of its wraps. Any
+    other failure is an outage or a misconfiguration, and propagates."""
+    # Every supported KMS envelope is at least a 12-byte nonce (Vault's ASCII envelope is
+    # longer). Reject truncation before a remote KMS call.
+    if len(wrapped) < 12:
+        return None
+    if isinstance(kms, VaultKMS) and not wrapped.isascii():
+        return None  # Vault's own wraps are ASCII; it can't be offered any other
+    try:
+        return bytes(await _call(pacer, partial(kms.unwrap_async, wrapped, **context)))
+    except Exception as exc:
+        if not is_integrity_failure(exc):
+            raise
+        return None
+
+
+async def opens_wrap(kms: KMS, wrapped: bytes, *, aad: bytes) -> bool:
+    return await _unwrap_or_none(kms, None, wrapped, aad=aad) is not None
+
+
 async def _totp_snapshot(session: AsyncSession) -> _Snapshot:
     rows = await session.execute(
         select(User.id, User.totp_secret, User.totp_pending_secret)
@@ -1398,8 +1462,6 @@ async def _totp_snapshot(session: AsyncSession) -> _Snapshot:
 async def _prepare_totp(
     session: AsyncSession, old_kms: KMS, new_kms: KMS, pacer: OperatorPacer | None
 ) -> _Prepared:
-    import httpx
-
     snapshot = await _totp_snapshot(session)
     # The read ends here: every KMS call (and every wait) below runs with no transaction.
     await session.commit()
@@ -1412,21 +1474,10 @@ async def _prepare_totp(
         except (binascii.Error, ValueError):
             skipped += 1
             continue
-        # Every supported KMS envelope is at least a 12-byte nonce; reject truncation
-        # before a remote KMS call.
-        if len(wrapped) < 12:
-            skipped += 1
-            continue
-        try:
-            secret = await _call(pacer, partial(old_kms.unwrap_async, wrapped, aad=aad))
-        except InvalidTag:
-            skipped += 1
-            continue
-        except httpx.HTTPStatusError as exc:
-            # The key service answers an undecryptable wrap with 400; anything else
-            # (401, 5xx, …) is an outage or misconfiguration, not a legacy secret.
-            if exc.response.status_code != 400:
-                raise
+        if await _unwrap_or_none(new_kms, pacer, wrapped, aad=aad) is not None:
+            continue  # moved by an earlier run
+        secret = await _unwrap_or_none(old_kms, pacer, wrapped, aad=aad)
+        if secret is None:
             skipped += 1
             continue
         rewrapped = await _call(pacer, partial(new_kms.wrap_async, secret, aad=aad))
@@ -1506,18 +1557,15 @@ async def _prepare_inbound(
         except (binascii.Error, ValueError):
             skipped += 1
             continue
-        # Every supported KMS envelope is at least a 12-byte nonce (Vault's ASCII
-        # envelope is longer). Reject truncation before a remote KMS call.
-        if len(wrapped) < 12:
+        if await _unwrap_or_none(new_kms, pacer, wrapped, aad=aad, owner_id=owner) is not None:
+            continue  # moved by an earlier run
+        frame = await _unwrap_or_none(old_kms, pacer, wrapped, aad=aad, owner_id=owner)
+        if frame is None:
             skipped += 1
             continue
         try:
-            frame = await _call(
-                pacer,
-                partial(old_kms.unwrap_async, wrapped, aad=aad, owner_id=owner),
-            )
             token_from_frame(frame)
-        except (InvalidTag, InvalidTokenFrame):
+        except InvalidTokenFrame:
             skipped += 1
             continue
         rewrapped = await _call(pacer, partial(new_kms.wrap_async, frame, aad=aad, owner_id=owner))
@@ -1590,11 +1638,16 @@ async def _prepare_integrations(
         aad = kms_credential_aad(row_id)
         try:
             wrapped, sealed = split_kms_credential(blob)
-            key = await _call(pacer, partial(old_kms.unwrap_async, wrapped, aad=aad))
-        except (ValueError, InvalidTag):
+        except ValueError:
             skipped += 1
             continue
-        rewrapped = await _call(pacer, partial(new_kms.wrap_async, bytes(key), aad=aad))
+        if await _unwrap_or_none(new_kms, pacer, wrapped, aad=aad) is not None:
+            continue  # moved by an earlier run
+        key = await _unwrap_or_none(old_kms, pacer, wrapped, aad=aad)
+        if key is None:
+            skipped += 1
+            continue
+        rewrapped = await _call(pacer, partial(new_kms.wrap_async, key, aad=aad))
         new_values[row_id] = join_kms_credential(rewrapped, sealed)
     return snapshot, new_values, skipped
 
@@ -1621,24 +1674,47 @@ async def _apply_integrations(
         await session.flush()
 
 
+class SkippedCredentials(Exception):
+    """Some credentials open under neither key. Raised before anything is saved."""
+
+    def __init__(self, counts: dict[str, int]) -> None:
+        super().__init__(f"credentials open under neither key: {counts}")
+        self.counts = counts
+
+
 async def rewrap_all(
-    session: AsyncSession, old_kms: KMS, new_kms: KMS, *, pacer: OperatorPacer | None = None
+    session: AsyncSession,
+    old_kms: KMS,
+    new_kms: KMS,
+    *,
+    pacer: OperatorPacer | None = None,
+    accept_skipped: bool = True,
 ) -> dict[str, int]:
     """Rotate the KMS master key: re-wrap EVERYTHING the master key protects — family DEKs
     AND stored TOTP secrets AND Email-in address tokens AND the keys of TNO v3 connector
     credentials — from ``old_kms`` to ``new_kms``. Keys DERIVED from the KHS seed are not
     here: ``rewrap-master`` refuses unless ``DM_KHS_SEED`` pins them.
-    Family DEKs commit individually and resume on retry. TOTP and address tokens are BOTH
-    prepared outside any transaction first (a paced wait never holds a lock), then
-    applied in the one remaining transaction with zero KMS calls; the caller commits it,
-    then swaps ``DM_MASTER_KEY`` and restarts. Keep ingress and workers stopped and retain
-    both keys until completion. Returns per-kind counts."""
-    families = await rewrap_all_families(session, old_kms, new_kms, pacer=pacer)
+    TOTP secrets, address tokens and connector keys are prepared first, outside any
+    transaction (a paced wait never holds a lock), so a key service that fails on one, or a
+    credential that opens under neither key without ``accept_skipped``, stops the change
+    before anything is saved. Family DEKs then commit individually and resume on retry. The
+    prepared values are applied in the one remaining transaction with zero KMS calls; the
+    caller commits it, then swaps ``DM_MASTER_KEY`` and restarts. Keep ingress and workers
+    stopped and retain both keys until completion. Returns per-kind counts: ``skipped`` opens
+    under neither key and is left as it is; what an earlier run moved is not counted."""
     totp = await _prepare_totp(session, old_kms, new_kms, pacer)
     inbound = await _prepare_inbound(session, old_kms, new_kms, pacer)
     integ_snapshot, integ_values, integ_skipped = await _prepare_integrations(
         session, old_kms, new_kms, pacer
     )
+    skipped = {
+        "totp_skipped": totp.skipped,
+        "inbound_skipped": inbound.skipped,
+        "integrations_skipped": integ_skipped,
+    }
+    if any(skipped.values()) and not accept_skipped:
+        raise SkippedCredentials({kind: count for kind, count in skipped.items() if count})
+    families = await rewrap_all_families(session, old_kms, new_kms, pacer=pacer)
     await _apply_totp(session, totp)
     await _apply_inbound(session, inbound)
     await _apply_integrations(session, integ_snapshot, integ_values)

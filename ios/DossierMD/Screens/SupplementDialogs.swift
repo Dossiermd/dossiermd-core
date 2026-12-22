@@ -14,42 +14,6 @@ fileprivate extension String {
     }
 }
 
-/// Shared sheet chrome for the supplement form dialogs (the `AlertDialog` → `.sheet`
-/// substitution): inline title, Cancel, and a validity-gated confirm over a scrollable column.
-private struct SuppDialogSheet<Content: View>: View {
-    let title: String
-    var saveLabel: String = "Save"
-    let valid: Bool
-    let onDismiss: () -> Void
-    let onSave: () -> Void
-    @ViewBuilder let content: () -> Content
-
-    var body: some View {
-        NavigationStack {
-            ScrollView {
-                ContentColumn {
-                    VStack(alignment: .leading, spacing: 8) { content() }
-                        .padding(16)
-                }
-            }
-            .background(Color.brandBackground)
-            .navigationTitle(title)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel", action: onDismiss)
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(saveLabel, action: onSave)
-                        .fontWeight(.semibold)
-                        .disabled(!valid)
-                }
-            }
-        }
-        .presentationDetents([.medium, .large])
-    }
-}
-
 // --- civil-date helpers (heatmap + course math; fixed UTC calendar, ISO in/out) -------------
 
 private let suppCivilCal: Calendar = {
@@ -434,7 +398,6 @@ struct AddSupplementDialog: View {
     // write itself stays on `submit`, so a corrected Save keeps the same create key.
     @StateObject private var submitState: RegimenSubmitState
     @State private var catalogParent: SupplementCatalogParent?
-    @State private var leaving = false
 
     // Shared supplement fields (prefilled from catalog or typed for custom).
     @State private var name = ""
@@ -528,28 +491,27 @@ struct AddSupplementDialog: View {
     private var asNeeded: Bool { schedule.pattern == "as_needed" }
     private var canSave: Bool { !name.trimmed.isEmpty && privacyReady && !submit.editsLocked && (draftMode || !offline.offline) && dose.parsed != nil && (!isCourse || parseCourseDays(courseDays) != nil) && nutrientEdits.values.allSatisfy { amountError($0) == nil } && scheduleProblem(schedule) == nil && pendingRefusal(submitState.timingRefusal, schedule) == nil && (draftMode || !supplyBlocksSave(supply, form: supplyForm, asNeeded: asNeeded)) }
 
-    private func close() {
-        guard !submit.saving else { return }
-        if submit.snapshot != nil { leaving = true } else { onDismiss() }
-    }
-
     var body: some View {
-        SuppDialogSheet(
+        DialogSheet(
             title: regimenVocabulary(kind).add,
-            saveLabel: submit.saving ? "Saving…" : regimenVocabulary(kind).add,
+            saveLabel: regimenVocabulary(kind).add,
             valid: canSave,
-            onDismiss: close,
-            onSave: save
-        ) {
             // A failed add keeps the sheet open with every field intact.
+            busy: submit.saving,
+            error: submit.error,
+            blockedReason: draftMode ? nil : networkFormBlockReason(offline: offline.offline),
+            editsLocked: submit.editsLocked,
+            unresolved: submit.snapshot != nil,
             // A typed timing refusal is answered by a choice in the editor, never a resend of the
             // refused bytes: no Retry while it is pending.
-            FormActionMessage(error: submit.error, blockedReason: networkFormBlockReason(offline: offline.offline),
-                onRetry: submit.canRetry && !submitState.lastFailureWasRefusal ? { if let snapshot = submit.snapshot { send(snapshot) } } : nil,
-                failureRevision: submit.failureRevision,
-                // Start new keeps the parked parent: the next Save reuses its key only for an
-                // identical body (nextCatalogParentKey).
-                onStartNewAfterReview: submit.phase == .PARKED ? { submit.startNewAfterReview() } : nil)
+            onRetry: submit.canRetry && !submitState.lastFailureWasRefusal ? { if let snapshot = submit.snapshot { send(snapshot) } } : nil,
+            failureRevision: submit.failureRevision,
+            // Start new keeps the parked parent: the next Save reuses its key only for an
+            // identical body (nextCatalogParentKey).
+            onStartNewAfterReview: submit.phase == .PARKED ? { submit.startNewAfterReview() } : nil,
+            onDismiss: onDismiss,
+            onSave: save
+        ) {
             Group {
                 if !reopened {
                     ChipRow(
@@ -569,11 +531,6 @@ struct AddSupplementDialog: View {
             }
             .disabled(submit.editsLocked)
         }
-        .confirmationDialog("This save hasn't been confirmed. Leave this form?", isPresented: $leaving, titleVisibility: .visible) {
-            Button("Leave form", role: .destructive, action: onDismiss)
-            Button("Keep editing", role: .cancel) {}
-        } message: { Text("Check your saved history before starting a new entry.") }
-        .interactiveDismissDisabled(submit.saving || submit.snapshot != nil)
         // Seed "Keep private" from the unit's default_private, bounded by the read deadline. Draft
         // mode has none to seed.
         .task(id: familyId) {
@@ -1180,10 +1137,13 @@ struct EditSupplementDialog: View {
     }
 
     var body: some View {
-        SuppDialogSheet(
+        DialogSheet(
             title: supplement.kind == "medication" ? "Edit medication" : "Edit supplement",
-            saveLabel: submitState.busy ? "Saving…" : "Save",
             valid: valid,
+            busy: submitState.busy,
+            // A typed timing refusal also targets its slot below.
+            error: submitState.error,
+            failureRevision: submitState.failureRevision,
             onDismiss: {
                 guard !submitState.busy else { return }
                 submitState.retire()
@@ -1205,8 +1165,6 @@ struct EditSupplementDialog: View {
                 }
             }
         ) {
-            // The failure sits with the form; a typed timing refusal also targets its slot below.
-            FormActionMessage(error: submitState.error, failureRevision: submitState.failureRevision)
             Field("Name", text: $fields.name)
             RegimenDoseFields(value: $fields.dose)
             // A supplement's question, not a medication's — as on the add form (web and android
