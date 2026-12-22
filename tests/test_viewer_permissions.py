@@ -226,7 +226,8 @@ async def test_every_family_mutation_is_viewer_403(client, *, mail):
     walked = 0
     retired_seen = set()
     for path, ops in spec["paths"].items():
-        if "{family_id}" not in path:
+        # The operator console is another realm: a patient's token is a 401 there.
+        if "{family_id}" not in path or path.startswith("/admin/"):
             continue
         for method in ("post", "put", "patch", "delete"):
             op = ops.get(method)

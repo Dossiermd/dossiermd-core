@@ -1,6 +1,7 @@
 import { Search } from "lucide-react";
 import { useState } from "react";
 import { PageHeader } from "@/components/AdminShell";
+import { OwnerlessFamilies } from "@/components/OwnerlessFamilies";
 import { toast } from "@/components/Toast";
 import {
   Badge, Button, Card, EmptyState, Field, Input, Modal, Spinner, Textarea,
@@ -112,6 +113,7 @@ export function PatientUsersPage() {
           </Card>
         )}
       </div>
+      {canErase && data && <OwnerlessFamilies refresh={data} />}
       {loading && <Spinner />}
       {error && <EmptyState title="Couldn't load users" hint={error} />}
       {data && data.length === 0 && <EmptyState title="No users found" />}

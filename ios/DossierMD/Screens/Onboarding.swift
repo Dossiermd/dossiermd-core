@@ -302,7 +302,9 @@ struct GettingStartedCard: View {
             .sheet(
                 isPresented: Binding(
                     get: { wizard != nil && !closed },
-                    set: { presented in if !presented { requestDismiss() } }
+                    // Only a dismiss the person started asks first: the sheet closing after
+                    // `finish` reports here too, and must not leave a stale prompt for a reopen.
+                    set: { presented in if !presented && !closed { requestDismiss() } }
                 )
             ) {
                 if let data = wizard {

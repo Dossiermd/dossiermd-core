@@ -12,7 +12,7 @@ import ConfigGenerator from "@site/src/components/generator/ConfigGenerator";
 
 [Install DossierMD on a server](install-on-a-server.md) runs `compose.selfhost.yml`, which reads
 your choices and secrets from one file, `.env`. Choose below how you want to run DossierMD: from
-the published images or from images you build, on the internet or on a private network, with AI on
+the published images or from images you build, on a private network or on the internet, with AI on
 this server, on your own model server or at a cloud provider, and with or without malware
 scanning. The builder writes:
 
@@ -27,10 +27,12 @@ sets.
 The page runs entirely in your browser. It sends nothing to any server and stores nothing, and it
 does not make your secrets: it shows the commands that do.
 
-:::warning[Decide who can reach the server first]
-We recommend a private installation: one your family reaches on your home network or through a
-private tunnel, with no port open to the internet. Read [Keep your installation
-private](keep-your-installation-private.md), then answer **Who can reach it** below.
+:::danger[Never put DossierMD on the public internet]
+We strongly advise you to keep it on your home network, and to use a VPN such as Tailscale or
+WireGuard when you are away. It holds your family's health records, and on the internet anyone can
+try its sign-in page and use any fault found in it. The builder's default
+answers keep the server private. [Keep your installation private](keep-your-installation-private.md)
+explains how, and what works differently.
 :::
 
 <ConfigGenerator />
