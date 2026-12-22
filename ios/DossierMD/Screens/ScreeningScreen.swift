@@ -51,7 +51,10 @@ struct ScreeningScreen: View {
                 // An empty appointment list is valid input: preventive recommendations still apply.
                 switch events {
                 case .loading: CenteredLoader()
-                case .failed: PollReadError(message: "Couldn't load this person's appointments, so what is due can't be worked out.", checking: false) { refresh += 1 }
+                case .failed: PollReadError(message: member.is_deceased
+                    ? "Couldn't load this person's appointments, so past screenings can't be shown."
+                    : "Couldn't load this person's appointments, so what is due can't be worked out.", checking: false) { refresh += 1 }
+                case .loaded(let list) where member.is_deceased: past(member: member, list: list)
                 case .loaded(let list): plan(member: member, list: list, editable: editable)
                 }
             } else {
@@ -59,7 +62,7 @@ struct ScreeningScreen: View {
             }
         }
         .loadTask(id: "events|\(memberId)|\(refresh)", session: session, flags: ["screening"], into: $events) {
-            try await repo.api.events(fid, memberId: memberId)
+            try await repo.api.events(fid, memberId: memberId, start: SCREENING_EVENTS_START)
         }
         .loadTask(id: "hereditary|\(memberId)|\(refresh)", session: session, flags: ["screening", "family_history"], into: $hereditary) {
             try await repo.api.hereditaryRisk(fid, memberId)
@@ -75,6 +78,18 @@ struct ScreeningScreen: View {
                     refresh += 1
                 }
                 .id("\(fid)|\(memberId)|\(def.key)|\(draftRevisions[def.key, default: 0])")
+            }
+        }
+    }
+    /// Family history only tightens a plan, and someone who has died has none.
+    /// Past checks come from the whole catalogue, the ones tied to a condition included.
+    @ViewBuilder private func past(member: MemberDto, list: [EventOut]) -> some View {
+        let past = screeningPlan(member, list, [], today(), SCREENINGS).filter { $0.state == .PAST }
+        MutedText(hasDiedLine(member.display_name))
+        SectionCard("Past screenings") {
+            if past.isEmpty { MutedText(NO_PAST_SCREENINGS) }
+            ForEach(past, id: \.def.key) { p in
+                ScreeningRowItem(p: p, editable: false) {}
             }
         }
     }
@@ -144,6 +159,7 @@ private func screeningStateLabel(_ state: ScreeningState) -> String {
     case .DUE: return "Due"
     case .SCHEDULED: return "Scheduled"
     case .DONE: return "Up to date"
+    case .PAST: return "Done"
     case .NO_RECORD: return "Nothing recorded"
     case .NOT_APPLICABLE: return ""
     }

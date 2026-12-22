@@ -10,6 +10,7 @@ and consent; revoking always works.
 from __future__ import annotations
 
 import uuid
+from collections import Counter
 from datetime import UTC, datetime
 from typing import Any
 
@@ -122,25 +123,18 @@ async def _freeze(session: AsyncSession, current: CurrentUser, family_id: uuid.U
 
 
 async def _grant_rows(session: AsyncSession, user_id: uuid.UUID) -> list[McpGrantOut]:
-    now = datetime.now(UTC)
+    until = {grant.id: at for grant, at in await tokens.live_grants(session, user_id)}
     rows = (
         await session.execute(
             select(McpGrant, Family.name, McpClient)
             .join(Family, Family.id == McpGrant.family_id)
             .outerjoin(McpClient, McpClient.id == McpGrant.client_id)
-            .where(McpGrant.user_id == user_id, McpGrant.revoked_at.is_(None))
+            .where(McpGrant.id.in_(until))
             .order_by(McpGrant.created_at.desc(), McpGrant.id)
         )
     ).all()
     out = []
     for grant, family_name, client in rows:
-        if await tokens.grant_outlived_membership(session, grant):
-            continue  # left (and maybe rejoined) since: it can never be used again
-        expires_at = None
-        if client is None:
-            expires_at = await tokens.live_connector_expiry(session, grant.id, now)
-            if expires_at is None:
-                continue  # its one token has ended: nothing left to show or revoke
         out.append(
             McpGrantOut(
                 id=grant.id,
@@ -153,7 +147,7 @@ async def _grant_rows(session: AsyncSession, user_id: uuid.UUID) -> list[McpGran
                 kind="connector" if client is None else "oauth",
                 created_at=grant.created_at,
                 last_used_at=grant.last_used_at,
-                expires_at=expires_at,
+                expires_at=until[grant.id] if client is None else None,
             )
         )
     return out
@@ -261,11 +255,18 @@ async def view_mcp_authorization(
     login can connect."""
     await admit_mcp_manage(redis, current.user_id)
     pending, client = await oauth.pending_request(session, redis, handle)
+    host = clients.redirect_host(pending.redirect_uri)
+    connected = Counter(
+        grant.family_id
+        for grant, _ in await tokens.live_grants(session, current.user_id)
+        if grant.redirect_host == host
+    )
     families = [
         McpAuthorizeFamilyOut(
             id=family_id,
             name=name,
             can_write=await user_can_write(session, current.user_id, family_id),
+            existing_connections=connected[family_id],
         )
         for family_id, name in await _connectable(session, current.user_id)
     ]
@@ -273,7 +274,7 @@ async def view_mcp_authorization(
         client_name=client.client_name,
         client_kind="metadata_document" if client.kind == "cimd" else "registered",
         client_host=clients.client_host(client),
-        redirect_host=clients.redirect_host(pending.redirect_uri),
+        redirect_host=host,
         scope_requested="write" if pending.scope == "write" else "read",
         families=families,
     )
@@ -322,9 +323,7 @@ async def decide_mcp_authorization(
     scope = decision.scope
     if scope == "write" and not await user_can_write(session, current.user_id, decision.family_id):
         raise _role_read_only()
-    await oauth.check_approval(
-        session, pending, user_id=current.user_id, family_id=decision.family_id
-    )
+    await oauth.check_approval(session, pending, user_id=current.user_id)
     # Spent only now: a refusal above (401/403/404/409/428) leaves the request usable until its
     # TTL. The store call is bounded (1 s) while the family and credential locks are held.
     spent = await oauth.consume_request(redis, handle)

@@ -4,7 +4,6 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import com.dossiermd.ui.design.UNDO_WINDOW_MS
 import java.time.LocalDate
-import com.dossiermd.data.SupplementOut
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -52,7 +51,7 @@ class QuickDoseVisibleOnChecklistTest {
 
     private fun intake(id: String) = """{"id":"srv-$id","supplement_id":"$id","member_id":"mem-1","taken_on":"2026-09-07","taken_at":"2026-09-07T08:00:00Z"}"""
 
-    private fun logViaSheet(name: String, id: String, onOpenItem: (SupplementOut) -> Unit = {}) {
+    private fun logViaSheet(name: String, id: String, onOpenItem: OpenRegimen = { _, _, _ -> }) {
         val vm = testViewModel(api.repository())
         compose.renderScreen {
             SupplementsScreen(vm, testSession(), kind = "medication", preselectMemberId = "mem-1", day = day,
@@ -84,7 +83,7 @@ class QuickDoseVisibleOnChecklistTest {
 
     @Test fun aLoggedSupplementRowOpensItsOwnRegimen() {
         var opened: String? = null
-        logViaSheet("Vitamin D", "vitd", onOpenItem = { opened = it.id })
+        logViaSheet("Vitamin D", "vitd", onOpenItem = { _, _, id -> opened = id })
         compose.waitUntil(20_000) { heading().fetchSemanticsNodes().isNotEmpty() }
         compose.onNodeWithContentDescription("Open Vitamin D", substring = true, useUnmergedTree = true).performClick()
         compose.waitForIdle()

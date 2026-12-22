@@ -50,7 +50,6 @@ export function RouteFocusProvider({ children, regionRef }: {
   const [revision, setRevision] = useState(0);
   const previousPath = useRef(pathname);
   const pending = useRef(false);
-  const waitingOnHeading = useRef(false);
   const holds = useRef(new Set<object>());
   // Focus as the transition began; only a regionRef consumer reads it (destinationOwnsFocus).
   const transitionFocus = useRef<Element | null>(null);
@@ -80,18 +79,16 @@ export function RouteFocusProvider({ children, regionRef }: {
     const token = {}; holds.current.add(token);
     return (discard = false) => {
       if (!holds.current.delete(token)) return;
-      if (discard) { pending.current = false; waitingOnHeading.current = false; }
+      if (discard) pending.current = false;
       wake();
     };
   }, [wake]);
-  const discardHeadingFocus = useCallback(() => { pending.current = false; waitingOnHeading.current = false; }, []);
+  const discardHeadingFocus = useCallback(() => { pending.current = false; }, []);
   const register = useCallback((node: HTMLHeadingElement | null, previous: HTMLHeadingElement | null) => {
     if (!node && headingRef.current !== previous) return;
-    // A slow route may replace the fallback, but must not steal a draft's new focus.
-    if (node && waitingOnHeading.current) {
-      pending.current = document.activeElement === shellHeading.current;
-      waitingOnHeading.current = false;
-    }
+    // A slow route's heading replaces the fallback, so it takes over focus the fallback holds,
+    // also when a dialog put it there on closing. Focus anywhere else (a draft) stays.
+    if (node && shellHeading.current && document.activeElement === shellHeading.current) pending.current = true;
     headingRef.current = node;
     fallbackRef.current = node ?? shellHeading.current;
     setHeading(node);
@@ -106,7 +103,6 @@ export function RouteFocusProvider({ children, regionRef }: {
     previousPath.current = pathname;
     transitionFocus.current = document.activeElement;
     pending.current = true;
-    waitingOnHeading.current = false;
     wake();
   }, [pathname, wake]);
   useEffect(() => {
@@ -116,19 +112,16 @@ export function RouteFocusProvider({ children, regionRef }: {
       // Ordinary route dialogs can also own focus; no polling or DOM-wide heading search.
       if (document.querySelector('[role="dialog"][data-state="open"]')) {
         pending.current = false;
-        waitingOnHeading.current = false;
         return;
       }
       if (destinationOwnsFocus(regionRef?.current, transitionFocus.current, [headingRef.current, shellHeading.current])) {
         pending.current = false;
-        waitingOnHeading.current = false;
         return;
       }
       const target = focusFirstAvailable([headingRef.current, shellHeading.current]);
       if (target) {
         target.scrollIntoView({ block: "nearest", behavior: "instant" });
         pending.current = false;
-        waitingOnHeading.current = target === shellHeading.current;
       }
     });
     return () => cancelAnimationFrame(frame);
