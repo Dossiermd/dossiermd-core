@@ -174,14 +174,24 @@ def _wait_listening(port: int, child: subprocess.Popen[bytes], timeout: float) -
     raise SystemExit(f"nothing listened on port {port} after {timeout:.0f} s")
 
 
+def cli_command(args: list[str], env: Mapping[str, str]) -> tuple[list[str], dict[str, str]]:
+    """An operator command with the API's settings, or with ``exec`` any program with none of
+    them: the files an operator command writes are private to the API's user, and root in this
+    container may not read them."""
+    if args[0] == "exec":
+        return args[1:], {**_pick(env, BASE), "HOME": "/home/appuser"}
+    return ["/opt/venv/bin/python", "-m", "app.cli", *args], app_env(env, "api")
+
+
 def cli(args: list[str]) -> int:
-    """An operator command (python -m app.cli), as the API's user with the API's settings."""
-    return subprocess.run(  # noqa: S603 - fixed argv, operator's own CLI arguments, no shell
-        ["/usr/local/bin/python", "-m", "app.cli", *args],
+    """Run one command as the API's user."""
+    argv, env = cli_command(args, os.environ)
+    return subprocess.run(  # noqa: S603 - the operator's own command, no shell
+        argv,
         user=APP_USER,
         group=APP_USER,
         extra_groups=[],
-        env=app_env(dict(os.environ), "api"),
+        env=env,
         cwd="/srv",
         check=False,
     ).returncode
@@ -209,12 +219,13 @@ def main() -> int:
     signal.signal(signal.SIGTERM, on_signal)
     signal.signal(signal.SIGINT, on_signal)
     try:
-        # The edge first: once Caddy holds 80 and 443, no other user in the container can bind
-        # them (the container lets every user bind ports from 80 up).
+        # The edge first: once Caddy holds 80, 443 and 7402, no other user in the container can
+        # bind them (the container lets every user bind ports from 80 up).
         edge = _start(argv["edge"], EDGE_USER, edge_env(env), "/")
         running.append(edge)
         _wait_listening(80, edge, 60)
         _wait_listening(443, edge, 60)
+        _wait_listening(7402, edge, 60)
         kms = _start(argv["kms"], KMS_USER, kms_env(env), "/opt/kms")
         running.append(kms)
         _wait_ready(KMS_URL, kms, 60)
