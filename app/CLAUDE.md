@@ -395,7 +395,10 @@ Three distinct guarantees — keep them distinct (`devdocs/docs/how-to/self-host
   `runner.py` reuses the parser runner's staged `parser_runner/runtime.py` isolation controls,
   reserves ciphertext spool capacity and independently revalidates the child's
   graph before the same atomic apply. CLI admission precedes the destination
-  Session and whole-restore timeout; no same-UID production fallback exists.
+  Session and whole-restore timeout; no same-UID production fallback exists,
+  except the Compose `restore-runner` (ADR-0072): `SocketRestoreRunner` speaks the
+  same frames over a Unix socket to `restore_runner/sidecar.py`, a network-less,
+  same-UID container whose first process serves one worker and then exits.
   `preflight_backup` streams bounded ciphertext/JSON in one refreshed snapshot;
   FS/S3 objects and DB document columns stream in chunks. Actual runtime and
   frozen/largest-corpus resource/recovery gates remain owner release evidence.

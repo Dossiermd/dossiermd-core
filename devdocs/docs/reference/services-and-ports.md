@@ -121,10 +121,17 @@ The scanner's signature updater, started with the `scan` profile. It runs `fresh
 
 A one-shot helper, run with `docker compose --profile setup run --rm ollama-pull`. It starts a temporary Ollama server on the `ollama_models` volume and pulls `llama3.2:3b`, plus `DM_AI_VISION_MODEL` when that is set. It is the only model-related container with internet access, and it never sees health data. Run it again when you change the chat or vision model.
 
+### `restore-runner`
+
+Started with the `restore` profile, only when the `restore` job runs. It checks an untrusted backup file before a restore writes any of it ([`restore_runner/`](gh:restore_runner/)). It has no network at all, no environment, no keys and no database, runs read-only as a non-root user with all capabilities dropped, and is capped at one CPU, 2.5 GiB of memory with no swap and 32 processes. It serves one connection on a Unix socket in the `restore-socket` volume, then exits, which ends every process in the container. See [ADR-0072](/adr/0072-compose-restore-runner).
+
+### `restore`
+
+A one-shot job, run with `docker compose --profile restore run --rm restore --in /restore/<file>`. It is the worker's container running `python -m app.cli restore`, with the backup folder (`DM_RESTORE_DIR`, default `./restore`) mounted read-only at `/restore` and a disk-backed spool in an unnamed volume that `run --rm` removes with the job. See [Back up and restore](../how-to/self-hosting/back-up-and-restore.md#restore-a-family-from-an-encrypted-backup).
+
 ### Not in the Compose file
 
 - **Parser runner.** The restricted document parser ([`parser_runner/`](gh:parser_runner/)) is not in `docker-compose.yml`. With `DM_PARSER_RUNNER_URL` empty, the API has no runner to call, so document text extraction is unavailable. `compose.selfhost.yml` runs it as the `parser-runner` sidecar. See [Uploaded files, parsing and malware scanning](../explanation/security/files-and-scanning.md).
-- **Restore runner.** The bounded restore child ([`restore_runner/`](gh:restore_runner/)) is an operator-side image used by `python -m app.cli restore`. See `DM_RESTORE_RUNNER_IMAGE` in [Configuration settings](./configuration.md#backup-and-restore).
 
 ## Networks
 
@@ -179,6 +186,7 @@ flowchart LR
 | `api-tmp` | `api` | Disk-backed `/tmp` for spooled uploads and archives |
 | `worker-tmp` | `worker` | Disk-backed `/tmp` for bulk catalogue imports |
 | `ollama_models` | `ollama`, `ollama-pull` | Downloaded language models |
+| `restore-socket` | `restore-runner`, `restore` | The restore runner's socket, in memory (64 KiB) |
 | `clamav_db` | `clamav` | Virus signature database |
 | `edge_data`, `edge_config` | `edge` | Caddy's state |
 | `web_node_modules`, `admin_node_modules` | the frontend dev servers | Installed npm packages |
