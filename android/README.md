@@ -75,6 +75,26 @@ persisted in DataStore and survives reinstalls. The 7-tap on the auth screen's v
 text opens the picker. A staging entry appears there only when the build names its host
 (`mm.stagingHost` in `local.properties`, or `-Pmm.stagingHost=...`).
 
+## Dependency checksums
+
+Gradle checks the SHA-256 of every plugin and library it downloads against
+`gradle/verification-metadata.xml` and stops on a file that is missing there or differs. After
+changing a version (a Dependabot pull request included), add the new checksums from `android/`:
+
+```bash
+./gradlew --no-configuration-cache --write-verification-metadata sha256 \
+  lintDebug assembleDebug assembleRelease createDebugUnitTestCoverageReport verifyRoborazziDebug
+```
+
+Then read the diff: only the artifacts you meant to change, and what they pull in, should be new.
+A new `also-trust` line means the file published for a version already listed has changed: Gradle
+keeps the old checksum and trusts the new file beside it. Find out why before you commit it.
+
+Gradle records only the files your own computer needs. AGP's `aapt2` has one jar per operating
+system, so after an AGP bump add the other two by hand (`linux`, `osx`, `windows`); a test in
+`tests/test_build_tool_pins.py` fails while one is missing. For each, run
+`curl -sSfL https://dl.google.com/android/maven2/com/android/tools/build/aapt2/<version>/aapt2-<version>-<os>.jar | sha256sum`.
+
 ## AGP and Kotlin versions
 
 The project uses AGP's built-in Kotlin. The Compose compiler plugin version (the `kotlin` key in

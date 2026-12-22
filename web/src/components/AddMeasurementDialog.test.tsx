@@ -40,7 +40,7 @@ const state = vi.hoisted(() => ({
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock("@/lib/api", () => ({
   ApiError: class ApiError extends Error {
-    constructor(public status: number, message: string, public detail?: unknown) { super(message); }
+    constructor(public status: number, message: string, public detail?: unknown, public isApiResponse = false) { super(message); }
   },
   sessionEpoch: () => state.epoch,
   LOCAL_PHI_CLEARED_EVENT: "dm-local-phi-cleared",
@@ -1257,7 +1257,7 @@ it("a member switch clears the single form's typed values", () => {
 // A row that needs review (its key spent) is skipped, never a wall.
 it("a spent row is left for history review while the cursor finishes the others", async () => {
   const { ApiError: Err } = await import("@/lib/api");
-  state.createMeasurement.mockResolvedValueOnce({ id: "a" }).mockRejectedValueOnce(new Err(409, "conflict"))
+  state.createMeasurement.mockResolvedValueOnce({ id: "a" }).mockRejectedValueOnce(new Err(409, "conflict", undefined, true))
     .mockResolvedValue({ id: "c" });
   open({ initialMode: "day", defaultMetric: "heart_rate" });
   fireEvent.change(screen.getByLabelText("Date"), { target: { value: "2026-10-15" } });

@@ -71,6 +71,30 @@ export const Loading: Story = {
   },
 };
 
+/** The action failed: the dialog stays open and announces why, ready to try again. */
+export const Failed: Story = {
+  args: {
+    title: "Delete this entry?",
+    confirmLabel: "Delete",
+    destructive: true,
+    error: "Could not delete the entry. Try again.",
+  },
+  render: (args) => {
+    const [open, setOpen] = useState(true);
+    return (
+      <>
+        <Button onClick={() => setOpen(true)}>Open dialog</Button>
+        <ConfirmDialog {...args} open={open} onOpenChange={setOpen} />
+      </>
+    );
+  },
+  play: async () => {
+    const body = within(document.body);
+    await expect(await body.findByRole("alert")).toHaveTextContent(/could not delete the entry/i);
+    await expect(body.getByRole("button", { name: "Delete" })).toBeEnabled();
+  },
+};
+
 /** Interaction test: open via the trigger, assert the portaled title is visible, then
  * confirm. The dialog content renders in a portal on document.body — queried there, not
  * in canvasElement. */
