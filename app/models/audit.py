@@ -302,6 +302,8 @@ class AuditAction(str, enum.Enum):
     # The first-owner setup link (`python -m app.cli bootstrap-owner`): issued, then used.
     owner_setup_issue = "owner_setup_issue"
     owner_setup_use = "owner_setup_use"
+    family_claim_issue = "family_claim_issue"
+    family_claim_use = "family_claim_use"
     # A super_admin changed the audit retention policy (fresh step-up).
     audit_retention_change = "audit_retention_change"
     feature_flag_create = "feature_flag_create"
@@ -480,6 +482,8 @@ _SECURITY_ACTIONS: frozenset[AuditAction] = frozenset(
         AuditAction.admin_factor_enroll,
         AuditAction.owner_setup_issue,
         AuditAction.owner_setup_use,
+        AuditAction.family_claim_issue,
+        AuditAction.family_claim_use,
         AuditAction.admin_food_sync,
         AuditAction.admin_food_import,
         AuditAction.admin_code_import,

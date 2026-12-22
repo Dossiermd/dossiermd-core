@@ -4199,5 +4199,17 @@
     "endpoint": "app.api.exercise.update_workout",
     "reason": "JSON/status metadata only; no file response. Exact resolved edges are sealed for this operation.",
     "regression": "tests/test_file_egress_inventory.py::test_non_file_exclusions_reject_new_byte_sinks"
+  },
+  "POST /family-claims/start": {
+    "edges": [],
+    "endpoint": "app.api.units.start_family_claim",
+    "reason": "JSON/status metadata only; no file response. Exact resolved edges are sealed for this operation.",
+    "regression": "tests/test_file_egress_inventory.py::test_non_file_exclusions_reject_new_byte_sinks"
+  },
+  "POST /family-claims/finish": {
+    "edges": [],
+    "endpoint": "app.api.units.finish_family_claim",
+    "reason": "JSON/status metadata only; no file response. Exact resolved edges are sealed for this operation.",
+    "regression": "tests/test_file_egress_inventory.py::test_non_file_exclusions_reject_new_byte_sinks"
   }
 }

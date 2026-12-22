@@ -3084,6 +3084,22 @@
     "classification": "I"
   },
   {
+    "path": "app/services/family_claim.py",
+    "function": "issue",
+    "action": "AuditAction.family_claim_issue",
+    "arguments": {},
+    "argument_class": "identity",
+    "classification": "I"
+  },
+  {
+    "path": "app/services/family_claim.py",
+    "function": "finish",
+    "action": "AuditAction.family_claim_use",
+    "arguments": {},
+    "argument_class": "identity",
+    "classification": "I"
+  },
+  {
     "path": "app/services/owner_setup.py",
     "function": "consume",
     "action": "AuditAction.owner_setup_use",

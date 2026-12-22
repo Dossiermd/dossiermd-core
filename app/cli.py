@@ -55,6 +55,10 @@ _RECOVERY_REISSUE_NOTICE = (
     "The recovery phrase still restores backups. Account recovery by phrase needs an owner "
     "to reissue the phrase in Settings → Security."
 )
+_CLAIM_LINK_NOTICE = (
+    "The restored family has no logins. Run `claim-link --family {family_id}` and send the link "
+    "to the person who should own it."
+)
 
 
 _RESTORE_INCOMPLETE = "error: restore replay is incomplete; run reapply-erasures before serving"
@@ -295,6 +299,7 @@ async def _restore(args: argparse.Namespace) -> None:
     # Success is announced only after the generation is verified complete.
     print(f"restored family {family_id}", file=sys.stderr)
     print(_RECOVERY_REISSUE_NOTICE, file=sys.stderr)
+    print(_CLAIM_LINK_NOTICE.format(family_id=family_id), file=sys.stderr)
     print(json.dumps(dataclasses.asdict(summaries[family_id]), indent=2, default=str))
 
 
