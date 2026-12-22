@@ -49,7 +49,7 @@ it("409 unreadable sleep is a read failure rather than empty", async () => {
   expect(screen.queryByText(/No sleep logged/)).toBeNull();
 });
 it("delete and Undo reconstruct device provenance and observations", async () => {
-  const e = { ...night(0, "device", 420), source: "device", source_app: "Oura", stages: [{ stage: "light", start: "2026-07-01T23:00:00Z", end: "2026-07-02T06:00:00Z" }] } as SleepEntry;
+  const e = { ...night(0, "device", 420), source: "device", source_app: "Oura", synced_night_of: "2026-07-03", stages: [{ stage: "light", start: "2026-07-01T23:00:00Z", end: "2026-07-02T06:00:00Z" }] } as SleepEntry;
   state.listSleep.mockResolvedValue([e]);
   state.deleteSleep.mockResolvedValue({});
   state.createSleep.mockResolvedValue(e);
@@ -59,7 +59,7 @@ it("delete and Undo reconstruct device provenance and observations", async () =>
   await waitFor(() => expect(state.undo).toBeTypeOf("function"));
   state.undo!();
   await waitFor(() => expect(state.createSleep).toHaveBeenCalled());
-  expect(state.createSleep.mock.calls[0][1]).toMatchObject({ duration_min: 420, duration_basis: "device", source_app: "Oura", journal: "Late coffee", stages: e.stages });
+  expect(state.createSleep.mock.calls[0][1]).toMatchObject({ duration_min: 420, duration_basis: "device", source_app: "Oura", synced_night_of: "2026-07-03", journal: "Late coffee", stages: e.stages });
 });
 
 it("keeps recorded quality useful when only one night has an asleep total", async () => {
