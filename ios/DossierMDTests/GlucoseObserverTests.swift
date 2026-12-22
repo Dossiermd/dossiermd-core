@@ -292,7 +292,8 @@ final class GlucoseObserverTests: XCTestCase {
 
     func testHealthKitGlucoseMappingKeepsNonCgmPrecisionWithoutMealMetadata() {
         let at = isoDate("2024-03-01T09:00:37Z").addingTimeInterval(0.123)
-        let quantity = HKQuantity(unit: HKUnit(from: "mmol/L"), doubleValue: 5.6)
+        let unit = HKUnit.moleUnit(with: .milli, molarMass: HKUnitMolarMassBloodGlucose).unitDivided(by: .liter())
+        let quantity = HKQuantity(unit: unit, doubleValue: 5.6)
         let raw = HKQuantitySample(type: HealthKitManager.bloodGlucoseType()!, quantity: quantity,
                                    start: at, end: at)
         let mapped = HealthKitManager.glucoseSample(raw)!

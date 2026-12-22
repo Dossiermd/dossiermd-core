@@ -650,6 +650,59 @@ final class HealthSyncCursorTests: XCTestCase {
         XCTAssertNil(tokens.healthSourceId())
     }
 
+    /// New tokens for the person already signed in (a security setting changed) are not a sign-out.
+    func testASyncThatOutlivesNewTokensForTheSameLoginKeepsItsCursor() async throws {
+        health.samples = [Self.reading]
+        let serve = Self.server()
+        RepoStubURLProtocol.respond { [self] request in
+            if request.url?.path.hasSuffix("/measurements/batch") == true {
+                try! tokens.save(TokenPair(access_token: "access-2", refresh_token: "refresh-2", token_type: "bearer"))
+            }
+            return serve(request)
+        }
+
+        _ = try await repo.syncHealth(session())
+
+        XCTAssertNotNil(tokens.lastSync())
+    }
+
+    /// The wipe got no answer, so it may have run: the next sync reads the year again and replaces
+    /// what is left, instead of reading three days and losing the rest.
+    func testAReimportWhoseWipeGotNoAnswerReadsTheYearAgain() async throws {
+        health.samples = [Self.reading]
+        tokens.setLastSync("2026-09-01T00:00:00Z")
+        let serve = Self.server()
+        let reached = PostCounter()
+        RepoStubURLProtocol.respond { request in
+            guard request.httpMethod == "DELETE" else { return serve(request) }
+            reached.count += 1
+            Thread.sleep(forTimeInterval: 0.5)
+            return Self.json(200, #"{"deleted":1}"#)
+        }
+        let reimport = Task { [self] in try await repo.resyncHealthFromScratch(session()) }
+        while reached.count == 0 { try await Task.sleep(nanoseconds: 10_000_000) }
+        reimport.cancel()
+        do { _ = try await reimport.value; XCTFail("cancelled") } catch {}
+        XCTAssertNil(tokens.lastSync())
+
+        _ = try await repo.syncHealth(session())
+        XCTAssertEqual(overwriteFlags(), [true])
+    }
+
+    /// The first person's cycle days are not sent on the next login's credentials.
+    func testACycleImportThatOutlivesASignOutSendsNoMoreDays() async throws {
+        health.cycle = [HcCycleDay(date: "2026-09-19", flow: "light"), HcCycleDay(date: "2026-09-20", flow: "medium")]
+        RepoStubURLProtocol.respond { [self] request in
+            if request.httpMethod == "GET" { return Self.json(200, "[]") }
+            switchLogin()
+            return Self.json(201, Self.cycleDay("2026-09-19"))
+        }
+
+        do { _ = try await importCycle(); XCTFail("the login had ended") } catch {}
+
+        XCTAssertEqual(RepoStubURLProtocol.requests(pathSuffix: "/cycle-logs", method: "POST").count, 1)
+    }
+
     // MARK: - cycle import outcome
 
     private static func cycleDay(_ date: String) -> String {

@@ -337,8 +337,8 @@ final class TokenStore: @unchecked Sendable {
         publish(); return true
     }
 
-    /// Which login this phone holds. Unlike [displayGeneration] it survives an app lock and unlock,
-    /// so work that may outlast one (a health upload) still finishes for the same person.
+    /// Which login this phone holds: it moves when one ends. Unlike [displayGeneration] it survives an
+    /// app lock and new tokens for the same person, so a long health upload still finishes for them.
     func loginGeneration() -> Int { mutation { loginCount } }
 
     /// Runs [publish] only while [expected] is still the login; throws once it has ended.
@@ -1189,7 +1189,6 @@ final class TokenStore: @unchecked Sendable {
             let raw = try writeCredentials(StoredCredentials(mode: "none", payload: next.encode(includeAccess: true)), durableTransition: {
                 reminderPublication.retireIdentity()
                 retireDurableIdentity()
-                loginCount += 1
             })
             record = next; installedItem = raw
             credentialsLoaded = true; credentialsUnavailable = false

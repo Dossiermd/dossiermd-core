@@ -2257,6 +2257,7 @@ final class DossierMDRepository: @unchecked Sendable {
         since: Date,
         until: Date
     ) async throws -> CycleImportResult {
+        let login = tokens.loginGeneration()
         let days = try await health.readCycleDays(since: since, until: until)
         if days.isEmpty { return CycleImportResult(found: 0, imported: 0) }
         let existingList = try await api.cycleLogs(familyId, memberId: memberId)
@@ -2271,6 +2272,8 @@ final class DossierMDRepository: @unchecked Sendable {
             // replays its receipt. Another import is a new request (the day is an upsert).
             // TWIN: Android importCycleFromHealthConnect.
             let idempotencyKey = UUID().uuidString
+            // Signed out meanwhile: the rest is not the next login's to send.
+            try tokens.withLogin(login)
             do {
                 _ = try await api.logCycle(
                     familyId,
@@ -2316,10 +2319,26 @@ final class DossierMDRepository: @unchecked Sendable {
         // `resyncHealthFromScratch`): a nil source id made the delete UNSCOPED (file imports wiped
         // too), and a swallowed delete let the sync re-post a year over the rows still there.
         let hcSourceId = try await ensureSource(session.activeFamilyId, memberId)
-        try await api.deleteMeasurementsBySource(
-            session.activeFamilyId, memberId: memberId, source: "health_app", sourceId: hcSourceId
-        )
-        try tokens.withLogin(login) { tokens.clearLastSync() }
+        // The cursor goes before the wipe: if this stops with the wipe unanswered, the next sync still
+        // reads the whole year back (replacing whatever was not wiped). Only a refusal restores it.
+        let cursor = tokens.lastSync()
+        try tokens.withLogin(login) {
+            tokens.clearLastSync()
+            UserDefaults.standard.set(true, forKey: Self.HEALTH_FIRST_SYNC_STARTED)
+        }
+        do {
+            try await api.deleteMeasurementsBySource(
+                session.activeFamilyId, memberId: memberId, source: "health_app", sourceId: hcSourceId
+            )
+        } catch {
+            if error is ApiError, let cursor {
+                try? tokens.withLogin(login) {
+                    tokens.setLastSync(cursor)
+                    UserDefaults.standard.removeObject(forKey: Self.HEALTH_FIRST_SYNC_STARTED)
+                }
+            }
+            throw error
+        }
         return try await syncHealth(session, login: login)
     }
 
@@ -2596,6 +2615,7 @@ final class DossierMDRepository: @unchecked Sendable {
         if let existing {
             id = existing.id
         } else {
+            try tokens.withLogin(login)
             id = try await api.registerHealthSource(
                 familyId,
                 HealthSourceCreate(
@@ -2632,8 +2652,10 @@ final class DossierMDRepository: @unchecked Sendable {
         _ drafts: [MeasurementCreate]
     ) async throws -> Int {
         guard !drafts.isEmpty else { return 0 }
+        let login = tokens.loginGeneration()
         let sourceId = try await ensureSource(familyId, memberId)
         for chunk in drafts.chunked(2000) {
+            try tokens.withLogin(login)
             do {
                 _ = try await api.batch(familyId, MeasurementBatch(source_id: sourceId, measurements: chunk))
             } catch {
@@ -2664,8 +2686,10 @@ final class DossierMDRepository: @unchecked Sendable {
     ) async throws -> IngestOutcome {
         let drafts = buildGlucoseDrafts(readings: readings, memberId: memberId, watermark: watermark)
         if drafts.isEmpty { return IngestOutcome(created: 0, maxMillis: nil) }
+        let login = tokens.loginGeneration()
         let sourceId = try await ensureCgmSource(familyId, memberId)
         for chunk in drafts.chunked(2000) {
+            try tokens.withLogin(login)
             do {
                 _ = try await api.batch(familyId, MeasurementBatch(source: "device", source_id: sourceId, measurements: chunk))
             } catch {
@@ -2809,6 +2833,7 @@ final class DossierMDRepository: @unchecked Sendable {
         if let existing {
             id = existing.id
         } else {
+            try tokens.withLogin(login)
             id = try await api.registerHealthSource(
                 familyId,
                 HealthSourceCreate(member_id: memberId, kind: "device", label: Self.CGM_SOURCE_LABEL)
