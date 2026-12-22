@@ -44,6 +44,8 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.job
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import com.dossiermd.ui.DateFormatPrefs
+import com.dossiermd.ui.FormatContext
 import com.dossiermd.ui.fmtTime
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.withTimeoutOrNull
@@ -452,8 +454,17 @@ class ReminderWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(c
         currentCoroutineContext().ensureActive()
         if (!publication.registerPoll(job, entry.identity, entry.generation)) return Result.success()
         try {
-            val (session, lease) = when (val run = publishFeed(applicationContext, repo, entry, wakeClock)) {
-                is FeedRun.Published -> run
+            lateinit var session: Session
+            val run = publishFeed(applicationContext, repo, entry, wakeClock) {
+                // One at a time: two session reads at once cancel each other.
+                publication.sessionMutex.withLock {
+                    session = repo.loadSession(callDeadlineMs = OfflinePolicy.READ_DEADLINE_MS,
+                        preferredFamilyId = entry.lease?.scope?.familyId)
+                }
+                ReminderScope(session.me.id, session.activeFamilyId)
+            }
+            val lease = when (run) {
+                is FeedRun.Published -> run.lease
                 FeedRun.Superseded -> return Result.success()
                 // Before refreshWidget, never after it — see failedRun.
                 is FeedRun.Failed -> return failedRun(run.cause, runAttemptCount, periodic)
@@ -482,37 +493,43 @@ class ReminderWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(c
 
 /** What reading and posting the feed came to. [Superseded]: the owner that started it has gone. */
 internal sealed interface FeedRun {
-    data class Published(val session: Session, val lease: ReminderLease) : FeedRun
+    data class Published(val lease: ReminderLease) : FeedRun
     data object Superseded : FeedRun
     data class Failed(val cause: Throwable) : FeedRun
 }
 
 /** The one fetch-and-post path, shared by [ReminderWorker] and a dose alarm ([runDoseAlarm]): read
- *  the feed for [entry]'s owner, post what is new, and re-arm the dose alarms. The caller has
- *  registered its job, so a retirement cancels it here too. */
+ *  the feed for [entry]'s owner, post what is new, and re-arm the dose alarms. [readScope] says whose
+ *  feed it is. The caller has registered its job, so a retirement cancels it here too. */
 internal suspend fun publishFeed(
     context: Context, repo: DossierMDRepository, entry: PollEntry, clock: Clock,
-): FeedRun = repo.tokens.reminderPublication.feedMutex.withLock {
+    readScope: suspend () -> ReminderScope,
+): FeedRun {
     val tag = com.dossiermd.widget.WEAR_LOG_TAG
     val publication = repo.tokens.reminderPublication
     val capturedLease = entry.lease
     if (!publication.isCurrentBootstrap(entry.identity, entry.generation)) return FeedRun.Superseded
-    val session = runCatching {
-        repo.loadSession(callDeadlineMs = OfflinePolicy.READ_DEADLINE_MS,
-            preferredFamilyId = capturedLease?.scope?.familyId)
-    }.getOrElse {
+    val returnedScope = runCatching { readScope() }.getOrElse {
         if (it is CancellationException) throw it
         if (!publication.isCurrentBootstrap(entry.identity, entry.generation)) return FeedRun.Superseded
-        DevLog.w(tag, it) { "worker: loadSession failed" }
+        DevLog.w(tag, it) { "worker: session read failed" }
         return FeedRun.Failed(it)
     }
     currentCoroutineContext().ensureActive()
     if (!publication.isCurrentBootstrap(entry.identity, entry.generation)) return FeedRun.Superseded
-    val returnedScope = ReminderScope(session.me.id, session.activeFamilyId)
     val lease = if (capturedLease != null) {
         if (!publication.isCurrent(capturedLease) || capturedLease.scope != returnedScope) return FeedRun.Superseded
         capturedLease
     } else publication.bindBootstrap(returnedScope, entry.identity, entry.generation) ?: return FeedRun.Superseded
+    return publication.feedMutex.withLock { readAndPost(context, repo, lease, clock) }
+}
+
+private suspend fun readAndPost(
+    context: Context, repo: DossierMDRepository, lease: ReminderLease, clock: Clock,
+): FeedRun {
+    val tag = com.dossiermd.widget.WEAR_LOG_TAG
+    val publication = repo.tokens.reminderPublication
+    val familyId = lease.scope.familyId
     // The RAW client, never `repo.api`: that one is the screens' offline read-fallback. It
     // answers a 5xx or a dead link from the vault snapshot AND marks the whole process offline,
     // so this headless poll could post reminders from a stale list, rebuild the widgets from
@@ -529,7 +546,7 @@ internal suspend fun publishFeed(
     val readAt = clock.millis()
     val queuedBefore = runCatching { repo.offlineQueue()?.snapshot() }.getOrNull().orEmpty()
     val notes = runCatching {
-        withTimeoutOrNull(OfflinePolicy.READ_DEADLINE_MS) { repo.rawApi.notifications(session.activeFamilyId) }
+        withTimeoutOrNull(OfflinePolicy.READ_DEADLINE_MS) { repo.rawApi.notifications(familyId) }
             ?: throw java.io.InterruptedIOException("notifications timed out")
     }
         .getOrElse {
@@ -541,13 +558,15 @@ internal suspend fun publishFeed(
     currentCoroutineContext().ensureActive()
     val shown = repo.tokens.shownNotificationIds()
     val unseen = notes.filter { !it.read && it.id !in shown }
-    val fresh = unseen - coveredDoseReminders(repo, session.activeFamilyId, unseen, queuedBefore, clock.instant())
+    val fresh = unseen - coveredDoseReminders(repo, familyId, unseen, queuedBefore, clock.instant())
     if (fresh.isNotEmpty()) {
         val disclosure = currentDisclosure(repo.tokens)
+        // The saved account format: a process started by an alarm has no screen that applied it.
+        val format = repo.storedDisplayContext()
         for (note in fresh) {
             if (!publication.isCurrent(lease)) return FeedRun.Superseded
             publication.publish(note.id, lease) {
-                post(context, note, session.activeFamilyId, disclosure, lease.requestOwnerStamp)
+                post(context, note, familyId, disclosure, lease.requestOwnerStamp, format)
             }
         }
     }
@@ -559,7 +578,7 @@ internal suspend fun publishFeed(
         }) return FeedRun.Superseded
     refreshDoseAlarms(context, repo, lease, java.time.Instant.ofEpochMilli(readAt))
     currentCoroutineContext().ensureActive()
-    if (publication.isCurrent(lease)) FeedRun.Published(session, lease) else FeedRun.Superseded
+    return if (publication.isCurrent(lease)) FeedRun.Published(lease) else FeedRun.Superseded
 }
 
 /** The dose reminders among [notes] whose day is already covered once the doses waiting in the offline
@@ -669,7 +688,7 @@ internal fun reminderDisclosure(lockArmed: Boolean, lockScreenDetail: Boolean): 
     }
 
 /** The actual Android delivery copy, shared with the in-app reminder preview. */
-fun notificationDeliveryText(n: NotificationOut): Pair<String, String> {
+fun notificationDeliveryText(n: NotificationOut, format: FormatContext = DateFormatPrefs.context): Pair<String, String> {
     val title = when (n.kind) {
         "family_history" -> "Family health update"
         "support" -> "Support replied"
@@ -708,7 +727,7 @@ fun notificationDeliveryText(n: NotificationOut): Pair<String, String> {
             n.member_name,
             n.scheduled_for ?: n.due_on,
             n.scheduled_time?.let { slot ->
-                runCatching { fmtTime(java.time.LocalTime.parse(slot)) }.getOrNull() ?: slot
+                runCatching { fmtTime(java.time.LocalTime.parse(slot), format) }.getOrNull() ?: slot
             },
         ).joinToString(" · ")
     }
@@ -746,10 +765,11 @@ private fun post(
     familyId: String,
     disclosure: LockScreenDisclosure,
     ownerStamp: String,
+    format: FormatContext,
 ): Boolean {
     if (!mayPost(context)) return false
     NotificationManagerCompat.from(context).notify(
-        n.id.hashCode(), buildReminderNotification(context, n, familyId, disclosure, ownerStamp),
+        n.id.hashCode(), buildReminderNotification(context, n, familyId, disclosure, ownerStamp, format),
     )
     return true
 }
@@ -792,8 +812,9 @@ internal fun buildReminderNotification(
     familyId: String,
     disclosure: LockScreenDisclosure,
     ownerStamp: String,
+    format: FormatContext = DateFormatPrefs.context,
 ): android.app.Notification {
-    val (fullTitle, fullBody) = notificationDeliveryText(n)
+    val (fullTitle, fullBody) = notificationDeliveryText(n, format)
     val (title, body) = reminderDeliveryText(disclosure != LockScreenDisclosure.FULL, n.kind, fullTitle, fullBody)
     val intent = reminderTapIntent(context, n)
     val pending = PendingIntent.getActivity(

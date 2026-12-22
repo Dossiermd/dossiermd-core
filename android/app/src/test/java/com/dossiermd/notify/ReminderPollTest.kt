@@ -66,6 +66,8 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.Implementation
@@ -383,7 +385,7 @@ internal enum class ParkPoint { SESSION, FEED, WIDGETS, NEXT_DUE }
 
 /** Real repository/default family selection, real Worker, real NotificationManager and WM database.
  *  API suspension is the only fake; a NonCancellable answer proves cancellation alone is insufficient. */
-internal class ReminderPollFixture(adopted: Boolean = true) : Closeable {
+internal class ReminderPollFixture(adopted: Boolean = true, appContext: Context? = null) : Closeable {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     val context: Context = ApplicationProvider.getApplicationContext<Application>()
     val api = FakeApi().strict()
@@ -404,9 +406,10 @@ internal class ReminderPollFixture(adopted: Boolean = true) : Closeable {
     /** What the regimen read answers; null fails it. */
     @Volatile var regimen: List<SupplementOut>? = null
     @Volatile var offline = false
+    @Volatile var removedFromFamily = false
+    @Volatile var doseTime: String? = null
     @Volatile var stalled = false
     @Volatile var regimenStalled = false
-    @Volatile var overtaken = false
     @Volatile var feedEmpty = false
     var availableFamilies = testSession().me.units + UnitDto("family-2", "Other fictional family")
     private val dir = Files.createTempDirectory("reminder-poll-").toFile()
@@ -422,12 +425,13 @@ internal class ReminderPollFixture(adopted: Boolean = true) : Closeable {
         override suspend fun usage(familyId: String) = UsageOut()
         override suspend fun notifications(familyId: String): List<NotificationOut> {
             feeds += familyId; gate(ParkPoint.FEED)
-            if (overtaken) { overtaken = false; throw kotlinx.coroutines.CancellationException("Session changed") }
             if (stalled) kotlinx.coroutines.awaitCancellation()
             if (offline) throw java.io.IOException("fixture is offline")
+            if (removedFromFamily) throw retrofit2.HttpException(retrofit2.Response.error<Any>(403,
+                """{"detail":"not a member of this family"}""".toResponseBody("application/json".toMediaType())))
             if (feedEmpty) return emptyList()
             return listOf(NotificationOut(id = "n-$familyId", kind = "reminder", read = false,
-                event_type = "supplement", supplement_id = "sup-1", due_on = clock.instant().toString().take(10)))
+                event_type = "supplement", supplement_id = "sup-1", due_on = clock.instant().toString().take(10), scheduled_time = doseTime))
         }
         override suspend fun supplements(familyId: String, memberId: String?, includeInactive: Boolean, kind: String?): List<SupplementOut> {
             gate(ParkPoint.WIDGETS)
@@ -441,7 +445,7 @@ internal class ReminderPollFixture(adopted: Boolean = true) : Closeable {
             return NextDueOut("2026-10-19T12:00:00Z")
         }
     }
-    val repo = DossierMDRepository(service, tokens, HealthConnectManager(context), vault = vault,
+    val repo = DossierMDRepository(service, tokens, HealthConnectManager(context), vault = vault, appContext = appContext,
         refreshClients = api.refreshClients(tokens))
     val app = realApp(repo)
     var clock: Clock = Clock.fixed(Instant.parse("2026-10-19T11:00:00Z"), ZoneOffset.UTC)

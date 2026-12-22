@@ -6,9 +6,9 @@ import android.content.Intent
 import androidx.core.app.NotificationManagerCompat
 import com.dossiermd.DossierMDApp
 import com.dossiermd.data.SupplementIntakeCreate
-import com.dossiermd.ui.todayIn
 import com.dossiermd.widget.RepeatTapGuard
 import com.dossiermd.widget.canWriteFromWidget
+import java.time.Instant
 import java.time.ZoneId
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -41,8 +41,12 @@ class SupplementActionReceiver : BroadcastReceiver() {
         val familyId = intent.getStringExtra(EXTRA_FAMILY_ID).orEmpty()
         val supplementId = intent.getStringExtra(EXTRA_SUPPLEMENT_ID).orEmpty()
         if (familyId.isBlank() || supplementId.isBlank()) return
-        // Yesterday's notice stands for yesterday's dose. When it was taken is not known, only the day.
-        val pastDay = intent.getStringExtra(EXTRA_DUE_ON)?.takeIf { it < todayIn(ZoneId.systemDefault().id) }
+        val now = Instant.now()
+        // The dose is filed on the day the notice was for, so a tap on yesterday's is not one more today;
+        // when it was taken is then not known. A notice shown ahead of its day is a dose taken now.
+        val today = now.atZone(ZoneId.systemDefault()).toLocalDate().toString()
+        val dueOn = intent.getStringExtra(EXTRA_DUE_ON)?.takeIf { it <= today }
+        val takenAt = if (dueOn != null && dueOn < today) null else now.toString()
         val app = context.applicationContext as? DossierMDApp ?: return
         val repo = app.repository
         // TWIN: iOS NotificationDelegate captures bound/cold-start/rejected ownership BEFORE Task
@@ -83,7 +87,7 @@ class SupplementActionReceiver : BroadcastReceiver() {
                     repo.logSupplementIntake(
                         familyId,
                         supplementId,
-                        SupplementIntakeCreate(taken_on = pastDay, source = "manual"),
+                        SupplementIntakeCreate(taken_on = dueOn, taken_at = takenAt, source = "manual"),
                         confirmOffline = true,
                         headless = true,
                         idempotencyKey = idempotencyKey,

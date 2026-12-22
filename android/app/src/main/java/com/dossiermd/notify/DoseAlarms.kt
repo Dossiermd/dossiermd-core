@@ -25,7 +25,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
@@ -188,20 +187,19 @@ internal suspend fun runDoseAlarm(
         }
         if (due.isEmpty()) return
         val feed = withTimeoutOrNull(budgetMs) {
-            var run: FeedRun? = null
-            while (run == null) run = try {
-                // Session reads cancel each other, and the app may be opening right now: let it finish.
-                while (repo.sessionReadRunning) delay(250)
-                publishFeed(context, repo, entry, clock)
-            } catch (overtaken: CancellationException) {
-                // The app's read overtook this one, which says nothing about the server: ask again.
-                // This run's own cancellation or budget still ends it.
-                currentCoroutineContext().ensureActive()
-                null
+            publishFeed(context, repo, entry, clock) {
+                // Never `loadSession`: it would cancel the read of an app that is just opening, and the
+                // alarm needs only the keys and whose feed to ask for. The family is the one
+                // `loadSession` starts in.
+                repo.restoreBackgroundKeys()
+                entry.lease?.scope ?: repo.rawApi.me().let { me ->
+                    ReminderScope(me.id, (me.units.firstOrNull { it.is_personal } ?: me.units.first()).id)
+                }
             }
-            run
         }
         if (feed is FeedRun.Published || feed is FeedRun.Superseded) return
+        // The server answered: this login is no longer in the family.
+        val refused = OfflinePolicy.isApiRejection((feed as? FeedRun.Failed)?.cause, setOf(403))
         // Unreachable: say only that something is due, unless its day is over (the phone was off; the
         // server never reminds for a past day) or the doses are logged here already. A queue that
         // can't be opened proves nothing, so the notice still goes out.
@@ -209,7 +207,7 @@ internal suspend fun runDoseAlarm(
         val missed = due.filter { it.day >= todayIn(it.tz, clock.instant()) && !coveredByQueue(it, queued) }
         val disclosure = currentDisclosure(tokens)
         publication.commit(owned) {
-            if (missed.isNotEmpty() && 
+            if (missed.isNotEmpty() && !refused &&
                 // Read since the dose fell due? A stamp ahead of now is from before the clock went back.
                 publication.feedReadAtMs !in missed.last().atMs..clock.millis()) {
                 postDoseFallback(context, disclosure)

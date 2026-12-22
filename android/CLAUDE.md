@@ -347,6 +347,8 @@ Calendar/Day, Reminders, Latest readings/Vitals, Readiness, **Water**, **Meds**,
 - **The feed is the authority.** An alarm runs the same `publishFeed` as `ReminderWorker`. Only when
   that fails does it post `postDoseFallback`, which names nothing and has no "✓ Taken"; the next feed
   read removes it. Never put a name in the saved slots.
+- **Never `loadSession` in an alarm.** Session reads cancel each other, so it would break an app that is
+  just opening. The alarm restores the family keys and reads only whose feed to ask for.
 - **Doses not sent yet.** Both paths hold back a reminder that the offline queue already covers, and
   every dose write outside a screen (notice, widget, queue drain) ends in `pollForSession` or
   `pollNow`, so the saved counts follow it.

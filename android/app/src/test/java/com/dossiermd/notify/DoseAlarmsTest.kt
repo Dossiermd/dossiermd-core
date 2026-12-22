@@ -16,8 +16,6 @@ import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
 import kotlinx.coroutines.async
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import com.dossiermd.awaitWithTimeout
 import org.junit.Assert.assertEquals
@@ -248,6 +246,46 @@ class DoseAlarmsTest {
         }
     }
 
+    @Test fun aFamilyThisLoginLeftGetsNoNotice() = runTest {
+        ReminderPollFixture().use { f ->
+            f.regimen = listOf(dose("20:00")); f.feedEmpty = true
+            f.runLive()
+            f.removedFromFamily = true
+            f.fireAt(evening)
+            assertEquals(emptySet<Int>(), f.shadeIds())
+        }
+    }
+
+    @Test fun theDoseTimeFollowsTheAccountNotThePhone() = runTest {
+        ReminderPollFixture().use { f ->
+            f.doseTime = "20:00"
+            val shown = mutableListOf<String>()
+            for (style in listOf("h12", "h24")) {
+                val me = com.dossiermd.ui.testSession().me.copy(country = "GB", time_style = style)
+                f.vault.write("user-1", FAMILY_ID, com.dossiermd.data.offline.VaultDatasets.ME, com.google.gson.Gson().toJson(me))
+                f.tokens.clearShownNotificationIds()
+                f.tokens.setDoseSlots("${evening.toEpochMilli()},2026-10-19,UTC,1,sup-1")
+                f.fireAt(evening)
+                shown += f.context.getSystemService(NotificationManager::class.java).activeNotifications.single()
+                    .notification.extras.getCharSequence(NotificationCompat.EXTRA_TEXT).toString().substringAfterLast(" · ")
+            }
+            assertEquals(listOf("8:00 PM", "20:00"), shown)
+        }
+    }
+
+    /** Without its family keys a new process is refused the feed, and the notice could name nothing. */
+    @Test fun anAlarmBringsTheKeysBackBeforeItReadsTheFeed() = runTest {
+        ReminderPollFixture(appContext = androidx.test.core.app.ApplicationProvider.getApplicationContext()).use { f ->
+            f.tokens.setDoseSlots("${evening.toEpochMilli()},2026-10-19,UTC,1,sup-1")
+            val feedsWhenRestored = mutableListOf<Int>()
+            f.repo.scheduleSessionReplay = { feedsWhenRestored += f.feeds.size }
+            f.repo.noteReplayAwaitsVaultKeys()
+            withKeysInMemory { f.fireAt(evening) }
+            assertEquals(listOf(0), feedsWhenRestored)
+            assertEquals(1, f.feeds.size)
+        }
+    }
+
     @Test fun aSlowServerCannotHoldTheAlarmPastItsBudget() = runTest {
         ReminderPollFixture().use { f ->
             f.regimen = listOf(dose("20:00")); f.feedEmpty = true
@@ -320,28 +358,17 @@ class DoseAlarmsTest {
         }
     }
 
-    @Test fun aReadTheAppOvertookIsAskedAgainNotCalledOffline() = runTest {
-        ReminderPollFixture().use { f ->
-            f.regimen = listOf(dose("20:00")); f.feedEmpty = true
-            f.runLive()
-            f.overtaken = true
-            f.fireAt(evening)
-            assertEquals("the server says nothing is due", emptySet<Int>(), f.shadeIds())
-        }
-    }
-
-    @Test fun anAlarmLetsTheOpeningAppFinishItsSessionRead() = runTest {
-        ReminderPollFixture().use { f ->
-            f.regimen = listOf(dose("20:00"))
-            f.runLive()
-            val feeds = f.feeds.size
+    @Test fun anAlarmLeavesTheOpeningAppsSessionReadAlone() = runTest {
+        for (adopted in listOf(true, false)) ReminderPollFixture(adopted).use { f ->
+            f.tokens.setDoseSlots("${evening.toEpochMilli()},2026-10-19,UTC,1,sup-1")
             f.park(ParkPoint.SESSION)
             val opening = f.scope.async { runCatching { f.repo.loadSession() } }
             f.awaitParked()
-            f.scope.launch { delay(1_000); f.release.complete(Unit) }
             f.fireAt(evening)
+            assertEquals("named by the feed while the app still loads", setOf("n-$FAMILY_ID".hashCode()), f.shadeIds())
+            f.release.complete(Unit)
+            while (!opening.isCompleted) { org.robolectric.shadows.ShadowLooper.idleMainLooper(); Thread.sleep(10) }
             assertTrue("the alarm must not cancel the app's read", opening.awaitWithTimeout().isSuccess)
-            assertEquals("the alarm still reads the feed", feeds + 1, f.feeds.size)
         }
     }
 
@@ -447,4 +474,12 @@ private suspend fun ReminderPollFixture.fireAt(dose: Instant, budgetMs: Long = 8
     DoseAlarms.cancel(context)
     clock = Clock.fixed(dose.plusSeconds(30), ZoneOffset.UTC)
     runAlarm(budgetMs)
+}
+
+/** Stand in for the wrap a new process restores its keys from, which needs a real Keystore. */
+private suspend fun withKeysInMemory(block: suspend () -> Unit) {
+    val keys = org.robolectric.util.ReflectionHelpers.getField<MutableMap<String, ByteArray>>(
+        com.dossiermd.security.VaultCustody, "journalKeys")
+    keys["user-1"] = ByteArray(32)
+    try { block() } finally { keys.remove("user-1") }
 }
