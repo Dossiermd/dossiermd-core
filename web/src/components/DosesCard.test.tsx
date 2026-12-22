@@ -88,13 +88,13 @@ describe("ad-hoc dose decimal real saves", () => {
     fireEvent.change(screen.getByLabelText("Time"), { target: { value: "08:05" } });
   }
   // No edit/prefill path: the one-off logger starts blank, and the existing reopen test pins reset.
-  it.each([...VALID_DECIMAL_FORMS, ["0", 0], ["-0.5", -0.5]] as const)("commaAndDotReachTheRealSave %j", async (raw, expected) => {
+  it.each(VALID_DECIMAL_FORMS)("commaAndDotReachTheRealSave %j", async (raw, expected) => {
     await openDose();
     const field = screen.getByLabelText("Amount");
     expect(field).toHaveProperty("value", "");
     fireEvent.change(field, { target: { value: raw } }); fireEvent.blur(field);
     expect(field).toHaveProperty("value", raw);
-    expect(document.getElementById(field.getAttribute("aria-describedby")!)?.textContent).toBe(DECIMAL_HINT);
+    expect(field.getAttribute("aria-describedby")!.split(" ").map((id) => document.getElementById(id)?.textContent)).toContain(DECIMAL_HINT);
     fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Log dose" }));
     await waitFor(() => expect(state.createDose).toHaveBeenCalledTimes(1));
     expect(state.createDose.mock.calls[0][1]).toMatchObject({ member_id: "m1", kind: "insulin",
@@ -105,7 +105,7 @@ describe("ad-hoc dose decimal real saves", () => {
   it("malformedNonblankBlocksTheRealSave and correction retains the rest of the draft", async () => {
     await openDose();
     const field = screen.getByLabelText("Amount");
-    for (const raw of INVALID_DECIMAL_FORMS) {
+    for (const raw of [...INVALID_DECIMAL_FORMS, "0", "-0.5"]) {
       fireEvent.change(field, { target: { value: raw } }); fireEvent.blur(field);
       fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Log dose" }));
       expect(field).toHaveProperty("value", raw);
