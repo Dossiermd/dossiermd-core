@@ -1475,7 +1475,7 @@ async def find_held_copies(
                 d.reading.value,
                 d.reading.value2,
                 unit,
-            ) and d.reading.notes in (None, v.notes):
+            ) and (d.reading.notes or None) in (None, v.notes):
                 held[i] = m
                 # The answer shows the reading as sent, never the stored note.
                 d.reading.canonical_value = v.canonical_value
@@ -1615,13 +1615,14 @@ async def overwrite_chunk_readings(
     """Apply same-writer (source family + origin) overwrite to raw and packed samples.
     Query only the overwrite members/metrics/UTC days, never history; refresh any
     touched days not covered by the caller's inserted drafts. ``held`` drafts are not inserted
-    (``find_held_copies``), but still replace this unit's own packed sample."""
+    (``find_held_copies``), but still replace this unit's own packed sample when it differs."""
     from app.services.measurement_compaction import _cutoffs
 
     replacing = [d for d, overwrite in zip(drafts, overwrites, strict=True) if overwrite]
-    replacing += held
-    targets = {
-        (
+    held = list(held)
+
+    def _draft_key(d: MeasurementDraft) -> tuple[Any, ...]:
+        return (
             d.member_id,
             d.metric_type,
             d.custom_metric if d.metric_type == MetricType.other else None,
@@ -1629,8 +1630,30 @@ async def overwrite_chunk_readings(
             measurement_writer_source(d.source),
             d.source_app,
         )
-        for d in replacing
+
+    held_values = {
+        _draft_key(d): (
+            d.reading.value,
+            d.reading.value2,
+            measurement_units.measurement_storage_unit(d.metric_type, d.unit)[0],
+        )
+        for d in held
     }
+    replacing += held
+    targets = {_draft_key(d) for d in replacing}
+
+    def _replaces(chunk: MeasurementChunk, cr: ChunkSample) -> bool:
+        key = (
+            chunk.member_id,
+            chunk.metric_type,
+            cr.custom_metric or chunk.custom_metric,
+            _utc_us(cr.measured_at),
+            measurement_writer_source(chunk.source),
+            chunk.source_app,
+        )
+        # An equal sample beside a kept copy stays: it outlives the other unit's original.
+        return key in targets and held_values.get(key) != (cr.value, cr.value2, chunk.unit)
+
     if targets or raw_overwrites:
         # Every caller, not only the batch endpoint: no chunk or row replacement without keys.
         await require_keys_to_replace(session, family_id)
@@ -1701,31 +1724,11 @@ async def overwrite_chunk_readings(
         touched: set[RollupKey] = set()
         for chunk in chunks:
             for cr in pairs[chunk.id]:
-                key = (
-                    chunk.member_id,
-                    chunk.metric_type,
-                    cr.custom_metric or chunk.custom_metric,
-                    _utc_us(cr.measured_at),
-                    measurement_writer_source(chunk.source),
-                    chunk.source_app,
-                )
-                if key in targets:
+                if _replaces(chunk, cr):
                     touched.add(
                         (chunk.member_id, chunk.metric_type, chunk.custom_metric, chunk.day)
                     )
-            remaining = [
-                cr
-                for cr in pairs[chunk.id]
-                if (
-                    chunk.member_id,
-                    chunk.metric_type,
-                    cr.custom_metric or chunk.custom_metric,
-                    _utc_us(cr.measured_at),
-                    measurement_writer_source(chunk.source),
-                    chunk.source_app,
-                )
-                not in targets
-            ]
+            remaining = [cr for cr in pairs[chunk.id] if not _replaces(chunk, cr)]
             if len(remaining) != chunk.count:
                 await retire_sealed_series(
                     session, family_id, [(chunk.member_id, chunk.metric_type, chunk.start_at)]

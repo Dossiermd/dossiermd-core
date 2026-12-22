@@ -453,6 +453,32 @@ async def test_a_kept_copy_still_replaces_the_units_own_packed_reading(client):
 
 
 @pytest.mark.asyncio
+async def test_a_kept_copy_leaves_the_units_own_equal_packed_reading(client):
+    token, (unit_id, member_id), (second_id, _), day, primary_id, _ = await _two_units(
+        client, packed=True
+    )
+    await _post(client, token, unit_id, [_item(member_id, day)])
+    assert len(await _fetch_all(client, token, unit_id, member_id)) == 30
+    response = await client.delete(
+        f"/families/{second_id}/measurements/{primary_id}", headers=_auth(token)
+    )
+    assert response.status_code == 204, response.text
+    # The other unit's delete takes its copy along, never the reading this unit recorded itself.
+    readings = await _fetch_all(client, token, unit_id, member_id)
+    at = _norm_ts(_at(day, 6))
+    assert [r["value"] for r in readings if _norm_ts(r["measured_at"]) == at] == [5.0]
+    assert len(readings) == 30
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("endpoint", ["batch", "single"])
+async def test_an_empty_note_is_no_note_when_comparing_a_mirrored_copy(client, endpoint):
+    token, (unit_id, member_id), _, day, _, mirror_id = await _two_units(client)
+    item = _item(member_id, day, notes="")
+    assert (await _overwrite(client, token, unit_id, item, endpoint))["id"] == mirror_id
+
+
+@pytest.mark.asyncio
 async def test_an_overwrite_collapses_two_equal_mirrored_copies(mirror_client):
     client = mirror_client
     token, (unit_id, member_id), (second_id, sibling_id), day, *_ = await _two_units(client)

@@ -2399,6 +2399,8 @@
     "edges": [
       "app.api.v1.measurements._idempotent -> JSONResponse",
       "app.api.v1.measurements._idempotent -> response-shape:JSONResponse:ac1ca6664862a992",
+      "app.api.v1.measurements.create_measurement -> JSONResponse",
+      "app.api.v1.measurements.create_measurement -> response-shape:JSONResponse:720b21b2d8e9f5fa",
       "app.services.idempotency.reserve_idempotent -> JSONResponse",
       "app.services.idempotency.reserve_idempotent -> response-shape:JSONResponse:035f8de1743d4fb3"
     ],
