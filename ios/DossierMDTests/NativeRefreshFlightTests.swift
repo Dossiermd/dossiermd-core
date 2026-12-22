@@ -67,7 +67,7 @@ final class NativeRefreshFlightTests: XCTestCase {
             }
             switch request.url?.path {
             case "/me": return .init(status: 200, contentType: "application/json",
-                body: #"{"id":"user-1","email":"a@example.test","display_name":"T"}"#)
+                body: RecoveryURLProtocol.me("T"))
             case "/families/family-1/measurements": return .init(status: 201, contentType: "application/json",
                 body: #"{"id":"saved-1","idempotent_replay":false}"#)
             case "/families/family-1/assistant/chat/stream": return .init(status: 200, contentType: "text/event-stream", body: "data: {}\n\n")
