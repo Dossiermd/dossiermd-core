@@ -333,27 +333,29 @@ def _active_days(supp: Supplement, today: datetime.date, window: int = _ADHERENC
     return (eff_end - eff_start).days + 1
 
 
+def _in_force(supp: Supplement, spans: Sequence[SupplementSpan], day: datetime.date) -> bool:
+    """Whether ``day`` is inside a recorded period (a pause between two periods expects nothing;
+    an item without period rows has only its dates) and under the current schedule
+    (``Supplement.schedule_from``). TWIN: web/src/lib/supplements.ts, Android
+    ui/RegimenPresentation.kt and iOS Screens/SupplementDialogs.swift ``inForce``."""
+    if supp.schedule_from is not None and day < supp.schedule_from:
+        return False
+    return not spans or any(
+        s.started_on <= day and (s.ended_on is None or day <= s.ended_on) for s in spans
+    )
+
+
 def scored_days(
     supp: Supplement,
     spans: Sequence[SupplementSpan],
     today: datetime.date,
     window: int = _ADHERENCE_WINDOW,
 ) -> list[datetime.date]:
-    """The days of the last ``window`` that adherence is measured on: active days inside a
-    recorded period (a pause between two periods expects nothing; an item without period rows
-    uses its dates alone) and under the current schedule (``Supplement.schedule_from``).
+    """The days of the last ``window`` that adherence is measured on: active days ``_in_force``.
     TWIN: web/src/lib/supplements.ts and Android ui/RegimenPresentation.kt ``scoredDays``."""
     first, last = _active_bounds(supp, today, window)
-    if supp.schedule_from is not None:
-        first = max(first, supp.schedule_from)
-    days = [first + datetime.timedelta(days=i) for i in range((last - first).days + 1)]
-    if not spans:
-        return days
-    return [
-        day
-        for day in days
-        if any(s.started_on <= day and (s.ended_on is None or day <= s.ended_on) for s in spans)
-    ]
+    days = (first + datetime.timedelta(days=i) for i in range((last - first).days + 1))
+    return [day for day in days if _in_force(supp, spans, day)]
 
 
 def course_complete(supp: Supplement, today: datetime.date) -> bool:
@@ -417,48 +419,51 @@ def _availability(
     adherence: float | None,
 ) -> dict[str, Any] | None:
     """``adherence_availability`` for a 30-day figure that ``compute_adherence`` already gave or
-    withheld, so the two never disagree. The wait is counted from the current period or the last
-    schedule change, whichever is later."""
+    withheld, so the two never disagree: a withheld one is projected from yesterday, because
+    today's doses count only once taken or once the day is over."""
     if adherence is not None:
         return {"status": "available"}
-    start, end = supp.started_on, supp.ended_on
-    if start is not None:
-        if spans:
-            current = spans[-1]
-            start, end = max(start, current.started_on), current.ended_on or end
-        start = max(start, supp.schedule_from or start)
-    found = adherence_availability(
-        schedule, start, end, day, day - datetime.timedelta(days=_ADHERENCE_WINDOW - 1)
+    return adherence_availability(
+        schedule,
+        supp.started_on,
+        supp.ended_on,
+        day - datetime.timedelta(days=1),
+        day - datetime.timedelta(days=_ADHERENCE_WINDOW - 1),
+        counts=lambda on: _in_force(supp, spans, on),
     )
-    if start is None or found is None or found["status"] != "available":
-        return found
-    # Only a dose still due today is missing: taken or missed, it counts tomorrow.
-    tomorrow = day + datetime.timedelta(days=1)
-    return {
-        "status": "waiting",
-        "minimum_days": (tomorrow - start).days + 1,
-        "available_on": tomorrow.isoformat(),
-    }
 
 
-def _schedule_from(
+def _record_schedule_change(
     supp: Supplement, old: DoseSchedule, new: DoseSchedule, day: datetime.date
-) -> datetime.date | None:
-    """``Supplement.schedule_from`` after an edit on ``day``: the next day when the new schedule
-    asks for other doses on a day already scored, else unchanged (a new reminder time or label
-    changes no dose). A correction on the item's first day applies from the start."""
+) -> None:
+    """Keep ``Supplement.schedule_from`` right after an edit on ``day``: the next day when the new
+    schedule asks for other doses on a day already scored, else unchanged (a new reminder time or
+    label changes no dose). A correction on the item's first day applies from the start. A second
+    edit on the same day is compared with the schedule before the first, so undoing a mistake
+    gives the history back."""
     if supp.started_on is not None and supp.started_on >= day:
-        return supp.schedule_from
+        return
+    tomorrow = day + datetime.timedelta(days=1)
+    since = supp.schedule_from
+    if supp.previous_schedule is not None and since == tomorrow:
+        old = DoseSchedule.model_validate(supp.previous_schedule["schedule"])
+        before = supp.previous_schedule["schedule_from"]
+        since = datetime.date.fromisoformat(before) if before else None
     first = max(
         supp.started_on or datetime.date.min,
-        supp.schedule_from or datetime.date.min,
+        since or datetime.date.min,
         day - datetime.timedelta(days=AVAILABILITY_HORIZON_DAYS),
     )
-    for i in range((day - first).days + 1):
-        past = first + datetime.timedelta(days=i)
-        if expected_doses(old, past) != expected_doses(new, past):
-            return day + datetime.timedelta(days=1)
-    return supp.schedule_from
+    past = (first + datetime.timedelta(days=i) for i in range((day - first).days + 1))
+    if any(expected_doses(old, on) != expected_doses(new, on) for on in past):
+        supp.schedule_from = tomorrow
+        supp.previous_schedule = {
+            "schedule": old.model_dump(mode="json"),
+            "schedule_from": since.isoformat() if since else None,
+        }
+    else:
+        supp.schedule_from = since
+        supp.previous_schedule = None
 
 
 # The one clock-time check lives with the schedule model; kept under this name for the event-time
@@ -1440,7 +1445,7 @@ async def update_supplement(
     # A new client re-sends an unchanged `schedule` on every save: stored, never rebuilt.
     schedule_changed = new_schedule is not None and new_schedule != current_schedule
     if new_schedule is not None:
-        supp.schedule_from = _schedule_from(
+        _record_schedule_change(
             supp, current_schedule, new_schedule, schedule_today(new_schedule, now, today)
         )
         supp.schedule = new_schedule.model_dump(mode="json")

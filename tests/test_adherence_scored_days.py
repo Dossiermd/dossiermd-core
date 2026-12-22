@@ -10,9 +10,10 @@ import pytest
 
 import app.db as db
 from app.models.supplement import Supplement, SupplementSpan
+from app.schemas import DoseSchedule
 from app.security.principal import Principal
 from app.services.caregiver import _recent_adherence, find_adherence_drops
-from app.services.supplement import compute_adherence
+from app.services.supplement import _availability, compute_adherence
 from tests.recent_auth_cases import proof_headers
 from tests.test_labs import _auth, _ctx
 from tests.test_regimen_history import _clock
@@ -203,3 +204,53 @@ async def test_an_alert_waits_for_enough_days_since_a_restart(client, monkeypatc
         assert await find_adherence_drops(session, fid, TODAY, principal) == []
         later = TODAY + datetime.timedelta(days=2)
         assert len(await find_adherence_drops(session, fid, later, principal)) == 1
+
+
+@pytest.mark.asyncio
+async def test_undoing_an_edit_the_same_day_gives_the_history_back(client, monkeypatch):
+    token, family, sid = await _item(
+        client, "undone-edit@example.com", _slots(1), monkeypatch, _ago(40).isoformat()
+    )
+    _clock(monkeypatch, TODAY.isoformat())
+    await _log(client, token, family, sid, {_ago(n): 1 for n in range(1, 41)})
+    mistake = await _patch(client, token, family, sid, schedule=_slots(2))
+    assert mistake["schedule_from"] == _ago(-1).isoformat()
+    # Another wrong value first: the comparison stays with the schedule before the first edit.
+    await _patch(client, token, family, sid, schedule=_slots(3))
+    undone = await _patch(client, token, family, sid, schedule=_slots(1))
+    assert undone["schedule_from"] is None
+    assert undone["adherence_30d"] == 1.0
+    # On a later day going back is a change like any other.
+    await _patch(client, token, family, sid, schedule=_slots(2))
+    _clock(monkeypatch, _ago(-3).isoformat())
+    later = await _patch(client, token, family, sid, schedule=_slots(1))
+    assert later["schedule_from"] == _ago(-4).isoformat()
+
+
+def _wait(started: int, spans, schedule: dict, on: int, taken: dict[int, int]):
+    """The figure and its availability ``on`` days before TODAY."""
+    supp = _supp(started, {"anchor_date": _ago(started).isoformat(), **schedule})
+    counts = {_ago(n): c for n, c in taken.items()}
+    figure = compute_adherence(supp, counts, _ago(on), spans=spans)
+    parsed = DoseSchedule.model_validate(supp.schedule)
+    return figure, _availability(supp, spans, parsed, _ago(on), figure)
+
+
+def test_the_promised_day_never_moves():
+    promised = {"status": "waiting", "minimum_days": 3, "available_on": _ago(7).isoformat()}
+    for on in (10, 9, 8):
+        # Every earlier dose is taken; the day's own is still due.
+        taken = {n: 1 for n in range(on + 1, 11)}
+        assert _wait(10, [_span(10, None)], _slots(1), on, taken) == (None, promised)
+    assert _wait(10, [_span(10, None)], _slots(1), 7, {}) == (0.0, {"status": "available"})
+
+
+def test_the_wait_after_a_pause_counts_the_doses_before_it():
+    weekly = {**_slots(1), "pattern": "weekdays", "weekdays": [_ago(29).weekday()]}
+    # Paused after 9 days and resumed on day 13: doses were due on days 1 and 8, then on day 15.
+    spans = [_span(29, 21), _span(17, None)]
+    waiting = {"status": "waiting", "minimum_days": 12, "available_on": _ago(14).isoformat()}
+    assert _wait(29, spans, weekly, 17, {}) == (None, waiting)
+    assert _wait(29, spans, weekly, 14, {}) == (0.0, {"status": "available"})
+    # Still paused: nothing more is coming, so no day is promised.
+    assert _wait(29, spans[:1], weekly, 17, {}) == (None, {"status": "too_sparse"})

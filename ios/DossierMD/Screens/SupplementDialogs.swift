@@ -1371,6 +1371,16 @@ func intakeDayLevel(
 }
 
 
+/// Whether `day` is inside a recorded period (a pause between two periods expects nothing; a row
+/// without periods has only its dates) and under the current schedule (`schedule_from`). Any other
+/// day has no dose target. TWIN: `app/services/supplement.py` `_in_force`, web
+/// `lib/supplements.ts`, android `ui/RegimenPresentation.kt`.
+func inForce(_ supplement: SupplementOut, _ day: String) -> Bool {
+    if let from = supplement.schedule_from, day < from { return false }
+    guard let spans = supplement.spans, !spans.isEmpty else { return true }
+    return spans.contains { span in span.started_on <= day && (span.ended_on.map { day <= $0 } ?? true) }
+}
+
 /// The heatmap level (0/1/2) of any ISO day for one item, from its intakes — `intakeDayLevel` over
 /// the item's own schedule and regimen window. Shared by the intake-history dialog and the hub
 /// adherence tile so both colour a day identically. TWIN: android `intakeLevelOf`.
@@ -1383,7 +1393,7 @@ func intakeLevelOf(_ supplement: SupplementOut, _ intakes: [SupplementIntakeOut]
     return { day in
         guard dayKnown(day) else { return -1 }
         return intakeDayLevel(
-            day, countByDay[day] ?? 0, expectedDoses(schedule, day),
+            day, countByDay[day] ?? 0, inForce(supplement, day) ? expectedDoses(schedule, day) : 0,
             effStart: effStart, endedOn: supplement.ended_on, today: today
         )
     }

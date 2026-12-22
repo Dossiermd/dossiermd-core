@@ -400,7 +400,7 @@ internal fun episodesSummary(rows: List<EpisodeOut>, today: LocalDate, zone: Zon
     )
 }
 
-internal fun regimenSummary(regimens: List<SupplementOut>): TrackerSummary {
+internal fun regimenSummary(regimens: List<SupplementOut>, now: Instant = Instant.now()): TrackerSummary {
     val active = regimens.filter { it.active && !it.course_complete }
     if (active.isEmpty()) return TrackerSummary("Nothing active", hasData = false)
     // Weighted by the doses each schedule expected over the same 30 days (scoredDoses —
@@ -408,8 +408,9 @@ internal fun regimenSummary(regimens: List<SupplementOut>): TrackerSummary {
     // first) — so this row can't disagree with the Supplements page's own figure over an
     // unweighted mean of adherence_30d. An as-needed item expects nothing, so it never contributes
     // to (or is mistaken for missing) the history; "as needed" is the schedule's word.
-    val today = todayDate()
     val weighted = active.mapNotNull { r ->
+        // The regimen's own day, the one the server's doses_today and adherence_30d use.
+        val today = LocalDate.parse(scheduleDayOf(r, todayDate().toString(), now))
         val expected = scoredDoses(r, mapOf(today.toString() to r.doses_today), today.minusDays(29), today, today)
             ?.expected?.takeIf { it > 0 }?.toDouble()
             ?: return@mapNotNull null

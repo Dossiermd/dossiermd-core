@@ -99,12 +99,6 @@ export function resolvedWindowDates(window: TileResult["window"], timeZone: stri
   return { start: date(window.start), end: date(window.end) };
 }
 
-/** The day the window was read on, whose doses may still be due. A preset ends there; custom
- *  dates may reach past it or stop before it, so they use the reader's clock. */
-export function windowToday(window: TileResult["window"], timeZone: string, now: Date = new Date()): string {
-  return window.preset ? resolvedWindowDates(window, timeZone).end : now.toLocaleDateString("en-CA", { timeZone });
-}
-
 /** The caveats a series carries: a rollup fallback (the rollup vocabulary) and lab results
  *  dropped for an unconvertible unit (excluded AND counted). */
 export function seriesCaptions(

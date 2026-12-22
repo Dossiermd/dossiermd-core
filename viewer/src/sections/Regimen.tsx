@@ -172,21 +172,23 @@ function RegimenCard({
   const timing = intakeTimingLabel(row.intake_timing ?? (row.with_food ? "with_food" : null));
   const klass = row.supplement_class || (row.kind === "medication" ? "other" : classifySupplement(row.name));
   const schedule = useMemo(() => scheduleOf(row, exportedOn), [row, exportedOn]);
+  const at = new Date(exportedAt);
+  // The item's own day at export, as the live app's figure uses.
+  const lastDay = Number.isFinite(at.getTime()) && schedule.tz ? todayIn(schedule.tz, at) : exportedOn;
   const adherence = useMemo(
-    () => exportedOn && intakesKnown ? adherenceOver(schedule, row, intakes.map((i) => i.taken_on), null, exportedOn, exportedOn) : null,
-    [schedule, row, intakes, exportedOn, intakesKnown],
+    () => exportedOn && intakesKnown ? adherenceOver(schedule, row, intakes.map((i) => i.taken_on), null, lastDay, lastDay) : null,
+    [schedule, row, intakes, exportedOn, lastDay, intakesKnown],
   );
   // Why there is no figure, from the archive's OWN window (its start to the export),
   // never the live API field and never a future promise — an insufficient archive states the
   // days and expected doses it covers, identically however long after export it is opened.
   const frozenHistory = useMemo(() => {
     if (!exportedOn) return ADHERENCE_BUILDING;
-    const window = scoredDoses(schedule, row, intakes.map((i) => i.taken_on), null, exportedOn, exportedOn);
+    const window = scoredDoses(schedule, row, intakes.map((i) => i.taken_on), null, lastDay, lastDay);
     const enough = window.days >= ADHERENCE_MIN_ACTIVE_DAYS && window.expected >= ADHERENCE_MIN_EXPECTED_DOSES;
     const status = !row.started_on ? "start_unknown" : enough ? "available" : "too_sparse";
     return ADHERENCE_NO_HISTORY({ status }, window) ?? ADHERENCE_BUILDING;
-  }, [schedule, row, intakes, exportedOn]);
-  const at = new Date(exportedAt);
+  }, [schedule, row, intakes, exportedOn, lastDay]);
   const nextText = row.active && !["daily", "as_needed"].includes(schedule.pattern) && intakesKnown && Number.isFinite(at.getTime())
     ? nextDueLabel(nextDue(schedule, row.started_on, row.ended_on ?? null, at,
         intakes.filter(i => i.taken_on === todayIn(schedule.tz ?? "UTC", at)).length, "UTC",

@@ -249,7 +249,7 @@ func buildRegimenLanes(
                             ? dayLevel(
                                 day: day,
                                 count: dayCounts[day] ?? 0,
-                                target: expectedDoses(sched, day) ?? 0,
+                                target: inForce(s, day) ? expectedDoses(sched, day) ?? 0 : 0,
                                 effStart: effStart,
                                 endedOn: lastEnd.map(isoDay),
                                 today: todayIso

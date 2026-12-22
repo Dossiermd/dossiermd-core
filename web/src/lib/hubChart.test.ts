@@ -3,7 +3,6 @@ import type { HubTile, SeriesPayload, TileResult } from "@/lib/hubTypes";
 import {
   refLabel,
   resolvedWindowDates,
-  windowToday,
   resultWindowMs,
   seriesAxisTitle,
   seriesCaptions,
@@ -26,15 +25,6 @@ const series = (over: Record<string, unknown>): SeriesPayload =>
     fallback_reason: null,
     ...over,
   }) as SeriesPayload;
-
-describe("windowToday", () => {
-  const window = { start: "2026-10-01T00:00:00Z", end: "2026-10-30T23:30:00Z" };
-  const now = new Date("2026-11-05T12:00:00Z");
-  it("is a preset's last day in the hub's zone, and the clock's day for custom dates", () => {
-    expect(windowToday({ ...window, preset: "30d" }, "Asia/Tokyo", now)).toBe("2026-10-31");
-    expect(windowToday({ ...window, preset: null }, "UTC", now)).toBe("2026-11-05");
-  });
-});
 
 describe("resolvedWindowDates", () => {
   it.each([

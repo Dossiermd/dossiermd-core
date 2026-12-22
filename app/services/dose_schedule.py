@@ -275,19 +275,20 @@ def history_window(
     ended_on: datetime.date | None,
     window_start: datetime.date | None,
     window_end: datetime.date,
+    counts: Callable[[datetime.date], bool] = lambda day: True,
 ) -> dict[str, int]:
     """Active calendar days and expected doses inside ``[window_start, window_end]``, bounded
     inclusively by the regimen's own start and end (the same bounds ``compute_adherence``
-    uses). Zero days when the bounds don't meet or the start is unknown."""
+    uses) and by ``counts``. Zero days when the bounds don't meet or the start is unknown."""
     if started_on is None:
         return {"days": 0, "expected": 0}
     lo = max(started_on, window_start) if window_start else started_on
     hi = min(ended_on, window_end) if ended_on else window_end
     if hi < lo:
         return {"days": 0, "expected": 0}
-    days = (hi - lo).days + 1
-    expected = sum(expected_doses(s, lo + datetime.timedelta(days=i)) or 0 for i in range(days))
-    return {"days": days, "expected": expected}
+    days = [lo + datetime.timedelta(days=i) for i in range((hi - lo).days + 1)]
+    days = [day for day in days if counts(day)]
+    return {"days": len(days), "expected": sum(expected_doses(s, day) or 0 for day in days)}
 
 
 def _enough(window: dict[str, int]) -> bool:
@@ -303,6 +304,7 @@ def adherence_availability(
     ended_on: datetime.date | None,
     as_of: datetime.date,
     window_start: datetime.date | None,
+    counts: Callable[[datetime.date], bool] = lambda day: True,
 ) -> dict[str, Any] | None:
     """Whether an adherence figure can exist for this regimen, and if not, when.
 
@@ -311,14 +313,16 @@ def adherence_availability(
     already clears the 3-day / 3-dose floors — checked first, so an old regimen is never
     refused for a start beyond the projection horizon. Otherwise rolling 30-day windows are
     projected forward through at most 400 days, capped by the course end: the first that clears
-    the floors gives ``waiting`` with ``minimum_days`` = total active calendar days from the
-    true start to that day (not days remaining) and ``available_on``; none gives
-    ``too_sparse`` (a monthly or yearly schedule never reaches 3 doses in 30 days)."""
+    the floors gives ``waiting`` with ``minimum_days`` = the days of history that takes (not days
+    remaining) and ``available_on``, which is the day after when that day's own doses are
+    needed: they count once the day is over. None gives ``too_sparse`` (a monthly or yearly
+    schedule never reaches 3 doses in 30 days). ``counts`` says which projected days are scored
+    (server only: pauses and days under an older schedule are not)."""
     if s.pattern == "as_needed":
         return None
     if started_on is None:
         return {"status": "start_unknown"}
-    if _enough(history_window(s, started_on, ended_on, window_start, as_of)):
+    if _enough(history_window(s, started_on, ended_on, window_start, as_of, counts)):
         return {"status": "available"}
     last = as_of + datetime.timedelta(days=AVAILABILITY_HORIZON_DAYS)
     if ended_on is not None:
@@ -331,20 +335,25 @@ def adherence_availability(
     span = (last - base).days + 1
     if span <= 0:
         return {"status": "too_sparse"}
-    prefix = [0]
+    scored, prefix = [0], [0]
     for i in range(span):
-        prefix.append(prefix[-1] + (expected_doses(s, base + datetime.timedelta(days=i)) or 0))
+        on = base + datetime.timedelta(days=i)
+        counted = counts(on)
+        scored.append(scored[-1] + counted)
+        prefix.append(prefix[-1] + ((expected_doses(s, on) or 0) if counted else 0))
     day = first
     while day <= last:
         lo = max(started_on, day - datetime.timedelta(days=AVAILABILITY_WINDOW_DAYS - 1))
         if lo <= day:
-            days = (day - lo).days + 1
-            expected = prefix[(day - base).days + 1] - prefix[(lo - base).days]
+            at, before = (day - base).days, (lo - base).days
+            days = scored[at + 1] - scored[before]
+            expected = prefix[at + 1] - prefix[before]
             if days >= AVAILABILITY_MIN_ACTIVE_DAYS and expected >= AVAILABILITY_MIN_EXPECTED_DOSES:
+                needs_today = prefix[at] - prefix[before] < AVAILABILITY_MIN_EXPECTED_DOSES
                 return {
                     "status": "waiting",
-                    "minimum_days": (day - started_on).days + 1,
-                    "available_on": day.isoformat(),
+                    "minimum_days": scored[at + 1],
+                    "available_on": (day + datetime.timedelta(days=needs_today)).isoformat(),
                 }
         day += datetime.timedelta(days=1)
     return {"status": "too_sparse"}

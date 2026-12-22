@@ -157,7 +157,8 @@ _POLICY_FIELDS = {
     "supplements": (
         "family_id=families.id member_id=family_members.id kind active frequency schedule? "
         "is_course "
-        "started_on? ended_on? schedule_from? code_system? exclude_from_processing "
+        "started_on? ended_on? schedule_from? previous_schedule? "
+        "code_system? exclude_from_processing "
         "tracks_supply payload_ciphertext id created_at updated_at"
     ),
     "supplement_intakes": (

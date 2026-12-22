@@ -480,38 +480,46 @@ type ScoredItem = {
   schedule_from?: string | null;
 };
 
-/**
- * The days of `[windowStart, windowEnd]` that adherence is measured on: active days inside a
- * recorded period (a pause between two periods expects nothing; a row without periods uses its
- * dates alone) and under the current schedule (`schedule_from`).
- * TWIN: `app/services/supplement.py` `scored_days`, Android `ui/RegimenPresentation.kt`.
- */
+/** Whether `day` is inside a recorded period (a pause between two periods expects nothing; a row
+ *  without periods has only its dates) and under the current schedule (`schedule_from`). Any other
+ *  day has no dose target. TWIN: `app/services/supplement.py` `_in_force`, Android
+ *  `ui/RegimenPresentation.kt`, iOS `Screens/SupplementDialogs.swift`. */
+export function inForce(item: Pick<ScoredItem, "spans" | "schedule_from">, day: string): boolean {
+  if (item.schedule_from && day < item.schedule_from) return false;
+  return !item.spans?.length || item.spans.some((s) => s.started_on <= day && (!s.ended_on || day <= s.ended_on));
+}
+
+/** The days of `[windowStart, windowEnd]` that adherence is measured on: active days
+ *  {@link inForce}. TWIN: `app/services/supplement.py` `scored_days`, Android
+ *  `ui/RegimenPresentation.kt`. */
 export function scoredDays(item: ScoredItem, windowStart: string | null, windowEnd: string): string[] {
   if (!item.started_on || !windowEnd) return [];
-  const start = [item.started_on, windowStart, item.schedule_from].reduce<string>((a, b) => (b && b > a ? b : a), "");
+  const start = windowStart && windowStart > item.started_on ? windowStart : item.started_on;
   const end = item.ended_on && item.ended_on < windowEnd ? item.ended_on : windowEnd;
-  const spans = item.spans ?? [];
   const days: string[] = [];
-  for (let day = start; day <= end; day = addDaysIso(day, 1)) {
-    if (!spans.length || spans.some((s) => s.started_on <= day && (!s.ended_on || day <= s.ended_on))) days.push(day);
-  }
+  for (let day = start; day <= end; day = addDaysIso(day, 1)) if (inForce(item, day)) days.push(day);
   return days;
 }
 
+/** The regimen's own day at `at`: its schedule's zone, else the caller's `zone`. */
+export function regimenDay(schedule: DoseSchedule, zone: string, at: Date): string {
+  return todayIn(schedule.tz || zone, at);
+}
+
 /** The scored days of a window with the doses expected and logged on them. A dose still due
- *  `today` is not missed yet, so today expects no more than was taken; null `today` when the
- *  window is over. */
+ *  `today` ({@link regimenDay}) is not missed yet, so today expects no more than was taken, and
+ *  no later day counts. */
 export function scoredDoses(
   schedule: DoseSchedule,
   item: ScoredItem,
   takenOn: readonly string[],
   windowStart: string | null,
   windowEnd: string,
-  today: string | null,
+  today: string,
 ): { days: number; expected: number; logged: number } {
   const taken = new Map<string, number>();
   for (const d of takenOn) taken.set(d, (taken.get(d) ?? 0) + 1);
-  const days = scoredDays(item, windowStart, windowEnd);
+  const days = scoredDays(item, windowStart, today < windowEnd ? today : windowEnd);
   let expected = 0;
   let logged = 0;
   for (const day of days) {
@@ -537,7 +545,7 @@ export function adherenceOver(
   takenOn: readonly string[],
   windowStart: string | null,
   windowEnd: string,
-  today: string | null,
+  today: string,
 ): { ratio: number; days: number } | null {
   if (schedule.pattern === "as_needed") return null;
   const { days, expected, logged } = scoredDoses(schedule, item, takenOn, windowStart, windowEnd, today);

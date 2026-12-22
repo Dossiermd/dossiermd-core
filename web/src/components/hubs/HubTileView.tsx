@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useFormatPreferences } from "@/lib/formatPreferences";
 import { CarbsTrendChart } from "@/components/CarbsTrendChart";
 import { GlucoseAnalyticsBody } from "@/components/GlucoseAnalyticsView";
@@ -29,14 +29,14 @@ import {
 import { ScatterChart } from "@/components/hubs/ScatterChart";
 import { StatTile } from "@/components/hubs/StatTile";
 import { DividedList, ListRow } from "@/components/ui/section";
-import { resolvedWindowDates, resultWindowMs, tileHeading, windowToday } from "@/lib/hubChart";
+import { resolvedWindowDates, resultWindowMs, tileHeading } from "@/lib/hubChart";
 import { HubCopy, tileDescription, tilePresentationState, tileStatusMessage, type HubTilePresentation } from "@/lib/hubs";
 import type { HubTile as HubTileConfig, TileResult } from "@/lib/hubTypes";
 import { egressSummaryState } from "@/lib/measurementSummary";
 import { RAW_TIR_DAYS } from "@/lib/rollup";
 import { screeningPlan, SCREENINGS } from "@/lib/screening";
 import { REMINDER_EVENT_TYPES } from "@/lib/schedule";
-import { adherenceOver, rowSchedule } from "@/lib/supplements";
+import { adherenceOver, regimenDay, rowSchedule } from "@/lib/supplements";
 import type { CalendarEvent } from "@/lib/types";
 import { formatDate, formatDateTime, today } from "@/lib/utils";
 
@@ -58,6 +58,9 @@ export interface HubTileProps {
   subject?: ScreeningSubject | null;
   /** Static archives retain the export date instead of ageing with the reader's clock. */
   asOfDate?: string;
+  /** `HubDataOut.generated_at`: when the results were read, so a frozen hub (archive, share,
+   *  print) never re-judges a dose that was still due then. Unset = now. */
+  generatedAt?: string;
   /** The unit the glucose summary (canonical, like every SeriesSummaryOut) is SHOWN in: the
    *  viewer passes the exporting account's (its Measurements section's unit); share and print
    *  leave it unset — canonical, like the report. Every other measurement tile arrives already
@@ -98,7 +101,7 @@ function staticContent(tile: HubTileConfig, result: TileResult, subject?: Screen
   }
 }
 
-function staticPresentation(tile: HubTileConfig, result: TileResult, content: boolean | null, timeZone: string): HubTilePresentation {
+function staticPresentation(tile: HubTileConfig, result: TileResult, content: boolean | null, timeZone: string, asOf: Date): HubTilePresentation {
   // resolve_adherence returns empty arrays with status=empty when no schedule exists.
   // TWIN: Android/iOS HubState.tileFrameMessage lets that payload reach HubAdherenceBody.
   if (result.status === "ok" || result.status === "client" || (tile.kind === "adherence" && result.status === "empty")) {
@@ -110,8 +113,11 @@ function staticPresentation(tile: HubTileConfig, result: TileResult, content: bo
     if (tile.kind === "glucose" && (result.glucose_summary?.mixed_units || (resultWindowMs(result).endMs - resultWindowMs(result).startMs) / DAY_MS > RAW_TIR_DAYS)) return "unavailable";
     if (tile.kind === "adherence") {
       const dates = resolvedWindowDates(result.window, timeZone);
-      const measurable = result.supplements?.some((s) => adherenceOver(rowSchedule(s, dates.end), s,
-        result.intakes!.filter((i) => i.supplement_id === s.id).map((i) => i.taken_on), dates.start, dates.end, windowToday(result.window, timeZone)) != null);
+      const measurable = result.supplements?.some((s) => {
+        const schedule = rowSchedule(s, dates.end);
+        return adherenceOver(schedule, s, result.intakes!.filter((i) => i.supplement_id === s.id).map((i) => i.taken_on),
+          dates.start, dates.end, regimenDay(schedule, timeZone, asOf)) != null;
+      });
       if (!measurable) return "unavailable";
     }
   }
@@ -128,7 +134,7 @@ function emptyCopy(tile: HubTileConfig): string {
   }
 }
 
-function Body({ tile, result, memberId, subject, timeZone, asOfDate, numberLocale, glucoseUnit }: { tile: HubTileConfig; result: TileResult; memberId: string; subject?: ScreeningSubject | null; timeZone: string; asOfDate: string; numberLocale?: string; glucoseUnit?: string }) {
+function Body({ tile, result, memberId, subject, timeZone, asOf, asOfDate, numberLocale, glucoseUnit }: { tile: HubTileConfig; result: TileResult; memberId: string; subject?: ScreeningSubject | null; timeZone: string; asOf: Date; asOfDate: string; numberLocale?: string; glucoseUnit?: string }) {
   useFormatPreferences();
   const title = tileHeading(tile, result);
   const description = tileDescription(tile.kind, title, result, tile.kind === "stat" ? tile.ref : undefined, numberLocale);
@@ -174,7 +180,8 @@ function Body({ tile, result, memberId, subject, timeZone, asOfDate, numberLocal
           intakes={result.intakes!}
           windowStart={dates.start}
           windowEnd={dates.end}
-          today={windowToday(result.window, timeZone)}
+          timeZone={timeZone}
+          asOf={asOf}
         />
       );
     }
@@ -237,9 +244,10 @@ export function HubTileView(props: HubTileProps) {
   return <PresentedTile key={JSON.stringify([memberId, recordId, tile.id, tile.window, result?.window, timeZone, allowed])} {...props} />;
 }
 
-function PresentedTile({ tile, result, loading = false, failed = false, memberId, recordId, subject, timeZone = "UTC", asOfDate = today(), inApp, actions, numberLocale, glucoseUnit, onPresentation }: HubTileProps) {
+function PresentedTile({ tile, result, loading = false, failed = false, memberId, recordId, subject, timeZone = "UTC", asOfDate = today(), generatedAt, inApp, actions, numberLocale, glucoseUnit, onPresentation }: HubTileProps) {
   const [liveState, setLiveState] = useState<HubTilePresentation>("loading");
   const active = useRef(true);
+  const asOf = useMemo(() => (generatedAt ? new Date(generatedAt) : new Date()), [generatedAt]);
   useLayoutEffect(() => {
     active.current = true;
     return () => { active.current = false; };
@@ -252,7 +260,7 @@ function PresentedTile({ tile, result, loading = false, failed = false, memberId
   const live = allowed && !needsCondition ? inApp?.(tile, report, result.window) : undefined;
   const content = allowed ? staticContent(tile, result, subject) : null;
   const presentation = result?.status === "forbidden" ? "unavailable" : failed ? "error" : needsCondition ? "unavailable" : live !== undefined ? liveState : result
-    ? staticPresentation(tile, result, content, timeZone)
+    ? staticPresentation(tile, result, content, timeZone, asOf)
     : tilePresentationState(null, loading, false, null);
   useLayoutEffect(() => { onPresentation?.(presentation); }, [onPresentation, presentation]);
   const title = tileHeading(tile, allowed ? result : null);
@@ -263,7 +271,7 @@ function PresentedTile({ tile, result, loading = false, failed = false, memberId
       {needsCondition ? <p className="py-4 text-sm text-muted-foreground">{HubCopy.documentNeedsCondition}</p> : live !== undefined ? live : failed && (content !== true || result?.status === "empty") ? null : result?.status === "empty" && tile.kind !== "adherence" ? (
         <p className="py-4 text-sm text-muted-foreground">{emptyCopy(tile)}</p>
       ) : allowed && content != null ? (
-        <Body tile={tile} result={result} memberId={memberId} subject={subject} timeZone={timeZone} asOfDate={asOfDate} numberLocale={numberLocale} glucoseUnit={glucoseUnit} />
+        <Body tile={tile} result={result} memberId={memberId} subject={subject} timeZone={timeZone} asOf={asOf} asOfDate={asOfDate} numberLocale={numberLocale} glucoseUnit={glucoseUnit} />
       ) : !loading && !failed ? (
         <p className="py-4 text-sm text-muted-foreground">{tile.kind === "screening" && allowed
           ? "Screening needs the person's age, sex and selected checks." : tileStatusMessage("unavailable", null, null)}</p>

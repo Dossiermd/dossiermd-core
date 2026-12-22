@@ -81,6 +81,7 @@ import {
   adherenceDayLevel,
   doseChipLabel,
   doseLabel,
+  inForce,
   removeDoseLabel,
   safeHttpUrl,
   regimenClassLabel,
@@ -1024,9 +1025,10 @@ function IntakeHistory({ familyId, supplement, personName }: { familyId: string;
   // Doses per dose day (the legend's partial/missed wording).
   const target = supplement.target_per_day ?? 1;
   // Each day's OWN target from the schedule: 0 on a non-dose day (a weekly item's other six
-  // days, a cycle's off week), which adherenceDayLevel never counts as a miss.
+  // days, a cycle's off week, a pause, a day under an older schedule), which adherenceDayLevel
+  // never counts as a miss.
   const schedule = scheduleOf(supplement, today);
-  const dayTarget = (d: string) => expectedDoses(schedule, d) ?? 0;
+  const dayTarget = (d: string) => (inForce(supplement, d) ? expectedDoses(schedule, d) ?? 0 : 0);
   // The regimen's active window: don't count days before it started (or after it ended) as
   // missed. Fall back to the earliest logged intake, else today, so a supplement with no
   // start date never paints its whole pre-history orange.

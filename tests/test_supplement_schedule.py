@@ -1427,12 +1427,12 @@ async def test_list_explains_why_there_is_no_adherence_figure_yet(client, monkey
     assert by_name["Daily"]["adherence_availability"] == {
         "status": "waiting",
         "minimum_days": 3,
-        "available_on": "2026-09-09",
+        "available_on": "2026-09-10",
     }
     assert by_name["Weekly"]["adherence_availability"] == {
         "status": "waiting",
         "minimum_days": 15,
-        "available_on": "2026-09-21",
+        "available_on": "2026-09-22",
     }
     assert by_name["Monthly"]["adherence_availability"] == {
         "status": "too_sparse",
@@ -1475,7 +1475,7 @@ async def test_availability_uses_the_schedule_day_like_the_ratio(client, monkeyp
     assert by_name["Kathmandu"]["adherence_30d"] == 0.0
     assert by_name["Legacy"]["adherence_availability"] == {
         "status": "waiting",
-        "minimum_days": 4,
+        "minimum_days": 3,
         "available_on": "2026-09-09",
     }
     assert by_name["Legacy"]["adherence_30d"] is None

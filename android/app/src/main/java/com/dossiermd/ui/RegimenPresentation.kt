@@ -91,19 +91,23 @@ internal fun doseReadWindow(
     return days.min() to days.max()
 }
 
-/**
- * The days of [start]..[end] that adherence is measured on: active days inside a recorded period
- * (a pause between two periods expects nothing; an item without periods uses its dates alone) and
- * under the current schedule (`schedule_from`).
- * TWIN: `app/services/supplement.py` `scored_days`, web `lib/supplements.ts` `scoredDays`.
- */
-internal fun scoredDays(regimen: SupplementOut, start: LocalDate, end: LocalDate): List<String> {
-    val first = listOfNotNull(start.toString(), regimen.started_on?.take(10), regimen.schedule_from).max()
-    val last = minOf(regimen.ended_on?.take(10) ?: end.toString(), end.toString())
+/** Whether [day] is inside a recorded period (a pause between two periods expects nothing; a row
+ *  without periods has only its dates) and under the current schedule (`schedule_from`). Any other
+ *  day has no dose target. TWIN: `app/services/supplement.py` `_in_force`, web
+ *  `lib/supplements.ts`, iOS `Screens/SupplementDialogs.swift`. */
+internal fun inForce(regimen: SupplementOut, day: String): Boolean {
+    if (regimen.schedule_from != null && day < regimen.schedule_from) return false
     val spans = regimen.spans.orEmpty()
+    return spans.isEmpty() || spans.any { it.started_on <= day && (it.ended_on == null || day <= it.ended_on) }
+}
+
+/** The days from [start] to [end] that adherence is measured on: active days [inForce].
+ *  TWIN: `app/services/supplement.py` `scored_days`, web `lib/supplements.ts` `scoredDays`. */
+internal fun scoredDays(regimen: SupplementOut, start: LocalDate, end: LocalDate): List<String> {
+    val first = maxOf(start.toString(), regimen.started_on?.take(10) ?: start.toString())
+    val last = minOf(regimen.ended_on?.take(10) ?: end.toString(), end.toString())
     return generateSequence(LocalDate.parse(first)) { it.plusDays(1) }.map { it.toString() }.takeWhile { it <= last }
-        .filter { day -> spans.isEmpty() || spans.any { it.started_on <= day && (it.ended_on == null || day <= it.ended_on) } }
-        .toList()
+        .filter { inForce(regimen, it) }.toList()
 }
 
 /** Doses a schedule expected and doses logged, over the same days. */
@@ -191,7 +195,7 @@ internal data class RegimenAdherence(val fraction: Double?, val points: List<Dou
  * the per-row ring both count a private regimen for its owner, so the aggregate must too. */
 internal fun regimenAdherence(
     regimens: List<SupplementOut>, intakes: List<SupplementIntakeOut>, day: LocalDate, window: Int = 30,
-    includePrivate: Boolean = false,
+    includePrivate: Boolean = false, now: Instant = Instant.now(),
 ): RegimenAdherence {
     val takenBy = intakes.groupBy { it.supplement_id }
         .mapValues { (_, rows) -> rows.groupingBy { it.taken_on }.eachCount() }
@@ -200,7 +204,11 @@ internal fun regimenAdherence(
         var expected = 0.0
         var taken = 0.0
         regimens.filter { it.active && !it.course_complete && (includePrivate || !it.exclude_from_processing) }.forEach { regimen ->
-            val doses = scoredDoses(regimen, takenBy[regimen.id].orEmpty(), start, end, day) ?: return@forEach
+            // Each regimen's window ends on its OWN day, as the server's figure does.
+            val own = LocalDate.parse(scheduleDayOf(regimen, day.toString(), now))
+            val shift = ChronoUnit.DAYS.between(day, own)
+            val doses = scoredDoses(regimen, takenBy[regimen.id].orEmpty(), start.plusDays(shift), end.plusDays(shift), own)
+                ?: return@forEach
             expected += doses.expected
             taken += minOf(doses.logged, doses.expected)
         }

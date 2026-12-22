@@ -550,7 +550,8 @@ fun historyWindow(s: DoseScheduleDto, startedOn: String?, endedOn: String?, wind
  *  `start_unknown` without a start (never inferred from intakes); `available` when the supplied
  *  window already clears 3 active days and 3 expected doses (checked first); else rolling 30-day
  *  windows projected through at most 400 days, capped by the course end — the first that clears
- *  gives `waiting` (N = total active days from the true start), none gives `too_sparse`. */
+ *  gives `waiting` (N = the days of history that takes; available the day after when that day's
+ *  own doses are needed), none gives `too_sparse`. */
 fun adherenceAvailability(
     s: DoseScheduleDto,
     startedOn: String?,
@@ -585,7 +586,9 @@ fun adherenceAvailability(
         val days = (day - lo + 1).toInt()
         val expected = prefix[(day - base + 1).toInt()] - prefix[(lo - base).toInt()]
         if (days >= AVAILABILITY_MIN_ACTIVE_DAYS && expected >= AVAILABILITY_MIN_EXPECTED_DOSES) {
-            return AdherenceAvailabilityOut("waiting", (day - startDay + 1).toInt(), LocalDate.ofEpochDay(day).toString())
+            val before = prefix[(day - base).toInt()] - prefix[(lo - base).toInt()]
+            val ready = if (before >= AVAILABILITY_MIN_EXPECTED_DOSES) day else day + 1
+            return AdherenceAvailabilityOut("waiting", (day - base + 1).toInt(), LocalDate.ofEpochDay(ready).toString())
         }
     }
     return AdherenceAvailabilityOut("too_sparse")

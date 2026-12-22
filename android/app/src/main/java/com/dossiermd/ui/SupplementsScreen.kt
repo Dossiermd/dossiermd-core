@@ -3753,7 +3753,7 @@ internal fun intakeLevelOf(
     // today). TWIN: web SupplementsPage IntakeHistory.
     val effStart = supplement.started_on ?: intakes.minByOrNull { it.taken_on }?.taken_on ?: today
     return { day ->
-        if (!dayKnown(day)) -1 else intakeDayLevel(day, countByDay[day] ?: 0, expectedDoses(schedule, day), effStart, supplement.ended_on, today)
+        if (!dayKnown(day)) -1 else intakeDayLevel(day, countByDay[day] ?: 0, if (inForce(supplement, day)) expectedDoses(schedule, day) else 0, effStart, supplement.ended_on, today)
     }
 }
 

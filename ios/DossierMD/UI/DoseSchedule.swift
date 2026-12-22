@@ -730,7 +730,8 @@ func historyWindow(_ s: DoseScheduleDto, _ startedOn: String?, _ endedOn: String
 /// `start_unknown` without a start (never inferred from intakes); `available` when the supplied
 /// window already clears 3 active days and 3 expected doses (checked first); else rolling 30-day
 /// windows projected through at most 400 days, capped by the course end — the first that clears
-/// gives `waiting` (N = total active days from the true start), none gives `too_sparse`.
+/// gives `waiting` (N = the days of history that takes; available the day after when that day's own
+/// doses are needed), none gives `too_sparse`.
 func adherenceAvailability(_ s: DoseScheduleDto, _ startedOn: String?, _ endedOn: String?,
                            _ asOf: String, _ windowStart: String?) -> AdherenceAvailabilityOut? {
     if s.pattern == "as_needed" { return nil }
@@ -758,7 +759,9 @@ func adherenceAvailability(_ s: DoseScheduleDto, _ startedOn: String?, _ endedOn
         let days = day - lo + 1
         let expected = prefix[day - base + 1] - prefix[lo - base]
         if days >= AVAILABILITY_MIN_ACTIVE_DAYS && expected >= AVAILABILITY_MIN_EXPECTED_DOSES {
-            return AdherenceAvailabilityOut(status: "waiting", minimum_days: day - start + 1, available_on: doseIsoOfDay(day))
+            let before = prefix[day - base] - prefix[lo - base]
+            let ready = before >= AVAILABILITY_MIN_EXPECTED_DOSES ? day : day + 1
+            return AdherenceAvailabilityOut(status: "waiting", minimum_days: day - base + 1, available_on: doseIsoOfDay(ready))
         }
     }
     return AdherenceAvailabilityOut(status: "too_sparse")

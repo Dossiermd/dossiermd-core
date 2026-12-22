@@ -251,4 +251,25 @@ class RegimenPresentationTest {
         // The quick-dose sheet files a dose on the very same day.
         assertEquals("2026-09-08", quickDoseDay(kiritimati, "2026-09-07T23:30:00Z", "2026-09-07"))
     }
+
+    // TWIN: iOS DateGridTests, web supplements.test.ts `inForce`.
+    @Test fun aPauseOrAnOlderScheduleIsNotAMissedDay() {
+        val row = SupplementOut(id = "r", member_id = "m", name = "N", frequency = "twice_daily", started_on = "2026-09-01",
+            spans = listOf(SupplementSpanOut("2026-09-01", "2026-09-05"), SupplementSpanOut("2026-09-10", null)),
+            schedule_from = "2026-09-04")
+        val once = SupplementIntakeOut(id = "i", supplement_id = "r", member_id = "m", taken_on = "2026-09-03")
+        val level = intakeLevelOf(row, listOf(once), "2026-09-20")
+        // Under the older schedule with and without a dose, scored, paused, scored again.
+        assertEquals(listOf(0, 2, 1, 0, 1), listOf("2026-09-02", "2026-09-03", "2026-09-04", "2026-09-07", "2026-09-10").map(level))
+    }
+
+    @Test fun adherenceEndsOnTheRegimensOwnDay() {
+        // 11 September in Auckland is still the 10th in New York, whose dose may yet be taken.
+        val now = java.time.Instant.parse("2026-09-10T14:00:00Z")
+        val row = SupplementOut(id = "r", member_id = "m", name = "N", started_on = "2026-09-01",
+            schedule = com.dossiermd.data.DoseScheduleDto(pattern = "daily", anchor_date = "2026-09-01",
+                slots = listOf(com.dossiermd.data.DoseSlotDto("20:00", null)), tz = "America/New_York"))
+        val taken = (1..9).map { SupplementIntakeOut(id = "$it", supplement_id = "r", member_id = "m", taken_on = "2026-09-0$it") }
+        assertEquals(1.0, regimenAdherence(listOf(row), taken, LocalDate.parse("2026-09-11"), now = now).fraction!!, 0.0001)
+    }
 }

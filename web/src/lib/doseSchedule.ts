@@ -741,8 +741,8 @@ export function historyWindow(
  *  supplied window already clears 3 active days and 3 expected doses (checked first, so an old
  *  regimen is never refused for a start beyond the horizon); else rolling 30-day windows are
  *  projected through at most 400 days, capped by the course end — the first that clears the
- *  floors gives `waiting` (N = total active days from the true start, not days remaining), none
- *  gives `too_sparse`. */
+ *  floors gives `waiting` (N = the days of history that takes, not days remaining; available the
+ *  day after when that day's own doses are needed), none gives `too_sparse`. */
 export function adherenceAvailability(
   s: DoseSchedule,
   startedOn: string | null,
@@ -772,7 +772,9 @@ export function adherenceAvailability(
     const days = day - lo + 1;
     const expected = prefix[day - base + 1] - prefix[lo - base];
     if (days >= AVAILABILITY_MIN_ACTIVE_DAYS && expected >= AVAILABILITY_MIN_EXPECTED_DOSES) {
-      return { status: "waiting", minimum_days: day - start + 1, available_on: isoOfDay(day) };
+      const before = prefix[day - base] - prefix[lo - base];
+      const ready = before >= AVAILABILITY_MIN_EXPECTED_DOSES ? day : day + 1;
+      return { status: "waiting", minimum_days: day - base + 1, available_on: isoOfDay(ready) };
     }
   }
   return { status: "too_sparse" };
