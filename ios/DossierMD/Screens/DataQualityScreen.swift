@@ -153,12 +153,22 @@ struct DataQualityScreen: View {
             ))
         }
         for m in data.members {
-            guard let person = memberById[m.member_id], !m.is_deceased else { continue }
+            guard let person = memberById[m.member_id] else { continue }
+            let memberId = m.member_id
+            if m.problems.contains("impossible_dates") {
+                issues.append((
+                    "\(person.display_name) has dates of birth or passing that can't be right",
+                    { onOpenPerson(memberId) }
+                ))
+            }
+            if m.problems.contains("ancestry_loop") {
+                issues.append(("\(person.display_name) is recorded as their own ancestor", { onOpenPerson(memberId) }))
+            }
+            if m.is_deceased { continue }
             if !m.missing_demographics.isEmpty {
                 let what = m.missing_demographics
                     .map { $0 == "sex" ? "sex at birth" : "birth year" }
                     .joined(separator: " and ")
-                let memberId = m.member_id
                 issues.append(("\(person.display_name) is missing \(what)", { onOpenPerson(memberId) }))
             }
         }
