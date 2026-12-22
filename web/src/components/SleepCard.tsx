@@ -43,11 +43,11 @@ export function SleepCard({ familyId, member, compact = false }: { familyId: str
 
   return (
     <Card>
-      <CardHeader className="flex-row items-center justify-between gap-2 space-y-0">
+      <CardHeader className="flex-row flex-wrap items-center justify-between gap-2 space-y-0">
         <CardTitle className="flex items-center gap-2">
           <Moon className="size-4 text-muted-foreground" /> Sleep
         </CardTitle>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <WriteGate>
             <AddSleepDialog
               familyId={familyId}

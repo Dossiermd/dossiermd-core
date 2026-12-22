@@ -87,7 +87,7 @@ function fillFather(dialog: HTMLElement, birthDate = "1950-05-01") {
   fireEvent.change(within(dialog).getByLabelText("Relationship"), { target: { value: "Father" } });
   chooseAnchor(dialog);
   if (birthDate) {
-    fireEvent.change(within(dialog).getByLabelText(/Date of birth/), {
+    fireEvent.change(within(dialog).getByLabelText(/^Date of birth/), {
       target: { value: birthDate },
     });
   }
@@ -253,8 +253,10 @@ describe("AddMemberDialog", () => {
       within(dialog).getByRole("button", { name: /Add person/ }) as HTMLButtonElement;
     await waitFor(() => expect(saving().disabled).toBe(true));
 
-    fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+    // Close says so instead of looking active and doing nothing.
+    expect((within(dialog).getByRole("button", { name: "Close" }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+    fireEvent.click(screen.getByRole("button", { name: "Keep editing" }));
 
     // Still open, with what was typed, and still saving.
     expect(screen.getByRole("dialog")).toBe(dialog);
@@ -276,7 +278,8 @@ describe("AddMemberDialog", () => {
     fireEvent.click(submit(dialog));
     await waitFor(() => expect(state.createMember).toHaveBeenCalledTimes(1));
 
-    fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+    // Escape still offers a way out of a slow save.
+    fireEvent.keyDown(dialog, { key: "Escape" });
     fireEvent.click(screen.getByRole("button", { name: "Keep editing" }));
     fail(new ApiError(503, "Service unavailable"));
 
@@ -346,7 +349,7 @@ describe("AddMemberDialog", () => {
       target: { value: "Sister" },
     });
     chooseAnchor(dialog);
-    fireEvent.change(within(dialog).getByLabelText(/Date of birth/), {
+    fireEvent.change(within(dialog).getByLabelText(/^Date of birth/), {
       target: { value: "1990-05-01" },
     });
     fireEvent.click(await within(dialog).findByRole("switch", { name: "Also a child of Alex" }));
@@ -564,7 +567,7 @@ describe("AddMemberDialog relationship choice", () => {
     expect(placeholder.disabled).toBe(true);
     expect(within(select).getByRole("option", { name: "No relationship recorded" })).toBeTruthy();
     fireEvent.change(within(dialog).getByLabelText("Name"), { target: { value: "Pat" } });
-    fireEvent.change(within(dialog).getByLabelText(/Date of birth/), { target: { value: "1950-05-01" } });
+    fireEvent.change(within(dialog).getByLabelText(/^Date of birth/), { target: { value: "1950-05-01" } });
     fireEvent.change(within(dialog).getByLabelText("Sex at birth"), { target: { value: "male" } });
     expect(submit(dialog).disabled).toBe(true);
   });
@@ -576,7 +579,7 @@ describe("AddMemberDialog relationship choice", () => {
     fireEvent.change(within(dialog).getByLabelText("Relationship"), { target: { value: "none" } });
     expect(within(dialog).getByText("Pat will be added with no relationship recorded")).toBeTruthy();
     fireEvent.change(within(dialog).getByLabelText("Sex at birth"), { target: { value: "male" } });
-    fireEvent.change(within(dialog).getByLabelText(/Date of birth/), { target: { value: "1950-05-01" } });
+    fireEvent.change(within(dialog).getByLabelText(/^Date of birth/), { target: { value: "1950-05-01" } });
     fireEvent.click(submit(dialog));
     await waitFor(() => expect(onCreated).toHaveBeenCalledTimes(1));
     const [, body] = state.createMember.mock.calls[0];
@@ -621,7 +624,7 @@ describe("AddMemberDialog relationship choice", () => {
     expect((within(of).getByRole("option", { name: "Choose person" }) as HTMLOptionElement).disabled).toBe(true);
     fireEvent.change(within(dialog).getByLabelText("Name"), { target: { value: "Pat" } });
     fireEvent.change(within(dialog).getByLabelText("Relationship"), { target: { value: "Father" } });
-    fireEvent.change(within(dialog).getByLabelText(/Date of birth/), { target: { value: "1950-05-01" } });
+    fireEvent.change(within(dialog).getByLabelText(/^Date of birth/), { target: { value: "1950-05-01" } });
     expect(within(dialog).queryByText(/will be added as/)).toBeNull();
     expect(submit(dialog).disabled).toBe(true);
     fireEvent.change(of, { target: { value: "tom" } });

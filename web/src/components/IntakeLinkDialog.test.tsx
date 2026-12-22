@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 import { toast } from "sonner";
 import { api, ApiError } from "@/lib/api";
@@ -9,10 +10,11 @@ import {
 } from "@/lib/intakeMessages";
 import type { Schemas } from "@/lib/schema";
 import { ResolvedFlagFixture } from "@/test/ResolvedFlagFixture";
+import { rememberShareRecipient } from "@/lib/shareRecipients";
 import { IntakeLinkDialog } from "./IntakeLinkDialog";
 
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
-afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.clearAllMocks(); });
+afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.clearAllMocks(); localStorage.clear(); });
 
 const member = { id: "person", display_name: "Example person" } as never;
 const link = (over: Partial<Schemas["IntakeLinkOut"]> = {}): Schemas["IntakeLinkOut"] => ({
@@ -98,4 +100,25 @@ it("shows usage and, for an exhausted grandfathered link, the limit sentence wit
   expect(sentLimit(create)).toBe(10);
   expect(screen.getByText("https://example.com/intake#token=new")).toBeTruthy();
   expect(revoke).not.toHaveBeenCalled();
+});
+
+it("offers recent addresses, and Escape closes them before the dialog", async () => {
+  rememberShareRecipient("relative@example.com");
+  rememberShareRecipient("other@example.com");
+  mount();
+  const user = userEvent.setup();
+  const field = screen.getByLabelText(/Email to recipient/) as HTMLInputElement;
+  await user.click(field);
+  const suggestions = () => within(screen.getByRole("listbox")).getAllByRole("option").map((o) => o.textContent);
+  expect(suggestions()).toEqual(["other@example.com", "relative@example.com"]);
+  await user.type(field, "rel");
+  expect(suggestions()).toEqual(["relative@example.com"]);
+
+  await user.keyboard("{Escape}");
+  expect(screen.queryByRole("listbox")).toBeNull();
+  expect(screen.getByRole("dialog")).toBeTruthy();
+  expect(field.value).toBe("rel");
+  // Nothing left to dismiss: the next Escape closes the dialog as usual.
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 });

@@ -17,6 +17,8 @@ interface ComboboxProps {
   id?: string;
   required?: boolean;
   autoFocus?: boolean;
+  /** The phone keyboard to show, e.g. "email". */
+  inputMode?: "email";
   maxResults?: number;
   className?: string;
   /**
@@ -53,6 +55,7 @@ export const Combobox = forwardRef<HTMLInputElement, ComboboxProps>(function Com
   id,
   required,
   autoFocus,
+  inputMode,
   maxResults = 8,
   className,
   filter = true,
@@ -108,6 +111,7 @@ export const Combobox = forwardRef<HTMLInputElement, ComboboxProps>(function Com
         id={id}
         required={required}
         autoFocus={autoFocus}
+        inputMode={inputMode}
         value={value}
         placeholder={placeholder}
         autoComplete="off"

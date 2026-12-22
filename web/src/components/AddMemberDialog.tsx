@@ -291,7 +291,7 @@ export function AddMemberDialog({
           )}
         </DialogTrigger>
       )}
-      <DialogContent>
+      <DialogContent busy={write.busy}>
         <form aria-describedby={write.error ? "member-write-error" : undefined}
           onSubmit={(e) => {
             e.preventDefault();

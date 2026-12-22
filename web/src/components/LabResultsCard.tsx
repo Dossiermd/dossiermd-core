@@ -101,11 +101,11 @@ export function LabResultsCard({ familyId, member }: { familyId: string; member:
 
   return (
     <Card>
-      <CardHeader className="flex-row items-center justify-between gap-2 space-y-0">
+      <CardHeader className="flex-row flex-wrap items-center justify-between gap-2 space-y-0">
         <CardTitle className="flex items-center gap-2">
           <FlaskConical className="size-4 text-muted-foreground" /> Test results
         </CardTitle>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {flag("labs") && (
             <Link
               to={`/labs/${member.id}`}

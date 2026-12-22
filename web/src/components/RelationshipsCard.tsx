@@ -220,7 +220,7 @@ export function RelationshipsCard({ familyId, member }: { familyId: string; memb
                 void add.submit(body);
               }}
             >
-              <fieldset disabled={add.editsLocked} className="flex flex-wrap items-end gap-2">
+              <fieldset disabled={add.editsLocked} className="flex min-w-0 flex-wrap items-end gap-2">
               <Select
                 className="w-32"
                 value={relation}
@@ -234,7 +234,7 @@ export function RelationshipsCard({ familyId, member }: { familyId: string; memb
                 ))}
               </Select>
               <Select
-                className="min-w-40 flex-1"
+                className="min-w-0 flex-1 basis-40"
                 value={otherId}
                 onChange={(e) => setOtherId(e.target.value)}
                 aria-label="Person"
@@ -252,7 +252,7 @@ export function RelationshipsCard({ familyId, member }: { familyId: string; memb
               </Button>
               {relation !== "partner" && (
                 <label className="flex w-full items-center justify-between gap-3 rounded-md border bg-muted px-3 py-2 text-xs text-muted-foreground">
-                  <span>
+                  <span className="min-w-0 break-words">
                     {relation === "sibling"
                       ? "Share parents (full sibling) — off for half-siblings"
                       : "Keep siblings consistent — share this parent with them"}
@@ -262,7 +262,7 @@ export function RelationshipsCard({ familyId, member }: { familyId: string; memb
               )}
               {relation !== "partner" && (
                 <label className="flex w-full items-center justify-between gap-3 rounded-md border bg-muted px-3 py-2 text-xs text-muted-foreground">
-                  <span>Biological relative — turn off for an adoptive/step relation</span>
+                  <span className="min-w-0 break-words">Biological relative — turn off for an adoptive/step relation</span>
                   <Switch checked={biological} onCheckedChange={setBiological} />
                 </label>
               )}
