@@ -2886,6 +2886,9 @@ ARCHIVE_EXCLUDED_TABLES: dict[str, str] = {
     "measurement_rollup_state": "bookkeeping for the derived rollup cache; reset on import",
     "health_data_sources": "instance-local device/connector registry; re-linked per install",
     "integrations": "instance-local connector credentials + sync state; re-connected per install",
+    "connector_deletions": (
+        "instance-local connector sync state: which synced nights/workouts not to pull again"
+    ),
     "sharing_policies": "cross-unit sharing config; a connection can't follow the data",
     "document_share_links": "capability tokens; deliberately never exported",
     "profile_share_links": "capability tokens; deliberately never exported",

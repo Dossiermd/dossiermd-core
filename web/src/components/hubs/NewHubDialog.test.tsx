@@ -49,7 +49,7 @@ describe("hub creation retries", () => {
     open();
     expect(send).toHaveBeenCalledTimes(2);
     // A spent receipt requires history review before a new create can get a new key.
-    send.mockRejectedValueOnce(new (await import("@/lib/api")).ApiError(409, "Spent"));
+    send.mockRejectedValueOnce(new (await import("@/lib/api")).ApiError(409, "Spent", undefined, true));
     fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
     fireEvent.click(await screen.findByRole("button", { name: "Start a new entry" }));
     fireEvent.click(screen.getByRole("button", { name: "Start new entry" }));

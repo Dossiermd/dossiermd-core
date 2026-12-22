@@ -8201,7 +8201,8 @@
       "operation": "HOST NewbornPage",
       "mode": "local-only",
       "editors": [
-        "web:web/src/pages/NewbornPage.tsx:NewbornPage:createNewbornLog:1"
+        "web:web/src/pages/NewbornPage.tsx:NewbornPage:createNewbornLog:1",
+        "web:web/src/pages/NewbornPage.tsx:NewbornPage:createNewbornLog:2"
       ],
       "reason": "Saving host <module> / NewbornPage delegates to the explicitly listed create/protocol senders.",
       "testCaseId": "web:web/src/App.tsx:<module>:NewbornPage:1"
@@ -14385,6 +14386,20 @@
       "presenter": "FormWriteError",
       "testCaseId": "web:web/src/pages/NewbornPage.tsx:NewbornPage:createNewbornLog:1",
       "reason": "Q newborn_log; NewbornPage -> createNewbornLog"
+    },
+    {
+      "id": "web:web/src/pages/NewbornPage.tsx:NewbornPage:createNewbornLog:2",
+      "platform": "web",
+      "file": "web/src/pages/NewbornPage.tsx",
+      "scope": "NewbornPage",
+      "adapter": "createNewbornLog",
+      "ordinal": 2,
+      "operation": "POST /families/{}/newborn-logs",
+      "mode": "queue",
+      "primitive": "useFormWrite",
+      "presenter": "FormWriteError",
+      "testCaseId": "web:web/src/pages/NewbornPage.tsx:NewbornPage:createNewbornLog:2",
+      "reason": "Q newborn_log; NewbornPage bottle -> createNewbornLog"
     },
     {
       "id": "web:web/src/pages/NewbornPage.tsx:BottleDialog:form:1",

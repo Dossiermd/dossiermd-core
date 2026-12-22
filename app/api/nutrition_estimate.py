@@ -415,7 +415,11 @@ async def upload_meal_photo(
     # second blob or quota charge. After the family lock and the fresh authority/policy/member
     # checks; before the quota. Its own key, separate from the later batch confirmation's.
     reservation = await reserve(
-        session, request, current.user.id, form_endpoint("meal_photo", family_id)
+        session,
+        request,
+        current.user.id,
+        form_endpoint("meal_photo", family_id),
+        resource=MealPhoto,
     )
     if isinstance(reservation, Replayed):
         stored = await session.get(MealPhoto, reservation.resource_id, populate_existing=True)

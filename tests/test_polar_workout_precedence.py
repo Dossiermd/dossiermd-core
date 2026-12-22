@@ -10,6 +10,7 @@ registration the cloud can never fetch it, and skipping the phone copy would los
 from __future__ import annotations
 
 import datetime
+import json
 import uuid
 from unittest.mock import AsyncMock
 
@@ -197,7 +198,7 @@ async def test_a_rejected_polar_workout_withholds_coverage_and_accepts_the_phone
     )
     stored = await _sync(iid)
     assert stored.status == "active"
-    assert "polar_exercises" in (stored.unavailable or "").split(",")
+    assert stored.coverage_withheld is not None and "workouts" in stored.coverage_withheld
     body = singleton("workout-sessions", member, label="Polar")
     body.update(
         performed_on=result.workouts[0].start.date().isoformat(),
@@ -212,7 +213,7 @@ async def test_a_rejected_polar_workout_withholds_coverage_and_accepts_the_phone
 
 async def test_a_rejected_polar_workout_withholds_coverage_on_a_partial_pull(client, monkeypatch):
     # Adversarial review: another endpoint failing in the same pull kept the old (empty)
-    # unavailable snapshot, so coverage stayed on and the phone copy was refused too.
+    # coverage snapshot, so coverage stayed on and the phone copy was refused too.
     import httpx
 
     from app.services import connector_activity as activity
@@ -231,7 +232,7 @@ async def test_a_rejected_polar_workout_withholds_coverage_on_a_partial_pull(cli
         connected_at=ago(0.1),
         registration_confirmed_at=ago(0.1),
         last_synced_at=ago(0.05),
-        unavailable="polar_sleep",
+        coverage_withheld='{"sleep": [["2026-10-01T00:00:00+00:00", null]]}',
     )
     _polar_fakes(monkeypatch)
     result = await run_workouts(
@@ -250,7 +251,7 @@ async def test_a_rejected_polar_workout_withholds_coverage_on_a_partial_pull(cli
     stored = await _sync(iid)
     assert stored.status == "error"
     # Added to the previous snapshot, which a partial pull otherwise keeps unchanged.
-    assert set((stored.unavailable or "").split(",")) == {"polar_exercises", "polar_sleep"}
+    assert list(json.loads(stored.coverage_withheld)) == ["sleep", "workouts"]
     body = singleton("workout-sessions", member, label="Polar")
     body.update(
         performed_on=result.workouts[0].start.date().isoformat(),
@@ -396,7 +397,7 @@ async def test_phone_workouts_before_registration_are_kept_and_after_it_skipped(
     [{"start_time_utc_offset": None}, {"duration": None}, {"start_time": 7}],
     ids=["no-offset", "no-duration", "bad-start"],
 )
-async def test_an_unmappable_listed_exercise_marks_the_list_unavailable(broken):
+async def test_an_unmappable_listed_exercise_marks_the_list_skipped(broken):
     """A skipped exercise must not leave workouts covered, or the phone's
     copy is refused and neither copy is stored."""
     import httpx
@@ -410,25 +411,27 @@ async def test_an_unmappable_listed_exercise_marks_the_list_unavailable(broken):
 
     result = await run_workouts(handler)
     assert [w.external_id for w in result.workouts] == ["polar:GOOD1"]
-    assert "polar_exercises" in result.unavailable
+    assert result.skipped == ["polar_exercises"]
     assert "polar_exercises" not in result.failures  # never holds the cursor
 
 
-async def test_a_clean_exercise_list_is_not_unavailable():
+async def test_a_clean_exercise_list_is_not_skipped():
     import httpx
 
     from tests.test_polar_activity import exercise_body, run_workouts
 
     result = await run_workouts(lambda request: httpx.Response(200, json=[exercise_body()]))
-    assert "polar_exercises" not in result.unavailable
+    assert result.skipped == []
 
 
-async def test_an_unavailable_exercise_list_withholds_registered_workout_coverage(client):
+async def test_a_skipped_exercise_withholds_registered_workout_coverage(client):
     _, unit, member = await _ctx(client, "polar-cover-skipped@example.com")
-    row_id = await connect(
-        unit, member, "polar", connected_at=ago(5), unavailable="polar_exercises"
+    row_id = await connect(unit, member, "polar", connected_at=ago(5))
+    await set_row(
+        row_id,
+        registration_confirmed_at=_between(0.5),
+        coverage_withheld='{"workouts": [["2026-10-01T00:00:00+00:00", null]]}',
     )
-    await set_row(row_id, registration_confirmed_at=_between(0.5))
     kinds = await covered_kinds(unit, member, "Polar")
     assert "workouts" not in kinds
     assert "heart_rate" in kinds  # only the exercise list's kind is withheld
