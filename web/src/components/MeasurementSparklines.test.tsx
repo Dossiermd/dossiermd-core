@@ -361,7 +361,7 @@ describe("MeasurementSparklines over rollup buckets", () => {
         </MemoryRouter>
       </QueryClientProvider>,
     );
-    return { listRaw, listLatest };
+    return { qc, listRaw, listLatest };
   }
 
   it("heads a dense tile with the newest reading's own pair and skips the raw read", () => {
@@ -378,7 +378,7 @@ describe("MeasurementSparklines over rollup buckets", () => {
   it("keeps the line and says the figure is unavailable when the newest readings are refused", async () => {
     const summary = vi.spyOn(api, "getMeasurementsSummary");
     const day = (ago: number) => new Date(Date.now() - ago * 86_400_000).toISOString().slice(0, 10);
-    const { listRaw } = renderBuckets({
+    const { qc, listRaw, listLatest } = renderBuckets({
       days: [bucket("weight", "kg", { day: day(1) }), bucket("weight", "kg", { mean: 151 })],
       latest: null,
       latestRefused: true,
@@ -390,6 +390,12 @@ describe("MeasurementSparklines over rollup buckets", () => {
     expect(screen.queryByText(/15[01]/)).toBeNull();
     expect(listRaw).not.toHaveBeenCalled();
     expect(summary).not.toHaveBeenCalled();
+
+    // The next live reading asks again; the tiles stay while it is on its way.
+    listLatest.mockReturnValue(new Promise(() => {}));
+    void qc.invalidateQueries({ queryKey: tileLatestKey(FAM, MEM) });
+    await waitFor(() => expect(qc.getQueryState(tileLatestKey(FAM, MEM))?.status).toBe("pending"));
+    expect(screen.getByText("Latest reading unavailable")).toBeTruthy();
   });
 
   it("keeps the raw tiles and skips the latest read while the cache is incomplete", () => {

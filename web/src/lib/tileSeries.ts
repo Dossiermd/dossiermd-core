@@ -95,12 +95,14 @@ const BODY_METRICS = ["weight", "height", "waist", "hip"];
 
 /**
  * The newest reading of each series as a page's measurement index, or null when only the raw
- * readings can answer: a series the buckets hold is missing, or a body measurement was excluded.
+ * readings can answer: a series the buckets hold is missing, a body measurement was excluded, or a
+ * custom series is shown under the built-in metric it became (one series read asks for one name).
  * Series come in the order they were first logged, as the raw rows list them.
  */
 export function indexFromLatest(days: MeasurementDaily[], latest: Measurement[]): Measurement[] | null {
   const held = new Set(latest.map(tileSeriesKey));
   const firstDay = new Map<string, string>();
+  if ([...days, ...latest].some(r => r.metric_type === "other" && !tileSeriesKey(r).startsWith("other:"))) return null;
   for (const d of days) {
     if ((d.n_total ?? d.count) === 0) continue;
     const key = tileSeriesKey(d);

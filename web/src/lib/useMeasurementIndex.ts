@@ -31,7 +31,12 @@ export function useTileReads(familyId: string | undefined, memberId: string | un
     queryFn: () => api.listLatestMeasurements(familyId!, { member_id: memberId!, active_days: TILE_WINDOW_DAYS }),
     enabled: on && source === "buckets",
   });
-  return { on, source, days: buckets.data?.days, latest };
+  return {
+    on, source, days: buckets.data?.days, latest,
+    settled: !buckets.isFetching && !latest.isFetching,
+    // A refetch clears a failed read's error, so a refusal stands until an answer lands.
+    latestRefused: source === "buckets" && !latest.data && latest.errorUpdateCount > 0,
+  };
 }
 
 /**
@@ -40,13 +45,13 @@ export function useTileReads(familyId: string | undefined, memberId: string | un
  * 90 days of readings to fill its picker. Everything else keeps the raw 90-day read.
  */
 export function useMeasurementIndex(familyId: string | undefined, memberId: string | undefined) {
-  const { on, source, days, latest } = useTileReads(familyId, memberId);
+  const { on, source, days, latest, settled, latestRefused } = useTileReads(familyId, memberId);
   const newest = useMemo(
     () => source === "buckets" && latest.data ? indexFromLatest(days ?? [], latest.data) : null,
     [source, days, latest.data],
   );
-  // A write refetches both reads, so a new series can reach the buckets first: wait for the pair.
-  const readRaw = source === "raw" || (source === "buckets" && !newest && !latest.isPending && !latest.isFetching);
+  // A write refetches both reads and either can land first: compare them once both have.
+  const readRaw = source === "raw" || latestRefused || (source === "buckets" && !newest && !!latest.data && settled);
   const raw = useQuery({
     queryKey: ["measurements", familyId, memberId],
     queryFn: () => listMeasurementIndex(familyId!, memberId!),
@@ -54,11 +59,12 @@ export function useMeasurementIndex(familyId: string | undefined, memberId: stri
   });
   const read = readRaw ? raw : latest;
   const answered = newest ?? raw.data;
-  // Until the chosen read lands, what is already held stays on screen.
-  const data: Measurement[] | undefined = answered ?? latest.data;
+  // Between a write's two answers the newest readings stay on screen, but never in place of a raw
+  // read that is still loading or has failed.
+  const data: Measurement[] | undefined = answered ?? (readRaw ? undefined : latest.data);
   return {
     data,
-    newestOnly: !!newest,
+    newestOnly: data !== undefined && data !== raw.data,
     isError: read.isError,
     isSuccess: answered !== undefined && !read.isError,
     error: read.error,

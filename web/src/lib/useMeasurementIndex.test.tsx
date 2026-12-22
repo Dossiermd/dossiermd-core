@@ -23,17 +23,19 @@ function mount({ days, coverage = covered, latest, raw = [] }: {
   days: MeasurementDaily[];
   coverage?: MeasurementDailyResponse["coverage"];
   latest: Measurement[] | Error;
-  raw?: Measurement[];
+  raw?: Measurement[] | Error;
 }) {
   vi.spyOn(api, "getMeasurementsDaily").mockResolvedValue({ coverage, days } as MeasurementDailyResponse);
   const listLatest = vi.spyOn(api, "listLatestMeasurements");
   if (latest instanceof Error) listLatest.mockRejectedValue(latest);
   else listLatest.mockResolvedValue(latest);
-  const listRaw = vi.spyOn(api, "listMeasurements").mockResolvedValue(raw);
+  const listRaw = vi.spyOn(api, "listMeasurements");
+  if (raw instanceof Error) listRaw.mockRejectedValue(raw);
+  else listRaw.mockResolvedValue(raw);
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
   const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={qc}>{children}</QueryClientProvider>;
   const { result } = renderHook(() => useMeasurementIndex(FAM, MEM), { wrapper });
-  return { result, listRaw, listLatest };
+  return { qc, result, listRaw, listLatest };
 }
 
 afterEach(() => {
@@ -62,6 +64,8 @@ describe("useMeasurementIndex", () => {
     ["an unbuilt cache", { days: [], coverage: { ...covered, complete: false }, latest: [] }],
     ["an excluded body measurement", { days: [bucket("weight", { excluded_unconvertible: 1 })], latest: [reading("w", "weight")] }],
     ["a series the newest readings lack", { days: [bucket("weight"), bucket("heart_rate")], latest: [reading("w", "weight")] }],
+    ["a custom series that became a built-in metric", { days: [bucket("other", { custom_metric: "hrv" })],
+      latest: [reading("h", "other", { custom_metric: "hrv" })] }],
     ["refused newest readings", { days: [bucket("weight")], latest: new Error("refused") }],
   ])("keeps the raw read for %s", async (_name, reads) => {
     const raw = [reading("r1", "weight"), reading("r2", "weight")];
@@ -71,5 +75,36 @@ describe("useMeasurementIndex", () => {
     expect(result.current.data).toEqual(raw);
     expect(result.current.newestOnly).toBe(false);
     expect(listRaw).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows a failed raw read as failed, never the newest readings as the whole history", async () => {
+    const { result, listRaw } = mount({
+      days: [bucket("weight", { excluded_unconvertible: 1 })],
+      latest: [reading("w", "weight")],
+      raw: new Error("failed"),
+    });
+
+    await waitFor(() => expect(result.current.isError).toBe(true));
+    expect(listRaw).toHaveBeenCalled();
+    expect(result.current.data).toBeUndefined();
+  });
+
+  it("waits for both reads after a write removes a series", async () => {
+    const glucose = reading("g", "blood_glucose");
+    const { qc, result, listRaw, listLatest } = mount({
+      days: [bucket("blood_glucose"), bucket("weight", { count: 1, n_total: 1 })],
+      latest: [glucose, reading("w", "weight")],
+    });
+    await waitFor(() => expect(result.current.data).toHaveLength(2));
+
+    let land = (_: MeasurementDailyResponse) => {};
+    vi.mocked(api.getMeasurementsDaily).mockReturnValue(new Promise((resolve) => { land = resolve; }));
+    listLatest.mockResolvedValue([glucose]);
+    void qc.invalidateQueries({ queryKey: ["measurements", FAM] });
+    await waitFor(() => expect(result.current.data).toEqual([glucose]));
+    expect(result.current.newestOnly).toBe(true);
+    land({ coverage: covered, days: [bucket("blood_glucose")] } as MeasurementDailyResponse);
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(listRaw).not.toHaveBeenCalled();
   });
 });
