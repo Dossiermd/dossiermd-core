@@ -81,9 +81,18 @@ def test_the_checksums_cover_the_android_plugin_on_every_developer_platform() ->
         assert [n for n in names if n.endswith(f"-{platform}.jar")], platform
 
 
-def test_no_workflow_or_setting_turns_gradle_verification_off() -> None:
-    files = [*(ROOT / ".github/workflows").glob("*.yml"), ROOT / "android/gradle.properties"]
+def test_nothing_turns_gradle_verification_off() -> None:
+    android = ROOT / "android"
+    files = [
+        *(ROOT / ".github/workflows").glob("*.yml"),
+        android / "gradle.properties",
+        *android.glob("*.gradle.kts"),
+        *android.glob("*/*.gradle.kts"),
+    ]
+    off = re.compile(
+        r"dependency[-.]verification|disableDependencyVerification|write-verification"
+        r"|gradlew[^\n]*\s-[FM]"  # the short forms
+    )
     for path in files:
-        text = path.read_text()
-        assert not re.search(r"dependency[-.]verification|write-verification", text), path.name
-        assert not re.search(r"gradlew[^\n]*\s-F", text), path.name  # the short form
+        text = path.read_text().replace("\\\n", " ")  # a continued command is one line
+        assert not off.search(text), path.name
