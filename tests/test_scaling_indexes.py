@@ -39,7 +39,7 @@ def test_measurement_series_index_declared():
     # The first columns of the composites serve person-only and family-only reads.
     assert indexes["ix_measurements_canonical_candidates"][0] == "family_id"
     assert not {("member_id",), ("family_id",), ("metric_type",)} & set(indexes.values())
-    # Each of these has a query or a foreign key that needs it (see migration 0016).
+    # Each of these has a query or a foreign key that needs it (listed in the migration that dropped the others).
     for column in ("measured_at", "custom_metric", "source_id", "origin_id", "written_by_user_id"):
         assert indexes[f"ix_measurements_{column}"] == (column,)
 

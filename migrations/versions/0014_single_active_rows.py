@@ -16,8 +16,8 @@ active link per person per connection, on each side.
 ``idempotency_keys``: one index per statement of ``prune_idempotency_keys``. ``user_id`` loses its
 own index; it is the first column of ``uq_idempotency_user_key``.
 
-Revision ID: 0016_single_active_rows
-Revises: 0011_kept_links_and_codes
+Revision ID: 0014_single_active_rows
+Revises: 0012_supplement_schedule_from
 Create Date: 2026-12-22
 """
 
@@ -25,8 +25,8 @@ from __future__ import annotations
 
 from alembic import op
 
-revision = "0016_single_active_rows"
-down_revision = "0011_kept_links_and_codes"
+revision = "0014_single_active_rows"
+down_revision = "0012_supplement_schedule_from"
 branch_labels = None
 depends_on = None
 
