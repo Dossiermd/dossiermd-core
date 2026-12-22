@@ -825,6 +825,21 @@ class RecordExplanationReadStateTest {
         compose.onNodeWithText("This explanation is unavailable", substring = true).assertDoesNotExist()
     }
 
+    /** A fault on the phone itself, or an answer it can't read, blames neither the record nor the connection. */
+    @Test fun aReadThatFailedOnThePhoneBlamesNeitherTheRecordNorTheConnection() {
+        reachable()
+        val live = api.service()
+        val broken = object : ApiService by live {
+            override suspend fun explanation(familyId: String, id: String): ExplanationOut = throw java.io.IOException("No space left on device")
+        }
+        val ctx = RuntimeEnvironment.getApplication()
+        open(DossierMDRepository(broken, TokenStore(ctx), HealthConnectManager(ctx)))
+
+        compose.awaitText("Couldn't load this. Try again.")
+        compose.onNodeWithText(unreachable).assertDoesNotExist()
+        compose.onNodeWithText("This explanation is unavailable", substring = true).assertDoesNotExist()
+    }
+
     /** DossierMD's own not-found still says so. */
     @Test fun dossierMDsOwnNotFoundDuringDiscoveryStillReadsAsUnavailable() {
         reachable()
@@ -850,13 +865,18 @@ class RecordExplanationReadStateTest {
             mode = com.dossiermd.data.ExplanationResultMode.basic, statements = emptyList(), terms = emptyList(), saved_question_indices = emptyList(),
             sources = sources, comparison = Gson().fromJson(vector["expected"], com.dossiermd.data.RecordComparison::class.java)))
         val vault = OfflineVault(tmp.root) { SecretKeySpec(ByteArray(32) { 3 }, "AES") }.also { it.setActiveScope("user-1", family) }
-        compose.runSessionIo { RecordExplanationCache(vault).let { it.put(vault.scopeStamp(), normal); it.put(vault.scopeStamp(), comparison) } }
+        compose.runSessionIo { RecordExplanationCache(vault).let { it.put(vault.scopeStamp(), normal); it.put(vault.scopeStamp(), normal.copy(id = "another-explanation")); it.put(vault.scopeStamp(), comparison) } }
         val misrouted = java.util.concurrent.atomic.AtomicBoolean(true)
         val live = api.service()
+        val holding = java.util.concurrent.atomic.AtomicBoolean(false)
+        val asked = CompletableDeferred<Unit>()
+        val release = CompletableDeferred<Unit>()
         val offlineApi = object : ApiService by live {
             override suspend fun explanationSource(familyId: String, kind: String, id: String): SourcePreviewOut = throw java.net.ConnectException("offline")
-            override suspend fun explanation(familyId: String, id: String): ExplanationOut =
+            override suspend fun explanation(familyId: String, id: String): ExplanationOut {
+                if (holding.getAndSet(false)) { asked.complete(Unit); release.await() }
                 if (id == comparison.id && misrouted.get()) throw proxyNotFound() else throw java.net.ConnectException("offline")
+            }
         }
         OfflineState.markOffline(null)
         val ctx = RuntimeEnvironment.getApplication()
@@ -869,8 +889,13 @@ class RecordExplanationReadStateTest {
         compose.onNodeWithText("This saved comparison is unavailable.").assertDoesNotExist()
         compose.onNodeWithText("The record describes condition X", substring = true).assertExists()
 
+        // The retry survives an eviction that overtakes it: it asks again instead of doing nothing.
         misrouted.set(false)
+        holding.set(true)
         compose.onNodeWithText("Try again").performScrollTo().performClick()
+        compose.waitUntilShowing(10_000) { asked.isCompleted }
+        compose.runSessionIo { RecordExplanationCache(vault).put(vault.scopeStamp(), normal.copy(id = "another-explanation", state = ExplanationOutState.failed, result = null)) }
+        release.complete(Unit)
         compose.waitUntilShowing(10_000) { compose.countOf("The record describes condition X") == 0 }
         compose.onNodeWithText(unreachable).assertDoesNotExist()
     }
