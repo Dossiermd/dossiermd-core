@@ -243,7 +243,9 @@ interface RegimenState {
   isCourse: boolean;
   courseDays: string; // course length in days (when isCourse)
   storage: string; // optional storage instructions ("Keep refrigerated", "Store below 25°C")
-  keepPrivate: boolean; // exclude_from_processing — keep out of reports/caregiver digest/assistant
+  // exclude_from_processing — keep out of reports/caregiver digest/assistant. Null on a new item
+  // until the person chooses: it follows the family's default.
+  keepPrivate: boolean | null;
   // A pre-schedule item's time of day ("bedtime"). Sent back untouched only while no slot
   // carries a time or label — once one does, the slots say when and this is cleared. Null
   // when it was moved onto slot 0 (defaultRegimen): the slot's label then owns it.
@@ -259,9 +261,7 @@ function courseLength(started: string | null, ended: string | null): string {
   return days > 0 ? String(days) : "";
 }
 
-// `defaultPrivate` seeds "Keep private" for a NEW item (from the unit's default_private setting);
-// when editing an existing supplement its own stored flag wins.
-const defaultRegimen = (s?: Supplement, defaultPrivate = false): RegimenState => {
+const defaultRegimen = (s?: Supplement): RegimenState => {
   let schedule = s ? scheduleOf(s, todayIso()) : defaultSchedule(resolvedTimeZone());
   let legacyTiming = s?.timing || null;
   // A legacy time of day that a slot label can say ("bedtime" → "At bedtime") moves onto the
@@ -283,7 +283,7 @@ const defaultRegimen = (s?: Supplement, defaultPrivate = false): RegimenState =>
     isCourse: s?.is_course ?? false,
     courseDays: s?.is_course ? courseLength(s.started_on, s.ended_on) : "",
     storage: s?.storage ?? "",
-    keepPrivate: s ? !!s.exclude_from_processing : defaultPrivate,
+    keepPrivate: s ? !!s.exclude_from_processing : null,
     legacyTiming,
     supply: supplyDraft(s?.supply),
   };
@@ -304,8 +304,8 @@ const editorSchedule = (s: Schemas["DoseSchedule"]): DoseSchedule => ({
 });
 
 /** A new item's regimen: the defaults, overlaid with whatever a draft host's body carries. */
-const draftRegimen = (draft: SupplementDraft | undefined, defaultPrivate: boolean): RegimenState => {
-  const base = defaultRegimen(undefined, defaultPrivate);
+const draftRegimen = (draft: SupplementDraft | undefined): RegimenState => {
+  const base = defaultRegimen();
   if (!draft) return base;
   return {
     ...base,
@@ -314,7 +314,7 @@ const draftRegimen = (draft: SupplementDraft | undefined, defaultPrivate: boolea
     isCourse: draft.is_course ?? false,
     courseDays: draft.is_course ? courseLength(draft.started_on ?? null, draft.ended_on ?? null) : "",
     storage: draft.storage ?? "",
-    keepPrivate: draft.exclude_from_processing ?? defaultPrivate,
+    keepPrivate: draft.exclude_from_processing ?? null,
   };
 };
 
@@ -377,7 +377,13 @@ export function AddSupplementDialog(props: AddSupplementDialogProps) {
     queryFn: () => api.unitUsage(familyId),
     enabled: !!familyId && !collecting,
   });
-  const defaultPrivate = !collecting && (usage.data?.default_private ?? false);
+  const familyDefault = !collecting && (usage.data?.default_private ?? true);
+  // Fail closed: until that default is known the item shows private, with the toggle and Save held,
+  // and a failed read leaves it private. Once this open has settled on private, a later answer never
+  // turns it off under the person. TWIN: Android / iOS AddSupplementDialog `privacyReady`.
+  const [settledPrivate, setSettledPrivate] = useState(false);
+  const privacyReady = collecting || settledPrivate || !usage.isPending;
+  const defaultPrivate = settledPrivate || familyDefault;
   const [internalOpen, setInternalOpen] = useState(false);
   const open = controlledOpen ?? internalOpen;
   const setOpen = onOpenChange ?? setInternalOpen;
@@ -402,7 +408,10 @@ export function AddSupplementDialog(props: AddSupplementDialogProps) {
       setTab("search");
       setPrefillName("");
       setSeedVersion((v) => v + 1);
+      setSettledPrivate(false);
     }
+  } else if (open && privacyReady && defaultPrivate && !settledPrivate) {
+    setSettledPrivate(true);
   }
 
   const invalidate = () =>
@@ -447,6 +456,7 @@ export function AddSupplementDialog(props: AddSupplementDialogProps) {
               memberId={memberId}
               kind={kind}
               defaultPrivate={defaultPrivate}
+              privacyReady={privacyReady}
               draft={draft}
               seedVersion={seedVersion}
               // Empty search + Enter → jump to Custom with the typed name prefilled.
@@ -465,6 +475,7 @@ export function AddSupplementDialog(props: AddSupplementDialogProps) {
               kind={kind}
               initialName={prefillName}
               defaultPrivate={defaultPrivate}
+              privacyReady={privacyReady}
               draft={draft}
               seedVersion={seedVersion}
               onAdded={() => {
@@ -534,6 +545,8 @@ function RegimenFields({
   originalSchedule = null,
   refusal = null,
   onRefusalResolved,
+  defaultPrivate = false,
+  privacyReady = true,
   hideKeepPrivate = false,
   hideSupply = false,
   form,
@@ -545,6 +558,9 @@ function RegimenFields({
   originalSchedule?: DoseSchedule | null;
   refusal?: ScheduleTimingRefusal | null;
   onRefusalResolved?: () => void;
+  /** What "Keep private" shows until the person chooses, and whether that default is known yet. */
+  defaultPrivate?: boolean;
+  privacyReady?: boolean;
   /** A draft host (the Inbox) decides privacy for the whole filing, so the item can't. */
   hideKeepPrivate?: boolean;
   /** A draft host never files supply, so its editors have no Track supply section. */
@@ -642,7 +658,8 @@ function RegimenFields({
             </p>
           </div>
           <Switch
-            checked={state.keepPrivate}
+            checked={state.keepPrivate ?? defaultPrivate}
+            disabled={!privacyReady}
             onCheckedChange={(v) => onChange({ ...state, keepPrivate: v })}
             aria-label="Keep private"
           />
@@ -704,7 +721,7 @@ function regimenBody(
     is_course: regimen.isCourse,
     ended_on: endedOn,
     storage: regimen.storage.trim() || null,
-    exclude_from_processing: regimen.keepPrivate,
+    exclude_from_processing: regimen.keepPrivate ?? true,
     ...(supply === undefined ? {} : { supply }),
   };
 }
@@ -804,6 +821,7 @@ function SearchTab({
   memberId,
   kind,
   defaultPrivate,
+  privacyReady,
   draft,
   seedVersion = 0,
   onAdded,
@@ -815,6 +833,8 @@ function SearchTab({
   memberId: string;
   kind: "supplement" | "medication";
   defaultPrivate: boolean;
+  /** The family default has settled (known, or failed): the toggle and Save wait for it. */
+  privacyReady: boolean;
   draft?: SupplementDraft;
   /** Moves on each open of the dialog: the tab reseeds from the draft then (unless a save is unresolved). */
   seedVersion?: number;
@@ -826,7 +846,8 @@ function SearchTab({
 }) {
   const [q, setQ] = useState("");
   const [selected, setSelected] = useState<SupplementCatalogItem | null>(null);
-  const [regimen, setRegimen] = useState<RegimenState>(() => draftRegimen(draft, defaultPrivate));
+  const [regimen, setRegimen] = useState<RegimenState>(() => draftRegimen(draft));
+  const keepPrivate = regimen.keepPrivate ?? defaultPrivate;
 
   const results = useCatalogueSearch({
     queryKey: ["supplement-catalog", familyId, kind],
@@ -856,7 +877,7 @@ function SearchTab({
         unii_code: selected!.unii,
         unii_display: selected!.unii ? selected!.name : null,
       },
-      regimen,
+      { ...regimen, keepPrivate },
       draft?.started_on ?? todayIso(),
     );
   const add = useFormWrite<{ payload: Parameters<typeof api.addSupplement>[1] }, Awaited<ReturnType<typeof api.addSupplement>>>({
@@ -869,17 +890,8 @@ function SearchTab({
     },
 });
   const timing = useTimingRefusal(add, regimen.schedule);
-  const prevDefaultSearch = useRef(defaultPrivate);
-  useEffect(() => {
-    const prev = prevDefaultSearch.current;
-    prevDefaultSearch.current = defaultPrivate;
-    if (prev !== defaultPrivate && !add.snapshot) {
-      setRegimen((r) => (r.keepPrivate === prev ? { ...r, keepPrivate: defaultPrivate } : r));
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [defaultPrivate]);
-  const latestSearch = useRef({ draft, defaultPrivate });
-  latestSearch.current = { draft, defaultPrivate };
+  const latestSearch = useRef({ draft });
+  latestSearch.current = { draft };
   const seededSearch = useRef(seedVersion);
   useEffect(() => {
     if (seededSearch.current === seedVersion) return;
@@ -887,7 +899,7 @@ function SearchTab({
     if (add.snapshot) return; // an unresolved create keeps its fields and its frozen attempt
     setQ("");
     setSelected(null);
-    setRegimen(draftRegimen(latestSearch.current.draft, latestSearch.current.defaultPrivate));
+    setRegimen(draftRegimen(latestSearch.current.draft));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [seedVersion]);
 
@@ -898,6 +910,8 @@ function SearchTab({
       return;
     }
     const captured: { payload: Parameters<typeof api.addSupplement>[1] } = { payload: body() };
+    // The toggle keeps showing what this attempt sends, whatever the default does meanwhile.
+    setRegimen((r) => ({ ...r, keepPrivate }));
     add.correct(captured); void add.submit(captured);
   }
 
@@ -936,11 +950,11 @@ function SearchTab({
           dose={selected.default_dose}
           unit={selected.default_unit}
         />
-        <RegimenFields state={regimen} onChange={setRegimen} idPrefix="as-search" kind={kind} hideKeepPrivate={!!onSubmitDraft}
+        <RegimenFields state={regimen} onChange={setRegimen} idPrefix="as-search" kind={kind} defaultPrivate={defaultPrivate} privacyReady={privacyReady} hideKeepPrivate={!!onSubmitDraft}
           hideSupply={!!onSubmitDraft} form={selected.form} refusal={timing.refusal} onRefusalResolved={timing.resolve} />
         <Button
           className="w-full"
-          disabled={add.editsLocked || !!timing.refusal || !!scheduleProblem(regimen.schedule) || supplyBlocked(regimen, selected.form, !!onSubmitDraft)}
+          disabled={add.editsLocked || !privacyReady || !!timing.refusal || !!scheduleProblem(regimen.schedule) || supplyBlocked(regimen, selected.form, !!onSubmitDraft)}
           onClick={() => submitAdd()}
         >
           {add.busy && <Spinner className="size-4 text-primary-foreground" />}
@@ -990,7 +1004,7 @@ function SearchTab({
               type="button"
               onClick={() => {
                 setSelected(item);
-                setRegimen(draftRegimen(draft, defaultPrivate));
+                setRegimen(draftRegimen(draft));
               }}
               className="flex w-full items-center justify-between gap-2 rounded-md border bg-card px-3 py-2 text-left transition-colors hover:bg-muted"
             >
@@ -1027,6 +1041,7 @@ function CustomTab({
   memberId,
   kind,
   defaultPrivate,
+  privacyReady,
   draft,
   seedVersion = 0,
   onAdded,
@@ -1038,6 +1053,8 @@ function CustomTab({
   memberId: string;
   kind: "supplement" | "medication";
   defaultPrivate: boolean;
+  /** The family default has settled (known, or failed): the toggle and Save wait for it. */
+  privacyReady: boolean;
   /** A draft host's item: the fields start from it (this tab mounts afresh each time it opens). */
   draft?: SupplementDraft;
   /** Moves on each open of the dialog: the tab reseeds from the draft then (unless a save is unresolved). */
@@ -1060,7 +1077,8 @@ function CustomTab({
   const [nutrients, setNutrients] = useState<Record<string, string>>(() =>
     fromNutrients(draft?.nutrients),
   );
-  const [regimen, setRegimen] = useState<RegimenState>(() => draftRegimen(draft, defaultPrivate));
+  const [regimen, setRegimen] = useState<RegimenState>(() => draftRegimen(draft));
+  const keepPrivate = regimen.keepPrivate ?? defaultPrivate;
   const [saveToCatalog, setSaveToCatalog] = useState(false);
   // An explicit class wins; supplements otherwise follow the name, medications default to Other.
   // A draft's class that its own name gives anyway was never chosen, so it follows a rename (as on
@@ -1117,23 +1135,14 @@ function CustomTab({
   });
   const timing = useTimingRefusal(add, regimen.schedule);
 
-  const prevDefaultCustom = useRef(defaultPrivate);
-  useEffect(() => {
-    const prev = prevDefaultCustom.current;
-    prevDefaultCustom.current = defaultPrivate;
-    if (prev !== defaultPrivate && !add.snapshot) {
-      setRegimen((r) => (r.keepPrivate === prev ? { ...r, keepPrivate: defaultPrivate } : r));
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [defaultPrivate]);
-  const latestCustom = useRef({ draft, initialName, defaultPrivate });
-  latestCustom.current = { draft, initialName, defaultPrivate };
+  const latestCustom = useRef({ draft, initialName });
+  latestCustom.current = { draft, initialName };
   const seededCustom = useRef(seedVersion);
   useEffect(() => {
     if (seededCustom.current === seedVersion) return;
     seededCustom.current = seedVersion;
     if (add.snapshot) return; // an unresolved create keeps its fields and its frozen attempt
-    const { draft: d, initialName: n, defaultPrivate: p } = latestCustom.current;
+    const { draft: d, initialName: n } = latestCustom.current;
     setName(n || (d?.name ?? ""));
     setBrand(d?.brand ?? "");
     setDose(d?.dose != null ? formatDecimalInput(d.dose) : "");
@@ -1143,7 +1152,7 @@ function CustomTab({
     setRoute(d?.route ?? "");
     setPrescriber(d?.prescriber ?? "");
     setNutrients(fromNutrients(d?.nutrients));
-    setRegimen(draftRegimen(d, p));
+    setRegimen(draftRegimen(d));
     setSaveToCatalog(false);
     setClassOverride(d?.supplement_class && d.supplement_class !== classOf(d.name ?? "") ? d.supplement_class : "");
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1152,7 +1161,7 @@ function CustomTab({
   useEffect(() => { if (initialName && !add.snapshot) setName(initialName); }, [initialName, add.snapshot]);
   const saving = add.editsLocked;
   const submit = async () => {
-    if (saving || !name.trim() || numbersInvalid || supplyBlocked(regimen, form.trim() || null, !!onSubmitDraft)) return;
+    if (saving || !privacyReady || !name.trim() || numbersInvalid || supplyBlocked(regimen, form.trim() || null, !!onSubmitDraft)) return;
     // Keep both writes on the same validated draft across the catalog await.
     // Twins: Android SupplementsScreen.kt / iOS SupplementDialogs.swift AddSupplementDialog.
     const body = buildCreateBody(
@@ -1172,7 +1181,7 @@ function CustomTab({
         unii_code: uniiCode,
         unii_display: uniiCode ? (draft?.unii_display ?? null) : null,
       },
-      regimen,
+      { ...regimen, keepPrivate },
       draft?.started_on ?? todayIso(),
     );
     // Collect mode hands the body to the host; nothing is written, not the catalogue copy either.
@@ -1191,6 +1200,8 @@ function CustomTab({
     // A kept key keeps its parent (and its confirmed/refused state); a new key is a new parent.
     catalogParent.current = parent ? (prior && prior.key === parent.key ? prior : { ...parent, scope: parentScope }) : prior;
     const captured = { payload: body, catalog: parent };
+    // The toggle keeps showing what this attempt sends, whatever the default does meanwhile.
+    setRegimen((r) => ({ ...r, keepPrivate }));
     add.correct(captured); void add.submit(captured);
   };
 
@@ -1223,7 +1234,7 @@ function CustomTab({
           unit={unit}
         />
       )}
-      <RegimenFields state={regimen} onChange={setRegimen} idPrefix="as-custom" kind={kind} hideKeepPrivate={!!onSubmitDraft}
+      <RegimenFields state={regimen} onChange={setRegimen} idPrefix="as-custom" kind={kind} defaultPrivate={defaultPrivate} privacyReady={privacyReady} hideKeepPrivate={!!onSubmitDraft}
         hideSupply={!!onSubmitDraft} form={form.trim() || null} refusal={timing.refusal} onRefusalResolved={timing.resolve} />
       <Disclosure label="More details (optional)">
         <div className="space-y-3">
@@ -1293,7 +1304,7 @@ function CustomTab({
       )}
       <Button
         className="w-full"
-        disabled={saving || numbersInvalid || !name.trim() || !!timing.refusal || !!scheduleProblem(regimen.schedule)
+        disabled={saving || !privacyReady || numbersInvalid || !name.trim() || !!timing.refusal || !!scheduleProblem(regimen.schedule)
           || supplyBlocked(regimen, form.trim() || null, !!onSubmitDraft)}
         onClick={submit}
       >
