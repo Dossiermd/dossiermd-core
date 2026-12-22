@@ -344,8 +344,10 @@ advances it to seven days before the current UTC time.
 
 ```bash
 docker compose up --build              # full stack: api + worker + postgres(pgvector) + redis + web(SPA) + admin(console)
-# Web SPA (patients) at http://localhost:7401; operator console at http://localhost:7402.
-# Both Vite dev servers call the API at :7400 (CORS pre-set for both origins).
+# Web SPA (patients) at http://localhost:7401; operator console at http://localhost:7402, both
+# built and served by the edge container (Caddy) with the production browser policy.
+# Live reload: docker compose stop edge && docker compose --profile dev up -d web admin
+# (Vite dev servers on Node 24, the same ports, proxying /api to the api container).
 # Frontend dev outside Docker:  cd web && npm install && npm run dev   (admin: cd admin && npm install && npm run dev)
 # Frontend build/typecheck:     cd web && npm run build   (and: cd admin && npm run build)  (tsc --noEmit + vite build)
 

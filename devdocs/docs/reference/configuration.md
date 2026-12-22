@@ -193,7 +193,7 @@ Read by the `recovery-hsm` container. It refuses to start on an invalid value.
 | `DM_WEB_BASE_URL` | string | empty | The web app's address, used to build the cancel link in the warning email. |
 | `DM_SMTP_HOST`, `DM_SMTP_PORT`, `DM_SMTP_USE_TLS`, `DM_SMTP_USERNAME`, `DM_SMTP_PASSWORD`, `DM_EMAIL_FROM` | | | The same mail settings as the API, read from the same `.env`. The service sends its warnings itself, over its own connection, so a compromised API cannot suppress them. |
 
-The cancel link opens the web app, which posts to `/recovery-hsm/public/…` on the same origin. Your reverse proxy must pass that prefix, and only that prefix, to the recovery service with `/recovery-hsm` removed. The Vite development server in `docker-compose.yml` does this already.
+The cancel link opens the web app, which posts to `/recovery-hsm/public/…` on the same origin. Your reverse proxy must pass that prefix, and only that prefix, to the recovery service with `/recovery-hsm` removed. The `edge` container in `docker-compose.yml` does this already, and so does the Vite development server of its `dev` profile.
 
 ## Email
 
