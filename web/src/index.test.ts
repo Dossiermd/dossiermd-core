@@ -1,11 +1,44 @@
+import { spawnSync } from "node:child_process";
 import { afterEach, describe, expect, it } from "vitest";
 import { buttonVariants } from "@/components/ui/button";
+import { ACCENTS } from "@/providers/ThemeProvider";
 import { accents, contrast, declarations, luminance, modes, paintedContrast, stylesheet, tokens } from "./test/themeContrast";
 
 afterEach(() => {
   document.documentElement.className = "";
   document.documentElement.removeAttribute("data-accent");
   document.body.replaceChildren();
+});
+
+describe("theme contrast", () => {
+  it("clears AA for every text pair in every theme", () => {
+    const { status, stdout, stderr } = spawnSync(process.execPath, ["scripts/check-contrast.mjs"], { encoding: "utf8" });
+    expect(status, `${stdout}${stderr}`).toBe(0);
+    const checked = stdout.match(/^Accent .+$/gm);
+    expect(checked).toEqual(accents.flatMap((accent) =>
+      ["", " (dark)", " (high contrast)", " (dark, high contrast)"].map((mode) => `Accent ${accent}${mode}`)));
+  });
+
+  it("prints readable text on white paper from every theme", () => {
+    const printed = stylesheet.clone();
+    printed.walkAtRules("media", (rule) => { if (rule.params === "print") rule.replaceWith(rule.nodes!); });
+    for (const accent of accents) for (const dark of [false, true]) for (const highContrast of [false, true]) {
+      const theme = tokens(dark, highContrast, accent, printed);
+      for (const [ink, paper] of [
+        ["foreground", "card"], ["muted-foreground", "card"], ["ink-3", "card"], ["success", "card"],
+        ["primary", "card"], ["primary", "accent"], ["primary-foreground", "primary"],
+      ]) {
+        expect(contrast(theme[ink], theme[paper]), `${ink} on ${paper}: ${accent}, dark ${dark}, high contrast ${highContrast}`)
+          .toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  });
+
+  it("shows each accent's real colour in the picker", () => {
+    for (const { value, swatch } of ACCENTS.filter(({ value }) => value !== "teal")) {
+      expect(swatch, value).toBe(`hsl(${tokens(false, false, value).primary})`);
+    }
+  });
 });
 
 describe("high-contrast theme", () => {
@@ -84,10 +117,7 @@ describe("high-contrast theme", () => {
       it.each(accents)(`paints a ${dark ? "dark" : "light"} sidebar with AA text (${highContrast ? "high" : "normal"} contrast, %s)`, (accent) => {
         const theme = tokens(dark, highContrast, accent);
         expect(luminance(theme.sidebar)).toSatisfy((l: number) => (dark ? l < 0.5 : l > 0.5));
-        // Normal contrast: body + muted text only. Light-theme `ink-3` (4.27:1) and some accents'
-        // `primary` (2.96-4.23:1) on the sidebar sit under AA — a known gap (tracked as an issue).
-        const inks = highContrast ? ["foreground", "muted-foreground", "ink-3", "primary"] : ["foreground", "muted-foreground"];
-        for (const ink of inks) {
+        for (const ink of ["foreground", "muted-foreground", "ink-3", "primary"]) {
           expect(contrast(theme[ink], theme.sidebar), `${ink} on sidebar`).toBeGreaterThanOrEqual(4.5);
         }
       });
