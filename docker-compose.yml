@@ -32,7 +32,9 @@ services:
     # Pinned by digest (supply-chain: a tag can be re-pointed at a malicious image).
     # Bump them in a reviewed change; re-resolve with
     # `docker buildx imagetools inspect <ref>`.
-    image: pgvector/pgvector:pg16@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f
+    # Stay on Debian bookworm: another Debian release sorts text differently, which breaks the
+    # text indexes of a database that already exists until they are rebuilt.
+    image: pgvector/pgvector:pg16-bookworm@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f
     networks: [data_internal]
     security_opt: ["no-new-privileges:true"]
     environment:
@@ -50,7 +52,7 @@ services:
       retries: 10
 
   redis:
-    image: redis:7-alpine@sha256:6ab0b6e7381779332f97b8ca76193e45b0756f38d4c0dcda72dbb3c32061ab99
+    image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
     networks: [data_internal]
     security_opt: ["no-new-privileges:true"]
     healthcheck:
