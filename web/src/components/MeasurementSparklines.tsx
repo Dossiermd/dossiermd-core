@@ -114,9 +114,11 @@ export function MeasurementSparklines({
   }, []);
   const cutoff = days > 0 ? Date.now() - days * 86_400_000 : 0;
 
-  // Refused newest readings keep the lines, and each figure says it is unavailable. A refetch
-  // clears the read's error, so the refusal stands until an answer lands.
-  const headlineRefused = source === "buckets" && !latestReadings.data && latestReadings.errorUpdateCount > 0;
+  // Refused newest readings: raw rows the page already holds keep heading the tiles. Without them
+  // the lines stay and each figure says it is unavailable. A refetch clears the read's error, so
+  // the refusal stands until an answer lands.
+  const headlineRefused = source === "buckets" && !latestReadings.data && !measurements.data
+    && latestReadings.errorUpdateCount > 0;
   const fromBuckets = source === "buckets" && (!!latestReadings.data || headlineRefused);
   const all = fromBuckets ? [] : measurements.data ?? [];
   const groups = new Map<string, Measurement[]>();
@@ -310,7 +312,9 @@ export function MeasurementSparklines({
           // what left the series short. The year only when it isn't this year (in the
           // account's zone) — TWIN: Android/iOS `fmtShortDay`.
           <p className="h-8 truncate text-[10px] leading-8 text-muted-foreground">
-            {`${s.count === 1 ? "1 reading" : "Latest"} · ${formatShortDay(s.latestT, Date.now())}`}          </p>
+            {/* A refused headline has only a UTC bucket, which is not the reading's own day. */}
+            {!headlineRefused && `${s.count === 1 ? "1 reading" : "Latest"} · ${formatShortDay(s.latestT, Date.now())}`}
+          </p>
         ) : panel ? (
           <Sparkline
             values={s.values}

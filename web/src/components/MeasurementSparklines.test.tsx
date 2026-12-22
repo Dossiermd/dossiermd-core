@@ -401,6 +401,23 @@ describe("MeasurementSparklines over rollup buckets", () => {
     expect(listRaw).not.toHaveBeenCalled();
   });
 
+  it("keeps the raw figures a page already holds when the newest readings are refused", async () => {
+    const { listRaw, listLatest } = renderBuckets({
+      days: [bucket("weight", "kg")], latest: null, latestRefused: true, raw: [reading("weight", "kg", 71.5)],
+    });
+    await waitFor(() => expect(listLatest).toHaveBeenCalled());
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(screen.getByText("71.5")).toBeTruthy();
+    expect(screen.queryByText("Latest reading unavailable")).toBeNull();
+    expect(listRaw).not.toHaveBeenCalled();
+  });
+
+  it("states no date for a one-day line when the newest readings are refused", async () => {
+    renderBuckets({ days: [bucket("weight", "kg")], latest: null, latestRefused: true });
+    expect(await screen.findByText("Latest reading unavailable")).toBeTruthy();
+    expect(screen.queryByText(/1 reading|Latest ·/)).toBeNull();
+  });
+
   it("keeps the raw tiles and skips the latest read while the cache is incomplete", () => {
     const { listLatest } = renderBuckets({
       days: [],
