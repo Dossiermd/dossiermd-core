@@ -1,3 +1,4 @@
+import { establishSession, testBrowserSession } from "./browserSession.apiTestSupport";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { onlineManager } from "@tanstack/react-query";
 import { afterEach, expect, it, vi } from "vitest";
@@ -147,4 +148,54 @@ it("core reads settle when flags fail for the current scope", async () => {
   renderFlagHarness(<Core />);
   expect(await screen.findByText("Saved core record")).not.toBeNull();
   expect(read).toHaveBeenCalledTimes(1);
+});
+
+/** A gate on a page that can hide its feature, with one read left running under it. */
+async function runningRead() {
+  vi.spyOn(api, "featureFlags").mockResolvedValue({ hub_builder: true });
+  await establishSession({ access_token: "gate-access" });
+  let gate!: ReturnType<typeof useFeatureReadGate>;
+  function Probe() { gate = useFeatureReadGate(["hub_builder"]); return <p>{gate.allowed ? "Open" : "Closed"}</p>; }
+  const h = renderFlagHarness(<Probe />);
+  await screen.findByText("Open");
+  const answer = deferred<string>();
+  const started = { lifetime: gate.signal, transport: undefined as AbortSignal | undefined };
+  const result = gate.readQuery(new AbortController().signal, signal => { started.transport = signal; return answer.promise; });
+  result.catch(() => {});
+  return { h, started, answer, result };
+}
+const flagsKey = () => ["feature-flags", "user-a", sessionEpoch(), "family-a"];
+
+it.each<[string, (h: ReturnType<typeof renderFlagHarness>) => void | Promise<unknown>]>([
+  ["the session ending", () => testBrowserSession.logout()],
+  ["a new sign-in", () => establishSession({ access_token: "next-access" })],
+  ["a family switch", h => h.rerenderScope({ familyId: "family-b" })],
+  ["another person signing in", h => h.rerenderScope({ userId: "user-b" })],
+  ["the person hiding the feature", h => h.rerenderScope({ hidden: ["hub_builder"] })],
+  ["the flag turning off", h => { h.client.setQueryData(flagsKey(), { hub_builder: false }); }],
+  ["the flags being dropped", h => h.client.removeQueries({ queryKey: ["feature-flags"] })],
+])("%s stops a running read at once and refuses its answer", async (_change, change) => {
+  const { h, started, answer, result } = await runningRead();
+  expect(started.transport?.aborted).toBe(false);
+  await act(async () => { await change(h); });
+  expect(started.transport?.aborted).toBe(true);
+  expect(started.lifetime.aborted).toBe(true);
+  answer.resolve("late");
+  await expect(result).rejects.toMatchObject({ name: "AbortError" });
+});
+
+it("an unrelated read does not run the feature check again", async () => {
+  const { h, started, answer, result } = await runningRead();
+  const check = vi.spyOn(h.client, "getQueryState");
+  act(() => {
+    h.client.setQueryData(["measurements", "family-a"], ["reading"]);
+    h.client.setQueryData(["feature-flags", "user-a", sessionEpoch(), "family-b"], { hub_builder: false });
+    h.client.removeQueries({ queryKey: ["measurements"] });
+  });
+  expect(check).not.toHaveBeenCalled();
+  act(() => { h.client.setQueryData(flagsKey(), { hub_builder: true, labs: true }); });
+  expect(check).toHaveBeenCalled();
+  expect(started.transport?.aborted).toBe(false);
+  answer.resolve("Loaded");
+  await expect(result).resolves.toBe("Loaded");
 });
