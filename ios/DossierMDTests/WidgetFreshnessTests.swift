@@ -986,20 +986,26 @@ final class WidgetRefreshTests: XCTestCase {
     }
 
     @MainActor func testDiscardRemovesOnlyTheStuckTaps() {
-        let stuck = PendingWidgetAction(kind: .dose, supplementId: "s-1")
+        let stuck = [PendingWidgetAction(kind: .dose, supplementId: "s-1"), PendingWidgetAction(kind: .water, amountMl: 500)]
         let fresh = PendingWidgetAction(kind: .water, amountMl: 250)
-        WidgetActionQueue.enqueue(stuck)
+        stuck.forEach { WidgetActionQueue.enqueue($0) }
         WidgetActionQueue.enqueue(fresh)
-        WidgetSnapshotStore.write(cachedSnapshot())
-        for _ in 0 ..< WidgetActionQueue.STUCK_AFTER { WidgetActionQueue.recordUndelivered(stuck) }
+        var cached = cachedSnapshot()
+        cached.readingsSyncedAt = cached.syncedAt
+        cached.meds = [MedSnap(id: "s-1", time: "08:00", name: "Metformin", taken: false, dosesToday: 0, perDay: 1)]
+        WidgetSnapshotStore.write(cached.withDoseLogged("s-1"))
+        for tap in stuck { for _ in 0 ..< WidgetActionQueue.STUCK_AFTER { WidgetActionQueue.recordUndelivered(tap) } }
         StuckWidgetTaps.shared.reload()
 
         StuckWidgetTaps.shared.discard()
 
         XCTAssertEqual(WidgetActionQueue.pending(), [fresh])
         XCTAssertTrue(StuckWidgetTaps.shared.taps.isEmpty)
-        XCTAssertEqual(widgetFreshness(WidgetSnapshotStore.read(), nowMs: widgetEpochMs(Date()), zone: displayZone()),
-                       WidgetFreshness(day: false, water: false), "the discarded dose is not shown as taken")
+        let snap = WidgetSnapshotStore.read()
+        XCTAssertEqual(snap.meds, cached.meds, "the discarded dose is not shown as taken")
+        XCTAssertEqual(snap.doses, cached.doses)
+        XCTAssertEqual(widgetFreshness(snap, nowMs: widgetEpochMs(Date()), zone: displayZone()),
+                       WidgetFreshness(day: true, water: false), "only the water total waits for a new read")
     }
 
     /// A tap that stays queued used to stop every rebuild, so all the widgets froze behind it. The
@@ -1083,10 +1089,43 @@ final class WidgetRefreshTests: XCTestCase {
         XCTAssertTrue(WidgetActionQueue.enqueue(PendingWidgetAction(kind: .dose, supplementId: "s-1")))
         WidgetSnapshotStore.write(WidgetSnapshotStore.read().withDoseLogged("s-1"))
         await WidgetRefresh.refreshMeasurements(repo: repo, session: session())
-        _ = await rebuilding
+        let published = await rebuilding
 
+        XCTAssertTrue(published, "the rest of the day is still published")
         XCTAssertTrue(WidgetActionQueue.pending().isEmpty, "the offline queue has it")
-        XCTAssertEqual(WidgetSnapshotStore.read().meds.first?.taken, true)
+        let snap = WidgetSnapshotStore.read()
+        XCTAssertEqual(snap.agenda.map(\.title), ["Cardiology review"])
+        XCTAssertEqual(snap.meds.first?.taken, true)
+        XCTAssertEqual(snap.doses, DosesSnap(taken: 1, target: 1))
+    }
+
+    /// A tap saved during the reads is kept as the larger count: the read may already hold it.
+    func testATapSavedDuringTheReadsIsNeverAddedTwice() {
+        var current = cachedSnapshot()
+        current.readingsSyncedAt = current.syncedAt
+        current.doses = DosesSnap(taken: 1, target: 2)
+        current.meds = [MedSnap(id: "s-1", time: "", name: "Metformin", taken: false, dosesToday: 1, perDay: 2)]
+        let taps = [PendingWidgetAction(kind: .dose, supplementId: "s-1"), PendingWidgetAction(kind: .water, amountMl: 250)]
+        func keep(_ read: WidgetSnapshot, _ current: WidgetSnapshot) -> WidgetSnapshot {
+            WidgetRefresh.keepingTapCounts(read, of: taps, in: current, zone: displayZone(), imperial: false)
+        }
+
+        XCTAssertEqual(keep(current, current), current, "the reads held both")
+
+        var read = current
+        read.doses?.taken = 0
+        read.meds[0].dosesToday = 0
+        read.water?.loggedMl = 500
+        let kept = keep(read, current)
+        XCTAssertEqual(kept.doses, current.doses)
+        XCTAssertEqual(kept.meds, current.meds)
+        XCTAssertEqual(kept.water?.loggedMl, 750)
+        XCTAssertEqual(kept.water?.display, formatWater(750, false))
+
+        var yesterday = current
+        yesterday.syncedAt = current.syncedAt.map { $0 - 2 * 86_400_000 }
+        yesterday.readingsSyncedAt = yesterday.syncedAt
+        XCTAssertEqual(keep(read, yesterday), read, "yesterday's counts are not today's")
     }
 
     /// Overlapping refreshes both publish, so a slow one must not put its older readings back.

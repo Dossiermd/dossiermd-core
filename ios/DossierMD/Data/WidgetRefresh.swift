@@ -97,7 +97,7 @@ enum WidgetRefresh {
         if !drained {
             guard await drainPendingActions(repo: repo, session: session) else { return false }
         }
-        let settledBefore = settledTaps()
+        let drainedAt = widgetEpochMs(Date())
 
         // Taken BEFORE `today`, so the stamp can never fall on a later day than the one every
         // figure below is computed for.
@@ -264,11 +264,7 @@ enum WidgetRefresh {
         guard !Task.isCancelled else { return false }
         snap.sessionGeneration = widgetGeneration
         let readReadings = freshReadings
-        // A tap another refresh's drain settled during these reads may be missing from them, and is no
-        // longer held to be counted in: the snapshot, which carries its bump, stands.
-        guard WidgetSnapshotStore.write(snap, ifCurrent: {
-            LocalPHI.generation == generation && settledTaps() == settledBefore
-        }, merging: { snap, current, held in
+        guard WidgetSnapshotStore.write(snap, ifCurrent: { LocalPHI.generation == generation }, merging: { snap, current, held in
             let samePerson = current.familyId == snap.familyId && current.memberId == snap.memberId
             // A rebuild that began later has already published. Twin: Kotlin refreshWidget.
             if samePerson, isNewer(current.syncedAt, than: startedAt) { return current }
@@ -277,7 +273,8 @@ enum WidgetRefresh {
             // their stamps. Only with nothing of this person's cached does the placeholder go in.
             let keepReadings = samePerson && (!readReadings || isNewer(current.readingsSyncedAt, than: startedAt))
             if keepReadings { out.takeReadings(from: current) }
-            return withHeldTaps(out, held, day: today, zone: zone, doses: true, water: readReadings && !keepReadings, imperial: imperial)
+            out = withHeldTaps(out, held, day: today, zone: zone, doses: true, water: readReadings && !keepReadings, imperial: imperial)
+            return samePerson ? keepingTapCounts(out, of: savedTaps(since: drainedAt), in: current, zone: zone, imperial: imperial) : out
         }) else { return false }
         WidgetCenter.shared.reloadAllTimelines()
         return true
@@ -362,7 +359,7 @@ enum WidgetRefresh {
         // The full rebuild can fall back to patching old-day readings; stop BEFORE either path
         // when a widget tap was just handed to the encrypted queue.
         guard await drainPendingActions(repo: repo, session: session) else { return }
-        let settledBefore = settledTaps()
+        let drainedAt = widgetEpochMs(Date())
         guard let memberId = session.selfMemberId else { return }
         let cached = WidgetSnapshotStore.read()
         if cached.familyId.isEmpty || !widgetFreshness(cached, nowMs: widgetEpochMs(Date()), zone: zone).day {
@@ -419,9 +416,8 @@ enum WidgetRefresh {
             var out = current
             out.takeReadings(from: snap)
             out.zone = snap.zone
-            // A glass settled during the read may be missing from it: the current total stands.
-            guard settledTaps() == settledBefore else { out.water = current.water; return out }
-            return withHeldTaps(out, held, day: today, zone: zone, doses: false, water: true, imperial: imperial)
+            out = withHeldTaps(out, held, day: today, zone: zone, doses: false, water: true, imperial: imperial)
+            return keepingTapCounts(out, of: savedTaps(since: drainedAt), in: current, zone: zone, imperial: imperial)
         }) else { return }
         WidgetCenter.shared.reloadAllTimelines()
     }
@@ -621,6 +617,30 @@ enum WidgetRefresh {
         return out
     }
 
+    /// [snap] with the counts of [taps] — saved by another refresh's drain during this one's reads —
+    /// kept from [current], which carries their bump. The reads may have crossed the save, so each is
+    /// the larger of the two counts, never the sum. Twin: Kotlin `keepingTapCount`.
+    static func keepingTapCounts(_ snap: WidgetSnapshot, of taps: [PendingWidgetAction], in current: WidgetSnapshot,
+                                 zone: TimeZone, imperial: Bool) -> WidgetSnapshot {
+        var out = snap
+        let fresh = widgetFreshness(current, nowMs: widgetEpochMs(Date()), zone: zone)
+        for tap in taps {
+            switch tap.kind {
+            case .dose:
+                func count(_ s: WidgetSnapshot) -> Int? { s.meds.first { $0.id == tap.supplementId }?.dosesToday }
+                guard fresh.day, let kept = count(current), let read = count(out), read < kept else { continue }
+                for _ in read ..< kept { out = out.withDoseLogged(tap.supplementId) }
+            case .water:
+                guard fresh.water, let kept = current.water?.loggedMl, var total = out.water,
+                      total.loggedMl < kept, total.display != WATER_UNAVAILABLE else { continue }
+                total.loggedMl = kept
+                total.display = formatWater(Double(kept), imperial)
+                out.water = total
+            }
+        }
+        return out
+    }
+
     /// Send the widget's queued taps, then say whether the snapshot may be rebuilt.
     ///
     /// Single-flight: the foreground can start two refreshes at once (the reminder poll and the
@@ -629,10 +649,12 @@ enum WidgetRefresh {
     /// iOS is ending) stops the drain at once; the taps stay queued, and a caller still running
     /// starts another drain.
     private static func drainPendingActions(repo: DossierMDRepository, session: Session) async -> Bool {
+        var mayRefresh = true
         while true {
             let drain = sharedDrain { await sendPendingActions(repo: repo, session: session) }
-            let mayRefresh = await withTaskCancellationHandler { await drain.value } onCancel: { drain.cancel() }
-            guard mayRefresh, drain.isCancelled, !Task.isCancelled else { return mayRefresh }
+            let answer = await withTaskCancellationHandler { await drain.value } onCancel: { drain.cancel() }
+            mayRefresh = mayRefresh && answer
+            guard drain.isCancelled, !Task.isCancelled else { return mayRefresh }
         }
     }
 
@@ -700,10 +722,11 @@ enum WidgetRefresh {
                     }
                 }
                 if outcome != .SYNCED { mayRefresh = false }
-                settle(action)
+                noteSaved(action)
+                WidgetActionQueue.remove(action)
             } catch {
                 if isRefused(error) {
-                    settle(action)
+                    WidgetActionQueue.remove(action)
                     let message = action.kind == .water ? WATER_NOT_LOGGED : DOSE_NOT_LOGGED
                     Task { @MainActor in OfflineState.shared.toast = message }
                 } else if isUndelivered(error) {
@@ -746,21 +769,23 @@ enum WidgetRefresh {
 
     private static let drainLock = NSLock()
     private static var runningDrain: Task<Bool, Never>?
-    private static var settledCount = 0
+    private static var saved: [(tap: PendingWidgetAction, at: Int64)] = []
 
-    /// How many taps the drains have settled. A refresh compares it across its reads.
-    private static func settledTaps() -> Int {
+    /// The taps the drains have saved since [since].
+    private static func savedTaps(since: Int64) -> [PendingWidgetAction] {
         drainLock.lock()
         defer { drainLock.unlock() }
-        return settledCount
+        return saved.filter { $0.at >= since }.map(\.tap)
     }
 
-    /// Counted BEFORE the tap leaves the queue, so no write can see it neither held nor settled.
-    private static func settle(_ action: PendingWidgetAction) {
+    /// Call BEFORE the tap leaves the queue, so no write can see it neither held nor saved.
+    private static func noteSaved(_ action: PendingWidgetAction) {
+        let now = widgetEpochMs(Date())
         drainLock.lock()
-        settledCount += 1
+        // Far longer than any refresh runs.
+        saved.removeAll { $0.at < now - 3_600_000 }
+        saved.append((action, now))
         drainLock.unlock()
-        WidgetActionQueue.remove(action)
     }
 
     /// [stamp] is later than [startedAt]. One later than now is a clock that was set back, not a
