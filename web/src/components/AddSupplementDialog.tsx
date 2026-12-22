@@ -1,6 +1,7 @@
 import { REGIMEN_PRIVACY_COPY } from "@/lib/regimenDisplay";
 import { useAuth } from "@/providers/AuthProvider";
 import { FormWriteError } from "@/components/FormWriteError";
+import { createDuplicateReview, RegimenDuplicateReview, regimenConflictMessage, SavedRegimenLink, useAskedReview } from "@/components/RegimenDuplicateReview";
 import { useFormWrite } from "@/lib/useFormWrite";
 import { outcomeUnknown } from "@/lib/writeOutcome";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -44,7 +45,7 @@ import {
 import { editAttemptKey, type EditAttempt, newIdempotencyKey } from "@/lib/idempotency";
 import { nextCatalogParentKey } from "@/lib/catalogParent";
 import { MICRONUTRIENT_KEYS, NUTRIENT_LABELS, NUTRIENT_UNITS } from "@/lib/nutrition";
-import { COURSE_DAYS_REQUIRED, parseCourseDays, REGIMEN_DOSE_PROMPT } from "@/lib/regimenCreation";
+import { confirmingDuplicate, COURSE_DAYS_REQUIRED, type DuplicateReview, duplicateReview, parseCourseDays, REGIMEN_DOSE_PROMPT, sendRegimen } from "@/lib/regimenCreation";
 import type { Schemas } from "@/lib/schema";
 import {
   classifySupplement,
@@ -403,6 +404,7 @@ export function AddSupplementDialog(props: AddSupplementDialogProps) {
                 invalidate();
                 close();
               }}
+              onLeave={close}
               onSubmitDraft={collect}
             renderContent={(searchTabContent) => <CustomTab
               familyId={familyId}
@@ -417,6 +419,7 @@ export function AddSupplementDialog(props: AddSupplementDialogProps) {
                 invalidate();
                 close();
               }}
+              onLeave={close}
               onSubmitDraft={collect}
             renderContent={(customTabContent) => (
     <Dialog
@@ -674,7 +677,7 @@ const supplyBlocked = (regimen: RegimenState, form: string | null, hidden: boole
 function refusalMessage(failure: unknown): string | null {
   const detail = failure instanceof ApiError && failure.status === 422 ? failure.detail : null;
   if ((detail as { code?: unknown } | null)?.code === "regimen_dose_invalid") return REGIMEN_DOSE_PROMPT;
-  return scheduleTimingRefusal(detail)?.message ?? null;
+  return scheduleTimingRefusal(detail)?.message ?? regimenConflictMessage(failure);
 }
 
 /** Field-by-field schedule equality (both sides come from the same editor shapes). */
@@ -764,6 +767,7 @@ function SearchTab({
   draft,
   seedVersion = 0,
   onAdded,
+  onLeave,
   onNoResults,
   renderContent,
   onSubmitDraft,
@@ -778,6 +782,8 @@ function SearchTab({
   /** Moves on each open of the dialog: the tab reseeds from the draft then (unless a save is unresolved). */
   seedVersion?: number;
   onAdded: () => void;
+  /** Closes the dialog on the way to an existing entry; what was typed is still here on return. */
+  onLeave: () => void;
   onNoResults: (typed: string) => void;
   renderContent: (content: ReactNode) => ReactNode;
   /** Collect mode: hand the body over instead of adding it. */
@@ -823,7 +829,7 @@ function SearchTab({
     );
   const add = useFormWrite<{ payload: Parameters<typeof api.addSupplement>[1] }, Awaited<ReturnType<typeof api.addSupplement>>>({
  owner: { epoch: sessionEpoch(), userId: useAuth().user?.id ?? "", familyId, subjectId: memberId, endpoint: "addSupplement" },
- send: async ({owner, body, key}) => ({outcome:"confirmed",result:await api.addSupplement(owner.familyId, body.payload, {idempotencyKey:key})}),
+ send: async ({owner, body, key}) => ({outcome:"confirmed",result:await sendRegimen(body.payload, (payload) => api.addSupplement(owner.familyId, payload, {idempotencyKey:key}))}),
  failureMessage: refusalMessage,
  onAcknowledged: () => {
       toast.success(regimenVocabulary(kind).added);
@@ -831,6 +837,8 @@ function SearchTab({
     },
 });
   const timing = useTimingRefusal(add, regimen.schedule);
+  const addButton = useRef<HTMLButtonElement>(null);
+  const duplicate = createDuplicateReview(add, (b) => b.payload, (b, payload) => ({ ...b, payload }));
   const latestSearch = useRef({ draft });
   latestSearch.current = { draft };
   const seededSearch = useRef(seedVersion);
@@ -888,6 +896,7 @@ function SearchTab({
         <RegimenFields state={regimen} onChange={setRegimen} idPrefix="as-search" kind={kind} defaultPrivate={defaultPrivate} privacyReady={privacyReady} hideKeepPrivate={!!onSubmitDraft}
           hideSupply={!!onSubmitDraft} form={selected.form} refusal={timing.refusal} onRefusalResolved={timing.resolve} />
         <Button
+          ref={addButton}
           className="w-full"
           disabled={add.editsLocked || !privacyReady || !parsedDose || courseBlocked(regimen) || !!timing.refusal || !!scheduleProblem(regimen.schedule) || supplyBlocked(regimen, selected.form, !!onSubmitDraft)}
           onClick={() => submitAdd()}
@@ -896,8 +905,11 @@ function SearchTab({
           {regimenVocabulary(kind).add}
         </Button>
       </fieldset>
-      <FormWriteError id={addErrorId} write={{ ...add, canRetry: add.canRetry && !timing.refused }} onRetry={add.retry}
-        onStartNewAfterReview={timing.refused ? undefined : add.startNewAfterReview} />
+      {!duplicate.review && <FormWriteError id={addErrorId} write={{ ...add, canRetry: add.canRetry && !timing.refused }} onRetry={add.retry}
+        onStartNewAfterReview={timing.refused ? undefined : add.startNewAfterReview} />}
+      <SavedRegimenLink failure={add.failure} kind={kind} onLeave={onLeave} />
+      <RegimenDuplicateReview familyId={familyId} review={duplicate.review} returnFocus={addButton}
+        onConfirm={duplicate.confirm} onBack={duplicate.back} onLeave={() => { duplicate.back(); onLeave(); }} />
       </>
     ));
   }
@@ -981,6 +993,7 @@ function CustomTab({
   draft,
   seedVersion = 0,
   onAdded,
+  onLeave,
   onSubmitDraft,
   initialName = "",
   renderContent,
@@ -996,6 +1009,8 @@ function CustomTab({
   /** Moves on each open of the dialog: the tab reseeds from the draft then (unless a save is unresolved). */
   seedVersion?: number;
   onAdded: () => void;
+  /** Closes the dialog on the way to an existing entry; what was typed is still here on return. */
+  onLeave: () => void;
   /** Collect mode: hand the body over instead of adding it. */
   onSubmitDraft?: (body: SupplementCreateBody) => void;
   initialName?: string;
@@ -1059,7 +1074,7 @@ function CustomTab({
           throw err;
         }
       }
-      return { outcome: "confirmed", result: await api.addSupplement(owner.familyId, body.payload, { idempotencyKey: key }) };
+      return { outcome: "confirmed", result: await sendRegimen(body.payload, (payload) => api.addSupplement(owner.familyId, payload, { idempotencyKey: key })) };
     },
     failureMessage: refusalMessage,
     onAcknowledged: (_ack, snapshot) => {
@@ -1069,6 +1084,8 @@ function CustomTab({
     },
   });
   const timing = useTimingRefusal(add, regimen.schedule);
+  const addButton = useRef<HTMLButtonElement>(null);
+  const duplicate = createDuplicateReview(add, (b) => b.payload, (b, payload) => ({ ...b, payload }));
 
   const latestCustom = useRef({ draft, initialName });
   latestCustom.current = { draft, initialName };
@@ -1229,6 +1246,7 @@ function CustomTab({
         </label>
       )}
       <Button
+        ref={addButton}
         className="w-full"
         disabled={saving || !privacyReady || invalid || !name.trim() || !!timing.refusal || !!scheduleProblem(regimen.schedule)
           || supplyBlocked(regimen, form.trim() || null, !!onSubmitDraft)}
@@ -1238,8 +1256,11 @@ function CustomTab({
         {regimenVocabulary(kind).add}
       </Button>
     </fieldset>
-    <FormWriteError id={addErrorId} write={{ ...add, canRetry: add.canRetry && !timing.refused }} onRetry={add.retry}
-        onStartNewAfterReview={timing.refused ? undefined : add.startNewAfterReview} />
+    {!duplicate.review && <FormWriteError id={addErrorId} write={{ ...add, canRetry: add.canRetry && !timing.refused }} onRetry={add.retry}
+        onStartNewAfterReview={timing.refused ? undefined : add.startNewAfterReview} />}
+    <SavedRegimenLink failure={add.failure} kind={kind} onLeave={onLeave} />
+    <RegimenDuplicateReview familyId={familyId} review={duplicate.review} returnFocus={addButton}
+      onConfirm={duplicate.confirm} onBack={duplicate.back} onLeave={() => { duplicate.back(); onLeave(); }} />
     </>
   ));
 }
@@ -1381,6 +1402,8 @@ function EditSupplementDialog({
   // carry a supply count, which a blind re-send would record twice, so an unchanged Save after a
   // lost answer replays under the same key (`editAttemptKey`); any other body is a new attempt.
   const pending = useRef<EditAttempt | null>(null);
+  const [asked, setAsked] = useAskedReview<DuplicateReview>();
+  const saveButton = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (open && !wasOpen.current) {
       const openedFields = editFields(supplement);
@@ -1388,10 +1411,11 @@ function EditSupplementDialog({
       setBaseline(openedFields.regimen.schedule);
       setOpened(openedItem(supplement));
       setRefusal(null);
+      setAsked(null);
       pending.current = null;
     }
     wasOpen.current = open;
-  }, [open, supplement]);
+  }, [open, supplement, setAsked]);
 
   const invalid = (!sameDose(dose, opened.dose) && !doseOf(dose)) || courseBlocked(regimen) || invalidNutrients(nutrients);
 
@@ -1408,11 +1432,11 @@ function EditSupplementDialog({
     });
 
   const save = useMutation({
-    mutationFn: () => {
-      const sent = body();
+    mutationFn: (review: DuplicateReview | null) => {
+      const sent = confirmingDuplicate(body(), review);
       const attempt = editAttemptKey(pending.current, JSON.stringify(sent));
       pending.current = attempt;
-      return api.updateSupplement(familyId, supplement.id, sent, { idempotencyKey: attempt.key });
+      return sendRegimen(sent, (b) => api.updateSupplement(familyId, supplement.id, b, { idempotencyKey: attempt.key }));
     },
     onSuccess: () => {
       pending.current = null;
@@ -1427,7 +1451,10 @@ function EditSupplementDialog({
       // A typed timing refusal keeps the form as typed and asks about the refused slot;
       // nothing is re-sent until the person chooses and saves again.
       const timing = err instanceof ApiError && err.status === 422 ? scheduleTimingRefusal(err.detail) : null;
+      // Giving a finished course more days starts it again.
+      const review = duplicateReview(err, supplement);
       if (timing) setRefusal(timing);
+      else if (review) setAsked(review);
       else toast.error(err instanceof ApiError ? err.message : "Could not save.");
     },
   });
@@ -1460,7 +1487,7 @@ function EditSupplementDialog({
               setOpen(false);
               return;
             }
-            save.mutate();
+            save.mutate(null);
           }}
         >
           <DialogHeader>
@@ -1560,6 +1587,7 @@ function EditSupplementDialog({
               </div>
             </Disclosure>
             <Button
+              ref={saveButton}
               type="submit"
               className="w-full"
               disabled={save.isPending || invalid || !name.trim() || !!activeRefusal || !!scheduleBlock
@@ -1570,6 +1598,10 @@ function EditSupplementDialog({
             </Button>
           </div>
         </form>
+        <RegimenDuplicateReview familyId={familyId} review={asked} restart returnFocus={saveButton}
+          onConfirm={(review) => { setAsked(null); save.mutate(review); }}
+          onBack={() => setAsked(null)}
+          onLeave={() => { setAsked(null); setOpen(false); }} />
       </DialogContent>
     </Dialog>
   );

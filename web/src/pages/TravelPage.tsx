@@ -1,5 +1,6 @@
 import { useFormWrite } from "@/lib/useFormWrite";
 import { FormWriteError } from "@/components/FormWriteError";
+import { createDuplicateReview, RegimenDuplicateReview, regimenConflictMessage, SavedRegimenLink } from "@/components/RegimenDuplicateReview";
 import { sessionEpoch, LOCAL_PHI_CLEARED_EVENT } from "@/lib/api";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, Info, Pill, Plane, Syringe } from "lucide-react";
@@ -17,6 +18,7 @@ import { DividedList, SectionCard } from "@/components/ui/section";
 import { api } from "@/lib/api";
 import { useMemberRoute } from "@/lib/memberRoute";
 import { currentRead, readState, sectionReadError } from "@/lib/readState";
+import { sendRegimen } from "@/lib/regimenCreation";
 import type { TravelVaccine } from "@/lib/types";
 import { today } from "@/lib/utils";
 import { useAuth } from "@/providers/AuthProvider";
@@ -99,7 +101,8 @@ export function TravelPage() {
   const medicationErrorId = useId();
   const addMedication = useFormWrite<{ payload: Parameters<typeof api.addSupplement>[1]; destKey: string }, Awaited<ReturnType<typeof api.addSupplement>>>({
     owner: { epoch: sessionEpoch(), userId: user?.id ?? "", familyId: familyId ?? "", subjectId: "", endpoint: "supplements" },
-    send: async ({ owner, body, key }) => ({ outcome: "confirmed", result: await api.addSupplement(owner.familyId, body.payload, { idempotencyKey: key }) }),
+    send: async ({ owner, body, key }) => ({ outcome: "confirmed", result: await sendRegimen(body.payload, (payload) => api.addSupplement(owner.familyId, payload, { idempotencyKey: key })) }),
+    failureMessage: regimenConflictMessage,
     onAcknowledged: (_ack, snapshot) => {
       const v = snapshot.body;
       setAdded((prev) => new Set(prev).add(addedTarget(v.payload.member_id!, v.destKey, v.payload.name!)));
@@ -107,6 +110,7 @@ export function TravelPage() {
       toast.success("Added to medications");
     },
   });
+  const duplicate = createDuplicateReview(addMedication, (b) => b.payload, (b, payload) => ({ ...b, payload }));
   function submitMedication(v: { name: string; member: string; destKey: string; destName: string }) {
     const body = { destKey: v.destKey, payload: { member_id: v.member, kind: "medication" as const,
       name: v.name, frequency: "daily" as const, started_on: today(), notes: "Travel prophylaxis — " + v.destName } };
@@ -118,7 +122,12 @@ export function TravelPage() {
   return (
     <div className=" space-y-4">
       <PageHeader title="Travel health" />
-      <div aria-describedby={medicationErrorId}><FormWriteError id={medicationErrorId} write={addMedication} onRetry={addMedication.retry} onStartNewAfterReview={addMedication.startNewAfterReview} /></div>
+      <div aria-describedby={medicationErrorId}>
+        {!duplicate.review && <FormWriteError id={medicationErrorId} write={addMedication} onRetry={addMedication.retry} onStartNewAfterReview={addMedication.startNewAfterReview} />}
+        <SavedRegimenLink failure={addMedication.failure} kind="medication" />
+      </div>
+      <RegimenDuplicateReview familyId={activeUnit.id} review={duplicate.review}
+        onConfirm={duplicate.confirm} onBack={addMedication.clear} onLeave={addMedication.clear} />
 
       <MemberFilterChips
         familyId={activeUnit.id}
