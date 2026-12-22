@@ -64,7 +64,7 @@ concurrentFutures = "1.3.0"
 robolectric = "4.18.1"
 # Golden-image screenshots (Roborazzi drives Robolectric's native graphics). The goldens are
 # checked in under wear/src/test/snapshots, not build output — see wear/build.gradle.kts.
-roborazzi = "1.80.0"
+roborazzi = "1.82.0"
 # Reruns a failed unit test once, on CI only (see the `retry` blocks in app/ and wear/).
 testRetry = "1.6.6"
 # Draws a ComplicationData exactly as a watch face would, so a complication can be captured as
