@@ -28,7 +28,7 @@ import { createOutcomeUnknown } from "@/lib/idempotency";
 import { AddFoodDialog } from "@/components/AddFoodDialog";
 import { MacroBar } from "@/components/MacroBar";
 import { NutrientsCard } from "@/components/NutrientsCard";
-import { NutritionGoalDialog } from "@/components/NutritionGoalDialog";
+import { editableGoal, NutritionGoalDialog, TargetsReadError } from "@/components/NutritionGoalDialog";
 import { PageHeader } from "@/components/PageHeader";
 import { PageSetup } from "@/components/PageSetup";
 import { PageVerdict, type VerdictTone } from "@/components/PageVerdict";
@@ -380,6 +380,7 @@ export function NutritionPage() {
   if (!activeUnit) return <LoadingScreen />;
 
   const g = goal.data;
+  const editable = editableGoal(goal);
   const calTarget = g?.calorie_target ?? 2000;
   const meals = mealsFor(g);
   // Show configured slots plus any meal that already has entries (so removing a slot never
@@ -393,10 +394,10 @@ export function NutritionPage() {
         actions={
           <WriteGate>
             {activeMember && (
-              <MealsDialog familyId={activeUnit.id} memberId={activeMember} goal={g ?? null} />
+              <MealsDialog key={`meals:${activeMember}`} familyId={activeUnit.id} memberId={activeMember} goal={editable} />
             )}
-            {g && activeMember && (
-              <NutritionGoalDialog familyId={activeUnit.id} memberId={activeMember} goal={g} units={units} />
+            {activeMember && (
+              <NutritionGoalDialog key={`targets:${activeMember}`} familyId={activeUnit.id} memberId={activeMember} goal={editable} units={units} />
             )}
             {activeMember && (
               <AddFoodDialog familyId={activeUnit.id} memberId={activeMember} loggedOn={day} units={units} meals={meals} />
@@ -404,6 +405,12 @@ export function NutritionPage() {
           </WriteGate>
         }
       />
+
+      {goal.isError && (
+        <div className="mb-6">
+          <TargetsReadError query={goal} defaultsShown={!nutFirstRun} />
+        </div>
+      )}
 
       {activeMember && (
         <PageSetup
@@ -415,8 +422,10 @@ export function NutritionPage() {
           empty={nutEmpty}
           action={(markDone) => (
             <NutritionGoalDialog
+              key={activeMember}
               familyId={activeUnit.id}
               memberId={activeMember}
+              goal={editable}
               units={units}
               onSaved={markDone}
               trigger={<Button>Set your daily goals</Button>}
@@ -575,11 +584,15 @@ export function MealsDialog({
 }: {
   familyId: string;
   memberId: string;
-  goal: NutritionGoal | null;
+  /** From `editableGoal`; the editor can't be opened while it is undefined. */
+  goal: NutritionGoal | undefined;
 }) {
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
   const [slots, setSlots] = useState<string[]>(mealsFor(goal));
+  // The goal the dialog opened on: a re-read that fails while it is open must not block its save.
+  const [openedOn, setOpenedOn] = useState(goal);
+  const saved = goal ?? openedOn;
   const move = (i: number, d: -1 | 1) =>
     setSlots((p) => {
       const j = i + d;
@@ -590,17 +603,19 @@ export function MealsDialog({
     });
 
   const save = useMutation({
-    mutationFn: () =>
+    mutationFn: (base: NutritionGoal) =>
       api.setNutritionGoal(familyId, memberId, {
-        calorie_target: goal?.calorie_target ?? 2000,
-        protein_g: goal?.protein_g ?? 100,
-        carbs_g: goal?.carbs_g ?? 250,
-        fat_g: goal?.fat_g ?? 67,
-        dri_preset: goal?.dri_preset ?? "",
-        nutrient_targets: goal?.nutrient_targets ?? {},
+        calorie_target: base.calorie_target,
+        protein_g: base.protein_g,
+        carbs_g: base.carbs_g,
+        fat_g: base.fat_g,
+        water_target_ml: base.water_target_ml,
+        dri_preset: base.dri_preset,
+        nutrient_targets: base.nutrient_targets,
         meals: slots.map((s) => s.trim()).filter(Boolean),
       }),
-    onSuccess: () => {
+    onSuccess: (stored) => {
+      qc.setQueryData(["nutrition-goal", familyId, memberId], stored);
       qc.invalidateQueries({ queryKey: ["nutrition-goal", familyId, memberId] });
       toast.success("Meals updated");
       setOpen(false);
@@ -615,10 +630,13 @@ export function MealsDialog({
         if (save.isPending) return;
         setOpen(o);
         save.reset();
-        if (o) setSlots(mealsFor(goal));
+        if (o) {
+          setSlots(mealsFor(goal));
+          setOpenedOn(goal);
+        }
       }}
     >
-      <DialogTrigger asChild>
+      <DialogTrigger asChild disabled={!goal}>
         <Button variant="outline">
           <UtensilsCrossed /> Meals
         </Button>
@@ -673,7 +691,7 @@ export function MealsDialog({
           </div>
         </div>
         <FormError message={save.error && (save.error instanceof ApiError ? save.error.message : "Could not save the meals. Try again.")} />
-        <Button className="mt-4 w-full" disabled={!valid || save.isPending} onClick={() => save.mutate()}>
+        <Button className="mt-4 w-full" disabled={!saved || !valid || save.isPending} onClick={() => saved && save.mutate(saved)}>
           {save.isPending && <Spinner className="size-4 text-primary-foreground" />}
           Save meals
         </Button>
