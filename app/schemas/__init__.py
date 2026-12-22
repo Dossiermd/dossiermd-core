@@ -2458,12 +2458,6 @@ class ConnectedTreeResponse(BaseModel):
     truncated: bool = False
 
 
-class ShareCreate(BaseModel):
-    recipient_family_id: uuid.UUID = Field(
-        description="A unit you have an accepted connection with."
-    )
-
-
 class SharedRecordSummary(BaseModel):
     """Tier-0 metadata about a share, without decrypting the content."""
 
@@ -2559,30 +2553,6 @@ class SearchResults(BaseModel):
     query: str
     hits: list[SearchHit]
     truncated: bool = False  # True if record scanning hit its bound (refine the query)
-
-
-class SharedRecordContent(BaseModel):
-    """A decrypted shared record, with provenance for clinical family history."""
-
-    id: uuid.UUID
-    owner_family_id: uuid.UUID
-    source_member_id: uuid.UUID
-    status: ShareStatus
-    record_type: RecordType
-    date_precision: Literal["day", "year", "unknown"] | None = None
-    occurred_on: datetime.date | None
-    occurred_year: int | None = None
-    occurred_on_approximate: bool = False
-    title: str
-    body: str | None
-    is_hereditary: bool
-    inheritance_pattern: InheritancePattern | None
-    owner_family_name: str | None
-    source_member_name: str | None
-    shared_at: str
-    # Age at onset; older payloads carry none and read unknown.
-    onset_age_years: int | None = None
-    onset_age_precision: Literal["years", "approximate", "unknown"] = "unknown"
 
 
 class SharingPolicyOut(BaseModel):

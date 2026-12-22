@@ -321,9 +321,6 @@
       "unverified_proxy"
     ]
   },
-  "DM_SHARE_LINK_DEFAULT_DAYS": {
-    "type": "int"
-  },
   "DM_ACCOUNT_TERMS_VERSION": {
     "type": "str",
     "min": 1,

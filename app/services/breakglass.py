@@ -1053,24 +1053,6 @@ async def mark_creator_grants_for_rekey(session: AsyncSession, user_id: uuid.UUI
     )
 
 
-async def _hsm_owner_email(session: AsyncSession, grant: BreakGlassGrant) -> str | None:
-    from app.models.user import User
-
-    owner_user = (
-        await session.get(User, grant.created_by_user_id)
-        if grant.created_by_user_id is not None
-        else None
-    )
-    if owner_user is None:
-        owner_user = await session.scalar(
-            select(User)
-            .join(Membership, Membership.user_id == User.id)
-            .where(Membership.family_id == grant.family_id, Membership.role == Role.owner)
-            .limit(1)
-        )
-    return owner_user.email if owner_user is not None else None
-
-
 async def _share_b_release(
     session: AsyncSession,
     grant: BreakGlassGrant,

@@ -1443,13 +1443,6 @@
   },
   {
     "path": "android/app/src/main/java/com/dossiermd/ui/SupplementsScreen.kt",
-    "symbol": "AdherenceLine.frac",
-    "expression": "adherence . toFloat ( )",
-    "count": 1,
-    "reason": "E10: Typed numeric arithmetic/cast in AdherenceLine.frac; no editable string input."
-  },
-  {
-    "path": "android/app/src/main/java/com/dossiermd/ui/SupplementsScreen.kt",
     "symbol": "trimNum",
     "expression": "v . toLong ( ) . toDouble ( )",
     "count": 1,

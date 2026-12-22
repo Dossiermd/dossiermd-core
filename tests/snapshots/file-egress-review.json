@@ -95,12 +95,6 @@
     "reason": "JSON/status metadata only; no file response. Exact resolved edges are sealed for this operation.",
     "regression": "tests/test_file_egress_inventory.py::test_non_file_exclusions_reject_new_byte_sinks"
   },
-  "DELETE /families/{family_id}/daily-checkins/{checkin_id}": {
-    "edges": [],
-    "endpoint": "app.api.triggers.delete_checkin",
-    "reason": "JSON/status metadata only; no file response. Exact resolved edges are sealed for this operation.",
-    "regression": "tests/test_file_egress_inventory.py::test_non_file_exclusions_reject_new_byte_sinks"
-  },
   "DELETE /families/{family_id}/document-share-links/{link_id}": {
     "edges": [],
     "endpoint": "app.api.documents.revoke_share_link",
@@ -1575,12 +1569,6 @@
     "reason": "JSON/status metadata only; no file response. Exact resolved edges are sealed for this operation.",
     "regression": "tests/test_file_egress_inventory.py::test_non_file_exclusions_reject_new_byte_sinks"
   },
-  "GET /families/{family_id}/records/{record_id}/documents": {
-    "edges": [],
-    "endpoint": "app.api.documents.documents_for_record",
-    "reason": "JSON/status metadata only; no file response. Exact resolved edges are sealed for this operation.",
-    "regression": "tests/test_file_egress_inventory.py::test_non_file_exclusions_reject_new_byte_sinks"
-  },
   "GET /families/{family_id}/relationships": {
     "edges": [],
     "endpoint": "app.api.members.list_relationships",
@@ -1602,24 +1590,6 @@
   "GET /families/{family_id}/search": {
     "edges": [],
     "endpoint": "app.api.search.search",
-    "reason": "JSON/status metadata only; no file response. Exact resolved edges are sealed for this operation.",
-    "regression": "tests/test_file_egress_inventory.py::test_non_file_exclusions_reject_new_byte_sinks"
-  },
-  "GET /families/{family_id}/shares/incoming": {
-    "edges": [],
-    "endpoint": "app.api.sharing.list_incoming",
-    "reason": "JSON/status metadata only; no file response. Exact resolved edges are sealed for this operation.",
-    "regression": "tests/test_file_egress_inventory.py::test_non_file_exclusions_reject_new_byte_sinks"
-  },
-  "GET /families/{family_id}/shares/incoming/{shared_id}": {
-    "edges": [],
-    "endpoint": "app.api.sharing.read_incoming",
-    "reason": "JSON/status metadata only; no file response. Exact resolved edges are sealed for this operation.",
-    "regression": "tests/test_file_egress_inventory.py::test_non_file_exclusions_reject_new_byte_sinks"
-  },
-  "GET /families/{family_id}/shares/outgoing": {
-    "edges": [],
-    "endpoint": "app.api.sharing.list_outgoing",
     "reason": "JSON/status metadata only; no file response. Exact resolved edges are sealed for this operation.",
     "regression": "tests/test_file_egress_inventory.py::test_non_file_exclusions_reject_new_byte_sinks"
   },
@@ -2342,18 +2312,6 @@
   "POST /admin/food-sources/{source}/sync": {
     "edges": [],
     "endpoint": "app.api.admin.admin_food_sync",
-    "reason": "JSON/status metadata only; no file response. Exact resolved edges are sealed for this operation.",
-    "regression": "tests/test_file_egress_inventory.py::test_non_file_exclusions_reject_new_byte_sinks"
-  },
-  "POST /admin/measurement-compaction/run": {
-    "edges": [],
-    "endpoint": "app.api.admin.admin_run_compaction",
-    "reason": "JSON/status metadata only; no file response. Exact resolved edges are sealed for this operation.",
-    "regression": "tests/test_file_egress_inventory.py::test_non_file_exclusions_reject_new_byte_sinks"
-  },
-  "POST /admin/reindex": {
-    "edges": [],
-    "endpoint": "app.api.admin.admin_reindex_family",
     "reason": "JSON/status metadata only; no file response. Exact resolved edges are sealed for this operation.",
     "regression": "tests/test_file_egress_inventory.py::test_non_file_exclusions_reject_new_byte_sinks"
   },
@@ -3724,12 +3682,6 @@
   "POST /families/{family_id}/records/{record_id}/repair-catalog": {
     "edges": [],
     "endpoint": "app.api.records.repair_catalog_record",
-    "reason": "JSON/status metadata only; no file response. Exact resolved edges are sealed for this operation.",
-    "regression": "tests/test_file_egress_inventory.py::test_non_file_exclusions_reject_new_byte_sinks"
-  },
-  "POST /families/{family_id}/records/{record_id}/shares": {
-    "edges": [],
-    "endpoint": "app.api.sharing.create_share",
     "reason": "JSON/status metadata only; no file response. Exact resolved edges are sealed for this operation.",
     "regression": "tests/test_file_egress_inventory.py::test_non_file_exclusions_reject_new_byte_sinks"
   },

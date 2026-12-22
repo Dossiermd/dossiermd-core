@@ -31,7 +31,7 @@ from app.security.locks import acquire_family_crypto_lock
 from app.security.principal import Principal
 from app.services.blob_codec import compress_blob, decompress_blob
 from app.services.blobstore import BACKEND_DB, blob_store_for, get_blob_store, new_ref
-from app.services.file_safety import SIGNATURE_BYTES, classify_file, metadata_content_type
+from app.services.file_safety import SIGNATURE_BYTES, classify_file
 from app.services.private_egress import (
     EgressPurpose,
     SourceRef,
@@ -69,11 +69,6 @@ class UploadedFile:
     # Retain the declaration across normalization: a conflicting MIME must not be
     # promoted on the final storage check simply because it became octet-stream.
     declared_type: str | None = None
-
-
-def resolve_content_type(filename: str | None, content_type: str | None) -> str:
-    """Conservative metadata hint; never an authority for stored or served bytes."""
-    return metadata_content_type(filename, content_type)
 
 
 def safe_header_filename(name: str | None) -> str:

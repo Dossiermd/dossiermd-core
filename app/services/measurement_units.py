@@ -554,10 +554,6 @@ def within_soft_bounds(metric: MetricType, value: float, unit: str | None) -> bo
     return _within(metric, value, unit, soft=True)
 
 
-def within_hard_bounds_value2(metric: MetricType, value2: float, unit: str | None) -> bool:
-    return _within(metric, value2, unit, "value2")
-
-
 class MeasurementRefusal(ValueError):
     def __init__(self, detail: dict[str, Any]):
         super().__init__("Measurement entry refused")

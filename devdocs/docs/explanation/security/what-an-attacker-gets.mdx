@@ -300,7 +300,7 @@ A console account with the `super_admin` role can do what an admin does, and can
 
 <Yield rows="t1" verdict="partial">
 
-A super_admin still cannot read medical content in the console, but can change where the assistant sends the text it is given. Questions people ask after the change could reach an address the attacker chose: one on the server's own network, or an external host if the server's environment turns external AI on ([`put_ai_settings`](gh:app/api/admin.py#L1694-L1730)). Private items never reach the assistant.
+A super_admin still cannot read medical content in the console, but can change where the assistant sends the text it is given. Questions people ask after the change could reach an address the attacker chose: one on the server's own network, or an external host if the server's environment turns external AI on ([`put_ai_settings`](gh:app/api/admin.py#L1621-L1657)). Private items never reach the assistant.
 
 </Yield>
 

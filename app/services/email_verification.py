@@ -33,7 +33,6 @@ from app.models.audit import ActorType, AuditAction
 from app.models.email_challenge import EmailChallenge
 from app.models.family import Membership
 from app.models.user import User
-from app.security.passwords import verify_password_async
 from app.services.email import (
     MailIntent,
     MailReservation,
@@ -445,14 +444,6 @@ def apply_signup_password_result(ch: EmailChallenge, verified: bool) -> bool:
         return True
     _count_miss(ch)
     return False
-
-
-async def check_signup_password(ch: EmailChallenge, password: str) -> bool:
-    if not is_live(ch):
-        return False
-    payload = cast(dict[str, Any], ch.payload)
-    verified = await verify_password_async(password, payload["password_hash"])
-    return apply_signup_password_result(ch, verified)
 
 
 async def challenge_for_link(

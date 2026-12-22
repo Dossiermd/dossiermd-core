@@ -832,8 +832,6 @@ class Settings(BaseSettings):
 
     # Public base URL for share links handed to outsiders (e.g. a physician).
     public_base_url: str = ""
-    # Default lifetime for a document share link.
-    share_link_default_days: int = 14
     # Base URL of the web app (SPA), for user-facing links in emails (e.g. invite
     # links). Falls back to public_base_url, then a localhost dev default.
     web_base_url: str = ""

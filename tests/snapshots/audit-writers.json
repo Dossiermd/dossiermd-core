@@ -71,27 +71,6 @@
   },
   {
     "path": "app/api/admin.py",
-    "function": "admin_reindex_family",
-    "action": "AuditAction.rag_index",
-    "arguments": {
-      "resource": "str(family.id)",
-      "reason": "f\"operator reindex (full={full})\""
-    },
-    "argument_class": "dynamic",
-    "classification": "D"
-  },
-  {
-    "path": "app/api/admin.py",
-    "function": "admin_run_compaction",
-    "action": "AuditAction.admin_measurement_compaction",
-    "arguments": {
-      "reason": "f\"mode={mode}\""
-    },
-    "argument_class": "dynamic",
-    "classification": "D"
-  },
-  {
-    "path": "app/api/admin.py",
     "function": "create_admin",
     "action": "AuditAction.admin_account_create",
     "arguments": {
@@ -1618,16 +1597,6 @@
     "action": "AuditAction.checkin_read",
     "arguments": {},
     "argument_class": "identity",
-    "classification": "I"
-  },
-  {
-    "path": "app/api/triggers.py",
-    "function": "delete_checkin",
-    "action": "AuditAction.checkin_delete",
-    "arguments": {
-      "resource": "str(checkin_id)"
-    },
-    "argument_class": "dynamic",
     "classification": "I"
   },
   {

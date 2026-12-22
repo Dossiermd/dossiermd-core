@@ -441,10 +441,6 @@ class GrantEpochStore:
 EPOCH_STORE = GrantEpochStore()
 
 
-def epoch_header_json(now: int | None = None) -> str:
-    return json.dumps(EPOCH_STORE.current_epoch(now=now).to_header_dict(), separators=(",", ":"))
-
-
 def vault_locked_exception(
     *, message: str = "Vault unlock required.", family_id: uuid.UUID | None = None
 ) -> HTTPException:

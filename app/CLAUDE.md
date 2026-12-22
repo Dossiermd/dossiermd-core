@@ -3231,7 +3231,7 @@ Two complementary mechanisms, each the right tool for its case:
   from request input. A change that touches two families publishes to BOTH: disconnect
   (`connections`, `links`, `tree`, `notifications`, `shares`, `break-glass` and `members` — the
   last because it clears the other family's "linked" badge and may copy preserved people),
-  record share create/revoke (the `shares`
+  record share revoke (the `shares`
   resource, to owner + recipient), the worker's `propagate_record_job` (`shares` to the record's
   family + each new recipient, `notifications` to each family holding a first-degree nudge), and
   every break-glass grant/request/veto/release/reissue (`break-glass` to owner + grantee). Those
@@ -3610,8 +3610,7 @@ Documents ride the **backup archive** as ciphertext and appear (metadata only) i
 to render records and the condition-linking picker.
 
 Niche upload formats (e.g. `.ket`, `.cdax`) are accepted and stored as-is
-(download only) — `resolve_content_type` in `app/services/documents.py` labels
-them rather than leaving them opaque `octet-stream`.
+(download only).
 
 **Collections (scan studies / uploaded folders).** A `DocumentCollection`
 (`app/models/document.py`) groups files that belong together — e.g. a folder or
@@ -4683,8 +4682,7 @@ Forward-to-ingest: each login gets a private address; forwarded mail waits in an
   date-range filters, user actors resolved to display names; the read itself is *not*
   audited to avoid recursion). Surfaced as a dedicated, filterable **Activity log** page
   (web `pages/AuditPage.tsx` at `/audit`, Android `AuditScreen` — both in the System nav
-  group), with a **compact recent glance** still on Settings (`AuditLogCard` web / the Settings
-  "Activity log" card Android) that links to the full page. The row list is one shared component
+  group). The row list is one shared component
   (web `components/AuditLogList.tsx`). When you add a privileged action, record it — that's what
   keeps the audit complete.
 
@@ -4697,7 +4695,7 @@ Forward-to-ingest: each login gets a private address; forwarded mail waits in an
   GETs), `require_family_member` (member+, use on every create/edit/delete of health
   data), `require_family_admin` (owner/admin, use on destructive/unit-level actions —
   person deletion, invitations, sharing policy, import, unit update, share
-  create/revoke). Connections/links check roles inline. When you add a mutating
+  revoke). Connections/links check roles inline. When you add a mutating
   endpoint, pick member or admin — never leave a write on `require_family_access`.
   **One deliberate viewer exception:** notification read/snooze POSTs stay open to
   viewers (`read_at`/`snoozed_until` are family-shared bell state, an extension of an
@@ -4708,8 +4706,7 @@ Forward-to-ingest: each login gets a private address; forwarded mail waits in an
   console & feature flags".** The operator console authenticates against the
   `admin_users` table (not patient `User.is_superuser`) via `require_admin` /
   `require_admin_role`, and it ships as a standalone frontend (`admin/`), not inside
-  the patient web/Android apps. `User.is_superuser` is retained only as legacy data;
-  `require_site_admin` is deprecated. Never re-add an admin surface to the patient
+  the patient web/Android apps. `User.is_superuser` is retained only as legacy data. Never re-add an admin surface to the patient
   clients, and never gate a new admin endpoint on `is_superuser` — use the admin
   realm.
 - Config is centralized in `app/config.Settings` (env prefix `DM_`); read it via

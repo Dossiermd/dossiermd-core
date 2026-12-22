@@ -51,6 +51,46 @@
       "change": "request-field-required POST /families/{family_id}/events/{event_id}/resolve body.scheduled_for",
       "reason": "Without the day, a repeated \"taken\" on a repeating reminder logs a dose for the wrong day. Refusing (422, nothing saved) is safer than guessing, and the project is pre-release, so no installed app depends on the old call.",
       "added": "2026-12-22"
+    },
+    {
+      "change": "operation-removed DELETE /families/{family_id}/daily-checkins/{checkin_id}",
+      "reason": "No released app deletes a check-in, and the web, Android and iOS clients never called this route.",
+      "added": "2026-12-22"
+    },
+    {
+      "change": "operation-removed GET /families/{family_id}/records/{record_id}/documents",
+      "reason": "Every client reads GET /families/{family_id}/records/{record_id}/document-links, which also lists linked collections.",
+      "added": "2026-12-22"
+    },
+    {
+      "change": "operation-removed GET /families/{family_id}/shares/incoming",
+      "reason": "No client called it. Shared conditions are read through GET /families/{family_id}/family-history.",
+      "added": "2026-12-22"
+    },
+    {
+      "change": "operation-removed GET /families/{family_id}/shares/incoming/{shared_id}",
+      "reason": "No client called it. Shared conditions are read through GET /families/{family_id}/family-history.",
+      "added": "2026-12-22"
+    },
+    {
+      "change": "operation-removed GET /families/{family_id}/shares/outgoing",
+      "reason": "No client called it. The Sharing page reads GET /families/{family_id}/shares/overview.",
+      "added": "2026-12-22"
+    },
+    {
+      "change": "operation-removed POST /admin/measurement-compaction/run",
+      "reason": "The operator console never called it. Compaction runs on its schedule and from the compact-measurements command.",
+      "added": "2026-12-22"
+    },
+    {
+      "change": "operation-removed POST /admin/reindex",
+      "reason": "The operator console never called it. The reindex command rebuilds a family's search index.",
+      "added": "2026-12-22"
+    },
+    {
+      "change": "operation-removed POST /families/{family_id}/records/{record_id}/shares",
+      "reason": "No client called it. Hereditary conditions are shared automatically with connected relatives.",
+      "added": "2026-12-22"
     }
   ]
 }

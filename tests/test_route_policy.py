@@ -1789,8 +1789,18 @@ def test_measurement_reference_sealed_input_amendment():
     # ADR-0062: the public minimum-version policy read (no baseline or debt row).
     client_policy_operations = {("GET", "/client-policy")}
     assert client_policy_operations <= reviewed_keys
-    # Retired with its handler; its sealed baseline and debt rows stay as history.
-    retired_operations = {("POST", family + "/events/{event_id}/complete")}
+    # Retired with their handlers; their sealed baseline and debt rows stay as history.
+    retired_operations = {
+        ("POST", family + "/events/{event_id}/complete"),
+        ("POST", family + "/records/{record_id}/shares"),
+        ("GET", family + "/shares/incoming"),
+        ("GET", family + "/shares/incoming/{shared_id}"),
+        ("GET", family + "/shares/outgoing"),
+        ("GET", family + "/records/{record_id}/documents"),
+        ("DELETE", family + "/daily-checkins/{checkin_id}"),
+        ("POST", "/admin/measurement-compaction/run"),
+        ("POST", "/admin/reindex"),
+    }
     assert not retired_operations & reviewed_keys
     # A restored family's one-time claim link: the start closed-admitted, the finish under the
     # family-erase re-auth (no baseline or debt row).

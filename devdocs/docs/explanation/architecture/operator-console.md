@@ -100,11 +100,8 @@ full steps.
 
 Each page calls routes under `/admin` in the same API, defined mostly in
 [`app/api/admin.py`](gh:app/api/admin.py), with sign-in in
-[`app/api/admin_auth.py`](gh:app/api/admin_auth.py). Long-running work that an operator starts,
-such as a catalogue import, a reindex or a compaction run, is queued for the worker rather than
-run in the request. A reindex or compaction that an operator starts carries no key for a
-zero-standing-key family, so it does nothing for that family
-([background jobs](background-jobs.md#jobs-and-zero-standing-key-families)).
+[`app/api/admin_auth.py`](gh:app/api/admin_auth.py). A catalogue import that an operator starts
+is queued for the worker rather than run in the request.
 
 ### Feature flags
 

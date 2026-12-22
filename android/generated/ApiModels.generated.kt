@@ -6436,10 +6436,6 @@ data class SessionValidationItem(
     val type: String,
 )
 
-data class ShareCreate(
-    val recipient_family_id: String,
-)
-
 data class ShareLinkCreate(
     val expires_in_days: Int? = null,
     val password_protect: Boolean? = null,
@@ -6495,27 +6491,6 @@ data class SharedFamilyChoice(
     val family_id: String,
     val new_owner_user_id: String? = null,
     val stays: String,
-)
-
-data class SharedRecordContent(
-    val body: String? = null,
-    val date_precision: String? = null,
-    val id: String,
-    val inheritance_pattern: InheritancePattern? = null,
-    val is_hereditary: Boolean,
-    val occurred_on: String? = null,
-    val occurred_on_approximate: Boolean? = null,
-    val occurred_year: Int? = null,
-    val onset_age_precision: String? = null,
-    val onset_age_years: Int? = null,
-    val owner_family_id: String,
-    val owner_family_name: String? = null,
-    val record_type: RecordType,
-    val shared_at: String,
-    val source_member_id: String,
-    val source_member_name: String? = null,
-    val status: ShareStatus,
-    val title: String,
 )
 
 data class SharedRecordSummary(

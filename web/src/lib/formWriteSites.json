@@ -80,28 +80,6 @@
     {
       "platform": "backend",
       "file": "app/api/admin.py",
-      "adapter": "admin_reindex_family",
-      "method": "POST",
-      "path": "/admin/reindex",
-      "mode": "protocol",
-      "kind": null,
-      "reason": "operator-only",
-      "receiptScope": null
-    },
-    {
-      "platform": "backend",
-      "file": "app/api/admin.py",
-      "adapter": "admin_run_compaction",
-      "method": "POST",
-      "path": "/admin/measurement-compaction/run",
-      "mode": "protocol",
-      "kind": null,
-      "reason": "operator-only",
-      "receiptScope": null
-    },
-    {
-      "platform": "backend",
-      "file": "app/api/admin.py",
       "adapter": "create_admin",
       "method": "POST",
       "path": "/admin/admins",
@@ -2308,17 +2286,6 @@
       "mode": "absolute",
       "kind": null,
       "reason": "U-state",
-      "receiptScope": null
-    },
-    {
-      "platform": "backend",
-      "file": "app/api/sharing.py",
-      "adapter": "create_share",
-      "method": "POST",
-      "path": "/families/{family_id}/records/{record_id}/shares",
-      "mode": "protocol",
-      "kind": null,
-      "reason": "X-connection grant; no first-party create binding",
       "receiptScope": null
     },
     {
@@ -10804,17 +10771,6 @@
       ],
       "reason": "Saving host RelationshipsCard / form delegates to the explicitly listed create/protocol senders.",
       "testCaseId": "web:web/src/components/RelationshipsCard.tsx:RelationshipsCard:form:1"
-    },
-    {
-      "id": "web:web/src/components/RenameUnitDialog.tsx:RenameUnitDialog:form:1",
-      "platform": "web",
-      "file": "web/src/components/RenameUnitDialog.tsx",
-      "scope": "RenameUnitDialog",
-      "adapter": "form",
-      "ordinal": 1,
-      "operation": "HOST form",
-      "mode": "local-only",
-      "reason": "Absolute existing unit rename PATCH."
     },
     {
       "id": "web:web/src/components/ReportShareDialog.tsx:ReportShareDialog:createReportLink:1",
