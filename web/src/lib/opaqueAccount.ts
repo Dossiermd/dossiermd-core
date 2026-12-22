@@ -37,6 +37,7 @@ import {
 import {
   buildOpaqueCredential,
   holdsPasswordNeverSentEvidence,
+  holdForVaultOpening,
   markOpaqueSession,
   notePendingFamilyKeys,
   openFamilyKeyWrap,
@@ -472,23 +473,28 @@ export async function startOpaqueInvitation(params: {
     discard,
     finish: async (code: string) => {
       if (spent) throw new ApiError(400, "Start again to get a new code.", { code: "ceremony_mismatch" }, true);
-      const res = await params.withHandle((handle) => api.opaqueInvitationFinish(handle, {
-        challenge_id: started.challenge_id,
-        code,
-        ceremony_secret: secret,
-        ...credential.body,
-      }, params.graduationKey));
-      // The login exists and this browser holds its session. Open what its keys can open; a
-      // joined family stays in "waiting for a family owner to share access" until one does.
+      const release = holdForVaultOpening();
       try {
-        markOpaqueSession(started.user_id);
-        await unlockFromVaultKeys(await api.vaultKeys(), new Uint8Array(credential.muk));
-      } catch {
-        /* the account is created either way; the unlock prompt covers a vault left locked */
+        const res = await params.withHandle((handle) => api.opaqueInvitationFinish(handle, {
+          challenge_id: started.challenge_id,
+          code,
+          ceremony_secret: secret,
+          ...credential.body,
+        }, params.graduationKey));
+        // The login exists and this browser holds its session. Open what its keys can open; a
+        // joined family stays in "waiting for a family owner to share access" until one does.
+        try {
+          markOpaqueSession(started.user_id);
+          await unlockFromVaultKeys(await api.vaultKeys(), new Uint8Array(credential.muk));
+        } catch {
+          /* the account is created either way; the unlock prompt covers a vault left locked */
+        } finally {
+          discard();
+        }
+        return res;
       } finally {
-        discard();
+        release();
       }
-      return res;
     },
   };
 }

@@ -1992,7 +1992,9 @@ caregiver ingestion does not impersonate the subject. An eligible reading is
 DEK** (no key sharing — the per-family boundary holds; the mirror write is audited
 in the target family). A mirror carries `Measurement.origin_id` = its primary's id;
 only primaries are mirrored (loop guard) and deleting a primary
-cascades its mirrors (FK). An `overwrite` whose
+cascades its mirrors (FK). Whatever deletes primaries takes `mirror_rollup_keys` BEFORE the delete, locks
+those families with its own and calls `refresh_mirror_rollups` after it, or the other unit's rollups keep
+counting the reading (`tests/test_mirror_rollups_after_delete.py`). An `overwrite` whose
 only match is a mirrored copy already holding the same writer's equal reading keeps that copy and
 stores nothing (`find_held_copies`): a second primary here would mirror a duplicate back. The unit's
 own packed sample at that instant is replaced only when it differs. An API token without
