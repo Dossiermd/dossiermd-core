@@ -125,7 +125,7 @@ struct Dest: Hashable, Identifiable {
     // pointer at the bottom of Settings (most people never need it).
     static let ApiKeys = Dest(route: "api-keys", label: "API keys", icon: "key", placement: .utility)
     // Like ApiKeys, NOT in navGroups: reached from Settings → Advanced only while the operator flag
-    // `mcp_connector` is on (RouteBuilder wraps it in RequireFlag). TWIN: Android Dest.AiAssistants.
+    // `mcp_connector` is on (`routeGateFlag` gates the page). TWIN: Android Dest.AiAssistants.
     static let AiAssistants = Dest(route: "ai-assistants", label: "AI assistants", icon: "cpu", placement: .utility)
     static let Audit = Dest(route: "audit", label: "Activity log", icon: "clock.arrow.circlepath", placement: .utility)
     static let Help = Dest(route: "help", label: "Help", icon: "questionmark.circle", placement: .pinned)
@@ -364,6 +364,29 @@ let flagByRoute: [String: String] = {
     }
     return map
 }()
+
+/// The flag that gates a route's page: the one place a route becomes a flag, applied once around the
+/// whole route switch (App/RouteBuilder.swift). Exact routes and hub children come from
+/// ``flagByRoute``; member and drill-down forms inherit their owning feature.
+/// TWIN: Android ui/AppRoot.kt `routeGateFlag`/`featureFlagForRoute` plus the guard's own exceptions
+/// in `appComposable`. One difference: here a relative's page opened from a family history
+/// (`history/person/<id>`) closes with `family_history`; Android and web leave that page open.
+func routeGateFlag(_ route: String) -> String? {
+    let (base, args, _) = parseRoute(route)
+    switch base {
+    // Receiving can be off while existing Inbox data and sender revocation remain available.
+    case "inbox": return nil
+    // Reviewing a document does not depend on `lab_extraction`, which gates only the extraction
+    // requests inside the page. Android's guard answers `documents` here too.
+    case "extract", "collection", "document": return "documents"
+    case "condition": return "condition_hubs"
+    case "measurement-data": return Dest.MeasurementData.flag
+    // Not in flagByRoute, which help also reads: its article stays visible with the feature off.
+    case "ai-assistants": return "mcp_connector"
+    case "cycle" where args.dropFirst().first == "intimacy": return "intimacy_log"
+    default: return args.first.flatMap { flagByRoute["\(base)/\($0)"] } ?? flagByRoute[base]
+    }
+}
 
 /// A "Go to" target for the Search screen's command-palette section — derived from
 /// the nav groups (one source of truth, so it can't drift), minus Search itself.

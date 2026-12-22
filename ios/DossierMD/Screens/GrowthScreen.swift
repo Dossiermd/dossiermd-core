@@ -233,6 +233,8 @@ struct GrowthScreen: View {
 
     @State private var membersState: LoadState<[MemberDto]> = .loading
     @State private var measState: LoadState<[MeasurementOut]> = .loading
+    @State private var membersRetry = 0
+    @State private var measRetry = 0
     // Growth standards are sex-specific; default to the member's sex, overridable —
     // reset per member (Kotlin `remember(memberId)`).
     @State private var sexOverride: String? = nil
@@ -249,13 +251,13 @@ struct GrowthScreen: View {
         let memberSex = member?.sex == "male" ? "male" : "female"
         let activeSex = sexOverride ?? memberSex
 
-        let measurements = measState.value ?? []
-
         ScreenColumn("Growth charts") {
             MutedText("Plot weight, length/height, head circumference and BMI against WHO/CDC percentiles.")
 
-            if memberId == nil {
-                MutedText("Add a person to start tracking.")
+            // Without the person, their birth date and sex are unknown, not missing.
+            if memberId == nil || membersState.value == nil {
+                ListState(state: membersState, empty: "Add a person to start tracking.",
+                          onRetry: { membersRetry += 1 }) { _ in CenteredLoader() }
             } else {
                 MutedText("Reference")
                 ChipRow(
@@ -270,7 +272,13 @@ struct GrowthScreen: View {
                         "Add this person's date of birth (on their profile) to plot growth — the " +
                             "charts are by age, so an exact birth date is needed."
                     )
-                } else {
+                } else if measState.error != nil {
+                    SectionCard {
+                        SectionReadError(message: "This person's growth readings could not be loaded, so the chart is not drawn.") {
+                            measRetry += 1
+                        }
+                    }
+                } else if let measurements = measState.value {
                     ForEach(GROWTH_CHARTS, id: \.metric) { chart in
                         GrowthChartCard(
                             chart: chart,
@@ -286,15 +294,17 @@ struct GrowthScreen: View {
                             "clinical growth assessment. Discuss any concern about growth with your " +
                             "pediatrician."
                     )
+                } else {
+                    CenteredLoader()
                 }
             }
         }
-        .loadTask(id: fid, into: $membersState) {
+        .loadTask(id: "\(fid)|\(membersRetry)", into: $membersState) {
             try await repo.api.members(fid)
         }
         // Growth charts plot the WHOLE history (birth → now) against percentiles, so this needs
         // an explicit far-past start — the server otherwise defaults to just the last 90 days.
-        .loadTask(id: ("\(fid)|\(memberId ?? "")|growth") + "|\(displayZone().identifier)", into: $measState) {
+        .loadTask(id: ("\(fid)|\(memberId ?? "")|growth|\(measRetry)") + "|\(displayZone().identifier)", into: $measState) {
             guard let memberId else { return [] }
             return try await repo.api.measurements(
                 fid, memberId: memberId, start: measurementFetchBounds(TimeRangeSel(preset: "all")).start, maxPoints: 1000

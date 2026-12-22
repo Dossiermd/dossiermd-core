@@ -15,6 +15,7 @@ import {
   RELATIONSHIP_PLACEHOLDER,
   relationshipChoiceReady,
   relationshipPreview,
+  relationshipRefusal,
   UNSELECTED_RELATIONSHIP,
 } from "@/lib/relationships";
 import type { BiologicalSex } from "@/lib/types";
@@ -76,7 +77,7 @@ export function RelativesStep({ familyId, self, onDone }: FollowUpProps) {
     failureMessage: (failure) => {
       if (!(failure instanceof ApiError)) return null;
       if (isLimit(failure)) return PEOPLE_LIMIT_COPY;
-      return [400, 403, 409].includes(failure.status) ? failure.message : null;
+      return [400, 403, 409].includes(failure.status) ? failure.message : relationshipRefusal(failure);
     },
     send: async (snapshot) => ({ outcome: "confirmed", result: await api.createMember(
       snapshot.owner.familyId, snapshot.body, { idempotencyKey: snapshot.key },

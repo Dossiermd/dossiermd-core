@@ -60,11 +60,32 @@ func readUploadPart(_ url: URL, field: String) throws -> WriteUploadPart {
     return WriteUploadPart(fieldName: field, filename: name, contentType: mime ?? "application/octet-stream", bytes: bytes)
 }
 
+/// Reads the picked files off the main actor, stopping before the next file once the caller is
+/// cancelled: a detached task does not inherit that on its own.
+func readUploadParts(
+    _ urls: [URL], field: String,
+    read: @escaping @Sendable (URL, String) throws -> WriteUploadPart = { try readUploadPart($0, field: $1) }
+) async throws -> [WriteUploadPart] {
+    let reading = Task.detached(priority: .userInitiated) { () throws -> [WriteUploadPart] in
+        var parts: [WriteUploadPart] = []
+        for url in urls {
+            try Task.checkCancellation()
+            parts.append(try read(url, field))
+        }
+        return parts
+    }
+    return try await withTaskCancellationHandler {
+        try await reading.value
+    } onCancel: {
+        reading.cancel()
+    }
+}
+
 /// One frozen upload attempt: a retained attempt keeps its key and capture time (a Retry or a
 /// password correction resends under the same key); a new one takes the submit's fresh key.
 /// TWIN: Android ui/UploadDialog.kt uploadSnapshot.
-func uploadSnapshot<B: Encodable>(_ submit: CreateSubmit, endpoint: String, fields: B, parts: [WriteUploadPart]) throws -> WriteSnapshot {
-    WriteSnapshot(owner: WriteOwner(epoch: nil, userId: "", familyId: "", subjectId: "", endpoint: endpoint),
+func uploadSnapshot<B: Encodable>(_ submit: CreateSubmit, owner: WriteOwner, fields: B, parts: [WriteUploadPart]) throws -> WriteSnapshot {
+    WriteSnapshot(owner: owner,
         bodyJson: String(decoding: try JSONEncoder().encode(fields), as: UTF8.self),
         key: submit.snapshot?.key ?? submit.key,
         capturedAtEpochMs: submit.snapshot?.capturedAtEpochMs ?? RetryClock.system.wallMs(),
@@ -90,6 +111,9 @@ struct UploadDocumentDialog: View {
     /// Sends one frozen attempt (its parts, fields and key); the host maps it to the view model.
     let onUpload: (_ snapshot: WriteSnapshot) async -> UploadOutcome
 
+    /// Whose sheet this is, kept from when it opened: a family switch under an open sheet re-renders
+    /// it, and the file chosen for one family must never be sent to the next.
+    @State private var owner: WriteOwner
     @State private var memberId: String
     @State private var type = "other"
     @State private var date = ""
@@ -122,6 +146,7 @@ struct UploadDocumentDialog: View {
     init(
         members: [MemberDto],
         defaultMemberId: String?,
+        owner: WriteOwner,
         onDismiss: @escaping () -> Void,
         onUpload: @escaping (_ snapshot: WriteSnapshot) async -> UploadOutcome
     ) {
@@ -129,6 +154,7 @@ struct UploadDocumentDialog: View {
         self.defaultMemberId = defaultMemberId
         self.onDismiss = onDismiss
         self.onUpload = onUpload
+        self._owner = State(initialValue: owner)
         self._memberId = State(initialValue: defaultMemberId ?? members.first?.id ?? "")
     }
 
@@ -335,10 +361,10 @@ struct UploadDocumentDialog: View {
         uploadTask = Task { @MainActor in
             // Off the main actor: a picked file can be a long scan or a video. The bytes are read
             // ONCE, here; Retry resends this snapshot, never the picker's URL.
-            let part = try? await Task.detached(priority: .userInitiated) { try readUploadPart(url, field: "file") }.value
+            let part = try? await readUploadParts([url], field: "file").first
             reading = false
             guard !Task.isCancelled else { return }
-            guard let part, let proposal = try? uploadSnapshot(submit, endpoint: "documents", fields: fields, parts: [part]) else {
+            guard let part, let proposal = try? uploadSnapshot(submit, owner: owner, fields: fields, parts: [part]) else {
                 transferError = "We couldn't read that file. Choose it again."
                 return
             }
@@ -388,6 +414,9 @@ struct UploadCollectionDialog: View {
     /// Sends one frozen attempt (its parts, fields and key); the host maps it to the view model.
     let onUpload: (_ snapshot: WriteSnapshot) async -> UploadOutcome
 
+    /// Whose sheet this is, kept from when it opened: a family switch under an open sheet re-renders
+    /// it, and the file chosen for one family must never be sent to the next.
+    @State private var owner: WriteOwner
     @State private var memberId: String
     @State private var name = ""
     @State private var type = "imaging"
@@ -407,6 +436,7 @@ struct UploadCollectionDialog: View {
     init(
         members: [MemberDto],
         defaultMemberId: String?,
+        owner: WriteOwner,
         onDismiss: @escaping () -> Void,
         onUpload: @escaping (_ snapshot: WriteSnapshot) async -> UploadOutcome
     ) {
@@ -414,6 +444,7 @@ struct UploadCollectionDialog: View {
         self.defaultMemberId = defaultMemberId
         self.onDismiss = onDismiss
         self.onUpload = onUpload
+        self._owner = State(initialValue: owner)
         self._memberId = State(initialValue: defaultMemberId ?? members.first?.id ?? "")
     }
 
@@ -548,10 +579,10 @@ struct UploadCollectionDialog: View {
             document_type: type, collection_date: date.isEmpty ? nil : date)
         uploadTask = Task { @MainActor in
             // Off the main actor — a study is often hundreds of slices.
-            let parts = try? await Task.detached(priority: .userInitiated) { try picked.map { try readUploadPart($0, field: "files") } }.value
+            let parts = try? await readUploadParts(picked, field: "files")
             reading = false
             guard !Task.isCancelled else { return }
-            guard let parts, let proposal = try? uploadSnapshot(submit, endpoint: "collections", fields: fields, parts: parts) else {
+            guard let parts, let proposal = try? uploadSnapshot(submit, owner: owner, fields: fields, parts: parts) else {
                 transferError = "We couldn't read those files. Choose them again."
                 return
             }
