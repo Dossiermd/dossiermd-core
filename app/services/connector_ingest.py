@@ -323,7 +323,8 @@ class PulledCounts:
     unchanged: int = 0
     skipped: int = 0
     # Samples left out one by one because the reading stored at their key can't be corrected
-    # safely. The stored reading stays; retrying changes nothing, so the cursor moves on.
+    # safely. The stored reading stays and the cursor moves on: holding it would re-read 90
+    # days on every run for as long as the reading, or the access to its copy, stays that way.
     conflicts: int = 0
     # Samples in batches a dedup/correction guard refused. The caller reports a non-zero
     # value as a cursor-holding failure (declared additive contract deviation).

@@ -2836,6 +2836,7 @@ _DAY = "2026-03-01"
             {"date": 1709280000, "measures": [{"type": 11, "value": 62, "unit": 0}]},
             [
                 {"date": "soon", "measures": [{"type": 11, "value": 63, "unit": 0}]},
+                {"date": 10**18, "measures": [{"type": 11, "value": 63, "unit": 0}]},
                 {"date": 10**30, "measures": [{"type": 11, "value": 63, "unit": 0}]},
                 {"measures": [{"type": 11, "value": 63, "unit": 0}]},  # never stamped 1970
             ],

@@ -765,8 +765,12 @@ def _row_instant(at: datetime.datetime | None) -> datetime.datetime:
     return at
 
 
+_EPOCH = datetime.datetime(1970, 1, 1, tzinfo=datetime.UTC)
+
+
 def _withings_group(grp: dict[str, Any]) -> list[ImportedSample]:
-    ts = datetime.datetime.fromtimestamp(int(grp["date"]), tz=datetime.UTC)
+    # Not ``fromtimestamp``: an oversized value there can raise ``OSError``.
+    ts = _EPOCH + datetime.timedelta(seconds=int(grp["date"]))
     out: list[ImportedSample] = []
     skipped = 0
     vals: dict[int, float] = {}
