@@ -83,6 +83,51 @@ async def test_rollup_failure_action_uses_standard_audit_retention(client):
         assert row.retention_class == RETENTION_STANDARD
 
 
+async def test_the_hourly_sweep_never_overlaps_itself():
+    calls = []
+
+    class Queue:
+        async def enqueue_job(self, name, **kwargs):
+            calls.append((name, kwargs))
+
+    await worker.enqueue_rollup_backfill({"redis": Queue()})
+    assert calls == [("rollup_backfill", {"_job_id": "rollup_backfill"})]
+    functions = {getattr(f, "name", None) for f in worker.WorkerSettings.functions}
+    assert "rollup_backfill" in functions
+    crons = {c.name for c in worker.WorkerSettings.cron_jobs}
+    assert "cron:enqueue_rollup_backfill" in crons
+    assert "cron:rollup_backfill" not in crons
+
+
+async def test_the_command_fails_while_a_reading_stays_unreadable(client, monkeypatch, capsys):
+    from types import SimpleNamespace
+
+    from app import cli
+    from app.models.measurement import Measurement
+
+    _, family, member = await _ctx(client, f"cli-{uuid.uuid4().hex}@example.com")
+    fid = uuid.UUID(family)
+    await seed_readings(fid, uuid.UUID(member), 1)
+    async with db.SessionLocal() as s:
+        await measurement_module.mark_rollups_stale(s, fid)
+        row = await s.scalar(select(Measurement).where(Measurement.family_id == fid))
+        good, row.value_ciphertext = row.value_ciphertext, b"broken"
+        reading = row.id
+        await s.commit()
+    monkeypatch.setattr(cli, "SessionLocal", db.SessionLocal)
+    args = SimpleNamespace(family=family, since=None, pace_ms=0, max_families=None)
+    for _ in range(2):
+        with pytest.raises(SystemExit) as stopped:
+            await cli._backfill_rollups(args)
+        assert stopped.value.code == 1
+        assert json.loads(capsys.readouterr().out)["results"][0]["complete"] is False
+    async with db.SessionLocal() as s:
+        (await s.get(Measurement, reading)).value_ciphertext = good
+        await s.commit()
+    await cli._backfill_rollups(args)
+    assert json.loads(capsys.readouterr().out)["results"][0]["complete"] is True
+
+
 async def test_routine_rollup_sweep_contains_exception_text(client, monkeypatch, caplog):
     _, family, member = await _ctx(client, f"sweep-{uuid.uuid4().hex}@example.com")
     fid = uuid.UUID(family)

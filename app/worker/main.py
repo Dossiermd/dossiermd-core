@@ -1697,8 +1697,15 @@ async def compact_measurements(ctx: dict[str, Any]) -> int:
     return total
 
 
+async def enqueue_rollup_backfill(ctx: dict[str, Any]) -> None:
+    """Hourly trigger; the fixed job id keeps a long sweep from overlapping the next one."""
+    redis = ctx.get("redis")
+    if redis is not None:
+        await redis.enqueue_job("rollup_backfill", _job_id="rollup_backfill")
+
+
 async def rollup_backfill(ctx: dict[str, Any]) -> int:
-    """Cron (hourly): rebuild the measurement rollup cache for families that are missing
+    """Hourly: rebuild the measurement rollup cache for families that are missing
     one or are below the current payload version.
 
     A family whose readings arrived outside the normal write path — backup restore,
@@ -2483,7 +2490,7 @@ class WorkerSettings:
         cron(instrument(compact_measurements), hour=3, minute=30),
         # Rollup cache rebuild (no-op unless DM_ROLLUP_BACKFILL=on). Hourly, so a restored or
         # imported family's long charts come back soon; :45 follows compaction at 03:30.
-        cron(instrument(rollup_backfill), minute=45),
+        cron(instrument(enqueue_rollup_backfill), minute=45),
         cron(instrument(enqueue_private_reminder_title_backfill), minute=12),
         cron(cast(WorkerCoroutine, instrument(enqueue_condition_catalog_repair)), minute=19),
         cron(instrument(enqueue_sleep_semantics_backfill), minute=23),

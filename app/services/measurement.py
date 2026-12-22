@@ -2775,14 +2775,16 @@ async def families_needing_rollups(session: AsyncSession, *, limit: int = 50) ->
 
     Tier-0 only: it looks at which families have raw rows OR packed chunks and what their
     state row says — no DEK is unwrapped for a family with nothing to do, which is what
-    keeps a fleet-wide nightly sweep from becoming a key-unwrap storm. Demo families are
+    keeps a fleet-wide sweep from becoming a key-unwrap storm. Demo families are
     excluded (their data is fabricated and re-seeded wholesale). Capped so a large
-    instance spreads a rebuild over nights rather than one long run.
+    instance spreads a rebuild over several runs rather than one long one.
     """
     if not await _rollups_available(session) or not await _rollup_state_available(session):
         return []
     from app.models.clinical_data_repair import ClinicalDataRepairState
     from app.models.family import Family
+    from app.models.family_key import FamilyKey
+    from app.security.boundary import CUSTODY_TNO_V3
 
     if await _chunks_available(session):
         # UNION (not UNION ALL) keeps a mixed raw+chunk family to one sweep entry.
@@ -2806,6 +2808,10 @@ async def families_needing_rollups(session: AsyncSession, *, limit: int = 50) ->
         .where(
             (state.c.family_id.is_(None)) | (state.c.version != ROLLUP_PAYLOAD_VERSION),
             *_rollup_eligible(),
+            # The worker holds no key for these: selected, they would fill the limit every run.
+            ~select(FamilyKey.id)
+            .where(FamilyKey.family_id == Family.id, FamilyKey.custody_mode == CUSTODY_TNO_V3)
+            .exists(),
             ~select(ClinicalDataRepairState.id)
             .where(
                 ClinicalDataRepairState.family_id == Family.id,

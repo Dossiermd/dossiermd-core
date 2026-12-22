@@ -1504,7 +1504,7 @@ async def _backfill_rollups(args: argparse.Namespace) -> None:
     import datetime as _dt
 
     from app.config import get_settings
-    from app.services.measurement import backfill_rollups, families_needing_rollups
+    from app.services.measurement import backfill_rollups, families_needing_rollups, rollup_coverage
 
     settings = get_settings()
     async with SessionLocal() as session:
@@ -1528,8 +1528,11 @@ async def _backfill_rollups(args: argparse.Namespace) -> None:
                 resume_paused=bool(args.family),
             )
             await session.commit()
-        results.append({"family": str(fid), "days": days})
+            complete = (await rollup_coverage(session, fid))["complete"]
+        results.append({"family": str(fid), "days": days, "complete": complete})
     print(json.dumps({"families": len(family_ids), "results": results}, indent=2))
+    if not all(r["complete"] for r in results):
+        raise SystemExit(1)
 
 
 def _catalog_batch_size(value: str) -> int:

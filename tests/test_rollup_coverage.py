@@ -712,6 +712,28 @@ async def test_no_window_finalization_discards_unproven_checkpoints(rclient, emp
         assert state.version == (3 if empty else 0)
 
 
+async def test_rollup_discovery_skips_families_the_worker_holds_no_key_for(rclient):
+    import uuid
+
+    from sqlalchemy import update
+
+    from app import db
+    from app.models.family_key import FamilyKey
+    from app.security.boundary import CUSTODY_TNO_V3
+    from app.services import measurement as svc
+
+    _, family, _ = await _dated_readings(rclient, "discovery-no-key@example.com", ("2026-01-01",))
+    fid = uuid.UUID(family)
+    async with db.SessionLocal() as s:
+        await svc.mark_rollups_stale(s, fid)
+        await s.commit()
+        assert await svc.families_needing_rollups(s) == [fid]
+        await s.execute(
+            update(FamilyKey).where(FamilyKey.family_id == fid).values(custody_mode=CUSTODY_TNO_V3)
+        )
+        assert await svc.families_needing_rollups(s) == []
+
+
 async def test_rollup_discovery_filters_paused_families_before_its_limit(rclient):
     import uuid
 

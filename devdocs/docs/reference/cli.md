@@ -7,7 +7,7 @@ description: "Every command of the operator CLI (python -m app.cli), with its fl
 
 # Operator command line
 
-The operator CLI is the self-hoster's tool for work the apps do not do: generating keys, backups and restores, rotating keys, creating operator accounts, erasing data, importing catalogues and running maintenance. It calls the same code the API uses. This page lists every command and flag, as defined in [`build_parser`](gh:app/cli.py#L1951), [`app/operator_cli.py`](gh:app/operator_cli.py), [`app/secops_cli.py`](gh:app/secops_cli.py) and [`app/selfhost_cli.py`](gh:app/selfhost_cli.py). For step-by-step procedures, follow the [self-hosting how-to guides](../how-to/self-hosting/configure.md).
+The operator CLI is the self-hoster's tool for work the apps do not do: generating keys, backups and restores, rotating keys, creating operator accounts, erasing data, importing catalogues and running maintenance. It calls the same code the API uses. This page lists every command and flag, as defined in [`build_parser`](gh:app/cli.py#L1954), [`app/operator_cli.py`](gh:app/operator_cli.py), [`app/secops_cli.py`](gh:app/secops_cli.py) and [`app/selfhost_cli.py`](gh:app/selfhost_cli.py). For step-by-step procedures, follow the [self-hosting how-to guides](../how-to/self-hosting/configure.md).
 
 ## Running the CLI
 
@@ -555,7 +555,7 @@ python -m app.cli backfill-rollups [--family <family id>] [--since YYYY-MM-DD] [
 | `--pace-ms` | Pause between windows. Default: `DM_ROLLUP_BACKFILL_PACE_MS` |
 | `--max-families` | Cap on families per run. Default: `DM_ROLLUP_BACKFILL_MAX_FAMILIES` |
 
-Rebuilds the hourly and daily measurement rollups that wide charts read. Needed after a backup restore, an archive import or a bulk seed; until it runs, charts fall back to raw readings. Resumable and safe to rerun. Prints the number of days rebuilt per family.
+Rebuilds the hourly and daily measurement rollups that wide charts read. Needed after a backup restore, an archive import or a bulk seed; until it runs, charts fall back to raw readings. Resumable and safe to rerun. Prints the number of days rebuilt per family and whether its rollups are now `complete`. Exits `1` when any family's are not, because a reading could not be read, the family was busy or `--since` skipped older days.
 
 ### `backfill-sleep-semantics`
 

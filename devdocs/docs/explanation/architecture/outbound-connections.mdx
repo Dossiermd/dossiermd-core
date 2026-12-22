@@ -235,7 +235,7 @@ With Email in configured and `DM_INBOUND_IMAP_HOST`, its user and its password a
 - **Sends:** the mailbox user name and password.
 - **Default:** off.
 - **Off switch:** leave `DM_INBOUND_IMAP_HOST` empty.
-- **Code:** [`app/services/inbound_mail/adapters/imap.py`](gh:app/services/inbound_mail/adapters/imap.py), [`inbound_imap_poll`](gh:app/worker/main.py#L2132-L2140)
+- **Code:** [`app/services/inbound_mail/adapters/imap.py`](gh:app/services/inbound_mail/adapters/imap.py), [`inbound_imap_poll`](gh:app/worker/main.py#L2139-L2147)
 
 </Facts>
 
@@ -333,7 +333,7 @@ Each night the worker dumps the whole database and copies every stored file into
 - **Sends:** encrypted backup sets, and a heartbeat request.
 - **Default:** off.
 - **Off switch:** leave `DM_REGIONAL_BACKUP_BUCKET` empty.
-- **Code:** [`regional_backup`](gh:app/worker/main.py#L1892-L1892), [`app/backup/regional.py`](gh:app/backup/regional.py)
+- **Code:** [`regional_backup`](gh:app/worker/main.py#L1899-L1899), [`app/backup/regional.py`](gh:app/backup/regional.py)
 
 </Facts>
 
