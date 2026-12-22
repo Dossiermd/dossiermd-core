@@ -95,6 +95,9 @@ it("shows usage and, for an exhausted grandfathered link, the limit sentence wit
   expect(screen.getAllByRole("button", { name: "Revoke link" })).toHaveLength(2);
   fireEvent.click(screen.getByRole("button", { name: "Create new link" }));
   expect(await screen.findByText("Link created.")).toBeTruthy();
+  // The whole link is readable: wrapped, never cut off with an ellipsis.
+  expect(screen.getByText(minted.url).className).toContain("break-all");
+  expect(screen.getByText(minted.url).className).not.toContain("truncate");
   expect(create).toHaveBeenCalledOnce();
   expect(create.mock.calls[0][1]).toBe("person");
   expect(sentLimit(create)).toBe(10);
