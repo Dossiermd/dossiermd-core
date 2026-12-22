@@ -9,11 +9,11 @@ export type Accent = "teal" | "green" | "blue" | "violet" | "rose" | "orange";
 
 export const ACCENTS: { value: Accent; label: string; swatch: string }[] = [
   { value: "teal", label: "Teal", swatch: "hsl(173 64% 36%)" },
-  { value: "green", label: "Green", swatch: "hsl(142 64% 34%)" },
-  { value: "blue", label: "Blue", swatch: "hsl(217 78% 48%)" },
+  { value: "green", label: "Green", swatch: "hsl(142 64% 27%)" },
+  { value: "blue", label: "Blue", swatch: "hsl(217 78% 45%)" },
   { value: "violet", label: "Violet", swatch: "hsl(263 62% 52%)" },
-  { value: "rose", label: "Rose", swatch: "hsl(346 70% 48%)" },
-  { value: "orange", label: "Orange", swatch: "hsl(24 80% 46%)" },
+  { value: "rose", label: "Rose", swatch: "hsl(346 70% 43%)" },
+  { value: "orange", label: "Orange", swatch: "hsl(24 80% 35%)" },
 ];
 
 interface ThemeContextValue {
