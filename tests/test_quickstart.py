@@ -146,7 +146,8 @@ def test_the_api_and_the_worker_cannot_read_each_other() -> None:
 
 def test_operator_commands_and_the_files_they_write() -> None:
     argv, env = supervisor.cli_command(["doctor", "--json"], ENV)
-    assert argv[-3:] == ["app.cli", "doctor", "--json"]
+    # The app's packages are in the virtual environment, not beside the system interpreter.
+    assert argv == ["/opt/venv/bin/python", "-m", "app.cli", "doctor", "--json"]
     assert env == supervisor.app_env(ENV, "api")
     # The files are private to the API's user, so root cannot read them without this. The
     # program needs no setting, so it gets none: the worker, the same user, could read them.
