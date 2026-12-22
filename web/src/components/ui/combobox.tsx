@@ -70,7 +70,7 @@ export const Combobox = forwardRef<HTMLInputElement, ComboboxProps>(function Com
   "aria-describedby": ariaDescribedBy,
 }, ref) {
   const [open, setOpen] = useState(false);
-  // The suggestion the person moved to, by its label: when the list changes underneath (a slow
+  // The suggestion the person moved to, by its key: when the list changes underneath (a slow
   // read lands), the highlight stays on that suggestion or goes away, never onto another.
   const [chosen, setChosen] = useState<string | null>(null);
   const listboxId = useId();
@@ -88,7 +88,9 @@ export const Combobox = forwardRef<HTMLInputElement, ComboboxProps>(function Com
   const exact = matches.length === 1 && matches[0].label.toLowerCase() === q;
   const shown = exact && hideExactMatch ? [] : matches.slice(0, maxResults);
   const unset = highlightFirst ? 0 : -1;
-  const chosenIndex = shown.findIndex((it) => it.label === chosen);
+  // Two suggestions may share a label (two doctors, one clinic address): number the repeats.
+  const keys = shown.map((it, i) => `${shown.slice(0, i).filter((o) => o.label === it.label).length}:${it.label}`);
+  const chosenIndex = chosen === null ? -1 : keys.indexOf(chosen);
   const active = chosenIndex === -1 ? unset : chosenIndex;
   // What the user can SEE: `open` alone turns true on focus even with nothing to suggest, and a
   // parent guarding on it swallowed every later Escape.
@@ -165,10 +167,10 @@ export const Combobox = forwardRef<HTMLInputElement, ComboboxProps>(function Com
           }
           if (e.key === "ArrowDown") {
             e.preventDefault();
-            setChosen(shown[Math.min(active + 1, shown.length - 1)].label);
+            setChosen(keys[Math.min(active + 1, shown.length - 1)]);
           } else if (e.key === "ArrowUp") {
             e.preventDefault();
-            setChosen(shown[Math.max(active - 1, unset)]?.label ?? null);
+            setChosen(keys[Math.max(active - 1, unset)] ?? null);
           } else if (e.key === "Enter") {
             if (open) {
               // With nothing highlighted, Enter only closes the list: a form around the field
@@ -191,7 +193,7 @@ export const Combobox = forwardRef<HTMLInputElement, ComboboxProps>(function Com
         >
           {shown.map((it, i) => (
             <li
-              key={it.label}
+              key={keys[i]}
               id={`${listboxId}-option-${i}`}
               role="option"
               aria-selected={i === active}
@@ -200,7 +202,7 @@ export const Combobox = forwardRef<HTMLInputElement, ComboboxProps>(function Com
                 e.preventDefault();
                 pick(it.label);
               }}
-              onMouseEnter={highlightFirst ? () => setChosen(it.label) : undefined}
+              onMouseEnter={highlightFirst ? () => setChosen(keys[i]) : undefined}
               className={cn(
                 "flex cursor-pointer items-center justify-between gap-3 px-3 py-1.5 text-sm hover:bg-accent hover:text-accent-foreground",
                 i === active && "bg-accent text-accent-foreground",

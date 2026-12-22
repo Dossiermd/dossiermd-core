@@ -156,4 +156,12 @@ describe("Combobox highlight", () => {
     rerender(<List items={[{ label: "Keratin" }]} />);
     expect(highlighted()).toBeNull();
   });
+
+  it("arrow keys pass suggestions that share a label", () => {
+    const items = [{ label: "clinic@example.com", hint: "Dr A" }, { label: "clinic@example.com", hint: "Dr B" }, { label: "c@example.com" }];
+    render(<Combobox value="c" onChange={() => {}} items={items} filter={false} highlightFirst={false} />);
+    fireEvent.focus(input());
+    const seen = [1, 2, 3].map(() => { fireEvent.keyDown(input(), { key: "ArrowDown" }); return highlighted(); });
+    expect(seen).toEqual(["clinic@example.comDr A", "clinic@example.comDr B", "c@example.com"]);
+  });
 });
