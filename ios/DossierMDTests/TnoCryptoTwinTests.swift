@@ -190,6 +190,34 @@ final class TnoCryptoTwinTests: XCTestCase {
         return reg.muk
     }
 
+    /// The P-256 reductions behind the OPAQUE exchange. The first case of each modulus takes the
+    /// division's rare "add the divisor back" step, which the protocol vectors do not reach.
+    func testP256ReductionMatchesReferenceValues() {
+        let p = "ffffffff00000001000000000000000000000000ffffffffffffffffffffffff"
+        let n = "ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551"
+        let max = String(repeating: "f", count: 128)
+        for (value, modulus, expected) in [
+            ("1487be32eb7841cd1487be3300000000000000001487be32ffffffffffffffffeb7841ccffffffffffffffff0c6d14677ec781c4", p,
+             "ffffffff00000001000000000000000000000000ffffffff0c6d14677ec781c3"),
+            (max, p, "00000004fffffffdfffffffffffffffefffffffbffffffff0000000000000002"),
+            (p, p, ""),
+            ("fffffffd00000002fffffffdffffffffbce6faae2d49a929a58a8db914ef8fcad843c167f2465a18", n,
+             "ffffffff00000000ffffffffffffffffbce6faada7179e84c4c3d6cceea97f69"),
+            (max, n, "66e12d94f3d956202845b2392b6bec594699799c49bd6fa683244c95be79eea1"),
+        ] {
+            XCTAssertEqual(TnoCrypto.BigUInt(hex: value).mod(TnoCrypto.BigUInt(hex: modulus)), TnoCrypto.BigUInt(hex: expected), value)
+        }
+    }
+
+    /// The device's half of a sign-in runs inside the sign-in deadline. Reducing one bit at a time
+    /// took about 25 s in a debug build, so every debug sign-in ended in "Can't reach DossierMD".
+    func testTheSignInArithmeticFitsWellInsideTheSignInDeadline() throws {
+        let started = Date()
+        let (blind, blinded) = try TnoCrypto.oprfBlind(password: "a password")
+        _ = try TnoCrypto.oprfFinalize(password: "a password", blindScalar: blind, evaluatedElement: blinded)
+        XCTAssertLessThan(Date().timeIntervalSince(started), OfflinePolicy.formWriteDeadline / 4)
+    }
+
     func testTnoCryptoVectorsMatchByteForByte() throws {
         let url = try XCTUnwrap(Bundle(for: type(of: self)).url(forResource: "tno_crypto_vectors_v1", withExtension: "json"))
         let f = try JSONDecoder().decode(Fixture.self, from: Data(contentsOf: url))
