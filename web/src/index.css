@@ -305,7 +305,8 @@
    avoid awkward page breaks inside a section/card. */
 @media print {
   :root,
-  .dark {
+  .dark,
+  .dark.high-contrast {
     --background: 0 0% 100%;
     --foreground: 222 24% 14%;
     --card: 0 0% 100%;
@@ -313,6 +314,17 @@
     --muted: 0 0% 96%;
     --muted-foreground: 220 9% 35%;
     --border: 220 14% 80%;
+  }
+  /* The dark theme's light inks vanish on white paper, whatever the accent or contrast. */
+  .dark,
+  .dark[data-accent],
+  .dark.high-contrast {
+    --primary: 174 74% 25%;
+    --primary-foreground: 0 0% 100%;
+    --accent: 165 25% 91%;
+    --accent-foreground: 174 74% 25%;
+    --ink-3: 39 9% 38%;
+    --success: 104 27% 39%;
   }
   body {
     background: #fff;

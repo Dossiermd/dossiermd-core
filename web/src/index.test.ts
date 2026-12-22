@@ -19,6 +19,21 @@ describe("theme contrast", () => {
       ["", " (dark)", " (high contrast)", " (dark, high contrast)"].map((mode) => `Accent ${accent}${mode}`)));
   });
 
+  it("prints readable text on white paper from every theme", () => {
+    const printed = stylesheet.clone();
+    printed.walkAtRules("media", (rule) => { if (rule.params === "print") rule.replaceWith(rule.nodes!); });
+    for (const accent of accents) for (const dark of [false, true]) for (const highContrast of [false, true]) {
+      const theme = tokens(dark, highContrast, accent, printed);
+      for (const [ink, paper] of [
+        ["foreground", "card"], ["muted-foreground", "card"], ["ink-3", "card"], ["success", "card"],
+        ["primary", "card"], ["primary", "accent"], ["primary-foreground", "primary"],
+      ]) {
+        expect(contrast(theme[ink], theme[paper]), `${ink} on ${paper}: ${accent}, dark ${dark}, high contrast ${highContrast}`)
+          .toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  });
+
   it("shows each accent's real colour in the picker", () => {
     for (const { value, swatch } of ACCENTS.filter(({ value }) => value !== "teal")) {
       expect(swatch, value).toBe(`hsl(${tokens(false, false, value).primary})`);
