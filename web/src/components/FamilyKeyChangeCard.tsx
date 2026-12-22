@@ -120,11 +120,21 @@ export function FamilyKeyChangeCard() {
     onSettled: () => qc.invalidateQueries({ queryKey }),
   });
 
+  // Before anything about THIS family: the only copy of the other one's phrase is in this page.
+  if (pending && !mine) {
+    return (
+      <SectionCard label={KEY_CHANGE_COPY.title}>
+        <p role="status" className="text-sm font-medium">
+          The keys of {units.find((u) => u.id === pending.familyId)?.name ?? "another family"} are being changed. Switch back to it for its new recovery phrase.
+        </p>
+      </SectionCard>
+    );
+  }
+
   // Only a family whose keys live on its members' devices can change them here.
   const holdsKeys = (vaultKeys.data?.family_keys ?? []).some((k) => k.family_id === familyId);
   if (!on || !(holdsKeys || mine)) return null;
 
-  const elsewhere = pending && !mine ? units.find((u) => u.id === pending.familyId)?.name : undefined;
   const failure = ended && ended.familyId === familyId
     ? ended.message
     : attempt?.status === "failed" ? keyChangeFailure(attempt.error) : null;
@@ -132,11 +142,6 @@ export function FamilyKeyChangeCard() {
 
   return (
     <SectionCard label={KEY_CHANGE_COPY.title}>
-      {elsewhere && (
-        <p role="status" className="text-sm font-medium">
-          The keys of {elsewhere} are being changed. Switch back to it for its new recovery phrase.
-        </p>
-      )}
       {mine?.done ? (
         <div className="space-y-3">
           <p role="status" className="text-sm font-medium">{KEY_CHANGE_COPY.done}</p>
@@ -161,8 +166,7 @@ export function FamilyKeyChangeCard() {
             </p>
           )}
           <FormError message={failure} />
-          {/* One change at a time: another family's phrase is still waiting to be saved. */}
-          <Button type="button" variant="outline" disabled={!state.data || !!pending} onClick={() => { change.reset(); setOpen(true); }}>
+          <Button type="button" variant="outline" disabled={!state.data} onClick={() => { change.reset(); setOpen(true); }}>
             {KEY_CHANGE_COPY.start}
           </Button>
         </div>
