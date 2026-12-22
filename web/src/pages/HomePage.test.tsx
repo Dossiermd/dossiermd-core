@@ -612,10 +612,12 @@ it("opens with exactly these requests", async () => {
       'listSupplements ["fam_demo",{}]',
       'unitUsage ["fam_demo"]',
     ];
-    await waitFor(() => expect(requests()).toEqual(expected));
+    const changed = "Home's requests changed. If that is intended, edit `expected` in " +
+      "web/src/pages/HomePage.test.tsx to match and say why in the pull request.";
+    await waitFor(() => expect(requests(), changed).toEqual(expected));
     // Nothing more may follow once they have answered.
     await new Promise((resolve) => setTimeout(resolve, 100));
-    expect(requests()).toEqual(expected);
+    expect(requests(), changed).toEqual(expected);
   } finally {
     vi.useRealTimers();
   }

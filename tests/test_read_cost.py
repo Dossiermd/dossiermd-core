@@ -199,5 +199,6 @@ async def test_main_page_reads_cost_what_they_did(rclient, monkeypatch):
     assert not moved, (
         "The main pages' reads cost more (or much less) than before:\n  "
         + "\n  ".join(moved)
-        + f"\nIf that is intended, these are the new counts for COST:\n{table}"
+        + "\nIf that is intended, replace COST in tests/test_read_cost.py with these counts and say "
+        + f"why in the pull request:\n{table}"
     )
