@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AddSupplementDialog } from "@/components/AddSupplementDialog";
@@ -90,6 +90,28 @@ describe("adding a medication the person already has", () => {
     expect(calls()[1][1]).toMatchObject({ name: "Ramipril LA" });
     expect(calls()[1][1]).not.toHaveProperty("confirm_duplicate");
     expect(calls()[1][2]).toEqual(calls()[0][2]);
+  });
+
+  it("ends the attempt with the dialog, so the next one opens empty", async () => {
+    mocked.addSupplement.mockRejectedValueOnce(required);
+    function Host() {
+      const [open, setOpen] = useState(true);
+      return <><button type="button" onClick={() => setOpen(true)}>Reopen</button>
+        <AddSupplementDialog familyId="f1" memberId="m1" kind="medication" open={open} onOpenChange={setOpen} /></>;
+    }
+    const user = userEvent.setup();
+    wrap(<Host />);
+    await user.click(screen.getByRole("tab", { name: "Custom" }));
+    await user.type(screen.getByLabelText("Name"), "Ramipril");
+    await user.click(screen.getByLabelText("Dose not known"));
+    const button = screen.getByRole("button", { name: "Add medication" });
+    await waitFor(() => expect(button).toHaveProperty("disabled", false));
+    await user.click(button);
+    await user.click(within(await review()).getByRole("button", { name: "Go back" }));
+    await user.click(screen.getByRole("button", { name: "Close" }));
+    await user.click(await screen.findByRole("button", { name: "Reopen" }));
+    await user.click(await screen.findByRole("tab", { name: "Custom" }));
+    expect((await screen.findByLabelText<HTMLInputElement>("Name")).value).toBe("");
   });
 
   it("asks again about a changed list instead of confirming it", async () => {
@@ -208,5 +230,22 @@ describe("starting a stopped medication again", () => {
     await waitFor(() => expect(mocked.updateSupplement).toHaveBeenCalledTimes(2));
     const [first, second] = mocked.updateSupplement.mock.calls;
     expect(second[2]).toEqual({ ...first[2], confirm_duplicate: true, review_version: "v1" });
+  });
+
+  it("sends a confirmed edit again under its key when the answer was lost", async () => {
+    mocked.updateSupplement.mockRejectedValueOnce(required).mockRejectedValueOnce(new NetworkError()).mockResolvedValueOnce({});
+    const course = { ...ramipril, id: "s0", active: true, frequency: "daily", is_course: true, course_complete: true,
+      started_on: "2026-01-02", ended_on: "2026-01-08", nutrients: {}, reminder_times: [] } as unknown as Supplement;
+    const user = userEvent.setup();
+    wrap(<AddSupplementDialog familyId="f1" memberId="m1" supplement={course} open onOpenChange={() => {}} />);
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    const dialog = await screen.findByRole("dialog", { name: "Start taking again?" });
+    await within(dialog).findByText("For Sam Rivera");
+    await user.click(within(dialog).getByRole("button", { name: "Start taking again" }));
+    await waitFor(() => expect(mocked.updateSupplement).toHaveBeenCalledTimes(2));
+    await user.click(await screen.findByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(mocked.updateSupplement).toHaveBeenCalledTimes(3));
+    const [, lost, again] = mocked.updateSupplement.mock.calls;
+    expect(again.slice(2)).toEqual(lost.slice(2));
   });
 });

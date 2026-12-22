@@ -1306,17 +1306,26 @@ private fun RegimenContent(
         var editReview by key(repo, session.me.id, fid, selectedScope, "edit-review", s.id) {
             remember { mutableStateOf<Pair<String, com.dossiermd.data.RegimenDuplicateReviewDetail>?>(null) }
         }
-        fun saveEdit(bodyJson: String) {
+        // The review [editAttempt] confirmed. The attempt is named by the form's own body, so an
+        // unchanged Save after a lost confirmation sends the confirmation again under its key.
+        var confirmedReview by key(repo, session.me.id, fid, selectedScope, "edit-confirmed", s.id) {
+            remember { mutableStateOf<com.dossiermd.data.RegimenDuplicateReviewDetail?>(null) }
+        }
+        fun saveEdit(bodyJson: String, review: com.dossiermd.data.RegimenDuplicateReviewDetail? = null) {
             editRefusal = null // a new attempt answers for itself
             editReview = null
             editWrite.run("Couldn't save ${s.name}. Your changes have not been saved.",
                 write = {
-                    // The body's exact bytes name the attempt; the same bytes go on the wire.
+                    // The form's exact bytes name the attempt; they go on the wire, with the
+                    // confirmation when there is one.
                     val attempt = editAttemptKey(editAttempt, bodyJson)
+                    val confirmed = review ?: confirmedReview.takeIf { attempt.key == editAttempt?.key }
                     editAttempt = attempt
+                    confirmedReview = confirmed
+                    val sent = if (confirmed == null) bodyJson else confirmingDuplicate(bodyJson, confirmed)
                     try {
                         regimenOwnedRequest(onAuthorizationError) {
-                            sendRegimen(bodyJson) { repo.api.updateSupplement(fid, s.id, it.toRequestBody(JSON_BODY), attempt.key) }
+                            sendRegimen(sent) { repo.api.updateSupplement(fid, s.id, it.toRequestBody(JSON_BODY), attempt.key) }
                         }
                     } catch (failure: Exception) {
                         // Captured before the generic failure message; rethrown so the
@@ -1348,7 +1357,7 @@ private fun RegimenContent(
         editReview?.let { (body, review) ->
             RegimenDuplicateReview(
                 review = review, person = memberList.find { it.id == review.member_id }?.display_name, restart = true,
-                onConfirm = { saveEdit(confirmingDuplicate(body, review)) },
+                onConfirm = { saveEdit(body, review) },
                 onBack = { editReview = null; editWrite.clear() },
                 onView = { k, person, id -> editTarget = null; onOpenItem(k, person, id) },
             )

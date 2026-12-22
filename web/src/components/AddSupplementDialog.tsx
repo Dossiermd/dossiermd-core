@@ -845,7 +845,10 @@ function SearchTab({
   useEffect(() => {
     if (seededSearch.current === seedVersion) return;
     seededSearch.current = seedVersion;
-    if (add.snapshot) return; // an unresolved create keeps its fields and its frozen attempt
+    // An unresolved create keeps its fields and its frozen attempt; one taken back from the
+    // duplicate review stored nothing, so it ends with the dialog.
+    if (add.snapshot && add.phase !== "editing") return;
+    add.clear();
     setQ("");
     setSelected(null);
     setRegimen(draftRegimen(latestSearch.current.draft));
@@ -1093,7 +1096,10 @@ function CustomTab({
   useEffect(() => {
     if (seededCustom.current === seedVersion) return;
     seededCustom.current = seedVersion;
-    if (add.snapshot) return; // an unresolved create keeps its fields and its frozen attempt
+    // An unresolved create keeps its fields and its frozen attempt; one taken back from the
+    // duplicate review stored nothing, so it ends with the dialog.
+    if (add.snapshot && add.phase !== "editing") return;
+    add.clear();
     const { draft: d, initialName: n } = latestCustom.current;
     setName(n || (d?.name ?? ""));
     setBrand(d?.brand ?? "");
@@ -1402,6 +1408,9 @@ function EditSupplementDialog({
   // carry a supply count, which a blind re-send would record twice, so an unchanged Save after a
   // lost answer replays under the same key (`editAttemptKey`); any other body is a new attempt.
   const pending = useRef<EditAttempt | null>(null);
+  // The duplicate review that attempt confirmed. The attempt is named by the form's own body, so
+  // an unchanged Save after a lost confirmation sends the confirmation again under its key.
+  const pendingReview = useRef<DuplicateReview | null>(null);
   const [asked, setAsked] = useAskedReview<DuplicateReview>();
   const saveButton = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -1433,10 +1442,12 @@ function EditSupplementDialog({
 
   const save = useMutation({
     mutationFn: (review: DuplicateReview | null) => {
-      const sent = confirmingDuplicate(body(), review);
-      const attempt = editAttemptKey(pending.current, JSON.stringify(sent));
+      const plain = body();
+      const attempt = editAttemptKey(pending.current, JSON.stringify(plain));
+      const confirmed = review ?? (attempt.key === pending.current?.key ? pendingReview.current : null);
       pending.current = attempt;
-      return sendRegimen(sent, (b) => api.updateSupplement(familyId, supplement.id, b, { idempotencyKey: attempt.key }));
+      pendingReview.current = confirmed;
+      return sendRegimen(confirmingDuplicate(plain, confirmed), (b) => api.updateSupplement(familyId, supplement.id, b, { idempotencyKey: attempt.key }));
     },
     onSuccess: () => {
       pending.current = null;

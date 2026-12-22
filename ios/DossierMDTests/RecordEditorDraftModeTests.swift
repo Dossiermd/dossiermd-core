@@ -115,14 +115,14 @@ final class RecordEditorDraftModeTests: XCTestCase {
         XCTAssertEqual(add.components(separatedBy: "Save to my \\(noun)s for next time").count, 2)
 
         XCTAssertTrue(edit.contains("private var draftMode: Bool { onDraft != nil }"), "the edit dialog has no draft mode")
-        XCTAssertTrue(edit.contains("let update = fields.update(supplement, today(), baseline: draftMode ? nil : baseline,"),
+        XCTAssertTrue(edit.contains("fields.update(supplement, today(), baseline: draftMode ? nil : baseline,"),
                       "the edit dialog must build its PATCH in one place, its fields' builder")
         // That one PATCH never carries supply in draft mode.
         XCTAssertTrue(edit.contains("supply: draftMode ? .Omit : supplyBody(supply, form: supplyForm, asNeeded: asNeeded))"),
                       "a draft's PATCH must never carry supply")
         XCTAssertTrue(edit.contains("if let onDraft { onDraft(update) } else {"),
                       "the edit dialog must hand a draft to onDraft, never to the page's write")
-        XCTAssertTrue(edit.contains("write: { key in try await onSave(update, key) }"), "outside draft mode the PATCH goes to the page's write")
+        XCTAssertTrue(edit.contains("write: onSave, onSaved: onSaved"), "outside draft mode the PATCH goes to the page's write")
         XCTAssertTrue(
             try opens(edit, "if !draftMode {", before: "Divider().overlay(Color.brandBorder)"),
             "Deactivate and Delete show in draft mode"

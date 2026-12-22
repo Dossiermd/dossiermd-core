@@ -7,7 +7,7 @@ import XCTest
 /// RegimenDuplicateReview.test.tsx, with the same bodies.
 @MainActor final class RegimenDuplicateReviewTests: XCTestCase {
     private var tokens: TokenStore!
-    private var host: DecimalFormHost?
+    private var host: DecimalFormHost<AnyView>?
     private var saved = 0
     private var opened: [String] = []
 
@@ -152,11 +152,11 @@ import XCTest
     }
 
     @discardableResult
-    private func add(_ replies: RepoStubURLProtocol.Reply..., person: String? = "Sam Rivera") async throws -> DecimalFormHost {
-        let form = DecimalFormHost(AddSupplementDialog(
+    private func add(_ replies: RepoStubURLProtocol.Reply..., person: String? = "Sam Rivera") async throws -> DecimalFormHost<AnyView> {
+        let form = DecimalFormHost(AnyView(AddSupplementDialog(
             repo: repository("POST", "/supplements", replies), familyId: "family-1", memberId: "m", kind: "medication",
             onDismiss: {}, onSaved: { [weak self] in self?.saved += 1 }, personName: person,
-            onOpenItem: { [weak self] kind, member, id in self?.opened.append("\(kind)/\(member)/\(id)") }), inScene: true)
+            onOpenItem: { [weak self] kind, member, id in self?.opened.append("\(kind)/\(member)/\(id)") })), inScene: true)
         host = form
         try await form.activate("Custom")
         try await form.waitFor { form.fields.contains { $0.accessibilityLabel == "Name" || $0.placeholder == "Name" } }
@@ -255,9 +255,9 @@ import XCTest
             Self.json(409, Self.required), Self.json(409, Self.required),
             Self.json(200, stopped.replacingOccurrences(of: "false", with: "true")),
         ])
-        let form = DecimalFormHost(StoppedRegimensSection(
+        let form = DecimalFormHost(AnyView(StoppedRegimensSection(
             repo: repo, session: session, familyId: "family-1", noun: "medication", editable: true, inactive: [row],
-            onSaved: { [weak self] in self?.saved += 1 }, personOf: { $0 == "m" ? "Sam Rivera" : nil }), inScene: true)
+            onSaved: { [weak self] in self?.saved += 1 }, personOf: { $0 == "m" ? "Sam Rivera" : nil })), inScene: true)
         host = form
         let start = regimenVocabulary("medication").start
         func patches() throws -> [NSDictionary] { try writes("PATCH", "/supplements/s4").map(body) }
@@ -285,5 +285,30 @@ import XCTest
         XCTAssertEqual(last["review_version"] as? String, "v1")
         XCTAssertEqual(withoutConfirmation(last), try patches()[0])
         try await form.waitFor { !self.shows("Start taking again?") }
+    }
+
+    func testAnEditThatStartsACourseAgainAsksAndALostConfirmationKeepsItsKey() async throws {
+        let ended = #"{"id":"s4","member_id":"m","kind":"medication","active":true,"name":"Ramipril","dose":2.5,"dose_unit":"mg","frequency":"daily","target_per_day":1,"is_course":true,"started_on":"2026-01-01","ended_on":"2026-01-07"}"#
+        let row = try JSONDecoder().decode(SupplementOut.self, from: Data(ended.utf8))
+        let repo = repository("PATCH", "/supplements/s4", [Self.json(409, Self.required), Self.lostAnswer, Self.json(200, ended)])
+        let form = DecimalFormHost(AnyView(EditSupplementDialog(
+            supplement: row, onDismiss: {},
+            onSave: { update, key in _ = try await repo.api.updateSupplement("family-1", "s4", idempotencyKey: key, update) },
+            onSaved: { [weak self] in self?.saved += 1 }, onDeactivate: {}, onDelete: {},
+            personOf: { $0 == "m" ? "Sam Rivera" : nil })), inScene: true)
+        host = form
+        func sent() -> [RepoStubURLProtocol.Seen] { writes("PATCH", "/supplements/s4") }
+
+        try await form.activate("Save")
+        try await form.waitFor { self.shows("Start taking again?") && self.shows("For Sam Rivera") }
+        XCTAssertNil(try body(sent()[0])["confirm_duplicate"])
+        try await form.activate(DuplicateReviewCopy.restart)
+        try await form.waitFor { sent().count == 2 && !self.shows("Start taking again?") }
+        try await form.activate("Save")
+        try await form.waitFor { self.saved == 1 }
+        let last = sent()
+        XCTAssertEqual(try body(last[2]), try body(last[1]))
+        XCTAssertEqual(try body(last[2])["review_version"] as? String, "v1")
+        XCTAssertEqual(last[2].request.value(forHTTPHeaderField: "Idempotency-Key"), last[1].request.value(forHTTPHeaderField: "Idempotency-Key"))
     }
 }

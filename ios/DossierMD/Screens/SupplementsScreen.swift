@@ -428,6 +428,11 @@ private struct RegimenScreenContent: View {
                         try? await Task.sleep(nanoseconds: 350_000_000)
                         deleteTarget = s
                     }
+                },
+                personOf: { id in members.value?.first { $0.id == id }?.display_name },
+                onOpenItem: { kind, member, id in
+                    editTarget = nil
+                    onOpenItem(kind, member, id)
                 }
             )
         }
