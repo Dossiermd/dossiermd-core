@@ -1378,7 +1378,10 @@ private struct MedChangeCard: View {
     /// CreateSubmitStore: Retry resends the frozen note and day under the same key, so a lost
     /// answer can't log the change twice. TWIN: Android SupplementsScreen.kt MedChangeCard changeWrite.
     @ObservedObject private var submitStore = CreateSubmitStore.shared
-    private var changeOwner: WriteOwner { formWriteOwner(repo, fid, memberId, "dose-change", userId: session.me.id) }
+    /// The owner names the path the log is sent to: `quickLog` refuses a snapshot frozen for another
+    /// one. [changeRow] keeps the attempt apart from the Episodes page's own.
+    private var changeOwner: WriteOwner { formWriteOwner(repo, fid, memberId, "episodes", userId: session.me.id) }
+    private let changeRow = "dose-change"
 
     init(repo: DossierMDRepository, session: Session, fid: String, memberId: String) {
         self.repo = repo
@@ -1451,21 +1454,21 @@ private struct MedChangeCard: View {
         .onChange(of: confirmations) { _, _ in refresh += 1 }
         .sheet(isPresented: $logOpen) {
             let owner = changeOwner
-            let write = submitStore[owner]
+            let write = submitStore[owner, row: changeRow]
             DoseChangeDialog(
                 write: write,
                 onRetry: { if let snapshot = write.snapshot { sendChange(snapshot) } },
-                onStartNewAfterReview: { submitStore[owner].startNewAfterReview() },
-                onDismiss: { if !write.saving { logOpen = false; if write.snapshot == nil { submitStore.clear(owner) } } },
+                onStartNewAfterReview: { submitStore[owner, row: changeRow].startNewAfterReview() },
+                onDismiss: { if !write.saving { logOpen = false; if write.snapshot == nil { submitStore.clear(owner, row: changeRow) } } },
                 onSave: { notes, date in
                     guard !write.editsLocked else { return }
                     let body = EpisodeCreate(member_id: memberId, started_at: "\(date)T09:00:00Z", kind: "dose_change", notes: notes)
                     do { sendChange(try formWriteSnapshot(body, owner: owner, submit: write)) }
-                    catch { submitStore[owner].end(formWriteFailureMessage(error, "Could not save the dose change.")) }
+                    catch { submitStore[owner, row: changeRow].end(formWriteFailureMessage(error, "Could not save the dose change.")) }
                 }
             )
         }
-        .retainsCreateSubmit(owner: changeOwner)
+        .retainsCreateSubmit(owner: changeOwner, row: changeRow)
     }
 
     /// The ONE sender for Save and Retry. Captured offline like every other episode: a dose change
@@ -1474,16 +1477,16 @@ private struct MedChangeCard: View {
     /// MedChangeCard's DoseChangeDialog onSave.
     private var sendChange: (WriteSnapshot) -> Void { { proposal in
         guard formWriteCurrent(proposal, repo: repo) else { return }
-        var submit = submitStore[proposal.owner]
+        var submit = submitStore[proposal.owner, row: changeRow]
         let begun = submit.begin(snapshot: proposal)
-        submitStore[proposal.owner] = submit
+        submitStore[proposal.owner, row: changeRow] = submit
         guard let frozen = begun else { return }
         let attempt = submit.attempt
         Task { @MainActor in
             let result = await runFormWrite(snapshot: frozen) { snapshot in
                 try await repo.logEpisode(snapshot.owner.familyId, try snapshot.decoded(EpisodeCreate.self), idempotencyKey: snapshot.key)
             }
-            guard formWriteCurrent(frozen, repo: repo), submitStore.settle(frozen, attempt: attempt, result) else { return }
+            guard formWriteCurrent(frozen, repo: repo), submitStore.settle(frozen, row: changeRow, attempt: attempt, result) else { return }
             if let outcome = result.outcome {
                 logOpen = false
                 // Captures refresh when their acknowledgement arrives above.

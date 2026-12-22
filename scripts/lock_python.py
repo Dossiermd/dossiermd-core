@@ -3,7 +3,8 @@
 The workspace (pyproject.toml, kms/, ai/) has one lock, uv.lock; the SAST scanner has its own
 (scripts/sast/uv.lock). Each project records the same dated cutoff in [tool.uv]: artifacts
 published after it are invisible to the resolver. Only --upgrade advances it, to seven days
-before the run, and drops the per-package exceptions it has caught up with.
+before the run, and drops the per-package exceptions it has caught up with. --check-age only
+reads the cutoffs: security.yml runs it weekly to report when the next --upgrade is due.
 """
 
 from __future__ import annotations
@@ -21,6 +22,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 PROJECTS = (".", "scripts/sast")
+# --upgrade leaves the cutoff seven days old, so a refresh falls due about every five weeks.
+MAX_CUTOFF_AGE = timedelta(days=45)
 
 # An extension's own lock, in the tree DM_EXTENSION_DIR names: only what it adds to the core.
 _EXTENSION_DIR = os.environ.get("DM_EXTENSION_DIR", "").strip("/")
@@ -99,10 +102,25 @@ def advance_cooldown(project: str, now: datetime) -> None:
     path.write_text(_COOLDOWN.sub(lambda _: block, text))
 
 
+def overdue_cutoffs(now: datetime) -> list[str]:
+    """One line for each project whose cutoff is older than ``MAX_CUTOFF_AGE``."""
+    ages = {project: now - cutoff_datetime(cooldown(project)[0]) for project in PROJECTS}
+    return [
+        f"{project}/pyproject.toml".removeprefix("./") + f": exclude-newer is {age.days} days old"
+        for project, age in ages.items()
+        if age > MAX_CUTOFF_AGE
+    ]
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--check", action="store_true", help="Fail on stale locks without modifying them."
+    )
+    parser.add_argument(
+        "--check-age",
+        action="store_true",
+        help=f"Only fail when a cutoff is more than {MAX_CUTOFF_AGE.days} days old.",
     )
     parser.add_argument(
         "--upgrade",
@@ -117,10 +135,22 @@ def main() -> int:
         help="Upgrade only this package within the recorded cutoffs; repeat for multiple packages.",
     )
     args = parser.parse_args()
+    if args.check_age and (args.check or args.upgrade or args.upgrade_package):
+        parser.error("--check-age cannot be combined with other options")
     if args.check and (args.upgrade or args.upgrade_package):
         parser.error("--check cannot be combined with upgrade options")
     if args.upgrade and args.upgrade_package:
         parser.error("--upgrade and --upgrade-package cannot be combined")
+    if args.check_age:
+        overdue = overdue_cutoffs(datetime.now(UTC))
+        for line in overdue:
+            print(line)
+        print(
+            "Python locks are due a refresh: run python scripts/lock_python.py --upgrade."
+            if overdue
+            else f"Python lock cutoffs are at most {MAX_CUTOFF_AGE.days} days old."
+        )
+        return int(bool(overdue))
     uv = shutil.which("uv")
     if not uv:
         # uv itself refuses to run unless it is pyproject.toml's required-version.
