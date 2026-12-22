@@ -90,7 +90,7 @@ class CreateIdempotencyHeaderTest {
     }
 
     @Test fun resolveEvent() = assertKeyed("/families/fam-1/events/e1/resolve") {
-        resolveEvent("fam-1", "e1", EventResolve("completed"), it)
+        resolveEvent("fam-1", "e1", EventResolve("completed", "2026-09-01"), it)
     }
 
     @Test fun createTreatmentCycle() = assertKeyed("/families/fam-1/treatment-cycles") {
