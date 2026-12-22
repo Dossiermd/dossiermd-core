@@ -2,7 +2,7 @@
 title: "Make writes safe to retry"
 sidebar_label: "Retry writes safely"
 sidebar_position: 5
-description: "Send an Idempotency-Key so a retried write after a timeout does not save a reading, event or document twice, and know which writes cannot be retried blindly."
+description: "Send an Idempotency-Key so a retried write after a timeout does not save a reading, dose, event or document twice, and know what each write answers to a retry."
 ---
 
 import { Diagram } from "@site/src/components/diagram";
@@ -12,7 +12,7 @@ import { Sequence, Lane, Message, Note, Phase } from "@site/src/components/seque
 
 A write can time out after the server saved it. If your script then sends it again, the record
 gets the reading twice. This guide shows how to send an `Idempotency-Key` so the server
-recognises a retry, and what to do for the one write that does not accept a key.
+recognises a retry.
 
 ## Know which writes accept a key
 
@@ -22,18 +22,21 @@ recognises a retry, and what to do for the one write that does not accept a key.
 | `POST /measurements/batch` | Yes | `201` and `{"ids": [...], "idempotent_replay": true}` |
 | `POST /events` | Yes | The event the first request created |
 | `POST /documents` | Yes | The documents the first request stored |
-| `POST /supplements/{supplement_id}/log` | No | A second dose |
+| `POST /supplements/{supplement_id}/log` | Yes | The dose the first request logged, with `dose` as `null` |
 
-The reference declares the header for the two measurement writes. The event and document creates
+The reference declares the header for the measurement and dose writes. The event and document creates
 run the same code as the apps, which reads the header too.
 
 How long the server remembers a key:
 
 - `POST /measurements` remembers it for 24 hours in Redis, and for up to a year in the database.
 - `POST /measurements/batch` remembers it for 24 hours, and only while Redis is available.
+- `POST /supplements/{supplement_id}/log` remembers it for up to a year, in the database.
 - `POST /events` and `POST /documents` remember it for 7 days, in the database.
 
 If an event or a single uploaded document has been deleted since, the same key creates it again.
+A removed dose is not logged again: the answer is `409`, as it is when the key was already used
+for a dose of another item.
 Use a new key for each new write.
 
 The database only records keys of 8 to 64 characters made of letters, digits, `_` and `-`. A
@@ -49,7 +52,8 @@ UUID qualifies. Other keys are ignored there, so use a UUID.
 4. If the answer is `429`, nothing was saved. Wait, then send it again with the same key.
 5. If the answer is `409` with `conflict`, the first attempt is still running. Wait a second,
    then send it again with the same key. If the `409` still comes back after 30 seconds, the
-   key was already used for a different kind of write, and nothing was saved: make a new key.
+   key was already used for a different write, and nothing was saved: make a new key. For a dose,
+   it can also mean that someone removed the dose this key logged: check before you log it again.
 6. When you get a `2xx`, the write is saved exactly once. Forget the key.
 
 <Tabs groupId="language">
@@ -322,16 +326,11 @@ The answer looks like a successful replay and carries the **first** reading's id
 
 </Diagram>
 
-## Retry a dose log by checking first
+## Give each dose its real time
 
-`POST /supplements/{supplement_id}/log` takes no key, so sending it twice logs two doses.
-
-1. Before you log the dose, read `GET /supplements?member_id=...` and note the item's
-   `doses_today`.
-2. Log the dose.
-3. If the outcome is unknown, read `GET /supplements?member_id=...` again.
-4. If `doses_today` went up by one, the dose is saved. Do not send it again.
-5. If it did not change, send the dose log again.
+Send `taken_at` with a dose you may have to retry. The dose is filed under the day it was taken
+on the item's own schedule, never a coming day. Without it, a retry after midnight files the
+dose under the new day.
 
 ## Give each reading its real time
 

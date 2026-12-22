@@ -188,8 +188,8 @@ console.log(await call("GET", "/measurements/latest"));
 
 :::warning[Retrying a write can duplicate it]
 A write that timed out may have been saved. Before you retry a `POST`, send an `Idempotency-Key`
-so the server can tell a retry from a new write. Not every write supports one.
-[Make writes safe to retry](retry-writes-safely.mdx) lists which do.
+so the server can tell a retry from a new write.
+[Make writes safe to retry](retry-writes-safely.mdx) lists what each write answers to one.
 :::
 
 ## Related

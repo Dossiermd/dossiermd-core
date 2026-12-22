@@ -9,10 +9,8 @@ import {
   pageParameters,
   withApp,
 } from "../../.storybook/withApp";
-import { MEASUREMENT_WINDOW_DAYS } from "@/lib/signals";
-import { measurementRequestBounds } from "@/lib/timeRange";
 import type { CalendarEvent } from "@/lib/types";
-import { signalSummaryWindows, windowStart } from "@/lib/useSignals";
+import { signalDailyKey, signalDailyWindow, signalSummaryWindows } from "@/lib/useSignals";
 import { addDaysIso, effectiveTimeZone, today } from "@/lib/utils";
 import { HomePage } from "./HomePage";
 
@@ -24,12 +22,8 @@ function seedSweep(
   qc: QueryClient,
   { documents = true, events = [] as CalendarEvent[], supplements = [] as typeof demoSupplements } = {},
 ) {
-  const bounds = measurementRequestBounds({
-    start: windowStart(MEASUREMENT_WINDOW_DAYS),
-    tz: effectiveTimeZone(),
-  });
   qc.setQueryData(["events", "fam_demo", "signals"], events);
-  qc.setQueryData(["measurements", "fam_demo", "signals", bounds.start, bounds.tz], []);
+  qc.setQueryData(signalDailyKey("fam_demo", signalDailyWindow(today())), { days: [], coverage: { complete: true, rebuilding: false } });
   // Measurement findings come from the complete server summaries (current and previous window).
   const windows = signalSummaryWindows(today(), effectiveTimeZone());
   for (const [which, w] of [["current", windows.current], ["previous", windows.previous]] as const) {

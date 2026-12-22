@@ -78,8 +78,8 @@ async def _probe_kms() -> bool:
 async def kms_ready() -> bool:
     """Can this process reach its key service and be authorised by it?
 
-    ``local`` holds the key in-process and has nothing to ask. A remote backend (``service``,
-    ``vault``) is probed with ONE real wrap of a throwaway value: it proves the network path,
+    ``local`` holds the key in-process and has nothing to ask. The ``service``
+    backend is probed with ONE real wrap of a throwaway value: it proves the network path,
     the credential and a loaded key, which a bare ``/health`` on the key service cannot. The
     value is 32 zero bytes and discarded, so nothing sensitive crosses the wire. The answer is
     cached for ``_PROBE_TTL_S`` (failures too), and failure details stay in the log —
