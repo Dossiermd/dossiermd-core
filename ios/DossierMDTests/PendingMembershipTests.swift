@@ -61,12 +61,14 @@ final class PendingMembershipTests: XCTestCase {
     }
 
     func testRoleResolutionRefreshesUnknownWritesAndExplainsConflicts() {
-        for failure in [URLError(.networkConnectionLost) as Error, URLError(.timedOut),
+        // A transport failure after dispatch is unconfirmed; only the known-offline short circuit
+        // (nothing sent) is "you're offline". TWIN: Android pendingRoleWriteError.
+        for failure in [URLError(.networkConnectionLost) as Error, URLError(.timedOut), URLError(.notConnectedToInternet),
                         ApiError.http(status: 503, body: "{}", contentType: "application/json", requestId: nil, retryAfterSeconds: nil)] {
             XCTAssertEqual(pendingRoleWriteError(failure), UNCONFIRMED_WRITE_MESSAGE)
         }
         XCTAssertEqual(pendingRoleWriteError(ApiError.http(status: 409, body: "{}", contentType: nil, requestId: nil, retryAfterSeconds: nil)), PENDING_ROLE_ALREADY_RESOLVED)
-        XCTAssertEqual(pendingRoleWriteError(URLError(.notConnectedToInternet)), OFFLINE_WRITE_MESSAGE)
+        XCTAssertEqual(pendingRoleWriteError(KnownOfflineError()), OFFLINE_WRITE_MESSAGE)
         let body = #"{"detail":{"code":"email_unverified"}}"#
         XCTAssertEqual(pendingRoleWriteError(ApiError.http(status: 409, body: body, contentType: nil, requestId: nil, retryAfterSeconds: nil)), PENDING_EMAIL_UNVERIFIED)
     }
@@ -81,10 +83,13 @@ final class PendingMembershipTests: XCTestCase {
 
     func testNewInvitationTokenProvidesTheCanonicalCopyAction() throws {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-        let source = try String(contentsOf: root.appendingPathComponent("DossierMD/Screens/UsersScreen.swift"), encoding: .utf8)
-        XCTAssertTrue(source.contains("if let token = lastToken {"))
-        XCTAssertTrue(source.contains("Button(\"Copy token\") { copyShareText(token) }"))
-        XCTAssertTrue(source.contains("} else if let email = lastInviteEmail {"), "token-less retries retain the existing Resend guidance")
+        // The Users screen shows its new invitation through the one InviteLinkResult panel.
+        let users = try String(contentsOf: root.appendingPathComponent("DossierMD/Screens/UsersScreen.swift"), encoding: .utf8)
+        XCTAssertTrue(users.contains("if let invite = lastInvitation {\n                        InviteLinkResult(invite: invite)"))
+        let source = try String(contentsOf: root.appendingPathComponent("DossierMD/UI/Invites.swift"), encoding: .utf8)
+        XCTAssertTrue(source.contains("if let token = invite.token {"))
+        XCTAssertTrue(source.contains("Button(\"Copy link\") { copyShareText(link, sensitive: true) }"))
+        XCTAssertTrue(source.contains("MutedText(inviteReplayMessage(email: invite.email))"), "token-less retries retain the existing Resend guidance")
     }
 
 }

@@ -1,4 +1,4 @@
-import { forwardRef, useEffect, useRef, useState } from "react";
+import { forwardRef, useEffect, useId, useRef, useState } from "react";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 
@@ -17,6 +17,8 @@ interface ComboboxProps {
   id?: string;
   required?: boolean;
   autoFocus?: boolean;
+  /** The phone keyboard to show, e.g. "email". */
+  inputMode?: "email";
   maxResults?: number;
   className?: string;
   /**
@@ -28,6 +30,10 @@ interface ComboboxProps {
   filter?: boolean;
   /** Keep an exact result selectable until a coded picker has captured the choice. */
   hideExactMatch?: boolean;
+  /** Whether the first suggestion starts highlighted, so Enter picks it (default `true`). Set
+   *  `false` where a wrong pick is worse than no pick, such as an address health data is sent
+   *  to: only an arrow key highlights a suggestion, and Enter keeps what was typed until then. */
+  highlightFirst?: boolean;
   /** Notified when the suggestion popover becomes VISIBLE or hidden — so a parent dialog can
    *  guard its own Escape handling (a stray Escape must close the popover, not the whole
    *  dialog). Reports false on unmount, so a guard never outlives the field. */
@@ -53,16 +59,21 @@ export const Combobox = forwardRef<HTMLInputElement, ComboboxProps>(function Com
   id,
   required,
   autoFocus,
+  inputMode,
   maxResults = 8,
   className,
   filter = true,
   hideExactMatch = true,
+  highlightFirst = true,
   onOpenChange,
   "aria-invalid": ariaInvalid,
   "aria-describedby": ariaDescribedBy,
 }, ref) {
   const [open, setOpen] = useState(false);
-  const [active, setActive] = useState(0);
+  // The suggestion the person moved to, by its key: when the list changes underneath (a slow
+  // read lands), the highlight stays on that suggestion or goes away, never onto another.
+  const [chosen, setChosen] = useState<string | null>(null);
+  const listboxId = useId();
   const wrapRef = useRef<HTMLDivElement>(null);
 
   const q = value.trim().toLowerCase();
@@ -76,6 +87,11 @@ export const Combobox = forwardRef<HTMLInputElement, ComboboxProps>(function Com
   // Once the field exactly equals a single match, there's nothing left to suggest.
   const exact = matches.length === 1 && matches[0].label.toLowerCase() === q;
   const shown = exact && hideExactMatch ? [] : matches.slice(0, maxResults);
+  const unset = highlightFirst ? 0 : -1;
+  // Two suggestions may share a label (two doctors, one clinic address): number the repeats.
+  const keys = shown.map((it, i) => `${shown.slice(0, i).filter((o) => o.label === it.label).length}:${it.label}`);
+  const chosenIndex = chosen === null ? -1 : keys.indexOf(chosen);
+  const active = chosenIndex === -1 ? unset : chosenIndex;
   // What the user can SEE: `open` alone turns true on focus even with nothing to suggest, and a
   // parent guarding on it swallowed every later Escape.
   const visible = open && shown.length > 0;
@@ -85,7 +101,8 @@ export const Combobox = forwardRef<HTMLInputElement, ComboboxProps>(function Com
   // A field that unmounts while open (the parent switched it away) must not leave the guard on.
   useEffect(() => () => onOpenChange?.(false), [onOpenChange]);
 
-  useEffect(() => setActive(0), [value]);
+  // A new text or a reopened list starts over.
+  useEffect(() => setChosen(null), [value, open]);
 
   useEffect(() => {
     if (!open) return;
@@ -108,12 +125,15 @@ export const Combobox = forwardRef<HTMLInputElement, ComboboxProps>(function Com
         id={id}
         required={required}
         autoFocus={autoFocus}
+        inputMode={inputMode}
         value={value}
         placeholder={placeholder}
         autoComplete="off"
         role="combobox"
         aria-expanded={visible}
         aria-autocomplete="list"
+        aria-controls={visible ? listboxId : undefined}
+        aria-activedescendant={visible && shown[active] ? `${listboxId}-option-${active}` : undefined}
         aria-invalid={ariaInvalid || undefined}
         aria-describedby={ariaDescribedBy}
         className={className}
@@ -147,20 +167,24 @@ export const Combobox = forwardRef<HTMLInputElement, ComboboxProps>(function Com
           }
           if (e.key === "ArrowDown") {
             e.preventDefault();
-            setActive((a) => Math.min(a + 1, shown.length - 1));
+            setChosen(keys[Math.min(active + 1, shown.length - 1)]);
           } else if (e.key === "ArrowUp") {
             e.preventDefault();
-            setActive((a) => Math.max(a - 1, 0));
+            setChosen(keys[Math.max(active - 1, unset)] ?? null);
           } else if (e.key === "Enter") {
-            if (open && shown[active]) {
+            if (open) {
+              // With nothing highlighted, Enter only closes the list: a form around the field
+              // must not submit while the person may still be choosing.
               e.preventDefault();
-              pick(shown[active].label);
+              if (shown[active]) pick(shown[active].label);
+              else setOpen(false);
             }
           }
         }}
       />
       {visible && (
         <ul
+          id={listboxId}
           role="listbox"
           // Keep focus in the field while pressing anywhere in the list (its scrollbar too), so
           // the blur-close above never shuts it mid-interaction.
@@ -169,7 +193,8 @@ export const Combobox = forwardRef<HTMLInputElement, ComboboxProps>(function Com
         >
           {shown.map((it, i) => (
             <li
-              key={it.label}
+              key={keys[i]}
+              id={`${listboxId}-option-${i}`}
               role="option"
               aria-selected={i === active}
               // mousedown (not click) so we pick before the input's blur fires.
@@ -177,9 +202,9 @@ export const Combobox = forwardRef<HTMLInputElement, ComboboxProps>(function Com
                 e.preventDefault();
                 pick(it.label);
               }}
-              onMouseEnter={() => setActive(i)}
+              onMouseEnter={highlightFirst ? () => setChosen(keys[i]) : undefined}
               className={cn(
-                "flex cursor-pointer items-center justify-between gap-3 px-3 py-1.5 text-sm",
+                "flex cursor-pointer items-center justify-between gap-3 px-3 py-1.5 text-sm hover:bg-accent hover:text-accent-foreground",
                 i === active && "bg-accent text-accent-foreground",
               )}
             >
