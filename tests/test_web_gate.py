@@ -8,6 +8,7 @@ caller uses the same file, so the two cannot drift.
 from __future__ import annotations
 
 import os
+import re
 import stat
 import subprocess
 from pathlib import Path
@@ -94,6 +95,27 @@ def test_every_expensive_step_waits_for_the_scope_decision() -> None:
         assert step.get("if") == "steps.scope.outputs.run == 'true'", step
 
 
+def _scope(tmp_path, changed: str, scoped: str = "true", event: str = "pull_request") -> str:
+    steps = _load("web.yml")["jobs"]["web"]["steps"]
+    script = next(step for step in steps if step.get("id") == "scope")["run"]
+    git = tmp_path / "git"
+    git.write_text(f"#!/bin/sh\nprintf '%s\\n' 'README.md' '{changed}'\n")
+    git.chmod(git.stat().st_mode | stat.S_IEXEC)
+    output = tmp_path / "out"
+    output.unlink(missing_ok=True)
+    env = {
+        **os.environ,
+        "PATH": f"{tmp_path}:{os.environ['PATH']}",
+        "SCOPED": scoped,
+        "EVENT": event,
+        "BASE": "master",
+        "GITHUB_OUTPUT": str(output),
+        "GITHUB_STEP_SUMMARY": str(tmp_path / "summary"),
+    }
+    subprocess.run(["bash", "-c", script], env=env, check=True, capture_output=True)  # noqa: S603,S607
+    return output.read_text().strip()
+
+
 @pytest.mark.parametrize(
     ("changed", "scoped", "event", "expected"),
     [
@@ -105,6 +127,10 @@ def test_every_expensive_step_waits_for_the_scope_decision() -> None:
         ("app/data/country_formats.v1.json", "true", "pull_request", "true"),
         ("viewer/tailwind.config.js", "true", "pull_request", "true"),
         (".github/workflows/web.yml", "true", "pull_request", "true"),
+        # And the phone and backend source: a phone-only change once broke the create-form audit
+        # on main, because this lane was skipped for it.
+        ("ios/DossierMD/UI/DialogSheet.swift", "true", "pull_request", "true"),
+        ("android/app/src/main/java/com/dossiermd/ui/Screens.kt", "true", "pull_request", "true"),
         ("app/main.py", "true", "pull_request", "false"),
         ("android/app/build.gradle.kts", "true", "pull_request", "false"),
         # Not scoped, or not a pull request: always in full.
@@ -115,20 +141,28 @@ def test_every_expensive_step_waits_for_the_scope_decision() -> None:
 def test_the_scope_step_runs_for_web_inputs_only(
     tmp_path, changed, scoped, event, expected
 ) -> None:
-    steps = _load("web.yml")["jobs"]["web"]["steps"]
-    script = next(step for step in steps if step.get("id") == "scope")["run"]
-    git = tmp_path / "git"
-    git.write_text(f"#!/bin/sh\nprintf '%s\\n' 'README.md' '{changed}'\n")
-    git.chmod(git.stat().st_mode | stat.S_IEXEC)
-    output = tmp_path / "out"
-    env = {
-        **os.environ,
-        "PATH": f"{tmp_path}:{os.environ['PATH']}",
-        "SCOPED": scoped,
-        "EVENT": event,
-        "BASE": "master",
-        "GITHUB_OUTPUT": str(output),
-        "GITHUB_STEP_SUMMARY": str(tmp_path / "summary"),
+    assert _scope(tmp_path, changed, scoped, event) == f"run={expected}"
+
+
+def test_the_scope_covers_every_source_file_the_web_tests_read(tmp_path) -> None:
+    root = WORKFLOWS.parents[1]
+    # The directories the create-form audit walks.
+    audit = (root / "web/src/test/formWriteCoverage.ts").read_text()
+    walked = re.search(r"for \(const dir of \[(.*?)\]\) \{\n", audit)
+    assert walked
+    audited = re.findall(r'"([^"]+)"', walked.group(1))
+    assert {"web/src", "android/app/src/main", "ios/DossierMD", "app/api"} <= set(audited)
+    # The files outside web/ that a web test names by relative path, such as the twin vectors.
+    named = {
+        path
+        for test in (root / "web/src").rglob("*.test.ts*")
+        for path in re.findall(
+            r"""["'`](?:\.\./)+((?:android|ios|app|admin|viewer|shared|tests)/[\w./-]+\.\w+)["'`]""",
+            test.read_text(),
+        )
+        if (root / path).is_file()
     }
-    subprocess.run(["bash", "-c", script], env=env, check=True, capture_output=True)  # noqa: S603,S607
-    assert output.read_text().strip() == f"run={expected}"
+    assert "ios/DossierMDTests/TwinLogicTests.swift" in named
+    assert "app/services/integration_registry.py" in named
+    for path in [f"{directory}/New.swift" for directory in audited] + sorted(named):
+        assert _scope(tmp_path, path) == "run=true", path
