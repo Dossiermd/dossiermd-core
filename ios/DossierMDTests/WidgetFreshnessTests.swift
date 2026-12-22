@@ -1248,8 +1248,10 @@ final class WidgetRefreshTests: XCTestCase {
             if Date() > deadline { XCTFail("the captured tap was never sent"); return }
             try await Task.sleep(nanoseconds: 10_000_000)
         }
+        // Long enough for the answer to be read: a refusal would replace the receipt.
+        try await Task.sleep(nanoseconds: 500_000_000)
         let toast = try await toastSoon()
-        XCTAssertNil(toast)
+        XCTAssertEqual(toast, CAPTURE_RECEIPT)
         XCTAssertEqual(WidgetActionQueue.pending(), [])
         let queue = try XCTUnwrap(repo.offlineQueue())
         let rows = await queue.snapshot()
