@@ -63,7 +63,9 @@ async def _assert_copy(client, monkeypatch, path, *, malformed=False, mail):
         ("2026-10-20", False),
     ):
         _clock(monkeypatch, day)
-        response = await client.patch(url, headers=_auth(token), json={"active": active})
+        # An explicit null keeps the item's own end date unset; a plain stop is dated.
+        body = {"active": True} if active else {"active": False, "ended_on": None}
+        response = await client.patch(url, headers=_auth(token), json=body)
         assert response.status_code == 200, response.text
     expected = response.json()
     assert expected["ended_on"] is None
