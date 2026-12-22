@@ -6,8 +6,8 @@ import XCTest
 @MainActor final class AddReminderDialogTests: XCTestCase {
     private let tokens = TokenStore()
     private let session = Session(me: Me(id: "user-1", email: "fixture@example.com", display_name: "Maya"),
-                                  activeFamilyId: "family-1", selfMemberId: "mem-1", role: "owner",
-                                  featureFlags: ["medications": true], flagResolution: .resolved)
+                                  activeFamilyId: "family-1", selfMemberId: "mem-1",
+                                  featureFlags: ["medications": true], role: "owner", flagResolution: .resolved)
     private let people = #"[{"id":"mem-1","display_name":"Maya","is_self":true,"journal_visibility":"private"},{"id":"mem-2","display_name":"Tom","journal_visibility":"private"}]"#
 
     override func setUp() async throws {
