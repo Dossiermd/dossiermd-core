@@ -1871,6 +1871,42 @@ data class FamilyBusyOut(
     val detail: String? = null,
 )
 
+data class FamilyClaimFinishIn(
+    val attempt_grant: String? = null,
+    val confirm: String,
+    val family_id: String,
+    val key_epoch: Int,
+    val opaque_ceremony_id: String? = null,
+    val opaque_ke3: String? = null,
+    val passkey_assertion: Map<String, Any?>? = null,
+    val passkey_handle: String? = null,
+    val password: String? = null,
+    val possession_proof: String,
+    val preauth_nonce: String? = null,
+    val replace_family_id: String,
+    val signature: String,
+    val token: String,
+    val totp_code: String? = null,
+    val wrapped_vk: String,
+)
+
+data class FamilyClaimFinishOut(
+    val family_id: String,
+)
+
+data class FamilyClaimStartIn(
+    val family_id: String,
+    val token: String,
+)
+
+data class FamilyClaimStartOut(
+    val family_id: String,
+    val key_epoch: Int,
+    val possession_challenge: String,
+    val pub_vault: String,
+    val recovery_wrapped: String,
+)
+
 data class FamilyEraseOut(
     val erased: Boolean? = null,
     val new_family_id: String? = null,
