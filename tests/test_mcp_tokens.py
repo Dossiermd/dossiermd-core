@@ -483,7 +483,7 @@ async def test_outlived_grants_do_not_hold_cap_slots(client, connector_on, monke
         )
         session.add(Membership(user_id=user_id, family_id=family, role=Role.owner))
         await session.commit()
-        assert await tokens.count_live_grants(session, user_id) == 0
+        assert await tokens.live_grants(session, user_id) == []
 
     assert (await _mint(client, reg["access_token"], fid)).status_code == 201
 
@@ -506,7 +506,7 @@ async def test_ended_connector_grants_do_not_hold_cap_slots(client, connector_on
             .values(expires_at=datetime.datetime.now(datetime.UTC) - datetime.timedelta(minutes=1))
         )
         await session.commit()
-        assert await tokens.count_live_grants(session, user_id) == 1
+        assert len(await tokens.live_grants(session, user_id)) == 1
 
     listed = (await client.get("/me/mcp", headers=_auth(reg["access_token"]))).json()
     assert len(listed["grants"]) == 1

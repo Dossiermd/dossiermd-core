@@ -3526,6 +3526,7 @@ data class McpAuthorizeDecision(
 
 data class McpAuthorizeFamilyOut(
     val can_write: Boolean,
+    val existing_connections: Int,
     val id: String,
     val name: String,
 )
