@@ -66,7 +66,7 @@ class FactorSessionTest {
         val signedIn = requireNotNull(tokens.refreshOwner()).generation
         val (repo, server) = repository("/auth/2fa/enable", 200,
             """{"recovery_codes":["rc-one"],"recovery_generation":"g2","session":$replacement}""")
-        val out = repo.twofaEnable(TwoFAEnableRequest("123456", "pw"))
+        val out = repo.twofaEnable(TwoFAEnableRequest("123456", "pw"))!!
         assertEquals(listOf("rc-one"), out.recovery_codes)
         assertEquals("g2", out.recovery_generation)
         val owner = requireNotNull(tokens.refreshOwner())
@@ -92,7 +92,7 @@ class FactorSessionTest {
     @Test fun aLegacyLoginAcceptsAPrepareServersSessionlessAnswers() = runBlocking {
         tokens.save(NativeRefreshFixtures.legacyPair())
         val (enableRepo, _) = repository("/auth/2fa/enable", 200, """{"recovery_codes":["rc-one"],"recovery_generation":"g2"}""")
-        assertEquals("g2", enableRepo.twofaEnable(TwoFAEnableRequest("123456", "pw")).recovery_generation)
+        assertEquals("g2", enableRepo.twofaEnable(TwoFAEnableRequest("123456", "pw"))!!.recovery_generation)
         val (disableRepo, _) = repository("/auth/2fa/disable", 204, "")
         disableRepo.twofaDisable(TwoFACodeRequest("123456", current_password = "pw"))
         assertEquals("fictional.legacy.refresh", tokens.refreshBlocking())
@@ -106,7 +106,7 @@ class FactorSessionTest {
         val (repo, server) = repository("/auth/2fa/enable", 200,
             """{"recovery_codes":["rc-one"],"recovery_generation":"g2",""" +
                 """"session":{"access_token":"prepare-access","refresh_token":"prepare.legacy.refresh","token_type":"bearer"}}""")
-        assertEquals("g2", repo.twofaEnable(TwoFAEnableRequest("123456", "pw")).recovery_generation)
+        assertEquals("g2", repo.twofaEnable(TwoFAEnableRequest("123456", "pw"))!!.recovery_generation)
         val owner = requireNotNull(tokens.refreshOwner())
         assertEquals("the same login goes on", signedIn, owner.generation)
         assertNull(owner.sessionId)
@@ -140,7 +140,7 @@ class FactorSessionTest {
         val pool = Executors.newSingleThreadExecutor()
         try {
             val change = pool.submit<Result<TwoFAEnableResponse>> {
-                runCatching { runBlocking { repo.twofaEnable(TwoFAEnableRequest("123456", "pw")) } }
+                runCatching { runBlocking { repo.twofaEnable(TwoFAEnableRequest("123456", "pw"))!! } }
             }
             assertTrue(arrived.await(10, TimeUnit.SECONDS))
             // Another request's refresh is refused as revoked while the change is open.

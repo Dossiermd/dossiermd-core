@@ -52,11 +52,12 @@ export interface BrowserSessionCoordinator {
    *  the answer (a factor change nests it as ``.session``; a password change is the session). The
    *  original answer is returned only after that session published. */
   credentialChange<T>(send: (owner: BrowserOwner, signal: AbortSignal) => Promise<T>, session?: (result: T) => unknown): Promise<T>;
-  /** A password change. Its ID is stored before ``send`` runs, so when the answer is lost the next
-   *  refresh asks what became of it: the server hands this tab the session the change issued, or
-   *  rules the change out (`PasswordNotChangedError`). Still unreachable: the original error. */
-  passwordChange(send: (owner: BrowserOwner, signal: AbortSignal, changeId: string) => Promise<unknown>): Promise<void>;
-  /** A password change of this session has no known outcome yet. */
+  /** A credential change that survives a lost answer. Its ID is stored before ``send`` runs, so the
+   *  next refresh asks what became of it: the server hands this tab the session the change issued
+   *  (`undefined`: saved, but its answer is gone), or rules the change out (`ChangeNotSavedError`
+   *  with ``notSaved``). Still unreachable: the original error. */
+  recoverableChange<T>(send: (owner: BrowserOwner, signal: AbortSignal, changeId: string) => Promise<T>, notSaved: string, session?: (result: T) => unknown): Promise<T | undefined>;
+  /** Such a change of this session has no known outcome yet. */
   changePending(): boolean;
   reconcile(): Promise<void>; dispose(): void;
   acknowledgeRecovery(): void;
@@ -125,9 +126,8 @@ export class BrowserSessionError extends Error {
 /** TWIN: Android `ui/Screens.kt` `PASSWORD_NOT_CHANGED` ↔ iOS `Screens/AccountDialogs.swift`. */
 export const PASSWORD_NOT_CHANGED = "Your password wasn't changed. Check your connection and try again.";
 /** The server never saved the change, and now never will. */
-export class PasswordNotChangedError extends Error {
+export class ChangeNotSavedError extends Error {
   readonly nothingSent = true;
-  constructor() { super(PASSWORD_NOT_CHANGED); }
 }
 /** DossierMD's own refusal of a change: nothing was saved. A 401 is none, because the session a
  *  committed change replaced answers 401 too. */
@@ -593,18 +593,19 @@ export function createBrowserSession(config: BrowserSessionConfig): BrowserSessi
       return result;
     });
   }
-  async function passwordChange(send: (o: BrowserOwner, signal: AbortSignal, changeId: string) => Promise<unknown>) {
+  async function recoverableChange<T>(send: (o: BrowserOwner, signal: AbortSignal, changeId: string) => Promise<T>, notSaved: string, session?: (result: T) => unknown) {
     // An earlier change with no known outcome is settled first: this one replaces its ID.
     if (changePendingFor(coordinator.snapshot())) await refresh(owner);
     const captured = coordinator.snapshot(); if (!captured) throw new Error("No session");
     if (changePendingFor(captured)) throw new Error("Couldn't verify your session.");
     const change_id = newBrowserOperationId();
     try {
-      await credentialChange((o, signal) => {
+      const result = await credentialChange((o, signal) => {
         put("change", { realm: config.realm, context_id: o.context_id, epoch: o.epoch, change_id } satisfies ChangePending);
         return send(o, signal, change_id);
-      });
+      }, session);
       stored(() => storage.removeItem(key("change")));
+      return result;
     } catch (e) {
       if (identity !== captured.identity) throw e;
       if (refusedChange(e)) { stored(() => storage.removeItem(key("change"))); throw e; }
@@ -613,7 +614,8 @@ export function createBrowserSession(config: BrowserSessionConfig): BrowserSessi
       // Settled, by this tab or by another. The same session still running means no change.
       // An answer that names its own wait (a busy security store) keeps its copy.
       const waits = (e as { retryDeadlineEpochSeconds?: unknown } | null)?.retryDeadlineEpochSeconds !== undefined;
-      if (owner?.session_id === captured.session_id) throw outcome === "ok" && !waits ? new PasswordNotChangedError() : e;
+      if (owner?.session_id === captured.session_id) throw outcome === "ok" && !waits ? new ChangeNotSavedError(notSaved) : e;
+      return undefined;
     }
   }
   const reconcile = async () => { if (syncBoundary() && !owner && !disposed) await bootstrap(); };
@@ -621,7 +623,7 @@ export function createBrowserSession(config: BrowserSessionConfig): BrowserSessi
   const onWake = () => { if (syncBoundary() && (owner || status === "unverified" || status === "checking" || status === "migration_unavailable" || status === "logout_pending")) void reconcile(); };
   const onVisible = () => { if (document.visibilityState === "visible") onWake(); };
   const coordinator: BrowserSessionCoordinator = { identity: () => { syncBoundary(); return identity; }, snapshot: () => { syncBoundary(); return owner; }, state: () => status,
-    bootstrap, beginSignin, completeSignin, refresh, refreshFailure, logout, credentialChange, passwordChange, changePending: () => changePendingFor(owner) !== null, reconcile, end,
+    bootstrap, beginSignin, completeSignin, refresh, refreshFailure, logout, credentialChange, recoverableChange, changePending: () => changePendingFor(owner) !== null, reconcile, end,
     acknowledgeRecovery: () => { if (syncBoundary() && owner && recoveryPending) { recoveryPending = false; setState("active"); } },
     dispose: () => { disposed = true; abort(); channel?.close(); events.removeEventListener("storage", onStorage); events.removeEventListener("focus", onWake); events.removeEventListener("pageshow", onWake); events.removeEventListener("online", onWake); document.removeEventListener("visibilitychange", onVisible); } };
   try {

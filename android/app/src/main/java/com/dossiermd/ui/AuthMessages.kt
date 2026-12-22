@@ -33,9 +33,13 @@ const val REFRESH_SUPERSEDED = "Sign in again to continue. Your saved records ar
 const val RECOVERY_SAVED_LABEL = "I saved these recovery codes somewhere safe."
 const val RECOVERY_FINISH = "Finish"
 const val RECOVERY_REPLACED = "These recovery codes were replaced. Get new recovery codes to see the ones that work."
+const val RECOVERY_NOT_SHOWN = "Your recovery codes were created, but they never reached you. Get new recovery codes to see the ones that work."
 const val RECOVERY_ACK_RETRY = "We couldn't record that you saved these codes. They still work. Press Finish again."
 const val RECOVERY_REISSUE_WARNING = "New codes replace all earlier recovery codes."
 const val RECOVERY_GET_NEW = "Get new recovery codes"
+// A factor or Secret Key change whose answer was lost (DossierMDRepository.sendChange).
+const val CHANGE_NOT_SAVED = "The change wasn't saved. Check your connection and try again."
+const val SECRET_KEY_UNCONFIRMED = "We couldn't confirm the change. Keep this Secret Key: you may now need it to sign in."
 // The passkey step after a correct password.
 const val PASSKEY_FACTOR_UNAVAILABLE = "This device can't use passkeys. Sign in on a device that can, reset your password, or add an authenticator app."
 const val PASSKEY_FACTOR_CANCELLED = "Passkey check was cancelled. Try again."

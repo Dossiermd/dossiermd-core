@@ -6829,6 +6829,7 @@ data class StockEventOut(
 )
 
 data class StrictTnoIn(
+    val change_id: String? = null,
     val cred_version: Int? = null,
     val family_id: String,
     val has_secret_key: Boolean? = null,
@@ -7286,6 +7287,7 @@ data class TrustedSenderOut(
 
 data class TwoFACodeRequest(
     val attempt_grant: String? = null,
+    val change_id: String? = null,
     val code: String,
     val current_password: String? = null,
     val opaque_ceremony_id: String? = null,
@@ -7299,6 +7301,7 @@ data class TwoFADisableResponse(
 
 data class TwoFAEnableRequest(
     val attempt_grant: String? = null,
+    val change_id: String? = null,
     val code: String,
     val current_password: String,
     val opaque_ceremony_id: String? = null,

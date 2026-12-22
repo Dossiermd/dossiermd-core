@@ -3461,7 +3461,8 @@ Two complementary mechanisms, each the right tool for its case:
   token never stamps its device (`last_seen_at`/`last_ip`). `POST /auth/change-password`
   answers 200 with a fresh `TokenPair` (N7; an older server's 204 is handled by the clients).
   A client whose answer was lost refreshes with the `change_id` it sent and gets that session
-  again for 24 h, or rules the change out (`_recover_change_locked`, ADR-0074).
+  again for 24 h, or rules the change out (`_recover_change_locked`, ADR-0074). Two-factor changes and
+  a Secret Key change take the same `change_id` (ADR-0076); recovery codes are never sent twice.
   The password-reset mail (`/auth/request-reset`) and the recover-account notice
   (`/auth/recover-account`) are spawned (`spawn_email`, labelled with the recipient), never
   awaited.

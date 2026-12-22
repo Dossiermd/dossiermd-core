@@ -272,6 +272,9 @@ either one alone is refused. If the change never reached the server, the same re
 out for good, so the app can say that the password was not changed. Using the replacement, or
 anything that ends it, closes this path
 ([`_recover_change_locked`](gh:app/services/sessions.py), [ADR-0074](/adr/0074-recover-a-lost-password-change)).
+Turning two-factor authentication on or off, getting new recovery codes and binding a new Secret
+Key work the same way, but the server never sends recovery codes twice
+([ADR-0076](/adr/0076-recover-every-lost-credential-change)).
 
 The two clients carry the refresh credential differently.
 

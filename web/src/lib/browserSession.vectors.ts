@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { access, CONTEXT, deferred, json, refusal, sessionHarness } from "./browserSession.testSupport";
-import { newBrowserOperationId, PASSWORD_NOT_CHANGED, type SigninReservation } from "@dossiermd/shared/browserSession";
+import { type BrowserSessionCoordinator, newBrowserOperationId, PASSWORD_NOT_CHANGED, type SigninReservation } from "@dossiermd/shared/browserSession";
 export function realmVectors(realm: "user" | "admin") {
   describe(`${realm} cookie coordinator`, () => {
     // Operator enrollment ends without a session. Only the admin realm may
@@ -534,9 +534,11 @@ describe("replacement fences", () => {
   });
 });
 
-// The answer to a password change can be lost after the server saved it.
-describe("a password change with a lost answer", () => {
+// The answer to a change that replaces the session can be lost after the server saved it.
+describe("a credential change with a lost answer", () => {
   const NEW_SID = "44444444-4444-4444-8444-444444444444";
+  const change = (session: BrowserSessionCoordinator, send: Parameters<BrowserSessionCoordinator["recoverableChange"]>[0]) =>
+    session.recoverableChange(send, PASSWORD_NOT_CHANGED);
   const lost = () => Promise.reject(new TypeError("Failed to fetch"));
   const gone = Object.assign(new Error("Refused"), { status: 401, isApiResponse: true });
   const lastBody = (h: ReturnType<typeof sessionHarness>) => h.sent[h.sent.length - 1].body;
@@ -546,7 +548,7 @@ describe("a password change with a lost answer", () => {
       const h = sessionHarness(realm); await h.establishSession(); const identity = h.session.identity();
       let sentId = "";
       h.queue(json(access(0, "recovered", NEW_SID)));
-      await h.session.passwordChange(async (_o, _s, id) => {
+      await change(h.session, async (_o, _s, id) => {
         sentId = id; expect(h.pending("change").change_id).toBe(id); throw failure;
       });
       expect(lastBody(h).change_id).toBe(sentId);
@@ -560,12 +562,12 @@ describe("a password change with a lost answer", () => {
   it("adopts a replacement whose cookie arrived and already rotated", async () => {
     const h = sessionHarness(realm); await h.establishSession();
     h.queue(json(access(1, "rotated", NEW_SID)));
-    await h.session.passwordChange(lost);
+    await change(h.session, lost);
     expect(h.session.snapshot()?.access_token).toBe("rotated"); h.session.dispose();
   });
   it("says the password wasn't changed when the same session goes on", async () => {
     const h = sessionHarness(realm); await h.establishSession(); h.setGeneration(2);
-    await expect(h.session.passwordChange(lost)).rejects.toThrow(PASSWORD_NOT_CHANGED);
+    await expect(change(h.session, lost)).rejects.toThrow(PASSWORD_NOT_CHANGED);
     expect(h.session.snapshot()?.access_token).toBe("access-2");
     expect(h.pending("change")).toBeNull(); h.session.dispose();
   });
@@ -574,7 +576,7 @@ describe("a password change with a lost answer", () => {
       const h = sessionHarness(realm); await h.establishSession(); const down = new TypeError("Failed to fetch");
       let sentId = "";
       h.queue(() => Promise.reject(down));
-      await expect(h.session.passwordChange(async (_o, _s, id) => { sentId = id; throw down; })).rejects.toBe(down);
+      await expect(change(h.session, async (_o, _s, id) => { sentId = id; throw down; })).rejects.toBe(down);
       expect(h.session.changePending()).toBe(true); expect(h.session.state()).toBe("active");
       if (reload) h.session.dispose();
       const session = reload ? h.make() : h.session;
@@ -589,37 +591,45 @@ describe("a password change with a lost answer", () => {
   it("settles an earlier change before it starts another one", async () => {
     const h = sessionHarness(realm); await h.establishSession(); const ids: string[] = [];
     h.queue(lost);
-    await expect(h.session.passwordChange(async (_o, _s, id) => { ids.push(id); return lost(); })).rejects.toThrow("Failed to fetch");
+    await expect(change(h.session, async (_o, _s, id) => { ids.push(id); return lost(); })).rejects.toThrow("Failed to fetch");
     h.queue(json(access(0, "first", NEW_SID)));
-    await h.session.passwordChange(async (o, _s, id) => {
+    await change(h.session, async (o, _s, id) => {
       ids.push(id); expect(o.access_token).toBe("first");
       return access(0, "second", "55555555-5555-4555-8555-555555555555");
     });
     expect(ids[0]).not.toBe(ids[1]); expect(h.session.snapshot()?.access_token).toBe("second"); h.session.dispose();
   });
+  it("returns the answer when it arrives and nothing when only the session was recovered", async () => {
+    const h = sessionHarness(realm); await h.establishSession();
+    const answered = await h.session.recoverableChange(async () => ({ codes: ["one"], session: access(0, "changed", NEW_SID) }), "Not saved.", (r) => r.session);
+    expect(answered?.codes).toEqual(["one"]); expect(h.session.snapshot()?.access_token).toBe("changed");
+    h.queue(json(access(0, "recovered", "55555555-5555-4555-8555-555555555555")));
+    expect(await h.session.recoverableChange(lost, "Not saved.")).toBeUndefined();
+    expect(h.session.snapshot()?.access_token).toBe("recovered"); h.session.dispose();
+  });
   it("asks nothing after an answer or a refusal", async () => {
     const h = sessionHarness(realm); await h.establishSession(); const calls = h.sent.length;
     const wrong = Object.assign(new Error("Wrong password"), { status: 400, isApiResponse: true });
-    await expect(h.session.passwordChange(() => Promise.reject(wrong))).rejects.toBe(wrong);
-    await h.session.passwordChange(async () => access(0, "changed", NEW_SID));
+    await expect(change(h.session, () => Promise.reject(wrong))).rejects.toBe(wrong);
+    await change(h.session, async () => access(0, "changed", NEW_SID));
     expect(h.sent.length).toBe(calls); expect(h.pending("change")).toBeNull(); h.session.dispose();
   });
   it("holds an ordinary refresh until the change is settled", async () => {
     const h = sessionHarness(realm); await h.establishSession(); const calls = h.sent.length;
     const sending = deferred<never>();
     h.queue(json(access(0, "recovered", NEW_SID)));
-    const change = h.session.passwordChange(() => sending.promise);
+    const changing = change(h.session, () => sending.promise);
     await vi.waitFor(() => expect(h.session.changePending()).toBe(true));
     const refresh = h.session.refresh(h.session.snapshot());
     expect(h.sent.length).toBe(calls);
     sending.resolve(Promise.reject(new TypeError("Failed to fetch")) as never);
-    await change; await refresh;
+    await changing; await refresh;
     expect(h.sent.slice(calls).every((r) => typeof r.body.change_id === "string")).toBe(true);
     expect(h.session.snapshot()?.access_token).toBe("recovered"); h.session.dispose();
   });
   it("ends the session when the server refuses the credential", async () => {
     const h = sessionHarness(realm); await h.establishSession(); h.noCookie();
-    await expect(h.session.passwordChange(lost)).rejects.toThrow("Failed to fetch");
+    await expect(change(h.session, lost)).rejects.toThrow("Failed to fetch");
     expect(h.session.snapshot()).toBeNull(); expect(h.boundaryCount).toBe(1); h.session.dispose();
   });
 });

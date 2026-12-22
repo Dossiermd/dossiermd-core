@@ -387,6 +387,7 @@ class TwoFACodeRequest(OwnerProofRequest):
     # A 6-digit TOTP, or a recovery code (128-bit → 35 chars incl. dashes; legacy 9-char
     # codes still accepted).
     code: str = Field(min_length=4, max_length=64)
+    change_id: RequestId | None = Field(default=None, description=CHANGE_ID_SENT, repr=False)
 
 
 class TwoFAEnableRequest(TwoFACodeRequest):

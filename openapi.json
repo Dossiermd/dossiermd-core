@@ -3722,7 +3722,7 @@
                 "type": "null"
               }
             ],
-            "description": "ID of a password change whose answer this client never got, once the client has given that request up. Returns the session that change issued; if the change has not committed, it never will.",
+            "description": "ID of a session-replacing change whose answer this client never got, once the client has given that request up. Returns the session that change issued; if the change has not committed, it never will.",
             "title": "Change Id"
           },
           "request_id": {
@@ -27038,7 +27038,7 @@
                 "type": "null"
               }
             ],
-            "description": "ID of a password change whose answer this client never got, once the client has given that request up. Returns the session that change issued; if the change has not committed, it never will.",
+            "description": "ID of a session-replacing change whose answer this client never got, once the client has given that request up. Returns the session that change issued; if the change has not committed, it never will.",
             "title": "Change Id"
           },
           "refresh_token": {
@@ -44286,6 +44286,19 @@
       "StrictTnoIn": {
         "additionalProperties": false,
         "properties": {
+          "change_id": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9_-]{43}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Fresh random ID of this attempt, stored by the client before it sends the change. A refresh carrying it recovers the new session if this answer is lost.",
+            "title": "Change Id"
+          },
           "cred_version": {
             "anyOf": [
               {
@@ -47793,6 +47806,19 @@
             ],
             "title": "Attempt Grant"
           },
+          "change_id": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9_-]{43}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Fresh random ID of this attempt, stored by the client before it sends the change. A refresh carrying it recovers the new session if this answer is lost.",
+            "title": "Change Id"
+          },
           "code": {
             "maxLength": 64,
             "minLength": 4,
@@ -47899,6 +47925,19 @@
               }
             ],
             "title": "Attempt Grant"
+          },
+          "change_id": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Za-z0-9_-]{43}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Fresh random ID of this attempt, stored by the client before it sends the change. A refresh carrying it recovers the new session if this answer is lost.",
+            "title": "Change Id"
           },
           "code": {
             "maxLength": 64,

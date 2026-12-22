@@ -4,10 +4,15 @@ import android.app.Application
 import com.dossiermd.data.offline.OfflineQueue
 import com.dossiermd.data.offline.OfflineVault
 import com.dossiermd.health.HealthConnectManager
+import com.dossiermd.ui.CHANGE_NOT_SAVED
 import com.dossiermd.ui.PASSWORD_NOT_CHANGED
+import com.dossiermd.ui.SECRET_KEY_UNCONFIRMED
 import com.dossiermd.ui.SessionHarnessCleanupRule
 import com.dossiermd.ui.changePasswordFailureMessage
 import com.dossiermd.ui.outcomeUnknown
+import com.dossiermd.ui.secretKeyFailureMessage
+import com.dossiermd.ui.twofaDisableError
+import com.dossiermd.ui.twofaEnableError
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import java.io.IOException
@@ -39,7 +44,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
 /**
- * A password change commits before it answers. When the answer is lost, the next refresh asks the
+ * A password, two-factor or Secret Key change commits before it answers. When the answer is lost, the next refresh asks the
  * server what became of the change: the phone gets the session the change issued, or learns that
  * nothing changed. Neither may cost the session, the offline vault or the entries not yet sent.
  * TWIN: ios/DossierMDTests/PasswordChangeLostAnswerTests.swift.
@@ -74,7 +79,7 @@ class PasswordChangeLostAnswerTest {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 fun body() = JsonParser.parseString(request.body.readUtf8()).asJsonObject
                 return when (request.path) {
-                    "/auth/change-password" -> { changes.add(body()); onChange() }
+                    "/auth/change-password", "/auth/2fa/enable", "/auth/2fa/disable", "/auth/strict-tno" -> { changes.add(body()); onChange() }
                     "/auth/refresh" -> body().let { refreshes.add(it); onRefresh(it) }
                     "/auth/logout" -> { signOuts.add(request.getHeader("Authorization").orEmpty()); MockResponse().setResponseCode(204) }
                     else -> json(404, """{"detail":"Not Found"}""")
@@ -127,7 +132,7 @@ class PasswordChangeLostAnswerTest {
             assertNotNull(changes.last().changeId())
             assertNotEquals(refreshes.last().changeId(), refreshes.last()["request_id"].asString)
             assertEquals(NativeRefreshFixtures.OTHER_SID, tokens.refreshOwner()?.sessionId)
-            assertNull(tokens.pendingPasswordChange())
+            assertNull(tokens.pendingChange())
             assertFalse(tokens.hasPendingRefresh())
             assertNothingLost()
         }
@@ -137,11 +142,11 @@ class PasswordChangeLostAnswerTest {
         start()
         onRefresh = { answer(8) }
         val error = requireNotNull(change())
-        assertTrue("got $error", error is PasswordNotChanged)
+        assertTrue("got $error", error is ChangeNotSaved)
         assertFalse(outcomeUnknown(error))
         assertEquals(PASSWORD_NOT_CHANGED, changePasswordFailureMessage(error))
         assertEquals(NativeRefreshFixtures.SID, tokens.refreshOwner()?.sessionId)
-        assertNull(tokens.pendingPasswordChange())
+        assertNull(tokens.pendingChange())
         assertNothingLost()
     }
 
@@ -150,16 +155,16 @@ class PasswordChangeLostAnswerTest {
         val error = requireNotNull(change())
         assertTrue(outcomeUnknown(error))
         val id = changes.single().changeId()
-        assertEquals(id, tokens.pendingPasswordChange())
+        assertEquals(id, tokens.pendingChange())
         assertNothingLost()
 
         val reopened = store()
-        assertEquals(id, reopened.pendingPasswordChange())
+        assertEquals(id, reopened.pendingChange())
         val owner = requireNotNull(reopened.refreshOwner())
         val asked = runBlocking { reopened.prepareRefresh(owner) }!!.request
         assertEquals(id, asked.change_id)
         assertTrue(runBlocking { reopened.saveRefreshed(owner, NativeRefreshFixtures.pair(0, NativeRefreshFixtures.OTHER_SID), asked.change_id) })
-        assertNull(reopened.pendingPasswordChange())
+        assertNull(reopened.pendingChange())
     }
 
     @Test fun aPinLockedPhoneRecoversAfterTheNextUnlock() {
@@ -167,7 +172,7 @@ class PasswordChangeLostAnswerTest {
         runBlocking { NativeRefreshFixtures.armPinSession(tokens, NativeRefreshFixtures.pair()) }
         requireNotNull(change())
         runBlocking { NativeRefreshFixtures.unlockPinSession(tokens) }
-        assertEquals(changes.single().changeId(), tokens.pendingPasswordChange())
+        assertEquals(changes.single().changeId(), tokens.pendingChange())
         onRefresh = { if (it.changeId() == changes.single().changeId()) issued() else revoked() }
         assertEquals(DossierMDRepository.RefreshOutcome.OK, runBlocking { repo.refreshAccess(20_000) })
         assertEquals(NativeRefreshFixtures.OTHER_SID, tokens.refreshOwner()?.sessionId)
@@ -200,10 +205,10 @@ class PasswordChangeLostAnswerTest {
         start()
         val owner = requireNotNull(tokens.refreshOwner())
         tokens.beginCredentialChange(owner)
-        val id = runBlocking { tokens.beginPasswordChange(owner) }
+        val id = runBlocking { tokens.beginChange(owner) }
         assertNull(runBlocking { tokens.prepareRefresh(owner) }!!.request.change_id)
         assertTrue(runBlocking { tokens.saveRefreshed(owner, NativeRefreshFixtures.pair(8)) })
-        assertEquals(id, tokens.pendingPasswordChange())
+        assertEquals(id, tokens.pendingChange())
         tokens.endCredentialChange(owner, false)
         assertEquals(id, runBlocking { tokens.prepareRefresh(requireNotNull(tokens.refreshOwner())) }!!.request.change_id)
     }
@@ -225,7 +230,7 @@ class PasswordChangeLostAnswerTest {
         start()
         onChange = { json(403, """{"detail":"current password is incorrect"}""") }
         assertTrue(change() is retrofit2.HttpException)
-        assertNull(tokens.pendingPasswordChange())
+        assertNull(tokens.pendingChange())
         assertTrue(refreshes.isEmpty())
         assertNothingLost()
     }
@@ -236,7 +241,7 @@ class PasswordChangeLostAnswerTest {
         // Still unreachable: a second change would replace the ID the first one needs.
         assertTrue(outcomeUnknown(requireNotNull(change())))
         assertEquals(1, changes.size)
-        assertEquals(changes[0].changeId(), tokens.pendingPasswordChange())
+        assertEquals(changes[0].changeId(), tokens.pendingChange())
         assertNothingLost()
         onRefresh = { answer(8) }
         onChange = { issued() }
@@ -244,6 +249,64 @@ class PasswordChangeLostAnswerTest {
         assertEquals(changes[0].changeId(), refreshes.last().changeId())
         assertNotEquals(changes[0].changeId(), changes[1].changeId())
         assertEquals(NativeRefreshFixtures.OTHER_SID, tokens.refreshOwner()?.sessionId)
+    }
+
+    /** Every other change that replaces the session, and the answer the server gives to it. */
+    private val otherChanges = mapOf<String, Pair<suspend () -> Any?, String>>(
+        "enable" to (suspend { repo.twofaEnable(TwoFAEnableRequest("123456", "pw")) } to
+            """{"recovery_codes":["rc-one"],"recovery_generation":"g2","session":%s}"""),
+        "disable" to (suspend { repo.twofaDisable(TwoFACodeRequest("123456", current_password = "pw")) } to """{"session":%s}"""),
+        "secret key" to (suspend { repo.activateSecretKey(StrictTnoIn("fam-1", opaque_record = "record")) } to
+            """{"family_id":"fam-1","strict_tno":false,"recovery_escrow_active":true,"has_secret_key":true,"tokens":%s}"""),
+    )
+
+    @Test fun everyOtherChangeRecoversOrSaysItWasNotSaved() {
+        start()
+        for ((name, entry) in otherChanges) {
+            val (send, body) = entry
+            changes.clear(); refreshes.clear()
+            runBlocking { tokens.save(NativeRefreshFixtures.pair()) }
+            onChange = { lost() }
+            onRefresh = { if (it.changeId() == changes.last().changeId()) issued() else revoked() }
+            val recovered = runBlocking { send() }
+            if (name == "enable") assertNull("the codes went with the answer", recovered)
+            assertNotNull(name, changes.last().changeId())
+            assertEquals(name, NativeRefreshFixtures.OTHER_SID, tokens.refreshOwner()?.sessionId)
+            assertNull(name, tokens.pendingChange())
+
+            runBlocking { tokens.save(NativeRefreshFixtures.pair()) }
+            onRefresh = { answer(8) }
+            val error = requireNotNull(runCatching { runBlocking { send() } }.exceptionOrNull()) { name }
+            assertTrue("$name got $error", error is ChangeNotSaved)
+            assertEquals(CHANGE_NOT_SAVED, error.message)
+            assertFalse(outcomeUnknown(error))
+            assertEquals(CHANGE_NOT_SAVED, twofaEnableError(error))
+            assertEquals(CHANGE_NOT_SAVED, twofaDisableError(error))
+            assertEquals(CHANGE_NOT_SAVED, secretKeyFailureMessage(error, sent = true))
+            assertEquals(name, NativeRefreshFixtures.SID, tokens.refreshOwner()?.sessionId)
+
+            val pair = com.google.gson.Gson().toJson(NativeRefreshFixtures.pair(0, NativeRefreshFixtures.OTHER_SID))
+            onChange = { json(200, body.format(pair)) }
+            refreshes.clear()
+            runBlocking { send() }
+            assertTrue("$name asked after an answer", refreshes.isEmpty())
+            assertEquals(name, NativeRefreshFixtures.OTHER_SID, tokens.refreshOwner()?.sessionId)
+            assertNull(name, tokens.pendingChange())
+            assertNothingLost()
+        }
+    }
+
+    /** One pending slot for every kind: an unsettled password change holds back a factor change. */
+    @Test fun anUnsettledPasswordChangeIsSettledBeforeAFactorChange() {
+        start()
+        requireNotNull(change())
+        val id = tokens.pendingChange()
+        assertNotNull(runCatching { runBlocking { repo.twofaEnable(TwoFAEnableRequest("123456", "pw")) } }.exceptionOrNull())
+        assertEquals(SECRET_KEY_UNCONFIRMED, secretKeyFailureMessage(IOException(), sent = true))
+        assertNotEquals(SECRET_KEY_UNCONFIRMED, secretKeyFailureMessage(IOException(), sent = false))
+        assertEquals("nothing else was sent", 1, changes.size)
+        assertEquals(id, tokens.pendingChange())
+        assertNothingLost()
     }
 
     /** The replaced session is already over: only its replacement can still be revoked. */

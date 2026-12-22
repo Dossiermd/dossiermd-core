@@ -110497,6 +110497,7 @@
           "app.api.opaque_auth.check_credential_proof",
           "app.api.opaque_auth.start_credential_proof",
           "app.audit.log.record_audit",
+          "app.deps.recheck_current_session",
           "app.security.khs_client.get_khs_client",
           "app.security.locks.acquire_family_crypto_lock",
           "app.security.opaque.OpaqueRegistrationRecord.from_bytes",
@@ -110516,6 +110517,7 @@
           "app.services.recovery_hsm_client.cancel_user_holds_or_503",
           "app.services.recovery_hsm_client.get_recovery_hsm_client",
           "app.services.sessions.SessionRefusal",
+          "app.services.sessions.refuse_abandoned_change",
           "app.services.sessions.revoke_user_sessions_locked"
         ],
         "endpoint": "app.api.opaque_auth.configure_strict_tno",

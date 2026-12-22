@@ -11351,7 +11351,7 @@ export interface components {
         BrowserRefreshRequest: {
             /**
              * Change Id
-             * @description ID of a password change whose answer this client never got, once the client has given that request up. Returns the session that change issued; if the change has not committed, it never will.
+             * @description ID of a session-replacing change whose answer this client never got, once the client has given that request up. Returns the session that change issued; if the change has not committed, it never will.
              */
             change_id?: string | null;
             /**
@@ -20072,7 +20072,7 @@ export interface components {
         NativeRefreshRequest: {
             /**
              * Change Id
-             * @description ID of a password change whose answer this client never got, once the client has given that request up. Returns the session that change issued; if the change has not committed, it never will.
+             * @description ID of a session-replacing change whose answer this client never got, once the client has given that request up. Returns the session that change issued; if the change has not committed, it never will.
              */
             change_id?: string | null;
             /**
@@ -26726,6 +26726,11 @@ export interface components {
         };
         /** StrictTnoIn */
         StrictTnoIn: {
+            /**
+             * Change Id
+             * @description Fresh random ID of this attempt, stored by the client before it sends the change. A refresh carrying it recovers the new session if this answer is lost.
+             */
+            change_id?: string | null;
             /** Cred Version */
             cred_version?: number | null;
             /**
@@ -27820,6 +27825,11 @@ export interface components {
         TwoFACodeRequest: {
             /** Attempt Grant */
             attempt_grant?: string | null;
+            /**
+             * Change Id
+             * @description Fresh random ID of this attempt, stored by the client before it sends the change. A refresh carrying it recovers the new session if this answer is lost.
+             */
+            change_id?: string | null;
             /** Code */
             code: string;
             /** Current Password */
@@ -27843,6 +27853,11 @@ export interface components {
         TwoFAEnableRequest: {
             /** Attempt Grant */
             attempt_grant?: string | null;
+            /**
+             * Change Id
+             * @description Fresh random ID of this attempt, stored by the client before it sends the change. A refresh carrying it recovers the new session if this answer is lost.
+             */
+            change_id?: string | null;
             /** Code */
             code: string;
             /** Current Password */
