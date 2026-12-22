@@ -139,8 +139,7 @@ struct IntegrationsScreen: View {
                 }
             }
 
-            // There is no pull-to-refresh anywhere in the app, so a failure carries its own Retry
-            // (this used to say "pull again later").
+            // There is no pull-to-refresh anywhere in the app, so a failure carries its own Retry.
             if let list = integrations.value {
                 if integrations.failure != nil {
                     PollReadError(
@@ -663,64 +662,6 @@ private struct SettledPollModifier<T: Sendable, ID: Equatable, R: Equatable>: Vi
                 next: next,
                 read: read
             )
-        }
-    }
-}
-
-/// A polled read that failed, said where its rows are — above what it last showed, or instead of
-/// them — with a Retry that re-checks now. A failed check is never rendered as "nothing here".
-/// Plays the part of Android's `SectionReadError` on the polled screens.
-struct PollReadError: View {
-    let message: String
-    let checking: Bool
-    var retryLabel = "Retry"
-    var failure: ReadFailure? = nil
-    var includeReason = false
-    var succeededAt: Int64? = nil
-    var onRetry: (() -> Void)?
-    @State private var explicit = false
-    @State private var wasChecking = false
-    // Twins: web LoadError ↔ Android SectionReadError. Current copy is independent of repeat announcements.
-    @State private var announced = ""
-
-    private var text: String {
-        [message, includeReason ? failure.map(readFailureMessage) : nil].compactMap { $0 }.joined(separator: " ")
-    }
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(text)
-                .font(.footnote)
-                .foregroundStyle(Color.brandDestructive)
-                .fixedSize(horizontal: false, vertical: true)
-                .onAppear { announced = text; wasChecking = checking; AccessibilityNotification.Announcement(text).post() }
-            if let succeededAt {
-                Text("Last loaded \(fmtInstant(succeededAt))")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-            if let reference = sanitizeRequestId(failure?.requestId) {
-                Text("Reference: \(reference)")
-                    .font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            if let onRetry {
-                Button {
-                    explicit = true; retryRead(onRetry)
-                } label: {
-                    Text(checking ? "Checking…" : retryLabel).frame(minWidth: 44, minHeight: 44)
-                }
-                .buttonStyle(.plain).foregroundStyle(Color.brandPrimary)
-                .accessibilityHint(message)
-                .disabled(checking)
-            }
-        }
-        .onChange(of: [text, checking ? "checking" : "settled"]) { _, _ in
-            let repeated = wasChecking && !checking && explicit
-            wasChecking = checking
-            if repeated { explicit = false }
-            if announced != text || repeated {
-                announced = text
-                AccessibilityNotification.Announcement(text).post()
-            }
         }
     }
 }

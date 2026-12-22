@@ -22,7 +22,7 @@ func scopedRead<T>(_ state: LoadState<T>, readScope: String?, owner: String) -> 
 
 extension LoadState {
     /// What a screen read that never answered settles as.
-    static var timedOutMessage: String { "Couldn't reach DossierMD. Check your connection and try again." }
+    static var timedOutMessage: String { readFailureMessage(ReadFailure(kind: .connection)) }
 
     /// ONE screen read, bounded by `deadline` and settled into a state — the twin of Android
     /// `boundedRead` (ui/Screens.kt). nil when the operation or caller was cancelled: an unreadable gate or leaving the screen is not
@@ -112,6 +112,8 @@ func friendlyError(_ error: Error) -> String {
     // A read-budget 422 reads in its exact copy wherever it lands (UI/ReadBudgetMessages.swift).
     if let budget = readBudgetMessage(error) { return budget }
     if let api = error as? ApiError, let detail = api.detail { return detail }
+    // No answer at all reads as Android's connection line, never URLSession's own sentence.
+    if OfflinePolicy.isTransportFailure(error) { return readFailureMessage(ReadFailure(kind: .connection)) }
     return (error as NSError).localizedDescription
 }
 

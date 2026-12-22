@@ -13,6 +13,7 @@ struct VitalsScreen: View {
     let onOpenReminders: () -> Void
 
     @State private var readings: LoadState<[MeasurementOut]> = .loading
+    @State private var retry = 0
 
     var body: some View {
         ScreenColumn("Health") {
@@ -24,7 +25,7 @@ struct VitalsScreen: View {
             .buttonStyle(.bordered)
 
             SectionCard("Recent readings") {
-                ListState(state: readings, empty: "No readings yet — sync from Apple Health.") { list in
+                ListState(state: readings, empty: "No readings yet — sync from Apple Health.", onRetry: { retry += 1 }) { list in
                     ForEach(Array(list.sorted { $0.measured_at > $1.measured_at }.prefix(30))) { m in
                         RowItem(
                             title: prettyMetric(m.metric_type, m.custom_metric),
@@ -35,7 +36,7 @@ struct VitalsScreen: View {
             }
         }
         // Reload readings whenever a sync finishes (syncMessage changes).
-        .loadTask(id: ("\(vm.syncMessage ?? "")|\(session.selfMemberId ?? "")") + "|\(displayZone().identifier)", into: $readings) {
+        .loadTask(id: ("\(vm.syncMessage ?? "")|\(session.selfMemberId ?? "")|\(retry)") + "|\(displayZone().identifier)", into: $readings) {
             try await vm.repo.measurements(session.activeFamilyId, session.selfMemberId)
         }
     }
