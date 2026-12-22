@@ -23147,6 +23147,10 @@
             "title": "Can Write",
             "type": "boolean"
           },
+          "existing_connections": {
+            "title": "Existing Connections",
+            "type": "integer"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -23160,7 +23164,8 @@
         "required": [
           "id",
           "name",
-          "can_write"
+          "can_write",
+          "existing_connections"
         ],
         "title": "McpAuthorizeFamilyOut",
         "type": "object"
@@ -23235,7 +23240,7 @@
         "type": "object"
       },
       "McpGrantOut": {
-        "description": "One live connection: a connector token the patient minted, or a hosted assistant they\napproved. ``client_name`` is what the client declared about itself, so the clients show\n``redirect_host`` beside it.",
+        "description": "One live connection: a connector token the patient minted, or one sign-in of a hosted\nassistant they approved (signing in again adds another). ``client_name`` is what the client\ndeclared about itself, so the clients show ``redirect_host`` beside it.",
         "properties": {
           "client_name": {
             "anyOf": [
