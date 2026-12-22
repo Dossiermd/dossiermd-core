@@ -2826,7 +2826,8 @@ class DossierMDRepository(
                     HealthItemUpload.ALREADY_STORED -> existingNights += night
                     HealthItemUpload.SKIPPED_CLOUD -> skippedCloud++
                     HealthItemUpload.REFUSED -> sleepFailed++
-                    HealthItemUpload.UNSENT -> { sleepFailed++; unsent++ }
+                    // The next sync sends it. Another session of that night must not take its place now.
+                    HealthItemUpload.UNSENT -> { existingNights += night; sleepFailed++; unsent++ }
                 }
             }
         }

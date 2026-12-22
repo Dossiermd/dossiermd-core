@@ -1014,15 +1014,20 @@ class HealthSyncCursorTest {
     }
 
     @Test fun aNapWithStagesDoesNotReplaceANightWithout() = runBlocking {
-        val napEnd = nightEnd.plus(Duration.ofMinutes(60))
+        val end = java.time.LocalDate.now().minusDays(3).atTime(7, 0).atZone(java.time.ZoneId.systemDefault()).toInstant()
+        val napEnd = end.plus(Duration.ofHours(7))
         val napStart = napEnd.minus(Duration.ofMinutes(25))
         sleepRecords = listOf(
             SleepSessionRecord(napStart, null, napEnd, null, originMetadata("com.sec.android.app.shealth"),
                 stages = listOf(SleepSessionRecord.Stage(napStart, napEnd, SleepSessionRecord.STAGE_TYPE_LIGHT))),
-            SleepSessionRecord(nightStart, null, nightEnd, null, originMetadata("fi.polar.polarflow")),
+            SleepSessionRecord(end.minus(Duration.ofHours(8)), null, end, null, originMetadata("fi.polar.polarflow")),
         )
+        sleepFailure = httpError(503)
+        val failed = repo.syncHealth(session)
+        assertEquals("the nap was tried in place of the night", 1, failed.sleepFailed)
+        sleepFailure = null
         repo.syncHealth(session)
-        assertEquals(nightEnd, Instant.parse(sleepBodies.first().sleep_end))
+        assertEquals(end, Instant.parse(sleepBodies.last().sleep_end))
     }
 
     @Test fun aFailedSourceBumpDoesNotFailASleepOnlySync() = runBlocking {

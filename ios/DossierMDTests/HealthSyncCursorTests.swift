@@ -165,17 +165,19 @@ final class HealthSyncCursorTests: XCTestCase {
 
     /// A short nap with stages must not take the place of a full night without them.
     func testANapWithStagesDoesNotReplaceANightWithout() async throws {
-        let end = Self.night.end, start = Self.night.start
-        let napEnd = end.addingTimeInterval(3_600), napStart = napEnd.addingTimeInterval(-1_500)
+        let end = Calendar.current.startOfDay(for: Date().addingTimeInterval(-3 * 86_400)).addingTimeInterval(7 * 3_600)
+        let start = end.addingTimeInterval(-8 * 3_600)
+        let napEnd = end.addingTimeInterval(7 * 3_600), napStart = napEnd.addingTimeInterval(-1_500)
         health.sleep = [
             HcSleepSession(start: napStart, end: napEnd, stages: [HcSleepStage(stage: "light", start: napStart, end: napEnd)]),
             HcSleepSession(start: start, end: end, stages: []),
         ]
-        RepoStubURLProtocol.respond(Self.server())
+        RepoStubURLProtocol.respond(Self.server(sleepPost: 503))
 
         let result = try await repo.syncHealth(session())
 
         XCTAssertTrue(result.sleepFound)
+        XCTAssertEqual(result.sleepFailed, 1, "the nap was tried in place of the night")
         let req = try XCTUnwrap(RepoStubURLProtocol.requests(pathSuffix: "/sleep-entries", method: "POST").first)
         let body = try JSONDecoder().decode(SleepEntryCreate.self, from: try XCTUnwrap(req.body))
         XCTAssertEqual(ISO8601DateFormatter().string(from: end), body.sleep_end)

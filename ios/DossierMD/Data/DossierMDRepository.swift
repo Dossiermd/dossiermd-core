@@ -2615,7 +2615,8 @@ final class DossierMDRepository: @unchecked Sendable {
                     case .alreadyStored: existingNights.insert(night)
                     case .skippedCloud: skippedCloud += 1
                     case .refused: sleepFailed += 1
-                    case .unsent: sleepFailed += 1; unsent += 1
+                    // The next sync sends it. Another session of that night must not take its place now.
+                    case .unsent: existingNights.insert(night); sleepFailed += 1; unsent += 1
                     }
                 }
             } else {
