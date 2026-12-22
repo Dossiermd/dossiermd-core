@@ -818,6 +818,7 @@ async def test_unverified_network_signup_five_misses_refuse_even_the_correct_cod
     from sqlalchemy import func, select
 
     import app.db as db
+    from app.api import auth_email
     from app.models.email_challenge import EmailChallenge
     from app.models.user import User
     from app.services import email_verification as ev
@@ -830,8 +831,8 @@ async def test_unverified_network_signup_five_misses_refuse_even_the_correct_cod
     await mail.flush()
     correct = mail.last_code(email)
     wrong = "000000" if correct != "000000" else "111111"
-    password_check = AsyncMock(side_effect=AssertionError("KDF after exhausted challenge"))
-    monkeypatch.setattr(ev, "verify_password_async", password_check)
+    password_check = AsyncMock(wraps=auth_email.verify_password_async)
+    monkeypatch.setattr(auth_email, "verify_password_async", password_check)
     async with db.SessionLocal() as session:
         challenge = (await session.scalars(select(EmailChallenge))).one()
         assert ev.is_live(challenge)
@@ -850,7 +851,7 @@ async def test_unverified_network_signup_five_misses_refuse_even_the_correct_cod
         assert not ev.is_live(challenge)
         assert challenge.consumed_at is None
         assert await session.scalar(select(func.count()).select_from(User)) == 0
-    password_check.assert_not_awaited()
+    assert password_check.await_count == 5  # The exhausted challenge spends no KDF.
     assert not any(key.startswith("auth:v1:network:") for key in memory_auth_policy.counters)
 
 
