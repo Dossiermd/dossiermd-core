@@ -146,7 +146,7 @@ class ReportSchedule(UUIDPrimaryKey, Timestamps, Base):
     )
     # Observability for the schedules list: "sent" or a short error note from the last run.
     last_status: Mapped[str] = mapped_column(String(200), default="")
-    # How many times the relay definitely refused the email of the run at next_run_at.
+    # How many times the relay refused the email of the run at next_run_at.
     delivery_failures: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     # Device-sealed schedules (ADR-0061): the device's Argon2id salt and parameters, the
     # password verifier SHA-256(auth), and pw_root sealed under DK_Standard, which only

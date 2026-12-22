@@ -79,6 +79,8 @@ class MailReservation:
     outcome: MailOutcome = "failed"
     body_started: bool = False
     retry_after: int = 0
+    #: The relay answered and refused this recipient or message (not an outage or bad settings).
+    refused: bool = False
 
 
 def _event_key(intent: MailIntent) -> str:

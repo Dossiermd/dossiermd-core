@@ -12,6 +12,6 @@
   "app.services.email:SMTPEmailSender._send_sync": {
     "reason": "Text plus a generated inline HTML alternative (app/services/email_html.py: no remote content, no attachment); no original-byte attachment input. Linked files remain separately inventoried HTTP operations.",
     "regression": "tests/test_file_egress_inventory.py::test_outbound_email_is_a_closed_text_only_exception",
-    "source_sha256": "2e877458b06e6b85760478f3af5658cba94c72a5b89c1fa81836a363caf19c65"
+    "source_sha256": "8d89385d4f160bc3d312c13caef0cad29d4698c67700917c83f5b24fafb9f8c4"
   }
 }

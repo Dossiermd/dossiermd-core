@@ -3679,9 +3679,10 @@ The link and cadence commit before SMTP with "Link created; email delivery uncon
 SMTP runs without locks; outcome writes reacquire the family lock and preserve later
 replacement/access-loss/erasure status. Delivered mail remains counted if outcome persistence
 fails. There is no durable mail outbox: a crash can lose a send or its recorded outcome.
-A definitely refused email revokes its link and retries the same run on the next sweeps,
-`MAX_DELIVERY_ATTEMPTS` (3) in all, counted in `delivery_failures`; then the schedule moves to its
-next date. Any edit of the schedule starts the count again.
+A definite failure revokes its link and retries the same run on the next sweep. Only the relay's
+refusals (`MailReservation.refused`, never an outage or bad mail settings) count in
+`delivery_failures`; at `MAX_DELIVERY_ATTEMPTS` (3) the schedule moves to its next date. Any edit
+of the schedule starts the count again.
 Password hashing runs off the event loop before the schedule row lock. Recipient changes clear
 the hash and require a new password. Access-loss and person-erasure explanations take precedence
 over the missing-password prompt; clients render server `last_status` verbatim. Native

@@ -428,6 +428,11 @@ async def test_schedule_uncertainty_advances_but_definite_failure_retries(
 
 
 async def _refused(**kwargs):
+    kwargs["reservation"].refused = True
+    return False
+
+
+async def _outage(**kwargs):
     return False
 
 
@@ -467,6 +472,18 @@ async def test_a_refused_address_stops_retrying_and_moves_to_the_next_date(clien
     assert row.last_status == report_schedule.DELIVERY_RETRY_STATUS and row.delivery_failures == 1
     sent, row, _ = await _daily_sweep(created["id"], monkeypatch, next_at + day, _sent)
     assert sent == 1 and row.last_status == "sent" and row.delivery_failures == 0
+
+
+async def test_a_relay_outage_never_skips_a_report(client, monkeypatch):
+    token, fid, mid = await _ctx(client, "outage-schedule@example.com")
+    created = await _schedule(client, token, fid, mid)
+    now = report_schedule._now()
+    await _make_due(created["id"], now=now)
+    for _ in range(report_schedule.MAX_DELIVERY_ATTEMPTS + 1):
+        _, row, _ = await _daily_sweep(created["id"], monkeypatch, now, _outage)
+        assert row.delivery_failures == 0
+        assert row.last_status == report_schedule.DELIVERY_RETRY_STATUS
+    assert (await _daily_sweep(created["id"], monkeypatch, now, _sent))[0] == 1
 
 
 async def test_editing_a_schedule_gives_its_email_fresh_attempts(client, monkeypatch):

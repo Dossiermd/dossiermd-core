@@ -67,9 +67,9 @@ PASSWORD_REQUIRED_STATUS = "Set a password to resume sending this schedule."  # 
 TEMPLATE_MISSING_STATUS = "template or person no longer exists"
 DELIVERY_RETRY_STATUS = "Email couldn't be delivered; no link was sent. Retrying later."
 DELIVERY_SKIPPED_STATUS = (
-    "Email couldn't be delivered to this address, so this report was skipped. Check the address."
+    "The mail server kept refusing this email, so this report was skipped. Check the address."
 )
-#: Definite delivery failures of one run before the schedule moves to its next date.
+#: Refusals of one run's email before the schedule moves to its next date.
 MAX_DELIVERY_ATTEMPTS = 3
 
 # The minted link outlives the next send slightly, so the recipient always holds one
@@ -278,9 +278,10 @@ async def send_due_report_schedules(
 ) -> int:
     """Send every active schedule whose ``next_run_at`` has passed; returns the number
     sent. Each link commits before email, with the outcome written afterwards.
-    A definitely failed email is retried on the next sweeps, ``MAX_DELIVERY_ATTEMPTS`` in all,
-    then the schedule moves to its next date (surfaced in ``last_status``) — a broken address
-    must not be retried, minting a link each time, forever."""
+    A definitely failed email is retried on the next sweeps. Once the relay has refused it
+    ``MAX_DELIVERY_ATTEMPTS`` times the schedule moves to its next date (surfaced in
+    ``last_status``) — a broken address must not be retried, minting a link each time, forever.
+    A relay outage or bad mail settings say nothing about the address and are not counted."""
     now = now or _now()
     demo_ids = await demo_family_ids(session)
     due = list(
@@ -480,7 +481,7 @@ async def send_due_report_schedules(
                 await session.commit()
                 continue
             sched.next_run_at = nxt
-            failures, sched.delivery_failures = sched.delivery_failures, 0
+            refusals, sched.delivery_failures = sched.delivery_failures, 0
             link, raw_token = await create_report_link(
                 session,
                 family_id=sched.family_id,
@@ -618,13 +619,14 @@ async def send_due_report_schedules(
             if ok:
                 sent += 1  # Delivery already succeeded even if its outcome write hits a lock error.
             uncertain = reservation.outcome == "uncertain"
+            refusals += reservation.refused
             outcome = (
                 "sent"
                 if ok
                 else "Link created; email delivery unconfirmed."
                 if uncertain
                 else DELIVERY_RETRY_STATUS
-                if failures + 1 < MAX_DELIVERY_ATTEMPTS
+                if refusals < MAX_DELIVERY_ATTEMPTS
                 else DELIVERY_SKIPPED_STATUS
             )
             await acquire_family_crypto_lock(session, family_id, blocking=True)
@@ -661,7 +663,7 @@ async def send_due_report_schedules(
                     # last attempt the schedule keeps the next date it already moved to.
                     if outcome == DELIVERY_RETRY_STATUS:
                         sched.next_run_at = run_at
-                        sched.delivery_failures = failures + 1
+                        sched.delivery_failures = refusals
                     unsent_link = await session.get(ProfileShareLink, link_id)
                     if unsent_link is not None:
                         unsent_link.revoked_at = now
