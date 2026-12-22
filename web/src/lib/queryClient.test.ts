@@ -56,6 +56,7 @@ import {
   refetchOnReconnect,
 } from "@/lib/queryClient";
 import type { InvitationLookup, Me } from "@/lib/types";
+import { useRecordExplanationCacheLifecycle } from "@/lib/useRecordExplanationCacheLifecycle";
 import { AcceptInvitePage } from "@/pages/AcceptInvitePage";
 import { accountPolicy } from "@/components/AccountAcceptanceFields.fixtures";
 import { AuthProvider, useAuth } from "@/providers/AuthProvider";
@@ -411,6 +412,30 @@ describe("a session boundary empties the query cache", () => {
     render(h(QueryClientProvider, { client }, h(Profile)));
 
     expect(await screen.findByText(/Not authenticated|Your session changed/)).toBeTruthy();
+  });
+
+  // The explanation hook used to cancel and remove its reads on every boundary, with none of the
+  // guard above, so a read that announces the boundary restarted itself without end.
+  it("an explanation read that finds the session ended does not loop", async () => {
+    await appClient(true);
+    let reads = 0;
+    function Explanation() {
+      useRecordExplanationCacheLifecycle("user-a", "fam-A");
+      const capability = useQuery({
+        queryKey: ["record-explanation-capability", "fam-A"],
+        queryFn: async () => {
+          reads += 1;
+          await settle();
+          if (reads < 20) clearTokens(); // the 401 path; bounded, so a loop fails instead of hanging
+          throw new ApiError(401, "Not authenticated");
+        },
+      });
+      return h("p", null, capability.isLoading ? "loading" : "failed");
+    }
+    render(h(QueryClientProvider, { client }, h(Explanation)));
+
+    expect(await screen.findByText("failed")).toBeTruthy();
+    expect(reads).toBeLessThanOrEqual(2); // the read that found it, and one more
   });
 
   // A write that settles after the boundary still carries the account that started it. It lands
