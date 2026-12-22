@@ -715,6 +715,15 @@ class MainViewModelOfflineUnlockTest {
         compose.waitUntil(10_000) { ShadowLooper.idleMainLooper(); model.auth is AuthState.LoggedIn }
     }
 
+    @Test fun aColdLockScreenClearsTheSavedDoseTimes() {
+        seedVault(); armPinLock()
+        // The fixture's own teardown clears them too, so let it end first.
+        compose.runSessionIo { repo.tokens.reminderPublication.currentRetirement?.finish() }
+        compose.runSessionIo { repo.tokens.setDoseSlots("1,2026-10-19,UTC,1,sup-1") }
+        lockedViewModel()
+        compose.waitUntil(5_000) { ShadowLooper.idleMainLooper(); compose.runSessionIo { repo.tokens.doseSlots() } == null }
+    }
+
     @Test fun aStorageFailureOnThePinScreenKeepsItsSessionAndQueuedEntries() {
         seedVault(); seedQueue(1); armPinLock()
         val before = sealedBlob()

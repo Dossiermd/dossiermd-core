@@ -438,6 +438,13 @@ item says what does not work or is simplified and, where there is one, the worka
   one, and measurement reminders, arrive by date, when the app next checks. Items saved before dose
   schedules existed have no time zone, show no "next due" label and stay that way until you save
   them again.
+- On Android a timed dose reminder normally arrives within about ten minutes of its time. On a phone
+  that has been idle for long it can take up to about an hour, because the app does not ask for the
+  exact-alarm permission. Battery restrictions set for the app can delay it further. A dose in the
+  last minutes before midnight gets no reminder if the alarm runs after midnight, because a reminder
+  does not carry over to the next day.
+- On Android an offline dose reminder says only "1 reminder due". It uses the schedule from the last
+  time the app reached the server, so it can appear for a dose logged on another device.
 - Calendar occurrences have no on/off switch. A cancelled or completed occurrence stays in the
   history. Treatment-cycle reminders are created by the server only.
 - Without an account time zone, the server uses its own date while the apps use the device's.
@@ -766,7 +773,8 @@ item says what does not work or is simplified and, where there is one, the worka
   content, a medication name or a reading is visible without unlocking unless you turn lock-screen
   detail off or turn on the app lock, which always hides them.
 - With the Android app lock on, reminder checks cannot sign in after the app was closed by the
-  system, because the tokens are sealed until unlock. Reminders catch up at the next unlock.
+  system, because the tokens are sealed until unlock. This includes timed dose
+  reminders. Reminders catch up at the next unlock.
 - Biometric unlock on Android needs a strong (Class 3) biometric. Weak face unlock counts as
   unavailable.
 - On Android phones with StrongBox secure hardware, the first offline open of a large dataset is
