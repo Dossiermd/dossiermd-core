@@ -679,6 +679,18 @@ async def test_rotate_family_dek_missing_family_raises(client):
 
 
 @pytest.mark.asyncio
+async def test_rotate_family_dek_refuses_a_zero_standing_key_family(client):
+    import app.db as _db
+    from app.security.rotation import rotate_family_dek
+    from tests.test_tno_opaque_auth import _opaque_register_helper
+
+    reg = await _opaque_register_helper(client, email="rotate-v3@example.com", password=PW)
+    async with _db.SessionLocal() as s:
+        with pytest.raises(RuntimeError, match="not supported for Zero-Standing-Key"):
+            await rotate_family_dek(s, reg["family_id"], Principal.worker("test"))
+
+
+@pytest.mark.asyncio
 async def test_rotate_dek_rewraps_shared_record_ceks(client):
     import app.db as _db
     from app.security.kms import get_kms

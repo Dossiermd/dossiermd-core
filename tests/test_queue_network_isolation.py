@@ -29,6 +29,13 @@ def test_only_database_clients_join_internal_data_network(file, allowed):
         assert not service.get("ports")
 
 
+@pytest.mark.parametrize("file", ["docker-compose.yml", "compose.selfhost.yml"])
+def test_the_model_and_key_networks_have_no_route_out(file):
+    networks = yaml.safe_load((_ROOT / file).read_text())["networks"]
+    assert networks["ai_internal"]["internal"] is True
+    assert networks["kms_internal"]["internal"] is True
+
+
 def test_self_host_services_keep_their_api_model_and_egress_connections():
     services = yaml.safe_load((_ROOT / "docker-compose.yml").read_text())["services"]
     for name in ("api", "worker"):
