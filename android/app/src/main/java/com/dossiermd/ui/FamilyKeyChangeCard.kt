@@ -121,11 +121,8 @@ internal fun VaultUnlockDialog(repo: DossierMDRepository, email: String) {
         error = null
         scope.launch {
             try {
-                if (repo.unlockVaultInPlace(familyId, email, password, secretKey.trim().ifBlank { null })) {
-                    VaultUnlockPrompt.opened()
-                } else {
-                    error = KeyChangeCopy.PROMPT_NO_COPY
-                }
+                val opened = repo.unlockVaultInPlace(familyId, email, password, secretKey.trim().ifBlank { null })
+                if (!opened) error = KeyChangeCopy.PROMPT_NO_COPY
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (e: Exception) {
@@ -186,6 +183,14 @@ internal fun FamilyKeyChangeCard(repo: DossierMDRepository, session: Session, of
     val familyId = session.activeFamilyId
     val pending = FamilyKeyChange.pending
     val mine = pending?.takeIf { it.familyId == familyId }
+    // Before anything about THIS family: the only copy of the other one's phrase is on this phone.
+    if (pending != null && mine == null) {
+        SectionCard(KeyChangeCopy.TITLE) {
+            val name = session.me.units.firstOrNull { it.id == pending.familyId }?.name ?: "another family"
+            Announced("The keys of $name are being changed. Switch back to it for its new recovery phrase.")
+        }
+        return
+    }
     val on = offersKeyChange(session)
     if (!on && mine == null) return
 
@@ -203,10 +208,6 @@ internal fun FamilyKeyChangeCard(repo: DossierMDRepository, session: Session, of
     var open by remember(familyId) { mutableStateOf(false) }
 
     SectionCard(KeyChangeCopy.TITLE) {
-        if (pending != null && mine == null) {
-            val name = session.me.units.firstOrNull { it.id == pending.familyId }?.name ?: "another family"
-            Announced("The keys of $name are being changed. Switch back to it for its new recovery phrase.")
-        }
         if (working) {
             Announced(if (mine != null) KeyChangeCopy.RUNNING else KeyChangeCopy.RUNNING_ELSEWHERE)
         } else {
@@ -215,7 +216,6 @@ internal fun FamilyKeyChangeCard(repo: DossierMDRepository, session: Session, of
             if (attempt?.status == "done") MutedText("${KeyChangeCopy.DONE} ${KeyChangeCopy.DONE_ELSEWHERE}")
             (ended?.message ?: attempt?.takeIf { it.status == "failed" }?.let { KeyChangeCopy.failure(it.error) })?.let { WriteError(it) }
             if (offline) MutedText("Connect to the internet to change the keys.")
-            // One change at a time: another family's phrase is still waiting to be saved.
             OutlinedButton(
                 onClick = { open = true },
                 enabled = !offline && state != null && pending == null,

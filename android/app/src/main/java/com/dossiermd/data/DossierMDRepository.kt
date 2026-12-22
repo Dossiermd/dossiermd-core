@@ -670,13 +670,13 @@ class DossierMDRepository(
     /**
      * Open this login's keys again with the password, keeping the session: a family's keys changed
      * ([VaultUnlockPrompt]). Nothing here ends the session, whatever fails: signing out would
-     * delete the entries waiting to be sent. True when [familyId] now has newer keys on this phone.
+     * delete the entries waiting to be sent. False when the server has no copy of [familyId]'s keys
+     * for this login; a stored copy settles the prompt itself.
      * TWIN: web `api.unlockVaultInPlace` ↔ iOS `DossierMDRepository.unlockVaultInPlace`.
      */
     suspend fun unlockVaultInPlace(familyId: String, email: String, password: String, secretKey: String?): Boolean =
         withContext(Dispatchers.Default) {
             val generation = tokens.sessionOwnerGeneration()
-            val before = com.dossiermd.security.VaultCustody.heldKeyEpoch(familyId)
             // What can fail without the password comes first: a started proof is charged as an attempt.
             val vk = rawApi.vaultKeys()
             requireServerKeysVerified(vk.vault_epoch)
@@ -692,18 +692,22 @@ class DossierMDRepository(
                 } catch (_: Exception) {
                 }
                 val lockEnabled = appLockArmed()
-                // Not into a phone that was locked, or a login that ended, while this ran.
-                val current = tokens.withSessionGeneration(generation) {
-                    com.dossiermd.security.VaultCustody.unlockFromVaultKeys(vk, muk, appContext, lockEnabled)
+                // Storing the keys closes the dialog that started this, so the rest must not end with it.
+                withContext(kotlinx.coroutines.NonCancellable) {
+                    // Not into a phone that was locked, or a login that ended, while this ran.
+                    val current = tokens.withSessionGeneration(generation) {
+                        com.dossiermd.security.VaultCustody.unlockFromVaultKeys(vk, muk, appContext, lockEnabled)
+                    }
+                    if (!current) throw kotlinx.coroutines.CancellationException("Session changed")
+                    keepNewVaultKeys()
+                    resealRecoveryCopiesInBackground(vk)
                 }
-                if (!current) throw kotlinx.coroutines.CancellationException("Session changed")
             } finally {
                 com.dossiermd.security.TnoCrypto.zeroize(muk)
             }
-            keepNewVaultKeys()
-            resealRecoveryCopiesInBackground(vk)
+            val copy = vk.family_keys.orEmpty().firstOrNull { it.family_id.equals(familyId, ignoreCase = true) }
             val held = com.dossiermd.security.VaultCustody.heldKeyEpoch(familyId)
-            held != null && (before == null || held > before)
+            copy != null && held != null && held >= copy.key_epoch
         }
 
     /** New family keys are in memory: put them behind the app lock too, and let what waited go on.
@@ -773,7 +777,7 @@ class DossierMDRepository(
         try {
             val factor = secondFactor()
             // Both sealed headers name the access token, so it is renewed now and not on the way.
-            if (refreshAccess() != RefreshOutcome.OK) throw java.io.IOException("DossierMD is offline")
+            if (refreshAccess(reusePublished = false) != RefreshOutcome.OK) throw java.io.IOException("DossierMD is offline")
             val bearer = tokens.accessToken() ?: throw java.io.IOException("DossierMD is offline")
             val path = "/families/$familyId/key-change"
             grant = com.dossiermd.security.VaultCustody.grantHeaderForRequest(
@@ -1428,6 +1432,7 @@ class DossierMDRepository(
         }
         val me = bounded("me") { rawApi.me() }
         requireCurrent()
+        VaultUnlockPrompt.keepOnly(me.units.map { it.id })
         // Straight after /me, whatever [refreshVault] says: data held since this user's session
         // expired is theirs again, and anyone else's is wiped before this session can see it.
         // A claim stands even if a read below fails: this device still holds the round's tokens and
@@ -1675,7 +1680,10 @@ class DossierMDRepository(
 
     /** After a biometric unlock we hold only the refresh token (in memory); mint a fresh
      *  access token so the authed endpoints work. */
-    suspend fun refreshAccess(deadlineMs: Long = OfflinePolicy.SESSION_DEADLINE_MS): RefreshOutcome = withContext(Dispatchers.IO) {
+    suspend fun refreshAccess(
+        deadlineMs: Long = OfflinePolicy.SESSION_DEADLINE_MS,
+        reusePublished: Boolean = true,
+    ): RefreshOutcome = withContext(Dispatchers.IO) {
         // On IO: refreshOwner takes TokenStore's session monitor, and an unlock calls this from Main.
         val owner = when (val state = tokens.credentialState()) {
             is CredentialLoadState.Present -> state.owner
@@ -1685,7 +1693,7 @@ class DossierMDRepository(
         if (tokens.requiresRefreshSignIn()) return@withContext RefreshOutcome.SIGN_IN_REQUIRED
         try {
             val result = OfflinePolicy.withDeadline(deadlineMs, tokens.deadlineScheduler) {
-                kotlinx.coroutines.runInterruptible { tokens.refreshSession(owner, reusePublishedAccess = true) }
+                kotlinx.coroutines.runInterruptible { tokens.refreshSession(owner, reusePublishedAccess = reusePublished) }
             } ?: return@withContext RefreshOutcome.OFFLINE
             currentCoroutineContext().ensureActive()
             when (result) {

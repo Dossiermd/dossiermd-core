@@ -513,7 +513,9 @@ private class AuthInterceptor(private val tokens: TokenStore) : Interceptor {
     private fun askForPassword(owner: TokenStore.RefreshOwner?, familyId: String, expected: Int?) {
         val held = com.dossiermd.security.VaultCustody.heldKeyEpoch(familyId)
         if (owner == null || (held != null && expected != null && held >= expected)) return
-        tokens.withSessionGeneration(owner.generation) { VaultUnlockPrompt.raise(familyId) }
+        tokens.withSessionGeneration(owner.generation) {
+            VaultUnlockPrompt.raise(familyId, expected ?: ((held ?: 0) + 1))
+        }
     }
 
     /**

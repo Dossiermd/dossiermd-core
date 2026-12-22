@@ -78,6 +78,12 @@ class FamilyKeyChangeTest {
     /** Bearer and vault grant of each key-change request. */
     private val asked = java.util.concurrent.CopyOnWriteArrayList<RecordedRequest>()
 
+    /** Process-wide state another test class may have left behind. */
+    @org.junit.Before fun startClean() {
+        FamilyKeyChange.forget()
+        VaultUnlockPrompt.clear()
+    }
+
     @After fun tearDown() {
         FamilyKeyChange.forget()
         VaultUnlockPrompt.clear()
@@ -210,6 +216,7 @@ class FamilyKeyChangeTest {
         val request = asked.single()
         val body = JsonParser.parseString(request.body.clone().readUtf8()).asJsonObject
         val bearer = request.getHeader("Authorization")!!.removePrefix("Bearer ")
+        assertEquals("the access token was not renewed first", "access-2", bearer)
         val epochKey = TnoCrypto.xwingKeygenDerand(ByteArray(32) { (it + 0x11).toByte() })
         val grants = GrantCustodyTest()
         // Both headers are sealed to THIS request, and each carries all four keys.
@@ -345,7 +352,7 @@ class FamilyKeyChangeTest {
 
         field.performTextReplacement(password)
         compose.onNodeWithText(KeyChangeCopy.PROMPT_ACTION).performClick()
-        compose.waitUntilShowing(15_000) { VaultUnlockPrompt.familyId == null }
+        compose.waitUntilShowing(15_000) { VaultUnlockPrompt.familyId == null && OfflineState.recoveryVersion > reads }
         assertEquals(2, VaultCustody.heldKeyEpoch(family))
         assertNull(VaultUnlockPrompt.familyId)
         assertTrue("mounted reads were not asked again", OfflineState.recoveryVersion > reads)
@@ -355,6 +362,24 @@ class FamilyKeyChangeTest {
         })
         neverOnTheWire(password)
         neverOnTheWire("wrong horse")
+    }
+
+    /** Keys that arrive another way settle the prompt too, and a family the person left drops out. */
+    @Test fun thePromptEndsWithTheNewKeysOrTheMembership() {
+        signedIn()
+        val left = "00000000-0000-4000-8000-0000000000a9"
+        VaultUnlockPrompt.raise(left, 2)
+        VaultUnlockPrompt.later()
+        VaultUnlockPrompt.raise(family, 2)
+        assertTrue("another family's change did not ask", VaultUnlockPrompt.open)
+        VaultCustody.unlockFromVaultKeys(vaultKeys(2), account.muk.copyOf(), app)
+        assertEquals(left, VaultUnlockPrompt.familyId)
+        VaultUnlockPrompt.keepOnly(listOf(family))
+        assertNull(VaultUnlockPrompt.familyId)
+        assertFalse(VaultUnlockPrompt.open)
+        // Already held: asking again is answered, not refused as "no copy".
+        fake.on("auth/vault-keys", gson.toJson(vaultKeys(2)))
+        assertTrue(runBlocking { repo.unlockVaultInPlace(family, email, password, null) })
     }
 
     private fun waitUntilGone(text: String) = compose.waitUntilShowing(15_000) {
@@ -380,6 +405,16 @@ class FamilyKeyChangeTest {
             tokens.unlockCredentials(opened, tokens.beginUnlock(), pin = pin)
         }
         assertEquals(2, VaultCustody.heldKeyEpoch(family))
+    }
+
+    /** The only copy of the phrase is on this phone, whatever family is showing. */
+    @Test fun anotherFamilysCardPointsBackToThePhrase() {
+        signedIn()
+        onRequest { json(attempt(it["attempt_id"].asString, "pending"), 202) }
+        change()
+        val elsewhere = keyOwnerSession("00000000-0000-4000-8000-0000000000a9", owner, email, flag = false).copy(role = "member")
+        compose.setContent { FamilyKeyChangeCard(repo, elsewhere, offline = false) }
+        compose.onNodeWithText("Switch back to it", substring = true).assertExists()
     }
 
     @Test fun theOwnersCardOffersTheChangeOnlyWithTheFlagAndTheKeys() {

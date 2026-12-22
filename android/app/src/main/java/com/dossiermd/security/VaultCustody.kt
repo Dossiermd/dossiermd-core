@@ -667,6 +667,7 @@ object VaultCustody {
                 persistCurrentHardwareWrap(context)
             }
         }
+        incoming.forEach { com.dossiermd.data.VaultUnlockPrompt.held(it.familyId, it.keyEpoch) }
     }
 
     fun hasBundle(familyId: String): Boolean = synchronized(lock) {
