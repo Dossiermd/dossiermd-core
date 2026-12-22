@@ -12,24 +12,31 @@ The output is canonical: stripping it again gives the same bytes. ``heif_clean``
 file passes only when every byte in it is one this module would have written.
 
 Refused (``ValueError``), never passed on: AVIF and other codecs, image sequences, pictures with
-transparency, crops that keep the hidden pixels in the file, and anything malformed.
+transparency, crops that keep the hidden pixels in the file, and anything malformed. A crop made
+inside the HEVC stream itself (its conformance window) is not seen: that needs a decoder, and
+photo apps do not crop that way.
 """
 
 from __future__ import annotations
 
 from collections.abc import Iterator
+from contextlib import suppress
 from dataclasses import dataclass, field
 
 from parser_runner.contract import STRIP_MAX_INPUT_BYTES, STRIP_MAX_OUTPUT_BYTES, STRIP_MAX_PIXELS
 
 # Work limits far above any real photo (a 48 MP iPhone photo has 192 tiles, about 250 items).
 _MAX_ENTRIES = 4096
+_MAX_ASSOCIATIONS = 4 * _MAX_ENTRIES
 _MAX_TILES = 1024
 _MAX_EXTENTS = 64
 _MAX_PARAMETER_SETS = 64
-_MAX_UNITS = 1024
+_MAX_UNITS = 16_384
+_MAX_HIDDEN = 512  # phones cut a photo into 512-pixel tiles and pad the last row and column
 _MAX_PROPERTIES = 127
-_MAX_PROPERTY_BYTES = 1024 * 1024  # an ICC colour profile is the only large one
+_MAX_PROFILE_BYTES = 1024 * 1024
+_MAX_CONFIG_BYTES = 16 * 1024
+_MAX_AUX_BYTES = 256
 
 #: Properties kept, with their exact body size. ``colr`` and ``hvcC`` have their own rules.
 _PROPERTY_SIZES = {
@@ -84,12 +91,14 @@ def _boxes(data: bytes, start: int = 0) -> Iterator[tuple[bytes, int, int]]:
         start += size
 
 
-def _children(data: bytes, start: int = 0) -> dict[bytes, bytes]:
+def _meta_boxes(data: bytes) -> dict[bytes, bytes]:
+    """The boxes of ``meta`` that are read here; ``hdlr``, ``free`` and the rest are not."""
     found: dict[bytes, bytes] = {}
-    for kind, begin, end in _boxes(data, start):
-        if kind in found:
-            raise ValueError("heif duplicate box")
-        found[kind] = data[begin:end]
+    for kind, begin, end in _boxes(data, 4):
+        if kind in (b"pitm", b"iloc", b"iinf", b"iref", b"iprp", b"idat"):
+            if kind in found:
+                raise ValueError("heif duplicate box")
+            found[kind] = data[begin:end]
     return found
 
 
@@ -135,6 +144,7 @@ def _associations(iprp: bytes) -> dict[int, list[tuple[bool, bytes, bytes]]]:
         elif kind == b"ipma":
             tables.append(iprp[begin:end])
     found: dict[int, list[tuple[bool, bytes, bytes]]] = {}
+    total = 0
     for table in tables:
         wide = 2 if _uint(table, 0, 1) == 0 else 4
         step = 2 if _uint(table, 3, 1) & 1 else 1
@@ -144,7 +154,8 @@ def _associations(iprp: bytes) -> dict[int, list[tuple[bool, bytes, bytes]]]:
         for _ in range(_uint(table, 4, 4)):
             item_id, count = _uint(table, at, wide), _uint(table, at + wide, 1)
             at += wide + 1
-            if item_id in found or len(found) >= _MAX_ENTRIES:
+            total += count + 1
+            if item_id in found or total > _MAX_ASSOCIATIONS:
                 raise ValueError("heif associations")
             found[item_id] = []
             for _ in range(count):
@@ -208,10 +219,13 @@ def _item_data(data: bytes, iloc: bytes, idat: bytes, wanted: set[int]) -> dict[
 
 def _decoder_config(body: bytes) -> bytes:
     """``hvcC`` with its parameter sets (VPS, SPS, PPS) only: SEI arrays can hold any text."""
-    arrays, at = [], 23
+    if len(body) > _MAX_CONFIG_BYTES:
+        raise ValueError("heif decoder configuration")
+    arrays, at, total = [], 23, 0
     for _ in range(_uint(body, 22, 1)):
         head, count = _uint(body, at, 1), _uint(body, at + 1, 2)
-        if count > _MAX_PARAMETER_SETS:
+        total += count
+        if total > _MAX_PARAMETER_SETS:
             raise ValueError("heif decoder configuration")
         start = at
         at += 3
@@ -227,15 +241,16 @@ def _decoder_config(body: bytes) -> bytes:
     return _cut(body, 0, 22) + bytes([len(arrays)]) + b"".join(arrays)
 
 
-def _coded_picture(data: bytes, length_size: int) -> bytes:
-    """The coded slices and parameter sets of the base layer; every other unit is dropped."""
+def _coded_picture(data: bytes, length_size: int, limit: int) -> tuple[bytes, int]:
+    """The coded slices and parameter sets of the base layer, and how many units were read.
+    Every other unit is dropped; a second picture after the first is refused."""
     kept, at, units, slices = [], 0, 0, 0
     while at < len(data):
         size = _uint(data, at, length_size)
         unit = _cut(data, at, length_size + size)
         at += length_size + size
         units += 1
-        if size < 2 or units > _MAX_UNITS:
+        if size < 2 or units > limit:
             raise ValueError("heif coded data")
         first, second = unit[length_size], unit[length_size + 1]
         kind, layer = first >> 1 & 63, (first & 1) << 5 | second >> 3
@@ -243,10 +258,14 @@ def _coded_picture(data: bytes, length_size: int) -> bytes:
             raise ValueError("heif coded data")
         if layer == 0 and (kind <= 9 or 16 <= kind <= 21 or 32 <= kind <= 34):
             kept.append(unit)
-            slices += kind < 32
+            if kind < 32:
+                # The first bit of a slice says "first slice of a picture".
+                if (_uint(unit, length_size + 2, 1) >> 7) != (slices == 0):
+                    raise ValueError("heif coded data")
+                slices += 1
     if not slices:
         raise ValueError("heif coded data")
-    return b"".join(kept)
+    return b"".join(kept), units
 
 
 def _kept_properties(
@@ -258,6 +277,8 @@ def _kept_properties(
             body = _decoder_config(body)
         elif kind == b"pixi" and len(body) == 5 + _uint(body, 4, 1):
             pass
+        elif kind == b"colr" and len(body) > _MAX_PROFILE_BYTES:
+            raise ValueError("heif property size")
         elif kind == b"colr" and (
             (body[:4] == b"nclx" and len(body) == 11) or body[:4] in (b"prof", b"rICC")
         ):
@@ -269,8 +290,6 @@ def _kept_properties(
             raise ValueError("heif property")
         else:
             continue
-        if len(body) > _MAX_PROPERTY_BYTES:
-            raise ValueError("heif property size")
         kept.append((essential, kind, body))
     names = [kind for _, kind, _ in kept]
     # A picture may carry two colour descriptions (an ICC profile and nclx); never two others.
@@ -306,17 +325,16 @@ def _box(kind: bytes, *parts: bytes) -> bytes:
 def _write(items: list[_Item], tiles: list[int]) -> bytes:
     """The one file layout this module produces. Item 1 is the primary picture; ``tiles`` are
     the item numbers of its grid, in order (empty for a single coded picture)."""
-    store: list[tuple[bytes, bytes]] = []
+    store: dict[tuple[bytes, bytes], int] = {}
     associations = []
     for number, item in enumerate(items, 1):
         indexes = []
         for essential, kind, body in item.properties:
-            if (kind, body) not in store:
-                store.append((kind, body))
-            indexes.append(store.index((kind, body)) + 1 | (0x80 if essential else 0))
-        associations.append(number.to_bytes(2, "big") + bytes([len(indexes), *indexes]))
+            index = store.setdefault((kind, body), len(store) + 1)
+            indexes.append(index | (0x80 if essential else 0))
         if len(store) > _MAX_PROPERTIES:
             raise ValueError("heif properties")
+        associations.append(number.to_bytes(2, "big") + bytes([len(indexes), *indexes]))
     count = len(items).to_bytes(2, "big")
     # Main and Main Still Picture profiles are "heic"; anything richer (10-bit) is "heix".
     config = items[-1].body(b"hvcC")
@@ -375,10 +393,14 @@ def strip_heif(data: bytes) -> tuple[bytes, int, int]:
     """The primary picture alone, with its upright width and height."""
     if not data or len(data) > STRIP_MAX_INPUT_BYTES:
         raise ValueError("heif size")
-    top = [(kind, begin, end) for kind, begin, end in _boxes(data) if kind in (b"moov", b"meta")]
+    top = []
+    with suppress(ValueError):  # some phones append data that is not a box; it is dropped
+        for kind, begin, end in _boxes(data):
+            if kind in (b"moov", b"meta"):
+                top.append((kind, begin, end))
     if [kind for kind, _, _ in top] != [b"meta"]:
         raise ValueError("heif image sequence")
-    meta = _children(data[top[0][1] : top[0][2]], 4)
+    meta = _meta_boxes(data[top[0][1] : top[0][2]])
     try:
         pitm, iloc, iinf, iprp = (meta[k] for k in (b"pitm", b"iloc", b"iinf", b"iprp"))
     except KeyError:
@@ -396,24 +418,31 @@ def strip_heif(data: bytes) -> tuple[bytes, int, int]:
             raise ValueError("heif grid")
         sources = derived[0]
     kept = list(dict.fromkeys([primary, *sources]))
-    if any(kinds.get(item_id) not in _CODED for item_id in (kept[1:] if sources else kept)):
+    if any(kinds.get(item_id) not in _CODED for item_id in sources or kept):
         raise ValueError("heif codec")
-    for kind, item_id, targets in references:
+    auxiliary = {
+        item_id
+        for kind, item_id, targets in references
+        if kind == b"auxl" and not set(targets).isdisjoint(kept)
+    }
+    for item_id in auxiliary:
         # Dropping transparency would show pixels the photo hides.
-        if kind == b"auxl" and not set(kept).isdisjoint(targets):
-            for _, name, body in associations.get(item_id, []):
-                if name == b"auxC" and (b"alpha" in body or b"hevc:2015:auxid:1\x00" in body):
-                    raise ValueError("heif transparency")
+        for _, kind, body in associations.get(item_id, []):
+            if kind == b"auxC" and (
+                len(body) > _MAX_AUX_BYTES or b"alpha" in body or b"hevc:2015:auxid:1\x00" in body
+            ):
+                raise ValueError("heif transparency")
 
     payloads = _item_data(data, iloc, meta.get(b"idat", b""), set(kept))
-    items = []
+    items, units = [], 0
     for item_id in kept:
         item = _Item(
             kinds[item_id], payloads[item_id], _kept_properties(associations.get(item_id, []))
         )
         if item.kind != b"grid":
             config = item.body(b"hvcC")
-            item.data = _coded_picture(item.data, (config[21] & 3) + 1)
+            item.data, read = _coded_picture(item.data, (config[21] & 3) + 1, _MAX_UNITS - units)
+            units += read
         _check_crop(item)
         items.append(item)
     width, height = _size(items[0])
@@ -429,14 +458,15 @@ def strip_heif(data: bytes) -> tuple[bytes, int, int]:
 
 
 def _grid(body: bytes, count: int, size: tuple[int, int], tiles: list[tuple[int, int]]) -> bytes:
-    """The grid description, checked: it may hide less than one tile of padding on each axis."""
+    """The grid description, checked: it may hide only the padding of its last row and column,
+    which is less than one tile."""
     wide = 4 if _uint(body, 1, 1) & 1 else 2
     rows, columns = _uint(body, 2, 1) + 1, _uint(body, 3, 1) + 1
     shown = _uint(body, 4, wide), _uint(body, 4 + wide, wide)
     if _uint(body, 0, 1) or rows * columns != count or shown != size or len(set(tiles)) != 1:
         raise ValueError("heif grid")
     for total, tile, number in zip(size, tiles[0], (columns, rows), strict=True):
-        if not tile * (number - 1) < total <= tile * number:
+        if not 0 <= tile * number - total < min(tile, _MAX_HIDDEN):
             raise ValueError("heif grid")
     return b"\x00" + bytes([wide == 4]) + body[2 : 4 + 2 * wide]
 

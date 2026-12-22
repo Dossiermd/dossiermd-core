@@ -1079,11 +1079,12 @@ personal API keys) pass the decrypted bytes through `app/services/image_sanitize
 re-encodes the image in the same format at the same pixel size with no EXIF/GPS, XMP, IPTC,
 maker notes or comments (JPEG, PNG, WebP, GIF, BMP, TIFF), and the API re-walks the output's
 structure (`parser_runner/file_previews.py` `metadata_free`) before serving it. A HEIC photo is
-not decoded: `parser_runner/heif.py` copies the primary picture's coded data, unchanged, into a new
-file with an allowlist of display properties, so EXIF, XMP, thumbnails, depth and gain maps, other
-pictures and a motion photo's video stay behind. The API accepts only a byte-for-byte canonical file. It runs after the
-reading transaction commits, never under a crypto or egress lock. **It fails closed:** an image it
-cannot clean (AVIF, a HEIC with transparency or a crop that keeps the hidden pixels, animated, over 20 MiB or 50 MP, undecodable, a timed-out or
+not decoded: `parser_runner/heif.py` copies the primary picture's coded data, unchanged, into a
+new file with an allowlist of display properties, so EXIF, XMP, thumbnails, depth and gain maps,
+other pictures and a motion photo's video stay behind, and the API accepts only a file that
+rewrites to the same bytes. It runs after the reading transaction commits, never under a crypto
+or egress lock. **It fails closed:** an image it cannot clean (AVIF, a HEIC with transparency or a
+crop that keeps the hidden pixels, animated, over 20 MiB or 50 MP, undecodable, a timed-out or
 misbehaving runner) is never served; a share link answers its uniform 404 (or the work lease's
 503 when the runner is busy), a collection ZIP is refused whole, and the public API answers 409
 `image_metadata_unremovable` (or the parser's 503 when the runner is busy or unavailable).

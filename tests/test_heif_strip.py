@@ -34,7 +34,8 @@ def nal(kind: int, payload: bytes, layer: int = 0) -> bytes:
     return u32(len(unit)) + unit
 
 
-SLICE = nal(20, b"coded picture data")
+FIRST = b"\x80"  # the bit that marks the first slice of a picture
+SLICE = nal(20, FIRST + b"coded picture data") + nal(20, b"\0its second slice")
 SEI = nal(39, SECRET)
 
 
@@ -116,15 +117,17 @@ def test_a_real_encoder_file_keeps_only_its_coded_picture():
 
 
 def test_an_iphone_style_grid_keeps_its_tiles_and_drops_everything_else():
-    tiles = {n: (b"hvc1", nal(20, b"tile %d" % n), [HVCC, ispe(64, 64)]) for n in range(1, 5)}
+    tiles = {
+        n: (b"hvc1", nal(20, FIRST + b"tile %d" % n), [HVCC, ispe(64, 64)]) for n in range(1, 5)
+    }
     gain = box(b"auxC", bytes(4), b"urn:com:apple:photo:2020:aux:hdrgainmap\0")
     items = tiles | {
         10: (b"grid", grid(2, 2, 100, 120), [ispe(100, 120), box(b"irot", b"\x01")]),
-        11: (b"hvc1", nal(20, SECRET), [HVCC, ispe(32, 32)]),
-        12: (b"hvc1", nal(20, SECRET), [HVCC, ispe(32, 32), gain]),
+        11: (b"hvc1", nal(20, FIRST + SECRET), [HVCC, ispe(32, 32)]),
+        12: (b"hvc1", nal(20, FIRST + SECRET), [HVCC, ispe(32, 32), gain]),
         13: (b"Exif", SECRET, []),
         14: (b"mime", SECRET, []),
-        15: (b"hvc1", nal(20, SECRET), [HVCC, ispe(64, 32)]),
+        15: (b"hvc1", nal(20, FIRST + SECRET), [HVCC, ispe(64, 32)]),
     }
     refs = [
         (b"dimg", 10, [1, 2, 3, 4]),
@@ -133,7 +136,7 @@ def test_an_iphone_style_grid_keeps_its_tiles_and_drops_everything_else():
         (b"cdsc", 13, [10]),
         (b"cdsc", 14, [10]),
     ]
-    motion = [box(b"mpvd", SECRET), box(b"uuid", SECRET), box(b"free", SECRET)]
+    motion = [box(b"mpvd", SECRET), box(b"uuid", SECRET), box(b"free", SECRET), b"\0" + SECRET]
     data = build(items, primary=10, refs=refs, extra=motion, essential=(b"irot", b"hvcC"))
     output, width, height = stripped(data)
     assert (width, height) == (120, 100)  # irot is kept, so the picture stays upright
@@ -184,6 +187,27 @@ REFUSED = {
     "too many pixels": build({1: (b"hvc1", SLICE, [HVCC, ispe(10_000, 5_001)])}),
     "no slices": build({1: (b"hvc1", SEI, BASE)}),
     "truncated unit": build({1: (b"hvc1", SLICE[:-1], BASE)}),
+    "second picture": build({1: (b"hvc1", SLICE + SLICE, BASE)}),
+    "oversized decoder configuration": build(
+        {1: (b"hvc1", SLICE, [hvcc((39, bytes(20_000))), ispe(64, 32)])}
+    ),
+    "grid of itself": build(
+        {1: PAIR[1], 3: (b"grid", grid(1, 2, 128, 32), [ispe(128, 32)])},
+        primary=3,
+        refs=[(b"dimg", 3, [3, 1])],
+    ),
+    "grid hiding most of one large tile": build(
+        {
+            1: (b"hvc1", SLICE, [HVCC, ispe(4032, 3024)]),
+            3: (b"grid", grid(1, 1, 99, 99), [ispe(99, 99)]),
+        },
+        primary=3,
+        refs=[(b"dimg", 3, [1])],
+    ),
+    "oversized auxiliary type": build(
+        {1: PAIR[1], 2: (b"hvc1", SLICE, [*BASE, box(b"auxC", bytes(300))])},
+        refs=[(b"auxl", 2, [1])],
+    ),
     "missing primary": build({1: (b"hvc1", SLICE, BASE)}, primary=9),
     "overlay": build(
         {**PAIR, 3: (b"iovl", b"x", BASE[1:])}, primary=3, refs=[(b"dimg", 3, [1, 2])]
@@ -209,6 +233,11 @@ REASONS = {
     "too many pixels": "picture size",
     "no slices": "coded data",
     "truncated unit": "bounds",
+    "second picture": "coded data",
+    "oversized decoder configuration": "decoder configuration",
+    "grid of itself": "codec",
+    "grid hiding most of one large tile": "heif grid",
+    "oversized auxiliary type": "transparency",
     "missing primary": "codec",
     "overlay": "codec",
     "grid hiding whole tiles": "heif grid",
