@@ -365,6 +365,26 @@ class SupplementActionReceiverTest {
         assertFalse(repo.tokens.reminderPublication.isCurrent(old))
     }
 
+    /** Filed as "taken now", last night's dose would count as an extra one today. */
+    @Test fun yesterdaysNoticeIsFiledOnItsOwnDayAndTodaysKeepsItsTime() {
+        api = FakeApi().onMethod("families/$FAMILY_ID/supplements/sup-1/log", "POST", "{}", statusCode = 503)
+        val ctx = ApplicationProvider.getApplicationContext<android.app.Application>()
+        val vault = OfflineVault(tmp.root) { SecretKeySpec(ByteArray(32) { 7 }, "AES") }
+        vault.setActiveScope("user-1", FAMILY_ID)
+        val repo = DossierMDRepository(api.service(), TokenStore(ctx), HealthConnectManager(ctx), vault = vault)
+        runBlockingWithTimeout { repo.tokens.save(TokenPair("access", "refresh")); adopt(repo) }
+        val today = java.time.LocalDate.now()
+        val yesterday = today.minusDays(1).toString()
+        listOf(yesterday, today.toString()).forEachIndexed { i, day ->
+            deliver(contextWithApp(repo), intent(notifId = 760 + i).putExtra(SupplementActionReceiver.EXTRA_DUE_ON, day))
+                .get(10, java.util.concurrent.TimeUnit.SECONDS)
+        }
+        val filed = runBlockingWithTimeout { repo.offlineQueue()!!.snapshot() }
+            .map { com.google.gson.JsonParser.parseString(it.bodyJson).asJsonObject }
+        assertEquals(listOf(yesterday, null), filed.map { it.get("taken_on")?.takeIf { v -> !v.isJsonNull }?.asString })
+        assertEquals(listOf(false, true), filed.map { it.get("taken_at")?.isJsonNull == false })
+    }
+
     @Test fun queuedTakenCannotLogOrCancelAfterFamilyOrAccountAdoption() {
         for (newScope in listOf(ReminderScope("user-1", "family-2"), ReminderScope("user-2", FAMILY_ID))) {
             api = FakeApi().strict()

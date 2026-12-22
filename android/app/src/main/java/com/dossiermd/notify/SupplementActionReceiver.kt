@@ -6,8 +6,10 @@ import android.content.Intent
 import androidx.core.app.NotificationManagerCompat
 import com.dossiermd.DossierMDApp
 import com.dossiermd.data.SupplementIntakeCreate
+import com.dossiermd.ui.todayIn
 import com.dossiermd.widget.RepeatTapGuard
 import com.dossiermd.widget.canWriteFromWidget
+import java.time.ZoneId
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -39,6 +41,8 @@ class SupplementActionReceiver : BroadcastReceiver() {
         val familyId = intent.getStringExtra(EXTRA_FAMILY_ID).orEmpty()
         val supplementId = intent.getStringExtra(EXTRA_SUPPLEMENT_ID).orEmpty()
         if (familyId.isBlank() || supplementId.isBlank()) return
+        // Yesterday's notice stands for yesterday's dose. When it was taken is not known, only the day.
+        val pastDay = intent.getStringExtra(EXTRA_DUE_ON)?.takeIf { it < todayIn(ZoneId.systemDefault().id) }
         val app = context.applicationContext as? DossierMDApp ?: return
         val repo = app.repository
         // TWIN: iOS NotificationDelegate captures bound/cold-start/rejected ownership BEFORE Task
@@ -79,7 +83,7 @@ class SupplementActionReceiver : BroadcastReceiver() {
                     repo.logSupplementIntake(
                         familyId,
                         supplementId,
-                        SupplementIntakeCreate(source = "manual"),
+                        SupplementIntakeCreate(taken_on = pastDay, source = "manual"),
                         confirmOffline = true,
                         headless = true,
                         idempotencyKey = idempotencyKey,
@@ -103,6 +107,7 @@ class SupplementActionReceiver : BroadcastReceiver() {
         const val ACTION_LOG_SUPPLEMENT = "com.dossiermd.LOG_SUPPLEMENT"
         const val EXTRA_FAMILY_ID = "family_id"
         const val EXTRA_SUPPLEMENT_ID = "supplement_id"
+        const val EXTRA_DUE_ON = "due_on"
         const val EXTRA_OWNER = "mm_reminder_owner"
         const val EXTRA_NOTIF_ID = "notif_id"
     }

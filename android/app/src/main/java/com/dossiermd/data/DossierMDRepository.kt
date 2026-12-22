@@ -953,7 +953,18 @@ class DossierMDRepository(
     private val flagGeneration = java.util.concurrent.atomic.AtomicLong()
     fun invalidateFeatureFlags() { flagGeneration.incrementAndGet() }
 
-    suspend fun loadSession(refreshVault: Boolean = true, applyPreferences: Boolean = true, callDeadlineMs: Long? = null, preferredFamilyId: String? = null): Session {
+    private val sessionReads = java.util.concurrent.atomic.AtomicInteger()
+    /** Starting a session read cancels any other still running, so a dose alarm waits for this to clear. */
+    internal val sessionReadRunning: Boolean get() = sessionReads.get() > 0
+    private suspend fun <T> countSessionRead(read: suspend () -> T): T {
+        sessionReads.incrementAndGet()
+        try { return read() } finally { sessionReads.decrementAndGet() }
+    }
+
+    suspend fun loadSession(refreshVault: Boolean = true, applyPreferences: Boolean = true, callDeadlineMs: Long? = null, preferredFamilyId: String? = null): Session =
+        countSessionRead { readSession(refreshVault, applyPreferences, callDeadlineMs, preferredFamilyId) }
+
+    private suspend fun readSession(refreshVault: Boolean, applyPreferences: Boolean, callDeadlineMs: Long?, preferredFamilyId: String?): Session {
         val appLockOn = tokens.biometricEnabled() || tokens.pinLockEnabled()
         if (!appLockOn && appContext != null &&
             com.dossiermd.security.VaultCustody.restoreHardwareBackgroundWrap(appContext)
@@ -1133,7 +1144,9 @@ class DossierMDRepository(
      * Deliberately NOT a `usage` fetch: seat capabilities only declutter the UI, and a null usage
      * already means "not solo", so nothing is hidden by its absence (ui/Capabilities.kt).
      */
-    suspend fun loadSessionOffline(): Session? = withContext(Dispatchers.IO) {
+    suspend fun loadSessionOffline(): Session? = countSessionRead { readSessionOffline() }
+
+    private suspend fun readSessionOffline(): Session? = withContext(Dispatchers.IO) {
         val appLockOn = tokens.biometricEnabled() || tokens.pinLockEnabled()
         if (!appLockOn && appContext != null) {
             com.dossiermd.security.VaultCustody.restoreHardwareBackgroundWrap(appContext)

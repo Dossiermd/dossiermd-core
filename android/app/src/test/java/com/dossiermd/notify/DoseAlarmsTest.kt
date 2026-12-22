@@ -16,6 +16,8 @@ import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
 import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import com.dossiermd.awaitWithTimeout
 import org.junit.Assert.assertEquals
@@ -325,6 +327,21 @@ class DoseAlarmsTest {
             f.overtaken = true
             f.fireAt(evening)
             assertEquals("the server says nothing is due", emptySet<Int>(), f.shadeIds())
+        }
+    }
+
+    @Test fun anAlarmLetsTheOpeningAppFinishItsSessionRead() = runTest {
+        ReminderPollFixture().use { f ->
+            f.regimen = listOf(dose("20:00"))
+            f.runLive()
+            val feeds = f.feeds.size
+            f.park(ParkPoint.SESSION)
+            val opening = f.scope.async { runCatching { f.repo.loadSession() } }
+            f.awaitParked()
+            f.scope.launch { delay(1_000); f.release.complete(Unit) }
+            f.fireAt(evening)
+            assertTrue("the alarm must not cancel the app's read", opening.awaitWithTimeout().isSuccess)
+            assertEquals("the alarm still reads the feed", feeds + 1, f.feeds.size)
         }
     }
 

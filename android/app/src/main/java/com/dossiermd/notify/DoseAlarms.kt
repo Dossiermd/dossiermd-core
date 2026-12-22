@@ -190,13 +190,13 @@ internal suspend fun runDoseAlarm(
         val feed = withTimeoutOrNull(budgetMs) {
             var run: FeedRun? = null
             while (run == null) run = try {
+                // Session reads cancel each other, and the app may be opening right now: let it finish.
+                while (repo.sessionReadRunning) delay(250)
                 publishFeed(context, repo, entry, clock)
             } catch (overtaken: CancellationException) {
-                // Another session read in the app overtook this one, which says nothing about the
-                // server: ask again, but only once that read has had its time, since asking sooner would
-                // overtake it in turn. This run's own cancellation or budget still ends it.
+                // The app's read overtook this one, which says nothing about the server: ask again.
+                // This run's own cancellation or budget still ends it.
                 currentCoroutineContext().ensureActive()
-                delay(OfflinePolicy.SESSION_DEADLINE_MS)
                 null
             }
             run

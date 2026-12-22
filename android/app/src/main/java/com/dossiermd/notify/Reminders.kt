@@ -837,6 +837,7 @@ internal fun buildReminderNotification(
             putExtra(SupplementActionReceiver.EXTRA_OWNER, ownerStamp)
             putExtra(SupplementActionReceiver.EXTRA_FAMILY_ID, familyId)
             putExtra(SupplementActionReceiver.EXTRA_SUPPLEMENT_ID, n.supplement_id)
+            putExtra(SupplementActionReceiver.EXTRA_DUE_ON, n.due_on)
             putExtra(SupplementActionReceiver.EXTRA_NOTIF_ID, n.id.hashCode())
         }
         val takePending = PendingIntent.getBroadcast(
