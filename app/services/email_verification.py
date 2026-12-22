@@ -23,7 +23,7 @@ from uuid import uuid4
 
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
-from sqlalchemy import ColumnElement, CursorResult, delete, or_, select, text, update
+from sqlalchemy import ColumnElement, CursorResult, and_, case, delete, or_, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import db as appdb
@@ -390,6 +390,7 @@ def retiring_previous(
     Captures plain values now; the coroutine owns no ORM state."""
     ch = issued.challenge
     challenge_id, new_code, carried = ch.id, ch.code_hmac, ch.attempts
+    new_expiry = ch.expires_at
     replaces = ch.previous_code_hmac is not None
 
     async def deliver() -> MailResult:
@@ -405,6 +406,17 @@ def retiring_previous(
                         previous_expires_at=None,
                         # Drop only the misses that came before this code existed.
                         attempts=EmailChallenge.attempts - carried,
+                        # Those misses may have burned the row while the mail was in flight.
+                        expires_at=case(
+                            (
+                                and_(
+                                    EmailChallenge.attempts >= MAX_CODE_ATTEMPTS,
+                                    EmailChallenge.attempts - carried < MAX_CODE_ATTEMPTS,
+                                ),
+                                new_expiry,
+                            ),
+                            else_=EmailChallenge.expires_at,
+                        ),
                     )
                 )
                 await session.commit()

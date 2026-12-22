@@ -117,9 +117,14 @@ async def issue_invite_challenge(
     registration: dict[str, Any] | None,
     user: User | None = None,
     admission_deadline: float | None = None,
+    offer_hash: str | None = None,
 ) -> ev.IssuedChallenge:
-    """Stage one invite proof without looking up an account or hashing a login password."""
+    """Stage one invite proof without looking up an account or hashing a login password.
+    ``offer_hash`` names the link the invitee opened, which may be the one a resend replaced:
+    the proof stands exactly as long as that link does."""
     binding = _offer_binding(invitation)
+    if offer_hash is not None:
+        binding["token_hash"] = offer_hash
     if invitation.kind not in ("join", "graduation"):
         raise ValueError("unsupported invitation kind")
     if user is None:
@@ -294,7 +299,7 @@ async def lookup_invite_proof_reference(
     return InviteProofReference(
         invitation_id=invitation.id,
         family_id=invitation.family_id,
-        invitation_token_hash=invitation.token,
+        invitation_token_hash=payload["token_hash"],
         challenge_id=ch.id,
         proof_hash=proof_hash,
         mode=payload["mode"],

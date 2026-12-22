@@ -355,6 +355,27 @@ async def test_sent_mail_forgives_only_the_misses_before_it(client) -> None:
 
 
 @pytest.mark.asyncio
+async def test_sent_code_works_after_the_old_one_burned_in_flight(client) -> None:
+    from app.db import SessionLocal
+
+    async with SessionLocal() as session:
+        first = await ev.issue_challenge(
+            session, purpose=ev.ChallengePurpose.signup, email="f@example.com"
+        )
+        ch = first.challenge
+        for _ in range(ev.MAX_CODE_ATTEMPTS - 1):
+            ev.check_code(ch, _wrong(first.code))
+        second = ev.rotate_challenge(ch)
+        send = ev.retiring_previous(second, _delivery("sent"))
+        ev.check_code(ch, _wrong(first.code, second.code))
+        assert not ev.is_live(ch)
+        await session.commit()
+        await send
+        await session.refresh(ch)
+        assert ch.attempts == 1 and ev.check_code(ch, second.code) is True
+
+
+@pytest.mark.asyncio
 async def test_a_code_never_carries_over_to_another_address_or_login(db_session) -> None:
     u, other = await _user(db_session), await _user(db_session, "o@example.com")
     for email, user in (("b@example.com", u), ("a@example.com", other)):

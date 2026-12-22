@@ -240,7 +240,11 @@ function InventoryBody({ familyId, role, owner, isCurrent }: {
               delivery={resent.email_delivery}
               onDone={() => setResent(null)}
             >
-              <p className="text-sm text-muted-foreground">The previous link no longer works.</p>
+              <p className="text-sm text-muted-foreground">
+                {resent.email_delivery === "sent" || resent.email_delivery === "not_configured"
+                  ? "The previous link no longer works."
+                  : "An earlier link may still work until it expires. To stop every link, cancel this invitation."}
+              </p>
             </InviteLinkResult>
           )}
         </DialogContent>

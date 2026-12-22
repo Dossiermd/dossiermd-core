@@ -1844,6 +1844,7 @@ async def _start_invite_registration(
             password=req.password,
             registration=registration,
             admission_deadline=budget.deadline(),
+            offer_hash=offer.token_hash,
         )
     except HTTPException as exc:
         if exc.status_code not in (429, 503):

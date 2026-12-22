@@ -1247,6 +1247,26 @@ async def test_open_proof_finishes_after_an_invitation_resend_that_was_not_sent(
 
 
 @pytest.mark.asyncio
+async def test_proof_from_the_kept_link_outlives_further_unsent_resends(
+    client, mail, invite_case, monkeypatch
+):
+    """The proof stands on the link the invitee opened, not on one nobody was sent."""
+    from app.services import email as mailer
+
+    working = mailer.get_email_sender
+    with monkeypatch.context() as patch:
+        _refuse_mail(patch)
+        await _resend_invitation(client, invite_case)
+    assert mailer.get_email_sender is working
+    proof = await _start(client, mail, invite_case)  # with the first, mailed link
+    _refuse_mail(monkeypatch)
+    resent = await _resend_invitation(client, invite_case)
+    assert resent.json()["email_delivery"] == "failed"
+    done = await _verify(client, invite_case, proof)
+    assert done.status_code == 201, done.text
+
+
+@pytest.mark.asyncio
 async def test_cancelling_after_resends_stops_every_link_and_code(
     client, mail, invite_case, monkeypatch
 ):
