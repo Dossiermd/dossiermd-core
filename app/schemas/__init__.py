@@ -3426,6 +3426,9 @@ class ReportMeasurementItem(BaseModel):
     # report skips those rather than failing to assemble the whole report.
     value: float | None = None
     value2: float | None = None
+    # False: another source supplies that day's steps, calories or other per-day total
+    # (ADR-0076), so a chart that adds the readings up must leave this one out.
+    counted_in_day_total: bool = True
 
 
 # Where a lab result's reference range came from: printed on the report, typed by the person,

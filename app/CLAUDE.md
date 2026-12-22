@@ -1719,6 +1719,13 @@ between clusters — dots still render. `MeasurementSparklines` (all three clien
 for steps/distance/calories the tile headline + sparkline use **daily totals** (matching the chart's daily
 bars), not the last partial reading.
 
+**One source per day (ADR-0076).** The phone's merged total and a cloud wearable's report the same day,
+so every sum of a cumulative day goes through `day_total_sources.counted_in_day_total` (twins in the root
+CLAUDE.md list): the summary's `daily_totals`, rollup buckets (chosen per UTC day before the hours are
+cut, so hour totals add up to the day), hub tiles, triggers, the doctor report's rows, the archive's
+buckets and the viewer. A bucket whose readings were all left out has `total: null` while its count and
+extremes stay.
+
 **Sparse series (built 2026-09-26).** One mood reading logged 32 days ago rendered as a broken
 dashboard: a "Latest" headline over an empty 14-day plot, a lone dot in a ±12-hour void at 30D,
 "hourly mean · n = 1 hour" at 90D, and "Range 4–4 · Spread ±0 · Consistency 0%". Everything below is on

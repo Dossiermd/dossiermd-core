@@ -186,8 +186,8 @@ export const EXITS: readonly Exit[] = [
       contentPrivate: all("leaves", "The record query runs with the public-share filter, which excludes rows marked Keep private."),
     },
     cites: [
-      { path: "app/services/report_share.py", from: 965, to: 971, contains: "EgressPurpose.COPY_OF_RECORD if include_tier2 else EgressPurpose.PUBLIC_SHARE" },
-      { path: "app/services/report_share.py", from: 1018, to: 1028, contains: '_original_filter("medical_records"),' },
+      { path: "app/services/report_share.py", from: 1011, to: 1017, contains: "EgressPurpose.COPY_OF_RECORD if include_tier2 else EgressPurpose.PUBLIC_SHARE" },
+      { path: "app/services/report_share.py", from: 1064, to: 1074, contains: '_original_filter("medical_records"),' },
       { path: "app/services/private_egress.py", from: 459, to: 462, contains: "if purpose != EgressPurpose.COPY_OF_RECORD:" },
     ],
   },
@@ -204,7 +204,7 @@ export const EXITS: readonly Exit[] = [
     },
     cites: [
       { path: "app/services/hereditary.py", from: 76, to: 88, contains: "else EgressPurpose.PUBLIC_SHARE" },
-      { path: "app/services/report_share.py", from: 1641, to: 1643, contains: "include_relative_names=False" },
+      { path: "app/services/report_share.py", from: 1697, to: 1699, contains: "include_relative_names=False" },
     ],
   },
   {
@@ -221,7 +221,7 @@ export const EXITS: readonly Exit[] = [
     cites: [
       { path: "app/models/breakglass.py", from: 54, contains: "include_private: Mapped[bool] = mapped_column(Boolean, default=False)" },
       { path: "app/services/breakglass.py", from: 531, contains: "include_tier2=grant.include_private" },
-      { path: "app/services/report_share.py", from: 761, to: 765, contains: 'if include_tier2 and section in {"records", "documents"}' },
+      { path: "app/services/report_share.py", from: 807, to: 811, contains: 'if include_tier2 and section in {"records", "documents"}' },
       { path: "app/api/breakglass.py", from: 133, to: 139, contains: "member.user_id is not None and member.user_id != user_id" },
     ],
   },

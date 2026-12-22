@@ -45,15 +45,18 @@ import {
   metricLabel,
   metricUnit,
 } from "@/lib/schedule";
+import { countedInDayTotal } from "@/lib/dayTotals";
 import { measurementFetchBounds, type TimeRangeSel } from "@/lib/timeRange";
 import type { Measurement, MeasurementDaily, MetricType } from "@/lib/types";
 import { convertMetricValueChecked, metricDefinition, metricValueOrNull } from "@/lib/units";
-import { userTempUnit } from "@/lib/utils";
+import { effectiveTimeZone, isoDateInZone, userTempUnit } from "@/lib/utils";
 import type { BootPayload } from "./contract";
 import type { MeasurementDailyBucket } from "./datasets";
 import { archiveMeasurementDisplay, archiveMeasurementPolicy, legacyMeasurementBuckets } from "./measurement";
 
 const DAY_MS = 86_400_000;
+/** Longer than any civil day (25 hours when the clocks go back). */
+export const EDGE_DAY_MS = 26 * 3_600_000;
 
 /** A series' identity — what the detail route's `:metric` segment names. */
 export interface SeriesId {
@@ -327,6 +330,8 @@ export function buildSeries(input: {
  * that can't be converted is counted as excluded, never averaged.
  */
 export function edgeBuckets(input: {
+  /** Also the rest of each edge's local day where the archive has it: a day total takes one
+   *  source, which may have reported outside the slice (ADR-0076). */
   id: SeriesId;
   readings: Measurement[];
   edges: BucketEdge[];
@@ -336,22 +341,33 @@ export function edgeBuckets(input: {
 }): MeasurementDaily[] {
   const policy = archiveMeasurementPolicy(input.archive);
   const out: MeasurementDaily[] = [];
+  const zone = effectiveTimeZone() || "UTC";
+  const cumulative = isCumulativeMetric(input.id.metric, input.id.customMetric);
+  const pad = cumulative ? EDGE_DAY_MS : 0;
   for (const edge of input.edges) {
-    const rows = input.readings.filter((m) => {
+    const inside = (m: Measurement) => { const at = Date.parse(m.measured_at); return at >= edge.startMs && at < edge.endMs; };
+    const near = input.readings.filter((m) => {
       const at = Date.parse(m.measured_at);
       return (input.memberId == null || m.member_id === input.memberId) && measurementSeriesKey(m) === input.id.key &&
         (input.id.metric !== "other" || (m.unit ?? "").trim() === input.unit) &&
-        Number.isFinite(at) && at >= edge.startMs && at < edge.endMs;
+        Number.isFinite(at) && at >= edge.startMs - pad && at < edge.endMs + pad;
     }).sort((a, b) => a.measured_at.localeCompare(b.measured_at));
+    const rows = near.filter(inside);
     if (!rows.length) continue;
-    const values = rows.map((m) => convertReading(m, input.unit, policy)?.value ?? null)
-      .filter((v): v is number => v !== null && Number.isFinite(v));
-    const total = values.reduce((n, v) => n + v, 0);
+    const usable = near.flatMap((m) => {
+      const value = convertReading(m, input.unit, policy)?.value ?? null;
+      return value !== null && Number.isFinite(value)
+        ? [{ value, inside: inside(m), day: isoDateInZone(m.measured_at, zone) ?? "", source: m.source, source_app: m.source_app }] : [];
+    });
+    const values = usable.filter((r) => r.inside).map((r) => r.value);
+    const sum = values.reduce((n, v) => n + v, 0);
+    const total = cumulative
+      ? countedInDayTotal(usable, (r) => r.day).filter((r) => r.inside).reduce((n, r) => n + r.value, 0) : sum;
     out.push({
       member_id: rows[0].member_id, metric_type: input.id.metric, custom_metric: input.id.customMetric,
       unit: input.unit, day: edge.day, grain: "day", hour: -1, count: values.length,
       n_total: rows.length, excluded_unconvertible: rows.length - values.length,
-      mean: values.length ? total / values.length : null,
+      mean: values.length ? sum / values.length : null,
       min: values.length ? values.reduce((a, b) => Math.min(a, b)) : null,
       max: values.length ? values.reduce((a, b) => Math.max(a, b)) : null,
       first: values[0] ?? null, last: values[values.length - 1] ?? null,

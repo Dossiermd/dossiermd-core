@@ -55,6 +55,7 @@ from app.security.principal import Principal
 from app.security.tno_metadata import is_blinded
 from app.services import measurement_units
 from app.services.cost_admission import thread_work_to_completion
+from app.services.day_total_sources import counted_in_day_total
 from app.services.dose_schedule import due_at
 from app.services.measurement_codec import (
     ChunkCodecError,
@@ -62,6 +63,7 @@ from app.services.measurement_codec import (
     pack_samples,
     unpack_samples,
 )
+from app.services.measurement_policy import is_cumulative_metric
 from app.services.read_budgets import METADATA_BATCH_SIZE, RAW_READING_CAP
 
 # Key identifying one rollup DAY: (member, metric_type, custom_metric, day). This stays
@@ -76,7 +78,7 @@ BucketKey = tuple[uuid.UUID, MetricType, str | None, datetime.date, str, int]
 # before it can be served as complete. (A rule change that only affects families WITH
 # compacted chunks is handled by a migration marking exactly those families stale —
 # see 0149 — rather than a fleet-wide bump that would rebuild every family's cache.)
-ROLLUP_PAYLOAD_VERSION = 3
+ROLLUP_PAYLOAD_VERSION = 4
 
 
 class MeasurementDataUnreadable(RuntimeError):
@@ -2249,6 +2251,9 @@ class _RollupSample:
     original_unit: str | None
     status: str
     custom_metric: str | None = None
+    source_app: str | None = None
+    # False when another source supplies this day's total (`day_total_sources`).
+    counted: bool = True
 
 
 def _canonical_rollup_sample(
@@ -2277,7 +2282,22 @@ def _canonical_rollup_sample(
         original_unit=sample.original_unit,
         status=canonical.canonical_status,
         custom_metric=raw_cm,
+        source_app=target.source_app,
     )
+
+
+def _count_one_source_per_day(
+    samples: list[_RollupSample], metric_type: MetricType, custom_metric: str | None
+) -> list[_RollupSample]:
+    """Mark what one WHOLE UTC day leaves out of its total, before the hours are cut from it,
+    so the day's hour totals always add up to its day total."""
+    # A tno_v3 key holds the blinded name; the samples then carry the real one.
+    name = next((s.custom_metric for s in samples if s.custom_metric is not None), custom_metric)
+    if not is_cumulative_metric(metric_type, name):
+        return samples
+    usable = [s for s in samples if s.value is not None]
+    counted = {id(s) for s in counted_in_day_total(usable, lambda s: s.unit or "")}
+    return [s if id(s) in counted else replace(s, counted=False) for s in samples]
 
 
 def _iso_us(at_us: int) -> str:
@@ -2394,7 +2414,12 @@ def _moments(vals: list[float]) -> tuple[float, float]:
 
 
 def _aggregate(samples: list[_RollupSample]) -> dict[str, Any]:
-    """Exact v3 arithmetic over compatible included values; provenance covers all input."""
+    """Exact arithmetic over compatible included values; provenance covers all input.
+
+    ``sum`` covers every included value (``mean`` is ``sum / count``). ``total`` is the
+    amount the bucket adds to its day: the same number, except that a cumulative metric
+    counts one source per day. None when the bucket holds only readings left out of it.
+    """
     included = [s for s in samples if s.status != "unconvertible" and s.value is not None]
 
     def histogram(values: Iterable[str | None]) -> dict[str, int]:
@@ -2407,7 +2432,7 @@ def _aggregate(samples: list[_RollupSample]) -> dict[str, Any]:
     def reduce_same_unit(group: list[_RollupSample]) -> dict[str, Any]:
         vals = [cast(float, s.value) for s in group]
         agg: dict[str, Any] = dict.fromkeys(
-            ("sum", "min", "max", "first", "last", "m2", "sum2", "min_at", "max_at")
+            ("sum", "total", "min", "max", "first", "last", "m2", "sum2", "min_at", "max_at")
         )
         agg["count"] = len(vals)
         if not vals:
@@ -2415,8 +2440,11 @@ def _aggregate(samples: list[_RollupSample]) -> dict[str, Any]:
         total, m2 = _moments(vals)
         lo = min(range(len(vals)), key=lambda i: vals[i])
         hi = max(range(len(vals)), key=lambda i: vals[i])
+        left_out = any(not s.counted for s in group)
+        counted = [cast(float, s.value) for s in group if s.counted]
         agg.update(
             sum=total,
+            total=total if not left_out else sum(counted) if counted else None,
             min=vals[lo],
             max=vals[hi],
             first=vals[0],
@@ -2601,7 +2629,9 @@ async def _refresh_rollups(
             by_day.setdefault(k, []).append(sample)
         empty: set[BucketKey] = set()
         for k in keys:
-            samples = sorted(by_day.get(k, []), key=lambda s: s.at_us)
+            samples = _count_one_source_per_day(
+                sorted(by_day.get(k, []), key=lambda s: s.at_us), k[1], k[2]
+            )
             # Fan the day's readings out to their hour buckets. Hour is derived from the
             # SAME UTC instant the day key was derived from, so a reading can never land
             # in an hour outside its own day.

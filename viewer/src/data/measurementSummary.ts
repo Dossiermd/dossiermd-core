@@ -20,6 +20,7 @@ import {
 } from "@/lib/measurementSummary";
 import { ageInYears } from "@/lib/age";
 import { ADULT_BMI_MIN_AGE } from "@/lib/analytics";
+import { countedInDayTotal } from "@/lib/dayTotals";
 import { convertMetricValueChecked, metricDefinition, MEASUREMENT_REGISTRY_VERSION } from "@/lib/units";
 import type { Measurement, MetricType, SeriesSummary } from "@/lib/types";
 import type { ArchivePolicyBand, ArchiveResolvedPolicy, ResolvedMeasurementPolicySnapshot } from "./contract";
@@ -36,7 +37,7 @@ export class UnsupportedMeasurementPolicy extends Error {
 export const TIR_MAX_GAP_SECONDS = 1800;
 
 /** One complete reader item projected through measurement_computation; a null value retains an excluded original. */
-export interface SummaryReading { id: string; atMs: number; value: number | null; value2: number | null }
+export interface SummaryReading { id: string; atMs: number; value: number | null; value2: number | null; source?: string | null; source_app?: string | null }
 export interface SummarySeriesKey { memberId: string; metric: MetricType; customMetric: string | null; unit: string | null }
 /** A half-open window; a null edge is open (a whole-archive report). */
 export interface SummaryWindow { startMs: number | null; endExclusiveMs: number | null; tz: string; assumedUtc?: boolean }
@@ -366,10 +367,10 @@ export function reduceSummaryReadings(readings: readonly SummaryReading[], optio
   let analyticsValues = values;
   if (policy.cumulative && values.length) {
     const dates = new Map<string, number>();
-    for (const [at, value] of points) {
-      const day = zonedParts(at, zone).date;
-      dates.set(day, (dates.get(day) ?? 0) + value);
-    }
+    const dayOf = (r: SummaryReading) => zonedParts(r.atMs, zone).date;
+    // Chosen from every reading given, so a window that cuts a day short still sees its source.
+    const counted = new Set(countedInDayTotal(readings.filter((r) => r.value !== null), dayOf));
+    for (const r of included) if (counted.has(r)) dates.set(dayOf(r), (dates.get(dayOf(r)) ?? 0) + r.value!);
     const days = [...dates.keys()].sort();
     const dailyValues = days.map((d) => dates.get(d)!);
     const weekdays = new Map<number, number[]>();
@@ -378,7 +379,9 @@ export function reduceSummaryReadings(readings: readonly SummaryReading[], optio
       weekdays.set(weekday, [...(weekdays.get(weekday) ?? []), value]);
     }
     daily = {
-      basis: "daily_total", days_logged: dates.size, total: pySum(dailyValues), ...descriptive(dailyValues),
+      basis: "daily_total", days_logged: dates.size, total: pySum(dailyValues),
+      // Hours that hold only readings another source replaces add up to nothing.
+      ...descriptive(dailyValues.length ? dailyValues : [0]),
       histogram: dates.size >= minimum ? histogram(dailyValues, histBins) : [],
       by_weekday: dates.size >= minimum
         ? [...weekdays.keys()].sort((a, b) => a - b).map((w) => ({ weekday: w, n: weekdays.get(w)!.length, mean: pySum(weekdays.get(w)!) / weekdays.get(w)!.length }))
@@ -569,7 +572,7 @@ export function reduceMeasurementSummary(
   if (options.archive.status === "unsupported") throw new UnsupportedMeasurementPolicy();
   const readings = rows.filter((m) => inSeries(m, options.scope.key)).map((m) => {
     const checked = archiveMeasurement(m, options.archive);
-    return { id: m.id, atMs: Date.parse(m.measured_at), value: checked ? checked.value : null, value2: checked ? checked.value2 ?? null : null };
+    return { id: m.id, atMs: Date.parse(m.measured_at), value: checked ? checked.value : null, value2: checked ? checked.value2 ?? null : null, source: m.source, source_app: m.source_app };
   });
   return reduceSummaryReadings(readings, {
     key: options.scope.key, policy: options.policy, window: options.scope.window, generatedAt: options.generatedAt,

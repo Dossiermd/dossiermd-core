@@ -24,9 +24,11 @@
  * A report is about ONE person, as on the server. Several people are several reports.
  */
 import { analyzeCycles, detectPeriodStarts } from "@/lib/cycle";
+import { countedInDayTotal } from "@/lib/dayTotals";
 import { describeSchedule, scheduleOf } from "@/lib/doseSchedule";
 import { type FoodEvidence, isApprox } from "@/lib/nutrition";
 import { normalizeSleepEntry, summarise } from "@/lib/sleep";
+import { isCumulativeMetric } from "@/lib/schedule";
 import { initialReportSections, REPORT_SECTION_KEYS } from "@/lib/report";
 import { clampMeasurementWindow, measurementFetchBounds } from "@/lib/timeRange";
 import { ageInYears } from "@/lib/age";
@@ -176,7 +178,7 @@ export function buildReport(rows: LoadedRows, opts: BuildReportOptions): Report 
     measurement_window,
     profile: want("profile") ? profileOf(member, reportDay) : null,
     records: records.map(toReportRecord),
-    measurements: measurementsOf(measurementRows, policy),
+    measurements: measurementsOf(measurementRows, policy, zone),
     measurement_summaries: opts.measurementsComplete === false ? [] : measurementSummariesOf(measurementRows, {
       archive: opts.archive ?? null, policy, generatedAt, minor,
       window: { startMs: measurementStart == null ? null : Date.parse(measurementStart),
@@ -291,9 +293,24 @@ function measurementSummariesOf(
   return out;
 }
 
+/** A series split as on the server (`report_share.py` `_by_day_source`): the readings the report's
+ *  chart adds up, then the per-day amounts another source already supplies for the day. */
+function byDaySource(
+  list: NonNullable<LoadedRows["measurements"]>,
+  policy: ReturnType<typeof archiveMeasurementPolicy>,
+  zone: string,
+): NonNullable<LoadedRows["measurements"]>[] {
+  if (!isCumulativeMetric(list[0].metric_type, list[0].custom_metric)) return [list, []];
+  const usable = new Set(list.filter((m) => archiveMeasurement(m, policy) !== null));
+  const counted = new Set(countedInDayTotal([...usable], (m) => isoDateInZone(m.measured_at, zone) ?? ""));
+  const leftOut = (m: (typeof list)[number]) => usable.has(m) && !counted.has(m);
+  return [list.filter((m) => !leftOut(m)), list.filter(leftOut)];
+}
+
 function measurementsOf(
   kept: NonNullable<LoadedRows["measurements"]>,
   policy: ReturnType<typeof archiveMeasurementPolicy>,
+  zone: string,
 ): ReportMeasurement[] {
   // Per series, oldest→newest, thinned to a chartable number of points.
   const series = new Map<string, typeof kept>();
@@ -306,7 +323,10 @@ function measurementsOf(
   const out: ReportMeasurement[] = [];
   for (const list of series.values()) {
     list.sort(byAsc((m) => m.measured_at));
-    for (const m of thin(list, MAX_POINTS_PER_SERIES)) {
+    // Thinned apart: one source must not push the other's days off the chart.
+    const [counted, leftOut] = byDaySource(list, policy, zone).map((part) => thin(part, MAX_POINTS_PER_SERIES));
+    const drawn = new Set(counted);
+    for (const m of [...counted, ...leftOut]) {
       const checked = archiveMeasurement(m, policy);
       out.push({
         metric_type: m.metric_type,
@@ -320,6 +340,7 @@ function measurementsOf(
         canonical_unit: checked?.canonical_unit ?? null,
         canonical_status: checked?.canonical_status ?? "unconvertible",
         canonical_version: checked?.canonical_version ?? null,
+        counted_in_day_total: drawn.has(m),
       });
     }
   }

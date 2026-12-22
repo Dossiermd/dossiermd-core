@@ -5026,6 +5026,8 @@ data class ReportMeasurementItem(
     val measured_at: String,
     val value: Double? = null,
     val value2: Double? = null,
+    // False: another source supplies that day's total (ADR-0076). Null on an older server.
+    val counted_in_day_total: Boolean? = null,
 )
 
 data class ReportLabResultItem(

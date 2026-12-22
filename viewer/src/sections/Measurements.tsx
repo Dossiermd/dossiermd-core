@@ -63,6 +63,7 @@ import {
   bucketsInWindow,
   buildSeries,
   displayUnit,
+  EDGE_DAY_MS,
   edgeBuckets,
   seriesDomain,
   seriesExtent,
@@ -410,8 +411,11 @@ function EdgeBody(props: BodyProps & { edges: BucketEdge[] }) {
   const boot = useBoot();
   const first = props.edges[0];
   const last = props.edges[props.edges.length - 1];
-  const head = { start: new Date(first.startMs).toISOString(), end: new Date(first.endMs).toISOString() };
-  const tail = { start: new Date(last.startMs).toISOString(), end: new Date(last.endMs).toISOString() };
+  // A day's total needs the edge's whole local day, to know which source supplies it.
+  const pad = isCumulativeMetric(props.id.metric, props.id.customMetric) ? EDGE_DAY_MS : 0;
+  const around = (edge: BucketEdge) => ({ start: new Date(edge.startMs - pad).toISOString(), end: new Date(edge.endMs + pad).toISOString() });
+  const head = around(first);
+  const tail = around(last);
   const { rows, status } = useDataset("measurements", head);
   useDataset("measurements", tail);
   const complete = rangeDelivered("measurements", head) && rangeDelivered("measurements", tail);

@@ -34509,6 +34509,11 @@
             ],
             "title": "Canonical Version"
           },
+          "counted_in_day_total": {
+            "default": true,
+            "title": "Counted In Day Total",
+            "type": "boolean"
+          },
           "custom_metric": {
             "anyOf": [
               {

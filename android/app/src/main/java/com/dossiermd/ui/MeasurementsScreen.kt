@@ -1170,10 +1170,12 @@ fun MeasurementSparklines(
                 // must match, else it shows the last partial reading (~0) vs the chart's total.
                 if (isCumulativeMetric(latest.metric_type, latest.custom_metric)) {
                     val zone = java.time.ZoneId.systemDefault()
+                    val dayOf = { m: MeasurementOut ->
+                        java.time.Instant.ofEpochMilli(measuredMillis(m.measured_at)).atZone(zone).toLocalDate().toString()
+                    }
                     val byDay = LinkedHashMap<String, Double>()
-                    sorted.forEach { m ->
-                        val d = java.time.Instant.ofEpochMilli(measuredMillis(m.measured_at))
-                            .atZone(zone).toLocalDate().toString()
+                    countedInDayTotal(sorted, dayOf).forEach { m ->
+                        val d = dayOf(m)
                         byDay[d] = (byDay[d] ?: 0.0) + m.value
                     }
                     val totals = byDay.values.toList()
