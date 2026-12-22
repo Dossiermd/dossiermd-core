@@ -156,6 +156,8 @@ export function createBrowserSession(config: BrowserSessionConfig): BrowserSessi
   let reservation: SigninReservation | null = null;
   let retryFailure: { path: string; identity: number; epoch: number | null; owner: BrowserOwner | null; error: BrowserSessionError } | null = null;
   const controllers = new Set<AbortController>();
+  /** This tab's sign-out while it holds the lock, so its request may be on the wire. */
+  let signingOut: AbortSignal | undefined;
   const seen = new Set<string>();
   const publicationWaiters = new Set<() => void>();
   const setState = (s: BrowserState) => { status = s === "active" && recoveryPending ? "recovery_pending" : s; config.onStateChange?.(); };
@@ -222,7 +224,12 @@ export function createBrowserSession(config: BrowserSessionConfig): BrowserSessi
     try {
       const durable = storage.getItem(config.boundaryKey);
       if (!nonce(durable)) throw new Error("Invalid boundary");
-      if (durable !== boundary) { boundary = durable; legacy = null; clear(); retireCompleted(); setState("signed_out"); }
+      if (durable !== boundary) {
+        // A sibling signing out too would repeat a request aborted here. Let this one finish, but
+        // briefly: a stalled request must leave the sibling time for its own attempt.
+        for (const c of controllers) if (c.signal === signingOut) setTimeout(() => c.abort(), 1_000);
+        boundary = durable; legacy = null; clear(signingOut); retireCompleted(); setState("signed_out");
+      }
       return true;
     } catch { blocked(); return false; }
   }
@@ -360,7 +367,10 @@ export function createBrowserSession(config: BrowserSessionConfig): BrowserSessi
       pending.context_id = ctx.context_id; pending.target_epoch = ctx.epoch; put("logout", pending);
     }
     await post("/logout", { context_id: pending.context_id, target_epoch: pending.target_epoch, operation_id: pending.operation_id }, pending.target_epoch, signal);
-    remove("logout", pending.operation_id);
+    // A sibling signing out at the same moment may have replaced the record; this answer covers it too.
+    const latest = logoutPending();
+    if (latest && (latest.operation_id === pending.operation_id ||
+      latest.context_id === pending.context_id && latest.target_epoch! <= pending.target_epoch!)) remove("logout", latest.operation_id);
     // Only retire operations captured at/before the acknowledged logout epoch.
     const refresh = refreshPending(); const signin = signinPending();
     const completed = refreshCompleted();
@@ -549,7 +559,10 @@ export function createBrowserSession(config: BrowserSessionConfig): BrowserSessi
       if (!existing) put("logout", { realm: config.realm, context_id: context?.context_id ?? null, target_epoch: context?.epoch ?? null, operation_id: newBrowserOperationId() } satisfies LogoutPending);
       if (!existing || owner) end();
       setState("logout_pending");
-      await locked(drainLogout, 4_000);
+      await locked(async (signal) => {
+        signingOut = signal;
+        try { await drainLogout(signal); } finally { signingOut = undefined; }
+      }, 4_000);
     } catch { if (status !== "capability_blocked") setState("logout_pending"); }
   }
   async function credentialChange<T>(send: (o: BrowserOwner, signal: AbortSignal) => Promise<T>, session: (result: T) => unknown = (r) => r) {
