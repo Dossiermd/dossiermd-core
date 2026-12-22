@@ -615,7 +615,7 @@ class HubScreenTest {
         else compose.onNodeWithText(HubCopy.NEW_HUB).assertIsEnabled()
         compose.onNode(hasText("My hub", substring = false) and hasClickAction()).performScrollTo().performClick()
         compose.awaitText("My plan")
-        compose.awaitText("ROBERT ELLISON")
+        compose.awaitText("Robert Ellison")
         Assert.assertEquals(RECORDS_ROUTE, tabOwning(Dest.Hub.route))
         Assert.assertFalse(showsShellPersonChip(Dest.Hub.route, RECORDS_ROUTE))
         Assert.assertTrue(api.requests.any { it == "GET $base/members/mem-1/hubs" })
