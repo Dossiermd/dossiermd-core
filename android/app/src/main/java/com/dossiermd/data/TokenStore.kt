@@ -305,9 +305,11 @@ class TokenStore(
      * Seal a new change ID into [owner]'s record, under the open fence and before the change is
      * sent. If the answer is lost, every refresh after the fence closes carries the ID, also after
      * a restart: the server then hands this device the session the change issued, or rules the
-     * change out. Null when the login moved on; a failed write throws. Nothing was sent then.
+     * change out. Null when the login moved on or an earlier change is unsettled; a failed write
+     * throws. Nothing was sent then.
      */
     suspend fun beginPasswordChange(owner: RefreshOwner): String? {
+        if (pendingPasswordChange() != null) return null // its outcome is still unknown
         val id = requestIdFactory()
         return if (editRecord(owner) { it.copy(pending_change_id = id) }) id else null
     }

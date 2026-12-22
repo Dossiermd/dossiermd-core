@@ -231,6 +231,11 @@ class PasswordChangeLostAnswerTest {
     @Test fun anEarlierChangeIsSettledBeforeTheNextOne() {
         start()
         requireNotNull(change())
+        // Still unreachable: a second change would replace the ID the first one needs.
+        assertTrue(outcomeUnknown(requireNotNull(change())))
+        assertEquals(1, changes.size)
+        assertEquals(changes[0].changeId(), tokens.pendingPasswordChange())
+        assertNothingLost()
         onRefresh = { answer(8) }
         onChange = { issued() }
         assertNull(change())

@@ -901,6 +901,10 @@ async def create_session_locked(
 CHANGE_RECOVERY = timedelta(hours=24)
 
 
+def _change_closed(replaced: AuthSession, now: datetime) -> bool:
+    return replaced.revoked_at is None or now >= _utc(replaced.revoked_at) + CHANGE_RECOVERY
+
+
 async def refuse_abandoned_change(
     session: AsyncSession, *, session_id: UUID | None, change_id: str | None
 ) -> None:
@@ -1454,8 +1458,7 @@ async def _recover_change_locked(
         now >= _utc(chain.idle_expires_at)
         or now >= _utc(chain.absolute_expires_at)
         or replaced.change_envelope is None
-        or replaced.revoked_at is None
-        or now >= _utc(replaced.revoked_at) + CHANGE_RECOVERY
+        or _change_closed(replaced, now)
     ):
         raise _Refused(401, "refresh_expired")
     try:
@@ -1918,6 +1921,9 @@ async def _prune_chain(
         if remove_chain:
             exchange.session_id = None
         changed += 1
+    if chain.change_envelope is not None and changed < budget and _change_closed(chain, now):
+        chain.change_envelope = None
+        changed += 1
     await session.flush()
     if remove_chain and changed < budget:
         has_credentials = await session.scalar(
@@ -2025,6 +2031,8 @@ async def prune(
                 .where(
                     or_(
                         ((expired | ~valid) & transient),
+                        AuthSession.change_envelope.is_not(None)
+                        & (AuthSession.revoked_at <= now - CHANGE_RECOVERY),
                         (AuthSession.absolute_expires_at <= cutoff)
                         & AuthSession.replacement_session_id.is_(None)
                         & (~proof | obsolete),

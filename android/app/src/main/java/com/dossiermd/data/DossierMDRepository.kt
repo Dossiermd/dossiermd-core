@@ -881,7 +881,8 @@ class DossierMDRepository(
      * TWIN: iOS Data/DossierMDRepository.swift changePassword must serialise the same way.
      */
     suspend fun changePassword(body: ChangePasswordRequest): Unit = credentialChangeLock.withLock {
-        settlePasswordChange()
+        // An earlier change with no known outcome first: a second one would replace its ID.
+        if (!settlePasswordChange()) throw IOException("an earlier password change is unsettled")
         withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) {
             sendPasswordChange { id -> api.changePassword(body.copy(change_id = id)) }
         }
@@ -963,7 +964,8 @@ class DossierMDRepository(
         next: String,
         secondFactor: suspend () -> com.dossiermd.ui.SecondFactor,
     ): Unit = credentialChangeLock.withLock {
-        settlePasswordChange()
+        // An earlier change with no known outcome first: a second one would replace its ID.
+        if (!settlePasswordChange()) throw IOException("an earlier password change is unsettled")
         suspend fun attempt() {
             val (vaultKeys, prepared) = beforeChange(com.dossiermd.security.OpaqueAccount.PASSWORD_CHANGE_NOT_PREPARED) {
                 val vaultKeys = api.vaultKeys()

@@ -202,6 +202,14 @@ async def test_after_a_day_the_device_signs_in_again_and_keeps_its_entries(clien
     assert (await _probe(client, pair["refresh_token"])).status_code == 200
     await _age(pair, core.CHANGE_RECOVERY)
     _refused(await _probe(client, pair["refresh_token"]), "refresh_expired")
+    # Pruning then drops the sealed copy, and the answer stays the same.
+    policy = core.session_policy(enforced_mode.settings, "user")
+    async with db.SessionLocal() as session:
+        await core.prune(session, policy=policy, now=datetime.now(UTC))
+        await session.commit()
+        chain = await session.get(AuthSession, core.UUID(pair["session_id"]))
+        assert chain is not None and chain.change_envelope is None
+    _refused(await _probe(client, pair["refresh_token"]), "refresh_expired")
     # Only the device that made the change is told so.
     _refused(await _probe(client, pair["refresh_token"], OTHER), "revoked")
 

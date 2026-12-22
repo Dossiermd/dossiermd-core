@@ -244,6 +244,12 @@ final class PasswordChangeLostAnswerTests: XCTestCase {
     func testAnEarlierChangeIsSettledBeforeTheNextOne() async throws {
         let first = await change()
         XCTAssertNotNil(first)
+        // Still unreachable: a second change would replace the ID the first one needs.
+        let refused = await change()
+        XCTAssertTrue(outcomeUnknown(try XCTUnwrap(refused)))
+        XCTAssertEqual(1, server.changeIds.count)
+        XCTAssertEqual(server.changeIds.first, tokens.pendingPasswordChange())
+        try await assertNothingLost()
         server.onRefresh { _ in Self.answer(8) }
         server.onChange { _ in Self.issued }
         let second = await change()

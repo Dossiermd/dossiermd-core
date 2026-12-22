@@ -1145,7 +1145,8 @@ final class DossierMDRepository: @unchecked Sendable {
     /// Twin: Android `DossierMDRepository.changePassword` / `changePasswordLock`.
     func changePassword(_ body: ChangePasswordRequest, deadline: TimeInterval = OfflinePolicy.formWriteDeadline) async throws {
         try await runCredentialChange { [self] in
-            _ = await settlePasswordChange()
+            // An earlier change with no known outcome first: a second one would replace its ID.
+            guard await settlePasswordChange() else { throw URLError(.notConnectedToInternet) }
             try await sendPasswordChange(deadline: deadline) { [api] id in
                 var sent = body
                 sent.change_id = id
@@ -1167,7 +1168,8 @@ final class DossierMDRepository: @unchecked Sendable {
         secondFactor: @escaping @Sendable () async throws -> SecondFactor
     ) async throws {
         try await runCredentialChange { [self] in
-            _ = await settlePasswordChange()
+            // An earlier change with no known outcome first: a second one would replace its ID.
+            guard await settlePasswordChange() else { throw URLError(.notConnectedToInternet) }
             do {
                 try await changeOpaquePasswordNow(email: email, current: current, next: next, secondFactor: secondFactor)
             } catch let error as ApiError {

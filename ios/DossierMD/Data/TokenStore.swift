@@ -480,9 +480,11 @@ final class TokenStore: @unchecked Sendable {
     /// Seal a new change ID into `owner`'s record, under the open fence and before the change is
     /// sent. If the answer is lost, every refresh after the fence closes carries the ID, also after
     /// a restart: the server then hands this device the session the change issued, or rules the
-    /// change out. Nil when the login moved on; a failed write throws. Nothing was sent then.
+    /// change out. Nil when the login moved on or an earlier change is unsettled; a failed write
+    /// throws. Nothing was sent then.
     /// Twin: Android `TokenStore.beginPasswordChange`.
     func beginPasswordChange(_ owner: RefreshOwner) async throws -> String? {
+        guard pendingPasswordChange() == nil else { return nil } // its outcome is still unknown
         let id = try requestIdFactory()
         return try await editRecord(owner) { $0.pending_change_id = id } ? id : nil
     }
