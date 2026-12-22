@@ -1,5 +1,6 @@
 import { KeyRound, Pencil, Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
+import { Link } from "react-router-dom";
 import { PageHeader } from "@/components/AdminShell";
 import { useStepUp } from "@/components/OperatorStepUp";
 import { toast } from "@/components/Toast";
@@ -28,11 +29,13 @@ export const RESET_DONE = "Passkey reset. Use the CLI enrollment code to add a n
 
 function AdminEditor({
   admin,
+  isSelf,
   onClose,
   onSaved,
   confirm,
 }: {
   admin: AdminAccount | "new";
+  isSelf: boolean;
   onClose: () => void;
   onSaved: () => void;
   confirm: Confirm;
@@ -98,20 +101,30 @@ function AdminEditor({
             ))}
           </Select>
         </Field>
-        <Field
-          label={isNew ? "Password" : "New password (optional)"}
-          htmlFor="apw"
-          hint="Use 12 to 256 characters. Avoid common passwords and the operator's name or email."
-        >
-          <Input
-            id="apw"
-            type="password"
-            maxLength={256}
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            autoComplete="new-password"
-          />
-        </Field>
+        {isSelf ? (
+          <p className="text-sm text-muted-foreground">
+            Change your own password on the{" "}
+            <Link to="/account" className="underline">
+              Your account
+            </Link>{" "}
+            page.
+          </p>
+        ) : (
+          <Field
+            label={isNew ? "Password" : "New password (optional)"}
+            htmlFor="apw"
+            hint="Use 12 to 256 characters. Avoid common passwords and the operator's name or email."
+          >
+            <Input
+              id="apw"
+              type="password"
+              maxLength={256}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              autoComplete="new-password"
+            />
+          </Field>
+        )}
         {error && <p className="text-sm text-destructive">{error}</p>}
         <div className="flex justify-end gap-2">
           <Button variant="ghost" onClick={onClose}>
@@ -245,6 +258,7 @@ export function AdminsPage() {
       {editing && (
         <AdminEditor
           admin={editing}
+          isSelf={editing !== "new" && editing.id === me?.id}
           onClose={() => setEditing(null)}
           onSaved={reload}
           confirm={stepUp}

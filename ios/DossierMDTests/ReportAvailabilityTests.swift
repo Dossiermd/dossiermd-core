@@ -140,7 +140,7 @@ final class ReportAvailabilityTests: XCTestCase {
 
     // MARK: the real dialogs
 
-    private func credentialsVisible(_ host: DecimalFormHost<AnyView>) -> Bool {
+    @MainActor private func credentialsVisible(_ host: DecimalFormHost<AnyView>) -> Bool {
         host.accessibleObjects.contains { ($0.accessibilityLabel ?? "").contains(password) || ($0.accessibilityLabel ?? "").contains(url) }
     }
 
@@ -177,7 +177,7 @@ final class ReportAvailabilityTests: XCTestCase {
     // Both former dialogs are now the ONE DoctorSharingFlow (person preset, and the hub
     // adapter HubShareDialog(repo, session, hub, window, onDismiss)). Person → Continue → Review
     // issues ONLY POST report-preview; Continue to delivery stays disabled under the hold.
-    private func loggedInSession() throws -> Session {
+    @MainActor private func loggedInSession() throws -> Session {
         guard case .LoggedIn(let session) = vm.auth else {
             XCTFail("the fixture must be signed in")
             throw NSError(domain: "ReportAvailabilityTests", code: 1)

@@ -112,7 +112,7 @@ final class HealthSyncCursorTests: XCTestCase {
         RepoStubURLProtocol.respond(Self.server())
         _ = try await repo.syncHealth(session())
         let req=try XCTUnwrap(RepoStubURLProtocol.requests(pathSuffix:"/sleep-entries",method:"POST").first)
-        let body=try JSONDecoder().decode(SleepEntryCreate.self,from:try XCTUnwrap(req.httpBody))
+        let body=try JSONDecoder().decode(SleepEntryCreate.self,from:try XCTUnwrap(req.body))
         XCTAssertEqual(420,try XCTUnwrap(body.duration_min),accuracy:1e-9)
         XCTAssertEqual("device",body.duration_basis)
         XCTAssertEqual(["light","awake"],body.stages!.map { $0.stage })
@@ -124,7 +124,7 @@ final class HealthSyncCursorTests: XCTestCase {
         health.sleep=[Self.night]; RepoStubURLProtocol.respond(Self.server())
         _ = try await repo.syncHealth(session())
         let req=try XCTUnwrap(RepoStubURLProtocol.requests(pathSuffix:"/sleep-entries",method:"POST").first)
-        let body=try JSONDecoder().decode(SleepEntryCreate.self,from:try XCTUnwrap(req.httpBody))
+        let body=try JSONDecoder().decode(SleepEntryCreate.self,from:try XCTUnwrap(req.body))
         XCTAssertNil(body.duration_min); XCTAssertEqual("unknown",body.duration_basis)
     }
 

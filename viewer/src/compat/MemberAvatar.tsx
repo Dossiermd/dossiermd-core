@@ -26,6 +26,8 @@ export function MemberAvatar(props: {
   name: string;
   hasPhoto?: boolean;
   className?: string;
+  /** The name is written beside it, so screen readers skip the avatar. */
+  decorative?: boolean;
 }) {
   const { rows } = useDataset("members");
   const [brokenPath, setBrokenPath] = useState<string | null>(null);
@@ -36,12 +38,12 @@ export function MemberAvatar(props: {
     ? safeArchiveTarget(member.photo_path, "photo") : null;
 
   if (!path || path === brokenPath) {
-    return <GeneratedAvatar name={props.name} className={props.className} />;
+    return <GeneratedAvatar name={props.name} className={props.className} decorative={props.decorative} />;
   }
   return (
     <img
       src={path}
-      alt={props.name}
+      alt={props.decorative ? "" : props.name}
       // A file the archive lists but doesn't carry (a partial copy) must not leave a broken
       // image icon where a face should be.
       onError={() => setBrokenPath(path)}

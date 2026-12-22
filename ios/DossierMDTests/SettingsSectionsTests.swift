@@ -83,7 +83,8 @@ import CoreGraphics
         defer { h.close() }
         try await h.activate("Menu"); try await h.activate("Settings"); try await h.activate("Advanced")
         try await h.assertText("Codes identify conditions and tests consistently. Most people can leave this unchanged.")
-        try await h.assertText("Medical code preferences")
+        // The card's title and its chip group share the name; the chips are the control.
+        try await h.assertText("ICD-10")
     }
     func testPlanHasNoExternalPurchaseAction() async throws {
         let h = try await SettingsShellHarness.open(usageCase: "family", hidden: [])

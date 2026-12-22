@@ -26,7 +26,10 @@ misconfigurations:
     statement: >-
       The file only holds the scanner's version for Dependabot. Nothing builds an image from it.
   - id: DS-0002
-    paths: ["deploy/edge/Dockerfile"]
+    paths: ["Dockerfile"]
     statement: >-
-      The edge image names no USER. Caddy binds ports 80 and 443 and writes its certificate
-      volumes as root, and the Compose files drop every capability except binding those ports.
+      Two targets of the root Dockerfile run as root. The edge image names no USER: Caddy binds
+      ports 80 and 443 and writes its certificate volumes as root, and the Compose files drop
+      every capability except binding those ports. The quick-start server image starts its
+      supervisor as root, which runs each part under its own user and keeps only SETUID, SETGID
+      and KILL. The api image and every other target run as appuser.

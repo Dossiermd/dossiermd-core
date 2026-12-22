@@ -521,7 +521,7 @@ test("the created panel never overflows at 320/390/670/768 px, at 200% text, or 
         failures.push(`${name}: first offender ${offender.tag}.${offender.classes} ${offender.scroll}>${offender.client}; ` +
           `overflowing: ${JSON.stringify(sticking)}`);
       }
-      // The page BEHIND the modal is measured too and reported separately (pageOverflow below).
+      // The page BEHIND the modal is measured too and must not scroll sideways either.
       if (doc.scroll > doc.viewport + 1) pageOverflow.push(`${name}: documentElement ${doc.scroll}>${doc.viewport} ${doc.wide.join(" ")}`);
       const copy = dialog.getByRole("button", { name: "Copy Link", exact: true });
       await copy.scrollIntoViewIfNeeded();
@@ -545,6 +545,7 @@ test("the created panel never overflows at 320/390/670/768 px, at 200% text, or 
   await panel.screenshot({ path: testInfo.outputPath("doctor-created-670box.png") });
   writeFileSync(testInfo.outputPath("page-overflow.json"), JSON.stringify(pageOverflow, null, 2));
   expect(failures).toEqual([]);
+  expect(pageOverflow).toEqual([]);
 
   // Keyboard: Tab reaches Copy Link, Enter copies the FULL url and announces it; no request.
   const copy = dialog.getByRole("button", { name: "Copy Link", exact: true });

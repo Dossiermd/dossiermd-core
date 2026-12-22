@@ -929,22 +929,35 @@ async def test_unavailable_network_keeps_login_account_budget(
 async def test_patient_and_operator_signin_mail_uses_the_whole_identity_line(
     monkeypatch, source, ip, expected
 ):
+    from starlette.requests import Request
+
     from app.api import admin_auth
 
     identity = ratelimit.ClientIdentity(ip, source, ip is not None)
-    for module, send, extra in (
-        (
-            auth_api,
-            auth_api._send_signin_email,
-            {"label": "test device", "secure_url": "https://example.test/secure-account#token=t"},
-        ),
-        (admin_auth, admin_auth._send_admin_signin_email, {"ua": "test browser"}),
-    ):
+    monkeypatch.setattr(admin_auth, "client_identity", lambda request: identity)
+
+    async def patient():
+        await auth_api._send_signin_email(
+            "owner@example.com",
+            when="now",
+            ip_line=ratelimit.identity_ip_line(identity),
+            label="test device",
+            secure_url="https://example.test/secure-account#token=t",
+        )
+
+    async def operator():
+        admin_auth._spawn_security_email(
+            Request({"type": "http", "headers": []}),
+            "owner@example.com",
+            subject="Sign-in",
+            event="Someone signed in.",
+        )
+        await asyncio.gather(*admin_auth._BG_EMAIL_TASKS)
+
+    for module, send in ((auth_api, patient), (admin_auth, operator)):
         mailer = AsyncMock()
         monkeypatch.setattr(module, "send_email", mailer)
-        await send(
-            "owner@example.com", when="now", ip_line=ratelimit.identity_ip_line(identity), **extra
-        )
+        await send()
         text = mailer.call_args.kwargs["text"]
         assert f"\n{expected}\n" in text
         assert "IP: None" not in text and "IP: IP unavailable" not in text

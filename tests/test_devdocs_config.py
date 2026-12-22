@@ -125,7 +125,9 @@ def _other_readers() -> set[str]:
     for folder in ("parser_runner", "restore_runner"):
         paths += (ROOT / folder).glob("*.py")
     names = set(_env_reads(paths))
-    names |= set(re.findall(r"\bENV (DM_[A-Z0-9_]+)=", (ROOT / "Dockerfile").read_text()))
+    # An ENV line may set several names, one per continuation line.
+    for env in re.findall(r"^ENV (.*?[^\\])$", (ROOT / "Dockerfile").read_text(), re.M | re.S):
+        names |= set(re.findall(r"(?:^|\s)(DM_[A-Z0-9_]+)=", env))
     return names
 
 

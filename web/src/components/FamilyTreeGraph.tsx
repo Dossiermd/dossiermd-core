@@ -437,10 +437,11 @@ function NodeCard({
             "size-9 text-xs",
             isRoot && !node.hasPhoto && "bg-primary text-primary-foreground",
           )}
+          decorative
         />
       ) : (
         // A relative who lives only in another unit — no photo we can fetch here.
-        <GeneratedAvatar name={node.display_name} className="size-9 text-xs" />
+        <GeneratedAvatar name={node.display_name} className="size-9 text-xs" decorative />
       )}
       <div className="min-w-0">
         <p className="truncate text-sm font-medium leading-tight">

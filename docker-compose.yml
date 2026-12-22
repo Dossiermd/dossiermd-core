@@ -460,7 +460,7 @@ services:
   edge:
     build:
       context: .
-      dockerfile: deploy/edge/Dockerfile
+      target: edge
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
