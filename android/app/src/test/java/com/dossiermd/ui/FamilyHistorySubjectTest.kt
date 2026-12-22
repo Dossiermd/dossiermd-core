@@ -79,7 +79,7 @@ class FamilyHistorySubjectTest {
         val repo = api.repository()
         compose.renderScreen { FamilyHistoryScreen(repo, testSession(), subjectMemberId = "mem-2", onOpenRelative = { r, s -> opened = r to s }) }
         compose.awaitText("Tom Ellison")
-        compose.awaitText("MAYA ELLISON") // the eyebrow names a non-self subject
+        compose.awaitText("Maya Ellison") // the eyebrow names a non-self subject
         assertTrue(roots("$base/family-history").all { it == "mem-2" } && roots("$base/family-history").isNotEmpty())
         assertTrue(roots("$base/tree").all { it == "mem-2" } && roots("$base/tree").isNotEmpty())
         compose.onNodeWithText("Tom Ellison").performClick()

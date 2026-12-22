@@ -75,7 +75,8 @@ belong to the user running the command and not be writable by group or others, a
 must not exist yet. After that, a `super_admin` can add operator accounts in the console, but a new
 operator can enrol a passkey only with a code issued on the command line: `issue-admin-enrollment`
 and `reset-admin-factor` issue codes for an operator with no passkey or a lost one. There is no way
-to create an operator from environment variables. Steps are in [Create an operator account](../../how-to/self-hosting/create-an-operator-account.md).
+to create an operator from environment variables. An operator who can already sign in manages their
+own password and further passkeys in the console, as described below. Steps are in [Create an operator account](../../how-to/self-hosting/create-an-operator-account.md).
 
 ### Roles and step-up
 
@@ -96,13 +97,31 @@ yields a single-use receipt, valid for at most five minutes and bound to its pur
 answers `403 operator_step_up_required`, never `401`, so it does not end the session. Each purpose
 names the lowest role allowed to use it.
 
+### An operator's own password and passkeys
+
+Every role has a **Your account** page
+([`app/services/admin_account.py`](gh:app/services/admin_account.py)). Each change there needs a
+fresh receipt of its own, and an operator can reach only their own account.
+
+- **Changing the password** also needs the current password. It ends every session of that operator,
+  including the one that made the change.
+- **Adding a passkey** keeps existing sessions. The confirmation comes from a passkey the operator
+  already has, so a stolen session cannot add one. An operator can have up to 10 passkeys and sign
+  in with any of them.
+- **Removing a passkey** must be confirmed with a different passkey, and ends every session. The last
+  passkey cannot be removed.
+
+Each change is written to the audit log, appears in the operator's security notices and is emailed
+to them when email is set up. With security monitoring on, it also raises an alert. A super admin
+can still set another operator's password on the **Admins** page, but not their own.
+
 ## What the console shows, and what it does not
 
 The console never receives a family data key or decrypted family data. A few console actions make
 the server decrypt on its own, such as rebuilding a family's search index, but what is decrypted
 stays on the server. One setting does change where decrypted data goes: a `super_admin`, after a
 fresh passkey step-up, can change the provider address that assistant chat and meal-photo estimates
-are sent to ([`put_ai_settings`](gh:app/api/admin.py#L1523)). An address outside the installation is
+are sent to ([`put_ai_settings`](gh:app/api/admin.py#L1578)). An address outside the installation is
 accepted only when `DM_AI_EXTERNAL_ENABLED` is on, and under the shipped Compose file the `ai`
 sidecar still has no route to it unless the operator changes the network
 (see [AI features and where data goes](ai-and-data-egress.md#where-the-models-run)).

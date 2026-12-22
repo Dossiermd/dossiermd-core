@@ -18,12 +18,12 @@ from typing import Any, Literal
 from uuid import uuid4
 
 import httpx
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import and_, case, func, not_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.admin_auth import account_out
+from app.api.admin_auth import _STEP_UP_REFUSAL, StepUpReceipt, account_out
 from app.audit.log import audit_entry_fields, record_audit
 from app.config import get_settings
 from app.db import get_session
@@ -151,14 +151,6 @@ async def _count(session: AsyncSession, model: type[Any], *where: Any) -> int:
 
 
 # The fresh operator step-up every privileged mutation consumes.
-StepUpReceipt = Header(
-    default=None,
-    alias=admin_factors.STEP_UP_HEADER,
-    description="One-use operator step-up receipt for exactly this action and target.",
-)
-_STEP_UP_REFUSAL: dict[int | str, dict[str, Any]] = {
-    403: {"model": AuditErrorOut, "description": "Fresh operator step-up required"}
-}
 
 
 async def _consume_step_up(
@@ -1053,7 +1045,12 @@ async def update_admin(
 ) -> AdminAccountOut:
     """Edit an operator (name/role/active/password). Super-admin + fresh step-up. You can't
     deactivate or demote your own account (no self-lockout). A role, activation or password
-    change revokes every chain, pending proof and capability of that operator."""
+    change revokes every chain, pending proof and capability of that operator. Your own
+    password changes only through ``POST /admin/auth/password``, which asks for the current one."""
+    if req.password is not None and admin_id == current.admin.id:
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST, "change your own password on the Your account page"
+        )
     if req.password is not None:
         # Screened against the target's own email and (new or stored) name.
         named = (

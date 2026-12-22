@@ -383,7 +383,7 @@ class RecordsScreenActionsTest {
         compose.capture("screen-care-team")
 
         compose.shows("Dr Amara Okafor")
-        compose.shows("ENDOCRINOLOGY")
+        compose.shows("Endocrinology")
         compose.onNodeWithText("Add provider", substring = false).assertIsDisplayed()
     }
 
