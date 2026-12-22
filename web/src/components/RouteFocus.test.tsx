@@ -12,7 +12,7 @@ function Harness() {
   const navigate = useNavigate();
   const [ready, setReady] = useState(false);
   const [revision, setRevision] = useState(0);
-  const { requestHeadingFocus, deferHeadingFocus } = useRouteFocus();
+  const { requestHeadingFocus, deferHeadingFocus, discardHeadingFocus } = useRouteFocus();
   const release = useRef<((discard?: boolean) => void) | null>(null);
   return <>
     <button onClick={() => navigate("/next")}>Next</button>
@@ -24,6 +24,7 @@ function Harness() {
     <button onClick={() => { release.current = deferHeadingFocus(); navigate("/next"); }}>Open routed editor</button>
     <button onClick={() => release.current?.()}>Release navigation</button>
     <button onClick={() => release.current?.(true)}>Final editor close</button>
+    <button onClick={discardHeadingFocus}>Dialog returned focus</button>
     <button onClick={() => setReady(true)}>Resolve heading</button>
     <button onClick={() => setRevision(v => v + 1)}>Background refresh</button>
     <input aria-label="Draft" />
@@ -105,6 +106,16 @@ describe("route focus", () => {
     expect(screen.queryByRole("heading", { name: "Health record" })).toBeNull();
   });
 
+  it("follows a late heading after a dialog returned focus to the shell fallback", async () => {
+    setup();
+    fireEvent.click(screen.getByRole("button", { name: "Delayed" }));
+    const fallback = await screen.findByRole("heading", { name: "Health record" });
+    await waitFor(() => expect(document.activeElement).toBe(fallback));
+    // The launcher is gone, so the closing dialog put focus on the fallback and dropped the queue.
+    fireEvent.click(screen.getByRole("button", { name: "Dialog returned focus" }));
+    fireEvent.click(screen.getByRole("button", { name: "Resolve heading" }));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Loaded page" })));
+  });
   it("leaves a focused draft alone on query-only navigation and background updates", async () => {
     setup();
     const draft = screen.getByRole("textbox"); draft.focus();

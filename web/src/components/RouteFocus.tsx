@@ -87,9 +87,11 @@ export function RouteFocusProvider({ children, regionRef }: {
   const discardHeadingFocus = useCallback(() => { pending.current = false; waitingOnHeading.current = false; }, []);
   const register = useCallback((node: HTMLHeadingElement | null, previous: HTMLHeadingElement | null) => {
     if (!node && headingRef.current !== previous) return;
-    // A slow route may replace the fallback, but must not steal a draft's new focus.
-    if (node && waitingOnHeading.current) {
-      pending.current = document.activeElement === shellHeading.current;
+    // A slow route may replace the fallback, but must not steal a draft's new focus. A dialog that
+    // closed before the page's heading arrived may have put focus on the fallback too.
+    const onFallback = !!shellHeading.current && document.activeElement === shellHeading.current;
+    if (node && (waitingOnHeading.current || onFallback)) {
+      pending.current = onFallback;
       waitingOnHeading.current = false;
     }
     headingRef.current = node;
