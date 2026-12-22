@@ -15,14 +15,17 @@ every lock, transaction and row is real.
 from __future__ import annotations
 
 import asyncio
+import base64
 import secrets
 import sys
+import uuid
 
 import pytest
 from sqlalchemy import select, text, update
 
 from app.models.family import Family
 from app.models.family_key import FamilyKey
+from app.models.user import User
 from app.security import locks
 from app.security.boundary import CUSTODY_TNO_V3, open_family_cipher
 from app.security.kms import KMSBusy, LocalKMS, get_kms
@@ -153,17 +156,20 @@ async def test_a_refusal_under_the_family_lock_releases_it_for_a_contender(
 
 
 class _Refusing:
-    """The configured LocalKMS, refusing (KMSBusy 60) every ``every``-th call, or every call
-    once ``permanent`` — the only thing injected."""
+    """The configured LocalKMS, refusing (KMSBusy 60) every ``every``-th call, or every
+    family-key call after ``permanent_after`` of them — the only thing injected. Credentials
+    left by other tests on the shared lane are opened first and don't count towards it."""
 
     def __init__(self, inner, *, every: int = 3, max_refusals: int = 3) -> None:
         self._inner, self.every, self.calls, self.refusals = inner, every, 0, 0
+        self.family_calls = 0
         self.max_refusals = max_refusals  # bounded, so a busy shared lane meets the deadline
         self.permanent_after: int | None = None
 
-    def _gate(self) -> None:
+    def _gate(self, aad: bytes) -> None:
         self.calls += 1
-        if (self.permanent_after is not None and self.calls > self.permanent_after) or (
+        self.family_calls += aad.startswith(b"family:")
+        if (self.permanent_after is not None and self.family_calls > self.permanent_after) or (
             self.calls % self.every == 0 and self.refusals < self.max_refusals
         ):
             self.refusals += 1
@@ -173,11 +179,11 @@ class _Refusing:
         return getattr(self._inner, name)
 
     async def unwrap_async(self, wrapped, *, aad, **kwargs):
-        self._gate()
+        self._gate(aad)
         return await self._inner.unwrap_async(wrapped, aad=aad)
 
     async def wrap_async(self, dek, *, aad, **kwargs):
-        self._gate()
+        self._gate(aad)
         return await self._inner.wrap_async(dek, aad=aad)
 
 
@@ -249,6 +255,18 @@ async def test_a_terminal_refusal_keeps_every_uncommitted_wrap_under_the_old_key
         for _ in range(2):
             await seed_crypto_family(setup)
             await setup.commit()
+        # Credentials are opened before any family moves, so one is always there to open.
+        user_id = uuid.uuid4()
+        secret = get_kms().wrap(b"totp-secret", aad=f"totp:{user_id}".encode())
+        setup.add(
+            User(
+                id=user_id,
+                email=f"{user_id}@example.com",
+                display_name="Synthetic",
+                totp_secret=base64.b64encode(secret).decode(),
+            )
+        )
+        await setup.commit()
     original = get_kms()
     before = await _wraps(pg_race)
     old = _Refusing(original, every=10**9)
