@@ -461,8 +461,8 @@ function UnitNote({
 
 /**
  * Centred value card for one included reading; the server-resolved flag travels with it.
- * The date is the civil `collected_on`: the chart point's `measured_at` is a zoneless
- * `T00:00:00` datetime, which the strict formatter refuses ("Date unavailable").
+ * The date is the civil `collected_on`; the chart point's `measured_at` is an instant (noon in the
+ * display zone).
  */
 function SinglePointCard({
   analyte,
