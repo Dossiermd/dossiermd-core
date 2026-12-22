@@ -120,7 +120,7 @@ import {
 } from "@/lib/workouts";
 import type { WorkoutGoal, WorkoutPlan, WorkoutPlanCreate, WorkoutRoutine } from "@/lib/types";
 import { measurementFetchBounds, measurementContains, rangeDays, type TimeRangeSel } from "@/lib/timeRange";
-import { cn, effectiveTimeZone, formatDate, today as todayIso } from "@/lib/utils";
+import { civilNoonIso, cn, effectiveTimeZone, formatDate, today as todayIso } from "@/lib/utils";
 import { useAuth } from "@/providers/AuthProvider";
 import { useUnit } from "@/providers/UnitProvider";
 
@@ -1584,6 +1584,7 @@ function SportBreakdownCard({ sessions }: { sessions: WorkoutSession[] }) {
 }
 
 function ExerciseProgressCard({ sessions }: { sessions: WorkoutSession[] }) {
+  const formatContext = useFormatPreferences();
   const { user } = useAuth();
   const unitSystem: UnitSystem = user?.unit_system === "imperial" ? "imperial" : "metric";
   const unit = weightUnitLabel(unitSystem);
@@ -1607,7 +1608,7 @@ function ExerciseProgressCard({ sessions }: { sessions: WorkoutSession[] }) {
         metric_type: "other",
         custom_metric: active,
         unit: prs?.hasWeight ? unit : null,
-        measured_at: `${p.date}T12:00:00`,
+        measured_at: civilNoonIso(p.date),
         value: prs?.hasWeight ? kgToDisplay(p.e1rm, unitSystem) : p.topReps,
         value2: null,
         notes: null,
@@ -1615,7 +1616,7 @@ function ExerciseProgressCard({ sessions }: { sessions: WorkoutSession[] }) {
         source_id: null,
         source_label: null,
       })),
-    [progression, prs, active, unit, unitSystem],
+    [progression, prs, active, unit, unitSystem, formatContext],
   );
 
   // Trend-delta chip: latest est-1RM (or top reps), tinted by change vs a month-scale

@@ -198,6 +198,7 @@ it("keeps one band, and no note, when every result shares one range", () => {
   ]);
   expect(bandRects(container)).toHaveLength(1);
   expect(whiskers(container)).toHaveLength(0);
+  expect(container.innerHTML).not.toContain("Date unavailable");
   expect(screen.getByText(/^reference range 3\.5–5\.1 mmol\/L$/)).toBeTruthy();
   expect(screen.queryByText(RANGES_DIFFER_NOTE)).toBeNull();
 });

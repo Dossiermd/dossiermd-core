@@ -50,7 +50,7 @@ import {
 import { readState, sectionReadError } from "@/lib/readState";
 import { inRange, rangeBounds, TIME_RANGE_PRESETS, type TimeRangeSel } from "@/lib/timeRange";
 import type { AnalyteCatalogEntry, LabPanel, Measurement, Member, ResultFlag } from "@/lib/types";
-import { cn, formatDate } from "@/lib/utils";
+import { civilNoonIso, cn, formatDate } from "@/lib/utils";
 
 export function LabResultsCard({ familyId, member }: { familyId: string; member: Member }) {
   const qc = useQueryClient();
@@ -222,6 +222,7 @@ export function LabTrendBox({
    *  family-unit owner check here would expose another person's private lanes. */
   isSelf?: boolean;
 }) {
+  useFormatPreferences();
   const [analyte, setAnalyte] = useState<string>("");
   const activeAnalyte = present.includes(analyte) ? analyte : (present[0] ?? "");
 
@@ -256,7 +257,7 @@ export function LabTrendBox({
       member_id: memberId,
       metric_type: activeAnalyte as Measurement["metric_type"],
       unit: plotUnit,
-      measured_at: `${p.collected_on}T00:00:00`,
+      measured_at: civilNoonIso(p.collected_on),
       value: v,
       value2: null,
       notes: null,

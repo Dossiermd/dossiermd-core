@@ -368,7 +368,7 @@ describe("record explanation flow", () => {
     expect((screen.getByRole("checkbox", { name: /Title/ }) as HTMLInputElement).checked).toBe(true);
   });
 
-  it.each(["family", "account", "wipe"])("clears feature cache after the panel closes at a %s boundary and fences late completion", async (boundary) => {
+  it.each(["family", "account"])("clears feature cache after the panel closes at a %s boundary and fences late completion", async (boundary) => {
     const user = userEvent.setup();
     const { queryClient, rerenderButton } = renderButton();
     await user.click(await screen.findByRole("button", { name: "Understand this record" }));
@@ -381,11 +381,8 @@ describe("record explanation flow", () => {
     const mutation = queryClient.getMutationCache().build(queryClient, { mutationKey: ["record-explanations", source.family_id], mutationFn: () => late.promise });
     const mutating = mutation.execute(undefined);
     expect(queryClient.getQueryCache().getAll().some((q) => q.queryKey[0] === "record-explanations")).toBe(true);
-    if (boundary === "wipe") window.dispatchEvent(new Event("dm-local-phi-cleared"));
-    else {
-      if (boundary === "account") authUserId = "user-b";
-      rerenderButton({ familyId: boundary === "family" ? "family-b" : source.family_id });
-    }
+    if (boundary === "account") authUserId = "user-b";
+    rerenderButton({ familyId: boundary === "family" ? "family-b" : source.family_id });
     await waitFor(() => expect(queryClient.getQueryCache().getAll().filter((q) => q.queryKey[0] !== "feature-flags").map((q) => q.queryKey)).toEqual([["unrelated", source.family_id]]));
     expect(queryClient.getMutationCache().getAll()).toHaveLength(0);
     late.resolve("late private value");
@@ -393,6 +390,20 @@ describe("record explanation flow", () => {
     expect(queryClient.getQueryCache().getAll().filter((q) => q.queryKey[0] !== "feature-flags").map((q) => q.queryKey)).toEqual([["unrelated", source.family_id]]);
     expect(queryClient.getMutationCache().getAll()).toHaveLength(0);
     expect(screen.queryByText("late private value")).toBeNull();
+  });
+
+  it("drops feature mutations at a session boundary and leaves the queries to the app-wide clear", async () => {
+    const { queryClient } = renderButton();
+    const cancelQueries = vi.spyOn(queryClient, "cancelQueries");
+    const late = deferred<string>();
+    const mutation = queryClient.getMutationCache().build(queryClient, { mutationKey: ["record-explanations", source.family_id], mutationFn: () => late.promise });
+    const mutating = mutation.execute(undefined);
+    window.dispatchEvent(new Event("dm-local-phi-cleared"));
+    expect(queryClient.getMutationCache().getAll()).toHaveLength(0);
+    expect(cancelQueries).not.toHaveBeenCalled();
+    late.resolve("late private value");
+    await mutating;
+    expect(queryClient.getMutationCache().getAll()).toHaveLength(0);
   });
 
   it("cancels source and derived-result reads when the panel unmounts", async () => {

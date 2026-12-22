@@ -1,7 +1,7 @@
 import { measurementForComputation } from "./units";
 import { measurementSourceLabel } from "@/lib/schedule";
 import type { Measurement, SleepEntry } from "@/lib/types";
-import { today as todayIso, zonedHhmm } from "@/lib/utils";
+import { civilNoonIso, today as todayIso, zonedHhmm } from "@/lib/utils";
 
 // Shared sleep analytics — used by both the Sleep page and the person-page Sleep
 // card so the math lives in exactly one place. Everything is computed client-side
@@ -606,7 +606,7 @@ export function sleepChartData(entries: SleepEntry[], metric: SleepMetric): Meas
       metric_type: "other" as const,
       custom_metric: `sleep_${metric.key}`,
       unit: metric.unit,
-      measured_at: `${e.night_of}T00:00:00`,
+      measured_at: civilNoonIso(e.night_of),
       value: metric.toChart(v),
       value2: null,
       notes: null,
