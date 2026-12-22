@@ -127,6 +127,7 @@ import UIKit
                 let body = request.url!.path.hasSuffix("/members") ? #"[{"id":"m1","display_name":"Maya","is_self":true}]"# : request.httpMethod == "PATCH" ? fixture : request.url!.path.hasSuffix("/sleep-entries") ? "[" + fixture + "]" : "[]"
                 return .init(status: 200, contentType: "application/json", body: body)
             }
+            CreateSubmitStore.shared.clearAll() // the refused night is kept for review, and would open the next form locked
             let host = DecimalFormHost(SleepScreen(repo: repo, session: session, preselectMemberId: "m1", openLogger: true))
             defer { host.close() }
             try await host.activate("Save"); try await host.activate("Edit night")
@@ -274,6 +275,7 @@ import UIKit
                 let body = request.url!.path.hasSuffix("/members") ? #"[{"id":"m1","display_name":"Maya","is_self":true}]"# : request.httpMethod == "PATCH" ? fixture : request.url!.path.hasSuffix("/sleep-entries") ? "[" + fixture + "]" : "[]"
                 return .init(status: 200, contentType: "application/json", body: body)
             }
+            CreateSubmitStore.shared.clearAll() // the refused night is kept for review, and would open the next form locked
             let host = DecimalFormHost(SleepScreen(repo: repo, session: session, preselectMemberId: "m1", openLogger: true))
             defer { host.close() }
             try await host.activate("Save"); try await host.activate("Edit night")

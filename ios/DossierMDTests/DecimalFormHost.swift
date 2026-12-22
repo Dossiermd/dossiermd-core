@@ -116,7 +116,8 @@ import UIKit
     }
 
     func paste(_ text: String, into field: UITextField, file: StaticString = #filePath, line: UInt = #line) async throws {
-        XCTAssertTrue(field.becomeFirstResponder())
+        // A form that has just saved keeps its fields locked until the answer is applied.
+        try await waitFor(file: file, line: line) { field.isEnabled && field.becomeFirstResponder() }
         if !keyboardShown {
             // The first focus brings the keyboard up and redraws the form; text pasted before that is lost.
             keyboardShown = true

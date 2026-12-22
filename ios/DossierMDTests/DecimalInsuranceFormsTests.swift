@@ -54,6 +54,7 @@ import UIKit
     // DECIMAL_FORM_CASE D22.oopMax
     // DECIMAL_FORM_CASE D22.premium
     func testPolicyCommaAndDotReachTheRealSaveMalformedNonblankBlocksTheRealSaveAndBlankKeepsExistingMeaning() async throws {
+        executionTimeAllowance = 600 // every amount × every vector, for a new record and an edit
         var saved: [[String: Any]] = []
         for editing in [false, true] {
         let existing = editing ? try JSONDecoder().decode(InsurancePolicyOut.self, from: Data(#"{"id":"p","insurer":"Synthetic insurer","deductible":0.0000001,"out_of_pocket_max":0.0000001,"premium":0.0000001,"currency":"GBP"}"#.utf8)) : nil
@@ -76,6 +77,7 @@ import UIKit
     // DECIMAL_FORM_CASE D23.insurerPaid
     // DECIMAL_FORM_CASE D23.patientOwes
     func testClaimCommaAndDotReachTheRealSaveMalformedNonblankBlocksTheRealSaveAndBlankKeepsExistingMeaning() async throws {
+        executionTimeAllowance = 600 // every amount × every vector, for a new record and an edit
         var saved: [[String: Any]] = []
         for editing in [false, true] {
         let existing = editing ? try JSONDecoder().decode(InsuranceClaimOut.self, from: Data(#"{"id":"c","status":"submitted","billed_amount":0.0000001,"allowed_amount":0.0000001,"insurer_paid":0.0000001,"patient_owes":0.0000001,"currency":"GBP"}"#.utf8)) : nil
@@ -95,6 +97,7 @@ import UIKit
     // DECIMAL_FORM_CASE D24.amount
     // DECIMAL_FORM_CASE D24.reimbursed
     func testExpenseCommaAndDotReachTheRealSaveMalformedNonblankBlocksTheRealSaveAndBlankKeepsExistingMeaning() async throws {
+        executionTimeAllowance = 600 // every amount × every vector, for a new record and an edit
         var saved: [[String: Any]] = []
         for editing in [false, true] {
         let existing = editing ? try JSONDecoder().decode(MedicalExpenseOut.self, from: Data(#"{"id":"e","expense_date":"2026-10-01","category":"copay","amount":0.0000001,"reimbursable":false,"reimbursed_amount":0.0000001,"currency":"GBP"}"#.utf8)) : nil
