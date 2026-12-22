@@ -772,6 +772,12 @@ typealias FlowLayout = FlowRowLayout
 struct FlowRowLayout: Layout {
     var spacing: CGFloat = 8
 
+    /// A child keeps its own size unless it is wider than the row, where it gets the row's width: a
+    /// long label at the largest text sizes wraps instead of running past the edge.
+    private func proposal(_ sub: LayoutSubview, in maxWidth: CGFloat) -> ProposedViewSize {
+        sub.sizeThatFits(.unspecified).width <= maxWidth ? .unspecified : ProposedViewSize(width: maxWidth, height: nil)
+    }
+
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let maxWidth = proposal.width ?? .infinity
         var x: CGFloat = 0
@@ -779,7 +785,7 @@ struct FlowRowLayout: Layout {
         var rowHeight: CGFloat = 0
         var widest: CGFloat = 0
         for sub in subviews {
-            let size = sub.sizeThatFits(.unspecified)
+            let size = sub.sizeThatFits(self.proposal(sub, in: maxWidth))
             if x > 0, x + size.width > maxWidth {
                 x = 0
                 y += rowHeight + spacing
@@ -797,13 +803,14 @@ struct FlowRowLayout: Layout {
         var y = bounds.minY
         var rowHeight: CGFloat = 0
         for sub in subviews {
-            let size = sub.sizeThatFits(.unspecified)
+            let fit = self.proposal(sub, in: bounds.width)
+            let size = sub.sizeThatFits(fit)
             if x > bounds.minX, x + size.width > bounds.maxX {
                 x = bounds.minX
                 y += rowHeight + spacing
                 rowHeight = 0
             }
-            sub.place(at: CGPoint(x: x, y: y), proposal: .unspecified)
+            sub.place(at: CGPoint(x: x, y: y), proposal: fit)
             x += size.width + spacing
             rowHeight = max(rowHeight, size.height)
         }

@@ -301,6 +301,27 @@ class RecordsScreenActionsTest {
         compose.onNodeWithText("Schedule", substring = false).performScrollTo().assertIsDisplayed()
     }
 
+    @Test
+    fun screeningForSomeoneWhoHasDiedShowsWhatWasDoneAndPlansNothing() {
+        api.strict()
+            .on("$base/members", members.replace("\"birth_date\"", "\"is_deceased\":true,\"deceased_on\":\"2024-05-01\",\"birth_date\""))
+            .onQuery(
+                "$base/events", mapOf("start" to "1900-01-01"),
+                """[{"id":"ev-1","member_id":"mem-1","event_type":"screening","title":"Bowel cancer screening","scheduled_for":"2020-03-01","completed_on":"2020-03-02","status":"completed"}]""",
+            )
+            // A plan would be withheld without family history; past results don't need it.
+            .on("$base/members/mem-1/hereditary-risk", "{}", 503)
+        compose.renderScreen {
+            ScreeningScreen(api.repository(), testSession(), preselectMemberId = "mem-1")
+        }
+        compose.awaitText("Robert Ellison has died.")
+        compose.onNodeWithText("Bowel cancer screening", substring = false).assertExists()
+        compose.onNodeWithText("Done · last done", substring = true).assertExists()
+        for (absent in listOf("next suggested", "Schedule", "Dental check-up", "Not currently suggested", "Details & scheduling")) {
+            compose.onNodeWithText(absent, substring = true).assertDoesNotExist()
+        }
+    }
+
     // -----------------------------------------------------------------------------------
     // Insurance — the empty state offers Add policy without opening a disclosure
     // -----------------------------------------------------------------------------------
@@ -403,6 +424,6 @@ class RecordsScreenActionsTest {
         compose.capture("screen-immunisations")
 
         compose.shows("Immunisations")
-        compose.shows("Overdue")
+        compose.shows("No record")
     }
 }
