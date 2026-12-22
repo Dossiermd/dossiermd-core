@@ -102,14 +102,14 @@ service to unwrap its key for each job.
 
 For the work that matters most, the arq job is only a **wake-up call**. The truth is a row in
 PostgreSQL, written in the same transaction as the change that caused it. If Redis loses the job,
-a sweep finds the row and enqueues it again. Export jobs are the exception: they have a durable
-row but no re-enqueue sweep.
+a sweep finds the row and enqueues it again. Export jobs are the exception: their sweep
+enqueues nothing. It ends a job whose process has stopped, and the person starts it again.
 
 | Work | Durable record | Wake-up job | Backstop sweep |
 | --- | --- | --- | --- |
 | Document parsing, OCR and record explanations | `ai_jobs` row | `ai_queue_wake` | `ai_queue_sweep`, every 5 minutes |
 | Malware scanning | the file's `scan_status = pending` | `scan_file_job` | `scan_sweep`, every 2 minutes |
-| Exports, backups and archive imports | `export_jobs` row | `build_export_job` | None; `prune_export_jobs_job` only expires finished files |
+| Exports, backups and archive imports | `export_jobs` row | `build_export_job` | `end_stale_exports_job`, every 5 minutes: a running job that has given no sign of life for 15 minutes fails, and an import's uploaded file is deleted |
 | Erasure | `erasure_requests` row | `erasure_wake` | `erasure_sweep`, every minute |
 
 The AI queue in [`app/services/ai_queue.py`](gh:app/services/ai_queue.py) claims rows with

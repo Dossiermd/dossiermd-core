@@ -25,6 +25,7 @@ from app.models.export_job import ExportJob
 from app.models.family import Family, FamilyMember
 from app.models.feature_flag import FeatureFlag
 from app.models.record import MedicalRecord
+from app.models.user import User
 from app.security.kms import KMSBusy
 from app.security.worker_ticket import WorkerTicketError
 from app.services import export_jobs
@@ -1166,7 +1167,214 @@ def test_every_export_job_error_writer_is_reviewed():
         ("app/services/export_jobs.py", "BUILD_BUSY_ERROR"),
         # POLICY_DENIED / kms_busy, else _import_failure_code: quota / archive codes / export_failed
         ("app/services/export_jobs.py", "("),
+        ("app/services/export_jobs.py", '"export_failed"'),  # end_stale_exports
         ("app/services/export_jobs.py", "BUILD_BUSY_ERROR"),
         ("app/services/export_jobs.py", "("),  # export_authorization_changed / POLICY_DENIED
         ("app/services/recovery/registry.py", "RECOVERY_CANCELLED, expires_at=past),"),
     ]
+
+
+# --- A job whose process stopped, and whose jobs a member sees ------------------
+
+
+async def _job_silent_for(family_id: str, minutes: int, **values) -> uuid.UUID:
+    now = datetime.datetime.now(datetime.UTC)
+    async with db.SessionLocal() as session:
+        job = ExportJob(
+            family_id=uuid.UUID(family_id),
+            status="running",
+            updated_at=now - datetime.timedelta(minutes=minutes),
+            **values,
+        )
+        session.add(job)
+        await session.commit()
+        return job.id
+
+
+@pytest.mark.asyncio
+async def test_a_running_job_whose_process_stopped_is_ended_and_its_source_deleted(
+    client, monkeypatch, tmp_path
+):
+    from app.worker import main as worker
+
+    _, family_id, _ = await _ctx(client, "stale-jobs@example.com")
+    store = FsBlobStore(str(tmp_path))
+    monkeypatch.setattr(export_jobs, "blob_store_for", lambda _backend: store)
+    await store.put("source.zip.enc", b"sealed upload")
+    stale_file = await _job_silent_for(
+        family_id, 16, kind="import", storage_backend="fs", artifact_ref="source.zip.enc"
+    )
+    stale_db = await _job_silent_for(family_id, 16, kind="import", artifact_bytes=b"sealed")
+    stale_archive = await _job_silent_for(family_id, 16, kind="archive")
+    alive = await _job_silent_for(family_id, 14, kind="import", artifact_bytes=b"in use")
+
+    published = []
+
+    async def publish(_redis, family, resource):
+        published.append((str(family), resource))
+
+    monkeypatch.setattr(export_jobs, "publish_change", publish)
+    monkeypatch.setattr(worker, "SessionLocal", db.SessionLocal)
+    assert await worker.end_stale_exports_job({"redis": object()}) == 3
+    async with db.SessionLocal() as session:
+        for job_id in (stale_file, stale_db, stale_archive):
+            job = await _stored_job(session, job_id)
+            assert (job.status, job.error) == ("failed", "export_failed")
+            assert (job.artifact_ref, job.artifact_bytes) == (None, None)
+        job = await _stored_job(session, alive)
+        assert (job.status, job.artifact_bytes) == ("running", b"in use")
+    with pytest.raises(BlobNotFound):
+        await store.get("source.zip.enc")
+    assert published == [(family_id, "exports")]
+    assert await worker.end_stale_exports_job({"redis": object()}) == 0
+
+
+@pytest.mark.asyncio
+async def test_an_ended_import_keeps_its_source_reference_until_cleanup_works(client, monkeypatch):
+    _, family_id, _ = await _ctx(client, "stale-cleanup@example.com")
+    job_id = await _job_silent_for(
+        family_id, 16, kind="import", storage_backend="fs", artifact_ref="source.zip.enc"
+    )
+
+    class Broken:
+        async def delete(self, _ref):
+            raise OSError("synthetic outage")
+
+    monkeypatch.setattr(export_jobs, "blob_store_for", lambda _backend: Broken())
+    now = datetime.datetime.now(datetime.UTC)
+    async with db.SessionLocal() as session:
+        assert await export_jobs.end_stale_exports(session, now=now) == 1
+    async with db.SessionLocal() as session:
+        job = await _stored_job(session, job_id)
+        assert (job.status, job.artifact_ref) == ("failed", "source.zip.enc")
+        assert _utc(job.expires_at) < now + datetime.timedelta(seconds=5)  # the prune retries it
+
+
+@pytest.mark.asyncio
+async def test_a_running_job_records_a_sign_of_life(client, monkeypatch):
+    import asyncio
+
+    _, family_id, _ = await _ctx(client, "alive-job@example.com")
+    job_id = await _job_silent_for(family_id, 16, kind="archive")
+    monkeypatch.setattr(export_jobs, "_BEAT_SECONDS", 0.01)
+
+    async def end_stale() -> int:
+        async with db.SessionLocal() as session:
+            return await export_jobs.end_stale_exports(
+                session, now=datetime.datetime.now(datetime.UTC)
+            )
+
+    with export_jobs._sign_of_life(job_id):
+        await asyncio.sleep(0.3)
+    await asyncio.sleep(0.05)
+    assert await end_stale() == 0
+    async with db.SessionLocal() as session:
+        assert (await session.get(ExportJob, job_id)).status == "running"
+
+
+@pytest.mark.asyncio
+async def test_the_sign_of_life_runs_only_while_the_job_does(client, monkeypatch):
+    import contextlib
+
+    token, family_id, _ = await _ctx(client, "alive-wiring@example.com")
+    await _allow_archive_import(family_id)
+    alive, seen = set(), []
+
+    @contextlib.contextmanager
+    def sign_of_life(job_id):
+        alive.add(job_id)
+        yield
+        alive.discard(job_id)
+
+    async def prepare(*_args, **_kwargs):
+        seen.append(set(alive))
+        raise ValueError("synthetic")
+
+    monkeypatch.setattr(export_jobs, "_sign_of_life", sign_of_life)
+    monkeypatch.setattr(export_jobs, "prepare_portable_import", prepare)
+    job_id = await _queue_import(client, token, family_id, b"synthetic-source")
+    assert seen == [{job_id}] and alive == set()
+
+
+@pytest.mark.asyncio
+async def test_an_import_ended_as_stale_never_lands_afterwards(client, monkeypatch):
+    """A paused process that comes back finds its job ended. The person may have started the
+    import again, so the late one must not add the same people a second time."""
+    t1, u1, s1 = await _ctx(client, "late-source@example.com")
+    await _seed_record(client, t1, u1, s1, "Synthetic record")
+    built = await client.post(
+        f"/families/{u1}/exports",
+        json={"kind": "archive"},
+        headers=await proof_headers(client, _auth(t1), u1),
+    )
+    archive = await client.get(
+        f"/families/{u1}/exports/{built.json()['id']}/download",
+        headers=await proof_headers(client, _auth(t1), u1),
+    )
+    assert archive.status_code == 200, archive.text
+    token, family_id, _ = await _ctx(client, "late-target@example.com")
+    await _allow_archive_import(family_id)
+    real_prepare = export_jobs.prepare_portable_import
+
+    async def ended_meanwhile(*args, **kwargs):
+        prepared = await real_prepare(*args, **kwargs)
+        async with db.SessionLocal() as session:
+            later = datetime.datetime.now(datetime.UTC) + datetime.timedelta(minutes=16)
+            assert await export_jobs.end_stale_exports(session, now=later) == 1
+        return prepared
+
+    monkeypatch.setattr(export_jobs, "prepare_portable_import", ended_meanwhile)
+    job_id = await _queue_import(client, token, family_id, archive.content)
+    async with db.SessionLocal() as session:
+        job = await _stored_job(session, job_id)
+        assert (job.status, job.error, job.result) == ("failed", "export_failed", None)
+        family = uuid.UUID(family_id)
+        for model, expected in ((FamilyMember, 1), (MedicalRecord, 0), (ArchiveImportRecord, 0)):
+            assert expected == await session.scalar(
+                select(func.count()).select_from(model).where(model.family_id == family)
+            )
+
+
+@pytest.mark.asyncio
+async def test_a_members_own_archive_stays_listed_behind_50_newer_jobs_of_others(client):
+    token, family_id, _ = await _ctx(client, "own-archive@example.com")
+    _, other_family, _ = await _ctx(client, "other-archives@example.com")
+    now = datetime.datetime.now(datetime.UTC)
+    async with db.SessionLocal() as session:
+        mine, other = [
+            await session.scalar(select(User.id).where(User.email == email))
+            for email in ("own-archive@example.com", "other-archives@example.com")
+        ]
+        own = ExportJob(
+            family_id=uuid.UUID(family_id), requested_by=mine, kind="archive", status="ready"
+        )
+        own.created_at = now - datetime.timedelta(hours=1)
+        backup = ExportJob(
+            family_id=uuid.UUID(family_id), requested_by=mine, kind="backup", status="ready"
+        )
+        backup.created_at = now - datetime.timedelta(hours=2)
+        newer = [
+            ExportJob(
+                family_id=uuid.UUID(family_id),
+                requested_by=other if index % 2 else None,
+                kind="archive",
+                status="ready",
+                created_at=now,
+            )
+            for index in range(50)
+        ]
+        session.add_all([own, backup, *newer])
+        await session.commit()
+        expected = [str(own.id), str(backup.id)]
+    listed = await client.get(f"/families/{family_id}/exports", headers=_auth(token))
+    assert listed.status_code == 200, listed.text
+    assert [job["id"] for job in listed.json()] == expected
+    async with db.SessionLocal() as session:
+        # 50 backups a non-admin may not see don't hide the archive either.
+        for job in await session.scalars(select(ExportJob).where(ExportJob.created_at == now)):
+            job.kind = "backup"
+        await session.commit()
+        jobs = await export_jobs.list_export_jobs(
+            session, uuid.UUID(family_id), user_id=mine, is_admin=False
+        )
+        assert [str(job.id) for job in jobs] == expected[:1]

@@ -13,18 +13,19 @@ key (``store_artifact`` seals, ``open_artifact`` opens); see the model docstring
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import datetime
 import json
 import logging
 import uuid
 import zipfile
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterator
 from typing import IO, Any
 
 from cryptography.exceptions import InvalidTag
 from fastapi import HTTPException
-from sqlalchemy import and_, or_, select, update
+from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import undefer
 
@@ -80,10 +81,23 @@ SOURCE_GONE_ERROR = "archive_invalid"
 #: AES-GCM seals one artifact in one call, which the library limits to this many bytes. A
 #: streaming form for larger exports belongs to the stored-format design.
 MAX_ARTIFACT_BYTES = 2**31 - 1
+#: PostgreSQL holds one value, and one whole row while it is written, below 1 GiB. The spare
+#: 1 MiB covers the seal's few bytes and the row's other columns.
+MAX_DB_ARTIFACT_BYTES = 2**30 - 2**20
+
+#: A running job touches its row this often, from whichever process runs it.
+_BEAT_SECONDS = 60
+#: A running job silent for this long has no process behind it (``end_stale_exports``).
+_STALE_AFTER = datetime.timedelta(minutes=15)
+
+
+def max_artifact_bytes() -> int:
+    """The largest artifact the configured file store can hold."""
+    return MAX_DB_ARTIFACT_BYTES if get_blob_store().backend == BACKEND_DB else MAX_ARTIFACT_BYTES
 
 
 class ArtifactTooLarge(Exception):
-    """The artifact is over :data:`MAX_ARTIFACT_BYTES` and cannot be sealed in one piece."""
+    """The artifact is over :func:`max_artifact_bytes` and cannot be stored in one piece."""
 
 
 class ImportSourceGone(Exception):
@@ -277,7 +291,7 @@ async def store_artifact(
     to this job's id, as for a stored document -- except a ``tno_v3`` family's encrypted backup,
     which holds only ciphertext and Tier-0 columns the database already holds in the clear, and
     whose family key the server does not hold."""
-    if len(data) > MAX_ARTIFACT_BYTES:
+    if len(data) > max_artifact_bytes():
         raise ArtifactTooLarge()
     sealed = await _encrypt_tno_artifact(session, job, data)
     suffix = _SEALED_SUFFIX
@@ -588,6 +602,33 @@ async def mark_export_busy_failed(session: AsyncSession, job_id: uuid.UUID) -> N
     await session.commit()
 
 
+@contextlib.contextmanager
+def _sign_of_life(job_id: uuid.UUID) -> Iterator[None]:
+    """Touch the running job's row every minute, so that ``end_stale_exports`` can tell a long
+    build from one whose process has gone."""
+    from app import db
+
+    async def beat() -> None:
+        while True:
+            await asyncio.sleep(_BEAT_SECONDS)
+            try:
+                async with db.SessionLocal() as session:
+                    await session.execute(
+                        update(ExportJob)
+                        .where(ExportJob.id == job_id, ExportJob.status == "running")
+                        .values(updated_at=func.now())
+                    )
+                    await session.commit()
+            except Exception:  # noqa: BLE001 — one missed beat is harmless; the next one tries again
+                logger.warning("export job %s could not record a sign of life", job_id)
+
+    task = asyncio.create_task(beat())
+    try:
+        yield
+    finally:
+        task.cancel()
+
+
 async def run_export_job(
     session: AsyncSession,
     job_id: uuid.UUID,
@@ -615,11 +656,14 @@ async def run_export_job(
         return
     kind, family_id, requested_by = row
     # Before the claim: a process that cannot open the ticket leaves the job to one that can.
-    with with_worker_vault_ticket(
-        worker_ticket,
-        purpose="export",
-        family_id=family_id,
-        resource_id=job_id,
+    with (
+        _sign_of_life(job_id),
+        with_worker_vault_ticket(
+            worker_ticket,
+            purpose="export",
+            family_id=family_id,
+            resource_id=job_id,
+        ),
     ):
         claimed = await session.scalar(
             update(ExportJob)
@@ -703,9 +747,15 @@ async def run_export_job(
                         else InlineDispatcher(),
                         actor_user_id=requested_by,
                     )
-                job = await session.get(ExportJob, job_id, populate_existing=True)
-                if job is None:
-                    raise RuntimeError("import job was deleted")
+                job = await session.scalar(
+                    select(ExportJob)
+                    .where(ExportJob.id == job_id)
+                    .with_for_update()
+                    .execution_options(populate_existing=True)
+                )
+                # Ended as stale: the person may have started again, so these rows must not land.
+                if job is None or job.status != "running":
+                    raise RuntimeError("import job was deleted or ended")
                 if not await delete_artifact(job):
                     defer_artifact_cleanup(job)
                 # `result` stays the flat counts map (mobile decodes it as Map<String,Int>); the
@@ -819,15 +869,52 @@ async def prune_expired_exports(session: AsyncSession, *, now: datetime.datetime
     return completed
 
 
-async def list_export_jobs(session: AsyncSession, family_id: uuid.UUID) -> list[ExportJob]:
-    """Recent jobs for the family, newest first (bounded)."""
+async def end_stale_exports(
+    session: AsyncSession, *, now: datetime.datetime, redis: Any = None
+) -> int:
+    """Fail running jobs whose process has gone (no :func:`_sign_of_life`), so that the client
+    stops waiting and the person can start again. An import's source goes with it. A row someone
+    holds locked is being worked on, so it is left alone. Returns the count."""
+    jobs = list(
+        await session.scalars(
+            select(ExportJob)
+            .where(ExportJob.status == "running", ExportJob.updated_at < now - _STALE_AFTER)
+            .order_by(ExportJob.updated_at, ExportJob.id)
+            .limit(200)
+            .with_for_update(skip_locked=True)
+        )
+    )
+    for job in jobs:
+        logger.warning("export job %s (%s) ended: its process stopped", job.id, job.kind)
+        job.status = "failed"
+        job.error = "export_failed"
+        if not await delete_artifact(job):
+            defer_artifact_cleanup(job)
+    families = {job.family_id for job in jobs}
+    await session.commit()
+    if redis is not None:
+        for family_id in families:
+            with contextlib.suppress(Exception):  # a publish miss never fails the sweep
+                await publish_change(redis, family_id, "exports")
+    return len(jobs)
+
+
+async def list_export_jobs(
+    session: AsyncSession, family_id: uuid.UUID, *, user_id: uuid.UUID, is_admin: bool
+) -> list[ExportJob]:
+    """The recent jobs this user may see, newest first (bounded). Another user's archive holds
+    content decrypted for its requester alone, and backups are for admins; both are left out
+    before the limit, so they never push the user's own jobs off the list."""
+    visible = [
+        ExportJob.family_id == family_id,
+        or_(ExportJob.kind != "archive", ExportJob.requested_by == user_id),
+    ]
+    if not is_admin:
+        visible.append(ExportJob.kind != "backup")
     return list(
         (
             await session.execute(
-                select(ExportJob)
-                .where(ExportJob.family_id == family_id)
-                .order_by(ExportJob.created_at.desc())
-                .limit(50)
+                select(ExportJob).where(*visible).order_by(ExportJob.created_at.desc()).limit(50)
             )
         ).scalars()
     )

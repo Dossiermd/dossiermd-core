@@ -204,6 +204,7 @@ For the viewer's design, see [The offline archive viewer](../explanation/archite
 - It is additive and remaps ids: every imported person and row gets a new id in the target family, so importing never overwrites existing data.
 - It encrypts everything again under the target family's key.
 - Each file must be at most `DM_MAX_ARCHIVE_MB` decompressed, and the whole archive at most 12 times that.
+- An archive the app imports or prepares in the background is stored as one encrypted file until it is used, so it must also be under 2 GiB, or 1 GiB less 1 MiB when files are kept in the database (`DM_BLOB_BACKEND=db`). A larger upload gets a `413`, and a larger export fails.
 
 Integrations do not come back, because their credentials are not exported. The CLI attributes created people to the login named by `--actor-email`. The in-app import is off unless `DM_ARCHIVE_IMPORT_ENABLED=true`; when on, it refuses an archive the family has already imported (`409 archive_already_imported`) unless the request passes `force=true`.
 

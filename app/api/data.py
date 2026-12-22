@@ -690,12 +690,12 @@ async def request_import(
     failed job the user has to re-upload for."""
     await _require_archive_import_enabled(session, current, family_id=family_id)
     await _throttle_export(current, request, redis)
-    from app.services.export_jobs import MAX_ARTIFACT_BYTES, ArtifactTooLarge
+    from app.services.export_jobs import ArtifactTooLarge, max_artifact_bytes
 
-    # The stored source is sealed in one piece, so a larger upload is refused before it is read.
+    # The stored source is one sealed value, so a larger upload is refused before it is read.
     max_bytes = min(
         get_settings().max_archive_mb * 1024 * 1024 * ARCHIVE_TOTAL_CAP_MULTIPLIER,
-        MAX_ARTIFACT_BYTES,
+        max_artifact_bytes(),
     )
     reject_oversized_body(request, max_bytes)
     spool = await read_capped_spooled(file, max_bytes)
@@ -758,8 +758,9 @@ async def list_exports(
     can_backup = await user_is_admin(session, current.user.id, family_id)
     return [
         _job_out(j)
-        for j in await list_export_jobs(session, family_id)
-        if not _archive_of_someone_else(j, current.user.id) and (j.kind != "backup" or can_backup)
+        for j in await list_export_jobs(
+            session, family_id, user_id=current.user.id, is_admin=can_backup
+        )
     ]
 
 
