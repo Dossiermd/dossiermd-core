@@ -106,6 +106,9 @@ export function RealtimeBridge() {
     let silence: number | undefined;
     // Consecutive failed attempts — the backoff step.
     let failures = 0;
+    // The last stream opened but never delivered anything (a proxy that buffers it, say). The next
+    // one must deliver before we refetch, or this tab would reload every view on each attempt.
+    let mute = false;
     // A server-requested floor: no reconnect before it, not
     // even when the browser comes back online or the tab is shown.
     let notBefore = 0;
@@ -115,6 +118,18 @@ export function RealtimeBridge() {
       clearTimeout(silence);
       es?.close();
       es = null;
+    };
+
+    const catchUp = () => {
+      if (!missedEvents.current) return;
+      missedEvents.current = false;
+      // Events published while no stream was open are gone (pub/sub has no replay), so a
+      // missed disconnect or revoke would otherwise stay on screen.
+      void resyncAll(qc);
+      // The account is not in the query cache (AuthProvider holds /me), so a `profile` event
+      // missed meanwhile — a timezone, unit or hidden-page change on another device — needs
+      // its own re-fetch, the same one the event runs.
+      void refreshRef.current();
     };
 
     const schedule = (floorSeconds = 0) => {
@@ -167,40 +182,42 @@ export function RealtimeBridge() {
       const stream = new EventSource(url);
       es = stream;
       let openedAt: number | undefined;
+      let deliveredAt: number | undefined;
       const dropped = () => {
         if (!current() || es !== stream) return;
         closeStream();
         // A server that accepts and hangs up at once must keep backing off, not be re-dialled
-        // every second — each reconnect resyncs every open view.
-        if (openedAt !== undefined && Date.now() - openedAt >= STREAM_LIVENESS_MS) failures = 0;
+        // every second — each reconnect resyncs every open view. Nor does one that opens and then
+        // delivers nothing count as healthy, however long it stayed up.
+        if (openedAt !== undefined) {
+          if (deliveredAt === undefined) mute ||= Date.now() - openedAt >= STREAM_LIVENESS_MS;
+          else if (deliveredAt - openedAt >= STREAM_LIVENESS_MS) failures = 0;
+        }
         schedule();
       };
-      const heard = () => {
-        if (es !== stream) return;
+      const watchSilence = () => {
         clearTimeout(silence);
         silence = window.setTimeout(dropped, STREAM_LIVENESS_MS);
       };
-      heard(); // from the start: a connection that never answers is just as dead
-      stream.addEventListener("ping", heard);
+      const delivered = () => {
+        if (!current() || es !== stream) return;
+        watchSilence();
+        deliveredAt = Date.now();
+        mute = false;
+        catchUp();
+      };
+      watchSilence(); // from the start: a connection that never answers is just as dead
+      stream.addEventListener("ping", delivered);
       stream.onopen = () => {
         if (!current()) return;
-        heard();
+        watchSilence();
         openedAt = Date.now();
         setRealtimeStreamLive(true);
-        if (missedEvents.current) {
-          missedEvents.current = false;
-          // Events published while no stream was open are gone (pub/sub has no replay), so a
-          // missed disconnect or revoke would otherwise stay on screen.
-          void resyncAll(qc);
-          // The account is not in the query cache (AuthProvider holds /me), so a `profile` event
-          // missed meanwhile — a timezone, unit or hidden-page change on another device — needs
-          // its own re-fetch, the same one the event runs.
-          void refreshRef.current();
-        }
+        if (!mute) catchUp();
       };
       stream.onmessage = (e) => {
         if (!current()) return;
-        heard();
+        delivered();
         try {
           const ev = JSON.parse(e.data) as { resource?: string; family_id?: string };
           if (ev.resource === "profile") {

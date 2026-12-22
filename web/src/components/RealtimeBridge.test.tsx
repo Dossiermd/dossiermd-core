@@ -366,6 +366,7 @@ describe("RealtimeBridge", () => {
     await settle();
     await act(async () => latest().open());
     const dead = latest();
+    await waitWithPings(20_000);
     await wait(59_000);
     expect(dead.closed).toBe(false);
     await wait(1_000);
@@ -375,10 +376,33 @@ describe("RealtimeBridge", () => {
     expect(FakeEventSource.all).toHaveLength(2);
     expect(invalidate).not.toHaveBeenCalled(); // only once a stream is up again
     await act(async () => latest().open());
+    expect(invalidate).toHaveBeenCalledTimes(1);
     await waitWithPings(120_000);
     expect(invalidate).toHaveBeenCalledTimes(1);
     expect(accountRefreshes).toBe(1);
     expect(mints()).toBe(2);
+  });
+
+  it("streams that open but never deliver back off and refetch only once one delivers", async () => {
+    // A proxy that buffers the stream: without this, every tab would reload every view each minute.
+    mount();
+    const waits: number[] = [];
+    for (let i = 0; i < 4; i++) {
+      await settle();
+      await act(async () => latest().open());
+      await wait(60_000);
+      expect(latest().closed).toBe(true);
+      waits.push(await untilNextMint());
+    }
+    expect(waits).toEqual([...waits].sort((a, b) => a - b));
+    expect(waits[3]).toBeGreaterThan(waits[0]);
+    expect(invalidate).not.toHaveBeenCalled();
+    expect(accountRefreshes).toBe(0);
+    await settle();
+    await act(async () => latest().open());
+    await waitWithPings(60_000);
+    expect(invalidate).toHaveBeenCalledTimes(1);
+    expect(accountRefreshes).toBe(1);
   });
 
   it("the server's pings keep a quiet stream open without refetching anything", async () => {
@@ -707,7 +731,7 @@ describe("RealtimeBridge restore/replay recovery", () => {
       expect(mints()).toBe(1);
       await wait(200);
       expect(mints()).toBe(2); // exactly one reconnect, at the floor
-      await waitWithPings(60_000);
+      await wait(50_000); // that attempt has not opened yet, and is still within its minute
       expect(mints()).toBe(2);
       // The refusal itself never signs out, refetches the account or resyncs views.
       expect(accountRefreshes).toBe(refreshesBefore);
