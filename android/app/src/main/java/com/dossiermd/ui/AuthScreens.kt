@@ -63,12 +63,6 @@ import com.dossiermd.ui.theme.Space
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
-/** The server's password-never-sent sign-up now finishes with an emailed code
- *  (`POST /auth/opaque/register/finish` `email_code`), a step this app does not have yet. Rather
- *  than start a registration it cannot finish, "Create account" refuses before anything is sent
- *  and points to the web app (tracked as an issue). */
-const val SIGNUP_UNAVAILABLE = "Creating an account isn't available in the app yet. Use the DossierMD web app to create one, or ask someone who uses this server to invite you."
-
 /** Explain known sign-in failures without inventing a remaining-attempt count or cooldown. */
 internal fun authErrorMessage(error: String): String = when {
     Regex("^HTTP 401\\b").containsMatchIn(error) ->
@@ -405,6 +399,10 @@ internal fun LoginScreen(
             dismissButton = { TextButton(onClick = vm::dismissPendingServerPin) { Text("Cancel") } },
         )
     }
+    if (vm.signupOpen) {
+        SignUpScreen(vm, onClose = vm::closeSignup)
+        return
+    }
     if (recoveryScreenOpen) {
         RecoveryEscrowScreen(vm, recoveryDevice, onBack = { recoveryScreenOpen = false; recoveryRevision++ })
         return
@@ -568,8 +566,7 @@ internal fun LoginScreen(
         if (vm.loggingIn) {
             TextButton(onClick = vm::cancelSignIn, modifier = Modifier.fillMaxWidth()) { Text("Cancel") }
         }
-        // Refused up front: nothing is sent (see [SIGNUP_UNAVAILABLE]).
-        TextButton(enabled = !vm.loggingIn, onClick = vm::refuseSignup, modifier = Modifier.fillMaxWidth()) {
+        TextButton(enabled = !vm.loggingIn, onClick = vm::openSignup, modifier = Modifier.fillMaxWidth()) {
             Text("Create account")
         }
         TextButton(enabled = !vm.loggingIn, onClick = { recoveryOpen = true }, modifier = Modifier.fillMaxWidth()) {
@@ -656,7 +653,8 @@ internal fun LoginScreen(
 }
 
 
-/** Existing web recovery route, derived only from the selected fixed environment. */
+/** Existing web recovery route, derived only from the selected fixed environment.
+ *  TWIN: iOS Data/Environments.swift `ApiEnvironment.recoveryUrl`. */
 internal fun loginRecoveryUrl(env: com.dossiermd.data.ApiEnv): String {
     val base = java.net.URI(env.baseUrl)
     require(base.scheme == "https" || (com.dossiermd.BuildConfig.DEBUG && base.scheme == "http"))
