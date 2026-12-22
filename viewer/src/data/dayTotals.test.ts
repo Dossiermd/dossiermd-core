@@ -37,7 +37,7 @@ it.each(shared.cases)("$id", ({ readings, counted, totals }) => {
   const summary = reduceMeasurementSummary(rows, {
     scope: { key: seriesKeyOf(rows[0]), window: { startMs: null, endExclusiveMs: null, tz: "UTC" } },
     policy: inputs.cases.cumulative_steps.policy as unknown as ArchiveResolvedPolicy,
-    generatedAt: "2026-10-20T00:00:00Z", complete: true, archive: READY_ARCHIVE,
+    generatedAt: "2026-10-20T00:00:00Z", minor: false, complete: true, archive: READY_ARCHIVE,
   });
   expect(summary.daily_totals?.total).toBe(Object.values(totals).reduce((n, t) => n + t, 0));
 
