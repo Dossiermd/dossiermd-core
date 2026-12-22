@@ -1242,12 +1242,12 @@ private func renderReportPDF(_ report: ReportOut) -> URL? {
     }
 }
 
-/// False when the PDF couldn't be made or the app isn't in front; no file is left behind.
+/// False when the PDF couldn't be made or the share sheet can't open now; no file is left behind.
 @MainActor
 private func printReport(_ report: ReportOut, tokens: TokenStore) -> Bool {
-    guard let top = sharePresenter(over: activeScene(), whateverIsOpen: true),
+    guard let root = sharePresenter(over: activeScene()),
           let url = renderReportPDF(report) else { return false }
-    presentShareSheet(url: url, over: top, tokens: tokens)
+    presentShareSheet(url: url, over: root, tokens: tokens)
     return true
 }
 

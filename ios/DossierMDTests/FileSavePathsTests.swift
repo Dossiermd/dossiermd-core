@@ -97,21 +97,45 @@ final class FileSavePathsTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: share.target.path))
     }
 
-    @MainActor func testAShareSheetWaitsForAnotherAndClosesWhenTheAppLocks() async throws {
+    @MainActor func testAnOpenShareSheetClosesWhenTheAppLocks() async throws {
+        // Once with the sheet fully open, once while it is still opening.
+        for opened in [true, false] {
+            let share = try InactiveShare()
+            defer { share.close() }
+            let root = UIViewController()
+            share.window.rootViewController = root
+            share.front = true
+            try await share.start().value
+            let sheet = try XCTUnwrap(root.presentedViewController as? FileShareSheet)
+            XCTAssertNil(sharePresenter(over: share.scene), "one sheet at a time")
+            if opened {
+                for _ in 0..<100 where sheet.isBeingPresented { try await Task.sleep(nanoseconds: 50_000_000) }
+                XCTAssertFalse(sheet.isBeingPresented)
+            }
+            share.tokens.clearMemory() // what the app lock does
+            for _ in 0..<100 where root.presentedViewController != nil { try await Task.sleep(nanoseconds: 50_000_000) }
+            XCTAssertNil(root.presentedViewController)
+            XCTAssertFalse(FileManager.default.fileExists(atPath: share.target.path))
+        }
+    }
+
+    @MainActor func testAFinishedDownloadWaitsForAnOpenPrompt() async throws {
         let share = try InactiveShare()
         defer { share.close() }
         let root = UIViewController()
         share.window.rootViewController = root
+        root.present(UIViewController(), animated: false)
+        XCTAssertNotNil(root.presentedViewController)
         share.front = true
-        try await share.start().value
-        for _ in 0..<100 where root.presentedViewController?.isBeingPresented != false { try await Task.sleep(nanoseconds: 50_000_000) }
-        XCTAssertTrue(root.presentedViewController is FileShareSheet)
-        XCTAssertNil(sharePresenter(over: share.scene, whateverIsOpen: true), "one share sheet at a time")
-        share.tokens.clearMemory() // what the app lock does
-        for _ in 0..<100 where root.presentedViewController != nil { try await Task.sleep(nanoseconds: 50_000_000) }
-        XCTAssertNil(root.presentedViewController)
+        let download = share.start()
+        try await share.finishFetching()
+        XCTAssertFalse(root.presentedViewController is FileShareSheet)
         XCTAssertFalse(FileManager.default.fileExists(atPath: share.target.path))
-        XCTAssertTrue(sharePresenter(over: share.scene, whateverIsOpen: false) === root)
+        root.dismiss(animated: false)
+        try await download.value
+        XCTAssertTrue(root.presentedViewController is FileShareSheet)
+        share.tokens.clearMemory()
+        for _ in 0..<100 where root.presentedViewController != nil { try await Task.sleep(nanoseconds: 50_000_000) }
     }
 
     @MainActor func testNoSceneIsSharedOverBeforeTheLockIsDecided() {

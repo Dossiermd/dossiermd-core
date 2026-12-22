@@ -458,7 +458,7 @@ func mobileDataConfirmMessage(sizeBytes: Int64?, verb: String) -> String {
 /// sentence the callers surface verbatim.
 ///
 /// A download that finishes while the app is inactive waits in memory for the app to be in front
-/// again and for an earlier share sheet to close, then opens its own. The wait ends, and the bytes
+/// again and for any other sheet to close, then opens the share sheet. The wait ends, and the bytes
 /// go, when [ownerValid] does: an app lock, a sign-out, another family or leaving the page. No file
 /// exists until the sheet can open.
 @MainActor
@@ -476,23 +476,19 @@ func downloadZip(fileId: String, format: GeneratedFileFormat, tokens:TokenStore,
     let dir = LocalPHI.exports
     let out = dir.appendingPathComponent(try safeFileName(fileId: fileId, safety: generatedFileSafety(format)))
     guard ownerValid() else{throw RecentAuthCancelled()}
-    // The password prompt (or "Use mobile data?") may still be closing, and a sheet opened on it would
-    // go with it unseen. After three seconds in front, whatever is open is there to stay.
-    var settled = Date().addingTimeInterval(3)
-    var presenter = sharePresenter(over: scene(), whateverIsOpen: false)
+    var presenter = sharePresenter(over: scene())
     while presenter == nil {
         try await Task.sleep(nanoseconds: 50_000_000)
         guard ownerValid() else{throw RecentAuthCancelled()}
-        if scene() == nil { settled = Date().addingTimeInterval(3) }
-        presenter = sharePresenter(over: scene(), whateverIsOpen: Date() > settled)
+        presenter = sharePresenter(over: scene())
     }
-    guard let top = presenter else { return }
+    guard let root = presenter else { return }
     // Nothing below suspends: the sheet opens over the scene just checked.
     do {
         try LocalPHI.write(data,to:out,generation:generation)
         guard ownerValid() else{throw RecentAuthCancelled()}
         try tokens.withSessionGeneration(sessionGeneration) {
-            try LocalPHI.withGeneration(generation){presentShareSheet(url:out,over:top,tokens:tokens)}
+            try LocalPHI.withGeneration(generation){presentShareSheet(url:out,over:root,tokens:tokens)}
         }
     }catch{try? FileManager.default.removeItem(at:out);throw error}
 }
@@ -506,30 +502,37 @@ func activeScene() -> UIWindowScene? {
         .first { $0.activationState == .foregroundActive }
 }
 
-/// What a share sheet can open over now, or nil while it has to wait: nothing is in front, a sheet is
-/// opening or closing, or another share sheet is open. [whateverIsOpen] false also waits for any other
-/// open sheet to go.
+/// What a share sheet can open over now, or nil while it has to wait: nothing is in front, or
+/// something is open. A sheet opened on another (the password prompt, "Use mobile data?") would go
+/// with it when that closes, unseen and with its file left behind.
 @MainActor
-func sharePresenter(over scene: UIWindowScene?, whateverIsOpen: Bool) -> UIViewController? {
-    guard var top = scene?.keyWindow?.rootViewController else { return nil }
-    while let presented = top.presentedViewController {
-        guard whateverIsOpen, !(presented is FileShareSheet),
-              !presented.isBeingPresented, !presented.isBeingDismissed else { return nil }
-        top = presented
-    }
-    return top
+func sharePresenter(over scene: UIWindowScene?) -> UIViewController? {
+    guard let root = scene?.keyWindow?.rootViewController, root.presentedViewController == nil else { return nil }
+    return root
 }
 
 /// The system share sheet for one of the app's own files. It is opened through UIKit, so the lock
 /// screen would appear underneath it: it closes itself when its session locks or ends.
 final class FileShareSheet: UIActivityViewController {
     fileprivate var boundary: AnyCancellable?
+    private var ended = false
+
+    fileprivate func end() {
+        ended = true
+        presentingViewController?.dismiss(animated: false)
+    }
+
+    // UIKit ignores a dismissal while the sheet is still opening.
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        if ended { end() }
+    }
 }
 
 /// Present the system share sheet for a file URL (the Intent.createChooser substitution).
 /// Anchored as a centred popover on iPad (UIActivityViewController requires a source there).
 @MainActor
-func presentShareSheet(url: URL, over top: UIViewController, tokens: TokenStore) {
+func presentShareSheet(url: URL, over root: UIViewController, tokens: TokenStore) {
     let controller = FileShareSheet(activityItems: [url], applicationActivities: nil)
     controller.completionWithItemsHandler = { _, _, _, _ in
         try? FileManager.default.removeItem(at: url)
@@ -539,14 +542,14 @@ func presentShareSheet(url: URL, over top: UIViewController, tokens: TokenStore)
         .receive(on: DispatchQueue.main)
         .sink { [weak controller] _ in
             try? FileManager.default.removeItem(at: url)
-            controller?.presentingViewController?.dismiss(animated: false)
+            controller?.end()
         }
     if let popover = controller.popoverPresentationController {
-        popover.sourceView = top.view
-        popover.sourceRect = CGRect(x: top.view.bounds.midX, y: top.view.bounds.midY, width: 0, height: 0)
+        popover.sourceView = root.view
+        popover.sourceRect = CGRect(x: root.view.bounds.midX, y: root.view.bounds.midY, width: 0, height: 0)
         popover.permittedArrowDirections = []
     }
-    top.present(controller, animated: true)
+    root.present(controller, animated: true)
 }
 
 /// What an archive import left out as impossible, or nil when nothing was: dates (a future
