@@ -1786,6 +1786,10 @@ def test_measurement_reference_sealed_input_amendment():
     # ADR-0062: the public minimum-version policy read (no baseline or debt row).
     client_policy_operations = {("GET", "/client-policy")}
     assert client_policy_operations <= reviewed_keys
+    # A restored family's one-time claim link: the start closed-admitted, the finish under the
+    # family-erase re-auth (no baseline or debt row).
+    family_claim_operations = {("POST", "/family-claims/start"), ("POST", "/family-claims/finish")}
+    assert family_claim_operations <= reviewed_keys
     assert len(reviewed_keys) == (
         # The core alone lacks the 47 operations of moved handlers with sealed rows (and the
         # agent MCP routes).
@@ -1815,6 +1819,7 @@ def test_measurement_reference_sealed_input_amendment():
         + len(tno_auth_operations)
         + len(outward_operations)
         + len(client_policy_operations)
+        + len(family_claim_operations)
         # One hosted operation reviewed without a baseline row.
         + (1 if hosted() else 0)
     )
@@ -3343,6 +3348,7 @@ def test_job_b_registry_pins_purpose_budgets_and_strict_regressions():
                         "app.api.units.list_member_public_keys",
                         "app.api.units.get_unit_recovery_wrap",
                         "app.api.units.wrap_family_key_for_member",
+                        "app.api.units.start_family_claim",
                     )
                     else "tests/test_auth_admission_mutations.py::test_real_redis_mutation_enforcement"
                 )

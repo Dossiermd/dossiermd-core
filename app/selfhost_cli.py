@@ -1,8 +1,9 @@
-"""Self-host commands: ``server-fingerprint``, ``bootstrap-owner`` and ``doctor``.
+"""Self-host commands: ``server-fingerprint``, ``bootstrap-owner``, ``claim-link`` and ``doctor``.
 
 ``server-fingerprint`` prints what the apps' "Verify server security keys" dialog shows, so an
 operator can read it from the server and compare it with a phone or browser. ``bootstrap-owner``
-issues the one-time link that creates a new installation's first owner. ``doctor`` checks a
+issues the one-time link that creates a new installation's first owner. ``claim-link`` issues the
+one-time link that lets a person open a family restored from a backup. ``doctor`` checks a
 running installation and says how to fix each failure.
 """
 
@@ -12,6 +13,7 @@ import argparse
 import asyncio
 import importlib.metadata
 import sys
+import uuid
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
@@ -83,6 +85,39 @@ async def bootstrap_owner(args: argparse.Namespace) -> None:
     )
     # In the fragment, so the token never reaches a server or proxy log.
     print(f"{base}/register#setup={token}")
+
+
+# ------------------------------------------------------------------------------------ claim-link
+
+
+async def claim_link(args: argparse.Namespace) -> None:
+    from app import db as appdb
+    from app.services import family_claim
+    from app.services.email import web_base_url
+
+    try:
+        base = web_base_url()
+    except RuntimeError:
+        raise SelfHostCliError("set DM_WEB_BASE_URL first; the link is built from it") from None
+    try:
+        family_id = uuid.UUID(args.family)
+    except ValueError:
+        raise SelfHostCliError("--family must be a family id") from None
+    async with appdb.SessionLocal() as session:
+        try:
+            token = await family_claim.issue(session, family_id)
+        except family_claim.ClaimRefused as exc:
+            raise SelfHostCliError(str(exc)) from None
+        await session.commit()
+    hours = family_claim.CLAIM_SECONDS // 3600
+    print(
+        "Send this link to the person who should own the restored family. They sign in, open "
+        "it and type the family's recovery phrase; the restored family replaces the one their "
+        f"account holds now. It works once and expires in {hours} hours:",
+        file=sys.stderr,
+    )
+    # In the fragment, so the token never reaches a server or proxy log.
+    print(f"{base}/claim-family#family={family_id}&claim={token}")
 
 
 # ---------------------------------------------------------------------------------------- doctor
@@ -265,7 +300,7 @@ async def doctor(args: argparse.Namespace) -> None:
 
 
 def add_parsers(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
-    """Register server-fingerprint, bootstrap-owner and doctor."""
+    """Register server-fingerprint, bootstrap-owner, claim-link and doctor."""
     fingerprint = sub.add_parser(
         "server-fingerprint",
         help="print what the apps' 'Verify server security keys' dialog shows",
@@ -279,6 +314,11 @@ def add_parsers(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> Non
         "bootstrap-owner",
         help="print a one-time link that creates this server's first owner",
     )
+    claim = sub.add_parser(
+        "claim-link",
+        help="print a one-time link that lets a person open a family restored from a backup",
+    )
+    claim.add_argument("--family", required=True, help="the restored family's id")
     doc = sub.add_parser("doctor", help="check this installation and say how to fix failures")
     doc.add_argument("--send-to", help="also send a test message to this address")
     doc.add_argument("--ca-file", help="trust this CA for the HTTPS checks (a private CA)")
@@ -287,5 +327,6 @@ def add_parsers(sub: argparse._SubParsersAction[argparse.ArgumentParser]) -> Non
 COMMANDS = {
     "server-fingerprint": server_fingerprint,
     "bootstrap-owner": bootstrap_owner,
+    "claim-link": claim_link,
     "doctor": doctor,
 }

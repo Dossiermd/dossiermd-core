@@ -349,6 +349,15 @@ async def _exercise_mutation_operation(client, monkeypatch, target, redis=None, 
     import secrets
     import uuid
 
+    if target == "claim":
+        # The link is checked before the re-auth; this exercises the re-auth budget behind it.
+        from app.services import family_claim
+
+        async def _live(*_args, **_kwargs):
+            return None
+
+        monkeypatch.setattr(family_claim, "require_live_link", _live)
+
     from app.config import get_settings
     from app.deps import get_redis
     from app.main import app
@@ -440,6 +449,23 @@ async def _exercise_mutation_operation(client, monkeypatch, target, redis=None, 
             "DELETE",
             f"/families/{fid}/members/{uuid.uuid4()}",
             {"password": "wrong"},
+            "family_erase",
+        ),
+        # Claiming a restored family erases the claimant's own: the same budget and re-auth.
+        "claim": (
+            "POST",
+            "/family-claims/finish",
+            {
+                "family_id": str(uuid.uuid4()),
+                "token": "x" * 43,
+                "key_epoch": 1,
+                "wrapped_vk": "AA",
+                "signature": "AA",
+                "possession_proof": "A" * 43,
+                "replace_family_id": str(fid),
+                "password": "wrong",
+                "confirm": "DELETE",
+            },
             "family_erase",
         ),
         "reissue": (
@@ -569,6 +595,7 @@ MUTATION_OPERATIONS = [
     "leave",
     "erase",
     "member",
+    "claim",
     "reissue",
     "hold",
     "list",
