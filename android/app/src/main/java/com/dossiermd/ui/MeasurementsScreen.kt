@@ -629,7 +629,7 @@ private fun MeasurementsContent(
             onCheckedChange = { favorite ->
                 val request = MetricRangeFavorite(member_id = memberId, metric_type = activeMetric,
                     custom_metric = activeCustom, favorite = favorite)
-                favoriteWrite.run("Could not update pinned metric. Try again.",
+                favoriteWrite.run(FAVORITE_FAILED,
                     write = { repo.api.setMetricFavorite(fid, request) }, onSuccess = { refresh++ })
             },
             modifier = Modifier.size(Space.hitTarget),
@@ -662,7 +662,7 @@ private fun MeasurementsContent(
             favoriteWrite.error?.let {
                 ScreenBanner(background = toneTint(Tone.CLAY)) {
                     Text(
-                        if (it == VIEW_ONLY_MESSAGE) it else "Could not update pinned metric. Try again.",
+                        if (it == VIEW_ONLY_MESSAGE) it else FAVORITE_FAILED,
                         style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.weight(1f),
                     )
@@ -1129,6 +1129,9 @@ internal fun measurementStatusTone(status: String): Tone = when (status) {
     "warn", "bad" -> Tone.OCHRE
     else -> Tone.MUTED
 }
+
+/** A pin that did not save. TWIN: iOS UI/ActionWrites.swift `setFavorite`. */
+internal const val FAVORITE_FAILED = "Could not update pinned metric. Try again."
 
 /**
  * At-a-glance snapshot tiles: the 5 most recently-updated metric series, each with its
