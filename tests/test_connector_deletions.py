@@ -260,6 +260,7 @@ async def test_removing_an_imported_moved_night_spares_the_live_one(client, monk
     body = {"member_id": member, "night_of": before.isoformat(), "duration_min": 420}
     body |= {"source": "device", "source_app": "Oura", "tz_offset_min": 0}
     body |= {"sleep_start": f"{before}T23:00:00Z", "sleep_end": f"{day}T07:00:00Z"}
+    body |= {"synced_night_of": day.isoformat()}
     moved = await client.post(path, headers=_auth(token), json=body)
     assert moved.status_code == 201, moved.text
     moved_id = moved.json()["id"]
@@ -357,68 +358,107 @@ async def test_a_synced_night_that_was_edited_away_does_not_return(client, monke
     assert [n.night_of for n in await rows(SleepEntry)] == [night_of(before)]
 
 
-async def test_undoing_a_moved_night_keeps_it_from_the_vendors_night_of_that_date(
+UNDO_FIELDS = (
+    "member_id",
+    "night_of",
+    "synced_night_of",
+    "source",
+    "source_app",
+    "sleep_start",
+    "sleep_end",
+    "tz_offset_min",
+)
+
+
+async def moved_corrected_night(client, monkeypatch, token, unit, row_id):
+    """A synced night the person moved to the day before, as the API and the vendor hold it.
+    The web editor stores a corrected wake time in UTC, here on the date the night was moved
+    to, so the night's own times no longer tell the vendor's date."""
+    # 07:00 this morning in Brisbane is yesterday evening in UTC.
+    brisbane = dt.timezone(dt.timedelta(hours=10))
+    woke = dt.datetime.combine(dt.datetime.now(dt.UTC).date(), dt.time(7), tzinfo=brisbane)
+    synced = replace(
+        recent_night(), start=woke - dt.timedelta(hours=8), end=woke, tz_offset_min=600
+    )
+    await sync(monkeypatch, row_id, nights=[synced])
+    path = f"/families/{unit}/sleep-entries"
+    (night,) = (await client.get(path, headers=_auth(token))).json()
+    assert night["synced_night_of"] is None
+    corrected = (woke + dt.timedelta(minutes=30)).astimezone(dt.UTC)
+    moved_to = corrected.date()
+    assert moved_to == night_of(synced) - dt.timedelta(days=1)
+    moved = await client.patch(
+        f"{path}/{night['id']}",
+        headers=_auth(token),
+        json={"night_of": moved_to.isoformat(), "sleep_end": corrected.isoformat()},
+    )
+    assert moved.status_code == 200, moved.text
+    night = moved.json()
+    assert night["synced_night_of"] == night_of(synced).isoformat()
+
+    return night, synced
+
+
+async def test_undoing_a_moved_corrected_night_keeps_it_from_the_vendors_night_of_that_date(
     client, monkeypatch
 ):
     token, unit, member = await _ctx(client, "moved-undo@example.com")
     row_id = await connection(unit, member, "oura")
-    await sync(monkeypatch, row_id, nights=[recent_night()])
+    night, synced = await moved_corrected_night(client, monkeypatch, token, unit, row_id)
     path = f"/families/{unit}/sleep-entries"
-    (night,) = (await client.get(path, headers=_auth(token))).json()
-    moved_to = (night_of(recent_night()) - dt.timedelta(days=1)).isoformat()
-    moved = await client.patch(
-        f"{path}/{night['id']}", headers=_auth(token), json={"night_of": moved_to}
-    )
-    assert moved.status_code == 200, moved.text
     await client.delete(f"{path}/{night['id']}", headers=_auth(token))
-    fields = ("member_id", "source", "source_app", "sleep_start", "sleep_end", "tz_offset_min")
-    restored = await client.post(
-        path,
-        headers=_auth(token),
-        json={"night_of": moved_to, "duration_min": 420, **{k: night[k] for k in fields}},
-    )
+    body = {"duration_min": 420, **{k: night[k] for k in UNDO_FIELDS}}
+    restored = await client.post(path, headers=_auth(token), json=body)
     assert restored.status_code == 201, restored.text
+    assert restored.json()["synced_night_of"] == night["synced_night_of"]
     vendors = replace(
-        recent_night(), start=ago(1.5) - dt.timedelta(hours=8), end=ago(1.5), duration_min=300
+        synced,
+        start=synced.start - dt.timedelta(days=1),
+        end=synced.end - dt.timedelta(days=1),
+        duration_min=300,
     )
-    assert night_of(vendors).isoformat() == moved_to
-    await sync(monkeypatch, row_id, nights=[recent_night(), vendors])
+    moved_to = night_of(vendors)
+    assert moved_to.isoformat() == night["night_of"]
+    await sync(monkeypatch, row_id, nights=[synced, vendors])
     (kept,) = (await client.get(path, headers=_auth(token))).json()
     assert kept["id"] == restored.json()["id"] and kept["duration_min"] == 420
     # Deleting it again says nothing about the vendor's own night of that date.
     await client.delete(f"{path}/{kept['id']}", headers=_auth(token))
-    await sync(monkeypatch, row_id, nights=[recent_night(), vendors])
-    assert [n.night_of.isoformat() for n in await rows(SleepEntry)] == [moved_to]
+    await sync(monkeypatch, row_id, nights=[synced, vendors])
+    assert [n.night_of for n in await rows(SleepEntry)] == [moved_to]
 
 
-@pytest.mark.parametrize(
-    "start,end,offset,night,vendors",
-    [
-        # Bed in New York, awake in London: the wake clock's date, not the bedtime offset's.
-        ("2026-10-09T18:00-04:00", "2026-10-10T04:00+01:00", -240, "2026-10-10", None),
-        ("2026-10-09T20:00-05:00", "2026-10-10T04:30Z", -300, "2026-10-10", None),
-        ("2026-10-09T20:00-05:00", "2026-10-10T04:30Z", -300, "2026-10-11", "2026-10-10"),
-        # The web editor writes a corrected wake time in UTC beside the vendor's own start.
-        ("2026-10-09T23:00+10:00", "2026-10-09T21:30Z", 600, "2026-10-10", None),
-        # Both in UTC: 07:00 on the 10th in Sydney.
-        ("2026-10-09T13:00Z", "2026-10-09T21:00Z", 600, "2026-10-10", None),
-        ("2026-10-09T13:00Z", "2026-10-09T21:00Z", 600, "2026-10-09", "2026-10-10"),
-        ("2026-10-08T23:00Z", "2026-10-09T07:00Z", 0, "2026-10-10", "2026-10-09"),
-        (None, None, None, "2026-10-10", None),
-    ],
-)
-async def test_a_recreated_night_is_moved_only_when_its_wake_date_says_so(
-    client, start, end, offset, night, vendors
-):
+async def test_the_portable_archive_keeps_a_moved_nights_vendor_date(client, monkeypatch):
+    from tests.recent_auth_cases import proof_headers
+    from tests.test_portable import _import_into_new_unit
+
+    token, unit, member = await _ctx(client, "moved-archive@example.com")
+    row_id = await connection(unit, member, "oura")
+    night, _ = await moved_corrected_night(client, monkeypatch, token, unit, row_id)
+    exported = await client.get(
+        f"/families/{unit}/archive", headers=await proof_headers(client, _auth(token), unit)
+    )
+    assert exported.status_code == 200, exported.text
+    headers, target = await _import_into_new_unit(
+        client, exported.content, "moved-target@example.com"
+    )
+    (imported,) = (await client.get(f"/families/{target}/sleep-entries", headers=headers)).json()
+    assert imported["night_of"] == night["night_of"]
+    assert imported["synced_night_of"] == night["synced_night_of"]
+
+
+async def test_a_recreated_night_on_its_vendors_date_is_not_a_moved_one(client):
+    """Its times may say otherwise: only the recorded vendor's date counts."""
     token, unit, member = await _ctx(client, "recreated@example.com")
-    body = {"member_id": member, "night_of": night, "duration_min": 200}
-    body |= {"source": "device", "source_app": "Polar", "tz_offset_min": offset}
-    body |= {"sleep_start": start, "sleep_end": end}
+    body = {"member_id": member, "night_of": "2026-10-10", "duration_min": 200}
+    body |= {"source": "device", "source_app": "Polar", "tz_offset_min": 0}
+    body |= {"sleep_start": "2026-10-08T23:00Z", "sleep_end": "2026-10-09T07:00Z"}
+    body |= {"synced_night_of": "2026-10-10"}
     created = await client.post(f"/families/{unit}/sleep-entries", headers=_auth(token), json=body)
     assert created.status_code == 201, created.text
     (entry,) = await rows(SleepEntry)
-    moved_from = entry.synced_night_of and entry.synced_night_of.isoformat()
-    assert moved_from == vendors
+    assert entry.synced_night_of is None
+    assert await rows(ConnectorDeletion) == []
 
 
 async def test_a_deleted_workout_costs_no_route_request(client, monkeypatch):

@@ -681,7 +681,9 @@ async def resolve_sleep(ctx: ResolveContext, tile: Any, win: Win) -> TileResult:
     )
     ctx.budget.charge(len(rows))
     entries = [
-        sleep_out(r, decrypt_sleep(ctx.cipher, r)).model_copy(update={"journal": None})
+        sleep_out(r, decrypt_sleep(ctx.cipher, r)).model_copy(
+            update={"journal": None, "synced_night_of": None}
+        )
         for r in rows
     ]
     if ctx.mode == "egress":

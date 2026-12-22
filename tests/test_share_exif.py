@@ -246,6 +246,26 @@ async def test_heic_photo_leaves_without_gps_on_every_third_party_path(client, s
     assert PDF in members and shared.content in members and len(members) == 2
 
 
+@pytest.mark.parametrize("fmt", ["jpeg", "heif"])
+async def test_share_link_serves_a_50_megapixel_photo_without_metadata(client, store, fmt):
+    """Phone sensors sold as 50 megapixels save up to 8192 x 6144, which is 50.3 million."""
+    from parser_runner.file_previews import metadata_free
+    from tests.test_heif_strip import SECRET, SLICE, build, picture
+
+    if fmt == "jpeg":
+        original, name, mime = gps_jpeg(8192, 6144), "photo.jpg", "image/jpeg"
+    else:
+        original = build({1: (b"hvc1", SLICE, picture(8192, 6144))}, extra=(SECRET,))
+        name, mime = "photo.heic", "image/heic"
+    response = await _share_content(client, await _shared(client, name, original, mime))
+    assert response.status_code == 200, response.text
+    assert metadata_free(response.content, fmt)
+    for marker in (MAKE.encode(), b"Exif", b"xmpmeta", b"taken at home"):
+        assert marker not in response.content
+    if fmt == "jpeg":
+        assert Image.open(io.BytesIO(response.content)).size == (8192, 6144)
+
+
 async def test_share_link_pdf_is_byte_identical(client, store):
     case = await _shared(client, "letter.pdf", PDF, "application/pdf")
     response = await _share_content(client, case)
@@ -524,6 +544,14 @@ def test_worker_strips_every_supported_format_at_full_resolution(fmt):
     assert Image.open(io.BytesIO(data)).format == pil
     assert MAKE.encode() not in data
     assert metadata_free(data, fmt)
+
+
+@pytest.mark.filterwarnings("ignore::PIL.Image.DecompressionBombWarning")
+def test_worker_refuses_a_picture_over_the_pixel_ceiling():
+    from app.services.image_worker import _strip
+
+    with pytest.raises(ValueError, match="too large to decode"):
+        _strip(gps_jpeg(8192, 6352), "jpeg")  # 52.04 million
 
 
 def test_worker_refuses_an_animation():

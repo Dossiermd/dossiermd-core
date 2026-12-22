@@ -34,6 +34,7 @@ struct SleepEntryOut: Codable, Hashable, Identifiable {
     var tz_offset_min: Int?
     var stages: [SleepStage]?
     var source_app: String? = nil
+    var synced_night_of: String? = nil // the vendor's date of a synced night that was moved
 }
 
 struct SleepEntryCreate: Codable, Hashable {
@@ -52,6 +53,7 @@ struct SleepEntryCreate: Codable, Hashable {
     @DefaultEmptyString var source: String = "manual"
     var source_app: String? = nil
     var duration_basis: String? = nil
+    var synced_night_of: String? = nil
 }
 
 /// Partial edit of a logged night (PATCH). A nil field is OMITTED from the body, so the

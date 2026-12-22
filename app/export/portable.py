@@ -1917,6 +1917,9 @@ async def _collect(
                 {
                     "member_id": str(se.member_id),
                     "night_of": se.night_of.isoformat(),
+                    "synced_night_of": se.synced_night_of.isoformat()
+                    if se.synced_night_of
+                    else None,
                     "in_bed_min": payload["in_bed_min"],
                     "source": se.source.value,
                     "source_app": se.source_app,
@@ -4582,6 +4585,9 @@ async def apply_portable_import(
                 family_id=target_family_id,
                 member_id=member_id,
                 night_of=datetime.date.fromisoformat(se["night_of"]),
+                synced_night_of=datetime.date.fromisoformat(se["synced_night_of"])
+                if se.get("synced_night_of")
+                else None,
                 source=_enum(ObservationSource, se.get("source")) or ObservationSource.manual,
                 source_app=se.get("source_app"),
                 payload={k: se.get(k) for k in SLEEP_FIELDS if k not in SLEEP_INTERNAL_FIELDS},
