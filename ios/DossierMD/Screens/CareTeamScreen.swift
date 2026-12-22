@@ -12,6 +12,7 @@ struct CareTeamScreen: View {
     let repo: DossierMDRepository
     let session: Session
 
+    @StateObject private var actions = ActionWrites()
     @State private var refresh = 0
     @State private var addOpen = false
     @State private var editing: CareProviderOut?
@@ -84,6 +85,7 @@ struct CareTeamScreen: View {
                 }
             }
         }
+        .actionWriteErrors(actions)
         .loadTask(id: fid, into: $members) { try await repo.api.members(fid) }
         .loadTask(id: "\(fid)-\(refresh)", into: $providers) {
             let window = try await repo.api.careProviderHistory(fid)
@@ -127,11 +129,9 @@ struct CareTeamScreen: View {
             confirmLabel: "Remove"
         ) {
             if let p = confirmDelete {
-                Task {
-                    try? await repo.api.deleteCareProvider(fid, p.id)
-                    confirmDelete = nil
-                    refresh += 1
-                }
+                actions.run("delete|\(p.id)", "Could not remove this provider. Try again.", deleting: true) {
+                    try await repo.api.deleteCareProvider(fid, p.id)
+                } onDone: { refresh += 1 }
             }
         }
     }
