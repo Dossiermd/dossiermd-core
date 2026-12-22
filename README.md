@@ -28,6 +28,11 @@ to a tunnel.
 - [Install DossierMD on a server](devdocs/docs/how-to/self-hosting/install-on-a-server.md) is the
   full install for a family, with production settings and HTTPS.
 
+**Quick start:** the [quick-start builder](https://docs.dossiermd.com/quick-start) asks a few
+questions in your browser and writes your server's `.env`, any Compose addition your choices
+need and the commands to run, using the signed release images. Answer its
+question "Who can reach it" with rule 1 in mind.
+
 **2. Install and update only from a release you have checked.** Nothing updates an
 installation by itself. You install and upgrade by hand, from a release tag, after checking its
 signature.
