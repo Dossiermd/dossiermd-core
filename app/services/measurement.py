@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import bisect
+import contextlib
 import datetime
 import json
 import logging
@@ -1461,15 +1462,57 @@ async def find_overwrite_measurements(
             rows = list(await session.scalars(stmt.where(Measurement.custom_metric.is_not(None))))
             return _one_spelling(rows, sent, eff_cm)
         tokens = _custom_metric_tokens(tc, eff_cm, include_blind_placeholder=True)
-        candidates = list(await session.scalars(stmt.where(Measurement.custom_metric.in_(tokens))))
-        for cand in candidates:
-            decrypt_measurement(tc, cand)
+        if typed_name is None:
+            stmt = stmt.where(Measurement.custom_metric.in_(tokens))
+        candidates = []
+        for cand in await session.scalars(stmt.where(Measurement.custom_metric.is_not(None))):
+            # The blind index does not fold inner spaces, so a typed name is compared with every
+            # series at this instant. A damaged reading of another one must not stop the write.
+            try:
+                decrypt_measurement(tc, cand)
+            except MeasurementDataUnreadable:
+                if cand.custom_metric in tokens:
+                    raise
+                continue
+            candidates.append(cand)
         if typed_name is None:
             return [c for c in candidates if stored_custom_name(c) == eff_cm]
         return _one_spelling(candidates, sent, eff_cm)
     finally:
         if tc is not None:
             tc.close()
+
+
+async def sealed_names_at(
+    session: AsyncSession,
+    *,
+    family_id: uuid.UUID,
+    instants: set[tuple[uuid.UUID, datetime.datetime]],
+    principal: Principal,
+) -> dict[uuid.UUID, set[str]]:
+    """The custom series names, by member, of a ``tno_v3`` family's readings at these instants:
+    what a typed batch may overwrite there, which ``custom_metric_names`` cannot read. Needs the
+    family's keys."""
+    from app.security.tno_metadata import open_tno_grant_cipher
+
+    names: dict[uuid.UUID, set[str]] = {}
+    rows = await session.scalars(
+        select(Measurement).where(
+            Measurement.family_id == family_id,
+            Measurement.metric_type == MetricType.other,
+            Measurement.custom_metric.is_not(None),
+            tuple_(Measurement.member_id, Measurement.measured_at).in_(instants),
+        )
+    )
+    cipher = await open_tno_grant_cipher(session, family_id, principal)
+    try:
+        for m in rows:
+            with contextlib.suppress(MeasurementDataUnreadable):
+                decrypt_measurement(cipher, m)
+                names.setdefault(m.member_id, set()).add(stored_custom_name(m))
+    finally:
+        cipher.close()
+    return names
 
 
 async def find_held_copies(
