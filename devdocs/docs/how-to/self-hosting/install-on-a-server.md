@@ -190,6 +190,12 @@ You need:
    verification off with open sign-up, because anyone who reaches the server could then sign up
    with any address, including yours, without proving it.
 
+   :::warning[The API log then holds working links]
+   Every email goes to the API log in full, with its invitation, sign-in and password-reset
+   links. Anyone who can read the log can use them until they expire. Keep the log on the
+   server, and do not ship it to a log service.
+   :::
+
 4. Check the configuration:
 
    ```bash
@@ -302,8 +308,11 @@ If the API does not become healthy, run `docker compose logs migrate api`. A ref
 listed under `Insecure production configuration:`. [Troubleshooting](troubleshooting.md) explains
 each message.
 
-The console only needs to be reachable by the people who run the installation. If you can,
-limit `admin.example.com` to your own network or a VPN.
+The console only needs to be reachable by the people who run the installation, but this setup
+serves it through the same public proxy as the web app. Leaving `admin.example.com` out of public
+DNS does not hide it: the proxy answers anyone who sends that name to the server's address. We do
+not ship a tested rule that limits it to your own network yet. Until we do, the console's own
+sign-in, which always asks for a password and a passkey, is what keeps others out.
 
 ## 5. Create the first accounts
 
