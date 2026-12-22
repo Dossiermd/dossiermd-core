@@ -5,15 +5,19 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import com.dossiermd.DevLog
 import com.dossiermd.DossierMDApp
 import com.dossiermd.data.DossierMDRepository
+import com.dossiermd.data.SupplementIntakeCreate
 import com.dossiermd.data.SupplementOut
 import com.dossiermd.data.offline.OfflinePolicy
 import com.dossiermd.data.offline.OfflineQueue
 import com.dossiermd.ui.doseDueAt
+import com.dossiermd.ui.feedInstant
 import com.dossiermd.ui.isDoseDay
 import com.dossiermd.ui.scheduleOf
 import com.dossiermd.ui.todayIn
+import com.google.gson.Gson
 import java.time.Clock
 import java.time.Instant
 import java.time.LocalDate
@@ -40,13 +44,14 @@ import kotlinx.coroutines.withTimeoutOrNull
  */
 
 /** One timed dose. Saved in the app's private preferences, so it carries an opaque item id and no
- *  name, dose or person. [dayStartMs] is the start of the dose's day in the schedule's own zone and
- *  [dosesLeft] how many doses that day still needed when the server was last read. */
-data class DoseSlot(val atMs: Long, val supplementId: String, val dayStartMs: Long, val dosesLeft: Int)
+ *  name, dose or person. [day] is the dose's date in the schedule's own zone [tz], and [dosesLeft]
+ *  how many doses that day still needed when the server was last read. */
+data class DoseSlot(val atMs: Long, val supplementId: String, val day: String, val tz: String, val dosesLeft: Int)
 
 /** Every timed dose in the 24 hours after [now], earliest first, by the server's own rules: an
  *  active item with reminders on and a zoned schedule, for a living person, inside its course, on a
- *  dose day whose target is not met yet. */
+ *  dose day whose target is not met yet. The times are the item's live reminders, not its schedule's
+ *  slots: one moved or deleted in the calendar changes only the reminder. */
 fun upcomingDoseSlots(supplements: List<SupplementOut>, livingMemberIds: Set<String>, now: Instant): List<DoseSlot> =
     supplements.flatMap { item ->
         val zone = item.schedule?.takeIf { it.remind }?.tz?.takeIf { it.isNotBlank() }
@@ -61,29 +66,34 @@ fun upcomingDoseSlots(supplements: List<SupplementOut>, livingMemberIds: Set<Str
                 !isDoseDay(schedule, day)) return@day emptyList()
             val left = schedule.slots.size - if (date == today) item.doses_today else 0
             if (left <= 0) return@day emptyList()
-            schedule.slots.mapNotNull { slot ->
-                val at = doseDueAt(day, slot.time ?: return@mapNotNull null, zone).toEpochMilli()
-                DoseSlot(at, item.id, doseDueAt(day, "00:00", zone).toEpochMilli(), left)
+            item.reminder_times.mapNotNull { time ->
+                val at = doseDueAt(day, time, zone).toEpochMilli()
+                DoseSlot(at, item.id, day, zone, left)
                     .takeIf { at > now.toEpochMilli() && at <= now.toEpochMilli() + WAKE_MAX_AHEAD_MS }
             }
         }
     }.sortedBy { it.atMs }
 
-/** Whether doses logged on this device and still waiting to be sent already cover [slot]'s day. */
+/** Whether doses logged on this device and still waiting to be sent already cover [slot]'s day. Each
+ *  counts for the day the server will file it on, as in `regimenQueuedCounts`. */
 fun coveredByQueue(slot: DoseSlot, queued: List<OfflineQueue.PendingWrite>): Boolean =
     queued.count {
-        it.willReplay && it.kind == "supplement_intake" && it.capturedAtEpochMs >= slot.dayStartMs &&
-            it.pathSuffix == "supplements/${slot.supplementId}/log"
+        it.willReplay && it.kind == "supplement_intake" &&
+            it.pathSuffix == "supplements/${slot.supplementId}/log" && runCatching {
+                val body = Gson().fromJson(it.bodyJson, SupplementIntakeCreate::class.java)
+                val at = body.taken_at?.let(::feedInstant) ?: Instant.ofEpochMilli(it.capturedAtEpochMs)
+                (body.taken_on ?: todayIn(slot.tz, at)) == slot.day
+            }.getOrDefault(false)
     } >= slot.dosesLeft
 
 internal fun encodeDoseSlots(slots: List<DoseSlot>): String =
-    slots.joinToString(";") { "${it.atMs},${it.dayStartMs},${it.dosesLeft},${it.supplementId}" }
+    slots.joinToString(";") { "${it.atMs},${it.day},${it.tz},${it.dosesLeft},${it.supplementId}" }
 
 internal fun decodeDoseSlots(raw: String?): List<DoseSlot> = raw.orEmpty().split(";").mapNotNull { entry ->
-    val parts = entry.split(",", limit = 4)
-    if (parts.size < 4) return@mapNotNull null
-    DoseSlot(parts[0].toLongOrNull() ?: return@mapNotNull null, parts[3],
-        parts[1].toLongOrNull() ?: return@mapNotNull null, parts[2].toIntOrNull() ?: return@mapNotNull null)
+    val parts = entry.split(",")
+    if (parts.size != 5) return@mapNotNull null
+    DoseSlot(parts[0].toLongOrNull() ?: return@mapNotNull null, parts[4], parts[1], parts[2],
+        parts[3].toIntOrNull() ?: return@mapNotNull null)
 }
 
 object DoseAlarms {
@@ -178,10 +188,11 @@ internal suspend fun runDoseAlarm(
             null
         }
         if (feed is FeedRun.Published || feed is FeedRun.Superseded) return
-        // Unreachable: say only that something is due, unless the doses are logged here already. A
-        // queue that can't be opened proves nothing, so the notice still goes out.
+        // Unreachable: say only that something is due, unless its day is over (the phone was off; the
+        // server never reminds for a past day) or the doses are logged here already. A queue that
+        // can't be opened proves nothing, so the notice still goes out.
         val queued = runCatching { repo.offlineQueue()?.snapshot() }.getOrNull().orEmpty()
-        val missed = due.filterNot { coveredByQueue(it, queued) }
+        val missed = due.filter { it.day >= todayIn(it.tz, clock.instant()) && !coveredByQueue(it, queued) }
         val disclosure = currentDisclosure(tokens)
         publication.commit(owned) {
             if (missed.isNotEmpty() && publication.feedReadAtMs < missed.last().atMs) {
@@ -194,6 +205,19 @@ internal suspend fun runDoseAlarm(
     }
 }
 
+/** [runDoseAlarm] for the receiver, which has no WorkManager to catch a failure: an unreadable or full
+ *  disk leaves the reminder to the poll instead of ending the process. */
+internal suspend fun deliverDoseAlarm(context: Context, repo: DossierMDRepository, clock: Clock = Clock.systemUTC()) {
+    try {
+        runDoseAlarm(context, repo, clock)
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (failed: Exception) {
+        DevLog.w("DoseAlarms", failed) { "dose alarm failed" }
+        pollForSession(context, repo)
+    }
+}
+
 /** Not exported: only the system's own broadcasts and our own alarm reach it. */
 class DoseAlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -201,7 +225,7 @@ class DoseAlarmReceiver : BroadcastReceiver() {
         val pending = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                runDoseAlarm(app, app.repository)
+                deliverDoseAlarm(app, app.repository)
             } finally {
                 pending.finish()
             }

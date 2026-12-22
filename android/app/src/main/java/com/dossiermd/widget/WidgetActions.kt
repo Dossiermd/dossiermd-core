@@ -144,6 +144,8 @@ class LogDoseAction : ActionCallback {
             }
             // SAVED_OFFLINE is served: the dose is durable in the queue and will replay.
             served = outcome != null
+            // The day's later alarms were saved before this dose.
+            if (served) com.dossiermd.notify.pollForSession(context, repo)
             refreshAfterWrite(context, outcome) { snap, answeredAt -> snap.withDoseLogged(supplementId, answeredAt) }
         } finally {
             WidgetDoseGuard.finish(supplementId, served)

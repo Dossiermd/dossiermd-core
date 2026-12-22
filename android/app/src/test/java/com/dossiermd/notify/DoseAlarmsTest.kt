@@ -61,9 +61,14 @@ class DoseSlotsTest {
             "not started" to item.copy(started_on = "2026-10-21"),
             "ended yesterday" to item.copy(ended_on = "2026-10-18"),
             "deceased or removed person" to item.copy(member_id = "mem-2"),
-            "untimed" to item.copy(schedule = schedule.copy(slots = listOf(DoseSlotDto(null)))),
+            "untimed" to item.copy(schedule = schedule.copy(slots = listOf(DoseSlotDto(null))), reminder_times = emptyList()),
             "not a dose day" to item.copy(schedule = schedule.copy(pattern = "weekdays", weekdays = listOf(4))),
         )) assertEquals(why, emptyList<String>(), times(off))
+    }
+
+    @Test fun `a reminder moved or deleted in the calendar is followed`() {
+        assertEquals(listOf("2026-10-19T21:00:00Z"), times(dose("20:00").copy(reminder_times = listOf("21:00"))))
+        assertEquals(emptyList<String>(), times(dose("20:00").copy(reminder_times = emptyList())))
     }
 
     @Test fun `a day whose target is met drops out and tomorrow stays`() {
@@ -73,19 +78,23 @@ class DoseSlotsTest {
     }
 
     @Test fun `queued doses cover a day only once enough are logged, that day, for that item`() {
-        val slot = DoseSlot(now.toEpochMilli(), "sup-1", now.toEpochMilli() - 1000, dosesLeft = 2)
+        val slot = DoseSlot(now.toEpochMilli(), "sup-1", "2026-10-19", "UTC", dosesLeft = 2)
         val one = queuedDose("sup-1", now.toEpochMilli())
         assertFalse(coveredByQueue(slot, listOf(one)))
         assertTrue(coveredByQueue(slot, listOf(one, one)))
         assertFalse(coveredByQueue(slot, listOf(one, one.copy(pathSuffix = "supplements/sup-2/log"))))
-        assertFalse("yesterday's", coveredByQueue(slot, listOf(one, one.copy(capturedAtEpochMs = slot.dayStartMs - 1))))
+        assertFalse("captured yesterday", coveredByQueue(slot, listOf(one, one.copy(capturedAtEpochMs = now.toEpochMilli() - 86_400_000))))
+        assertFalse("logged today for yesterday", coveredByQueue(slot, listOf(one, one.copy(bodyJson = "{\"taken_on\":\"2026-10-18\"}"))))
+        assertFalse("taken yesterday, no day given",
+            coveredByQueue(slot, listOf(one, one.copy(bodyJson = "{\"taken_at\":\"2026-10-18T23:59:00Z\"}"))))
+        assertTrue("the schedule's own day", coveredByQueue(slot.copy(day = "2026-10-20", tz = "Pacific/Auckland"), listOf(one, one)))
         assertFalse("refused", coveredByQueue(slot, listOf(one, one.copy(failureStatus = 404))))
     }
 
     @Test fun `saved slots read back, and damage reads as none`() {
         val slots = upcomingDoseSlots(listOf(dose("08:00", "20:00")), living, now)
         assertEquals(slots, decodeDoseSlots(encodeDoseSlots(slots)))
-        for (raw in listOf(null, "", "x", "1,2;3", "a,b,c,d")) assertEquals(emptyList<DoseSlot>(), decodeDoseSlots(raw))
+        for (raw in listOf(null, "", "x", "1,2;3", "a,b,c,d,e")) assertEquals(emptyList<DoseSlot>(), decodeDoseSlots(raw))
     }
 }
 
@@ -146,7 +155,7 @@ class DoseAlarmsTest {
 
     @Test fun aNewSignInNeverInheritsSavedTimes() = runTest {
         ReminderPollFixture().use { f ->
-            f.tokens.setDoseSlots("1,1,1,sup-1")
+            f.tokens.setDoseSlots("1,2026-10-19,UTC,1,sup-1")
             f.tokens.save(TokenPair("other", "header.payload.other"))
             assertEquals(null, f.tokens.doseSlots())
         }
@@ -224,6 +233,56 @@ class DoseAlarmsTest {
         }
     }
 
+    @Test fun aDoseFromADayThatIsOverGetsNoNotice() = runTest {
+        ReminderPollFixture().use { f ->
+            f.regimen = listOf(dose("20:00")); f.feedEmpty = true
+            f.runLive()
+            f.offline = true
+            // Off from before 20:00 until the next morning.
+            f.fireAt(Instant.parse("2026-10-20T07:00:00Z"))
+            assertEquals(emptySet<Int>(), f.shadeIds())
+            assertEquals("the poll still catches up", 1, f.active("mm-reminders-now").size)
+        }
+    }
+
+    @Test fun backOnlineADoseStillInTheQueueIsNotRemindedAgain() = runTest {
+        ReminderPollFixture().use { f ->
+            f.clock = Clock.fixed(evening, ZoneOffset.UTC)
+            f.regimen = listOf(dose("08:00", "20:00").copy(doses_today = 1))
+            f.repo.offlineQueue()!!.enqueue(queuedDose("sup-1", evening.toEpochMilli() - 60_000))
+            f.runLive()
+            assertEquals(emptySet<Int>(), f.shadeIds())
+            assertEquals("held back, not marked shown", emptySet<String>(), f.tokens.shownNotificationIds())
+            // The queued dose covers only one of the two still needed.
+            f.regimen = listOf(dose("08:00", "20:00"))
+            f.runLive()
+            assertEquals(setOf("n-$FAMILY_ID".hashCode()), f.shadeIds())
+        }
+    }
+
+    @Test fun aSentDoseEndsInAPoll() = runTest {
+        ReminderPollFixture().use { f ->
+            f.repo.offlineQueue()!!.enqueue(queuedDose("sup-1", evening.toEpochMilli()))
+            f.api.onMethod("families/$FAMILY_ID/supplements/sup-1/log", "POST", """{"id":"i1"}""", statusCode = 201)
+            com.dossiermd.data.offline.ReplayWorker(f.app, reminderWorkerParameters()).doWork()
+            assertEquals(emptyList<Any>(), f.repo.offlineQueue()!!.snapshot())
+            assertEquals(1, f.active("mm-reminders-now").size)
+        }
+    }
+
+    @Test fun aFailedAlarmLeavesTheReminderToThePoll() = runTest {
+        ReminderPollFixture().use { f ->
+            f.tokens.setDoseSlots("1,2026-10-19,UTC,1,sup-1")
+            val broken = object : Clock() {
+                override fun getZone() = ZoneOffset.UTC
+                override fun withZone(zone: java.time.ZoneId) = this
+                override fun instant(): Instant = throw java.io.UncheckedIOException(java.io.IOException("disk full"))
+            }
+            deliverDoseAlarm(f.app, f.repo, broken)
+            assertEquals(1, f.active("mm-reminders-now").size)
+        }
+    }
+
     @Test fun signingOutWhileTheAlarmReadsPostsNothing() = runTest {
         for (exit in Exit.entries) ReminderPollFixture().use { f ->
             f.regimen = listOf(dose("20:00")); f.feedEmpty = true
@@ -268,6 +327,7 @@ private fun dose(vararg times: String, tz: String = "UTC") = SupplementOut(
     id = "sup-1", member_id = "mem-1", name = "Fictional medicine",
     schedule = DoseScheduleDto(pattern = "daily", anchor_date = "2026-10-01", remind = true, tz = tz,
         slots = times.map { DoseSlotDto(it) }),
+    reminder_times = times.toList(),
 )
 
 private fun queuedDose(item: String, at: Long) = OfflineQueue.PendingWrite(

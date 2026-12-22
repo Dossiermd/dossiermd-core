@@ -347,6 +347,9 @@ Calendar/Day, Reminders, Latest readings/Vitals, Readiness, **Water**, **Meds**,
 - **The feed is the authority.** An alarm runs the same `publishFeed` as `ReminderWorker`. Only when
   that fails does it post `postDoseFallback`, which names nothing and has no "✓ Taken"; the next feed
   read removes it. Never put a name in the saved slots.
+- **Doses not sent yet.** Both paths hold back a reminder that the offline queue already covers, and
+  every dose write outside a screen (notice, widget, queue drain) ends in `pollForSession` or
+  `pollNow`, so the saved counts follow it.
 - **Two alarms per moment.** `setWindow` is held back in Doze and `setAndAllowWhileIdle` can be an hour
   late outside it, so both are armed. No exact-alarm permission.
 - **Ownership.** Saving slots and arming is one `ReminderPublication.commit`; `Reminders.cancelPolls`

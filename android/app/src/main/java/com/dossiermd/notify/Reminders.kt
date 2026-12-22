@@ -527,6 +527,7 @@ internal suspend fun publishFeed(
     // The timeout is an InterruptedIOException, never a TimeoutCancellationException, which
     // failedRun would rethrow as the worker's own cancellation.
     val readAt = clock.millis()
+    val queuedBefore = queuedDoseItems(repo)
     val notes = runCatching {
         withTimeoutOrNull(OfflinePolicy.READ_DEADLINE_MS) { repo.rawApi.notifications(session.activeFamilyId) }
             ?: throw java.io.InterruptedIOException("notifications timed out")
@@ -544,7 +545,8 @@ internal suspend fun publishFeed(
             NotificationManagerCompat.from(context).cancel(DOSE_FALLBACK_NOTIF_ID)
         }) return FeedRun.Superseded
     val shown = repo.tokens.shownNotificationIds()
-    val fresh = notes.filter { !it.read && it.id !in shown }
+    val unseen = notes.filter { !it.read && it.id !in shown }
+    val fresh = unseen - coveredDoseReminders(repo, session.activeFamilyId, unseen, queuedBefore, clock.instant())
     if (fresh.isNotEmpty()) {
         val disclosure = currentDisclosure(repo.tokens)
         for (note in fresh) {
@@ -557,6 +559,51 @@ internal suspend fun publishFeed(
     refreshDoseAlarms(context, repo, lease, java.time.Instant.ofEpochMilli(readAt))
     currentCoroutineContext().ensureActive()
     if (publication.isCurrent(lease)) FeedRun.Published(session, lease) else FeedRun.Superseded
+}
+
+/** The items with a dose logged on this phone and not sent yet. */
+private suspend fun queuedDoseItems(repo: DossierMDRepository): Set<String> =
+    queuedWrites(repo).filter { it.willReplay && it.kind == "supplement_intake" }
+        .map { it.pathSuffix.removePrefix("supplements/").removeSuffix("/log") }.toSet()
+
+private suspend fun queuedWrites(repo: DossierMDRepository): List<com.dossiermd.data.offline.OfflineQueue.PendingWrite> =
+    runCatching { repo.offlineQueue()?.snapshot() }.getOrNull().orEmpty()
+
+/** The dose reminders among [notes] whose day is already covered once the doses waiting in the offline
+ *  queue are sent. Coming back online starts this read and the queue's drain together, and a named
+ *  reminder with "✓ Taken" for a dose just logged invites a second one. Held back, not marked shown:
+ *  the drain ends in a poll, which posts whatever is still due. Asks the server only for an item in
+ *  [queuedBefore] (read before the feed, so a dose sent meanwhile counts), and an unanswered ask holds
+ *  nothing back. */
+private suspend fun coveredDoseReminders(
+    repo: DossierMDRepository, familyId: String, notes: List<NotificationOut>, queuedBefore: Set<String>, now: java.time.Instant,
+): Set<NotificationOut> {
+    val asked = notes.filter { it.supplement_id in queuedBefore }
+    if (asked.isEmpty()) return emptySet()
+    val items = try {
+        withTimeoutOrNull(OfflinePolicy.READ_DEADLINE_MS) { repo.rawApi.supplements(familyId) }
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        null
+    }.orEmpty()
+    val today = com.dossiermd.ui.feedDay(now.toString())
+    val queued = com.dossiermd.ui.regimenQueuedCounts(
+        queuedWrites(repo), familyId, java.time.LocalDate.parse(today), items, now)
+    return asked.filter { note ->
+        val item = items.find { it.id == note.supplement_id } ?: return@filter false
+        val day = com.dossiermd.ui.scheduleDayOf(item, today, now)
+        note.due_on == day && item.doses_today + (queued[item.id] ?: 0) >= com.dossiermd.ui.scheduleOf(item, day).slots.size
+    }.toSet()
+}
+
+/** A poll for whoever is signed in now; nothing when nobody is, or while the last owner is leaving. */
+internal suspend fun pollForSession(context: Context, repo: DossierMDRepository) {
+    val publication = repo.tokens.reminderPublication
+    val entry = publication.enter() ?: return
+    runCatching {
+        publication.commit({ publication.isCurrentBootstrap(entry.identity, entry.generation) }) { Reminders.pollNow(context) }
+    }
 }
 
 /** Resolved through the SUSPEND accessors — never the `lockMode` / `biometricMode` volatiles, which

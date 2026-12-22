@@ -21,6 +21,7 @@ import com.dossiermd.MainActivity
 import com.dossiermd.R
 import com.dossiermd.notify.CHANNEL_STATUS
 import com.dossiermd.notify.ensureNotificationChannel
+import com.dossiermd.notify.pollForSession
 import java.io.IOException
 
 /**
@@ -99,19 +100,27 @@ class ReplayWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx
         val noticeLease = publication.capture()
         val queue = repo.offlineQueue()
         val queueOwner = repo.offlineScope()
-        return when (drainOfflineQueue(repo) { count ->
+        val doses = queuedDoses(queue)
+        val outcome = drainOfflineQueue(repo) { count ->
             if (noticeLease != null) publication.withLease(noticeLease) {
                 if (queue != null && repo.offlineQueue() === queue && repo.offlineScope() == queueOwner &&
                     queueOwner == (noticeLease.scope.userId to noticeLease.scope.familyId)) {
                     notifySyncFailed(applicationContext, count)
                 }
             }
-        }) {
+        }
+        // The dose alarms were saved before these doses reached the server.
+        if (queuedDoses(queue) < doses) pollForSession(applicationContext, repo)
+        return when (outcome) {
             ReplayOutcome.DONE -> Result.success()
             ReplayOutcome.RETRY_LATER -> Result.retry()
         }
     }
 }
+
+private suspend fun queuedDoses(queue: OfflineQueue?): Int = runCatching {
+    queue?.snapshot()?.count { it.willReplay && it.kind == "supplement_intake" }
+}.getOrNull() ?: 0
 
 /** What one drain attempt asks of WorkManager — decided WITHOUT it, so the rules above are
  *  unit-testable (the `applyReplayResponse` precedent in ReplayDispatch.kt). */

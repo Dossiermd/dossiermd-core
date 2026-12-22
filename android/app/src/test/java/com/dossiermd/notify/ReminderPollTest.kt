@@ -424,7 +424,7 @@ internal class ReminderPollFixture(adopted: Boolean = true) : Closeable {
             if (offline) throw java.io.IOException("fixture is offline")
             if (feedEmpty) return emptyList()
             return listOf(NotificationOut(id = "n-$familyId", kind = "reminder", read = false,
-                event_type = "supplement", supplement_id = "sup-1"))
+                event_type = "supplement", supplement_id = "sup-1", due_on = clock.instant().toString().take(10)))
         }
         override suspend fun supplements(familyId: String, memberId: String?, includeInactive: Boolean, kind: String?): List<SupplementOut> {
             gate(ParkPoint.WIDGETS)
