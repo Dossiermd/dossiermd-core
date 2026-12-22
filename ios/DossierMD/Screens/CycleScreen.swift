@@ -1285,8 +1285,12 @@ private struct DayEditorCard: View {
     // late answer ever overwrites a choice. TWIN: Android `chosenPrivacy ?: seed ?: defaultPrivate ?: true`.
     @State private var chosenPrivacy: Bool?
     private var keepPrivate: Bool {
-        chosenPrivacy ?? draft?.exclude_from_processing ?? current?.exclude_from_processing ?? defaultPrivate ?? true
+        chosenPrivacy ?? draft?.exclude_from_processing ?? (landed != nil ? current : shownDay)?.exclude_from_processing
+            ?? defaultPrivate ?? true
     }
+    // The day as the last landed read showed it. While the day reloads `current` is nil, so a
+    // saved private day keeps showing (and saving) private instead of falling to the default.
+    @State private var shownDay: CycleLogOut?
     // The saved day's revision this editor was seeded from (nil: none was saved). It moves only
     // with `followLandedRead`, so a newer day read under typed input never lends it its revision.
     @State private var revision: String?
@@ -1347,6 +1351,7 @@ private struct DayEditorCard: View {
         self._mucus = State(initialValue: seed.mucus)
         self._activity = State(initialValue: seed.activity)
         self._seededFields = State(initialValue: seed)
+        self._shownDay = State(initialValue: current)
         self._awaitingRead = State(initialValue: landed == nil)
         // Always the saved day's revision, a reviewed capture included: the person opened the
         // refusal that says the day changed elsewhere and chose to save their capture over it.
@@ -1354,7 +1359,7 @@ private struct DayEditorCard: View {
     }
 
     // TWIN: Android `privacyReady`: a chosen, stored or reviewed privacy, or a known default.
-    private var privacyReady: Bool { chosenPrivacy != nil || current != nil || draft != nil || defaultPrivate != nil }
+    private var privacyReady: Bool { chosenPrivacy != nil || current != nil || shownDay != nil || draft != nil || defaultPrivate != nil }
 
     /// The fields the person types, as seeded: privacy is derived, so it counts only once chosen.
     private var untouched: Bool {
@@ -1376,6 +1381,7 @@ private struct DayEditorCard: View {
     /// day changed elsewhere. Never while a form write holds the fields.
     private func followLandedRead() {
         guard landed != nil, !submit.editsLocked else { return }
+        shownDay = current
         let saved = DayFields(day: current, defaultPrivate: defaultPrivate)
         let firstRead = awaitingRead
         awaitingRead = false
