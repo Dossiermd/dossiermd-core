@@ -76,6 +76,7 @@ function mount(
   units: "metric" | "imperial" = "metric",
   water: Measurement[] = [],
   energy: Measurement[] = [],
+  goalRead: "seeded" | "live" = "seeded",
 ) {
   const day = today();
   const qc = new QueryClient({
@@ -89,7 +90,7 @@ function mount(
     ["nutrition", "fam_demo", "mem_self", "day", day],
     completeHistoryOf(foodEntries.filter((e) => e.logged_on === day)),
   );
-  qc.setQueryData(["nutrition-goal", "fam_demo", "mem_self"], null);
+  if (goalRead === "seeded") qc.setQueryData(["nutrition-goal", "fam_demo", "mem_self"], null);
   qc.setQueryData(["measurements", "fam_demo", "mem_self", "energy", day, effectiveTimeZone()], energy);
   // No water logged yet today.
   qc.setQueryData(["measurements", "fam_demo", "mem_self", "water", day, effectiveTimeZone()], water);
@@ -331,5 +332,79 @@ describe.each(["metric", "imperial"] as const)("custom water %s", (units) => {
     }
     fireEvent.change(field, { target: { value: "6,2" } }); fireEvent.click(button("Add custom amount"));
     await waitFor(() => expect(mutationLog().slice(base)).toHaveLength(1));
+  });
+});
+
+// Saving targets or meals replaces the whole record, so neither editor may open on an unread goal.
+// Twins: Android FailedReadSectionsTest ↔ iOS FailedReadEmptyStateTests.
+describe("a goal that could not be read", () => {
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+    localStorage.clear();
+  });
+  const saved = {
+    member_id: "mem_self", calorie_target: 1700, protein_g: 90, carbs_g: 180, fat_g: 55,
+    water_target_ml: 2600, dri_preset: "eu", nutrient_targets: {}, meals: ["Feed 1", "Feed 2"],
+  };
+  /** The goal read stays pending until `answer()`, then fails until `net.ok`. */
+  function serveGoal() {
+    const net = { ok: false, answer: () => {} };
+    const gate = new Promise<void>((r) => (net.answer = r));
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      if (!fetchUrl(input).pathname.endsWith("/nutrition-goal")) return new Promise<Response>(() => {});
+      await gate;
+      if (net.ok) return json(saved);
+      return new Response(JSON.stringify({ detail: "no" }), { status: 500, headers: { "content-type": "application/json" } });
+    });
+    return net;
+  }
+
+  it("keeps Targets and Meals shut until a retry reads it", async () => {
+    const net = serveGoal();
+    mount(demoFoodEntries, "metric", [], [], "live");
+    await screen.findByRole("button", { name: "Meals" });
+    expect([button("Meals").disabled, button("Targets").disabled]).toEqual([true, true]);
+
+    net.answer();
+    const notice = await screen.findAllByText(/Couldn't load your targets\. The defaults are shown\./);
+    fireEvent.click(button("Meals"));
+    fireEvent.click(button("Targets"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+
+    net.ok = true;
+    const retry = notice[0].closest("[role=alert]")!.parentElement!.querySelector("button")!;
+    fireEvent.click(retry);
+    await waitFor(() => expect(button("Targets").disabled).toBe(false));
+    expect(screen.queryByText(/Couldn't load your targets/)).toBeNull();
+    fireEvent.click(button("Meals"));
+    expect((await screen.findByLabelText<HTMLInputElement>("Meal 1 name")).value).toBe("Feed 1");
+  });
+
+  it("shuts them again when a re-read fails, because the old values could overwrite newer ones", async () => {
+    const net = serveGoal();
+    net.ok = true;
+    net.answer();
+    const qc = mount(demoFoodEntries, "metric", [], [], "live");
+    await waitFor(() => expect(button("Targets").disabled).toBe(false));
+    net.ok = false;
+    await act(() => qc.invalidateQueries({ queryKey: ["nutrition-goal"] }));
+    expect((await screen.findAllByText("Using your last saved targets.")).length).toBeGreaterThan(0);
+    expect([button("Meals").disabled, button("Targets").disabled]).toEqual([true, true]);
+  });
+
+  it("keeps the first-run goals button shut, then opens it on the saved goal", async () => {
+    const net = serveGoal();
+    mount([], "metric", [], [], "live");
+    await screen.findByRole("button", { name: "Set your daily goals" });
+    net.answer();
+    expect(await screen.findByText("Couldn't load your targets.")).toBeTruthy();
+    expect(button("Set your daily goals").disabled).toBe(true);
+
+    net.ok = true;
+    fireEvent.click(button("Try again"));
+    await waitFor(() => expect(button("Set your daily goals").disabled).toBe(false));
+    fireEvent.click(button("Set your daily goals"));
+    expect((await screen.findByLabelText<HTMLInputElement>("Calorie target (kcal)")).value).toBe("1700");
   });
 });
