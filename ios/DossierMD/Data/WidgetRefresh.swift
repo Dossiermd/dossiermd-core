@@ -45,10 +45,6 @@ enum WidgetRefresh {
     private static let vitalSeries = 4
     private static let sparkPointsMax = 24
 
-    // Self-log reminder types feed the Reminders slice; everything else (appointments, tests,
-    // vaccinations, visits…) feeds the Calendar slice. The day plan interleaves both.
-    private static let reminderTypes: Set<String> = ["measurement", "supplement", "sleep", "cycle"]
-
     /// Category colour for an event, matching the app's own event-type tones.
     private static func eventTone(_ type: String) -> String {
         switch type {
@@ -152,8 +148,10 @@ enum WidgetRefresh {
             }
         }
 
-        let reminderEvents = upcoming.filter { reminderTypes.contains($0.event_type) }
-        let calendarEvents = upcoming.filter { !reminderTypes.contains($0.event_type) }
+        // Reminders feed the Reminders slice; appointments, tests and visits feed the Calendar
+        // slice. The day plan interleaves both.
+        let reminderEvents = upcoming.filter(isReminderEvent)
+        let calendarEvents = upcoming.filter { !isReminderEvent($0) }
         snap.events = toItems(calendarEvents)
         snap.reminders = toItems(reminderEvents)
         snap.eventsTotal = calendarEvents.count

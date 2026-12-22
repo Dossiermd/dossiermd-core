@@ -16,7 +16,7 @@ import {
 } from "@/components/ui/dialog";
 import { api } from "@/lib/api";
 import { eventTimeLabel } from "@/lib/eventActions";
-import { eventTypeLabel, isReminderEvent, occurrencesInRange } from "@/lib/schedule";
+import { eventTypeLabel, isReminderEvent, occurrencesInRange, reminderLapses } from "@/lib/schedule";
 import type { CalendarEvent } from "@/lib/types";
 import { addDaysIso, cn, formatDate } from "@/lib/utils";
 
@@ -139,7 +139,7 @@ function CalendarWidgetContent({
             : [];
       // Hide past reminder occurrences when the setting is on — keeps the calendar
       // forward-looking and stops daily nudges painting every past day.
-      if (hidePast && isReminderEvent(e)) {
+      if (hidePast && reminderLapses(e)) {
         days = days.filter((d) => d >= todayIso);
       }
       for (const day of days) {

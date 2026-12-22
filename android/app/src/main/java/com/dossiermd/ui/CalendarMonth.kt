@@ -211,7 +211,7 @@ fun MonthGrid(
             }
             // Hide past reminder occurrences when the setting is on — keeps the calendar
             // forward-looking and stops daily nudges painting every elapsed day.
-            if (hidePast && isReminderEvent(e)) {
+            if (hidePast && reminderLapses(e)) {
                 occ = occ.filter { !it.isBefore(today) }
             }
             for (d in occ) map.getOrPut(d) { mutableListOf() }.add(e)

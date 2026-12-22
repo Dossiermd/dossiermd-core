@@ -30,8 +30,14 @@ internal fun isReminderEvent(event: EventOut): Boolean =
 
 /** What the Reminders page lists: every reminder, and each appointment still to come. A custom
  *  appointment stays on the calendar. TWIN: as [isReminderEvent]. */
-internal fun showsInReminders(event: EventOut): Boolean =
-    isReminderEvent(event) || (event.status == "scheduled" && event.event_type != "other")
+internal fun showsInReminders(event: EventOut, todayIso: String): Boolean =
+    isReminderEvent(event) ||
+        (event.status == "scheduled" && event.event_type != "other" && event.scheduled_for >= todayIso)
+
+/** A reminder whose unanswered day is over once it passes ("hide past reminders"). A one-off custom
+ *  reminder stays until someone answers it. TWIN: as [isReminderEvent]. */
+internal fun reminderLapses(event: EventOut): Boolean =
+    isReminderEvent(event) && (event.event_type != "other" || event.recurrence_interval != null)
 
 // The server resolved the instant (`reminder_due_at`); without one, the start of its day (UTC).
 private fun EventOut.dueMs(): Long =

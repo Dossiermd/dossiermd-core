@@ -1,13 +1,13 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { eventChronologicalOrder, isEventOverdue, isReminderDue, isReminderEvent, reminderDueOrder, reminderTimeNote, showsInReminders } from "./schedule";
+import { eventChronologicalOrder, isEventOverdue, isReminderDue, isReminderEvent, reminderDueOrder, reminderLapses, reminderTimeNote, showsInReminders } from "./schedule";
 import type { CalendarEvent } from "./types";
 import { adoptZoneLabel } from "./zoneNote";
 
 // Shared with Android ui/ReminderDueTest.kt and iOS ReminderDueTests.swift.
 const fixture = JSON.parse(readFileSync("../tests/fixtures/reminder_due_v1.json", "utf8")) as {
   today: string;
-  kinds: (Pick<CalendarEvent, "event_type" | "is_reminder" | "status"> & { reminder: boolean; listed: boolean })[];
+  kinds: (Pick<CalendarEvent, "event_type" | "is_reminder" | "status" | "scheduled_for" | "recurrence_interval"> & { reminder: boolean; listed: boolean; lapses: boolean })[];
   events: CalendarEvent[];
   chronological: string[];
   buckets: { now: string; due: string[]; upcoming: string[] }[];
@@ -17,9 +17,10 @@ const fixture = JSON.parse(readFileSync("../tests/fixtures/reminder_due_v1.json"
 const ids = (events: CalendarEvent[]) => events.map((e) => e.id);
 
 describe("reminder due vectors", () => {
-  it.each(fixture.kinds)("$event_type, custom reminder $is_reminder, $status", (e) => {
+  it.each(fixture.kinds)("$event_type, custom reminder $is_reminder, $status, $scheduled_for", (e) => {
     expect(isReminderEvent(e)).toBe(e.reminder);
-    expect(showsInReminders(e)).toBe(e.listed);
+    expect(showsInReminders(e, fixture.today)).toBe(e.listed);
+    expect(reminderLapses(e)).toBe(e.lapses);
   });
 
   it("orders events by day, clock time and id", () => {

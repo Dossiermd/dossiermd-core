@@ -72,9 +72,12 @@ class ReminderDueTest {
         val base = events.first()
         fixture.getAsJsonArray("kinds").map { it.asJsonObject }.forEach { kind ->
             val event = base.copy(event_type = kind.get("event_type").asString,
-                is_reminder = kind.get("is_reminder").asBoolean, status = kind.get("status").asString)
+                is_reminder = kind.get("is_reminder").asBoolean, status = kind.get("status").asString,
+                scheduled_for = kind.get("scheduled_for").asString,
+                recurrence_interval = kind.get("recurrence_interval").takeUnless { it.isJsonNull }?.asInt)
             assertEquals("$kind", kind.get("reminder").asBoolean, isReminderEvent(event))
-            assertEquals("$kind", kind.get("listed").asBoolean, showsInReminders(event))
+            assertEquals("$kind", kind.get("listed").asBoolean, showsInReminders(event, fixture.get("today").asString))
+            assertEquals("$kind", kind.get("lapses").asBoolean, reminderLapses(event))
         }
     }
 

@@ -358,7 +358,7 @@ fun RemindersScreen(repo: DossierMDRepository, session: Session, onChanged: () -
         emptyText = "No reminders yet. Supplement reminders are set up on the Supplements page; " +
             "sleep reminders on the Sleep page.",
         overdueLabel = "Due now",
-        filter = ::showsInReminders,
+        filter = { showsInReminders(it, todayDate.toString()) },
     )
 }
 
@@ -707,7 +707,7 @@ private fun EventAgendaContent(
     }
 
     val visibleEvents = eventsState.data.orEmpty().filter(filter)
-        .filterNot { hidePast && it.status == "scheduled" && it.scheduled_for < today && isReminderEvent(it) }
+        .filterNot { hidePast && it.status == "scheduled" && it.scheduled_for < today && reminderLapses(it) }
     val overdueCount = visibleEvents.count { it.status == "scheduled" && it.scheduled_for < today }
     val eventWrite = rememberCreateFormWrite(repo, fid, "calendar-event", memory = createMemory)
     val list: @Composable () -> Unit = {
@@ -815,7 +815,7 @@ private fun EventAgendaContent(
                         // upcoming at 09:00.
                         .filter { if (reminderLayout) isReminderDue(it, now) else it.status == "scheduled" && it.scheduled_for < today }
                         // Hide past reminder occurrences when the unit's setting is on.
-                        .filterNot { hidePast && it.scheduled_for < today && isReminderEvent(it) }
+                        .filterNot { hidePast && it.scheduled_for < today && reminderLapses(it) }
                         .sortedWith(if (reminderLayout) reminderDueOrder else eventChronologicalOrder)
                     val upcoming = shown
                         .filter { it.status == "scheduled" && if (reminderLayout) !isReminderDue(it, now) else it.scheduled_for >= today }

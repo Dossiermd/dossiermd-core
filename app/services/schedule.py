@@ -464,6 +464,15 @@ def reminder_event_sql() -> ColumnElement[bool]:
     )
 
 
+def lapsing_reminder_sql() -> ColumnElement[bool]:
+    """Reminders whose unanswered day is over once it passes. A one-off custom reminder has no
+    next day to move to, so it stays open until someone answers it."""
+    return or_(
+        CalendarEvent.event_type.in_(SELF_LOG_REMINDER_TYPES),
+        and_(CalendarEvent.is_reminder.is_(True), CalendarEvent.recurrence_interval.isnot(None)),
+    )
+
+
 @dataclass
 class EventContent:
     title: str
@@ -972,7 +981,7 @@ def _stale_reminder_sql(today: datetime.date, ack_cutoff: datetime.datetime) -> 
         Notification.kind == "reminder",
         or_(
             and_(
-                reminder_event_sql(),
+                lapsing_reminder_sql(),
                 or_(
                     and_(CalendarEvent.timezone.is_(None), Notification.due_on < today),
                     and_(

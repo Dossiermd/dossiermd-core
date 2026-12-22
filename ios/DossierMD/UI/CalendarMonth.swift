@@ -330,7 +330,7 @@ struct MonthGrid: View {
             }
             // Hide past reminder occurrences when the setting is on — keeps the calendar
             // forward-looking and stops daily nudges painting every elapsed day.
-            if hidePast && isReminderEvent(e) {
+            if hidePast && reminderLapses(e) {
                 occ = occ.filter { !$0.isBefore(today) }
             }
             for d in occ { map[d, default: []].append(e) }

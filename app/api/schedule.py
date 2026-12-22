@@ -14,7 +14,7 @@ import uuid
 from typing import Any
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, status
-from sqlalchemy import ColumnElement, and_, not_, or_, select
+from sqlalchemy import ColumnElement, and_, delete, not_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm.attributes import set_committed_value
 
@@ -55,6 +55,7 @@ from app.services.measurement import require_keys_to_replace, satisfied_measurem
 from app.services.members import get_member
 from app.services.private_egress import source_predicate
 from app.services.schedule import (
+    SELF_LOG_REMINDER_TYPES,
     EventContent,
     _encrypt_into,
     canonical_event_content,
@@ -307,7 +308,14 @@ async def _create_calendar_event(
         event_type=req.event_type,
         scheduled_for=req.scheduled_for,
         scheduled_time=req.scheduled_time,
-        timezone=req.timezone,
+        # A reminder for a whole day belongs to the account's day, not the UTC one.
+        timezone=req.timezone
+        or (
+            zone
+            if not req.scheduled_time
+            and (req.is_reminder or req.event_type in SELF_LOG_REMINDER_TYPES)
+            else None
+        ),
         content=content,
         recurrence_interval=req.recurrence_interval,
         recurrence_unit=req.recurrence_unit,
@@ -852,6 +860,16 @@ async def _resolve(
                 family_id=family_id,
                 resource=str(event.id),
                 reason=new_status.value,
+            )
+        if event.event_type == EventType.other:
+            # Nothing logged will hide a custom reminder's answered day, so its nudge goes now.
+            await session.execute(
+                delete(Notification).where(
+                    Notification.family_id == family_id,
+                    Notification.event_id == event.id,
+                    Notification.kind == "reminder",
+                    Notification.due_on == occurrence_day,
+                )
             )
         result = event
     else:
@@ -1503,7 +1521,7 @@ async def _surfacing_reminders(
             asmt_key = (event.member_id, event.questionnaire_key, n.due_on)
             if past or asmt_key in satisfied_assessment:
                 continue
-        if event.is_reminder and past:
+        if event.is_reminder and event.recurrence_interval is not None and past:
             continue
         live.append((n, event))
     return live

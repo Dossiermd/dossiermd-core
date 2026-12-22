@@ -566,7 +566,7 @@ export const REMINDER_EVENT_TYPES: EventType[] = [
   "checkin",
   "journal",
 ];
-type Kind = { event_type: string; is_reminder?: boolean };
+type Kind = { event_type: string; is_reminder?: boolean; recurrence_interval?: number | null };
 
 /** A reminder by its type, or a custom one (type "other") the person made as a reminder.
  *  TWIN: Android ui/CalendarOrdering.kt ↔ iOS UI/CalendarOrdering.swift. */
@@ -576,8 +576,15 @@ export function isReminderEvent(event: Kind): boolean {
 
 /** What the Reminders page lists: every reminder, and each appointment still to come. A custom
  *  appointment stays on the calendar. TWIN: as `isReminderEvent`. */
-export function showsInReminders(event: Kind & Pick<CalendarEvent, "status">): boolean {
-  return isReminderEvent(event) || (event.status === "scheduled" && event.event_type !== "other");
+export function showsInReminders(event: Kind & Pick<CalendarEvent, "status" | "scheduled_for">, todayIso: string): boolean {
+  return isReminderEvent(event) ||
+    (event.status === "scheduled" && event.event_type !== "other" && event.scheduled_for >= todayIso);
+}
+
+/** A reminder whose unanswered day is over once it passes ("hide past reminders"). A one-off custom
+ *  reminder stays until someone answers it. TWIN: as `isReminderEvent`. */
+export function reminderLapses(event: Kind): boolean {
+  return isReminderEvent(event) && (event.event_type !== "other" || !!event.recurrence_interval);
 }
 
 /**

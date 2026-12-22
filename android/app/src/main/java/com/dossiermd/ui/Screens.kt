@@ -551,6 +551,10 @@ internal fun EventDetailBody(
                     TextButton(enabled = !locked, onClick = { onResolve("completed") }) { Text("Attended") }
                     TextButton(enabled = !locked, onClick = { onResolve("missed") }) { Text("Missed") }
                 }
+                // Nothing is logged for a custom reminder, so the person says when it is done.
+                if (!past && e.event_type == "other" && e.is_reminder) {
+                    TextButton(enabled = !locked, onClick = { onResolve("completed") }) { Text("Mark done") }
+                }
                 TextButton(enabled = !locked, onClick = {
                     if (recurring) state.cancelChoice = true else onResolve("cancelled")
                 }) {

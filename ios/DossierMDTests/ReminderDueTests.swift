@@ -53,15 +53,17 @@ final class ReminderDueTests: XCTestCase {
     }
 
     func testTellsRemindersFromAppointments() throws {
-        struct Kind: Decodable { var event_type: String; var is_reminder: Bool; var status: String; var reminder: Bool; var listed: Bool }
+        struct Kind: Decodable { var event_type: String; var is_reminder: Bool; var status: String; var reminder: Bool; var listed: Bool; var lapses: Bool; var scheduled_for: String; var recurrence_interval: Int? }
         let json = try fixture()
         var event = try XCTUnwrap(events(json).first)
         let kinds = try JSONDecoder().decode([Kind].self, from: JSONSerialization.data(withJSONObject: XCTUnwrap(json["kinds"])))
         XCTAssertFalse(kinds.isEmpty)
         for kind in kinds {
             event.event_type = kind.event_type; event.is_reminder = kind.is_reminder; event.status = kind.status
+            event.scheduled_for = kind.scheduled_for; event.recurrence_interval = kind.recurrence_interval
             XCTAssertEqual(isReminderEvent(event), kind.reminder, "\(kind)")
-            XCTAssertEqual(showsInReminders(event), kind.listed, "\(kind)")
+            XCTAssertEqual(showsInReminders(event, "2026-06-22"), kind.listed, "\(kind)")
+            XCTAssertEqual(reminderLapses(event), kind.lapses, "\(kind)")
         }
     }
 

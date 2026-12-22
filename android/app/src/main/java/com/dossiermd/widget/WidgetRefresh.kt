@@ -13,6 +13,7 @@ import com.dossiermd.data.EventOut
 import com.dossiermd.data.MeasurementOut
 import com.dossiermd.data.Session
 import com.dossiermd.data.SupplementOut
+import com.dossiermd.ui.isReminderEvent
 import com.dossiermd.ui.measurementForAccount
 import com.dossiermd.ui.measurementComputationKey
 import com.dossiermd.ui.SummaryState
@@ -70,10 +71,6 @@ internal const val ROWS = 6
 /** How many metrics the vitals surfaces carry, and how many points each sparkline gets. */
 private const val VITAL_SERIES = 4
 private const val SPARK_POINTS = 24
-
-// Self-log reminder types feed the Reminders widget; everything else (appointments, tests,
-// vaccinations, visits…) feeds the Calendar widget. The day-plan surface interleaves both.
-private val REMINDER_TYPES = setOf("measurement", "supplement", "sleep", "cycle")
 
 /** Category colour for an event, matching the app's own event-type tones. */
 private fun eventTone(type: String): String = when (type) {
@@ -505,8 +502,9 @@ suspend fun refreshWidget(context: Context, repo: DossierMDRepository, session: 
             )
         }
 
-    val reminderEvents = upcoming.filter { it.event_type in REMINDER_TYPES }
-    val calendarEvents = upcoming.filter { it.event_type !in REMINDER_TYPES }
+    // Reminders feed the Reminders widget; appointments, tests and visits feed the Calendar widget.
+    // The day-plan surface interleaves both.
+    val (reminderEvents, calendarEvents) = upcoming.partition(::isReminderEvent)
 
     // The day plan is TODAY only — an agenda that quietly includes next Tuesday is not a day plan.
     val agenda = upcoming.filter { it.scheduled_for == today }.take(ROWS).map { e ->

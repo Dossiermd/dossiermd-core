@@ -31,7 +31,7 @@ struct RemindersScreen: View {
             title: "Reminders",
             addLabel: "Add reminder",
             addDefaultType: "measurement",
-            filter: showsInReminders,
+            filter: { showsInReminders($0, todayDate) },
             intro: "Doses, readings and planned care",
             emptyText: "No reminders yet. Supplement reminders are set up on the Supplements page; " +
                 "sleep reminders on the Sleep page.",

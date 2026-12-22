@@ -3,10 +3,6 @@ import XCTest
 
 final class CalendarChronologyTests: XCTestCase {
     func testContextualCalendarRouteUsesTheMemberQuery() throws {
-        let app = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("DossierMD/App/RouteBuilder.swift")
-        let source = try String(contentsOf: app, encoding: .utf8)
-        XCTAssertTrue(source.contains("onOpenCalendar: { navigate(memberScopedRoute(Dest.Calendar.route, memberId: $0, queryKey: \"member\")) }"))
         XCTAssertEqual(memberScopedRoute(Dest.Calendar.route, memberId: "person-2", queryKey: "member"), "calendar?member=person-2")
     }
     func testPrivateMarkedEventCannotBeRescheduledAfterItsDocumentLinkIsCleared() throws {

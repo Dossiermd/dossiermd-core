@@ -130,6 +130,9 @@ struct EventDetailDialog: View {
                                     if past {
                                         Button("Attended") { onResolve("completed") }
                                         Button("Missed") { onResolve("missed") }
+                                    } else if e.event_type == "other" && e.is_reminder {
+                                        // Nothing is logged for a custom reminder, so the person says when it is done.
+                                        Button("Mark done") { onResolve("completed") }
                                     }
                                     Button {
                                         if recurring { draft.cancelChoice = true } else { onResolve("cancelled") }

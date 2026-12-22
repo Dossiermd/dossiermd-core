@@ -433,7 +433,7 @@ function ScheduleContent({ variant = "calendar" }: { variant?: "calendar" | "rem
 
   const todayIso = today();
   const all = (events.data ?? [])
-    .filter((e) => !reminders || showsInReminders(e))
+    .filter((e) => !reminders || showsInReminders(e, todayIso))
     .filter((e) => !memberFilter || e.member_id === memberFilter)
     .sort(eventChronologicalOrder);
   const scheduled = all.filter((e) => e.status === "scheduled");

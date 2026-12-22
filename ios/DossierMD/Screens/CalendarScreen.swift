@@ -440,7 +440,7 @@ struct EventAgenda<HeaderAction: View, TopContent: View>: View {
         // Hide past reminder occurrences (measurement/supplement/sleep) when the
         // unit's setting is on — mirrors the web CalendarWidget filter.
         let overdue = scheduled.filter(isDue)
-            .filter { !(hidePast && $0.scheduled_for < today && isReminderEvent($0)) }
+            .filter { !(hidePast && $0.scheduled_for < today && reminderLapses($0)) }
         let upcoming = scheduled.filter { !isDue($0) }
         let past = list
             .filter { $0.status != "scheduled" }
