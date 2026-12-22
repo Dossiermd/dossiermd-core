@@ -140,7 +140,7 @@ jobs:
             -destination "platform=iOS Simulator,id=$SIMULATOR_UDID" \
             -destination-timeout 90 \
             -parallel-testing-enabled NO \
-            -only-testing:DossierMDTests/CycleDayConflictTests \
+            -only-testing:DossierMDTests/TnoCryptoTwinTests \
             -resultBundlePath TnoCryptoTwinTests.xcresult \
             CODE_SIGNING_ALLOWED=NO \
             2>&1 | tee tno-crypto-twin-tests.log | tail -60
