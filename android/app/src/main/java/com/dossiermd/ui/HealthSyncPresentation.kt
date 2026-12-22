@@ -14,7 +14,7 @@ import java.time.Instant
 /** A local completed-operation receipt, never inferred from the cumulative source total. */
 internal data class HealthSyncPresentation(
     val account: String, val family: String, val member: String,
-    val count: Int, val incremental: Boolean, val completedAt: Instant,
+    val count: Int, val incremental: Boolean, val completedAt: Instant, val nights: Int = 0,
 ) {
     fun matches(session: Session): Boolean = account == session.me.id && family == session.activeFamilyId && member == session.selfMemberId
 }
@@ -36,8 +36,9 @@ internal fun HealthSyncHero(
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(status.uppercase() + (freshness?.let { " · $it" } ?: ""), style = MaterialTheme.typography.labelMedium)
             if (receipt != null) {
-                Text(receipt.count.toString(), style = MaterialTheme.typography.headlineLarge)
-                Text("Readings filed in last sync", style = MaterialTheme.typography.bodySmall)
+                val nightsOnly = receipt.count == 0 && receipt.nights > 0
+                Text((if (nightsOnly) receipt.nights else receipt.count).toString(), style = MaterialTheme.typography.headlineLarge)
+                Text(if (nightsOnly) "Sleep sessions filed in last sync" else "Readings filed in last sync", style = MaterialTheme.typography.bodySmall)
                 Text("${if (receipt.incremental) "Incremental" else "Full import"} · completed ${fmtDateTime(receipt.completedAt.toString())}", style = MaterialTheme.typography.bodySmall)
             } else if (total != null) {
                 Text(total.toString(), style = MaterialTheme.typography.headlineLarge)

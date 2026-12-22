@@ -28,6 +28,12 @@ class HealthSyncHeroTest {
         assertTrue(compose.onNodeWithTag("health-sync-hero").fetchSemanticsNode().boundsInRoot.height >= 124f)
         compose.capture("health-sync-hero-receipt-light")
     }
+    @Test fun aSyncOfNightsAloneReportsTheNights() {
+        compose.renderScreen { HealthSyncHero("Connected", true, receipt.copy(count = 0, nights = 3), 18772, null, false) {} }
+        compose.onNodeWithText("3").assertExists()
+        compose.onNodeWithText("Sleep sessions filed in last sync").assertExists()
+        compose.onNodeWithText("Readings filed in last sync").assertDoesNotExist()
+    }
     @Test fun enlargedFallbackExplicitlyReportsTotalAndRemainsReadable() {
         compose.renderScreen(theme = ThemeMode.DARK, fontScale = 2f) {
             HealthSyncHero("Some permissions granted", false, null, 18772, "2026-09-09T09:00:00Z", false) {}

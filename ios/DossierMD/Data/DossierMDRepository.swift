@@ -2393,7 +2393,10 @@ final class DossierMDRepository: @unchecked Sendable {
         var unsent = 0
         // Import sleep sessions with their stage segments (powers the hypnogram). Dedup by
         // night_of so re-syncs don't create duplicate health_app entries.
+        // The server keeps one entry per night, so of several sessions ending on one day the longest
+        // is offered first: a broken night's short first part must not take its place.
         let sessions = try await health.readSleepSessions(since: since, until: until)
+            .sorted { $0.end.timeIntervalSince($0.start) > $1.end.timeIntervalSince($1.start) }
         if !sessions.isEmpty {
             // The only duplicate check a night has on this side, so a lookup that failed is not "none
             // on the server yet": send none this time and keep the window open for the next sync.
@@ -2456,6 +2459,10 @@ final class DossierMDRepository: @unchecked Sendable {
         // never seen on later syncs. Nor past a night that never reached DossierMD: the cursor
         // would put it out of reach for good. Nights count: a phone that shares only sleep has no readings.
         if (!measurements.isEmpty || !sessions.isEmpty) && unsent == 0 {
+            // Nights alone post no readings, and only the batch records the sync on the source.
+            if measurements.isEmpty {
+                _ = try await api.batchDevice(familyId, MeasurementBatch(source_id: sourceId, measurements: []))
+            }
             tokens.setLastSync(Self.isoInstant.string(from: until))
             // The cursor now covers this window, so a later run is incremental by definition and the
             // resume flag has done its job.
@@ -2484,7 +2491,8 @@ final class DossierMDRepository: @unchecked Sendable {
         /// would re-read an ever-growing window on every sync, for good.
         case refused
         /// It never got there — a transport failure, a 5xx, an appliance's or an expired session's
-        /// 401/403, a timeout or a rate limit. A later sync could still send it.
+        /// 401/403, a timeout, a rate limit, or a 428 (this device holds no family keys right now).
+        /// A later sync could still send it.
         case unsent
     }
 
@@ -2501,7 +2509,7 @@ final class DossierMDRepository: @unchecked Sendable {
                 let json = try? JSONSerialization.jsonObject(with: Data(body.utf8))
                 let detail = (json as? [String: Any])?["detail"] as? [String: Any]
                 return (detail?["code"] as? String) == "cloud_precedence" ? .skippedCloud : .alreadyStored
-            case 401, 403, 408, 429: return .unsent
+            case 401, 403, 408, 428, 429: return .unsent
             case 400 ..< 500: return .refused
             default: return .unsent
             }

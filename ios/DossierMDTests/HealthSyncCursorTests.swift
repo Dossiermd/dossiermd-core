@@ -163,6 +163,18 @@ final class HealthSyncCursorTests: XCTestCase {
         XCTAssertNotNil(tokens.lastSync())
     }
 
+    /// A background sync without the family's keys is answered 428: the next unlocked sync can send it.
+    func testANightRefusedForWantOfKeysHoldsTheCursor() async throws {
+        health.samples = []
+        health.sleep = [Self.night]
+        RepoStubURLProtocol.respond(Self.server(sleepPost: 428))
+
+        let result = try await repo.syncHealth(session())
+
+        XCTAssertEqual(result.sleepFailed, 1)
+        XCTAssertNil(tokens.lastSync())
+    }
+
     /// A night already on the record (the server's 409) is neither new nor failed.
     func testANightAlreadyOnTheRecordStillAdvancesTheCursor() async throws {
         health.samples = [Self.reading]

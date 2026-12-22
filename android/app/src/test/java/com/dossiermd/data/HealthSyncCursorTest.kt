@@ -980,6 +980,27 @@ class HealthSyncCursorTest {
         assertEquals(0, result.count)
         assertEquals(1, result.sleepImported)
         assertNotNull(repo.tokens.lastSync())
+        assertEquals("the sync is still recorded on the source", listOf("src-1" to 0),
+            batches.map { it.source_id to it.measurements.size })
+        assertEquals(listOf(Network.BACKGROUND_WRITE_VALUE), batchMarkers.toList())
+    }
+
+    @Test fun aNightRefusedForWantOfKeysHoldsTheCursor() = runBlocking {
+        grantedPermissions = setOf(HealthPermission.getReadPermission(SleepSessionRecord::class))
+        sleepFailure = httpError(428)
+        val result = repo.syncHealth(session)
+        assertEquals(1, result.sleepFailed)
+        assertNull("the cursor moved past a night the next unlocked sync could send", repo.tokens.lastSync())
+    }
+
+    @Test fun theLongestSessionOfABrokenNightIsTheOneKept() = runBlocking {
+        val split = nightStart.plus(Duration.ofHours(1))
+        sleepRecords = listOf(
+            SleepSessionRecord(nightStart, null, split, null, originMetadata("fi.polar.polarflow")),
+            SleepSessionRecord(split.plus(Duration.ofMinutes(90)), null, nightEnd, null, originMetadata("fi.polar.polarflow")),
+        )
+        repo.syncHealth(session)
+        assertEquals(nightEnd, Instant.parse(sleepBodies.first().sleep_end))
     }
 
     @Test fun anItemDossierMDRefusesIsReportedButDoesNotHoldTheWindowOpen() = runBlocking {

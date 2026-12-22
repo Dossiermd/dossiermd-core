@@ -31,7 +31,8 @@ internal suspend fun readLatestHealthNight(api: ApiService, family: String, memb
     // `night_of` is a civil date in the sleeper's zone: ask a day wider, then keep by the wake time.
     val day = now.atZone(java.time.ZoneOffset.UTC).toLocalDate()
     api.sleepEntries(family, member, start = day.minusDays(8).toString(), end = day.plusDays(1).toString())
-        .filter { it.member_id == member && it.source == "health_app" }
+        // "Apple Health" nights come from the person's iPhone, never from this phone.
+        .filter { it.member_id == member && it.source == "health_app" && it.source_app != "Apple Health" }
         .mapNotNull { night -> nightEnd(night)?.let { night to it } }
         .filter { (_, end) -> !end.isBefore(startAt) && end.isBefore(now) }
         .maxByOrNull { it.second }?.first

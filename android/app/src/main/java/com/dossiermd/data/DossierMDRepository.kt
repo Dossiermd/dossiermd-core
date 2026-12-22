@@ -2572,7 +2572,10 @@ class DossierMDRepository(
         // Import sleep sessions with their stage segments (powers the hypnogram). Dedup by
         // night_of so re-syncs don't create duplicate health_app entries.
         val zone = java.time.ZoneId.systemDefault()
+        // The server keeps one entry per night, so of several sessions ending on one day the longest
+        // is offered first: a broken night's short first part must not take its place.
         val sessions = health.readSleepSessions(since, until, grantedPermissions)
+            .sortedByDescending { java.time.Duration.between(it.start, it.end) }
         if (sessions.isNotEmpty()) {
             // A failed duplicate check sends no night: read as "none on the server yet" it
             // re-POSTed every night in the window (a whole year on a first sync) as a burst of
@@ -2714,6 +2717,8 @@ class DossierMDRepository(
         // readings held for the family's keys keep the window open, so the cursor never moves
         // past data still eligible for retry.
         if ((measurements.isNotEmpty() || sessions.isNotEmpty()) && read.complete && unsent == 0 && heldForKeys == 0) {
+            // Nights alone post no readings, and only the batch records the sync on the source.
+            if (measurements.isEmpty()) upload(emptyList(), Network.BACKGROUND_WRITE_VALUE)
             tokens.setLastSync(DateTimeFormatter.ISO_INSTANT.format(until))
             // The cursor now covers this window, so a later run is incremental by definition and
             // the resume flag has done its job.
@@ -2752,7 +2757,8 @@ class DossierMDRepository(
         REFUSED,
 
         /** It never got there — a transport failure, a 5xx, an appliance's or an expired session's
-         *  401/403, a timeout or a rate limit. A later sync could still send it. */
+         *  401/403, a timeout, a rate limit, or a 428 (this device holds no family keys right
+         *  now). A later sync could still send it. */
         UNSENT,
     }
 
@@ -2770,7 +2776,7 @@ class DossierMDRepository(
                 }.getOrDefault(false)
                 if (cloud) HealthItemUpload.SKIPPED_CLOUD else HealthItemUpload.ALREADY_STORED
             }
-            401, 403, 408, 429 -> HealthItemUpload.UNSENT
+            401, 403, 408, 428, 429 -> HealthItemUpload.UNSENT
             in 400..499 -> HealthItemUpload.REFUSED
             else -> HealthItemUpload.UNSENT
         }

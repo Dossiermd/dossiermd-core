@@ -23,8 +23,8 @@ class HealthRecentContextTest {
     private val now = Instant.parse("2026-09-09T10:00:00Z")
     private val path = "families/$FAMILY_ID/measurements"
     private val nightsPath = "families/$FAMILY_ID/sleep-entries"
-    private fun night(id: String, end: String, source: String = "health_app", minutes: Int = 408) =
-        """{"id":"$id","member_id":"mem-1","night_of":"${end.take(10)}","source":"$source","source_app":"Fitbit","duration_min":$minutes,"duration_basis":"device","sleep_start":"2026-09-01T22:00:00Z","sleep_end":"$end"}"""
+    private fun night(id: String, end: String, source: String = "health_app", minutes: Int = 408, app: String = "Fitbit") =
+        """{"id":"$id","member_id":"mem-1","night_of":"${end.take(10)}","source":"$source","source_app":"$app","duration_min":$minutes,"duration_basis":"device","sleep_start":"2026-09-01T22:00:00Z","sleep_end":"$end"}"""
     private val access = HealthConnectAccess(true, false, false, listOf("Blood Pressure", "Weight", "Steps", "Resting Heart Rate", "Sleep Session", "Blood Glucose", "Oxygen Saturation", "Body Temperature").map { it to (it != "Body Temperature") })
     private fun row(id: String, member: String = "mem-1", source: String = "hc", at: String = "2026-09-09T08:00:00Z", value: Int = 58) =
         """{"id":"$id","member_id":"$member","metric_type":"other","custom_metric":"resting_heart_rate","value":$value,"unit":"bpm","measured_at":"$at","source":"health_app","source_id":"$source","source_app":"Fitbit"}"""
@@ -34,7 +34,7 @@ class HealthRecentContextTest {
         api = FakeApi()
             .on("families/$FAMILY_ID/health-sources", """[{"id":"hc","member_id":"mem-1","kind":"google_health","label":"Health Connect","reading_count":18772,"last_synced_at":"2026-09-09T09:00:00Z"}]""")
             .on(path, "[${row("latest")},${metric("bp", "blood_pressure", 118.0, "mmHg", 76.0)},${metric("weight", "weight", 72.4, "kg")},${metric("steps", "steps", 8240.0, "steps")},${metric("glucose", "blood_glucose", 5.2, "mmol/L")},${row("manual", source = "csv", value = 99)},${row("other-person", member = "mem-2", value = 101)},${row("old", at = "2026-08-01T08:00:00Z", value = 120)}]")
-            .on(nightsPath, "[${night("older", "2026-09-08T06:30:00Z", minutes = 300)},${night("latest", "2026-09-09T06:30:00Z")},${night("typed", "2026-09-09T09:00:00Z", source = "manual", minutes = 200)}]")
+            .on(nightsPath, "[${night("older", "2026-09-08T06:30:00Z", minutes = 300)},${night("latest", "2026-09-09T06:30:00Z")},${night("typed", "2026-09-09T09:00:00Z", source = "manual", minutes = 200)},${night("iphone", "2026-09-09T09:30:00Z", app = "Apple Health")}]")
     }
     @After fun close() { api.stop() }
     @Test fun lightUsesSavedSourceValueWithoutInventingNewSyncCount() = render(false)
