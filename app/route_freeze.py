@@ -1,4 +1,4 @@
-"""Close route registration after startup, including mounts and deferred includes."""
+"""Close route registration after startup, including mounts and deferred includes, then build it."""
 
 from typing import Any, cast
 
@@ -39,3 +39,18 @@ def freeze_routes(application: Any, seen: set[int] | None = None) -> None:
     if not hasattr(router, "_frozen_routes"):
         router._frozen_routes = tuple(router.routes)
         router.__class__ = _frozen_type(type(router))
+
+
+def build_routes(application: Any) -> None:
+    """Build every included route now, before the server reports ready.
+
+    FastAPI builds an included router's parameters and validators at the first request that
+    looks for a route in it. Over this app's routes that is seconds of CPU, during which the
+    worker answers nobody: the first visitor after a start waited for it. A path that matches
+    no route makes each router look through all of its own. A mounted app is built the same way.
+    """
+    scope = {"type": "http", "method": "GET", "path": "/-", "root_path": "", "headers": []}
+    for route in application.router.routes:
+        route.matches(dict(scope))
+        if hasattr(getattr(route, "app", None), "router"):
+            build_routes(route.app)

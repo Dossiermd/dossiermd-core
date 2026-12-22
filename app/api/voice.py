@@ -114,6 +114,7 @@ from app.services.sleep import FUTURE_NIGHT_SLACK_DAYS, create_sleep_entry
 from app.services.supplement import (
     RegimenDoseInvalid,
     RegimenDuplicateReviewRequired,
+    account_day,
     create_supplement,
     list_supplements,
     log_intake,
@@ -245,14 +246,14 @@ async def _resolve_or_create_supplement(
                 supp = await session.get(Supplement, s.id)
                 if supp is not None:
                     return supp, False
-    create_req = SupplementCreate(member_id=member.id, name=name.strip())
+    create_req = SupplementCreate(member_id=member.id, name=name.strip(), started_on=day)
     try:
         supp = await create_supplement(
             session,
             family_id=family_id,
             req=create_req,
             principal=current.principal,
-            today=day,
+            today=account_day(current.user.timezone, now),
             now=now,
             disclosure="automated",
         )

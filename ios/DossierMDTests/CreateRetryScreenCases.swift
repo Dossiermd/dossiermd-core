@@ -588,7 +588,9 @@ import SwiftUI
         Spec(ids: ["ios:ios/DossierMD/Screens/MeasurementDaySheet.swift:runDay:submitMeasurement:2"],
             group: "tracking", endpoint: "/measurements", response: #"{"id":"saved-1","idempotent_replay":true}"#, responseStatus: 200,
             reads: ["/families/family-1/measurements": "[]"],
-            fill: [.date("Time"), .text("Value", "72.5")], submit: "Save readings", successLabel: "Done",
+            fill: [.date("Time"), .text("Value", "72.5")], submit: "Save readings",
+            // The sheet stays open on its saved, locked row; its progress line says the row landed.
+            successWhenGone: measurementDaySummary(total: 1, confirmed: 0, queued: 0),
             view: { c in AnyView(MeasurementDaySheet(repo: c.repo, familyId: "family-1",
                 owner: formWriteOwner(c.repo, "family-1", "m", "measurements", userId: "user-1"), clock: .system,
                 memberId: "m", metric: "weight", customMetric: nil, unit: "kg", initialDate: c.day, prev: nil, importRoute: nil,
@@ -596,6 +598,8 @@ import SwiftUI
         Spec(ids: ["ios:ios/DossierMD/Screens/VoiceAssistant.swift:confirm:voiceIntentApplyBatch:1"],
             group: "people", endpoint: "/voice-intent/apply-batch", response: #"{"results":[],"idempotent_replay":true}"#, responseStatus: 200,
             precedingWrites: ["/voice-intent": #"{"kind":"measurement","confidence":1,"transcript":"Weight 72.5 kilograms","member_id":"m","member_name":"Fixture Person","summary":"Weight 72.5 kg","metric_type":"weight","value":72.5,"unit":"kg"}"#],
+            // An onboarding case before this one marks its step done (PATCH /me) as it leaves.
+            followingPatches: ["/me": Context.me],
             prepare: [.text("Or type what to log", "Weight 72.5 kilograms"), .tap("Parse")], submit: "Confirm & log", successLabel: "Done",
             view: { AnyView(VoiceRetryHost(context: $0)) }),
         Spec(ids: ["ios:ios/DossierMD/Screens/FoodEstimateDialog.swift:dispatch:logFoodBatch:1"],
