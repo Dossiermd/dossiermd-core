@@ -154,7 +154,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 514,
+        "registration_order": 516,
         "route_kind": "api"
       },
       "policy": {
@@ -397,7 +397,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 493,
+        "registration_order": 495,
         "route_kind": "api"
       },
       "policy": {
@@ -620,7 +620,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 519,
+        "registration_order": 521,
         "route_kind": "api"
       },
       "policy": {
@@ -894,7 +894,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 549,
+        "registration_order": 551,
         "route_kind": "api"
       },
       "policy": {
@@ -1150,7 +1150,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 544,
+        "registration_order": 546,
         "route_kind": "api"
       },
       "policy": {
@@ -1335,7 +1335,7 @@
         "mounts": [
           "/api/v1"
         ],
-        "registration_order": 613,
+        "registration_order": 615,
         "route_kind": "api"
       },
       "policy": {
@@ -2076,7 +2076,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 406,
+        "registration_order": 408,
         "route_kind": "api"
       },
       "policy": {
@@ -2636,7 +2636,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 283,
+        "registration_order": 285,
         "route_kind": "api"
       },
       "policy": {
@@ -2879,7 +2879,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 231,
+        "registration_order": 233,
         "route_kind": "api"
       },
       "policy": {
@@ -3125,7 +3125,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 421,
+        "registration_order": 423,
         "route_kind": "api"
       },
       "policy": {
@@ -3369,7 +3369,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 438,
+        "registration_order": 440,
         "route_kind": "api"
       },
       "policy": {
@@ -3674,7 +3674,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 310,
+        "registration_order": 312,
         "route_kind": "api"
       },
       "policy": {
@@ -3931,7 +3931,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 263,
+        "registration_order": 265,
         "route_kind": "api"
       },
       "policy": {
@@ -4163,7 +4163,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 431,
+        "registration_order": 433,
         "route_kind": "api"
       },
       "policy": {
@@ -4409,7 +4409,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 432,
+        "registration_order": 434,
         "route_kind": "api"
       },
       "policy": {
@@ -4653,7 +4653,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 434,
+        "registration_order": 436,
         "route_kind": "api"
       },
       "policy": {
@@ -4896,7 +4896,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 210,
+        "registration_order": 212,
         "route_kind": "api"
       },
       "policy": {
@@ -5139,7 +5139,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 227,
+        "registration_order": 229,
         "route_kind": "api"
       },
       "policy": {
@@ -5384,7 +5384,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 188,
+        "registration_order": 190,
         "route_kind": "api"
       },
       "policy": {
@@ -5616,7 +5616,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 477,
+        "registration_order": 479,
         "route_kind": "api"
       },
       "policy": {
@@ -5882,7 +5882,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 328,
+        "registration_order": 330,
         "route_kind": "api"
       },
       "policy": {
@@ -6174,7 +6174,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 341,
+        "registration_order": 343,
         "route_kind": "api"
       },
       "policy": {
@@ -6553,7 +6553,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 252,
+        "registration_order": 254,
         "route_kind": "api"
       },
       "policy": {
@@ -6795,7 +6795,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 216,
+        "registration_order": 218,
         "route_kind": "api"
       },
       "policy": {
@@ -7174,7 +7174,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 273,
+        "registration_order": 275,
         "route_kind": "api"
       },
       "policy": {
@@ -7492,7 +7492,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 323,
+        "registration_order": 325,
         "route_kind": "api"
       },
       "policy": {
@@ -7869,7 +7869,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 240,
+        "registration_order": 242,
         "route_kind": "api"
       },
       "policy": {
@@ -8246,7 +8246,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 236,
+        "registration_order": 238,
         "route_kind": "api"
       },
       "policy": {
@@ -8491,7 +8491,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 415,
+        "registration_order": 417,
         "route_kind": "api"
       },
       "policy": {
@@ -8722,7 +8722,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 385,
+        "registration_order": 387,
         "route_kind": "api"
       },
       "policy": {
@@ -8967,7 +8967,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 400,
+        "registration_order": 402,
         "route_kind": "api"
       },
       "policy": {
@@ -9221,7 +9221,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 392,
+        "registration_order": 394,
         "route_kind": "api"
       },
       "policy": {
@@ -9514,7 +9514,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 344,
+        "registration_order": 346,
         "route_kind": "api"
       },
       "policy": {
@@ -9770,7 +9770,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 337,
+        "registration_order": 339,
         "route_kind": "api"
       },
       "policy": {
@@ -10013,7 +10013,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 213,
+        "registration_order": 215,
         "route_kind": "api"
       },
       "policy": {
@@ -10102,6 +10102,14 @@
               "app.services.measurement.recompute_rollups",
               "app.security.boundary.open_family_cipher"
             ]
+          ],
+          [
+            "decrypt",
+            [
+              "app.api.measurement.bulk_delete_measurements",
+              "app.services.measurement.refresh_mirror_rollups",
+              "app.security.boundary.open_family_cipher"
+            ]
           ]
         ],
         "credential_response": false,
@@ -10181,7 +10189,9 @@
           "app.services.measurement.affected_rollup_keys",
           "app.services.measurement.delete_source_chunks",
           "app.services.measurement.lock_rollup_families",
+          "app.services.measurement.mirror_rollup_keys",
           "app.services.measurement.recompute_rollups",
+          "app.services.measurement.refresh_mirror_rollups",
           "app.services.measurement.require_keys_to_replace",
           "app.services.measurement.retire_sealed_mirror_series",
           "app.services.measurement.retire_sealed_series",
@@ -10276,7 +10286,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 203,
+        "registration_order": 205,
         "route_kind": "api"
       },
       "policy": {
@@ -10375,6 +10385,14 @@
               "app.services.measurement.recompute_rollups",
               "app.security.boundary.open_family_cipher"
             ]
+          ],
+          [
+            "decrypt",
+            [
+              "app.api.measurement.delete_measurement",
+              "app.services.measurement.refresh_mirror_rollups",
+              "app.security.boundary.open_family_cipher"
+            ]
           ]
         ],
         "credential_response": false,
@@ -10452,7 +10470,9 @@
           "app.services.measurement.delete_chunk_reading",
           "app.services.measurement.find_chunk_for_reading",
           "app.services.measurement.lock_rollup_families",
+          "app.services.measurement.mirror_rollup_keys",
           "app.services.measurement.recompute_rollups",
+          "app.services.measurement.refresh_mirror_rollups",
           "app.services.measurement.require_keys_to_replace",
           "app.services.measurement.retire_sealed_mirror_series",
           "app.services.measurement.retire_sealed_series",
@@ -10548,7 +10568,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 202,
+        "registration_order": 204,
         "route_kind": "api"
       },
       "policy": {
@@ -10913,7 +10933,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 244,
+        "registration_order": 246,
         "route_kind": "api"
       },
       "policy": {
@@ -11227,7 +11247,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 155,
+        "registration_order": 157,
         "route_kind": "api"
       },
       "policy": {
@@ -12076,7 +12096,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 158,
+        "registration_order": 160,
         "route_kind": "api"
       },
       "policy": {
@@ -12374,7 +12394,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 397,
+        "registration_order": 399,
         "route_kind": "api"
       },
       "policy": {
@@ -12873,7 +12893,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 207,
+        "registration_order": 209,
         "route_kind": "api"
       },
       "policy": {
@@ -13116,7 +13136,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 248,
+        "registration_order": 250,
         "route_kind": "api"
       },
       "policy": {
@@ -13420,7 +13440,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 317,
+        "registration_order": 319,
         "route_kind": "api"
       },
       "policy": {
@@ -13738,7 +13758,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 320,
+        "registration_order": 322,
         "route_kind": "api"
       },
       "policy": {
@@ -13999,7 +14019,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 589,
+        "registration_order": 591,
         "route_kind": "api"
       },
       "policy": {
@@ -14247,7 +14267,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 171,
+        "registration_order": 173,
         "route_kind": "api"
       },
       "policy": {
@@ -14501,7 +14521,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 161,
+        "registration_order": 163,
         "route_kind": "api"
       },
       "policy": {
@@ -14733,7 +14753,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 153,
+        "registration_order": 155,
         "route_kind": "api"
       },
       "policy": {
@@ -14999,7 +15019,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 182,
+        "registration_order": 184,
         "route_kind": "api"
       },
       "policy": {
@@ -15265,7 +15285,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 177,
+        "registration_order": 179,
         "route_kind": "api"
       },
       "policy": {
@@ -15495,7 +15515,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 463,
+        "registration_order": 465,
         "route_kind": "api"
       },
       "policy": {
@@ -15741,7 +15761,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 305,
+        "registration_order": 307,
         "route_kind": "api"
       },
       "policy": {
@@ -15984,7 +16004,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 266,
+        "registration_order": 268,
         "route_kind": "api"
       },
       "policy": {
@@ -16226,7 +16246,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 372,
+        "registration_order": 374,
         "route_kind": "api"
       },
       "policy": {
@@ -16472,7 +16492,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 366,
+        "registration_order": 368,
         "route_kind": "api"
       },
       "policy": {
@@ -16741,7 +16761,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 369,
+        "registration_order": 371,
         "route_kind": "api"
       },
       "policy": {
@@ -17091,7 +17111,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 256,
+        "registration_order": 258,
         "route_kind": "api"
       },
       "policy": {
@@ -17470,7 +17490,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 258,
+        "registration_order": 260,
         "route_kind": "api"
       },
       "policy": {
@@ -17726,7 +17746,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 360,
+        "registration_order": 362,
         "route_kind": "api"
       },
       "policy": {
@@ -17968,7 +17988,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 357,
+        "registration_order": 359,
         "route_kind": "api"
       },
       "policy": {
@@ -18216,7 +18236,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 353,
+        "registration_order": 355,
         "route_kind": "api"
       },
       "policy": {
@@ -19019,7 +19039,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 453,
+        "registration_order": 455,
         "route_kind": "api"
       },
       "policy": {
@@ -19236,7 +19256,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 134,
+        "registration_order": 136,
         "route_kind": "api"
       },
       "policy": {
@@ -20395,7 +20415,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 511,
+        "registration_order": 513,
         "route_kind": "api"
       },
       "policy": {
@@ -20623,7 +20643,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 522,
+        "registration_order": 524,
         "route_kind": "api"
       },
       "policy": {
@@ -20850,7 +20870,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 495,
+        "registration_order": 497,
         "route_kind": "api"
       },
       "policy": {
@@ -21074,7 +21094,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 501,
+        "registration_order": 503,
         "route_kind": "api"
       },
       "policy": {
@@ -21297,7 +21317,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 525,
+        "registration_order": 527,
         "route_kind": "api"
       },
       "policy": {
@@ -21498,7 +21518,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 485,
+        "registration_order": 487,
         "route_kind": "api"
       },
       "policy": {
@@ -21713,7 +21733,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 490,
+        "registration_order": 492,
         "route_kind": "api"
       },
       "policy": {
@@ -21911,7 +21931,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 486,
+        "registration_order": 488,
         "route_kind": "api"
       },
       "policy": {
@@ -22110,7 +22130,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 505,
+        "registration_order": 507,
         "route_kind": "api"
       },
       "policy": {
@@ -22345,7 +22365,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 497,
+        "registration_order": 499,
         "route_kind": "api"
       },
       "policy": {
@@ -22574,7 +22594,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 516,
+        "registration_order": 518,
         "route_kind": "api"
       },
       "policy": {
@@ -22799,7 +22819,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 502,
+        "registration_order": 504,
         "route_kind": "api"
       },
       "policy": {
@@ -23024,7 +23044,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 520,
+        "registration_order": 522,
         "route_kind": "api"
       },
       "policy": {
@@ -23268,7 +23288,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 528,
+        "registration_order": 530,
         "route_kind": "api"
       },
       "policy": {
@@ -23492,7 +23512,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 530,
+        "registration_order": 532,
         "route_kind": "api"
       },
       "policy": {
@@ -23716,7 +23736,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 529,
+        "registration_order": 531,
         "route_kind": "api"
       },
       "policy": {
@@ -23971,7 +23991,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 534,
+        "registration_order": 536,
         "route_kind": "api"
       },
       "policy": {
@@ -24214,7 +24234,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 535,
+        "registration_order": 537,
         "route_kind": "api"
       },
       "policy": {
@@ -24457,7 +24477,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 536,
+        "registration_order": 538,
         "route_kind": "api"
       },
       "policy": {
@@ -24701,7 +24721,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 541,
+        "registration_order": 543,
         "route_kind": "api"
       },
       "policy": {
@@ -24944,7 +24964,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 546,
+        "registration_order": 548,
         "route_kind": "api"
       },
       "policy": {
@@ -25198,7 +25218,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 547,
+        "registration_order": 549,
         "route_kind": "api"
       },
       "policy": {
@@ -25453,7 +25473,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 540,
+        "registration_order": 542,
         "route_kind": "api"
       },
       "policy": {
@@ -25696,7 +25716,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 538,
+        "registration_order": 540,
         "route_kind": "api"
       },
       "policy": {
@@ -25929,7 +25949,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 531,
+        "registration_order": 533,
         "route_kind": "api"
       },
       "policy": {
@@ -26178,7 +26198,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 532,
+        "registration_order": 534,
         "route_kind": "api"
       },
       "policy": {
@@ -26432,7 +26452,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 533,
+        "registration_order": 535,
         "route_kind": "api"
       },
       "policy": {
@@ -26675,7 +26695,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 542,
+        "registration_order": 544,
         "route_kind": "api"
       },
       "policy": {
@@ -26918,7 +26938,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 545,
+        "registration_order": 547,
         "route_kind": "api"
       },
       "policy": {
@@ -27130,7 +27150,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 494,
+        "registration_order": 496,
         "route_kind": "api"
       },
       "policy": {
@@ -27353,7 +27373,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 507,
+        "registration_order": 509,
         "route_kind": "api"
       },
       "policy": {
@@ -27579,7 +27599,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 496,
+        "registration_order": 498,
         "route_kind": "api"
       },
       "policy": {
@@ -27835,7 +27855,7 @@
         "mounts": [
           "/api/v1"
         ],
-        "registration_order": 604,
+        "registration_order": 606,
         "route_kind": "api"
       },
       "policy": {
@@ -28125,7 +28145,7 @@
         "mounts": [
           "/api/v1"
         ],
-        "registration_order": 605,
+        "registration_order": 607,
         "route_kind": "api"
       },
       "policy": {
@@ -28407,7 +28427,7 @@
         "mounts": [
           "/api/v1"
         ],
-        "registration_order": 602,
+        "registration_order": 604,
         "route_kind": "api"
       },
       "policy": {
@@ -28690,7 +28710,7 @@
         "mounts": [
           "/api/v1"
         ],
-        "registration_order": 607,
+        "registration_order": 609,
         "route_kind": "api"
       },
       "policy": {
@@ -28889,7 +28909,7 @@
         "mounts": [
           "/api/v1"
         ],
-        "registration_order": 614,
+        "registration_order": 616,
         "route_kind": "api"
       },
       "policy": {
@@ -29126,7 +29146,7 @@
         "mounts": [
           "/api/v1"
         ],
-        "registration_order": 595,
+        "registration_order": 597,
         "route_kind": "api"
       },
       "policy": {
@@ -29410,7 +29430,7 @@
         "mounts": [
           "/api/v1"
         ],
-        "registration_order": 596,
+        "registration_order": 598,
         "route_kind": "api"
       },
       "policy": {
@@ -29683,7 +29703,7 @@
         "mounts": [
           "/api/v1"
         ],
-        "registration_order": 594,
+        "registration_order": 596,
         "route_kind": "api"
       },
       "policy": {
@@ -29900,7 +29920,7 @@
         "mounts": [
           "/api/v1"
         ],
-        "registration_order": 609,
+        "registration_order": 611,
         "route_kind": "api"
       },
       "policy": {
@@ -30142,7 +30162,7 @@
         "mounts": [
           "/api/v1"
         ],
-        "registration_order": 599,
+        "registration_order": 601,
         "route_kind": "api"
       },
       "policy": {
@@ -30428,7 +30448,7 @@
         "mounts": [
           "/api/v1"
         ],
-        "registration_order": 600,
+        "registration_order": 602,
         "route_kind": "api"
       },
       "policy": {
@@ -30720,7 +30740,7 @@
         "mounts": [
           "/api/v1"
         ],
-        "registration_order": 593,
+        "registration_order": 595,
         "route_kind": "api"
       },
       "policy": {
@@ -31287,7 +31307,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 590,
+        "registration_order": 592,
         "route_kind": "api"
       },
       "policy": {
@@ -32400,7 +32420,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 288,
+        "registration_order": 290,
         "route_kind": "api"
       },
       "policy": {
@@ -32613,7 +32633,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 286,
+        "registration_order": 288,
         "route_kind": "api"
       },
       "policy": {
@@ -32825,7 +32845,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 144,
+        "registration_order": 146,
         "route_kind": "api"
       },
       "policy": {
@@ -33037,7 +33057,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 143,
+        "registration_order": 145,
         "route_kind": "api"
       },
       "policy": {
@@ -33248,7 +33268,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 145,
+        "registration_order": 147,
         "route_kind": "api"
       },
       "policy": {
@@ -33445,7 +33465,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 591,
+        "registration_order": 593,
         "route_kind": "api"
       },
       "policy": {
@@ -34275,7 +34295,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 471,
+        "registration_order": 473,
         "route_kind": "api"
       },
       "policy": {
@@ -34654,7 +34674,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 403,
+        "registration_order": 405,
         "route_kind": "api"
       },
       "policy": {
@@ -35754,7 +35774,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 479,
+        "registration_order": 481,
         "route_kind": "api"
       },
       "policy": {
@@ -36001,7 +36021,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 470,
+        "registration_order": 472,
         "route_kind": "api"
       },
       "policy": {
@@ -36267,7 +36287,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 280,
+        "registration_order": 282,
         "route_kind": "api"
       },
       "policy": {
@@ -36483,7 +36503,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 279,
+        "registration_order": 281,
         "route_kind": "api"
       },
       "policy": {
@@ -36715,7 +36735,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 284,
+        "registration_order": 286,
         "route_kind": "api"
       },
       "policy": {
@@ -36962,7 +36982,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 228,
+        "registration_order": 230,
         "route_kind": "api"
       },
       "policy": {
@@ -37263,7 +37283,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 232,
+        "registration_order": 234,
         "route_kind": "api"
       },
       "policy": {
@@ -37530,7 +37550,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 169,
+        "registration_order": 171,
         "route_kind": "api"
       },
       "policy": {
@@ -37744,7 +37764,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 418,
+        "registration_order": 420,
         "route_kind": "api"
       },
       "policy": {
@@ -37974,7 +37994,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 419,
+        "registration_order": 421,
         "route_kind": "api"
       },
       "policy": {
@@ -38573,7 +38593,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 420,
+        "registration_order": 422,
         "route_kind": "api"
       },
       "policy": {
@@ -38863,7 +38883,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 436,
+        "registration_order": 438,
         "route_kind": "api"
       },
       "policy": {
@@ -39094,7 +39114,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 164,
+        "registration_order": 166,
         "route_kind": "api"
       },
       "policy": {
@@ -39313,7 +39333,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 259,
+        "registration_order": 261,
         "route_kind": "api"
       },
       "policy": {
@@ -39620,7 +39640,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 309,
+        "registration_order": 311,
         "route_kind": "api"
       },
       "policy": {
@@ -39929,7 +39949,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 311,
+        "registration_order": 313,
         "route_kind": "api"
       },
       "policy": {
@@ -40185,7 +40205,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 261,
+        "registration_order": 263,
         "route_kind": "api"
       },
       "policy": {
@@ -40420,7 +40440,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 301,
+        "registration_order": 303,
         "route_kind": "api"
       },
       "policy": {
@@ -40650,7 +40670,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 422,
+        "registration_order": 424,
         "route_kind": "api"
       },
       "policy": {
@@ -40882,7 +40902,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 423,
+        "registration_order": 425,
         "route_kind": "api"
       },
       "policy": {
@@ -41464,7 +41484,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 425,
+        "registration_order": 427,
         "route_kind": "api"
       },
       "policy": {
@@ -41749,7 +41769,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 430,
+        "registration_order": 432,
         "route_kind": "api"
       },
       "policy": {
@@ -41990,7 +42010,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 208,
+        "registration_order": 210,
         "route_kind": "api"
       },
       "policy": {
@@ -42238,7 +42258,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 224,
+        "registration_order": 226,
         "route_kind": "api"
       },
       "policy": {
@@ -42470,7 +42490,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 130,
+        "registration_order": 132,
         "route_kind": "api"
       },
       "policy": {
@@ -42709,7 +42729,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 184,
+        "registration_order": 186,
         "route_kind": "api"
       },
       "policy": {
@@ -42943,7 +42963,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 346,
+        "registration_order": 348,
         "route_kind": "api"
       },
       "policy": {
@@ -43199,7 +43219,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 469,
+        "registration_order": 471,
         "route_kind": "api"
       },
       "policy": {
@@ -43445,7 +43465,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 475,
+        "registration_order": 477,
         "route_kind": "api"
       },
       "policy": {
@@ -43684,7 +43704,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 476,
+        "registration_order": 478,
         "route_kind": "api"
       },
       "policy": {
@@ -44018,7 +44038,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 467,
+        "registration_order": 469,
         "route_kind": "api"
       },
       "policy": {
@@ -44264,7 +44284,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 331,
+        "registration_order": 333,
         "route_kind": "api"
       },
       "policy": {
@@ -44496,7 +44516,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 329,
+        "registration_order": 331,
         "route_kind": "api"
       },
       "policy": {
@@ -44727,7 +44747,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 330,
+        "registration_order": 332,
         "route_kind": "api"
       },
       "policy": {
@@ -44969,7 +44989,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 325,
+        "registration_order": 327,
         "route_kind": "api"
       },
       "policy": {
@@ -45261,7 +45281,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 339,
+        "registration_order": 341,
         "route_kind": "api"
       },
       "policy": {
@@ -45581,7 +45601,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 249,
+        "registration_order": 251,
         "route_kind": "api"
       },
       "policy": {
@@ -45827,7 +45847,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 215,
+        "registration_order": 217,
         "route_kind": "api"
       },
       "policy": {
@@ -46105,7 +46125,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 268,
+        "registration_order": 270,
         "route_kind": "api"
       },
       "policy": {
@@ -46404,7 +46424,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 270,
+        "registration_order": 272,
         "route_kind": "api"
       },
       "policy": {
@@ -46711,7 +46731,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 278,
+        "registration_order": 280,
         "route_kind": "api"
       },
       "policy": {
@@ -47026,7 +47046,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 322,
+        "registration_order": 324,
         "route_kind": "api"
       },
       "policy": {
@@ -47275,7 +47295,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 221,
+        "registration_order": 223,
         "route_kind": "api"
       },
       "policy": {
@@ -47515,7 +47535,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 441,
+        "registration_order": 443,
         "route_kind": "api"
       },
       "policy": {
@@ -47749,7 +47769,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 442,
+        "registration_order": 444,
         "route_kind": "api"
       },
       "policy": {
@@ -47992,7 +48012,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 443,
+        "registration_order": 445,
         "route_kind": "api"
       },
       "policy": {
@@ -48285,7 +48305,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 444,
+        "registration_order": 446,
         "route_kind": "api"
       },
       "policy": {
@@ -48598,7 +48618,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 237,
+        "registration_order": 239,
         "route_kind": "api"
       },
       "policy": {
@@ -48918,7 +48938,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 233,
+        "registration_order": 235,
         "route_kind": "api"
       },
       "policy": {
@@ -49153,7 +49173,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 407,
+        "registration_order": 409,
         "route_kind": "api"
       },
       "policy": {
@@ -49367,7 +49387,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 409,
+        "registration_order": 411,
         "route_kind": "api"
       },
       "policy": {
@@ -49629,7 +49649,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 410,
+        "registration_order": 412,
         "route_kind": "api"
       },
       "policy": {
@@ -49872,7 +49892,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 380,
+        "registration_order": 382,
         "route_kind": "api"
       },
       "policy": {
@@ -50108,7 +50128,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 382,
+        "registration_order": 384,
         "route_kind": "api"
       },
       "policy": {
@@ -50370,7 +50390,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 398,
+        "registration_order": 400,
         "route_kind": "api"
       },
       "policy": {
@@ -50602,7 +50622,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 386,
+        "registration_order": 388,
         "route_kind": "api"
       },
       "policy": {
@@ -50845,7 +50865,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 388,
+        "registration_order": 390,
         "route_kind": "api"
       },
       "policy": {
@@ -51112,7 +51132,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 389,
+        "registration_order": 391,
         "route_kind": "api"
       },
       "policy": {
@@ -51417,7 +51437,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 343,
+        "registration_order": 345,
         "route_kind": "api"
       },
       "policy": {
@@ -51664,7 +51684,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 335,
+        "registration_order": 337,
         "route_kind": "api"
       },
       "policy": {
@@ -51906,7 +51926,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 211,
+        "registration_order": 213,
         "route_kind": "api"
       },
       "policy": {
@@ -52152,7 +52172,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 195,
+        "registration_order": 197,
         "route_kind": "api"
       },
       "policy": {
@@ -52402,7 +52422,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 200,
+        "registration_order": 202,
         "route_kind": "api"
       },
       "policy": {
@@ -52661,7 +52681,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 197,
+        "registration_order": 199,
         "route_kind": "api"
       },
       "policy": {
@@ -52929,7 +52949,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 196,
+        "registration_order": 198,
         "route_kind": "api"
       },
       "policy": {
@@ -53163,7 +53183,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 198,
+        "registration_order": 200,
         "route_kind": "api"
       },
       "policy": {
@@ -53410,7 +53430,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 199,
+        "registration_order": 201,
         "route_kind": "api"
       },
       "policy": {
@@ -53716,7 +53736,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 241,
+        "registration_order": 243,
         "route_kind": "api"
       },
       "policy": {
@@ -53964,7 +53984,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 148,
+        "registration_order": 150,
         "route_kind": "api"
       },
       "policy": {
@@ -54196,7 +54216,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 149,
+        "registration_order": 151,
         "route_kind": "api"
       },
       "policy": {
@@ -54438,7 +54458,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 390,
+        "registration_order": 392,
         "route_kind": "api"
       },
       "policy": {
@@ -54680,7 +54700,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 150,
+        "registration_order": 152,
         "route_kind": "api"
       },
       "policy": {
@@ -54986,7 +55006,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 276,
+        "registration_order": 278,
         "route_kind": "api"
       },
       "policy": {
@@ -55288,7 +55308,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 269,
+        "registration_order": 271,
         "route_kind": "api"
       },
       "policy": {
@@ -55523,7 +55543,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 414,
+        "registration_order": 416,
         "route_kind": "api"
       },
       "policy": {
@@ -55765,7 +55785,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 267,
+        "registration_order": 269,
         "route_kind": "api"
       },
       "policy": {
@@ -56351,7 +56371,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 157,
+        "registration_order": 159,
         "route_kind": "api"
       },
       "policy": {
@@ -56658,7 +56678,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 172,
+        "registration_order": 174,
         "route_kind": "api"
       },
       "policy": {
@@ -56906,7 +56926,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 152,
+        "registration_order": 154,
         "route_kind": "api"
       },
       "policy": {
@@ -57148,7 +57168,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 393,
+        "registration_order": 395,
         "route_kind": "api"
       },
       "policy": {
@@ -57414,7 +57434,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 260,
+        "registration_order": 262,
         "route_kind": "api"
       },
       "policy": {
@@ -57647,7 +57667,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 395,
+        "registration_order": 397,
         "route_kind": "api"
       },
       "policy": {
@@ -58111,7 +58131,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 204,
+        "registration_order": 206,
         "route_kind": "api"
       },
       "policy": {
@@ -58356,7 +58376,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 245,
+        "registration_order": 247,
         "route_kind": "api"
       },
       "policy": {
@@ -58606,7 +58626,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 189,
+        "registration_order": 191,
         "route_kind": "api"
       },
       "policy": {
@@ -58841,7 +58861,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 190,
+        "registration_order": 192,
         "route_kind": "api"
       },
       "policy": {
@@ -59072,7 +59092,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 333,
+        "registration_order": 335,
         "route_kind": "api"
       },
       "policy": {
@@ -59314,7 +59334,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 296,
+        "registration_order": 298,
         "route_kind": "api"
       },
       "policy": {
@@ -59599,7 +59619,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 315,
+        "registration_order": 317,
         "route_kind": "api"
       },
       "policy": {
@@ -59916,7 +59936,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 319,
+        "registration_order": 321,
         "route_kind": "api"
       },
       "policy": {
@@ -60151,7 +60171,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 402,
+        "registration_order": 404,
         "route_kind": "api"
       },
       "policy": {
@@ -60414,7 +60434,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 583,
+        "registration_order": 585,
         "route_kind": "api"
       },
       "policy": {
@@ -60674,7 +60694,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 582,
+        "registration_order": 584,
         "route_kind": "api"
       },
       "policy": {
@@ -60940,7 +60960,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 586,
+        "registration_order": 588,
         "route_kind": "api"
       },
       "policy": {
@@ -61236,7 +61256,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 584,
+        "registration_order": 586,
         "route_kind": "api"
       },
       "policy": {
@@ -61527,7 +61547,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 588,
+        "registration_order": 590,
         "route_kind": "api"
       },
       "policy": {
@@ -61820,7 +61840,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 166,
+        "registration_order": 168,
         "route_kind": "api"
       },
       "policy": {
@@ -62061,7 +62081,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 167,
+        "registration_order": 169,
         "route_kind": "api"
       },
       "policy": {
@@ -62305,7 +62325,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 440,
+        "registration_order": 442,
         "route_kind": "api"
       },
       "policy": {
@@ -62519,7 +62539,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 439,
+        "registration_order": 441,
         "route_kind": "api"
       },
       "policy": {
@@ -62747,7 +62767,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 160,
+        "registration_order": 162,
         "route_kind": "api"
       },
       "policy": {
@@ -62978,7 +62998,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 178,
+        "registration_order": 180,
         "route_kind": "api"
       },
       "policy": {
@@ -63208,7 +63228,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 174,
+        "registration_order": 176,
         "route_kind": "api"
       },
       "policy": {
@@ -63469,7 +63489,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 468,
+        "registration_order": 470,
         "route_kind": "api"
       },
       "policy": {
@@ -63717,7 +63737,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 460,
+        "registration_order": 462,
         "route_kind": "api"
       },
       "policy": {
@@ -63971,7 +63991,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 461,
+        "registration_order": 463,
         "route_kind": "api"
       },
       "policy": {
@@ -64214,7 +64234,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 459,
+        "registration_order": 461,
         "route_kind": "api"
       },
       "policy": {
@@ -64450,7 +64470,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 458,
+        "registration_order": 460,
         "route_kind": "api"
       },
       "policy": {
@@ -64680,7 +64700,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 465,
+        "registration_order": 467,
         "route_kind": "api"
       },
       "policy": {
@@ -64921,7 +64941,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 303,
+        "registration_order": 305,
         "route_kind": "api"
       },
       "policy": {
@@ -65165,7 +65185,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 264,
+        "registration_order": 266,
         "route_kind": "api"
       },
       "policy": {
@@ -65399,7 +65419,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 373,
+        "registration_order": 375,
         "route_kind": "api"
       },
       "policy": {
@@ -65640,7 +65660,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 371,
+        "registration_order": 373,
         "route_kind": "api"
       },
       "policy": {
@@ -65885,7 +65905,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 363,
+        "registration_order": 365,
         "route_kind": "api"
       },
       "policy": {
@@ -66139,7 +66159,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 367,
+        "registration_order": 369,
         "route_kind": "api"
       },
       "policy": {
@@ -66402,7 +66422,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 324,
+        "registration_order": 326,
         "route_kind": "api"
       },
       "policy": {
@@ -66704,7 +66724,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 253,
+        "registration_order": 255,
         "route_kind": "api"
       },
       "policy": {
@@ -66957,7 +66977,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 162,
+        "registration_order": 164,
         "route_kind": "api"
       },
       "policy": {
@@ -67198,7 +67218,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 163,
+        "registration_order": 165,
         "route_kind": "api"
       },
       "policy": {
@@ -67666,7 +67686,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 361,
+        "registration_order": 363,
         "route_kind": "api"
       },
       "policy": {
@@ -67896,7 +67916,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 358,
+        "registration_order": 360,
         "route_kind": "api"
       },
       "policy": {
@@ -68126,7 +68146,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 354,
+        "registration_order": 356,
         "route_kind": "api"
       },
       "policy": {
@@ -68367,7 +68387,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 348,
+        "registration_order": 350,
         "route_kind": "api"
       },
       "policy": {
@@ -68609,7 +68629,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 352,
+        "registration_order": 354,
         "route_kind": "api"
       },
       "policy": {
@@ -71022,7 +71042,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 449,
+        "registration_order": 451,
         "route_kind": "api"
       },
       "policy": {
@@ -71824,7 +71844,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 451,
+        "registration_order": 453,
         "route_kind": "api"
       },
       "policy": {
@@ -72017,7 +72037,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 223,
+        "registration_order": 225,
         "route_kind": "api"
       },
       "policy": {
@@ -72211,7 +72231,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 222,
+        "registration_order": 224,
         "route_kind": "api"
       },
       "policy": {
@@ -72562,7 +72582,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 575,
+        "registration_order": 577,
         "route_kind": "api"
       },
       "policy": {
@@ -72723,7 +72743,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 574,
+        "registration_order": 576,
         "route_kind": "api"
       },
       "policy": {
@@ -72883,7 +72903,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 573,
+        "registration_order": 575,
         "route_kind": "api"
       },
       "policy": {
@@ -73043,7 +73063,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 572,
+        "registration_order": 574,
         "route_kind": "api"
       },
       "policy": {
@@ -73203,7 +73223,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 571,
+        "registration_order": 573,
         "route_kind": "api"
       },
       "policy": {
@@ -73366,7 +73386,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 570,
+        "registration_order": 572,
         "route_kind": "api"
       },
       "policy": {
@@ -73526,7 +73546,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 569,
+        "registration_order": 571,
         "route_kind": "api"
       },
       "policy": {
@@ -73686,7 +73706,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 568,
+        "registration_order": 570,
         "route_kind": "api"
       },
       "policy": {
@@ -73846,7 +73866,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 581,
+        "registration_order": 583,
         "route_kind": "api"
       },
       "policy": {
@@ -74011,7 +74031,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 580,
+        "registration_order": 582,
         "route_kind": "api"
       },
       "policy": {
@@ -74171,7 +74191,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 579,
+        "registration_order": 581,
         "route_kind": "api"
       },
       "policy": {
@@ -74347,7 +74367,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 578,
+        "registration_order": 580,
         "route_kind": "api"
       },
       "policy": {
@@ -74767,7 +74787,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 132,
+        "registration_order": 134,
         "route_kind": "api"
       },
       "policy": {
@@ -74963,7 +74983,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 136,
+        "registration_order": 138,
         "route_kind": "api"
       },
       "policy": {
@@ -75888,7 +75908,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 378,
+        "registration_order": 380,
         "route_kind": "api"
       },
       "policy": {
@@ -76132,7 +76152,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 513,
+        "registration_order": 515,
         "route_kind": "api"
       },
       "policy": {
@@ -76388,7 +76408,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 518,
+        "registration_order": 520,
         "route_kind": "api"
       },
       "policy": {
@@ -76630,7 +76650,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 500,
+        "registration_order": 502,
         "route_kind": "api"
       },
       "policy": {
@@ -76905,7 +76925,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 405,
+        "registration_order": 407,
         "route_kind": "api"
       },
       "policy": {
@@ -77489,7 +77509,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 282,
+        "registration_order": 284,
         "route_kind": "api"
       },
       "policy": {
@@ -77749,7 +77769,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 230,
+        "registration_order": 232,
         "route_kind": "api"
       },
       "policy": {
@@ -78067,7 +78087,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 307,
+        "registration_order": 309,
         "route_kind": "api"
       },
       "policy": {
@@ -78388,7 +78408,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 313,
+        "registration_order": 315,
         "route_kind": "api"
       },
       "policy": {
@@ -78654,7 +78674,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 424,
+        "registration_order": 426,
         "route_kind": "api"
       },
       "policy": {
@@ -78909,7 +78929,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 226,
+        "registration_order": 228,
         "route_kind": "api"
       },
       "policy": {
@@ -79179,7 +79199,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 185,
+        "registration_order": 187,
         "route_kind": "api"
       },
       "policy": {
@@ -79555,7 +79575,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 251,
+        "registration_order": 253,
         "route_kind": "api"
       },
       "policy": {
@@ -79947,7 +79967,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 239,
+        "registration_order": 241,
         "route_kind": "api"
       },
       "policy": {
@@ -80339,7 +80359,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 235,
+        "registration_order": 237,
         "route_kind": "api"
       },
       "policy": {
@@ -80620,7 +80640,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 391,
+        "registration_order": 393,
         "route_kind": "api"
       },
       "policy": {
@@ -80896,7 +80916,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 201,
+        "registration_order": 203,
         "route_kind": "api"
       },
       "policy": {
@@ -81275,7 +81295,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 243,
+        "registration_order": 245,
         "route_kind": "api"
       },
       "policy": {
@@ -81939,7 +81959,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 154,
+        "registration_order": 156,
         "route_kind": "api"
       },
       "policy": {
@@ -82221,7 +82241,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 401,
+        "registration_order": 403,
         "route_kind": "api"
       },
       "policy": {
@@ -82749,7 +82769,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 247,
+        "registration_order": 249,
         "route_kind": "api"
       },
       "policy": {
@@ -83073,7 +83093,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 316,
+        "registration_order": 318,
         "route_kind": "api"
       },
       "policy": {
@@ -83707,7 +83727,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 168,
+        "registration_order": 170,
         "route_kind": "api"
       },
       "policy": {
@@ -84009,7 +84029,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 181,
+        "registration_order": 183,
         "route_kind": "api"
       },
       "policy": {
@@ -84322,7 +84342,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 176,
+        "registration_order": 178,
         "route_kind": "api"
       },
       "policy": {
@@ -84578,7 +84598,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 304,
+        "registration_order": 306,
         "route_kind": "api"
       },
       "policy": {
@@ -84887,7 +84907,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 365,
+        "registration_order": 367,
         "route_kind": "api"
       },
       "policy": {
@@ -85286,7 +85306,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 255,
+        "registration_order": 257,
         "route_kind": "api"
       },
       "policy": {
@@ -85542,7 +85562,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 356,
+        "registration_order": 358,
         "route_kind": "api"
       },
       "policy": {
@@ -86234,7 +86254,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 512,
+        "registration_order": 514,
         "route_kind": "api"
       },
       "policy": {
@@ -86502,7 +86522,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 515,
+        "registration_order": 517,
         "route_kind": "api"
       },
       "policy": {
@@ -86741,7 +86761,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 523,
+        "registration_order": 525,
         "route_kind": "api"
       },
       "policy": {
@@ -86985,7 +87005,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 527,
+        "registration_order": 529,
         "route_kind": "api"
       },
       "policy": {
@@ -87415,7 +87435,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 483,
+        "registration_order": 485,
         "route_kind": "api"
       },
       "policy": {
@@ -87667,7 +87687,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 482,
+        "registration_order": 484,
         "route_kind": "api"
       },
       "policy": {
@@ -87918,7 +87938,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 481,
+        "registration_order": 483,
         "route_kind": "api"
       },
       "policy": {
@@ -88182,7 +88202,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 480,
+        "registration_order": 482,
         "route_kind": "api"
       },
       "policy": {
@@ -88612,7 +88632,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 492,
+        "registration_order": 494,
         "route_kind": "api"
       },
       "policy": {
@@ -88823,7 +88843,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 491,
+        "registration_order": 493,
         "route_kind": "api"
       },
       "policy": {
@@ -89056,7 +89076,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 489,
+        "registration_order": 491,
         "route_kind": "api"
       },
       "policy": {
@@ -89260,7 +89280,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 484,
+        "registration_order": 486,
         "route_kind": "api"
       },
       "policy": {
@@ -89495,7 +89515,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 488,
+        "registration_order": 490,
         "route_kind": "api"
       },
       "policy": {
@@ -89705,7 +89725,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 487,
+        "registration_order": 489,
         "route_kind": "api"
       },
       "policy": {
@@ -89937,7 +89957,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 506,
+        "registration_order": 508,
         "route_kind": "api"
       },
       "policy": {
@@ -90179,7 +90199,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 498,
+        "registration_order": 500,
         "route_kind": "api"
       },
       "policy": {
@@ -90433,7 +90453,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 517,
+        "registration_order": 519,
         "route_kind": "api"
       },
       "policy": {
@@ -90684,7 +90704,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 504,
+        "registration_order": 506,
         "route_kind": "api"
       },
       "policy": {
@@ -90934,7 +90954,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 503,
+        "registration_order": 505,
         "route_kind": "api"
       },
       "policy": {
@@ -91185,7 +91205,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 510,
+        "registration_order": 512,
         "route_kind": "api"
       },
       "policy": {
@@ -91446,7 +91466,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 509,
+        "registration_order": 511,
         "route_kind": "api"
       },
       "policy": {
@@ -91715,7 +91735,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 537,
+        "registration_order": 539,
         "route_kind": "api"
       },
       "policy": {
@@ -91986,7 +92006,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 548,
+        "registration_order": 550,
         "route_kind": "api"
       },
       "policy": {
@@ -92253,7 +92273,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 539,
+        "registration_order": 541,
         "route_kind": "api"
       },
       "policy": {
@@ -92510,7 +92530,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 543,
+        "registration_order": 545,
         "route_kind": "api"
       },
       "policy": {
@@ -92772,7 +92792,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 551,
+        "registration_order": 553,
         "route_kind": "api"
       },
       "policy": {
@@ -93048,7 +93068,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 550,
+        "registration_order": 552,
         "route_kind": "api"
       },
       "policy": {
@@ -93295,7 +93315,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 508,
+        "registration_order": 510,
         "route_kind": "api"
       },
       "policy": {
@@ -93548,7 +93568,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 499,
+        "registration_order": 501,
         "route_kind": "api"
       },
       "policy": {
@@ -94243,7 +94263,7 @@
         "mounts": [
           "/api/v1"
         ],
-        "registration_order": 606,
+        "registration_order": 608,
         "route_kind": "api"
       },
       "policy": {
@@ -94617,7 +94637,7 @@
         "mounts": [
           "/api/v1"
         ],
-        "registration_order": 603,
+        "registration_order": 605,
         "route_kind": "api"
       },
       "policy": {
@@ -94835,7 +94855,7 @@
         "mounts": [
           "/api/v1"
         ],
-        "registration_order": 612,
+        "registration_order": 614,
         "route_kind": "api"
       },
       "policy": {
@@ -94906,6 +94926,16 @@
               "app.api.measurement.log_measurement",
               "app.api.measurement._held_copies",
               "app.services.measurement.find_held_copies",
+              "app.security.boundary.open_family_cipher"
+            ]
+          ],
+          [
+            "decrypt",
+            [
+              "app.api.v1.measurements.create_measurement",
+              "app.api.measurement.log_measurement",
+              "app.api.measurement._refresh_replaced_mirrors",
+              "app.services.measurement.refresh_mirror_rollups",
               "app.security.boundary.open_family_cipher"
             ]
           ],
@@ -95114,7 +95144,7 @@
         "mounts": [
           "/api/v1"
         ],
-        "registration_order": 597,
+        "registration_order": 599,
         "route_kind": "api"
       },
       "policy": {
@@ -95221,6 +95251,16 @@
               "app.api.measurement.batch_log_measurements",
               "app.api.measurement._held_copies",
               "app.services.measurement.find_held_copies",
+              "app.security.boundary.open_family_cipher"
+            ]
+          ],
+          [
+            "decrypt",
+            [
+              "app.api.v1.measurements.batch_create_measurements",
+              "app.api.measurement.batch_log_measurements",
+              "app.api.measurement._refresh_replaced_mirrors",
+              "app.services.measurement.refresh_mirror_rollups",
               "app.security.boundary.open_family_cipher"
             ]
           ],
@@ -95437,7 +95477,7 @@
         "mounts": [
           "/api/v1"
         ],
-        "registration_order": 598,
+        "registration_order": 600,
         "route_kind": "api"
       },
       "policy": {
@@ -95653,7 +95693,7 @@
         "mounts": [
           "/api/v1"
         ],
-        "registration_order": 608,
+        "registration_order": 610,
         "route_kind": "api"
       },
       "policy": {
@@ -95823,7 +95863,7 @@
         "mounts": [
           "/api/v1"
         ],
-        "registration_order": 611,
+        "registration_order": 613,
         "route_kind": "api"
       },
       "policy": {
@@ -95998,7 +96038,7 @@
         "mounts": [
           "/api/v1"
         ],
-        "registration_order": 610,
+        "registration_order": 612,
         "route_kind": "api"
       },
       "policy": {
@@ -96245,7 +96285,7 @@
         "mounts": [
           "/api/v1"
         ],
-        "registration_order": 601,
+        "registration_order": 603,
         "route_kind": "api"
       },
       "policy": {
@@ -110284,7 +110324,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 565,
+        "registration_order": 567,
         "route_kind": "api"
       },
       "policy": {
@@ -110550,7 +110590,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 564,
+        "registration_order": 566,
         "route_kind": "api"
       },
       "policy": {
@@ -110792,7 +110832,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 566,
+        "registration_order": 568,
         "route_kind": "api"
       },
       "policy": {
@@ -111026,7 +111066,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 559,
+        "registration_order": 561,
         "route_kind": "api"
       },
       "policy": {
@@ -111262,7 +111302,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 558,
+        "registration_order": 560,
         "route_kind": "api"
       },
       "policy": {
@@ -111508,7 +111548,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 560,
+        "registration_order": 562,
         "route_kind": "api"
       },
       "policy": {
@@ -111849,7 +111889,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 554,
+        "registration_order": 556,
         "route_kind": "api"
       },
       "policy": {
@@ -112091,7 +112131,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 553,
+        "registration_order": 555,
         "route_kind": "api"
       },
       "policy": {
@@ -112308,7 +112348,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 552,
+        "registration_order": 554,
         "route_kind": "api"
       },
       "policy": {
@@ -112565,7 +112605,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 562,
+        "registration_order": 564,
         "route_kind": "api"
       },
       "policy": {
@@ -112806,7 +112846,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 561,
+        "registration_order": 563,
         "route_kind": "api"
       },
       "policy": {
@@ -113043,7 +113083,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 563,
+        "registration_order": 565,
         "route_kind": "api"
       },
       "policy": {
@@ -113284,7 +113324,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 556,
+        "registration_order": 558,
         "route_kind": "api"
       },
       "policy": {
@@ -113515,7 +113555,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 567,
+        "registration_order": 569,
         "route_kind": "api"
       },
       "policy": {
@@ -113729,7 +113769,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 557,
+        "registration_order": 559,
         "route_kind": "api"
       },
       "policy": {
@@ -113968,7 +114008,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 555,
+        "registration_order": 557,
         "route_kind": "api"
       },
       "policy": {
@@ -114220,7 +114260,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 137,
+        "registration_order": 139,
         "route_kind": "api"
       },
       "policy": {
@@ -114451,7 +114491,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 287,
+        "registration_order": 289,
         "route_kind": "api"
       },
       "policy": {
@@ -114684,7 +114724,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 289,
+        "registration_order": 291,
         "route_kind": "api"
       },
       "policy": {
@@ -114913,7 +114953,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 146,
+        "registration_order": 148,
         "route_kind": "api"
       },
       "policy": {
@@ -115133,7 +115173,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 140,
+        "registration_order": 142,
         "route_kind": "api"
       },
       "policy": {
@@ -115362,7 +115402,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 138,
+        "registration_order": 140,
         "route_kind": "api"
       },
       "policy": {
@@ -115595,7 +115635,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 139,
+        "registration_order": 141,
         "route_kind": "api"
       },
       "policy": {
@@ -116436,7 +116476,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 472,
+        "registration_order": 474,
         "route_kind": "api"
       },
       "policy": {
@@ -116756,7 +116796,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 404,
+        "registration_order": 406,
         "route_kind": "api"
       },
       "policy": {
@@ -118145,7 +118185,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 281,
+        "registration_order": 283,
         "route_kind": "api"
       },
       "policy": {
@@ -118390,7 +118430,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 285,
+        "registration_order": 287,
         "route_kind": "api"
       },
       "policy": {
@@ -118639,7 +118679,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 300,
+        "registration_order": 302,
         "route_kind": "api"
       },
       "policy": {
@@ -119249,7 +119289,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 299,
+        "registration_order": 301,
         "route_kind": "api"
       },
       "policy": {
@@ -119597,7 +119637,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 229,
+        "registration_order": 231,
         "route_kind": "api"
       },
       "policy": {
@@ -120292,7 +120332,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 417,
+        "registration_order": 419,
         "route_kind": "api"
       },
       "policy": {
@@ -120602,7 +120642,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 437,
+        "registration_order": 439,
         "route_kind": "api"
       },
       "policy": {
@@ -120851,7 +120891,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 435,
+        "registration_order": 437,
         "route_kind": "api"
       },
       "policy": {
@@ -121105,7 +121145,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 295,
+        "registration_order": 297,
         "route_kind": "api"
       },
       "policy": {
@@ -121412,7 +121452,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 306,
+        "registration_order": 308,
         "route_kind": "api"
       },
       "policy": {
@@ -121683,7 +121723,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 262,
+        "registration_order": 264,
         "route_kind": "api"
       },
       "policy": {
@@ -122370,7 +122410,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 416,
+        "registration_order": 418,
         "route_kind": "api"
       },
       "policy": {
@@ -122762,7 +122802,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 426,
+        "registration_order": 428,
         "route_kind": "api"
       },
       "policy": {
@@ -123126,7 +123166,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 427,
+        "registration_order": 429,
         "route_kind": "api"
       },
       "policy": {
@@ -123425,7 +123465,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 433,
+        "registration_order": 435,
         "route_kind": "api"
       },
       "policy": {
@@ -124040,7 +124080,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 428,
+        "registration_order": 430,
         "route_kind": "api"
       },
       "policy": {
@@ -124293,7 +124333,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 429,
+        "registration_order": 431,
         "route_kind": "api"
       },
       "policy": {
@@ -124547,7 +124587,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 294,
+        "registration_order": 296,
         "route_kind": "api"
       },
       "policy": {
@@ -124791,7 +124831,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 209,
+        "registration_order": 211,
         "route_kind": "api"
       },
       "policy": {
@@ -125050,7 +125090,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 225,
+        "registration_order": 227,
         "route_kind": "api"
       },
       "policy": {
@@ -125348,7 +125388,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 131,
+        "registration_order": 133,
         "route_kind": "api"
       },
       "policy": {
@@ -125616,7 +125656,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 183,
+        "registration_order": 185,
         "route_kind": "api"
       },
       "policy": {
@@ -125895,7 +125935,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 186,
+        "registration_order": 188,
         "route_kind": "api"
       },
       "policy": {
@@ -126174,7 +126214,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 187,
+        "registration_order": 189,
         "route_kind": "api"
       },
       "policy": {
@@ -126431,7 +126471,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 347,
+        "registration_order": 349,
         "route_kind": "api"
       },
       "policy": {
@@ -127066,7 +127106,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 473,
+        "registration_order": 475,
         "route_kind": "api"
       },
       "policy": {
@@ -127847,7 +127887,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 474,
+        "registration_order": 476,
         "route_kind": "api"
       },
       "policy": {
@@ -128154,7 +128194,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 332,
+        "registration_order": 334,
         "route_kind": "api"
       },
       "policy": {
@@ -128419,7 +128459,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 326,
+        "registration_order": 328,
         "route_kind": "api"
       },
       "policy": {
@@ -128685,7 +128725,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 327,
+        "registration_order": 329,
         "route_kind": "api"
       },
       "policy": {
@@ -129011,7 +129051,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 345,
+        "registration_order": 347,
         "route_kind": "api"
       },
       "policy": {
@@ -129340,7 +129380,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 340,
+        "registration_order": 342,
         "route_kind": "api"
       },
       "policy": {
@@ -129763,7 +129803,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 250,
+        "registration_order": 252,
         "route_kind": "api"
       },
       "policy": {
@@ -130018,7 +130058,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 214,
+        "registration_order": 216,
         "route_kind": "api"
       },
       "policy": {
@@ -130399,7 +130439,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 274,
+        "registration_order": 276,
         "route_kind": "api"
       },
       "policy": {
@@ -130790,7 +130830,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 275,
+        "registration_order": 277,
         "route_kind": "api"
       },
       "policy": {
@@ -131129,7 +131169,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 321,
+        "registration_order": 323,
         "route_kind": "api"
       },
       "policy": {
@@ -131408,7 +131448,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 478,
+        "registration_order": 480,
         "route_kind": "api"
       },
       "policy": {
@@ -131679,7 +131719,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 445,
+        "registration_order": 447,
         "route_kind": "api"
       },
       "policy": {
@@ -131943,7 +131983,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 446,
+        "registration_order": 448,
         "route_kind": "api"
       },
       "policy": {
@@ -132728,7 +132768,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 448,
+        "registration_order": 450,
         "route_kind": "api"
       },
       "policy": {
@@ -133021,7 +133061,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 447,
+        "registration_order": 449,
         "route_kind": "api"
       },
       "policy": {
@@ -133433,7 +133473,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 238,
+        "registration_order": 240,
         "route_kind": "api"
       },
       "policy": {
@@ -133865,7 +133905,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 234,
+        "registration_order": 236,
         "route_kind": "api"
       },
       "policy": {
@@ -134225,7 +134265,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 411,
+        "registration_order": 413,
         "route_kind": "api"
       },
       "policy": {
@@ -134486,7 +134526,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 412,
+        "registration_order": 414,
         "route_kind": "api"
       },
       "policy": {
@@ -134943,7 +134983,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 381,
+        "registration_order": 383,
         "route_kind": "api"
       },
       "policy": {
@@ -135366,7 +135406,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 383,
+        "registration_order": 385,
         "route_kind": "api"
       },
       "policy": {
@@ -135846,7 +135886,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 384,
+        "registration_order": 386,
         "route_kind": "api"
       },
       "policy": {
@@ -136169,7 +136209,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 308,
+        "registration_order": 310,
         "route_kind": "api"
       },
       "policy": {
@@ -136453,7 +136493,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 387,
+        "registration_order": 389,
         "route_kind": "api"
       },
       "policy": {
@@ -137151,7 +137191,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 592,
+        "registration_order": 594,
         "route_kind": "api"
       },
       "policy": {
@@ -137519,7 +137559,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 342,
+        "registration_order": 344,
         "route_kind": "api"
       },
       "policy": {
@@ -137859,7 +137899,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 336,
+        "registration_order": 338,
         "route_kind": "api"
       },
       "policy": {
@@ -138125,7 +138165,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 338,
+        "registration_order": 340,
         "route_kind": "api"
       },
       "policy": {
@@ -138413,7 +138453,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 212,
+        "registration_order": 214,
         "route_kind": "api"
       },
       "policy": {
@@ -138511,6 +138551,15 @@
               "app.api.measurement.log_measurement",
               "app.api.measurement._held_copies",
               "app.services.measurement.find_held_copies",
+              "app.security.boundary.open_family_cipher"
+            ]
+          ],
+          [
+            "decrypt",
+            [
+              "app.api.measurement.log_measurement",
+              "app.api.measurement._refresh_replaced_mirrors",
+              "app.services.measurement.refresh_mirror_rollups",
               "app.security.boundary.open_family_cipher"
             ]
           ],
@@ -138617,6 +138666,7 @@
           "app.api.measurement._held_copies",
           "app.api.measurement._out",
           "app.api.measurement._publish_member_families",
+          "app.api.measurement._refresh_replaced_mirrors",
           "app.deps.require_family_member",
           "app.deps.require_locked_family_access",
           "app.realtime.publish_change",
@@ -138626,12 +138676,16 @@
           "app.services.idempotency.reserve_idempotent",
           "app.services.measurement.MeasurementDraft",
           "app.services.measurement.MeasurementValue",
+          "app.services.measurement._folds_custom_name",
+          "app.services.measurement.canonical_custom_metric",
           "app.services.measurement.create_measurement",
           "app.services.measurement.find_keyless_duplicate",
           "app.services.measurement.find_overwrite_measurements",
           "app.services.measurement.lacks_keys_to_replace",
+          "app.services.measurement.mirror_rollup_keys",
           "app.services.measurement.retire_sealed_mirror_series",
           "app.services.measurement.retire_sealed_series",
+          "app.services.measurement.stored_custom_name",
           "app.services.members.get_member",
           "app.services.profile_sync.lock_measurement_families",
           "app.services.profile_sync.mirror_measurement",
@@ -138724,7 +138778,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 193,
+        "registration_order": 195,
         "route_kind": "api"
       },
       "policy": {
@@ -138843,6 +138897,15 @@
             "decrypt",
             [
               "app.api.measurement.batch_log_measurements",
+              "app.api.measurement._refresh_replaced_mirrors",
+              "app.services.measurement.refresh_mirror_rollups",
+              "app.security.boundary.open_family_cipher"
+            ]
+          ],
+          [
+            "decrypt",
+            [
+              "app.api.measurement.batch_log_measurements",
               "app.services.measurement.create_measurements_bulk",
               "app.security.boundary.family_cipher_scope"
             ]
@@ -138950,6 +139013,7 @@
           "app.api.measurement._held_copies",
           "app.api.measurement._out",
           "app.api.measurement._publish_member_families",
+          "app.api.measurement._refresh_replaced_mirrors",
           "app.deps.require_family_member",
           "app.deps.require_locked_family_access",
           "app.realtime.publish_change",
@@ -138959,18 +139023,25 @@
           "app.schemas.measurement_reference.measurement_refusal_from_errors",
           "app.security.grant_context.accept_background_write",
           "app.security.locks.acquire_family_crypto_lock",
+          "app.security.tno_metadata.is_tno_v3_family",
           "app.services.device_precedence.cloud_coverage",
           "app.services.device_precedence.cloud_covered",
           "app.services.device_precedence.measurement_kind",
           "app.services.measurement.MeasurementDraft",
           "app.services.measurement.MeasurementValue",
+          "app.services.measurement._custom_key",
+          "app.services.measurement._folds_custom_name",
           "app.services.measurement._utc_us",
           "app.services.measurement.create_measurements_bulk",
+          "app.services.measurement.custom_metric_names",
           "app.services.measurement.find_keyless_duplicate",
           "app.services.measurement.find_overwrite_measurements",
           "app.services.measurement.lacks_keys_to_replace",
           "app.services.measurement.measurement_writer_source",
+          "app.services.measurement.mirror_rollup_keys",
           "app.services.measurement.overwrite_chunk_readings",
+          "app.services.measurement.stored_custom_name",
+          "app.services.measurement.stored_spelling",
           "app.services.profile_sync.lock_measurement_families",
           "app.services.profile_sync.lock_profile_families",
           "app.services.profile_sync.mirror_measurements_bulk",
@@ -139064,7 +139135,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 194,
+        "registration_order": 196,
         "route_kind": "api"
       },
       "policy": {
@@ -139410,7 +139481,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 217,
+        "registration_order": 219,
         "route_kind": "api"
       },
       "policy": {
@@ -139760,7 +139831,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 219,
+        "registration_order": 221,
         "route_kind": "api"
       },
       "policy": {
@@ -140092,7 +140163,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 220,
+        "registration_order": 222,
         "route_kind": "api"
       },
       "policy": {
@@ -140533,7 +140604,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 242,
+        "registration_order": 244,
         "route_kind": "api"
       },
       "policy": {
@@ -141192,7 +141263,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 147,
+        "registration_order": 149,
         "route_kind": "api"
       },
       "policy": {
@@ -142416,7 +142487,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 277,
+        "registration_order": 279,
         "route_kind": "api"
       },
       "policy": {
@@ -142818,7 +142889,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 271,
+        "registration_order": 273,
         "route_kind": "api"
       },
       "policy": {
@@ -143078,7 +143149,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 413,
+        "registration_order": 415,
         "route_kind": "api"
       },
       "policy": {
@@ -143467,7 +143538,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 408,
+        "registration_order": 410,
         "route_kind": "api"
       },
       "policy": {
@@ -144845,7 +144916,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 151,
+        "registration_order": 153,
         "route_kind": "api"
       },
       "policy": {
@@ -145607,7 +145678,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 290,
+        "registration_order": 292,
         "route_kind": "api"
       },
       "policy": {
@@ -145942,7 +146013,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 173,
+        "registration_order": 175,
         "route_kind": "api"
       },
       "policy": {
@@ -146724,7 +146795,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 246,
+        "registration_order": 248,
         "route_kind": "api"
       },
       "policy": {
@@ -146954,7 +147025,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 191,
+        "registration_order": 193,
         "route_kind": "api"
       },
       "policy": {
@@ -147195,7 +147266,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 192,
+        "registration_order": 194,
         "route_kind": "api"
       },
       "policy": {
@@ -147542,7 +147613,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 314,
+        "registration_order": 316,
         "route_kind": "api"
       },
       "policy": {
@@ -147881,7 +147952,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 318,
+        "registration_order": 320,
         "route_kind": "api"
       },
       "policy": {
@@ -148141,7 +148212,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 218,
+        "registration_order": 220,
         "route_kind": "api"
       },
       "policy": {
@@ -148439,7 +148510,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 585,
+        "registration_order": 587,
         "route_kind": "api"
       },
       "policy": {
@@ -149084,7 +149155,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 165,
+        "registration_order": 167,
         "route_kind": "api"
       },
       "policy": {
@@ -149429,7 +149500,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 170,
+        "registration_order": 172,
         "route_kind": "api"
       },
       "policy": {
@@ -149667,7 +149738,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 457,
+        "registration_order": 459,
         "route_kind": "api"
       },
       "policy": {
@@ -149926,7 +149997,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 159,
+        "registration_order": 161,
         "route_kind": "api"
       },
       "policy": {
@@ -150148,7 +150219,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 292,
+        "registration_order": 294,
         "route_kind": "api"
       },
       "policy": {
@@ -150385,7 +150456,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 179,
+        "registration_order": 181,
         "route_kind": "api"
       },
       "policy": {
@@ -150637,7 +150708,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 180,
+        "registration_order": 182,
         "route_kind": "api"
       },
       "policy": {
@@ -151281,7 +151352,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 297,
+        "registration_order": 299,
         "route_kind": "api"
       },
       "policy": {
@@ -151547,7 +151618,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 298,
+        "registration_order": 300,
         "route_kind": "api"
       },
       "policy": {
@@ -151840,7 +151911,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 175,
+        "registration_order": 177,
         "route_kind": "api"
       },
       "policy": {
@@ -152067,7 +152138,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 464,
+        "registration_order": 466,
         "route_kind": "api"
       },
       "policy": {
@@ -152289,7 +152360,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 293,
+        "registration_order": 295,
         "route_kind": "api"
       },
       "policy": {
@@ -152521,7 +152592,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 462,
+        "registration_order": 464,
         "route_kind": "api"
       },
       "policy": {
@@ -152790,7 +152861,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 302,
+        "registration_order": 304,
         "route_kind": "api"
       },
       "policy": {
@@ -153047,7 +153118,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 265,
+        "registration_order": 267,
         "route_kind": "api"
       },
       "policy": {
@@ -153304,7 +153375,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 374,
+        "registration_order": 376,
         "route_kind": "api"
       },
       "policy": {
@@ -153628,7 +153699,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 364,
+        "registration_order": 366,
         "route_kind": "api"
       },
       "policy": {
@@ -153901,7 +153972,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 370,
+        "registration_order": 372,
         "route_kind": "api"
       },
       "policy": {
@@ -154173,7 +154244,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 368,
+        "registration_order": 370,
         "route_kind": "api"
       },
       "policy": {
@@ -154545,7 +154616,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 254,
+        "registration_order": 256,
         "route_kind": "api"
       },
       "policy": {
@@ -154955,7 +155026,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 257,
+        "registration_order": 259,
         "route_kind": "api"
       },
       "policy": {
@@ -155334,7 +155405,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 375,
+        "registration_order": 377,
         "route_kind": "api"
       },
       "policy": {
@@ -155884,7 +155955,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 376,
+        "registration_order": 378,
         "route_kind": "api"
       },
       "policy": {
@@ -156397,7 +156468,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 377,
+        "registration_order": 379,
         "route_kind": "api"
       },
       "policy": {
@@ -156680,7 +156751,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 359,
+        "registration_order": 361,
         "route_kind": "api"
       },
       "policy": {
@@ -156956,7 +157027,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 355,
+        "registration_order": 357,
         "route_kind": "api"
       },
       "policy": {
@@ -157229,7 +157300,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 349,
+        "registration_order": 351,
         "route_kind": "api"
       },
       "policy": {
@@ -157535,7 +157606,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 351,
+        "registration_order": 353,
         "route_kind": "api"
       },
       "policy": {
@@ -157672,6 +157743,489 @@
     },
     {
       "observation": {
+        "cost_evidence": [
+          [
+            "kdf",
+            [
+              "app.api.units.finish_family_claim",
+              "app.api.auth.prepare_reauth",
+              "app.api.auth.verify_reauth",
+              "app.security.passwords.verify_password_async"
+            ]
+          ]
+        ],
+        "credential_response": false,
+        "dependencies": [
+          {
+            "marker": {
+              "arguments": [],
+              "callable": "app.deps.get_current_user"
+            },
+            "order": 0,
+            "parent": {
+              "arguments": [],
+              "callable": "app.api.units.finish_family_claim"
+            }
+          },
+          {
+            "marker": {
+              "arguments": [],
+              "callable": "app.db.get_session"
+            },
+            "order": 1,
+            "parent": {
+              "arguments": [],
+              "callable": "app.deps.get_current_user"
+            }
+          },
+          {
+            "marker": {
+              "arguments": [],
+              "callable": "app.db.get_session"
+            },
+            "order": 2,
+            "parent": {
+              "arguments": [],
+              "callable": "app.api.units.finish_family_claim"
+            }
+          },
+          {
+            "marker": {
+              "arguments": [],
+              "callable": "app.deps.get_redis"
+            },
+            "order": 3,
+            "parent": {
+              "arguments": [],
+              "callable": "app.api.units.finish_family_claim"
+            }
+          },
+          {
+            "marker": {
+              "arguments": [],
+              "callable": "app.deps.get_redis_degraded"
+            },
+            "order": 4,
+            "parent": {
+              "arguments": [],
+              "callable": "app.api.units.finish_family_claim"
+            }
+          },
+          {
+            "marker": {
+              "arguments": [],
+              "callable": "app.deps.get_redis"
+            },
+            "order": 5,
+            "parent": {
+              "arguments": [],
+              "callable": "app.deps.get_redis_degraded"
+            }
+          },
+          {
+            "marker": {
+              "arguments": [],
+              "callable": "app.deps.get_dispatcher"
+            },
+            "order": 6,
+            "parent": {
+              "arguments": [],
+              "callable": "app.api.units.finish_family_claim"
+            }
+          }
+        ],
+        "direct_calls": [
+          "app.api.auth.prepare_reauth",
+          "app.api.auth.reauth_passkey",
+          "app.api.auth.recheck_owner_session",
+          "app.api.auth.recheck_reauth",
+          "app.api.units.FamilyClaimFinishOut",
+          "app.realtime.publish_change",
+          "app.realtime.publish_user_change",
+          "app.services.api_key.lock_credential_user",
+          "app.services.auth_links.auth_credential_epoch",
+          "app.services.auth_links.invalidate_changed_auth_links",
+          "app.services.erasure.cut.cut_family",
+          "app.services.erasure.preparation.prepare_erasure",
+          "app.services.family_claim.finish",
+          "app.services.family_claim.require_live_link",
+          "app.services.family_claim.require_sole_family",
+          "app.tasks.wake_erasure_safely"
+        ],
+        "endpoint": "app.api.units.finish_family_claim",
+        "key": {
+          "method": "POST",
+          "path": "/family-claims/finish"
+        },
+        "methods": [
+          "POST"
+        ],
+        "middleware": [
+          {
+            "arguments": [],
+            "callable": "app.main.GeneratedDocsDenialMiddleware"
+          },
+          {
+            "arguments": [
+              [
+                "allow_credentials",
+                true
+              ],
+              [
+                "allow_headers",
+                [
+                  "*"
+                ]
+              ],
+              [
+                "allow_methods",
+                [
+                  "*"
+                ]
+              ],
+              [
+                "allow_origins",
+                [
+                  "http://localhost:7401",
+                  "http://127.0.0.1:7401",
+                  "http://localhost:7402",
+                  "http://127.0.0.1:7402"
+                ]
+              ],
+              [
+                "expose_headers",
+                [
+                  "Retry-After"
+                ]
+              ]
+            ],
+            "callable": "starlette.middleware.cors.CORSMiddleware"
+          },
+          {
+            "arguments": [],
+            "callable": "app.services.secops.blocks.NetworkBlockMiddleware"
+          },
+          {
+            "arguments": [],
+            "callable": "app.api.restore_gate.RestoreGateMiddleware"
+          },
+          {
+            "arguments": [],
+            "callable": "app.main.SecurityHeadersMiddleware"
+          },
+          {
+            "arguments": [],
+            "callable": "app.services.client_signal.ClientSignalMiddleware"
+          },
+          {
+            "arguments": [],
+            "callable": "app.api.legacy_capabilities.RetiredLinkMiddleware"
+          },
+          {
+            "arguments": [],
+            "callable": "app.security.grant_context.VaultGrantMiddleware"
+          },
+          {
+            "arguments": [],
+            "callable": "app.main.PublicBodyCapMiddleware"
+          },
+          {
+            "arguments": [],
+            "callable": "app.observability.middleware.MetricsMiddleware"
+          },
+          {
+            "arguments": [],
+            "callable": "app.audit.context.AuditContextMiddleware"
+          }
+        ],
+        "mounts": [],
+        "registration_order": 131,
+        "route_kind": "api"
+      },
+      "policy": {
+        "absence_reasons": [
+          [
+            "family",
+            "No patient family authority applies: the restored family has no memberships; the operator-issued one-time claim token stands for it."
+          ],
+          [
+            "capability",
+            "No FAMILY capability applies."
+          ],
+          [
+            "feature",
+            "No registered feature evaluator gates vault key custody."
+          ]
+        ],
+        "authentication": [
+          {
+            "arguments": [],
+            "call_chain": [],
+            "callable": "app.deps.get_current_user",
+            "kind": "dependency",
+            "phase": "handler",
+            "regression_node": ""
+          }
+        ],
+        "authority": {
+          "enforcement": [
+            {
+              "arguments": [],
+              "call_chain": [],
+              "callable": "app.deps.get_current_user",
+              "kind": "dependency",
+              "phase": "handler",
+              "regression_node": ""
+            }
+          ],
+          "reason": "Validated session, then the family-erase re-auth (password or OPAQUE KE3, enrolled second factor, typed DELETE) precede the claim link check, the possession-proof HMAC against the challenge issued to this login and canonical Ed25519 signature verification; under both families' crypto locks the replaced family must be this login's only one, owned and held alone. One owner Membership and FamilyMemberKey are added, the link is deleted and the replaced family is cut in the same transaction.",
+          "role": null,
+          "scope": null,
+          "subject_rule": "Any signed-in login holding the live claim token, the challenge issued to it and proof of the family's vault private key, re-authenticated, whose only family it owns alone; the restored family must still have no memberships."
+        },
+        "capability": null,
+        "cost": [
+          "bounded-db",
+          "kdf",
+          "decrypt",
+          "vendor",
+          "email"
+        ],
+        "exposure": "public",
+        "family_source": "none",
+        "feature_actions": [],
+        "key": {
+          "method": "POST",
+          "path": "/family-claims/finish"
+        },
+        "legacy_cost_debt": null,
+        "limiter_ids": [
+          "kdf.process",
+          "kdf.family",
+          "auth.family_erase.account",
+          "auth.family_erase.user",
+          "auth.family_erase.session"
+        ],
+        "overlap_reasons": [],
+        "payload_bounds": [],
+        "realm": "patient-session",
+        "session_adapter": null,
+        "terminal_refusal": null
+      }
+    },
+    {
+      "observation": {
+        "cost_evidence": [],
+        "credential_response": false,
+        "dependencies": [
+          {
+            "marker": {
+              "arguments": [],
+              "callable": "app.deps.get_current_user"
+            },
+            "order": 0,
+            "parent": {
+              "arguments": [],
+              "callable": "app.api.units.start_family_claim"
+            }
+          },
+          {
+            "marker": {
+              "arguments": [],
+              "callable": "app.db.get_session"
+            },
+            "order": 1,
+            "parent": {
+              "arguments": [],
+              "callable": "app.deps.get_current_user"
+            }
+          },
+          {
+            "marker": {
+              "arguments": [],
+              "callable": "app.db.get_session"
+            },
+            "order": 2,
+            "parent": {
+              "arguments": [],
+              "callable": "app.api.units.start_family_claim"
+            }
+          },
+          {
+            "marker": {
+              "arguments": [],
+              "callable": "app.deps.get_redis"
+            },
+            "order": 3,
+            "parent": {
+              "arguments": [],
+              "callable": "app.api.units.start_family_claim"
+            }
+          }
+        ],
+        "direct_calls": [
+          "app.api.auth.admit_authenticated",
+          "app.api.units.FamilyClaimStartOut",
+          "app.services.family_claim.start",
+          "app.services.ratelimit.auth_finish"
+        ],
+        "endpoint": "app.api.units.start_family_claim",
+        "key": {
+          "method": "POST",
+          "path": "/family-claims/start"
+        },
+        "methods": [
+          "POST"
+        ],
+        "middleware": [
+          {
+            "arguments": [],
+            "callable": "app.main.GeneratedDocsDenialMiddleware"
+          },
+          {
+            "arguments": [
+              [
+                "allow_credentials",
+                true
+              ],
+              [
+                "allow_headers",
+                [
+                  "*"
+                ]
+              ],
+              [
+                "allow_methods",
+                [
+                  "*"
+                ]
+              ],
+              [
+                "allow_origins",
+                [
+                  "http://localhost:7401",
+                  "http://127.0.0.1:7401",
+                  "http://localhost:7402",
+                  "http://127.0.0.1:7402"
+                ]
+              ],
+              [
+                "expose_headers",
+                [
+                  "Retry-After"
+                ]
+              ]
+            ],
+            "callable": "starlette.middleware.cors.CORSMiddleware"
+          },
+          {
+            "arguments": [],
+            "callable": "app.services.secops.blocks.NetworkBlockMiddleware"
+          },
+          {
+            "arguments": [],
+            "callable": "app.api.restore_gate.RestoreGateMiddleware"
+          },
+          {
+            "arguments": [],
+            "callable": "app.main.SecurityHeadersMiddleware"
+          },
+          {
+            "arguments": [],
+            "callable": "app.services.client_signal.ClientSignalMiddleware"
+          },
+          {
+            "arguments": [],
+            "callable": "app.api.legacy_capabilities.RetiredLinkMiddleware"
+          },
+          {
+            "arguments": [],
+            "callable": "app.security.grant_context.VaultGrantMiddleware"
+          },
+          {
+            "arguments": [],
+            "callable": "app.main.PublicBodyCapMiddleware"
+          },
+          {
+            "arguments": [],
+            "callable": "app.observability.middleware.MetricsMiddleware"
+          },
+          {
+            "arguments": [],
+            "callable": "app.audit.context.AuditContextMiddleware"
+          }
+        ],
+        "mounts": [],
+        "registration_order": 130,
+        "route_kind": "api"
+      },
+      "policy": {
+        "absence_reasons": [
+          [
+            "family",
+            "No patient family authority applies: the restored family has no memberships; the operator-issued one-time claim token stands for it."
+          ],
+          [
+            "capability",
+            "No FAMILY capability applies."
+          ],
+          [
+            "feature",
+            "No registered feature evaluator gates vault key custody."
+          ]
+        ],
+        "authentication": [
+          {
+            "arguments": [],
+            "call_chain": [],
+            "callable": "app.deps.get_current_user",
+            "kind": "dependency",
+            "phase": "handler",
+            "regression_node": ""
+          }
+        ],
+        "authority": {
+          "enforcement": [
+            {
+              "arguments": [],
+              "call_chain": [],
+              "callable": "app.deps.get_current_user",
+              "kind": "dependency",
+              "phase": "handler",
+              "regression_node": ""
+            }
+          ],
+          "reason": "Validated session and closed credential_change admission precede the one-time operator claim link check under the family crypto lock and row lock; the link is not spent. Returns the family's phrase-wrapped keys and an X-Wing possession challenge bound to this login.",
+          "role": null,
+          "scope": null,
+          "subject_rule": "Any signed-in login with enrolled pub_user_kem/pub_user_sign that holds the live operator-issued claim token for a tno_v3 family with no memberships."
+        },
+        "capability": null,
+        "cost": [
+          "bounded-db"
+        ],
+        "exposure": "public",
+        "family_source": "none",
+        "feature_actions": [],
+        "key": {
+          "method": "POST",
+          "path": "/family-claims/start"
+        },
+        "legacy_cost_debt": null,
+        "limiter_ids": [
+          "auth.credential_change.account",
+          "auth.credential_change.user",
+          "auth.credential_change.session"
+        ],
+        "overlap_reasons": [],
+        "payload_bounds": [],
+        "realm": "patient-session",
+        "session_adapter": null,
+        "terminal_refusal": null
+      }
+    },
+    {
+      "observation": {
         "cost_evidence": [],
         "credential_response": false,
         "dependencies": [],
@@ -157765,7 +158319,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 455,
+        "registration_order": 457,
         "route_kind": "api"
       },
       "policy": {
@@ -157924,7 +158478,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 454,
+        "registration_order": 456,
         "route_kind": "api"
       },
       "policy": {
@@ -158709,7 +159263,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 141,
+        "registration_order": 143,
         "route_kind": "api"
       },
       "policy": {
@@ -158938,7 +159492,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 142,
+        "registration_order": 144,
         "route_kind": "api"
       },
       "policy": {
@@ -159883,7 +160437,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 450,
+        "registration_order": 452,
         "route_kind": "api"
       },
       "policy": {
@@ -160551,7 +161105,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 452,
+        "registration_order": 454,
         "route_kind": "api"
       },
       "policy": {
@@ -160726,7 +161280,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 577,
+        "registration_order": 579,
         "route_kind": "api"
       },
       "policy": {
@@ -160890,7 +161444,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 576,
+        "registration_order": 578,
         "route_kind": "api"
       },
       "policy": {
@@ -161358,7 +161912,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 133,
+        "registration_order": 135,
         "route_kind": "api"
       },
       "policy": {
@@ -161578,7 +162132,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 135,
+        "registration_order": 137,
         "route_kind": "api"
       },
       "policy": {
@@ -163175,7 +163729,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 379,
+        "registration_order": 381,
         "route_kind": "api"
       },
       "policy": {
@@ -163409,7 +163963,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 456,
+        "registration_order": 458,
         "route_kind": "api"
       },
       "policy": {
@@ -163681,7 +164235,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 524,
+        "registration_order": 526,
         "route_kind": "api"
       },
       "policy": {
@@ -163935,7 +164489,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 526,
+        "registration_order": 528,
         "route_kind": "api"
       },
       "policy": {
@@ -164192,7 +164746,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 521,
+        "registration_order": 523,
         "route_kind": "api"
       },
       "policy": {
@@ -164506,7 +165060,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 312,
+        "registration_order": 314,
         "route_kind": "api"
       },
       "policy": {
@@ -164906,7 +165460,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 272,
+        "registration_order": 274,
         "route_kind": "api"
       },
       "policy": {
@@ -165184,7 +165738,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 399,
+        "registration_order": 401,
         "route_kind": "api"
       },
       "policy": {
@@ -165859,7 +166413,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 156,
+        "registration_order": 158,
         "route_kind": "api"
       },
       "policy": {
@@ -166168,7 +166722,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 394,
+        "registration_order": 396,
         "route_kind": "api"
       },
       "policy": {
@@ -166416,7 +166970,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 396,
+        "registration_order": 398,
         "route_kind": "api"
       },
       "policy": {
@@ -166663,7 +167217,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 205,
+        "registration_order": 207,
         "route_kind": "api"
       },
       "policy": {
@@ -166910,7 +167464,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 206,
+        "registration_order": 208,
         "route_kind": "api"
       },
       "policy": {
@@ -167142,7 +167696,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 334,
+        "registration_order": 336,
         "route_kind": "api"
       },
       "policy": {
@@ -167389,7 +167943,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 291,
+        "registration_order": 293,
         "route_kind": "api"
       },
       "policy": {
@@ -167652,7 +168206,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 587,
+        "registration_order": 589,
         "route_kind": "api"
       },
       "policy": {
@@ -167931,7 +168485,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 466,
+        "registration_order": 468,
         "route_kind": "api"
       },
       "policy": {
@@ -168163,7 +168717,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 362,
+        "registration_order": 364,
         "route_kind": "api"
       },
       "policy": {
@@ -168426,7 +168980,7 @@
           }
         ],
         "mounts": [],
-        "registration_order": 350,
+        "registration_order": 352,
         "route_kind": "api"
       },
       "policy": {

@@ -57711,6 +57711,149 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             session_adapter=None,
             terminal_refusal=None,
         ),
+        OperationKey(method="POST", path="/family-claims/finish"): OperationPolicy(
+            key=OperationKey(method="POST", path="/family-claims/finish"),
+            realm="patient-session",
+            authentication=(
+                EnforcementRef(
+                    callable="app.deps.get_current_user",
+                    arguments=(),
+                    kind="dependency",
+                    phase="handler",
+                    call_chain=(),
+                    regression_node="",
+                ),
+            ),
+            authority=AuthorityPolicy(
+                role=None,
+                scope=None,
+                subject_rule=(
+                    "Any signed-in login holding the live claim token, the "
+                    "challenge issued to it and proof of the family's vault"
+                    " private key, re-authenticated, whose only family it o"
+                    "wns alone; the restored family must still have no memb"
+                    "erships."
+                ),
+                enforcement=(
+                    EnforcementRef(
+                        callable="app.deps.get_current_user",
+                        arguments=(),
+                        kind="dependency",
+                        phase="handler",
+                        call_chain=(),
+                        regression_node="",
+                    ),
+                ),
+                reason=(
+                    "Validated session, then the family-erase re-auth (pass"
+                    "word or OPAQUE KE3, enrolled second factor, typed DELE"
+                    "TE) precede the claim link check, the possession-proof"
+                    " HMAC against the challenge issued to this login and c"
+                    "anonical Ed25519 signature verification; under both fa"
+                    "milies' crypto locks the replaced family must be this "
+                    "login's only one, owned and held alone. One owner Memb"
+                    "ership and FamilyMemberKey are added, the link is dele"
+                    "ted and the replaced family is cut in the same transac"
+                    "tion."
+                ),
+            ),
+            family_source="none",
+            capability=None,
+            feature_actions=(),
+            cost=("bounded-db", "kdf", "decrypt", "vendor", "email"),
+            limiter_ids=(
+                "kdf.process",
+                "kdf.family",
+                "auth.family_erase.account",
+                "auth.family_erase.user",
+                "auth.family_erase.session",
+            ),
+            exposure="public",
+            absence_reasons=(
+                (
+                    "family",
+                    (
+                        "No patient family authority applies: the restored fami"
+                        "ly has no memberships; the operator-issued one-time cl"
+                        "aim token stands for it."
+                    ),
+                ),
+                ("capability", "No FAMILY capability applies."),
+                ("feature", ("No registered feature evaluator gates vault key custody.")),
+            ),
+            legacy_cost_debt=None,
+            overlap_reasons=(),
+            payload_bounds=(),
+            session_adapter=None,
+            terminal_refusal=None,
+        ),
+        OperationKey(method="POST", path="/family-claims/start"): OperationPolicy(
+            key=OperationKey(method="POST", path="/family-claims/start"),
+            realm="patient-session",
+            authentication=(
+                EnforcementRef(
+                    callable="app.deps.get_current_user",
+                    arguments=(),
+                    kind="dependency",
+                    phase="handler",
+                    call_chain=(),
+                    regression_node="",
+                ),
+            ),
+            authority=AuthorityPolicy(
+                role=None,
+                scope=None,
+                subject_rule=(
+                    "Any signed-in login with enrolled pub_user_kem/pub_use"
+                    "r_sign that holds the live operator-issued claim token"
+                    " for a tno_v3 family with no memberships."
+                ),
+                enforcement=(
+                    EnforcementRef(
+                        callable="app.deps.get_current_user",
+                        arguments=(),
+                        kind="dependency",
+                        phase="handler",
+                        call_chain=(),
+                        regression_node="",
+                    ),
+                ),
+                reason=(
+                    "Validated session and closed credential_change admissi"
+                    "on precede the one-time operator claim link check unde"
+                    "r the family crypto lock and row lock; the link is not"
+                    " spent. Returns the family's phrase-wrapped keys and a"
+                    "n X-Wing possession challenge bound to this login."
+                ),
+            ),
+            family_source="none",
+            capability=None,
+            feature_actions=(),
+            cost=("bounded-db",),
+            limiter_ids=(
+                "auth.credential_change.account",
+                "auth.credential_change.user",
+                "auth.credential_change.session",
+            ),
+            exposure="public",
+            absence_reasons=(
+                (
+                    "family",
+                    (
+                        "No patient family authority applies: the restored fami"
+                        "ly has no memberships; the operator-issued one-time cl"
+                        "aim token stands for it."
+                    ),
+                ),
+                ("capability", "No FAMILY capability applies."),
+                ("feature", ("No registered feature evaluator gates vault key custody.")),
+            ),
+            legacy_cost_debt=None,
+            overlap_reasons=(),
+            payload_bounds=(),
+            session_adapter=None,
+            terminal_refusal=None,
+        ),
         OperationKey(method="POST", path="/inbound/confirm-sender"): OperationPolicy(
             key=OperationKey(method="POST", path="/inbound/confirm-sender"),
             realm="anonymous",
