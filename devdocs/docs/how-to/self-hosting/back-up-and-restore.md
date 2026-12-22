@@ -228,7 +228,9 @@ each encrypted field is bound to its record's id.
 
 Run it with the `restore` job of the Compose file. The job checks the backup in a separate,
 locked-down container before it derives any key or writes anything; see
-[ADR-0072](/adr/0072-compose-restore-runner).
+[ADR-0072](/adr/0072-compose-restore-runner). On the three-container quick start, see
+[its operator commands](quick-start-on-a-server.md#operator-commands-backups-and-upgrades) for the
+two commands that differ.
 
 1. If you run published images, add the restore runner's image to `.env` beside the others:
 
