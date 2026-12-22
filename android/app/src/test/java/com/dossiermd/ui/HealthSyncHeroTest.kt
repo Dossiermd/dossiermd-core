@@ -28,6 +28,12 @@ class HealthSyncHeroTest {
         assertTrue(compose.onNodeWithTag("health-sync-hero").fetchSemanticsNode().boundsInRoot.height >= 124f)
         compose.capture("health-sync-hero-receipt-light")
     }
+    @Test fun aSyncOfNightsAloneReportsTheNights() {
+        compose.renderScreen { HealthSyncHero("Connected", true, receipt.copy(count = 0, nights = 3), 18772, null, false) {} }
+        compose.onNodeWithText("3").assertExists()
+        compose.onNodeWithText("Sleep sessions filed in last sync").assertExists()
+        compose.onNodeWithText("Readings filed in last sync").assertDoesNotExist()
+    }
     @Test fun enlargedFallbackExplicitlyReportsTotalAndRemainsReadable() {
         compose.renderScreen(theme = ThemeMode.DARK, fontScale = 2f) {
             HealthSyncHero("Some permissions granted", false, null, 18772, "2026-09-09T09:00:00Z", false) {}
@@ -91,5 +97,16 @@ class HealthSyncHeroTest {
         )
         assertTrue(healthSyncHasFigure(result(0, 0, 5)))
         assertFalse(healthSyncHasFigure(result(0, 0, 0)))
+    }
+
+    // A night is stored only as a sleep entry, so the receipt names it. Twin vectors:
+    // HealthSyncFigureTests.swift testTheFigureNamesNewNights.
+    @Test fun newNightsAreNamedBesideTheReadingsOrAlone() {
+        fun result(count: Int, nights: Int, failed: Int = 0) =
+            com.dossiermd.data.HealthSyncResult(count, true, sleepImported = nights, sleepFailed = failed)
+        assertEquals("42 readings and 3 sleep sessions", healthSyncFigure(result(42, 3)))
+        assertEquals("1 sleep session", healthSyncFigure(result(0, 1)))
+        assertEquals("42 readings and 3 sleep sessions (1 sleep session did not upload)", healthSyncFigure(result(42, 3, failed = 1)))
+        assertTrue(healthSyncHasFigure(result(0, 1)))
     }
 }

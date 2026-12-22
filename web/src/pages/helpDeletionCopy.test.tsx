@@ -7,6 +7,7 @@ import { articles as careArticles } from "@dossiermd/shared/help/content/care-ad
 import { articles } from "@dossiermd/shared/help/content/privacy-security";
 import { articles as recordsArticles } from "@dossiermd/shared/help/content/records-documents";
 import { articles as accountArticles } from "@dossiermd/shared/help/content/settings-account";
+import { articles as sharingArticles } from "@dossiermd/shared/help/content/sharing";
 
 afterEach(cleanup);
 
@@ -108,7 +109,7 @@ describe("help copy: filing an email into your records", () => {
 });
 
 const findArticle = (slug: string) =>
-  [...articles, ...accountArticles, ...recordsArticles, ...careArticles].find((a) => a.slug === slug);
+  [...articles, ...accountArticles, ...recordsArticles, ...careArticles, ...sharingArticles].find((a) => a.slug === slug);
 
 /** One phone's source for `slug`: the text of its `HelpArticle(` call. */
 function nativeArticle(phone: Phone, slug: string): string | undefined {
@@ -180,10 +181,10 @@ describe("help copy: phone twins", () => {
     }
   });
 
-  // Email in and Insurance: the web links words inline where the phones show buttons, so an
+  // Email in, Insurance and the two connection articles: the web links words inline where the phones show buttons, so an
   // inline link is part of its sentence. Every block of prose is still identical and in order; the
   // phones' buttons match each other, and the web's own buttons are among them in its order.
-  it.each(["email-in", "insurance-wallet"])(
+  it.each(["email-in", "insurance-wallet", "connect-families", "link-relatives"])(
     "keeps every visible %s article block identical to both phone twins",
     (slug) => {
       // A step reads without its number, and a list item's paragraph is the item.

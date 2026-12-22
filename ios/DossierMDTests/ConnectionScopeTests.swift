@@ -1,0 +1,27 @@
+import Foundation
+import XCTest
+@testable import DossierMD
+
+/// The consent copy for connecting families, read from the ONE fixture shared with web
+/// `ConnectionScopeNotice.test.tsx` and Android `ConnectionScopeTest.kt`:
+/// tests/fixtures/connection_scope_v1.json.
+final class ConnectionScopeTests: XCTestCase {
+    func testTheCopyMatchesTheSharedFixture() throws {
+        let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "connection_scope_v1", withExtension: "json"),
+                                "connection_scope_v1.json is missing from the test bundle")
+        let copy = try JSONDecoder().decode([String: String].self, from: Data(contentsOf: url))
+        let link = try XCTUnwrap(copy["link"])
+        XCTAssertEqual(connectionScopeText(.CONNECT), copy["connect"])
+        XCTAssertEqual(connectionScopeText(.LINK, "Smith family"), link.replacingOccurrences(of: "{family}", with: "Smith family"))
+        XCTAssertEqual(connectionScopeText(.LINK), link.replacingOccurrences(of: "{family}", with: try XCTUnwrap(copy["link_family_fallback"])))
+    }
+
+    func testALinkConfirmationNamesBothPeople() {
+        let ours = MemberDto(id: "m1", display_name: "Maya")
+        let intent = LinkIntent.confirm(
+            MemberLinkOut(id: "l1", connection_id: "c1", status: "pending", a_family_id: "f2", a_member_id: "x1",
+                          a_member_name: "Sam", b_family_id: "f1"), ours)
+        XCTAssertEqual(intent.question, "Link “Sam” to “Maya”?")
+        XCTAssertEqual(intent.confirmLabel, "Confirm link")
+    }
+}

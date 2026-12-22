@@ -905,6 +905,35 @@ async def test_deleting_a_lab_panel_retires_the_sealed_copy_at_once(client):
     assert await _blob_state(blob_id) == BLOB_DELETED
 
 
+async def test_deleting_a_scan_study_retires_the_sealed_copy_that_names_it(client):
+    """Ungrouping keeps the files, so only the study itself says the copy is out of date."""
+    dev, mid = await device_member(client, "seal-study")
+    path = f"/families/{dev.fid}/collections"
+    made = await dev.client.post(
+        path,
+        files=[("files", ("IM1.dcm", b"\0" * 128 + b"DICM slice", "application/dicom"))],
+        data={"member_id": mid, "name": "Knee MRI", "document_type": "imaging"},
+        headers=dev.headers("POST", path),
+    )
+    assert made.status_code == 201, made.text
+    study = made.json()["id"]
+    blob_id = await _share_scope(dev, mid, ["documents"])
+    async with db.SessionLocal() as session:
+        noted = await session.scalars(
+            select(OutwardSource.source_id).where(
+                OutwardSource.blob_id == uuid.UUID(str(blob_id)),
+                OutwardSource.kind == "document_collections",
+            )
+        )
+        assert [str(sid) for sid in noted] == [study]
+    path = f"{path}/{study}"
+    gone = await dev.client.delete(
+        path, params={"delete_documents": "false"}, headers=dev.headers("DELETE", path)
+    )
+    assert gone.status_code == 204, gone.text
+    assert await _blob_state(blob_id) == BLOB_DELETED
+
+
 @pytest.mark.parametrize("change", ["private", "delete"])
 async def test_a_supplement_turning_private_or_deleted_retires_the_sealed_copy(client, change):
     dev, mid = await device_member(client, f"seal-supp-{change}")

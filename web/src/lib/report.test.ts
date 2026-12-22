@@ -85,17 +85,12 @@ describe("report section policy (doctor-v1)", () => {
   });
 });
 
-// The staged renderer boundary shared by the web review and the viewer hold.
-import { reportIsEmpty as _reportIsEmpty, reportRendererComplete as _reportRendererComplete } from "./report";
-describe("reportRendererComplete / reportIsEmpty", () => {
-  it("holds any nonempty documents array, whatever was selected, and passes an empty one", () => {
-    expect(_reportRendererComplete({ documents: [{ filename: "a.pdf" }] })).toBe(false);
-    expect(_reportRendererComplete({ documents: [] })).toBe(true);
-    expect(_reportRendererComplete({})).toBe(true);
-  });
+import { reportIsEmpty as _reportIsEmpty } from "./report";
+describe("reportIsEmpty", () => {
   it("calls a report empty only when every section is", () => {
     expect(_reportIsEmpty({ records: [], hereditary: [], profile: null, documents: [] })).toBe(true);
     expect(_reportIsEmpty({ records: [{}] })).toBe(false);
+    expect(_reportIsEmpty({ documents: [{}] })).toBe(false);
     expect(_reportIsEmpty({ profile: { sex: "female" } })).toBe(false);
     expect(_reportIsEmpty({ hub: { title: "x" } })).toBe(false);
   });

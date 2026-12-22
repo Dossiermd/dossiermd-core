@@ -473,6 +473,7 @@ fun PersonScreen(
                 memberName = m.display_name,
                 onDismiss = { moveOutOpen = false },
                 me = session.me,
+                movingSelf = m.user_id == session.me.id,
                 onMovedOut = {
                     // Their login detached: the person is now managed here + a new family exists.
                     memberRefresh++

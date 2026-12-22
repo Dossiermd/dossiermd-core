@@ -3,19 +3,25 @@
 from __future__ import annotations
 
 import datetime
+import io
+import json
 import uuid
+import zipfile
 
 import pytest
 from sqlalchemy import select
 
 from app import db
+from app.models.document import Document, DocumentCollection
 from app.models.report import ProfileShareLink
 from app.models.user import User
 from app.security.principal import Principal
 from app.services.episode import create_episode
+from app.services.report_share import _is_scan_image
 from tests.account_acceptance import valid_acceptance
 from tests.capability_client import report_content
 from tests.capability_helpers import link_token
+from tests.recent_auth_cases import proof_headers
 from tests.report_review_cases import (  # noqa: F401 — enforced_mode is a fixture
     enforced_mode,
     mint_report_link,
@@ -169,6 +175,235 @@ async def test_condition_scoped_report_only_includes_that_condition(client):
     assert titles == {"Asthma"}  # only the scoped condition
     filenames = {d["filename"] for d in report["documents"]}
     assert filenames == {"asthma-spiro.pdf"}  # only its linked document
+
+
+@pytest.mark.parametrize(
+    ("content_type", "filename", "scan"),
+    [
+        ("application/dicom", "a.dcm", True),
+        ("image/png", "a.png", True),
+        ("application/octet-stream", "IM0001", True),
+        ("application/octet-stream", "1.2.840.113", True),
+        ("application/octet-stream", "IM0001.MR", True),
+        ("application/octet-stream", "CT.0001.IMA", True),
+        ("application/octet-stream", "slice001.img", True),
+        ("application/octet-stream", "a.dcm", True),
+        ("application/octet-stream", "report.doc", False),
+        ("application/octet-stream", "report.html", False),
+        ("application/octet-stream", "loop.mp4", False),
+        ("application/pdf", "IM0001", False),
+    ],
+)
+def test_a_scan_image_is_known_by_its_type_or_name(content_type, filename, scan):
+    """The same vectors as viewer/src/data/report.test.ts."""
+    assert _is_scan_image(content_type, filename) is scan
+
+
+_DICOM = b"\0" * 128 + b"DICM slice"
+
+
+async def _folder(client, token, unit_id, self_id, name, document_type, extra=()):
+    scan = document_type == "imaging"
+    page = ("dcm", _DICOM, "application/dicom") if scan else ("pdf", b"%PDF-1.4", "application/pdf")
+    made = await client.post(
+        f"/families/{unit_id}/collections",
+        files=[
+            *(("files", (f"{name}-{i}.{page[0]}", *page[1:])) for i in range(3)),
+            *(("files", (name, *body)) for name, *body in extra),
+        ],
+        data={"member_id": self_id, "name": name, "document_type": document_type},
+        headers=_auth(token),
+    )
+    assert made.status_code == 201, made.text
+    return made.json()["documents"]
+
+
+async def _shared_documents(client, token, unit_id, self_id, **scope):
+    link = await mint_report_link(
+        client,
+        unit_id,
+        self_id,
+        {"sections": ["documents"], "password_protect": False, **scope},
+        _auth(token),
+    )
+    content = await report_content(client, _token(link.json()["url"]))
+    assert content.status_code == 200, content.text
+    return content.json()["documents"]
+
+
+@pytest.mark.asyncio
+async def test_report_lists_a_scan_study_once_not_per_slice(client):
+    token, unit_id, self_id = await _ctx(client, "report-study@example.com")
+    slices = await _folder(
+        client,
+        token,
+        unit_id,
+        self_id,
+        "Knee MRI",
+        "imaging",
+        extra=[
+            ("radiology.pdf", b"%PDF-1.4", "application/pdf"),
+            ("IM0004", _DICOM, "application/octet-stream"),  # a CD slice with no extension
+        ],
+    )
+    # The radiologist's written report filed with the scan is a document of its own.
+    slices = [d for d in slices if d["filename"] != "radiology.pdf"]
+    # So is an image the person named and dated themselves.
+    named = slices.pop(0)
+    renamed = await client.patch(
+        f"/families/{unit_id}/documents/{named['id']}",
+        json={"display_name": "Best view", "document_date": "2025-02-03"},
+        headers=_auth(token),
+    )
+    assert renamed.status_code == 200, renamed.text
+    # Only a scan is one item: the files of any other folder are separate documents.
+    await _folder(client, token, unit_id, self_id, "Letters", "letter")
+
+    documents = await _shared_documents(client, token, unit_id, self_id)
+    assert sorted(d["display_name"] or d["filename"] for d in documents) == [
+        "Best view",
+        "Knee MRI (3 files)",
+        "Letters-0.pdf",
+        "Letters-1.pdf",
+        "Letters-2.pdf",
+        "radiology.pdf",
+    ]
+    study = next(d for d in documents if d["display_name"] == "Knee MRI (3 files)")
+    assert study["document_type"] == "imaging"
+    assert documents[0]["display_name"] == "Best view"
+    assert documents[0]["document_date"] == "2025-02-03"
+    assert study["size_bytes"] == sum(d["size_bytes"] for d in slices)
+
+
+@pytest.mark.asyncio
+async def test_report_lists_same_day_documents_in_a_fixed_order(client):
+    """The review digest covers the list, so its order can't depend on how rows are stored."""
+    token, unit_id, self_id = await _ctx(client, "report-order@example.com")
+    pages = await _folder(client, token, unit_id, self_id, "Letters", "letter")
+    async with db.SessionLocal() as session:
+        for day, page in enumerate(reversed(pages), start=1):
+            row = await session.get(Document, uuid.UUID(page["id"]))
+            row.created_at = datetime.datetime(2026, 1, day, tzinfo=datetime.UTC)
+        await session.commit()
+
+    documents = await _shared_documents(client, token, unit_id, self_id)
+    assert [d["filename"] for d in documents] == [p["filename"] for p in reversed(pages)]
+
+
+@pytest.mark.asyncio
+async def test_a_study_line_never_shows_another_images_date(client):
+    token, unit_id, self_id = await _ctx(client, "report-study-dates@example.com")
+    slices = await _folder(client, token, unit_id, self_id, "Knee MRI", "imaging")
+    dated = await client.patch(
+        f"/families/{unit_id}/documents/{slices[0]['id']}",
+        json={"document_date": "2025-02-03"},
+        headers=_auth(token),
+    )
+    assert dated.status_code == 200, dated.text
+
+    documents = await _shared_documents(client, token, unit_id, self_id)
+    size = slices[0]["size_bytes"]
+    assert [(d["display_name"], d["document_date"], d["size_bytes"]) for d in documents] == [
+        ("Knee MRI", "2025-02-03", size),
+        ("Knee MRI (2 files)", None, 2 * size),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_a_condition_report_names_the_linked_slice_not_its_study(client):
+    token, unit_id, self_id = await _ctx(client, "report-condition-study@example.com")
+    knee = await _record(client, token, unit_id, self_id, "Knee pain")
+    slices = await _folder(client, token, unit_id, self_id, "Oncology follow-up", "imaging")
+    async with db.SessionLocal() as session:
+        (await session.get(Document, uuid.UUID(slices[0]["id"]))).filename = "knee.pdf"
+        await session.commit()
+    linked = await client.post(
+        f"/families/{unit_id}/documents/{slices[0]['id']}/links",
+        json={"record_id": knee},
+        headers=_auth(token),
+    )
+    assert linked.status_code in (200, 201), linked.text
+
+    documents = await _shared_documents(client, token, unit_id, self_id, condition_ids=[knee])
+    assert [(d["filename"], d["display_name"]) for d in documents] == [("knee.pdf", None)]
+
+
+@pytest.mark.asyncio
+async def test_report_never_names_a_study_that_holds_a_private_file(client):
+    token, unit_id, self_id = await _ctx(client, "report-private-study@example.com")
+    slices = await _folder(client, token, unit_id, self_id, "Scan", "imaging")
+    async with db.SessionLocal() as session:
+        (await session.get(Document, uuid.UUID(slices[0]["id"]))).exclude_from_processing = True
+        await session.commit()
+
+    documents = await _shared_documents(client, token, unit_id, self_id)
+    assert sorted(d["filename"] for d in documents) == ["Scan-1.dcm", "Scan-2.dcm"]
+    assert all(d["display_name"] is None for d in documents)
+
+
+@pytest.mark.parametrize("case", ["marked", "unmarked archive", "damaged private file", "whole"])
+@pytest.mark.asyncio
+async def test_an_imported_study_missing_a_private_file_keeps_its_name_out(client, case):
+    """An export without the private key marks the study. The marker survives an import, an archive
+    without one reads as marked, and so does a study whose private file the import has to skip."""
+
+    async def export(token, unit_id):
+        res = await client.get(
+            f"/families/{unit_id}/archive",
+            headers=await proof_headers(client, _auth(token), unit_id),
+        )
+        assert res.status_code == 200, res.text
+        return res.content
+
+    token, unit_id, self_id = await _ctx(client, "report-partial-src@example.com")
+    await _folder(client, token, unit_id, self_id, "Scan", "imaging")
+    marked = io.BytesIO()
+    with (
+        zipfile.ZipFile(io.BytesIO(await export(token, unit_id))) as src,
+        zipfile.ZipFile(marked, "w") as dst,
+    ):
+        for name in src.namelist():
+            body = src.read(name)
+            rows = json.loads(body) if name.startswith("data/") else []
+            if name == "data/collections.json" and case == "marked":
+                rows[0]["files_left_out"] = True
+                body = json.dumps(rows)
+            elif name == "data/collections.json" and case == "unmarked archive":
+                del rows[0]["files_left_out"]
+                body = json.dumps(rows)
+            elif name == "data/documents.json" and case == "damaged private file":
+                rows[0] |= {"exclude_from_processing": True, "file_path": None}
+                body = json.dumps(rows)
+            dst.writestr(name, body)
+
+    token, unit_id, _ = await _ctx(client, "report-partial-dst@example.com")
+    res = await client.post(
+        f"/families/{unit_id}/archive/import",
+        files={"file": ("archive.zip", marked.getvalue(), "application/zip")},
+        headers=_auth(token),
+    )
+    assert res.status_code == 200, res.text
+    async with db.SessionLocal() as session:
+        study = await session.scalar(
+            select(DocumentCollection).where(DocumentCollection.family_id == uuid.UUID(unit_id))
+        )
+    documents = await _shared_documents(client, token, unit_id, str(study.member_id))
+    share = await client.post(
+        f"/families/{unit_id}/collections/{study.id}/share-links",
+        json={"password_protect": False},
+        headers=_auth(token),
+    )
+    with zipfile.ZipFile(io.BytesIO(await export(token, unit_id))) as again:
+        (row,) = json.loads(again.read("data/collections.json"))
+    if case == "whole":
+        assert [d["display_name"] for d in documents] == ["Scan (3 files)"]
+        assert share.status_code == 201, share.text
+        assert row["files_left_out"] is False
+    else:
+        assert len(documents) == (2 if case == "damaged private file" else 3)
+        assert all(d["display_name"] is None for d in documents)
+        assert share.status_code in (404, 409), share.text
+        assert row["files_left_out"] is True
 
 
 @pytest.mark.asyncio
