@@ -2048,7 +2048,7 @@ async def start_family_claim(
     (not spent here) and return the family's phrase-wrapped keys plus a possession challenge
     for this login. The recovery phrase is used on the device only."""
     reservation = await admit_authenticated(redis, current, request, "credential_change")
-    outcome: Literal["failed", "passed"] = "failed"
+    outcome: Literal["passed", "failed"] = "failed"
     try:
         out = await family_claim.start(session, current.user, req.family_id, req.token)
         await session.commit()
