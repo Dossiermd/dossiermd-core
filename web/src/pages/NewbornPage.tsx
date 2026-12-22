@@ -71,13 +71,18 @@ export function NewbornPage() {
   const quickErrorId = useId();
   const [bottleOpen, setBottleOpen] = useState(false);
   const bottleErrorId = useId();
-  const newbornLog = {
-    owner: { epoch: sessionEpoch(), userId: useAuth().user?.id ?? "", familyId: familyId ?? "", subjectId: activeMember, endpoint: "newborn-logs" },
+  const owner = { epoch: sessionEpoch(), userId: useAuth().user?.id ?? "", familyId: familyId ?? "", subjectId: activeMember, endpoint: "newborn-logs" };
+  const quick = useFormWrite({
+    owner,
     send: async ({ owner, body, key }: WriteSnapshot<Parameters<typeof api.createNewbornLog>[1]>) => ({ outcome: "confirmed" as const, result: await api.createNewbornLog(owner.familyId, body, { idempotencyKey: key }) }),
-  };
-  const quick = useFormWrite({ ...newbornLog, onAcknowledged: () => void invalidate() });
+    onAcknowledged: () => void invalidate(),
+  });
   // The bottle dialog is its own attempt: a failed one-tap entry must never be what its Retry sends.
-  const bottle = useFormWrite({ ...newbornLog, onAcknowledged: () => { setBottleOpen(false); void invalidate(); } });
+  const bottle = useFormWrite({
+    owner,
+    send: async ({ owner, body, key }: WriteSnapshot<Parameters<typeof api.createNewbornLog>[1]>) => ({ outcome: "confirmed" as const, result: await api.createNewbornLog(owner.familyId, body, { idempotencyKey: key }) }),
+    onAcknowledged: () => { setBottleOpen(false); void invalidate(); },
+  });
 
   function submitLog(write: typeof quick, body: Record<string, unknown>) {
     const capturedBody = (() => { 
