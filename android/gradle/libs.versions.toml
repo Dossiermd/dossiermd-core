@@ -39,6 +39,8 @@ lifecycleViewmodelCompose = "2.11.0"
 # Biometric app-lock: fingerprint/face unlock via a Keystore-bound key (data/AppLock.kt).
 biometric = "1.1.0"
 credentials = "1.5.0"
+# Which way up a photo was taken (ui/DocumentPreview.kt).
+exifinterface = "1.4.2"
 # Vetted cryptography (ML-KEM-768, SHA-3/SHAKE, P-256, X25519, Ed25519, Argon2id) for TnoCrypto.kt.
 bcprov = "1.87"
 # Whole-app foreground/background signal (auto-lock after a timeout) — fires only on a
@@ -110,6 +112,7 @@ camera-view = { group = "androidx.camera", name = "camera-view", version.ref = "
 health-connect = { group = "androidx.health.connect", name = "connect-client", version.ref = "healthConnect" }
 androidx-biometric = { group = "androidx.biometric", name = "biometric", version.ref = "biometric" }
 androidx-credentials = { group = "androidx.credentials", name = "credentials", version.ref = "credentials" }
+androidx-exifinterface = { group = "androidx.exifinterface", name = "exifinterface", version.ref = "exifinterface" }
 bouncycastle-bcprov = { group = "org.bouncycastle", name = "bcprov-jdk18on", version.ref = "bcprov" }
 androidx-lifecycle-process = { group = "androidx.lifecycle", name = "lifecycle-process", version.ref = "lifecycleProcess" }
 # Compose (BOM-pinned)

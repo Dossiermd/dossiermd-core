@@ -3618,7 +3618,9 @@ the link's bytes (single file in `document_content_action`, collection ZIP via
 `image_sanitize.clean_image_for_egress` AFTER the reading commit: parser-runner operation
 `image_strip` (`image_worker._strip`) re-encodes JPEG/PNG/WebP/GIF/BMP/TIFF in the same format and
 size with orientation applied and no EXIF/GPS/XMP/IPTC/comments, and the parent re-walks the output
-(`parser_runner.file_previews.metadata_free`). Fail closed: an uncleanable image (HEIC/AVIF,
+(`parser_runner.file_previews.metadata_free`). HEIC is not decoded (the HEVC codec wheels are GPL):
+`parser_runner/heif.py` copies the primary picture's coded data into a new, bare container, and the
+parent accepts only its canonical bytes. Fail closed: an uncleanable image (AVIF, HEIC with alpha,
 animated, over 20 MiB/50 MP, undecodable) is never served — link 404 (503 when the runner is busy),
 whole ZIP refused, PAT 409 `image_metadata_unremovable` (parser 503 when busy/unavailable).
 Non-images pass byte for byte; own downloads, archive and backups keep the original. Any NEW
@@ -3724,6 +3726,10 @@ The link and cadence commit before SMTP with "Link created; email delivery uncon
 SMTP runs without locks; outcome writes reacquire the family lock and preserve later
 replacement/access-loss/erasure status. Delivered mail remains counted if outcome persistence
 fails. There is no durable mail outbox: a crash can lose a send or its recorded outcome.
+A definite failure revokes its link and retries the same run on the next sweep. Only the relay's
+permanent refusals (`MailReservation.refused`, 5xx; never an outage or a 4xx) count in
+`delivery_failures`; at `MAX_DELIVERY_ATTEMPTS` (3) the schedule moves to its next date. Any edit
+of the schedule starts the count again.
 Password hashing runs off the event loop before the schedule row lock. Recipient changes clear
 the hash and require a new password. Access-loss and person-erasure explanations take precedence
 over the missing-password prompt; clients render server `last_status` verbatim. Native

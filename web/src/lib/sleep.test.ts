@@ -22,7 +22,7 @@ import {
   timedEfficiency,
 } from "./sleep";
 import type { Measurement, SleepEntry } from "./types";
-import { setUserTimeZone } from "./utils";
+import { civilNoonIso, formatDate, setUserTimeZone } from "./utils";
 
 // Twin of Android ui/SleepScreen.kt holisticSleepQuality — keep the cases in sync.
 
@@ -437,13 +437,27 @@ describe("sleepChartData", () => {
     const data = sleepChartData(es, dur);
     expect(data).toHaveLength(2);
     expect(data.map((d) => d.measured_at)).toEqual([
-      "2026-07-01T00:00:00",
-      "2026-07-02T00:00:00",
+      civilNoonIso("2026-07-01"),
+      civilNoonIso("2026-07-02"),
     ]);
     expect(data[0].value).toBe(8); // 480min → 8h
     expect(data[0].custom_metric).toBe("sleep_duration");
     expect(data[0].metric_type).toBe("other");
     expect(data[0].unit).toBe(dur.unit);
+  });
+
+  // An offset-less stamp read "Date unavailable"; noon UTC would name the next day in Auckland.
+  it.each(["Pacific/Honolulu", "Pacific/Auckland", null])("dates each night as its own day (%s)", (zone) => {
+    setUserTimeZone(zone);
+    try {
+      for (const night of ["2026-01-15", "2026-07-02"]) {
+        const [point] = sleepChartData([entry({ night_of: night })], dur);
+        expect(formatDate(point.measured_at)).toBe(formatDate(night));
+        expect(formatDate(point.measured_at)).not.toBe("Date unavailable");
+      }
+    } finally {
+      setUserTimeZone(null);
+    }
   });
 
   it("returns empty when no night has the metric", () => {
