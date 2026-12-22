@@ -271,7 +271,7 @@ describe("ReportView measurements", () => {
 describe("a child's BMI on the report", () => {
   const bmi = (over: Partial<Report>) => report({
     sections: ["measurements"],
-    measurement_summaries: [{ ...summaryCase("complete"), metric_type: "bmi", unit: "kg/m²" }] as Report["measurement_summaries"],
+    measurement_summaries: [{ ...summaryCase("complete"), metric_type: "bmi", unit: "kg/m²", median: 24 }] as Report["measurement_summaries"],
     measurements: [{ metric_type: "bmi", custom_metric: null, unit: "kg/m²", measured_at: "2026-10-16T08:00:00Z",
       value: 16, value2: null, canonical_value: 16, canonical_value2: null, canonical_unit: "kg/m²",
       canonical_status: "ready", canonical_version: 1 }],
@@ -283,6 +283,22 @@ describe("a child's BMI on the report", () => {
     expect(screen.getByText(BMI_CHILD_NOTE)).toBeTruthy();
     expect(screen.queryByText("Underweight")).toBeNull();
     expect(document.body.textContent).not.toMatch(/year-old/);
+  });
+
+  it("is never ranked among adults when the birth year alone reads as 18", () => {
+    const seventeen = { sections: ["profile", "measurements"] as Report["sections"], generated_at: "2026-07-01T10:00:00Z",
+      profile: profile({ birth_year: 2008, sex: "male" }) };
+    const { rerender } = render(<ReportView showPrint={false} forPrint metaLine="" report={bmi(seventeen)} />);
+    expect(document.body.textContent).toContain("18-year-old");
+    rerender(<ReportView showPrint={false} forPrint metaLine="" report={bmi({ ...seventeen, adult_bmi_bands: false })} />);
+    expect(screen.getByText(BMI_CHILD_NOTE)).toBeTruthy();
+    expect(document.body.textContent).not.toContain("year-old");
+  });
+
+  it("compares an offline report's person at their exact age", () => {
+    render(<ReportView showPrint={false} forPrint metaLine="" report={bmi({ sections: ["profile", "measurements"],
+      generated_at: "2026-07-01T10:00:00Z", profile: profile({ birth_year: 1986, sex: "female", age_years: 39 }) })} />);
+    expect(document.body.textContent).toContain("39-year-old woman");
   });
 
   it("is given one for an adult, or when the report doesn't know", () => {

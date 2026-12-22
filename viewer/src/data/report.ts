@@ -123,6 +123,7 @@ export function buildReport(rows: LoadedRows, opts: BuildReportOptions): Report 
   const after = (stamp: string | null | undefined) => !since || (stamp ?? "") >= since;
   const zone = effectiveTimeZone() || "UTC";
   const asOf = Date.parse(generatedAt);
+  const reportDay = isoDateInZone(generatedAt, zone) ?? generatedAt.slice(0, 10);
   const measurementBounds = windowDays == null ? null : clampMeasurementWindow(
     measurementFetchBounds({ preset: "all" }, zone, asOf), windowDays,
   );
@@ -173,7 +174,7 @@ export function buildReport(rows: LoadedRows, opts: BuildReportOptions): Report 
     sections,
     window_days: windowDays,
     measurement_window,
-    profile: want("profile") ? profileOf(member) : null,
+    profile: want("profile") ? profileOf(member, reportDay) : null,
     records: records.map(toReportRecord),
     measurements: measurementsOf(measurementRows, policy),
     measurement_summaries: opts.measurementsComplete === false ? [] : measurementSummariesOf(measurementRows, {
@@ -182,7 +183,7 @@ export function buildReport(rows: LoadedRows, opts: BuildReportOptions): Report 
         endExclusiveMs: measurementEnd == null ? null : Date.parse(measurementEnd), tz: zone },
     }),
     adult_bmi_bands: !(member && measurementRows.some((m) => m.metric_type === "bmi") &&
-      isKnownMinor(member, isoDateInZone(generatedAt, zone) ?? generatedAt.slice(0, 10))),
+      isKnownMinor(member, reportDay)),
     measurement_counts: opts.measurementsComplete === false ? undefined : { total: measurementRows.length, included, excluded: measurementRows.length - included },
     measurement_excluded_unconvertible: measurementRows.length - included,
     measurement_unavailable_reason: opts.measurementsComplete === false ? "Measurement data unavailable — this archive could not deliver the complete dataset." :
@@ -231,7 +232,7 @@ function isKnownMinor(m: MemberRow, day: string): boolean {
 
 // --- sections ---------------------------------------------------------------------
 
-function profileOf(member: MemberRow | undefined): Report["profile"] {
+function profileOf(member: MemberRow | undefined, day: string): Report["profile"] {
   if (!member) return null;
   return {
     name: member.display_name,
@@ -241,6 +242,7 @@ function profileOf(member: MemberRow | undefined): Report["profile"] {
     deceased_on: member.deceased_on ?? null,
     deceased_on_approximate: member.deceased_on_approximate ?? false,
     blood_type: member.blood_type ?? null,
+    age_years: ageInYears(member, day)?.years ?? null,
   };
 }
 

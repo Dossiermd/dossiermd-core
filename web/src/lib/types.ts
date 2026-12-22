@@ -743,6 +743,9 @@ export interface ReportProfile {
   deceased_on: string | null;
   deceased_on_approximate: boolean;
   blood_type: string | null;
+  /** The age from the full birth date, which only the offline report holds; a server report leaves
+   *  it out and the age is estimated from the birth year. */
+  age_years?: number | null;
 }
 export interface ReportRecord {
   record_type: RecordType;

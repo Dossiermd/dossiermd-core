@@ -152,7 +152,8 @@ export function MetricAnalyticsPanel({
   // known age + sex.
   sex?: PctSex | null;
   ageYears?: number | null;
-  // False when a report says the person is under 18 without giving an age (its profile is off).
+  // False when a report says the person is under 18. Its profile may be off, or hold only the birth
+  // year, from which a 17-year-old can read as 18.
   adultBmiBands?: boolean;
   // The person's Growth page, when reachable: a known child's BMI links there instead of
   // showing an adult category. (The adult-band gate itself needs only `ageYears`.)
@@ -349,7 +350,8 @@ export function MetricAnalyticsPanel({
             {bp && v2 && (
               <PatternBars title="Diastolic by weekday" buckets={weekdayFromSummary(v2.by_weekday ?? [])} unit={unit} />
             )}
-            {!cumulative && <PercentileInsight metric={metric} s={s} sex={sex} ageYears={ageYears} />}
+            {/* The reference tables are adults' (18 and over). */}
+            {!cumulative && adultBmiBands && <PercentileInsight metric={metric} s={s} sex={sex} ageYears={ageYears} />}
           </Disclosure>
         )}
       </CardContent>

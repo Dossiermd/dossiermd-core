@@ -100,7 +100,7 @@ export function ReportView({
   // An age is the person's on the day the report speaks for, not the day it is opened: an
   // offline report or a sealed copy can be read years later.
   const asOf = isoDateInZone(r.generated_at, effectiveTimeZone()) ?? undefined;
-  const reportAge = r.profile ? (ageInYears(r.profile, asOf ?? today())?.years ?? null) : null;
+  const reportAge = r.profile ? (r.profile.age_years ?? ageInYears(r.profile, asOf ?? today())?.years ?? null) : null;
   const reportSex =
     r.profile?.sex === "male" || r.profile?.sex === "female" ? r.profile.sex : null;
 

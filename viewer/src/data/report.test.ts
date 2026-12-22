@@ -690,6 +690,13 @@ describe("whether a BMI may be read against the adult bands", () => {
     expect(adult(eighteenOnTheSecond, "2026-07-01T22:30:00Z")).toBe(true);
   });
 
+  it("gives the profile the age from the full birth date, not the birth year's estimate", () => {
+    const age = (sections: string[]) => buildReport({ members: [{ ...maya, birth_date: "1986-11-20", birth_year: 1986 }] },
+      { memberId: MAYA, sections, generatedAt: "2026-07-01T10:00:00Z" }).profile?.age_years;
+    expect(age(["profile"])).toBe(39);
+    expect(age(["records"])).toBeUndefined();
+  });
+
   it("says nothing about the person's age when there is no BMI reading", () => {
     expect(adult({ birth_date: "2016-01-01", birth_year: 2016 }, undefined, [FIXTURES.measurements[0]])).toBe(true);
   });
