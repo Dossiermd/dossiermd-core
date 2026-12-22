@@ -28,12 +28,15 @@ import java.lang.reflect.Proxy
 import java.net.SocketTimeoutException
 import java.time.Duration
 import java.time.Instant
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.CancellationException
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -107,6 +110,15 @@ class HealthSyncCursorTest {
     private var batchFailure: Throwable? = null
     private var grantedPermissions = emptySet<String>()
     private var backgroundAvailable = true
+    /** Runs as the server receives a request, named "batch", "sleep", "workout", "sources" or "delete". */
+    @Volatile private var onRequest: (String) -> Unit = {}
+
+    /** Like Retrofit, which never sends a request its coroutine was cancelled before. */
+    private suspend fun received(step: String, record: () -> Unit = {}) {
+        currentCoroutineContext().ensureActive()
+        record()
+        onRequest(step)
+    }
 
     private val sleepBodies = mutableListOf<SleepEntryCreate>()
     private val workoutBodies = mutableListOf<WorkoutSessionCreate>()
@@ -515,7 +527,7 @@ class HealthSyncCursorTest {
         repo.rebindApi(object : ApiService by raw {
             // Like the server, validate before merging overwrite rows with identical keys.
             override suspend fun batch(familyId: String, body: MeasurementBatch, backgroundWrite: String?): List<MeasurementOut> {
-                batches += body
+                received("batch") { batches += body }
                 batchMarkers += backgroundWrite.orEmpty()
                 batchFailure?.let { throw it }
                 if (backgroundWrite == null) keyedBatchFailure?.let { throw it }
@@ -550,12 +562,16 @@ class HealthSyncCursorTest {
                     skipPlatformOrigin != null && it.source_app == skipPlatformOrigin
                 })
             }
+            override suspend fun deleteMeasurementsBySource(
+                familyId: String, memberId: String, source: String, sourceId: String?,
+            ) = received("delete")
             override suspend fun healthSources(familyId: String, memberId: String?): List<HealthSourceOut> {
+                received("sources")
                 sourceLookupFailure?.let { throw it }
                 return serverSources
             }
             override suspend fun registerHealthSource(familyId: String, body: HealthSourceCreate): HealthSourceOut {
-                sourceRegistrations++
+                received("register") { sourceRegistrations++ }
                 return HealthSourceOut("src-new", body.member_id, body.kind, body.label)
             }
             override suspend fun sleepEntries(
@@ -565,8 +581,7 @@ class HealthSyncCursorTest {
                 return emptyList()
             }
             override suspend fun createSleep(familyId: String, idempotencyKey: String?, body: SleepEntryCreate): SleepEntryOut {
-                sleepBodies += body
-                sleepPosts++
+                received("sleep") { sleepBodies += body; sleepPosts++ }
                 if (body.source_app == sleepCloudOrigin && sleepCloudOrigin != null) throw cloudConflict()
                 sleepFailure?.let { throw it }
                 return SleepEntryOut("s1", body.member_id, body.night_of, source = "health_app")
@@ -578,8 +593,7 @@ class HealthSyncCursorTest {
                 return retrofit2.Response.success(emptyList())
             }
             override suspend fun logWorkout(familyId: String, body: WorkoutSessionCreate, idempotencyKey: String?): WorkoutSessionOut {
-                workoutBodies += body
-                workoutPosts++
+                received("workout") { workoutBodies += body; workoutPosts++ }
                 if (body.source_app == workoutCloudOrigin && workoutCloudOrigin != null) throw cloudConflict()
                 workoutFailure?.let { throw it }
                 return WorkoutSessionOut("w1", body.member_id, body.performed_on, source = "health_app")
@@ -1111,6 +1125,94 @@ class HealthSyncCursorTest {
         assertTrue("readings went up with no source resolved", batches.isEmpty())
     }
 
+    // --- Sign-out during a sync. TWIN: iOS HealthSyncCursorTests.swift ---
+
+    /** Signs out and lets the next person in, as another thread would while [step] is answered. */
+    private fun signOutDuring(step: String) {
+        onRequest = { if (it == step) { onRequest = {}; nextPersonSignsIn(repo.tokens) } }
+    }
+
+    /** The sync stopped, and the next person holds nothing of it. */
+    private fun assertStoppedAndLeftNothing(outcome: Result<*>) = runBlocking {
+        assertTrue("the sync outlived its login: $outcome", outcome.exceptionOrNull() is LoginEndedException)
+        assertNull("the next person got a cursor, so their own history would be skipped", repo.tokens.lastSync())
+        assertNull("the next person got someone else's source", repo.tokens.healthSourceId())
+        assertFalse(repo.tokens.healthFirstSyncStarted())
+    }
+
+    @Test fun aSignOutWhileReadingsUploadStopsTheSync() = runBlocking {
+        signOutDuring("batch")
+        assertStoppedAndLeftNothing(runCatching { repo.syncHealth(session) })
+        assertEquals("another request went out after the sign-out", 1, batches.size)
+        assertEquals(0, sleepPosts)
+        assertEquals(0, workoutPosts)
+    }
+
+    @Test fun aSignOutWhileSleepUploadsStopsTheSync() = runBlocking {
+        signOutDuring("sleep")
+        assertStoppedAndLeftNothing(runCatching { repo.syncHealth(session) })
+        assertEquals(1, sleepPosts)
+        assertEquals("a workout went out after the sign-out", 0, workoutPosts)
+    }
+
+    @Test fun aSignOutDuringTheLastUploadStoresNoCursor() = runBlocking {
+        signOutDuring("workout")
+        assertStoppedAndLeftNothing(runCatching { repo.syncHealth(session) })
+    }
+
+    @Test fun aSignOutWhileTheSourceIsLookedUpRegistersNothing() = runBlocking {
+        repo.tokens.clearHealthSourceId()
+        signOutDuring("sources")
+        assertStoppedAndLeftNothing(runCatching { repo.syncHealth(session) })
+        assertEquals(0, sourceRegistrations)
+        assertTrue(batches.isEmpty())
+    }
+
+    @Test fun aSignOutWhileReimportingUploadsNothing() = runBlocking {
+        repo.tokens.setLastSync(Instant.now().minus(Duration.ofDays(1)).toString())
+        signOutDuring("delete")
+        assertStoppedAndLeftNothing(runCatching { repo.resyncHealthFromScratch(session) })
+        assertTrue(batches.isEmpty())
+    }
+
+    @Test fun aSignInThatReplacesTheLoginStopsASync() = runBlocking {
+        repo.tokens.save(TokenPair("access", "refresh"))
+        onRequest = { if (it == "sleep") kotlin.concurrent.thread { runBlocking { repo.tokens.save(TokenPair("other", "other")) } }.join() }
+        val outcome = runCatching { repo.syncHealth(session) }
+        assertTrue("the sync outlived its login: $outcome", outcome.exceptionOrNull() is LoginEndedException)
+        assertEquals(0, workoutPosts)
+        assertNull(repo.tokens.lastSync())
+    }
+
+    @Test fun anAppLockOrNewTokensForTheSameLoginDoNotStopASync() = runBlocking {
+        repo.tokens.save(TokenPair("access", "refresh"))
+        onRequest = {
+            if (it == "sleep") {
+                kotlin.concurrent.thread {
+                    val owner = requireNotNull(repo.tokens.refreshOwner())
+                    assertTrue(runBlocking { repo.tokens.saveRefreshed(owner, TokenPair("access-2", "refresh-2")) })
+                    repo.tokens.clearMemory()
+                }.join()
+            }
+        }
+        repo.syncHealth(session)
+        assertEquals(1, workoutPosts)
+        assertNotNull("a finished sync was thrown away", repo.tokens.lastSync())
+    }
+
+    @Test fun workThatIgnoresCancellationStillCannotStoreForTheNextPerson() = runBlocking {
+        val outcome = runCatching {
+            repo.tokens.duringLogin {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                    nextPersonSignsIn(repo.tokens)
+                    val late = runCatching { repo.tokens.setLastSync("2026-01-01T00:00:00Z") }
+                    assertTrue("a late write was kept: $late", late.exceptionOrNull() is LoginEndedException)
+                }
+            }
+        }
+        assertStoppedAndLeftNothing(outcome)
+    }
+
     @Test fun aCompleteSyncStillAdvancesTheCursor() = runBlocking {
         val result = repo.syncHealth(session)
         assertNotNull(repo.tokens.lastSync())
@@ -1119,3 +1221,11 @@ class HealthSyncCursorTest {
         assertEquals(result.submitted, result.count)
     }
 }
+
+/** Ends the login and starts another one, from a thread of its own as the app does. */
+internal fun nextPersonSignsIn(tokens: TokenStore) = kotlin.concurrent.thread {
+    runBlocking {
+        tokens.clear()
+        tokens.save(TokenPair("next-access", "next-refresh"))
+    }
+}.join()

@@ -293,13 +293,16 @@ struct GettingStartedCard: View {
                 // attempt's own step: its locked form and Retry. TWIN: Android `heldStep`.
                 if force {
                     closed = false; goals = nil; goalsError = nil; recapItems = []; formDirty = false
+                    leaving = false; pendingDiscard = nil
                     step = replayStartStep(wizard?.steps.map(\.key) ?? [], heldStep)
                 }
             }
             .sheet(
                 isPresented: Binding(
                     get: { wizard != nil && !closed },
-                    set: { presented in if !presented { requestDismiss() } }
+                    // Only a dismiss the person started asks first: the sheet closing after
+                    // `finish` reports here too, and must not leave a stale prompt for a reopen.
+                    set: { presented in if !presented && !closed { requestDismiss() } }
                 )
             ) {
                 if let data = wizard {

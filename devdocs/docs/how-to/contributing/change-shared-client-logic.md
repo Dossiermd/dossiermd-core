@@ -103,8 +103,10 @@ Name the twin, the platform that lags and what it needs. Then link the issue fro
 
 ## iOS twin tests
 
-iOS tests do not run in the pull-request gates. If you can run `xcodebuild test` on a Mac, do so and say so in the pull request; it is the only check
-the Swift copy gets before review.
+The iOS test lane runs every XCTest in `DossierMDTests` on a macOS runner for a pull request that
+touches the iOS app. It does not block a merge until the known failures in
+`ios/known-test-failures.txt` are fixed, so read its summary: it names any failure your change
+added. If you have a Mac, running `xcodebuild test` before you push saves a round trip.
 
 ## Prefer one copy on the server
 

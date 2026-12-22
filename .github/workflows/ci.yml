@@ -87,6 +87,21 @@ jobs:
     with:
       scope_to_changes: true
 
+  ios:
+    name: iOS
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    uses: ./.github/workflows/ios.yml
+    with:
+      scope_to_changes: true
+
+  ios-tests:
+    # ADVISORY: `CI passed` does not need this lane yet (ios-tests.yml says why and when it will).
+    name: iOS tests
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    uses: ./.github/workflows/ios-tests.yml
+    with:
+      scope_to_changes: true
+
   web:
     name: Web
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
@@ -149,13 +164,14 @@ jobs:
     uses: ./.github/workflows/clinical-correctness-gate.yml
 
   passed:
-    # THE required check. It needs every other job: tests/test_workflow_scope_checks.py fails when
-    # a job is missing from this list.
+    # THE required check. It needs every other job but the advisory `ios-tests` lane:
+    # tests/test_workflow_scope_checks.py fails when a job is missing from this list.
     name: CI passed
     needs:
       - changes
       - backend
       - android
+      - ios
       - web
       - viewer
       - docs

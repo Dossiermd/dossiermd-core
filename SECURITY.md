@@ -171,6 +171,12 @@ eliminating standing per-family decryption keys from both PostgreSQL and the KMS
   Neither the phrase nor the password reaches the server. The claim needs the same
   re-authentication as erasing a family, because it erases the claimant's current family in the
   same transaction, and it is refused for a family anyone has a login on.
+- **Giving a family without an owner an owner.** A `super_admin` with a fresh passkey step-up, or
+  the operator CLI `assign-owner`, can make an existing member the owner
+  (`app/services/family_owner.py`). It is refused while the family has any owner, a deactivated one
+  included, and, in a `tno_v3` family, for a member without a usable key wrap, so ownership never
+  opens records the member could not open before. The operator gains no membership or key. It is
+  audited, ends the member's sessions and is mailed to the family's logins.
 - **Stale-epoch fence:** a write lease on a `tno_v3` family records the epoch it opened at in
   `session.info`. A `before_commit` hook on every `Session` (`app/security/boundary.py`, skipped
   inside a savepoint) re-reads `family_keys.key_epoch` (`FOR SHARE` on PostgreSQL, so a rotation's

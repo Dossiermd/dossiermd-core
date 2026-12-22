@@ -590,6 +590,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/families/{family_id}/memberships/{membership_id}/owner": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Admin Assign Family Owner
+         * @description Make an existing member the owner of a family that has none (fresh step-up for that
+         *     membership). Gives the operator no access to the family's records; its logins are told.
+         */
+        post: operations["admin_assign_family_owner_admin_families__family_id__memberships__membership_id__owner_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/feature-flags": {
         parameters: {
             query?: never;
@@ -816,6 +837,27 @@ export interface paths {
         };
         /** History */
         get: operations["history__admin_observability_history_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/ownerless-families": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Admin Ownerless Families
+         * @description Families whose logins have no owner among them, with who could become it. Shows logins
+         *     only: never the family's name, its people or its records.
+         */
+        get: operations["admin_ownerless_families_admin_ownerless_families_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -10038,6 +10080,49 @@ export interface components {
             email: string;
             /** Password */
             password: string;
+        };
+        /** AdminOwnerAssignedOut */
+        AdminOwnerAssignedOut: {
+            /**
+             * Family Id
+             * Format: uuid
+             */
+            family_id: string;
+            /**
+             * User Id
+             * Format: uuid
+             */
+            user_id: string;
+        };
+        /** AdminOwnerCandidateOut */
+        AdminOwnerCandidateOut: {
+            /** Blocker */
+            blocker: ("member_inactive" | "member_erasure_pending" | "member_demo" | "member_email_unverified" | "member_has_no_key") | null;
+            /** Display Name */
+            display_name: string;
+            /** Email */
+            email: string;
+            /**
+             * Membership Id
+             * Format: uuid
+             */
+            membership_id: string;
+            role: components["schemas"]["Role"];
+            /**
+             * User Id
+             * Format: uuid
+             */
+            user_id: string;
+        };
+        /** AdminOwnerlessFamilyOut */
+        AdminOwnerlessFamilyOut: {
+            /**
+             * Family Id
+             * Format: uuid
+             */
+            family_id: string;
+            /** Members */
+            members: components["schemas"]["AdminOwnerCandidateOut"][];
         };
         /** AdminPasskeyCompleteRequest */
         AdminPasskeyCompleteRequest: {
@@ -31005,6 +31090,51 @@ export interface operations {
             };
         };
     };
+    admin_assign_family_owner_admin_families__family_id__memberships__membership_id__owner_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description One-use operator step-up receipt for exactly this action and target. */
+                "X-Operator-Step-Up"?: string | null;
+                authorization?: string;
+            };
+            path: {
+                family_id: string;
+                membership_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminOwnerAssignedOut"];
+                };
+            };
+            /** @description Fresh operator step-up required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuditErrorOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_feature_flags_admin_feature_flags_get: {
         parameters: {
             query?: never;
@@ -31484,6 +31614,40 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HistoryPoint"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    admin_ownerless_families_admin_ownerless_families_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+            };
+            header?: {
+                authorization?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminOwnerlessFamilyOut"][];
                 };
             };
             /** @description Validation Error */

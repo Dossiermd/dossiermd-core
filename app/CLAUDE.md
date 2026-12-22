@@ -303,7 +303,10 @@ Three distinct guarantees — keep them distinct (`devdocs/docs/how-to/self-host
   from an earlier release. `rotate_family_dek` retires them rather than re-encrypting
   (`_retire_export_artifacts`: db bytes cleared, file refs left to the pruner, a running import
   left to its worker). A failed import deletes its source; an unopenable source fails with
-  `SOURCE_GONE_ERROR`; one artifact is at most `MAX_ARTIFACT_BYTES` (2 GiB). Cleanup retains refs on storage failure, returns 503
+  `SOURCE_GONE_ERROR`; one artifact is at most `max_artifact_bytes()` (2 GiB, or just under
+  1 GiB on the `db` file store). A running job touches its row every minute (`_sign_of_life`);
+  the `end_stale_exports_job` cron fails one that has been silent for 15 minutes and deletes an
+  import's source. Cleanup retains refs on storage failure, returns 503
   `artifact_cleanup_deferred` on explicit DELETE and lets cron retry. Completed imports
   keep their results while source cleanup retries; import sources are not downloadable.
   Backup/import jobs keep family-wide visibility; encrypted backups remain complete.
@@ -1142,8 +1145,12 @@ row-deleting loop in an endpoint or CLI.
   If the restored snapshot has no eligible successor, replay still detaches the login
   and completes the recorded choice. `ReapplySummary.ownerless_families` lists
   affected live families with no non-pending owner, including on reruns; each gets an
-  ids-only warning. No operator ownership-recovery tool exists: preserve needed data
-  with an operator export/archive, or erase the family. Completed ownerless replay
+  ids-only warning. `app/services/family_owner.py` is the one operator way out: it makes an
+  EXISTING member the owner (console `POST /admin/families/{id}/memberships/{id}/owner`,
+  super_admin + `destructive` step-up on the membership id; CLI `assign-owner`), only while no
+  owner's login is live or merely deactivated, and in a `tno_v3` family only for a member with a
+  usable key wrap. It bumps the member's `token_version`, audits `owner assigned by operator`
+  and mails the family. Completed ownerless replay
   does not block startup.
   An open ordinary request covers its target only when it
   removes at least as much — a stronger recorded `stays` waits for it, then runs. It retries

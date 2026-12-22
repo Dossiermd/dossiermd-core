@@ -28,7 +28,7 @@ around the counter, which stops reading at the cap.
 | A registered upload route | The handler's own cap plus 1 MiB for the multipart envelope |
 | One stored document | `DM_MAX_UPLOAD_MB`, default 25 MB |
 | A `.zip` upload | `DM_MAX_ZIP_FILES` (200) entries and `DM_MAX_UNPACKED_MB` (100 MB) unpacked |
-| A portable archive for import | `DM_MAX_ARCHIVE_MB` (default 1024 MB) per file inside it; the upload and its unpacked total may be up to 12 times that. The larger cap applies only while `DM_ARCHIVE_IMPORT_ENABLED` is on and only to a request with a valid access token: any other request to the import path gets the ordinary JSON cap, since the body would otherwise be written to disk before sign-in is checked |
+| A portable archive for import | `DM_MAX_ARCHIVE_MB` (default 1024 MB) per file inside it; the upload and its unpacked total may be up to 12 times that. An import the app runs in the background must also fit in one stored file: 2 GiB, or 1 GiB less 1 MiB when `DM_BLOB_BACKEND=db`. The larger cap applies only while `DM_ARCHIVE_IMPORT_ENABLED` is on and only to a request with a valid access token: any other request to the import path gets the ordinary JSON cap, since the body would otherwise be written to disk before sign-in is checked |
 
 An over-limit request gets a JSON `413` with `no-store`. A test fails if a new upload route is
 added without its cap. The settings are listed in the

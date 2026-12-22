@@ -17,14 +17,19 @@ part. Use it instead if you want AI features, malware scanning or the 72-hour re
 or if you want the key service in a container of its own. Both setups read the same `.env`, so
 you can move from this one to the full setup later by changing one line.
 
+:::danger[Never put DossierMD on the public internet]
+We strongly advise you to keep it on your home network, and to use a VPN such as Tailscale or
+WireGuard when you are away. It holds your family's health records, and on the internet anyone can
+try its sign-in page and use any fault found in it. [Keep your installation
+private](keep-your-installation-private.md) explains how, and what works differently.
+:::
+
 ## Before you start
 
 You need the same things as the full install: a Linux server with Docker Engine 28.3.3 or later
 and Docker Compose 2.24 or later, two DNS names for the server (this guide uses `app.example.com` and
-`admin.example.com`), ports 80 and 443 open for an installation on the internet, and an SMTP
-account if you want email. [Install DossierMD on a
-server](install-on-a-server.md#before-you-start) explains each, and [Keep your installation
-private](keep-your-installation-private.md) explains what changes for a private installation.
+`admin.example.com`), a fixed private address for the server, and an SMTP account if you want email. [Install DossierMD on a
+server](install-on-a-server.md#before-you-start) explains each.
 
 ## 1. Get the code and write `.env`
 
@@ -39,7 +44,7 @@ Use the newest release tag (`git tag --sort=-v:refname` lists them) in place of 
 check its signature as in [step 3 of the upgrade
 guide](upgrade.md#3-check-the-release-before-you-use-it).
 
-The script asks for your two names, who runs the server, your terms links and your SMTP
+The script asks for your two names, the server's own address on your home network or VPN, who runs the server, your terms links and your SMTP
 server, then writes `.env` with fresh secrets, readable only by you. `--quick-start` adds
 `COMPOSE_FILE=compose.quickstart.yml`, so every `docker compose` command in this directory uses
 the quick start. [Step 2 of the full install](install-on-a-server.md#2-write-the-production-settings)
@@ -66,10 +71,16 @@ migrations run inside it before the API starts. The second makes you the owner o
 installation, as [step 5 of the full
 install](install-on-a-server.md#5-create-the-first-accounts) describes.
 
+Copy out Caddy's root certificate, and [install it on each device that will use
+DossierMD](keep-your-installation-private.md#3-get-a-certificate-without-opening-a-port):
+
+```bash
+docker compose cp server:/data/caddy/pki/authorities/local/root.crt dossiermd-root.crt
+```
+
 Open `https://app.example.com` and sign up.
 
-The operator console, where you run the installation, is at `https://admin.example.com:7402`. At
-first only the server itself can open it. [Create an operator account](create-an-operator-account.md)
+The operator console, where you run the installation, is at `https://admin.example.com:7402`. [Create an operator account](create-an-operator-account.md)
 shows how to reach it and how to add the first operator.
 
 ## Read uploaded documents
@@ -108,12 +119,19 @@ containers. On the quick start:
 - **Operator commands.** Where a guide runs `docker compose exec worker python -m app.cli …` or
   `docker compose run --rm worker python -m app.cli …`, run
   `docker compose exec server dossiermd-server …` instead, for example
-  `docker compose exec server dossiermd-server doctor` or
   `docker compose exec server dossiermd-server backup --family <family-id> --out /tmp/family-backup.zip`.
   It runs the command as the API's user, with the API's settings, so it can reach the key
   service. For any other program, put `exec` first, for example
   `docker compose exec server dossiermd-server exec ls -l /tmp`. Don't run plain `docker compose exec server python …`: that runs as root, beside the
   master key.
+- **Checking the installation.** `doctor` needs Caddy's root certificate, which you copied out in
+  step 2. Without it, the HTTPS checks fail:
+
+  ```bash
+  docker compose exec -T server dossiermd-server exec sh -c 'cat > /tmp/dossiermd-root.crt' < dossiermd-root.crt
+  docker compose exec server dossiermd-server doctor --ca-file /tmp/dossiermd-root.crt
+  ```
+
 - **Copying files in and out.** Use the server's `/tmp`, for example
   `docker compose exec -T server dossiermd-server exec cat /tmp/family-backup.zip > family-backup.zip`.
   Plain `cat` cannot read the file, because it belongs to the API's user.
@@ -153,4 +171,6 @@ docker compose up -d --wait
 
 The database and its volume are the same in both files, so your data stays. Caddy's
 certificates are kept in differently named volumes, so the full setup gets new ones on its first
-start.
+start. With `DM_EDGE_GLOBAL_OPTIONS=local_certs` it also makes a new root certificate. No device can
+open DossierMD until you copy that root out, with `edge` in place of `server` in the command of step 2,
+and install it there. Then remove the old one.

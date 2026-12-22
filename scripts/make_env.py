@@ -20,6 +20,7 @@ from __future__ import annotations
 import argparse
 import base64
 import getpass
+import ipaddress
 import os
 import re
 import secrets
@@ -105,6 +106,11 @@ def answers_to_settings(answers: argparse.Namespace) -> dict[str, str]:
         "DM_ADMIN_HOST": answers.admin_host,
         "DM_ACCOUNT_POLICY_CONTROLLER": answers.controller,
     }
+    if answers.private_address:
+        values |= {
+            "DM_EDGE_BIND": answers.private_address,
+            "DM_EDGE_GLOBAL_OPTIONS": "local_certs",
+        }
     if answers.quick_start:
         # Reading documents is the opt-in `documents` profile; without it there is no parser.
         values["DM_PARSER_SANDBOX"] = "false"
@@ -133,6 +139,21 @@ def answers_to_settings(answers: argparse.Namespace) -> dict[str, str]:
 
 
 HOST = re.compile(r"^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]*[a-z0-9]$")
+
+
+# Home networks (RFC 1918) and the range Tailscale gives its devices (RFC 6598).
+PRIVATE = [
+    ipaddress.ip_network(net)
+    for net in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10")
+]
+
+
+def is_private(address: str) -> bool:
+    try:
+        ip = ipaddress.ip_address(address)
+    except ValueError:
+        return False
+    return any(ip in net for net in PRIVATE)
 
 
 def _ask(prompt: str, *, default: str = "", secret: bool = False) -> str:
@@ -167,6 +188,20 @@ def complete(answers: argparse.Namespace, interactive: bool) -> list[str]:
             problems.append(f"{flag} must be a host name, like app.example.com")
     if answers.app_host and answers.app_host == answers.admin_host:
         problems.append("--app-host and --admin-host must differ")
+    if answers.internet and answers.private_address:
+        problems.append("--private-address and --internet cannot be used together")
+    elif not answers.internet:
+        need(
+            "private_address",
+            "--private-address (or --internet, which we strongly advise against)",
+            "The server's address on your home network or VPN, such as 192.168.1.20 (for a\n"
+            "rented server only its VPN address: its own network may be open to the internet)",
+        )
+        if answers.private_address and not is_private(answers.private_address):
+            problems.append(
+                "--private-address must be an address on your home network or VPN, "
+                "like 192.168.1.20: any other could put the server on the internet"
+            )
     need("controller", "--controller", "Who runs this server (shown to people who sign up)")
     if interactive and answers.terms_url is None:
         answers.terms_url = _ask("Link to your terms (blank for none)")
@@ -228,6 +263,14 @@ def parse(argv: list[str]) -> argparse.Namespace:
     )
     parser.add_argument("--app-host", default="", help="the web app's host name")
     parser.add_argument("--admin-host", default="", help="the operator console's host name")
+    parser.add_argument(
+        "--private-address", default="", help="the server's address on your home network or VPN"
+    )
+    parser.add_argument(
+        "--internet",
+        action="store_true",
+        help="open the web app on every network interface (strongly advised against)",
+    )
     parser.add_argument("--controller", default="", help="who runs this server")
     parser.add_argument("--terms-url", default=None)
     parser.add_argument("--privacy-url", default=None)
@@ -287,13 +330,18 @@ def main(argv: list[str] | None = None, *, interactive: bool | None = None) -> i
         if answers.quick_start
         else "api python -m app.cli bootstrap-owner"
     )
+    if answers.internet:
+        print(
+            "Warning: with --internet, anyone who can reach this server can try its sign-in page.\n"
+            "We strongly advise against it: see the guide Keep your installation private."
+        )
     print(
         "Next:\n"
         "  docker compose build\n"
         "  docker compose up -d --wait\n"
         f"  docker compose exec {owner}\n"
-        f"The operator console is at https://{answers.admin_host}:7402, and only this server can\n"
-        "open it until you choose who else can: see the guide Create an operator account."
+        f"The operator console is at https://{answers.admin_host}:7402. See the guide Create an\n"
+        "operator account."
     )
     return 0
 
