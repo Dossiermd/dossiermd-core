@@ -156,8 +156,14 @@ def recurs_from(event: CalendarEvent, day: datetime.date) -> bool:
         monday = day - datetime.timedelta(days=day.weekday())
         now_monday = event.scheduled_for - datetime.timedelta(days=event.scheduled_for.weekday())
         return day.weekday() in weekdays and (now_monday - monday).days // 7 % interval == 0
+    if unit in (RecurrenceUnit.day, RecurrenceUnit.week):
+        step = interval * (7 if unit == RecurrenceUnit.week else 1)
+        return (event.scheduled_for - day).days % step == 0
+    # Months and years clamp to the shorter month at each step, so walk them.
     cur: datetime.date | None = day
-    while cur is not None and cur < event.scheduled_for:
+    for _ in range(MAX_RECURRENCE_COUNT):
+        if cur is None or cur >= event.scheduled_for:
+            break
         cur = add_interval(cur, interval, unit)
     return cur == event.scheduled_for
 

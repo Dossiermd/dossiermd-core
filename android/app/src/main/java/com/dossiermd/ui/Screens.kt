@@ -436,7 +436,9 @@ internal fun recurrenceSummary(e: EventOut): String? {
 }
 
 /** Presentation state lives with the calendar launcher, including while its sheet is hidden. */
-internal class EventDetailDraft(val event: EventOut) {
+internal class EventDetailDraft(event: EventOut) {
+    /** The event as the person saw it when they last answered; an unfinished attempt shows this one. */
+    var event by mutableStateOf(event)
     var armed by mutableStateOf(false)
     var rescheduling by mutableStateOf(false)
     var newDate by mutableStateOf("")

@@ -694,7 +694,22 @@ async def _resolve(
                 )
         return await _read_event(session, family_id, reservation.resource_id, current.principal)
     is_open = event.status == EventStatus.scheduled and event.scheduled_for == occurrence_day
-    if not _occurrence_resolvable(event, occurrence_day, is_living=is_living):
+    # A day this reminder already logged a dose for is a repeat, even if the row has moved in a
+    # way its recurrence no longer explains.
+    earlier_dose = (
+        await session.scalar(
+            select(SupplementIntake).where(
+                SupplementIntake.family_id == family_id,
+                SupplementIntake.reminder_event_id == event.id,
+                SupplementIntake.reminder_on == occurrence_day,
+            )
+        )
+        if is_living
+        else None
+    )
+    if earlier_dose is None and not _occurrence_resolvable(
+        event, occurrence_day, is_living=is_living
+    ):
         raise HTTPException(
             status.HTTP_409_CONFLICT,
             "This event has moved to another date. Refresh and check it before trying again.",
@@ -703,13 +718,6 @@ async def _resolve(
     is_supplement = event.event_type == EventType.supplement and event.supplement_id is not None
     if is_living:
         if is_supplement and new_status == EventStatus.completed:
-            earlier_dose = await session.scalar(
-                select(SupplementIntake).where(
-                    SupplementIntake.family_id == family_id,
-                    SupplementIntake.reminder_event_id == event.id,
-                    SupplementIntake.reminder_on == occurrence_day,
-                )
-            )
             if is_open and earlier_dose is not None:
                 # An edit put the reminder back on (or reopened) a date it already logged, so
                 # this is a new dose. The earlier one stays, no longer tied to the reminder.

@@ -2174,6 +2174,9 @@ async def test_a_reminder_only_answers_for_a_recent_past_day(client, offset, acc
         ("week", 1, "0,3", "2026-12-21", "2026-12-16", False),
         ("week", 2, "0,3", "2026-12-21", "2026-12-10", True),
         ("week", 2, "0,3", "2026-12-21", "2026-12-17", False),
+        ("day", 1, None, "9999-12-01", "2026-12-16", True),
+        ("month", 1, None, "9999-12-16", "2026-12-16", False),  # beyond the bounded walk
+        ("year", 1, None, "2027-01-05", "2026-01-05", True),
         ("month", 1, None, "2026-02-28", "2026-01-31", True),
         ("month", 1, None, "2026-02-28", "2026-02-10", False),
     ],
@@ -2192,6 +2195,33 @@ def test_only_the_dates_a_reminder_fell_on_count_as_earlier_ones(
         recurrence_count=1,
     )
     assert recurs_from(event, datetime.date.fromisoformat(asked)) is expected
+
+
+@pytest.mark.asyncio
+async def test_a_repeat_for_a_hand_moved_day_answers_again(client):
+    """The person moved one occurrence off its weekday and took the dose, but the answer was
+    lost. The recurrence does not explain that day; the logged dose does."""
+    token, unit_id, self_id = await _ctx(client, "hand-moved@example.com")
+    supplement_id, event_id = await _supplement_reminder(client, token, unit_id, self_id)
+    today = datetime.date.fromisoformat(_date(0))
+    await _move(
+        client,
+        token,
+        unit_id,
+        event_id,
+        _date(0),
+        recurrence_unit="week",
+        recurrence_interval=1,
+        recurrence_weekdays=str((today.weekday() + 2) % 7),
+    )
+    url = f"/families/{unit_id}/events/{event_id}/resolve"
+    body = {"status": "completed", "scheduled_for": _date(0)}
+    first = await client.post(url, json=body, headers=_auth(token))
+    assert first.status_code == 200, first.text
+    again = await client.post(url, json=body, headers=_auth(token))
+    assert again.status_code == 200, again.text
+    assert again.json() == first.json()
+    assert await _intake_days(client, token, unit_id, supplement_id) == [_date(0)]
 
 
 @pytest.mark.asyncio
