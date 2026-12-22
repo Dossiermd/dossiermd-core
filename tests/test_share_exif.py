@@ -13,6 +13,7 @@ from __future__ import annotations
 import io
 import uuid
 import zipfile
+from pathlib import Path
 
 import pytest
 from PIL import Image, ImageOps, PngImagePlugin
@@ -22,8 +23,10 @@ from tests.capability_helpers import HandleStore, auth, link_token, open_handle,
 XMP = '<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF><rdf:Description/></rdf:RDF></x:xmpmeta>'
 PDF = b"%PDF-1.4 a scanned referral letter, never an image"
 MAKE = "TestPhoneMaker"
-# ISO-BMFF with a HEIC brand: an image we cannot clean (no HEIF codec is installed).
-HEIC = b"\x00\x00\x00\x18ftypheic\x00\x00\x00\x00mif1heic" + b"\x00" * 64 + b"GPS-in-here"
+# A real HEIC with EXIF (GPS, make, model), an XMP packet and a thumbnail.
+PHONE_HEIC = (Path(__file__).parent / "fixtures" / "phone_photo_gps.heic").read_bytes()
+# A HEIC brand with no picture structure behind it: an image we cannot clean.
+BROKEN_HEIC = b"\x00\x00\x00\x18ftypheic\x00\x00\x00\x00mif1heic" + b"\x00" * 64 + b"GPS-in-here"
 
 
 def gps_jpeg(width: int = 64, height: int = 32, orientation: int = 1) -> bytes:
@@ -191,6 +194,58 @@ async def test_share_link_png_loses_text_xmp_and_exif_chunks(client, store):
     assert response.headers["content-type"].startswith("image/png")
 
 
+def assert_heic_metadata_free(data: bytes) -> None:
+    from parser_runner.file_previews import metadata_free
+
+    assert data[4:12] == b"ftypheic"
+    for marker in (MAKE.encode(), b"Exif", b"xmpmeta", b"mime", b"thmb"):
+        assert marker in PHONE_HEIC
+        assert marker not in data
+    assert metadata_free(data, "heif")
+
+
+async def test_heic_photo_leaves_without_gps_on_every_third_party_path(client, store):
+    """Share link, collection ZIP and public API; the person's own download is the original."""
+    case = await _shared(client, "photo.heic", PHONE_HEIC, "image/heic")
+    shared = await _share_content(client, case)
+    assert shared.status_code == 200, shared.text
+    assert shared.headers["cache-control"] == "no-store"
+    assert_heic_metadata_free(shared.content)
+
+    pat = await _pat(client, case["token"])
+    api = await client.get(f"/api/v1/documents/{case['doc']}/content", headers=auth(pat))
+    assert api.status_code == 200, api.text
+    assert api.content == shared.content
+
+    own = await client.get(
+        f"/families/{case['unit']}/documents/{case['doc']}/content", headers=auth(case["token"])
+    )
+    assert own.status_code == 200 and own.content == PHONE_HEIC
+
+    token, unit, me = await register(client, f"exifc-{uuid.uuid4().hex[:8]}@example.com")
+    created = await client.post(
+        f"/families/{unit}/collections",
+        data={"member_id": me, "name": "Visit", "document_type": "other"},
+        files=[
+            ("files", ("a.pdf", PDF, "application/pdf")),
+            ("files", ("b.heic", PHONE_HEIC, "image/heic")),
+        ],
+        headers=auth(token),
+    )
+    assert created.status_code == 201, created.text
+    link = await client.post(
+        f"/families/{unit}/collections/{created.json()['id']}/share-links",
+        json={"expires_in_days": 7, "password_protect": False},
+        headers=auth(token),
+    )
+    handle = await open_handle(client, "document", link_token(link.json()["url"]))
+    response = await client.post("/capabilities/document/content", json={}, headers=_h(handle))
+    assert response.status_code == 200, response.text
+    archive = zipfile.ZipFile(io.BytesIO(response.content))
+    members = [archive.read(name) for name in archive.namelist()]
+    assert PDF in members and shared.content in members and len(members) == 2
+
+
 async def test_share_link_pdf_is_byte_identical(client, store):
     case = await _shared(client, "letter.pdf", PDF, "application/pdf")
     response = await _share_content(client, case)
@@ -296,8 +351,8 @@ async def test_api_v1_photo_download_has_no_gps_exif(client, local_admission_evi
 
 
 async def test_uncleanable_image_is_never_served(client, store):
-    """HEIC (no codec installed) and a JPEG the decoder rejects are refused, not passed on."""
-    case = await _shared(client, "photo.heic", HEIC, "application/octet-stream")
+    """A HEIC the cleaner cannot read is refused, not passed on."""
+    case = await _shared(client, "photo.heic", BROKEN_HEIC, "application/octet-stream")
     shared = await _share_content(client, case)
     assert shared.status_code == 404, shared.text
     assert shared.headers["cache-control"] == "no-store"
@@ -347,7 +402,7 @@ async def test_decoder_handing_back_the_original_is_refused(client, store, monke
     assert MAKE.encode() not in api.content
 
 
-@pytest.mark.parametrize("fmt", ["jpeg", "png"])
+@pytest.mark.parametrize("fmt", ["jpeg", "png", "heif"])
 async def test_parent_rejects_a_reply_that_still_carries_metadata(fmt):
     """A compromised child skips its own encoder check; the parent's reader still refuses."""
     from uuid import UUID
@@ -355,7 +410,7 @@ async def test_parent_rejects_a_reply_that_still_carries_metadata(fmt):
     from parser_runner.contract import FrameReader, ParserFailure, frame, metadata, read_result
     from parser_runner.file_previews import strip_header
 
-    original = gps_jpeg() if fmt == "jpeg" else xmp_png()
+    original = {"jpeg": gps_jpeg(), "png": xmp_png(), "heif": PHONE_HEIC}[fmt]
     header = strip_header(UUID(int=9), fmt)
     meta = {"type": "preview", "version": 1, "size": len(original)}
     meta |= {"width": 64, "height": 32, "skipped": None}
@@ -397,7 +452,7 @@ async def test_uncleanable_collection_slice_refuses_the_whole_zip(client, store)
         data={"member_id": me, "name": "Visit", "document_type": "other"},
         files=[
             ("files", ("a.pdf", PDF, "application/pdf")),
-            ("files", ("b.heic", HEIC, "application/octet-stream")),
+            ("files", ("b.heic", BROKEN_HEIC, "application/octet-stream")),
         ],
         headers=auth(token),
     )
@@ -425,7 +480,7 @@ async def test_uncleanable_collection_slice_refuses_the_whole_zip(client, store)
         (b"RIFF\x00\x00\x00\x00WEBPVP8 ", "webp"),
         (b"GIF89a", "gif"),
         (b"II*\x00", "tiff"),
-        (HEIC, "heif"),
+        (BROKEN_HEIC, "heif"),
         (PDF, None),
         (b"BMI report for 2026, nothing more", None),
         # A DICOM file may carry a TIFF header in its preamble: it is DICOM, not a photo.
@@ -440,7 +495,7 @@ def test_image_format_sniff(head, expected):
 
 @pytest.mark.parametrize(
     "fmt,data",
-    [("jpeg", gps_jpeg()), ("png", xmp_png())],
+    [("jpeg", gps_jpeg()), ("png", xmp_png()), ("heif", PHONE_HEIC)],
 )
 def test_metadata_walker_rejects_the_originals(fmt, data):
     from parser_runner.file_previews import metadata_free
@@ -484,7 +539,7 @@ def test_worker_refuses_an_animation():
 
 @pytest.mark.parametrize(
     "options",
-    [{"format": "heif"}, {"format": "jpeg", "max_px": 1}, {}, {"format": 1}],
+    [{"format": "avif"}, {"format": "jpeg", "max_px": 1}, {}, {"format": 1}],
 )
 def test_strip_request_options_are_closed(options):
     from uuid import UUID
