@@ -20,8 +20,9 @@ func labPanelWriteError(_ error: Error, _ fallback: String) -> String {
     if error is CancellationError || (error as? URLError)?.code == .timedOut { return UNCONFIRMED_WRITE_MESSAGE }
     if OfflinePolicy.isTransportFailure(error) { return OFFLINE_WRITE_MESSAGE }
     if let api = error as? ApiError, OfflinePolicy.isApiRejection(api, statusCodes: Set(400...499)) {
-        if api.status == 403 && api.body.contains("read-only access") { return VIEW_ONLY_MESSAGE }
-        return serverDetail(api.body) ?? fallback
+        guard let detail = serverDetail(api.body) else { return fallback }
+        // A list of refused fields is named here; any other refusal reads as it does everywhere.
+        return api.detail == nil ? detail : friendlyWriteError(error, fallback)
     }
     return fallback
 }

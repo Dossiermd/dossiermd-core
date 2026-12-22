@@ -1251,7 +1251,10 @@ private func printReport(_ report: ReportOut) {
 @MainActor
 private func presentReportShareSheet(url: URL) {
     guard
-        let root = foregroundScene()?.keyWindow?.rootViewController
+        let scene = UIApplication.shared.connectedScenes
+            .compactMap({ $0 as? UIWindowScene })
+            .first(where: { $0.activationState == .foregroundActive }),
+        let root = scene.keyWindow?.rootViewController
     else { try? FileManager.default.removeItem(at: url); return }
     let controller = UIActivityViewController(activityItems: [url], applicationActivities: nil)
     controller.completionWithItemsHandler = { _, _, _, _ in
