@@ -630,10 +630,18 @@ LATE_RESOLVE_DAYS = 30
 def _occurrence_resolvable(event: CalendarEvent, asked: datetime.date, *, is_living: bool) -> bool:
     """Whether a resolve of the occurrence dated ``asked`` can apply to the row as it stands.
     Each occurrence of an appointment series is its own row, so only its own date fits; a
-    living reminder's single row may already have moved past one of its dates."""
+    living reminder's single row may already have moved past one of its dates.
+
+    The row keeps no list of the dates it was on, so its recurrence and its creation decide.
+    An unanswered date someone moved it to by hand, off that recurrence, is refused: storing no
+    dose is safer than storing one for a day the reminder was never on."""
     if asked == event.scheduled_for:
         return True
-    oldest = _today() - datetime.timedelta(days=LATE_RESOLVE_DAYS)
+    oldest = max(
+        _today() - datetime.timedelta(days=LATE_RESOLVE_DAYS),
+        # A day of slack: the date is the person's, the timestamp is UTC.
+        event.created_at.date() - datetime.timedelta(days=1),
+    )
     return is_living and oldest <= asked < event.scheduled_for and recurs_from(event, asked)
 
 

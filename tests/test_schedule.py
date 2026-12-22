@@ -2139,13 +2139,25 @@ async def test_two_reminders_on_one_day_each_log_their_own_dose(client):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(("offset", "accepted"), [(1, False), (-30, True), (-31, False)])
-async def test_a_reminder_only_answers_for_a_recent_past_day(client, offset, accepted):
+@pytest.mark.parametrize(
+    ("offset", "age_days", "accepted"),
+    [(1, 90, False), (-30, 90, True), (-31, 90, False), (-5, 4, True), (-6, 4, False)],
+)
+async def test_a_reminder_only_answers_for_a_recent_past_day(client, offset, age_days, accepted):
     """A day the reminder has not reached, or one long past, is refused before anything is
     stored, so the same key still works once the client has the right day."""
-    token, unit_id, self_id = await _ctx(client, f"day-bound-{offset}@example.com")
+    import uuid
+
+    import app.db as _db
+    from app.models.schedule import CalendarEvent
+
+    token, unit_id, self_id = await _ctx(client, f"day-bound-{offset}-{age_days}@example.com")
     supplement_id, event_id = await _supplement_reminder(client, token, unit_id, self_id)
     await _move(client, token, unit_id, event_id, _date(0))
+    async with _db.SessionLocal() as session:
+        event = await session.get(CalendarEvent, uuid.UUID(event_id))
+        event.created_at -= datetime.timedelta(days=age_days)
+        await session.commit()
     url = f"/families/{unit_id}/events/{event_id}/resolve"
     headers = _idem(token, "day-bound-key-0001")
     r = await client.post(

@@ -1311,7 +1311,7 @@ occurrence the person answered for. `missed` is a native-enum value.
 (`SELECT … FOR UPDATE` + `populate_existing`, so the lock re-reads the row the request
 already loaded). A living reminder is one row that moves on, so only the named date decides:
 on its current open date it logs and rolls; on a date of its recurrence it has already left
-(`recurs_from`, at most `LATE_RESOLVE_DAYS` back) a "taken" logs that day's dose unless the
+(`recurs_from`, at most `LATE_RESOLVE_DAYS` back and not before the row was created) a "taken" logs that day's dose unless the
 day's doses are already recorded, and nothing rolls.
 The dose records which occurrence it answered (`supplement_intakes.reminder_event_id` +
 `reminder_on`, unique together in a family; no foreign key, because a schedule edit re-creates the events),
