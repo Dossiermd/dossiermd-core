@@ -342,3 +342,32 @@ async def test_an_item_without_a_zone_pauses_on_the_accounts_day(
         (_ago(20), _ago(10 - shift)),
         (_ago(5 - shift), None),
     ]
+
+
+async def test_stopping_a_finished_course_keeps_its_end(client, monkeypatch):
+    token, family, sid = await _item(
+        client, "finished-course@example.com", _slots(1), monkeypatch, _ago(24).isoformat()
+    )
+    await _patch(client, token, family, sid, is_course=True, ended_on=_ago(10).isoformat())
+    await _log(client, token, family, sid, {_ago(n): 1 for n in range(10, 25)})
+    _clock(monkeypatch, TODAY.isoformat())
+    stopped = await _patch(client, token, family, sid, active=False)
+    assert stopped["ended_on"] == _ago(10).isoformat()
+    assert [span["ended_on"] for span in stopped["spans"]] == [_ago(10).isoformat()]
+    assert stopped["adherence_30d"] == 1.0
+
+
+async def test_correcting_an_item_just_added_keeps_its_earlier_doses(client, monkeypatch):
+    token, family, sid = await _item(
+        client, "just-added@example.com", _slots(1), monkeypatch, _ago(40).isoformat()
+    )
+    _clock(monkeypatch, TODAY.isoformat())
+    await _log(client, token, family, sid, {_ago(n): 2 for n in range(1, 30)})
+    noon = datetime.datetime.combine(TODAY, datetime.time(12), tzinfo=datetime.UTC)
+    async with db.SessionLocal() as session:
+        supp = await session.get(Supplement, uuid.UUID(sid))
+        supp.created_at = noon - datetime.timedelta(minutes=5)
+        await session.commit()
+    monkeypatch.setattr("app.api.supplement._now", lambda: noon)
+    corrected = await _patch(client, token, family, sid, schedule=_slots(2))
+    assert corrected["schedule_from"] is None and corrected["adherence_30d"] == 1.0

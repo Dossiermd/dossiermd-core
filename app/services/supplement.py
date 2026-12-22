@@ -434,14 +434,24 @@ def _availability(
 
 
 def _record_schedule_change(
-    supp: Supplement, old: DoseSchedule, new: DoseSchedule, day: datetime.date
+    supp: Supplement,
+    old: DoseSchedule,
+    new: DoseSchedule,
+    day: datetime.date,
+    now: datetime.datetime,
 ) -> None:
     """Keep ``Supplement.schedule_from`` right after an edit on ``day``: the next day when the new
     schedule asks for other doses on a day already scored, else unchanged (a new reminder time or
-    label changes no dose). A correction on the item's first day applies from the start. A second
+    label changes no dose). A correction on the item's first day, or within a day of
+    adding it, applies from the start: the wrong schedule never set a dose. A second
     edit on the same day is compared with the schedule before the first, so undoing a mistake
     gives the history back."""
     if supp.started_on is not None and supp.started_on >= day:
+        return
+    added = supp.created_at
+    added = added if added.tzinfo else added.replace(tzinfo=datetime.UTC)
+    just_added = datetime.timedelta(0) <= now - added < datetime.timedelta(days=1)
+    if just_added and supp.schedule_from is None:
         return
     tomorrow = day + datetime.timedelta(days=1)
     since = supp.schedule_from
@@ -1446,7 +1456,7 @@ async def update_supplement(
     schedule_changed = new_schedule is not None and new_schedule != current_schedule
     if new_schedule is not None:
         _record_schedule_change(
-            supp, current_schedule, new_schedule, schedule_today(new_schedule, now, today)
+            supp, current_schedule, new_schedule, schedule_today(new_schedule, now, today), now
         )
         supp.schedule = new_schedule.model_dump(mode="json")
         supp.frequency = derived_frequency(new_schedule)
@@ -1479,9 +1489,10 @@ async def update_supplement(
     # something no longer in the stack (reactivating re-arms them from the schedule, below).
     if fields.get("active") is False:
         if was_active and "ended_on" not in fields:
-            supp.ended_on = span_day
+            # A course that already finished keeps its own end.
+            supp.ended_on = min(supp.ended_on or span_day, span_day)
         if current_span is not None and (was_active or "ended_on" in fields):
-            current_span.ended_on = max(fields.get("ended_on") or span_day, current_span.started_on)
+            current_span.ended_on = max(supp.ended_on or span_day, current_span.started_on)
         await clear_reminders(session, supp)
     # A direct edit of the dates adjusts the CURRENT period, never the history.
     if "started_on" in fields:
