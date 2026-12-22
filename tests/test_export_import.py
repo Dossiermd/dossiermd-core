@@ -556,3 +556,25 @@ async def test_archive_import_leaves_out_impossible_dates_and_loops(client):
         assert (counts["life_dates_skipped"], counts["relationships_skipped"]) == skipped
         assert counts["relationships"] == 2
     await _assert_imported_sound(client, to_token, to_unit)
+
+
+@pytest.mark.asyncio
+async def test_import_keeps_half_siblings_apart(client):
+    """Children of one father and two mothers: neither may be given the other's mother."""
+    token, unit, _ = await _ctx(client, "half-import@example.com")
+    people = ["Dad", "Mum1", "Mum2", "Kid1", "Kid2"]
+    edges = {("Dad", "Kid1"), ("Mum1", "Kid1"), ("Dad", "Kid2"), ("Mum2", "Kid2")}
+    export = {
+        "format": "dossiermd.export.v1",
+        "members": [{"id": p, "display_name": p} for p in people],
+        "relationships": [
+            {"from_member_id": a, "to_member_id": b, "relation_type": "parent"} for a, b in edges
+        ],
+    }
+    resp = await client.post(f"/families/{unit}/import", json=export, headers=_auth(token))
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["relationships"] == len(edges)
+    members = (await client.get(f"/families/{unit}/members", headers=_auth(token))).json()
+    name = {m["id"]: m["display_name"] for m in members}
+    rels = (await client.get(f"/families/{unit}/relationships", headers=_auth(token))).json()
+    assert {(name[r["from_member_id"]], name[r["to_member_id"]]) for r in rels} == edges
