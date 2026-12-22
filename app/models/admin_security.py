@@ -28,7 +28,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base, UUIDPrimaryKey
 
-CHALLENGE_PURPOSES = ("signin", "enrollment", "step_up")
+CHALLENGE_PURPOSES = ("signin", "enrollment", "step_up", "passkey_add")
 # The purposes the stored CHECK constraints admit: the core's own (``STEP_UP_MIN_ROLE`` in
 # ``app/services/admin_factors.py``) plus "agent_key", which only the hosted extension asks for
 # (``Extension.step_up_purposes``). The value stays in the baseline constraint so that edition
@@ -42,6 +42,9 @@ STEP_UP_PURPOSES = (
     "security_response",
     "patient_erase",
     "agent_key",
+    "own_password",
+    "own_passkey_add",
+    "own_passkey_remove",
 )
 _STEP_UP_SQL = ", ".join(f"'{value}'" for value in STEP_UP_PURPOSES)
 _LIVE_CAPABILITY = "consumed_at IS NULL AND revoked_at IS NULL"
@@ -51,8 +54,10 @@ class AdminWebauthnCredential(UUIDPrimaryKey, Base):
     __tablename__ = "admin_webauthn_credentials"
 
     admin_user_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey("admin_users.id", ondelete="CASCADE"), unique=True
+        ForeignKey("admin_users.id", ondelete="CASCADE"), index=True
     )
+    # The operator's own name for the passkey; the CLI enrollment keeps the default.
+    label: Mapped[str] = mapped_column(String(64), default="Passkey", server_default="Passkey")
     # base64url credential id, unique within the operator realm only.
     credential_id: Mapped[str] = mapped_column(String(512), unique=True)
     public_key: Mapped[bytes] = mapped_column(LargeBinary)  # COSE public key
@@ -122,7 +127,8 @@ class AdminWebauthnChallenge(UUIDPrimaryKey, Base):
 
     __table_args__ = (
         CheckConstraint(
-            "purpose IN ('signin', 'enrollment', 'step_up')", name="ck_admin_challenge_purpose"
+            "purpose IN ('signin', 'enrollment', 'step_up', 'passkey_add')",
+            name="ck_admin_challenge_purpose",
         ),
         CheckConstraint(
             "(purpose = 'enrollment' AND capability_id IS NOT NULL AND session_id IS NULL "
@@ -133,7 +139,10 @@ class AdminWebauthnChallenge(UUIDPrimaryKey, Base):
             "AND step_up_target IS NULL) OR "
             "(purpose = 'step_up' AND capability_id IS NULL AND session_id IS NOT NULL "
             "AND password_fingerprint IS NULL AND step_up_target IS NOT NULL "
-            f"AND step_up_purpose IN ({_STEP_UP_SQL}))",
+            f"AND step_up_purpose IN ({_STEP_UP_SQL})) OR "
+            "(purpose = 'passkey_add' AND capability_id IS NULL AND session_id IS NOT NULL "
+            "AND password_fingerprint IS NULL AND step_up_purpose IS NULL "
+            "AND step_up_target IS NULL)",
             name="ck_admin_challenge_binding",
         ),
         CheckConstraint(
