@@ -2350,7 +2350,9 @@ is LOGICAL accepted bytes, admitted at the canonical writer before any row/blob 
 `_apply_route` (exact UTF-8 of the canonical `{"points": …}`; replacement minus the old
 route; create/PUT/file import/connectors all converge). The four size columns carry `>= 0`
 checks. External blobs go through `app/services/blob_mutation.py`: a
-new ref is `stage_blob`-ed (deleted again on rollback) and a replaced old ref is
+new ref is `stage_blob`-ed (deleted again on rollback; a commit that raised may still have
+landed, so then a background check under the family lock deletes it only when its row is not
+there, and keeps it when that can't be read) and a replaced old ref is
 `defer_blob_delete`-d (deleted only after the root commit); `get_session` (and the test
 override) call `settle_blob_writes`. Connector sync turns a storage refusal into the
 retryable `<kind>:quota` failure (savepoint rolled back, nothing counted, cursor held).
@@ -3358,6 +3360,9 @@ Two complementary mechanisms, each the right tool for its case:
   `form_endpoint` = `<kind>:<family hex>`, the ordinary 7-day window). They call `reserve`
   (before any write, after the upload is validated and sized; the malware scan runs later, in the worker) and on `Replayed` re-read the resource and answer
   with the route's full `response_model`, not the queue's `{id, idempotent_replay}`.
+  A create passes `resource=<model>`, so a key whose row was deleted since creates again
+  instead of answering 404; the kinds that must keep replaying, each with its reason, are in
+  `tests/test_idempotency_deleted_resource.py`.
   `/api/v1` `POST /events` rides the same path (kind `event`). Details:
   ADR-0031.
 - **Session refresh** (`POST /auth/refresh`) checks user → `token_version` → device →

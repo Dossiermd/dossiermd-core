@@ -116,7 +116,7 @@ async def create_preg(
     await get_member(session, family_id, req.member_id)
     principal = current.principal
     reservation = await reserve(
-        session, request, current.user_id, form_endpoint("pregnancy", family_id)
+        session, request, current.user_id, form_endpoint("pregnancy", family_id), resource=Pregnancy
     )
     if isinstance(reservation, Replayed):
         row = await session.get(Pregnancy, reservation.resource_id, populate_existing=True)

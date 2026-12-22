@@ -364,7 +364,12 @@ async def upload_document(
     # its reservation back. Still before the storage quota, which the first attempt's own
     # bytes may now fill.
     reservation = await reserve(
-        session, request, current.user.id, form_endpoint("document", family_id)
+        session,
+        request,
+        current.user.id,
+        form_endpoint("document", family_id),
+        # The receipt names only the first file: with several, the others may still be stored.
+        resource=Document if len(files) == 1 else None,
     )
     if isinstance(reservation, Replayed):
         return await _replayed_upload(session, family_id, reservation.resource_id)

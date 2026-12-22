@@ -511,7 +511,7 @@ async def create_report_template(
     # and cannot meet a 429 in place of its original 201.
     endpoint = form_endpoint("report_template", family_id)
     if req.review_token is not None and not await receipt_exists(
-        session, request, current.user_id, endpoint
+        session, request, current.user_id, endpoint, resource=ReportTemplate
     ):
         await _admit_review(session, current, family_id, redis)
     await lock_source_egress_families(session, family_id=family_id, sources=())
@@ -519,7 +519,9 @@ async def create_report_template(
     await require_family_member(family_id, current, session)
     # A keyed retry replays the original create, never a second review of a receipt that may
     # have expired since (the refusals below roll the reservation back with everything else).
-    reservation = await reserve(session, request, current.user_id, endpoint)
+    reservation = await reserve(
+        session, request, current.user_id, endpoint, resource=ReportTemplate
+    )
     if isinstance(reservation, Replayed):
         row = await session.get(ReportTemplate, reservation.resource_id, populate_existing=True)
         if row is None or row.family_id != family_id:

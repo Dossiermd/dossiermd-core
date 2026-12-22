@@ -175,8 +175,12 @@ async def create_record(
     # A form's retry after a lost response answers with the record the first attempt
     # created, re-read and decrypted like any read — and skips the hereditary fan-out and
     # the search-index invalidation, which already ran for it.
+    # If that record was deleted since, a new one is created like any other: the fan-out runs
+    # for it under the sharing policy in force now.
     caller_id = current.user.id  # before reserve(): its race path expires loaded objects
-    reservation = await reserve(session, request, caller_id, form_endpoint("record", family_id))
+    reservation = await reserve(
+        session, request, caller_id, form_endpoint("record", family_id), resource=MedicalRecord
+    )
     if isinstance(reservation, Replayed):
         return await _read_record(
             session, family_id, reservation.resource_id, caller_id, current.principal
