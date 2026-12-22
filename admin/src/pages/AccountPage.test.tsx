@@ -32,6 +32,7 @@ const errors = vi.hoisted(() => ({
     constructor(
       message: string,
       public detailMessage?: string,
+      public code?: string,
     ) {
       super(message);
     }
@@ -207,7 +208,13 @@ it("a cancelled authenticator can be tried again on the same challenge", async (
 it("a refused passkey closes the prompt and asks to start again", async () => {
   mocks.api.passkeyAddOptions.mockResolvedValue(CHALLENGE);
   mocks.create.mockResolvedValue({ id: "cred" });
-  mocks.api.passkeyAddComplete.mockRejectedValue(new errors.ApiError("operator_factor_invalid"));
+  mocks.api.passkeyAddComplete.mockRejectedValue(
+    new errors.ApiError(
+      "Request failed (400)",
+      "The sign-in request could not be accepted.",
+      "operator_factor_invalid",
+    ),
+  );
   const prompt = await beginAdd();
   await userEvent.click(prompt.getByRole("button", { name: "Create passkey" }));
   expect(await screen.findByRole("alert")).toHaveTextContent(PASSKEY_START_AGAIN);

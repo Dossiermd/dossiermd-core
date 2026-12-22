@@ -201,6 +201,39 @@
     {
       "platform": "backend",
       "file": "app/api/admin_auth.py",
+      "adapter": "admin_change_password",
+      "method": "POST",
+      "path": "/admin/auth/password",
+      "mode": "protocol",
+      "kind": null,
+      "reason": "operator-only",
+      "receiptScope": null
+    },
+    {
+      "platform": "backend",
+      "file": "app/api/admin_auth.py",
+      "adapter": "admin_passkey_options",
+      "method": "POST",
+      "path": "/admin/auth/passkeys/options",
+      "mode": "protocol",
+      "kind": null,
+      "reason": "operator-only",
+      "receiptScope": null
+    },
+    {
+      "platform": "backend",
+      "file": "app/api/admin_auth.py",
+      "adapter": "admin_passkey_complete",
+      "method": "POST",
+      "path": "/admin/auth/passkeys/complete",
+      "mode": "protocol",
+      "kind": null,
+      "reason": "operator-only",
+      "receiptScope": null
+    },
+    {
+      "platform": "backend",
+      "file": "app/api/admin_auth.py",
       "adapter": "admin_step_up_options",
       "method": "POST",
       "path": "/admin/auth/step-up/options",

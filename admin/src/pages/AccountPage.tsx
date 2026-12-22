@@ -184,12 +184,12 @@ function PasskeysCard({ adminId }: { adminId: string }) {
       toast(`Added the passkey "${added.label}"`);
       reload();
     } catch (err) {
-      // A lost answer may still have stored it: the list tells, not a second attempt.
-      setError(
-        err instanceof ApiError && !err.detailMessage
-          ? PASSKEY_START_AGAIN
-          : message(err, PASSKEY_UNCONFIRMED),
-      );
+      // The server words a dead challenge as a refused sign-in. A lost answer may still have
+      // stored the passkey: the list tells, not a second attempt.
+      const dead =
+        err instanceof ApiError &&
+        ["operator_factor_invalid", "auth_context_superseded"].includes(err.code ?? "");
+      setError(dead ? PASSKEY_START_AGAIN : message(err, PASSKEY_UNCONFIRMED));
       reload();
     } finally {
       setBusy(false);
