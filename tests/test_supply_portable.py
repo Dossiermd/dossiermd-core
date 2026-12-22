@@ -675,6 +675,13 @@ async def test_backup_restore_preserves_on_hand(client, db_session):
     expected = (await _by_name(client, token, unit_id))["Metformin"]["supply"]
     assert expected["on_hand"] == 31  # 30 + 5 - 4
 
+    reminder_id = uuid.uuid4()
+    async with _appdb.SessionLocal() as session:
+        dose = await session.scalar(
+            select(SupplementIntake).where(SupplementIntake.supplement_id == uuid.UUID(sid))
+        )
+        dose.reminder_event_id, dose.reminder_on = reminder_id, dose.taken_on
+        await session.commit()
     async with _appdb.SessionLocal() as session:
         source_events = {
             e.id: _utc(e.recorded_at)
@@ -685,7 +692,7 @@ async def test_backup_restore_preserves_on_hand(client, db_session):
             )
         }
         source_intakes = {
-            i.id: _utc(i.created_at)
+            i.id: (_utc(i.created_at), i.reminder_event_id, i.reminder_on)
             for i in await session.scalars(
                 select(SupplementIntake).where(SupplementIntake.supplement_id == uuid.UUID(sid))
             )
@@ -708,13 +715,14 @@ async def test_backup_restore_preserves_on_hand(client, db_session):
         )
     }
     restored_intakes = {
-        i.id: _utc(i.created_at)
+        i.id: (_utc(i.created_at), i.reminder_event_id, i.reminder_on)
         for i in await db_session.scalars(
             select(SupplementIntake).where(SupplementIntake.supplement_id == uuid.UUID(sid))
         )
     }
     assert restored_events == source_events
     assert restored_intakes == source_intakes
+    assert reminder_id in {origin for _, origin, _ in restored_intakes.values()}
     # The day basis the GET used: the caller's account zone.
     account_tz = (await client.get("/me", headers=_auth(token))).json().get("timezone")
     now = dt.datetime.now(dt.UTC)

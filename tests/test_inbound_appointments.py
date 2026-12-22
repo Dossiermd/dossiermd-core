@@ -653,6 +653,39 @@ async def test_matching_hostile_proposal_dates_clamps_uid_and_fuzzy_windows(clie
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("link", ["treatment_cycle_id", "supplement_id"])
+async def test_a_course_or_medication_event_is_never_matched(client, link):
+    """Filing refuses to change these events, so they are never proposed, by uid or by day."""
+    import app.db as _db
+    from app.models.schedule import CalendarEvent
+    from tests.test_schedule import _enable_treatments_for_family, _supplement_reminder
+    from tests.test_treatment import _make
+
+    token, fid, self_id = await _ctx(client, f"linked-{link}@example.com")
+    if link == "treatment_cycle_id":
+        await _enable_treatments_for_family(fid)
+        linked = (await _make(client, token, fid, self_id))["id"]
+    else:
+        linked, _ = await _supplement_reminder(client, token, fid, self_id)
+    day = REF.isoformat()
+    eid = await _event(client, token, fid, self_id, day, "Cardiology Outpatients")
+    async with _db.SessionLocal() as session:
+        event = await session.get(CalendarEvent, eid)
+        event.external_uid_hash = "a" * 64
+        await session.commit()
+    proposals = [
+        _p("cancel", day, uid_hash="a" * 64),
+        _p("cancel", day, title="Cardiology Outpatients"),
+    ]
+    assert [p.match_event_id for p in await _match(fid, self_id, proposals)] == [eid, eid]
+    async with _db.SessionLocal() as session:
+        event = await session.get(CalendarEvent, eid)
+        setattr(event, link, uuid.UUID(linked))
+        await session.commit()
+    assert [p.match_event_id for p in await _match(fid, self_id, proposals)] == [None, None]
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("offset", [-60, 60, -61, 61])
 async def test_match_window_is_inclusive(client, offset):
     token, fid, self_id = await _ctx(client, "window@example.com")

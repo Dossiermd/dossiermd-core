@@ -2269,17 +2269,6 @@
     {
       "platform": "backend",
       "file": "app/api/schedule.py",
-      "adapter": "complete_calendar_event",
-      "method": "POST",
-      "path": "/families/{family_id}/events/{event_id}/complete",
-      "mode": "form",
-      "kind": "event_resolve",
-      "reason": "F event_resolve",
-      "receiptScope": "form"
-    },
-    {
-      "platform": "backend",
-      "file": "app/api/schedule.py",
       "adapter": "resolve_calendar_event",
       "method": "POST",
       "path": "/families/{family_id}/events/{event_id}/resolve",

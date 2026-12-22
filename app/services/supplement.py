@@ -1906,12 +1906,15 @@ async def log_intake(
     principal: Principal,
     taken_at: datetime.datetime | None = None,
     dose: str | None = None,
+    reminder_event_id: uuid.UUID | None = None,
 ) -> SupplementIntake:
     """Record one logged dose. **Decoupled from reminders**: logging never resolves,
     completes, or advances a calendar reminder — it only writes the intake. A
     reminder's per-day "doneness" is computed from intakes instead (see
     ``satisfied_supplement_days`` + ``schedule.advance_due_reminders``), which is
-    what stops a single dose from ticking off a differently-dated occurrence."""
+    what stops a single dose from ticking off a differently-dated occurrence.
+
+    ``reminder_event_id``: the reminder whose ``taken_on`` occurrence this dose resolves."""
     from app.security.locks import acquire_family_crypto_lock
 
     await acquire_family_crypto_lock(session, supp.family_id, blocking=True)
@@ -1925,6 +1928,8 @@ async def log_intake(
         taken_on=taken_on,
         taken_at=taken_at,
         source=source,
+        reminder_event_id=reminder_event_id,
+        reminder_on=taken_on if reminder_event_id is not None else None,
     )
     session.add(intake)
     await session.flush()
