@@ -12,7 +12,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
- * The one-shot reminder wake. A reminder with a clock time only appears in the feed once its `due_at` has
+ * The one-shot reminder wake. A reminder with a clock time, or a refill alert held until morning, only appears in the feed once its `due_at` has
  * passed, and the periodic [ReminderWorker] runs every 1–6 hours — so on its own a 21:00
  * medication reminder could surface hours late. After each successful poll the worker asks the
  * server when the next one falls due and arms a single poll just after it.
@@ -26,16 +26,21 @@ import kotlinx.coroutines.withTimeoutOrNull
 const val WAKE_MAX_AHEAD_MS = 24 * 60 * 60 * 1000L
 
 /** Run the wake this long after `due_at`, so the reminder is already due (the feed hides rows
- *  whose `due_at` is still ahead) even if the phone's clock runs a little ahead of the server's. */
+ *  whose `due_at` is still ahead). */
 const val WAKE_SLACK_MS = 30_000L
 
+/** A due time at most this far behind [nextWakeDelayMs]'s `now` is still armed. The server only names
+ *  one that is ahead of its own clock, so it either fell due while the answer was on its way or `now`
+ *  is a phone clock that runs ahead. It can't loop: the server stops naming it once it is due. */
+const val WAKE_MAX_BEHIND_MS = 5 * 60 * 1000L
+
 /** How long to wait before the next wake: null when there is nothing to arm (nothing due, a due
- *  time already past, or further ahead than [maxAheadMs]); never negative. */
+ *  time long past, or further ahead than [maxAheadMs]); never under [WAKE_SLACK_MS]. */
 fun nextWakeDelayMs(nextDueAt: Instant?, now: Instant, maxAheadMs: Long = WAKE_MAX_AHEAD_MS): Long? {
     if (nextDueAt == null) return null
     val ahead = nextDueAt.toEpochMilli() - now.toEpochMilli()
-    if (ahead <= 0 || ahead > maxAheadMs) return null
-    return ahead + WAKE_SLACK_MS
+    if (ahead < -WAKE_MAX_BEHIND_MS || ahead > maxAheadMs) return null
+    return ahead.coerceAtLeast(0) + WAKE_SLACK_MS
 }
 
 /** The server's `next_due_at`: an ISO-8601 instant with `Z` or an offset; a stamp without one is
@@ -47,8 +52,11 @@ fun parseDueAt(raw: String?): Instant? {
         .getOrNull()
 }
 
-/** Arm (or re-arm) the one-shot poll for [familyId]'s next timed reminder. Best-effort: when the
- *  server can't say, or nothing is due soon, the periodic poll carries on as before.
+/** Arm (or re-arm) the one-shot poll for [familyId]'s next timed reminder or refill alert. Best-effort:
+ *  when the server can't say, or nothing is due soon, the periodic poll carries on as before.
+ *
+ *  The wait is counted from the answer's own `Date`, the server's clock, so a phone clock that is
+ *  wrong moves no wake; [clock] stands in only when a proxy dropped the header.
  *
  *  Headless, so the RAW client and a bounded read, like the rest of [ReminderWorker]: `repo.api`
  *  short-circuits once the process is latched offline — and a headless process has no recovery
@@ -65,6 +73,7 @@ suspend fun armReminderWake(context: Context, repo: DossierMDRepository, familyI
     }
     val publication = repo.tokens.reminderPublication
     if (!publication.isCurrent(lease)) return
-    val delay = nextWakeDelayMs(parseDueAt(nextDue?.next_due_at), clock.instant()) ?: return
+    val now = nextDue?.headers()?.getDate("Date")?.toInstant() ?: clock.instant()
+    val delay = nextWakeDelayMs(parseDueAt(nextDue?.body()?.next_due_at), now) ?: return
     publication.withLease(lease) { Reminders.pollAfter(context, delay) }
 }

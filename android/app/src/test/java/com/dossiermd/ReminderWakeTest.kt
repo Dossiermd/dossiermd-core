@@ -23,9 +23,16 @@ class ReminderWakeTest {
     }
 
     @Test
-    fun `a due time already past arms nothing`() {
-        assertNull(nextWakeDelayMs(now.minusSeconds(60), now))
-        assertNull(nextWakeDelayMs(now, now))
+    fun `a due time long past arms nothing`() {
+        assertNull(nextWakeDelayMs(now.minusSeconds(5 * 60 + 1), now))
+        assertNull(nextWakeDelayMs(now.minusSeconds(3 * 3600), now))
+    }
+
+    @Test
+    fun `a due time just past by this clock is looked for again shortly`() {
+        for (behind in listOf(0L, 20L, 5 * 60L)) {
+            assertEquals(30_000L, nextWakeDelayMs(now.minusSeconds(behind), now))
+        }
     }
 
     @Test

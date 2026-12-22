@@ -58510,14 +58510,13 @@
         "direct_calls": [
           "app.api.schedule._now",
           "app.api.schedule._surfacing_reminders",
+          "app.api.schedule._surfacing_supply_alerts",
           "app.api.schedule._today",
           "app.schemas.NotificationOut",
           "app.security.boundary.open_family_cipher",
           "app.security.tno_metadata.hydrate_member_display_names",
           "app.services.schedule.decrypt_event",
           "app.services.schedule.is_stale_handover_nudge",
-          "app.services.supplement.account_day",
-          "app.services.supplement.course_complete",
           "app.services.supplement.decrypt_payload"
         ],
         "endpoint": "app.api.schedule.list_notifications",
@@ -58752,6 +58751,7 @@
         "direct_calls": [
           "app.api.schedule._now",
           "app.api.schedule._surfacing_reminders",
+          "app.api.schedule._surfacing_supply_alerts",
           "app.api.schedule._today",
           "app.schemas.NextDueOut"
         ],
