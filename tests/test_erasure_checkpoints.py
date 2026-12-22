@@ -7,6 +7,7 @@ the request, repeats the sweep in one transaction for rows that arrived between 
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import datetime
 import uuid
 from types import SimpleNamespace
@@ -186,6 +187,10 @@ async def test_a_retried_person_sweep_counts_each_row_once(client, monkeypatch, 
             raise OSError("table failed")
 
     done = _after_each_checkpoint(monkeypatch, "person", fail_once)
+    async with db.SessionLocal() as session:
+        # One more failure would stop the request, had this attempt not deleted anything.
+        (await session.get(ErasureRequest, request_id)).attempts = 11
+        await session.commit()
     now = datetime.datetime.now(datetime.UTC)
     assert await engine.run_due_erasures(now=now) == 0
     async with db.SessionLocal() as session:
@@ -198,6 +203,25 @@ async def test_a_retried_person_sweep_counts_each_row_once(client, monkeypatch, 
         request = await session.get(ErasureRequest, request_id)
         assert request.status == "completed" and request.counts["documents"] == 1
         assert await _blob_refs(session, request_id) == ["early"]
+
+
+async def test_a_stalled_beat_lets_the_next_checkpoint_go_on(monkeypatch):
+    stalled = asyncio.Event()
+
+    @contextlib.asynccontextmanager
+    async def dead_connection():
+        stalled.set()
+        await asyncio.Event().wait()
+        yield
+
+    monkeypatch.setattr(engine, "HEARTBEAT_EVERY", datetime.timedelta(seconds=0.01))
+    monkeypatch.setattr(engine, "_BEAT_TIMEOUT_S", 0.05)
+    monkeypatch.setattr(engine, "_db", SimpleNamespace(SessionLocal=dead_connection))
+    claim = engine._Claim(uuid.uuid4(), set())
+    async with asyncio.timeout(5), engine._beating(claim):
+        await stalled.wait()
+        async with claim.lock:
+            pass
 
 
 async def test_the_last_login_scrub_still_finds_the_api_tokens(client, monkeypatch):

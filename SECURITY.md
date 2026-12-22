@@ -473,7 +473,8 @@ are collected at **sweep time**, in the transaction deleting their rows, so
 uploads that finish after acceptance are included. Blob deletion uses the stored
 `backend` and `ref`; unavailable backends retry rather than silently succeeding.
 Cancelling an external subscription treats only a missing or already-cancelled one as success.
-Backoff starts at 1 minute, doubles to a 60-minute cap and stops after 12 failures;
+Backoff starts at 1 minute, doubles to a 60-minute cap and stops after 12 failures
+(for a request, 12 in a row that deleted nothing);
 stale running heartbeats are reclaimed after 10 minutes. A running sweep refreshes its
 heartbeat, and a worker whose request was reclaimed can no longer write to it. Stuck requests and side
 effects are visible to admins for retry. Operator account erasure requires

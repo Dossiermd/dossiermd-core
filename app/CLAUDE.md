@@ -1127,7 +1127,8 @@ row-deleting loop in an endpoint or CLI.
   without a checkpoint (a hung sweep is reclaimed after that). The heartbeats a worker wrote
   name its claim: `_hold_claim` locks the request on it before every checkpoint, completion, reschedule or
   failure write, and a worker whose request was reclaimed rolls back and writes nothing. Both requests and effects retry at **1 minute**,
-  doubling to **60 minutes**, stopping after **12 attempts**. Effects are
+  doubling to **60 minutes**, stopping after **12 attempts** (a request: 12 in a row that
+  deleted nothing). Effects are
   `blob_delete` ({backend, ref}, always the recorded backend), `notice` ({user_id, template},
   address read at send time), `ledger_mirror`, and any kind a loaded extension registers
   (`ErasureParticipant.side_effects`). Unknown blob backends retry. Console notices are

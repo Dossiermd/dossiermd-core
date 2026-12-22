@@ -29,6 +29,8 @@ HEARTBEAT_STALE = datetime.timedelta(minutes=10)
 HEARTBEAT_EVERY = datetime.timedelta(minutes=1)
 # Beats without a checkpoint before the sweep counts as hung and is left to another worker.
 _MAX_IDLE_BEATS = 60
+# A checkpoint waits for a beat under way, holding the family lock: give a stalled one up.
+_BEAT_TIMEOUT_S = 10.0
 _CLAIM = "erasure_claim"
 
 
@@ -76,7 +78,7 @@ async def _keep_beating(claim: _Claim) -> None:
                 continue
             claim.idle_beats += 1
             try:
-                async with _db.SessionLocal() as session:
+                async with asyncio.timeout(_BEAT_TIMEOUT_S), _db.SessionLocal() as session:
                     # FOR NO KEY UPDATE passes the sweep's own foreign-key locks on the request;
                     # a stronger lock means the sweep is writing it, so this beat is not needed.
                     req = await session.scalar(
@@ -227,6 +229,7 @@ async def run_due_erasures(*, now: datetime.datetime | None = None, limit: int =
             claim = session.info[_CLAIM] = _Claim(request_id, {claim_at})
             req = await session.get(ErasureRequest, request_id)
             assert req is not None  # noqa: S101 — erasure records are never deleted
+            swept_before = sum((req.counts or {}).values())
             # Capture only in memory: the row will be gone after the successful commit.
             notice_email = None
             try:
@@ -277,7 +280,10 @@ async def run_due_erasures(*, now: datetime.datetime | None = None, limit: int =
                     continue
                 req = await session.get(ErasureRequest, request_id)
                 assert req is not None  # noqa: S101 — erasure records are never deleted
-                req.attempts += 1
+                # Only failures in a row that delete nothing lead to "stuck": a long sweep waits
+                # for a busy family's lock at every table, and each wait can time out.
+                progressed = sum((req.counts or {}).values()) > swept_before
+                req.attempts = 1 if progressed else req.attempts + 1
                 req.last_error = f"{type(exc).__name__}: erasure step failed"[:200]
                 req.status = "stuck" if req.attempts >= STUCK_AFTER_ATTEMPTS else "retrying"
                 req.next_attempt_at = clock() + backoff(req.attempts)
