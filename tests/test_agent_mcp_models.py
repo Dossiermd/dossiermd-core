@@ -54,7 +54,6 @@ CONTRACT = {
         "last_four",
         "expires_at",
         "revoked_at",
-        "chain_id",
         "replaced_by",
         "used_at",
         # Zero-standing-key custody: the family's standard key wrapped under a key derived
@@ -294,3 +293,26 @@ async def test_revoked_grants_go_after_30_days_with_their_tokens(db_session, swe
     assert left == {grants["revoked_29"].id, grants["live"].id}
     tokens = set((await db_session.execute(select(McpToken.id))).scalars())
     assert tokens == {kept.id, live.id}
+
+
+async def test_a_grant_left_with_no_token_goes_after_30_days(db_session, sweep_sessions):
+    """A sign-in that was never finished, or whose last token was deleted, holds nothing."""
+    from app.models import McpGrant
+    from app.services.retention import run_retention_sweep
+
+    user, family = await _grant_owner(db_session)
+    grants = {
+        "empty_31": _grant(user, family, created_at=_ago(31)),
+        "empty_29": _grant(user, family, created_at=_ago(29)),
+        "ended_token_29": _grant(user, family, created_at=_ago(400)),
+    }
+    db_session.add_all(grants.values())
+    await db_session.flush()
+    db_session.add(_token(grants["ended_token_29"], "connector", expires_at=_ago(29)))
+    await db_session.commit()
+
+    counts = await run_retention_sweep(now=NOW)
+
+    assert counts["mcp_grants"] == 1
+    left = set((await db_session.execute(select(McpGrant.id))).scalars())
+    assert left == {grants["empty_29"].id, grants["ended_token_29"].id}

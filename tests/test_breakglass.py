@@ -405,58 +405,54 @@ async def _pending_and_alerts(grant_id: str, owner_fid: str) -> tuple[list[str],
     return pending, alerts
 
 
-@pytest.mark.asyncio
-async def test_a_grant_with_two_legacy_pending_requests_does_not_500(client):
-    """A race before the per-grant lock existed could leave two pending rows for one grant;
-    the lookup then raised MultipleResultsFound and every later request 500'd. It must
-    return the oldest pending row instead, and create nothing new."""
+async def _refuses_a_second_pending_request(client, tag: str) -> None:
     import datetime
     import uuid
 
-    from sqlalchemy import select
+    from sqlalchemy.exc import IntegrityError
 
     import app.db as db
     from app.models.breakglass import BreakGlassRequest
-    from app.models.user import User
 
-    grant_id, owner_fid, owner_self, grantee_tok, conn_id = await _grant_for_request(
-        client, "legacydup"
-    )
-    now = datetime.datetime.now(tz=datetime.UTC)
-    async with db.SessionLocal() as session:
-        grantee_id = (
-            await session.execute(
-                select(User.id).where(User.email == "grantee-legacydup@example.com")
-            )
-        ).scalar_one()
-        rows = [
-            BreakGlassRequest(
-                grant_id=uuid.UUID(grant_id),
-                family_id=uuid.UUID(owner_fid),
-                requested_by_user_id=grantee_id,
-                veto_deadline=now + datetime.timedelta(hours=24),
-                status="pending",
-                created_at=now - datetime.timedelta(minutes=minutes),
-            )
-            for minutes in (5, 10)  # the SECOND row is the older one
-        ]
-        session.add_all(rows)
-        await session.commit()
-        older_id = str(rows[1].id)
+    grant_id, owner_fid, *_ = await _grant_for_request(client, tag)
 
-    r = await client.post(
-        f"/connections/{conn_id}/break-glass",
-        json={"member_id": owner_self},
-        headers=_auth(grantee_tok),
-    )
-    assert r.status_code == 201, r.text
-    assert r.json()["id"] == older_id
-    pending, alerts = await _pending_and_alerts(grant_id, owner_fid)
-    assert len(pending) == 2
-    assert alerts == 0
+    async def insert(status: str) -> None:
+        async with db.SessionLocal() as session:
+            session.add(
+                BreakGlassRequest(
+                    grant_id=uuid.UUID(grant_id),
+                    family_id=uuid.UUID(owner_fid),
+                    veto_deadline=datetime.datetime.now(tz=datetime.UTC),
+                    status=status,
+                )
+            )
+            await session.commit()
+
+    # Ended requests are history: any number of them, beside one pending one.
+    for status in ("cancelled", "cancelled", "released", "pending"):
+        await insert(status)
+    with pytest.raises(IntegrityError):
+        await insert("pending")
+    pending, _alerts = await _pending_and_alerts(grant_id, owner_fid)
+    assert len(pending) == 1
+
+
+@pytest.mark.asyncio
+async def test_the_database_refuses_a_second_pending_request_for_a_grant(client):
+    await _refuses_a_second_pending_request(client, "onepending")
 
 
 @pytest.mark.pg
+@pytest.mark.pg_race
+@pytest.mark.asyncio
+async def test_postgres_refuses_a_second_pending_request_for_a_grant(pg_client):
+    import uuid
+
+    await _refuses_a_second_pending_request(pg_client, f"onepending-{uuid.uuid4().hex}")
+
+
+@pytest.mark.pg
+@pytest.mark.pg_race
 @pytest.mark.asyncio
 async def test_two_concurrent_requests_for_one_grant_create_one_pending(pg_client):
     """Two concurrent invocations of one grant (a double tap, a client retry racing the

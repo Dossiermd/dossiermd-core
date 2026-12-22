@@ -1744,11 +1744,12 @@ GitHub issues, which are the source of truth.
   equal the input). The consent page shows the redirect host beside the client's self-declared
   name. Pending requests (600 s) and codes (60 s, single use, stored by digest) live in Redis;
   without it these answer 503 `security_store_unavailable`. A refresh token presented after it
-  was rotated revokes the whole grant (`mcp_refresh_reuse`), and every rotation ends the
-  earlier access tokens of its own refresh chain, so a chain holds one live access token at a
-  time (a stolen access token still works until that chain's next refresh or its hour runs out).
-  A grant holds one chain per completed sign-in, and each needs its own consent under the
-  `sharing` proof. `authorize` never
+  was rotated revokes its grant (`mcp_refresh_reuse`), and every rotation ends the grant's
+  earlier access token, so a grant holds one live access token at a time (a stolen access token
+  still works until the next refresh or its hour runs out). Each approval, under its own
+  `sharing` proof, makes a grant of its own, never a shared one: the access approved for one
+  sign-in, its reuse detection and its sign-out never touch another sign-in of the same
+  assistant. `authorize` never
   redirects an error to the client: anyone can register a redirect URI, so every refusal is
   DossierMD's own 400 page and only the consent page's explicit Allow or deny returns to the
   client. The anonymous routes take closed per-network budgets before any lookup, separate for
@@ -1762,8 +1763,8 @@ GitHub issues, which are the source of truth.
   `DELETE /me/api-tokens`, secops secure account) ends every grant and token of the login too,
   audited as one `mcp_grant_revoke` count row; sign out everywhere keeps them. Audit rows name
   ids and fixed kinds only, never a client name or URI. The daily retention sweep deletes a
-  token 30 days after it was revoked, rotated or expired, and a revoked grant (with its tokens)
-  30 days after revocation; a refresh token replayed after its row is gone is just an unknown
+  token 30 days after it was revoked, rotated or expired, a revoked grant (with its tokens)
+  30 days after revocation, and a grant left with no token once it is 30 days old; a refresh token replayed after its row is gone is just an unknown
   token, so reuse detection lasts 30 days after rotation.
 - **Email verification** — **done** (`DM_EMAIL_VERIFICATION`, default on): signup and
   email change are verify-first. `register` and `change-email` answer an identical `202`
