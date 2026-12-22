@@ -512,6 +512,22 @@ async def test_rotate_cli_drains_holder_notices_and_explains_recovery(
     assert "Settings → Security" in output.err
     assert "still restores backups" in output.err
 
+    # A terminal that closed during the rotation can't show the phrase, but the files under the
+    # old key are still deleted: nothing else knows where they are.
+    cleaned = []
+
+    async def cleaned_up(session):
+        cleaned.append(session)
+
+    def closed(*_args, **_kwargs):
+        raise BrokenPipeError
+
+    monkeypatch.setattr("app.security.rotation.purge_rotation_blobs", cleaned_up)
+    monkeypatch.setattr(cli, "print", closed, raising=False)
+    with pytest.raises(BrokenPipeError):
+        await cli._rotate_dek(cli.build_parser().parse_args(["rotate-dek", "--family", family_id]))
+    assert len(cleaned) == 1
+
 
 @pytest.mark.asyncio
 async def test_restore_cli_explains_recovery_without_changing_json(

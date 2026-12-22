@@ -61,6 +61,7 @@ do not run it from a script that saves its output.
    You see the family id and `new_recovery_phrase`, followed by:
 
    ```text
+   Deleting files under the old key. Leave the command running.
    Save the new recovery phrase — the previous one no longer works. Then reindex: dossiermd reindex --family <family-id> --full
    ```
 
@@ -71,6 +72,10 @@ do not run it from a script that saves its output.
 
 4. If the command stops before it shows a phrase, run it again. The family's data stays readable,
    and the new run shows a new phrase.
+
+   Once the phrase is shown, let the command finish: it is deleting files encrypted under the old
+   key. If it is stopped there, any of those files that remain stay in the file store, and running
+   the command again does not delete them.
 
 ## 2. Rebuild the search index
 
