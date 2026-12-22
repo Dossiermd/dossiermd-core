@@ -116,27 +116,17 @@ async def create_request(
     # (a double tap, a retry racing its original) both saw "none pending" and both inserted.
     # On Postgres the second waits here until the first commits, and its lookup below is a
     # fresh READ COMMITTED statement that sees the committed row. SQLite renders no
-    # FOR UPDATE; its single writer serialises anyway. The lookup takes the OLDEST pending
-    # row rather than scalar_one_or_none so duplicates left by the old race don't 500 every
-    # later request. A partial unique index (one pending row per grant) is a recorded
-    # follow-up, deferred until the migration chain is reconciled.
+    # FOR UPDATE; its single writer serialises anyway. The unique index
+    # uq_break_glass_requests_pending_grant holds the same rule in the database. It can't be
+    # violated here: inserting a request takes a key share lock on its grant row, so nothing
+    # else can add one while this lock is held.
     await session.execute(
         select(BreakGlassGrant.id).where(BreakGlassGrant.id == grant.id).with_for_update()
     )
-    existing = (
-        (
-            await session.execute(
-                select(BreakGlassRequest)
-                .where(
-                    BreakGlassRequest.grant_id == grant.id,
-                    BreakGlassRequest.status == "pending",
-                )
-                .order_by(BreakGlassRequest.created_at, BreakGlassRequest.id)
-                .limit(1)
-            )
+    existing = await session.scalar(
+        select(BreakGlassRequest).where(
+            BreakGlassRequest.grant_id == grant.id, BreakGlassRequest.status == "pending"
         )
-        .scalars()
-        .first()
     )
     if existing is not None:
         return existing

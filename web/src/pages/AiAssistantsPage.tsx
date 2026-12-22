@@ -18,9 +18,9 @@ import {
   CLAUDE_CODE_LABEL, CLAUDE_DESKTOP_LABEL, claudeCodeCommand, claudeDesktopConfig, CONNECT_HOSTED_HEADING,
   CONNECT_HOSTED_STEPS, CONNECT_LOCAL_HEADING, CONNECT_LOCAL_STEPS, CONNECTIONS_HEADING, CREATE_TOKEN,
   CREATE_TOKEN_DESCRIPTION, CREATE_TOKEN_FAILED, CREATE_TOKEN_FAMILY_UNAVAILABLE, CREATE_TOKEN_SUBMIT, DISCONNECT,
-  DISCONNECT_DESCRIPTION, DISCONNECT_FAILED, DISCONNECTED, disconnectLabel, disconnectTitle, ENDPOINT_LABEL,
+  DISCONNECT_FAILED, DISCONNECTED, disconnectDescription, disconnectLabel, disconnectTitle, ENDPOINT_LABEL,
   EXPIRY_LABEL, EXPIRY_OPTIONS, expiresLabel, grantHostLine, grantLabel, HELP_LINK_LABEL, HOW_TO_CONNECT_HEADING,
-  lastUsedLabel, NO_CONNECTIONS, OPEN_AI_ASSISTANTS, scopeLabel, SIGNED_IN_KIND_LABEL, TOKEN_DONE,
+  lastUsedLabel, NO_CONNECTIONS, OPEN_AI_ASSISTANTS, scopeLabel, signedInLabel, TOKEN_DONE,
   TOKEN_KIND_LABEL, TOKEN_LABEL, TOKEN_NAME_HINT, TOKEN_NAME_LABEL, TOKEN_ONCE_NOTE, TOKEN_ONCE_TITLE,
   VIEWER_READ_ONLY_NOTE, type McpScope,
 } from "@/lib/aiAssistants";
@@ -143,8 +143,9 @@ function GrantRow({ grant, identity }: { grant: Grant; identity: string }) {
   const live = useRef(true);
   useEffect(() => () => { live.current = false; }, []);
   const host = grantHostLine(grant);
+  const signedIn = grant.kind === "oauth" ? formatDateTime(grant.created_at) : null;
   const details = [
-    grant.kind === "oauth" ? SIGNED_IN_KIND_LABEL : TOKEN_KIND_LABEL,
+    signedIn ? signedInLabel(signedIn) : TOKEN_KIND_LABEL,
     scopeLabel(grant.scope),
     grant.family_name,
     lastUsedLabel(grant.last_used_at ? formatDateTime(grant.last_used_at) : null),
@@ -173,14 +174,14 @@ function GrantRow({ grant, identity }: { grant: Grant; identity: string }) {
         {host && <p className="text-xs font-medium">{host}</p>}
         <p className="text-xs text-muted-foreground">{details}</p>
       </div>
-      <Button variant="outline" size="sm" aria-label={disconnectLabel(grantLabel(grant))} onClick={() => { setError(null); setConfirm(true); }} disabled={busy}>
+      <Button variant="outline" size="sm" aria-label={disconnectLabel(grantLabel(grant), signedIn)} onClick={() => { setError(null); setConfirm(true); }} disabled={busy}>
         {DISCONNECT}
       </Button>
       <ConfirmDialog
         open={confirm}
         onOpenChange={(open) => { if (!busy) setConfirm(open); }}
         title={disconnectTitle(grantLabel(grant))}
-        description={DISCONNECT_DESCRIPTION}
+        description={disconnectDescription(signedIn)}
         confirmLabel={DISCONNECT}
         destructive
         loading={busy}
