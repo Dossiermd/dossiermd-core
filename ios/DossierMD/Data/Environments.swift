@@ -85,6 +85,20 @@ enum ApiEnvironment {
         return env == .custom ? customBaseUrl(defaults)! : env.presetBaseUrl!
     }
 
+    /// The web app's recovery page (`/recover`: reset with the recovery phrase alone) on the chosen
+    /// server's own origin; nil when the base URL can't be read or isn't https (http only in a
+    /// DEBUG build, for the local stack). TWIN: Android ui/AuthScreens.kt `loginRecoveryUrl`.
+    static func recoveryUrl(baseUrl: String, debug: Bool = isDebug) -> URL? {
+        guard let base = URLComponents(string: baseUrl), let host = base.host, !host.isEmpty,
+              base.scheme == "https" || (debug && base.scheme == "http") else { return nil }
+        var page = URLComponents()
+        page.scheme = base.scheme
+        page.host = host
+        page.port = base.port
+        page.path = "/recover"
+        return page.url
+    }
+
     /// The own server's host while it is chosen, shown plainly on the sign-in screen.
     static func ownServerHost(_ defaults: UserDefaults = .standard) -> String? {
         current(defaults) == .custom ? customBaseUrl(defaults).map(serverHost) : nil

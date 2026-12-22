@@ -198,7 +198,31 @@ data class ScreenTimeStatus(
 enum class QuickLogOutcome { SYNCED, SAVED_OFFLINE, CAPTURED }
 
 /** Outcome of an OPAQUE account registration: live session plus the one-time 24-word recovery phrase. */
-data class RegisterOutcome(val session: Session, val recoveryPhrase: String)
+/** A finished sign-up. [session] is null when the account was made but the session could not be
+ *  read yet: the recovery phrase is still shown, and the session is read again afterwards. */
+data class RegisterOutcome(val session: Session?, val recoveryPhrase: String) {
+    override fun toString() = "RegisterOutcome([redacted])"
+}
+
+/** A sign-up built on this device and started on the server, waiting for its finish (and the
+ *  mailed code when [needsCode]). Holds the new keys: [wipe] when it is done with. */
+class PendingSignup internal constructor(
+    val email: String,
+    val needsCode: Boolean,
+    internal val finishIn: OpaqueRegisterFinishIn,
+    internal val bundle: com.dossiermd.security.TnoCrypto.VaultKeyBundle,
+    internal val recoveryPhrase: String,
+    internal val epoch: com.dossiermd.security.TnoCrypto.SignedGrantEpochWire?,
+) {
+    fun wipe() {
+        com.dossiermd.security.TnoCrypto.zeroize(bundle.dkStandard)
+        com.dossiermd.security.TnoCrypto.zeroize(bundle.dkPrivate)
+        com.dossiermd.security.TnoCrypto.zeroize(bundle.privVaultSeed)
+        com.dossiermd.security.TnoCrypto.zeroize(bundle.privVaultPrivateSeed)
+    }
+
+    override fun toString() = "PendingSignup([redacted])"
+}
 
 /** Raised before sending any key bundle or recovery escrow to a custom / unpopulated server whose
  *  fingerprint has not yet been confirmed by the user. */
@@ -492,9 +516,9 @@ class DossierMDRepository(
 
     /**
      * Whether the signed-in account is a password-never-sent one: its session came from the OPAQUE sign-in or
-     * sign-up this app performs. Its password is never sent to the server, so every form that would
-     * send one refuses with [com.dossiermd.security.VaultCustody.ZERO_KNOWLEDGE_UNAVAILABLE] instead
-     * (that account's password change and re-auth are web-only for now).
+     * sign-up this app performs. Its password is never sent to the server: a re-auth form's password
+     * becomes its proof in the network layer, and the password and email changes run their own
+     * exchanges ([changeOpaquePassword], [opaqueEmailChange]).
      * TWIN: iOS Data/DossierMDRepository.swift.
      */
     fun zeroKnowledgeAccount(): Boolean =
@@ -665,7 +689,8 @@ class DossierMDRepository(
     }
 
     /**
-     * End-to-end OPAQUE sign-up mirroring web `api.opaqueRegister`:
+     * End-to-end OPAQUE sign-up mirroring web `api.opaqueRegister` ([startSignup], then
+     * [finishSignup] with no code: a server that mails a code needs the two steps):
      * - Verifies server-key pin (or raises [ServerPinConfirmationRequiredException] / [VaultCustody.ServerKeyPinMismatchException])
      * - Runs OPAQUE OPRF blind -> `/auth/opaque/register/start` -> vault-key generation & C2 v4 escrow seal -> `/auth/opaque/register/finish`
      * - Never transmits the plaintext password on any request.
@@ -681,7 +706,28 @@ class DossierMDRepository(
         secretKey: String? = null,
         strictTno: Boolean = false,
         originUrl: String? = activeBaseUrl,
-    ): RegisterOutcome {
+    ): RegisterOutcome = finishSignup(
+        startSignup(email, password, displayName, familyName, country, acceptance, secretKey, strictTno, originUrl),
+        emailCode = null,
+    )
+
+    /**
+     * The first half of a sign-up: verify the server's keys, run the OPAQUE start and
+     * build every key and the recovery phrase on this device. Nothing exists on the server until
+     * [finishSignup]; when [PendingSignup.needsCode] it has mailed a code (if the address can
+     * register) that the finish carries as `email_code`. Never transmits the password.
+     */
+    suspend fun startSignup(
+        email: String,
+        password: String,
+        displayName: String,
+        familyName: String,
+        country: String,
+        acceptance: AccountAcceptanceRequest,
+        secretKey: String? = null,
+        strictTno: Boolean = false,
+        originUrl: String? = activeBaseUrl,
+    ): PendingSignup {
         val cleanEmail = email.trim()
         val cleanSk = secretKey?.trim()?.takeIf { it.isNotEmpty() }
         val epochOut = rawApi.vaultEpoch()
@@ -721,30 +767,45 @@ class DossierMDRepository(
             originUrl = pinOrigin,
             context = appContext,
         )
+        return PendingSignup(cleanEmail, startOut.verification_required == true, finishIn, bundle, recoveryPhrase, epoch)
+    }
+
+    /**
+     * Send the sign-up [pending] built, with the mailed [emailCode] when it asked for one. A wrong
+     * code is the server's 400 and leaves [pending] usable for another try; once this returns, or
+     * the server says the ceremony is spent, call [PendingSignup.wipe]. Returns the live session
+     * and the one-time recovery phrase.
+     */
+    suspend fun finishSignup(pending: PendingSignup, emailCode: String?): RegisterOutcome {
+        val finishIn = if (emailCode != null) pending.finishIn.copy(email_code = emailCode) else pending.finishIn
+        val pair = rawApi.opaqueRegisterFinish(finishIn)
+        tokens.save(pair)
+        com.dossiermd.security.VaultCustody.markZeroKnowledgeAccount(appContext)
+        val lockEnabled = tokens.biometricEnabled() || tokens.pinLockEnabled()
         try {
-            val pair = rawApi.opaqueRegisterFinish(finishIn)
-            tokens.save(pair)
-            com.dossiermd.security.VaultCustody.markZeroKnowledgeAccount(appContext)
-            val lockEnabled = tokens.biometricEnabled() || tokens.pinLockEnabled()
-            try {
-                com.dossiermd.security.VaultCustody.storeBundles(
-                    incoming = listOf(bundle),
-                    epoch = epoch,
-                    context = appContext,
-                    appLockEnabled = lockEnabled,
-                )
-            } catch (unverified: SecurityException) {
-                // The gate above verified this server, so this is a backstop: no keys, no session.
-                withContext(kotlinx.coroutines.NonCancellable) { runCatching { abandonSignIn() } }
-                throw unverified
-            }
-            return RegisterOutcome(session = loadSession(), recoveryPhrase = recoveryPhrase)
+            com.dossiermd.security.VaultCustody.storeBundles(
+                incoming = listOf(pending.bundle),
+                epoch = pending.epoch,
+                context = appContext,
+                appLockEnabled = lockEnabled,
+            )
+        } catch (unverified: SecurityException) {
+            // The gate in [startSignup] verified this server, so this is a backstop: no keys, no session.
+            withContext(kotlinx.coroutines.NonCancellable) { runCatching { abandonSignIn() } }
+            throw unverified
         } finally {
-            com.dossiermd.security.TnoCrypto.zeroize(bundle.dkStandard)
-            com.dossiermd.security.TnoCrypto.zeroize(bundle.dkPrivate)
-            com.dossiermd.security.TnoCrypto.zeroize(bundle.privVaultSeed)
-            com.dossiermd.security.TnoCrypto.zeroize(bundle.privVaultPrivateSeed)
+            pending.wipe()
         }
+        // The account exists from here on: its one-time recovery phrase is returned whatever the
+        // session read does, or it would be lost.
+        val session = try {
+            loadSession()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
+        return RegisterOutcome(session = session, recoveryPhrase = pending.recoveryPhrase)
     }
 
     /**
@@ -826,6 +887,132 @@ class DossierMDRepository(
                 before?.let { tokens.endCredentialChange(it, published) }
             }
         }
+    }
+
+    /**
+     * The password change of a login whose password is never sent: an OPAQUE exchange on
+     * this device proves [current], the record is rebuilt for [next] and the SAME keys are wrapped
+     * again ([com.dossiermd.security.OpaqueAccount.changePasswordFinish]); neither password leaves
+     * the device. [secondFactor] gives the enrolled factor right before the finish, which answers
+     * with this device's replacement pair (published through the fence, as [changePassword]). A
+     * `stale_credential_version` refusal (another change landed first) runs the exchange once more.
+     * Afterwards the vault is opened again with the new wraps; a failure there leaves the unlock
+     * prompt, never an error.
+     * TWIN: web lib/opaqueAccount.ts `changeOpaquePassword` ↔ iOS DossierMDRepository.changeOpaquePassword.
+     */
+    suspend fun changeOpaquePassword(
+        email: String,
+        current: String,
+        next: String,
+        secondFactor: suspend () -> com.dossiermd.ui.SecondFactor,
+    ): Unit = credentialChangeLock.withLock {
+        suspend fun attempt() {
+            val (vaultKeys, prepared) = beforeChange(com.dossiermd.security.OpaqueAccount.PASSWORD_CHANGE_NOT_PREPARED) {
+                val vaultKeys = api.vaultKeys()
+                if (vaultKeys.has_secret_key) throw com.dossiermd.security.OpaqueAccount.Refusal(com.dossiermd.security.OpaqueAccount.SECRET_KEY_UNAVAILABLE)
+                vaultKeys to withContext(Dispatchers.Default) {
+                    com.dossiermd.security.OpaqueAccount.changePasswordFinish(email, current, next, null, vaultKeys) { ke1, blinded ->
+                        kotlinx.coroutines.runBlocking { api.opaqueChangePasswordStart(OpaqueChangePasswordStartIn(ke1, blinded)) }
+                    }
+                }
+            }
+            val (finish, credential) = prepared
+            try {
+                val factor = secondFactor()
+                val body = finish.copy(totp_code = factor.totpCode, passkey_handle = factor.passkey?.handle, passkey_assertion = factor.passkey?.assertion)
+                withContext(kotlinx.coroutines.NonCancellable + Dispatchers.IO) {
+                    val before = tokens.refreshOwner()
+                    before?.let(tokens::beginCredentialChange)
+                    var published = false
+                    try {
+                        val r = kotlinx.coroutines.withTimeoutOrNull(OfflinePolicy.FORM_WRITE_DEADLINE_MS) { api.opaqueChangePasswordFinish(body) }
+                            ?: throw java.io.InterruptedIOException("change-password timed out")
+                        if (!r.isSuccessful) throw retrofit2.HttpException(r)
+                        val pair = r.body()
+                        if (pair == null || pair.access_token.isNullOrBlank() || pair.refresh_token.isNullOrBlank()) {
+                            throw IOException("change-password answer carried no tokens")
+                        }
+                        published = before != null && tokens.publishCredentialPair(before, pair)
+                    } finally {
+                        before?.let { tokens.endCredentialChange(it, published) }
+                    }
+                    runCatching {
+                        com.dossiermd.security.VaultCustody.unlockFromVaultKeys(
+                            vaultKeys.copy(wrapped_user_keys = finish.wrapped_user_keys, wrapped_vk_journal = finish.wrapped_vk_journal),
+                            credential.muk,
+                            context = appContext,
+                            appLockEnabled = tokens.biometricEnabled() || tokens.pinLockEnabled(),
+                        )
+                        onVaultUnlocked()
+                    }
+                }
+            } finally {
+                com.dossiermd.security.TnoCrypto.zeroize(credential.muk)
+            }
+        }
+        try {
+            attempt()
+        } catch (e: retrofit2.HttpException) {
+            if (e.code() != 409 || com.dossiermd.ui.httpDetailCode(e) != "stale_credential_version") throw e
+            attempt()
+        }
+    }
+
+    /**
+     * Send an email change for a login whose password is never sent: the proof and the rebuilt
+     * record ([com.dossiermd.security.OpaqueAccount.emailChange]) where the password was, and the
+     * address in its stored form, which the record is built for.
+     * TWIN: web lib/opaqueAccount.ts `opaqueEmailChangeFields` ↔ iOS DossierMDRepository.opaqueEmailChange.
+     */
+    suspend fun opaqueEmailChange(email: String, body: ChangeEmailRequest): retrofit2.Response<ChangeEmailStartOut> {
+        val newEmail = com.dossiermd.security.OpaqueAccount.storedEmail(body.new_email)
+        val change = beforeChange(com.dossiermd.security.OpaqueAccount.EMAIL_CHANGE_NOT_PREPARED) {
+            val vaultKeys = api.vaultKeys()
+            if (vaultKeys.has_secret_key) throw com.dossiermd.security.OpaqueAccount.Refusal(com.dossiermd.security.OpaqueAccount.SECRET_KEY_UNAVAILABLE)
+            withContext(Dispatchers.Default) {
+                com.dossiermd.security.OpaqueAccount.emailChange(email, newEmail, body.current_password, null, vaultKeys) { ke1, blinded ->
+                    kotlinx.coroutines.runBlocking { api.opaqueReauthStart(OpaqueProofStartIn(ke1, blinded)) }
+                }
+            }
+        }
+        return api.changeEmail(
+            body.copy(
+                new_email = newEmail,
+                current_password = "",
+                opaque_ceremony_id = change.proof.ceremonyId,
+                opaque_ke3 = change.proof.ke3,
+                opaque_rebind = change.rebind,
+            ),
+        )
+    }
+
+    /**
+     * The steps of a password or email change before anything is changed. Their failures say so:
+     * a wrong current password reads as the server's own 400 (as for every other form), and
+     * anything else is [notPrepared], never "we couldn't confirm the change".
+     * TWIN: web lib/opaqueAccount.ts (`PASSWORD_CHANGE_NOT_PREPARED`) ↔ iOS
+     * DossierMDRepository.beforeChange.
+     */
+    private suspend fun <T> beforeChange(notPrepared: String, steps: suspend () -> T): T = try {
+        steps()
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (e: com.dossiermd.security.OpaqueAccount.Refusal) {
+        throw e
+    } catch (_: com.dossiermd.security.OpaqueAccount.WrongPasswordException) {
+        throw retrofit2.HttpException(
+            retrofit2.Response.error<Any>(
+                400,
+                com.google.gson.JsonObject().apply { addProperty("detail", com.dossiermd.security.OpaqueAccount.WRONG_CURRENT_PASSWORD) }
+                    .toString().toResponseBody("application/json".toMediaType()),
+            ),
+        )
+    } catch (e: retrofit2.HttpException) {
+        // DossierMD's own wait (429/503) keeps its retry handling; any other refusal is "not prepared".
+        if (e.code() == 429 || e.code() == 503) throw e
+        throw com.dossiermd.security.OpaqueAccount.Refusal(notPrepared)
+    } catch (_: Exception) {
+        throw com.dossiermd.security.OpaqueAccount.Refusal(notPrepared)
     }
 
     // ONE serial slot for every change that replaces this login's session: password and factor
@@ -2276,7 +2463,6 @@ class DossierMDRepository(
     /** Reissue this unit's recovery phrase (owner/admin, re-authed with the current login
      *  password). Returns the fresh 24-word phrase ONCE; the previous phrase is invalidated. */
     suspend fun reissueRecoveryPhrase(familyId: String, password: String): String {
-        if (zeroKnowledgeAccount()) throw IllegalStateException(com.dossiermd.security.VaultCustody.ZERO_KNOWLEDGE_UNAVAILABLE)
         return api.reissueRecoveryPhrase(familyId, RecoveryReissueRequest(password)).recovery_phrase
     }
 
@@ -2415,6 +2601,8 @@ class DossierMDRepository(
                         // The upsert rewrites the flag too, so carry "Keep private" across or an
                         // imported day silently loses its opt-out (iOS already does).
                         exclude_from_processing = prev?.exclude_from_processing ?: false,
+                        // Replace only the version read above; a day changed since is refused.
+                        expected_updated_at = prev?.updated_at,
                     ),
                 )
                 imported++

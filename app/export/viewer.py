@@ -358,7 +358,7 @@ VIEWER_DATASETS: dict[str, DatasetSpec] = {
     # it (falling back to the frequency's legacy schedule for archives that predate it).
     "supplements": DatasetSpec("supplements", SupplementOut),
     "supplement_intakes": DatasetSpec("supplement_intakes", SupplementIntakeOut),
-    "cycle_logs": DatasetSpec("cycle_logs", CycleLogOut),
+    "cycle_logs": DatasetSpec("cycle_logs", CycleLogOut, lenient_fields=frozenset({"updated_at"})),
     "workouts": DatasetSpec("workouts", WorkoutSessionOut, adapt=_adapt_workouts),
     "workout_routines": DatasetSpec("workout_routines", RoutineOut),
     "workout_plans": DatasetSpec("workout_plans", WorkoutPlanOut),

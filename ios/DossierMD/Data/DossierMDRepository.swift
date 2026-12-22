@@ -523,8 +523,10 @@ final class DossierMDRepository: @unchecked Sendable {
         try await rawApi.exchangeSigninLink(body)
     }
 
+    /// A finished sign-up. `session` is nil when the account was made but the session could not be
+    /// read yet: the recovery phrase is still shown, and the session is read again afterwards.
     struct OpaqueRegisterOutcome {
-        let session: Session
+        let session: Session?
         let recoveryPhrase: String
     }
 
@@ -584,11 +586,27 @@ final class DossierMDRepository: @unchecked Sendable {
         )
     }
 
-    /// Sign-up ALWAYS uses OPAQUE (`/auth/opaque/register/start` -> `/finish`).
-    /// Generates vault keys, wraps `wrapped_user_keys` & `wrapped_vk_journal`, produces a one-time
-    /// 24-word recovery phrase, and seals C2 v4 recovery escrow (unless `strictTno`) after verifying
-    /// `pub_recovery` against the server-key pin.
-    func opaqueRegister(
+    /// A sign-up between its two halves: the finish body, built and held in memory only, waiting
+    /// for the code DossierMD emails. A wrong code may be tried again on the same ceremony.
+    /// TWIN: Android data/DossierMDRepository.kt `PendingSignup`.
+    final class PendingSignup {
+        let email: String
+        let needsCode: Bool
+        fileprivate let built: VaultCustody.OpaqueRegistrationFinishResult
+        fileprivate let userId: String
+        fileprivate init(email: String, needsCode: Bool, built: VaultCustody.OpaqueRegistrationFinishResult, userId: String) {
+            self.email = email
+            self.needsCode = needsCode
+            self.built = built
+            self.userId = userId
+        }
+    }
+
+    /// The first half of a sign-up: make the account's keys and recovery phrase on this device
+    /// (`/auth/opaque/register/start`), seal C2 v4 recovery escrow (unless `strictTno`) after
+    /// verifying `pub_recovery` against the server-key pin, and build the finish body. The
+    /// password never leaves the device. TWIN: Android `startSignup`, web lib/tnoAuth.ts.
+    func startSignup(
         email: String,
         password: String,
         displayName: String,
@@ -597,7 +615,7 @@ final class DossierMDRepository: @unchecked Sendable {
         acceptance: AccountAcceptanceRequest,
         secretKey: String? = nil,
         strictTno: Bool = false
-    ) async throws -> OpaqueRegisterOutcome {
+    ) async throws -> PendingSignup {
         let cleanEmail = email.trimmingCharacters(in: .whitespacesAndNewlines)
         let cleanSk = secretKey?.trimmingCharacters(in: .whitespacesAndNewlines)
         let activeSk = (cleanSk?.isEmpty == false) ? cleanSk : nil
@@ -624,26 +642,61 @@ final class DossierMDRepository: @unchecked Sendable {
             strictTno: strictTno,
             baseURL: rawApi.resolvedBaseURL
         )
-        let pair = try await rawApi.opaqueRegisterFinish(built.finishIn)
+        return PendingSignup(email: cleanEmail, needsCode: startOut.verification_required == true,
+                             built: built, userId: startOut.user_id)
+    }
+
+    /// The second half: send the finish body with the emailed code, then save the session and
+    /// store the keys made in ``startSignup``. TWIN: Android `finishSignup`.
+    func finishSignup(_ pending: PendingSignup, emailCode: String?) async throws -> OpaqueRegisterOutcome {
+        var finishIn = pending.built.finishIn
+        finishIn.email_code = emailCode.map(normalizeCode)
+        let pair = try await rawApi.opaqueRegisterFinish(finishIn)
         try tokens.save(pair)
         VaultCustody.markZeroKnowledgeSession()
         let lockEnabled = tokens.biometricEnabled() || tokens.pinLockEnabled()
         let epochOut = try? await rawApi.vaultEpoch()
         let epoch = epochOut.flatMap { VaultCustody.parseEpochDict($0.epoch) }
         try VaultCustody.storeBundles(
-            [built.bundle],
+            [pending.built.bundle],
             epoch: epoch,
             appLockEnabled: lockEnabled,
             baseURL: rawApi.resolvedBaseURL
         )
         VaultCustody.storeJournalKey(
-            startOut.user_id,
-            vkJournal: built.vkJournal,
+            pending.userId,
+            vkJournal: pending.built.vkJournal,
             persistWrap: true,
             appLockEnabled: lockEnabled
         )
-        let session = try await loadSession()
-        return OpaqueRegisterOutcome(session: session, recoveryPhrase: built.recoveryPhrase)
+        // The account exists from here on: its one-time recovery phrase is returned whatever the
+        // session read does, or it would be lost. TWIN: Android `finishSignup`.
+        let session: Session?
+        do {
+            session = try await loadSession()
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            session = nil
+        }
+        return OpaqueRegisterOutcome(session: session, recoveryPhrase: pending.built.recoveryPhrase)
+    }
+
+    /// Both halves at once, for a server that asks for no emailed code.
+    func opaqueRegister(
+        email: String,
+        password: String,
+        displayName: String,
+        familyName: String,
+        country: String,
+        acceptance: AccountAcceptanceRequest,
+        secretKey: String? = nil,
+        strictTno: Bool = false
+    ) async throws -> OpaqueRegisterOutcome {
+        let pending = try await startSignup(email: email, password: password, displayName: displayName,
+                                            familyName: familyName, country: country, acceptance: acceptance,
+                                            secretKey: secretKey, strictTno: strictTno)
+        return try await finishSignup(pending, emailCode: nil)
     }
 
     /// The vault could not be unlocked after DossierMD accepted the sign-in: the key bundle could
@@ -1074,6 +1127,108 @@ final class DossierMDRepository: @unchecked Sendable {
     /// Twin: Android `DossierMDRepository.changePassword` / `changePasswordLock`.
     func changePassword(_ body: ChangePasswordRequest, deadline: TimeInterval = OfflinePolicy.formWriteDeadline) async throws {
         try await runCredentialChange { [self] in try await changePasswordNow(body, deadline: deadline) }
+    }
+
+    /// The password change of a login whose password is never sent: an OPAQUE exchange
+    /// on this device proves `current`, the record is rebuilt for `next` and the SAME keys are
+    /// wrapped again (`OpaqueAccount.changePasswordFinish`); neither password leaves the device.
+    /// `secondFactor` gives the enrolled factor right before the finish, which answers with this
+    /// device's replacement pair (published through the fence, as `changePassword`). A
+    /// `stale_credential_version` refusal runs the exchange once more. Afterwards the vault is
+    /// opened again with the new wraps; a failure there leaves the unlock prompt, never an error.
+    /// TWIN: Android DossierMDRepository.changeOpaquePassword ↔ web lib/opaqueAccount.ts `changeOpaquePassword`.
+    func changeOpaquePassword(
+        email: String, current: String, next: String,
+        secondFactor: @escaping @Sendable () async throws -> SecondFactor
+    ) async throws {
+        try await runCredentialChange { [self] in
+            do {
+                try await changeOpaquePasswordNow(email: email, current: current, next: next, secondFactor: secondFactor)
+            } catch let error as ApiError {
+                guard case .http(409, _, _, _, _) = error, errorDetailCode(error) == "stale_credential_version" else { throw error }
+                try await changeOpaquePasswordNow(email: email, current: current, next: next, secondFactor: secondFactor)
+            }
+        }
+    }
+
+    private func changeOpaquePasswordNow(
+        email: String, current: String, next: String,
+        secondFactor: () async throws -> SecondFactor
+    ) async throws {
+        let (vaultKeys, built, credential) = try await beforeChange(OpaqueAccount.passwordChangeNotPrepared) { [api] () async throws -> (VaultKeysOut, OpaqueChangePasswordFinishIn, OpaqueAccount.Credential) in
+            let vaultKeys = try await api.vaultKeys()
+            if vaultKeys.has_secret_key { throw OpaqueAccount.Refusal(message: OpaqueAccount.secretKeyUnavailable) }
+            let (built, credential) = try await OpaqueAccount.changePasswordFinish(
+                email: email, currentPassword: current, newPassword: next, secretKey: nil, vaultKeys: vaultKeys
+            ) { ke1, blinded in
+                try await api.opaqueChangePasswordStart(OpaqueChangePasswordStartIn(ke1: ke1, blinded_element: blinded))
+            }
+            return (vaultKeys, built, credential)
+        }
+        let factor = try await secondFactor()
+        var finish = built
+        finish.totp_code = factor.totpCode
+        finish.passkey_handle = factor.passkey?.handle
+        finish.passkey_assertion = factor.passkey?.assertion
+        let before = tokens.refreshOwner()
+        if let before { tokens.beginCredentialChange(before) }
+        var published = false
+        defer { if let before { tokens.endCredentialChange(before, published: published) } }
+        let pair = try await api.opaqueChangePasswordFinish(finish)
+        if let before { published = try await tokens.publishCredentialPair(before: before, pair: pair) }
+        var rewrapped = vaultKeys
+        rewrapped.wrapped_user_keys = finish.wrapped_user_keys
+        rewrapped.wrapped_vk_journal = finish.wrapped_vk_journal
+        if (try? VaultCustody.unlockFromVaultKeys(
+            rewrapped, muk: credential.muk, appLockEnabled: tokens.biometricEnabled() || tokens.pinLockEnabled(),
+            baseURL: rawApi.resolvedBaseURL
+        )) != nil {
+            onVaultUnlocked()
+        }
+    }
+
+    /// Send an email change for a login whose password is never sent: the proof and the rebuilt
+    /// record (`OpaqueAccount.emailChange`) where the password was, and the address in its stored
+    /// form, which the record is built for.
+    /// TWIN: Android DossierMDRepository.opaqueEmailChange ↔ web lib/opaqueAccount.ts `opaqueEmailChangeFields`.
+    func opaqueEmailChange(email: String, _ body: ChangeEmailRequest) async throws -> ChangeEmailStartOut? {
+        let newEmail = OpaqueAccount.storedEmail(body.new_email)
+        let (proof, rebind) = try await beforeChange(OpaqueAccount.emailChangeNotPrepared) { [api] () async throws -> (OpaqueAccount.Proof, OpaqueRebindRequest) in
+            let vaultKeys = try await api.vaultKeys()
+            if vaultKeys.has_secret_key { throw OpaqueAccount.Refusal(message: OpaqueAccount.secretKeyUnavailable) }
+            return try await OpaqueAccount.emailChange(
+                email: email, newEmail: newEmail, password: body.current_password, secretKey: nil, vaultKeys: vaultKeys
+            ) { ke1, blinded in
+                try await api.opaqueReauthStart(OpaqueProofStartIn(ke1: ke1, blinded_element: blinded))
+            }
+        }
+        var sent = body
+        sent.new_email = newEmail
+        sent.current_password = ""
+        sent.opaque_ceremony_id = proof.ceremonyId
+        sent.opaque_ke3 = proof.ke3
+        sent.opaque_rebind = rebind
+        return try await api.changeEmail(sent)
+    }
+
+    /// The steps of a password or email change before anything is changed. A wrong current
+    /// password keeps the server-shaped 400 (`OpaqueAccount.wrongPasswordError`) and a wait keeps
+    /// its retry; anything else is `notPrepared`, never "we couldn't confirm the change".
+    /// TWIN: Android DossierMDRepository.beforeChange ↔ web lib/opaqueAccount.ts.
+    private func beforeChange<T>(_ notPrepared: String, _ steps: () async throws -> T) async throws -> T {
+        do {
+            return try await steps()
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch let refusal as OpaqueAccount.Refusal {
+            throw refusal
+        } catch let api as ApiError where api.status == 400 && errorDetailCode(api) == OpaqueAccount.wrongCurrentPassword {
+            throw api
+        } catch let api as ApiError where api.status == 429 || api.status == 503 {
+            throw api
+        } catch {
+            throw OpaqueAccount.Refusal(message: notPrepared)
+        }
     }
 
     // ONE serial chain for every change that replaces this login's session: password and factor
@@ -2289,7 +2444,9 @@ final class DossierMDRepository: @unchecked Sendable {
                         sexual_activity: d.sexualActivity ?? prev?.sexual_activity,
                         // The upsert rewrites the whole day, so carry the "Keep private" flag over
                         // or an imported day would silently lose its Tier-2 opt-out.
-                        exclude_from_processing: prev?.exclude_from_processing
+                        exclude_from_processing: prev?.exclude_from_processing,
+                        // Replace only the version read above; a day changed since is refused.
+                        expected_updated_at: prev?.updated_at
                     )
                 )
                 imported += 1
