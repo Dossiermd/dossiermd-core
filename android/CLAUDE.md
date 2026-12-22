@@ -359,6 +359,9 @@ Calendar/Day, Reminders, Latest readings/Vitals, Readiness, **Water**, **Meds**,
 - **Ownership.** Saving slots and arming is one `ReminderPublication.commit`; `Reminders.cancelPolls`
   cancels the alarms and the retirement drain clears the slots, so sign-out, a family switch and an
   app lock leave nothing armed.
+- **Notices that are no longer due.** Each feed read takes down dose notices the feed no longer lists. A
+  sign-in cut off before its clean-up leaves `notices_to_clear`, written with the new credentials, and the
+  next start clears the notices before any action on them is accepted.
 - **Channels.** A feed row's channel comes only from `notificationChannelFor`. A new feed kind is added
   there, and a new channel goes in `CHANNELS`, which is also what the app-lock shade sweep covers.
 

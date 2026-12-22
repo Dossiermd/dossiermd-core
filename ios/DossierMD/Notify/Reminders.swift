@@ -8,6 +8,7 @@ struct ReminderPollReads: Sendable {
     var session: @Sendable (_ preferredFamilyId: String?) async throws -> Session
     var widgets: @Sendable (Session) async -> Void
     var feed: @Sendable (String) async throws -> [NotificationOut]
+    var regimen: @Sendable (String) async throws -> DoseRegimen
 }
 
 // Port of android notify/Reminders.kt (+ notify/SupplementActionReceiver.kt). Platform
@@ -118,17 +119,17 @@ enum Reminders {
 
     @MainActor private static let poller = CoalescedRun {}
 
-    @MainActor static func beginTeardown(_ tokens: TokenStore) -> ReminderRetirement {
+    @MainActor static func beginTeardown(_ tokens: TokenStore, keepingNeutralDoses: Bool = false) -> ReminderRetirement {
         // Main before session/publication, never a blocking Main hop from inside the lock.
         poller.cancel()
-        return tokens.reminderPublication.retire()
+        return tokens.reminderPublication.retire(keepingNeutralDoses: keepingNeutralDoses)
     }
 
     static func finishTeardown(_ retirement: ReminderRetirement) async { await retirement.finish() }
 
     /// Internal, not private, for `ReminderPollTests`.
     static func poll(_ repo: DossierMDRepository, lease expectedLease: ReminderLease? = nil,
-                     reads: ReminderPollReads? = nil) async {
+                     reads: ReminderPollReads? = nil, now: @Sendable () -> Date = { Date() }) async {
         // Biometric/PIN lock armed (memory wiped / cold-killed) → no usable token; no-op until the
         // next unlock repopulates the session (parity with the Android worker's hasSession guard).
         let io = reads ?? ReminderPollReads(
@@ -142,6 +143,20 @@ enum Reminders {
                     [rawApi = repo.rawApi] in try await rawApi.notifications(familyId)
                 }) else { throw URLError(.timedOut) }
                 return notes
+            },
+            regimen: { familyId in
+                guard let regimen = try await OfflinePolicy.withDeadline(OfflinePolicy.readDeadline, {
+                    [rawApi = repo.rawApi] () async throws -> DoseRegimen in
+                    let timed = try await rawApi.supplements(familyId).filter { $0.schedule?.remind == true }
+                    let members = try await timed.isEmpty ? [] : rawApi.members(familyId)
+                    let today = LocalDate.now(in: TimeZone(secondsFromGMT: 0)!)
+                    let events = try await timed.isEmpty ? [] : rawApi.events(
+                        familyId, start: today.minusDays(7).description,
+                        end: today.plusDays(DOSE_NOTICE_DAYS + 1).description)
+                    let living = members.filter { !$0.is_deceased }.map { ($0.id, $0.display_name) }
+                    return DoseRegimen(supplements: timed, reminders: events, living: Dictionary(living, uniquingKeysWith: { a, _ in a }))
+                }) else { throw URLError(.timedOut) }
+                return regimen
             }
         )
         let publication = repo.tokens.reminderPublication
@@ -167,19 +182,147 @@ enum Reminders {
         // the app is known offline it answers from the snapshot without asking at all — so the poll
         // posted reminders from a stale list (one read on another device since came back as new) and
         // raised the offline banner from a poll. Twin: Android ReminderWorker (`repo.rawApi`).
+        let heldBefore = Set((publication.scheduledDoses(lease: lease) ?? [:]).filter(\.value.takenDown).map { $0.key })
+        let queuedBefore = await repo.offlineQueue()?.snapshot() ?? []
         guard let notes = try? await io.feed(lease.scope.familyId) else { return }
         guard !Task.isCancelled, publication.isCurrent(lease),
               let shown = publication.shownNotificationIds(lease: lease) else { return }
         let fresh = notes.filter { !$0.read && !shown.contains($0.id) }
-        guard !fresh.isEmpty else { return }
+        let pending = Set(await publication.pendingRequests().map(\.identifier))
         for n in fresh {
-            guard !Task.isCancelled, publication.isCurrent(lease) else { return }
-            let request = notificationRequest(n, familyId: lease.scope.familyId,
-                                              lockArmed: repo.tokens.biometricEnabled() || repo.tokens.pinLockEnabled(),
-                                              ownerStamp: lease.requestOwnerStamp)
-            _ = await publication.publish(request, lease: lease, recordShown: true)
+            guard !Task.isCancelled, let scheduled = publication.scheduledDoses(lease: lease) else { return }
+            if let slot = doseNoticeId(n) {
+                // The system already showed this dose at its time: never a second notice.
+                if doseWasShown(slot, scheduled: scheduled, pending: pending, now: now()) { continue }
+                // Logged here. Held back, not marked shown: [reconcileDoses] posts it if that log fell through.
+                if let dose = scheduled[slot], dose.takenDown || doseCovered(slot, dose, by: queuedBefore, familyId: lease.scope.familyId) { continue }
+                // Listed while still waiting here (this phone's clock runs behind): the feed's goes out.
+                if pending.contains(slot) { publication.remove([slot], lease: lease) }
+            }
+            await postRow(repo, n, lease: lease)
             guard !Task.isCancelled, publication.isCurrent(lease) else { return }
         }
+        // Best effort: when this read fails, what is already scheduled stands.
+        let regimen = try? await io.regimen(lease.scope.familyId)
+        // Read after the regimen: a dose sent in between must not count twice.
+        let queued = await repo.offlineQueue()?.snapshot() ?? []
+        await reconcileDoses(repo, lease: lease, feed: notes, regimen: regimen, queued: queued, queuedBefore: queuedBefore,
+                             heldBefore: heldBefore, clock: now)
+    }
+
+    private static func postRow(_ repo: DossierMDRepository, _ n: NotificationOut, lease: ReminderLease) async {
+        let request = notificationRequest(n, familyId: lease.scope.familyId,
+                                          lockArmed: repo.tokens.biometricEnabled() || repo.tokens.pinLockEnabled(),
+                                          ownerStamp: lease.requestOwnerStamp)
+        _ = await repo.tokens.reminderPublication.publish(request, lease: lease, recordShown: true)
+    }
+
+    /// Take down dose notices that are no longer due, and bring the scheduled doses in line with the
+    /// regimen: logged, paused, ended, deleted or retimed ones go, the coming ones are scheduled.
+    private static func reconcileDoses(_ repo: DossierMDRepository, lease: ReminderLease, feed: [NotificationOut],
+                                       regimen: DoseRegimen?, queued: [OfflineQueue.PendingWrite],
+                                       queuedBefore: [OfflineQueue.PendingWrite], heldBefore: Set<String>,
+                                       clock: @Sendable () -> Date) async {
+        let now = clock()
+        let publication = repo.tokens.reminderPublication
+        publication.forgetDoses(before: now.addingTimeInterval(-2 * 86400), lease: lease)
+        let delivered = await publication.deliveredRequests()
+        let pending = await publication.pendingRequests().filter { isDoseNoticeId($0.identifier) }
+        guard !Task.isCancelled, let scheduled = publication.scheduledDoses(lease: lease) else { return }
+
+        let since = now.addingTimeInterval(-DOSE_FEED_GRACE)
+        let due = regimen.map { upcomingDoseSlots($0, now: now, from: .distantPast) }
+        let slots = due.map { $0.filter { $0.at >= since } }
+        // A slot still to come counts too: its notice may go out while this runs.
+        let recent = slots.map { $0.map(\.id) }
+            ?? scheduled.filter { $0.value.atMs > Int64(since.timeIntervalSince1970 * 1000) }.map { $0.key }
+        let onScreen = delivered.filter {
+            isDoseNoticeId($0.identifier) || $0.content.userInfo["supplement_id"] != nil
+        }.map(\.identifier)
+        publication.remove(staleDoseNotices(onScreen, feed: feed, recent: Set(recent)), lease: lease)
+
+        guard let due, let slots else { return }
+        let lockArmed = repo.tokens.biometricEnabled() || repo.tokens.pinLockEnabled()
+        // Taken down for a log that was undone or refused: still due, so it reminds again. One logged or
+        // sent while this poll read the server may be missing from both; the poll after that send decides.
+        let sent = queuedBefore.filter { old in !queued.contains { $0.idempotencyKey == old.idempotencyKey && $0.confirmedId == nil } }
+        let undone = Set(due.filter {
+            heldBefore.contains($0.id) && scheduled[$0.id]?.takenDown == true
+                && !doseCovered($0.id, $0.scheduled(neutral: lockArmed), by: queued + sent, familyId: lease.scope.familyId)
+        }.map(\.id))
+        publication.forget(Array(undone), lease: lease)
+        for row in feed where !row.read && doseNoticeId(row).map(undone.contains) == true {
+            await postRow(repo, row, lease: lease)
+        }
+        let covered = Set(slots.filter {
+            doseCovered($0.id, $0.scheduled(neutral: lockArmed), by: queued, familyId: lease.scope.familyId)
+        }.map(\.id))
+        publication.takeDown(Array(covered), lease: lease)
+        let open = slots.filter {
+            !covered.contains($0.id) && (scheduled[$0.id]?.takenDown != true || undone.contains($0.id))
+        }
+        let wanted = dosesToSchedule(open, listed: Set(feed.compactMap { doseNoticeId($0) }), now: now)
+        let wantedIds = Set(wanted.map(\.id))
+        publication.remove(pending.map(\.identifier).filter { !wantedIds.contains($0) && !covered.contains($0) }, lease: lease)
+        let waiting = Dictionary(pending.map { ($0.identifier, $0) }, uniquingKeysWith: { a, _ in a })
+        for slot in wanted {
+            guard !Task.isCancelled, publication.isCurrent(lease) else { return }
+            // Gone out since this poll began: never a second one, and never a time already past.
+            if onScreen.contains(slot.id) || slot.at <= clock() { continue }
+            let lockArmed = repo.tokens.biometricEnabled() || repo.tokens.pinLockEnabled()
+            let request = doseRequest(slot, familyId: lease.scope.familyId, lockArmed: lockArmed,
+                                      ownerStamp: lease.requestOwnerStamp)
+            let dose = slot.scheduled(neutral: lockArmed)
+            if scheduled[slot.id] == dose, let old = waiting[slot.id], sameNotice(old.content, request.content) { continue }
+            _ = await publication.publish(request, lease: lease, recordShown: false, dose: dose)
+        }
+    }
+
+    /// A dose was just logged on this phone. It may not reach the server for a while, so its scheduled
+    /// notice is taken down now.
+    static func doseLogged(_ repo: DossierMDRepository) async {
+        let publication = repo.tokens.reminderPublication
+        guard let lease = publication.capture(), let queued = await repo.offlineQueue()?.snapshot(),
+              let scheduled = publication.scheduledDoses(lease: lease) else { return }
+        publication.takeDown(scheduled.filter {
+            doseCovered($0.key, $0.value, by: queued, familyId: lease.scope.familyId)
+        }.map { $0.key }, lease: lease)
+    }
+
+    /// Snoozed on this phone: its notice goes now, and the feed's is posted when the snooze ends.
+    static func snoozed(_ repo: DossierMDRepository, _ n: NotificationOut) {
+        let publication = repo.tokens.reminderPublication
+        guard let lease = publication.capture() else { return }
+        publication.remove([n.id] + [doseNoticeId(n)].compactMap { $0 }, lease: lease)
+    }
+
+    /// The notice the feed would post for this dose, handed to the system for its time. With an app
+    /// lock armed it has no "✓ Taken": the app is almost always locked again by then, and a tap that
+    /// can't be served would take the reminder with it.
+    static func doseRequest(_ slot: DoseSlot, familyId: String, lockArmed: Bool,
+                            ownerStamp: String) -> UNNotificationRequest {
+        let row = NotificationOut(id: slot.id, member_id: slot.memberId, member_name: slot.memberName,
+                                  due_on: slot.day, event_type: "supplement", supplement_id: slot.supplementId,
+                                  title: slot.title, scheduled_for: slot.day)
+        let notice = notificationRequest(row, familyId: familyId, lockArmed: lockArmed, ownerStamp: ownerStamp)
+        let content = UNMutableNotificationContent()
+        content.title = notice.content.title
+        content.body = notice.content.body
+        content.sound = notice.content.sound
+        content.userInfo = notice.content.userInfo
+        content.categoryIdentifier = lockArmed ? "" : notice.content.categoryIdentifier
+        // An exact instant: the phone changing time zone doesn't move it.
+        var utc = Calendar(identifier: .gregorian)
+        utc.timeZone = TimeZone(secondsFromGMT: 0)!
+        let at = utc.dateComponents([.calendar, .timeZone, .year, .month, .day, .hour, .minute, .second], from: slot.at)
+        return UNNotificationRequest(identifier: slot.id, content: content,
+                                     trigger: UNCalendarNotificationTrigger(dateMatching: at, repeats: false))
+    }
+
+    private static func sameNotice(_ a: UNNotificationContent, _ b: UNNotificationContent) -> Bool {
+        a.title == b.title && a.body == b.body && a.categoryIdentifier == b.categoryIdentifier
+            && a.interruptionLevel == b.interruptionLevel && (a.sound == nil) == (b.sound == nil)
+            && a.userInfo as NSDictionary == b.userInfo as NSDictionary
     }
 
     /// Request notification authorization lazily the first time we post (ios/PORTING.md: no
@@ -211,6 +354,12 @@ enum Reminders {
         content.threadIdentifier = request.content.threadIdentifier
         content.sound = nil
         content.interruptionLevel = .passive
+        if keepTrigger, isDoseNoticeId(request.identifier) {
+            // Not shown yet: it still has to alert at its time, as [doseRequest] with a lock armed.
+            content.sound = .default
+            content.interruptionLevel = .active
+            content.categoryIdentifier = ""
+        }
         return UNNotificationRequest(identifier: request.identifier, content: content,
                                      trigger: keepTrigger ? request.trigger : nil)
     }
@@ -230,10 +379,11 @@ enum Reminders {
                 }
             }
             let requests = await publication.pendingRequests()
-            guard publication.isCurrent(lease), !Task.isCancelled else { return }
+            guard !Task.isCancelled, let scheduled = publication.scheduledDoses(lease: lease) else { return }
             for request in requests {
                 if let replacement = neutralReminderRequest(request, keepTrigger: true, currentOwnerStamp: lease.requestOwnerStamp) {
-                    _ = await publication.publish(replacement, lease: lease, recordShown: false)
+                    let dose = scheduled[request.identifier].map { ScheduledDose(atMs: $0.atMs, neutral: true, cover: $0.cover, zone: $0.zone) }
+                    _ = await publication.publish(replacement, lease: lease, recordShown: false, dose: dose)
                 }
             }
         }
@@ -328,13 +478,14 @@ enum Reminders {
     /// background-launched app awake for, and ends it over — waits that long plus a local queue
     /// write, never on a stalled connection.
     static func logTakenAction(
-        _ repo: DossierMDRepository, familyId: String, supplementId: String, idempotencyKey: String = UUID().uuidString
+        _ repo: DossierMDRepository, familyId: String, supplementId: String, dueOn: String? = nil,
+        idempotencyKey: String = UUID().uuidString
     ) async -> Bool {
         guard WidgetSnapshotStore.read().appCanWrite(lockArmed: repo.tokens.biometricEnabled() || repo.tokens.pinLockEnabled(),
                                                      hasSession: repo.hasSession()) else { return false }
         do {
             _ = try await repo.logSupplementIntake(
-                familyId, supplementId, SupplementIntakeCreate(source: "manual"), headless: true,
+                familyId, supplementId, takenIntake(dueOn: dueOn, now: Date()), headless: true,
                 idempotencyKey: idempotencyKey
             )
             return true
@@ -365,7 +516,8 @@ enum Reminders {
         // One key per tap, minted before the write: its capture and replay share it.
         // TWIN: Android SupplementActionReceiver.
         let idempotencyKey = UUID().uuidString
-        let recorded = await logTakenAction(repository, familyId: familyId, supplementId: supplementId, idempotencyKey: idempotencyKey)
+        let recorded = await logTakenAction(repository, familyId: familyId, supplementId: supplementId,
+                                             dueOn: reminder.content.userInfo["due_on"] as? String, idempotencyKey: idempotencyKey)
         if !recorded, publication.isCurrent(owner), case .bound(let lease) = owner {
             let quiet = reminder.content.mutableCopy() as? UNMutableNotificationContent
             quiet?.sound = nil
@@ -375,6 +527,8 @@ enum Reminders {
                                             title: reminder.content.title, body: reminder.content.body)
             quiet?.title = text.title
             quiet?.body = text.body
+            // A notice an earlier process posted now belongs to this one.
+            quiet?.userInfo["mm_reminder_owner"] = lease.requestOwnerStamp
             let content: UNNotificationContent = quiet ?? reminder.content
             _ = await publication.publish(UNNotificationRequest(identifier: reminder.identifier, content: content, trigger: nil),
                                           lease: lease, recordShown: false)

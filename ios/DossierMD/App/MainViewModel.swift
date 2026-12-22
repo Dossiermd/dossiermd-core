@@ -284,9 +284,10 @@ final class MainViewModel: ObservableObject {
     private var reminderLifecycleEpoch: UInt64 = 0
     private var reminderTeardown: ReminderRetirement?
 
-    private func beginReminderTeardown() {
+    /// [locking]: the app lock, not the end of the session (see ReminderPublication.retire).
+    private func beginReminderTeardown(locking: Bool = false) {
         reminderLifecycleEpoch &+= 1
-        reminderTeardown = Reminders.beginTeardown(repo.tokens)
+        reminderTeardown = Reminders.beginTeardown(repo.tokens, keepingNeutralDoses: locking)
     }
 
     /// A synchronous lock/ending hook starts retirement; only this join proves it completed.
@@ -793,7 +794,7 @@ final class MainViewModel: ObservableObject {
         if case .locked = credentials {
             // A prior process may have died before replacing its rich shade. No usable lease
             // exists here, so clear through the sole retirement owner before adopting the lock.
-            beginReminderTeardown()
+            beginReminderTeardown(locking: true)
             let epoch = reminderLifecycleEpoch
             await awaitReminderTeardown()
             guard !Task.isCancelled, epoch == reminderLifecycleEpoch,
@@ -1817,7 +1818,7 @@ final class MainViewModel: ObservableObject {
         unlockLifecycle.lock()
         pauseLeaveRecovery()
         stopRecovery()
-        beginReminderTeardown()
+        beginReminderTeardown(locking: true)
         repo.tokens.clearMemory()
         unlocking = false // start each lock from a clean state so the prompt/button work
         pinError = nil

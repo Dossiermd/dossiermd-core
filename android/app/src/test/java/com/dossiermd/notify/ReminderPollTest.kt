@@ -346,6 +346,65 @@ class ReminderPollTest {
         }
     }
 
+    @Test fun aDoseTheFeedNoLongerListsLeavesTheShade() = runTest {
+        ReminderPollFixture().use { f ->
+            f.runLive()
+            f.notify("appointment") // CHANNEL_REMINDERS: not this rule's
+            f.runLive()
+            assertEquals("still listed", setOf("n-$FAMILY_ID".hashCode(), "appointment".hashCode()), f.shadeIds())
+            f.offline = true
+            f.runLive()
+            assertEquals("an unread feed proves nothing", 2, f.shadeIds().size)
+            f.offline = false; f.feedEmpty = true
+            f.runLive()
+            assertEquals(setOf("appointment".hashCode()), f.shadeIds())
+            f.feedEmpty = false
+            f.runLive()
+            assertEquals("a snoozed dose comes back", 2, f.shadeIds().size)
+        }
+    }
+
+    /** A sign-in cut off before the last session's notices were cleared: the next start clears them, and
+     *  a "✓ Taken" on one of them is refused. */
+    @Test fun aSignInCutOffBeforeTheCleanupFinishesItOnTheNextStart() = runTest {
+        ReminderPollFixture().use { f ->
+            f.runLive()
+            val oldStamp = f.lease().requestOwnerStamp
+            // The clean-up is parked where the process would have died, just before the shade is cleared.
+            val release = CountDownLatch(1)
+            f.publication.delivery.beforeClear = { release.await(10, TimeUnit.SECONDS) }
+            try {
+                withContext(Dispatchers.IO) { f.tokens.save(TokenPair("access-2", "header.payload.signature-2")) }
+                assertEquals(setOf("n-$FAMILY_ID".hashCode()), f.shadeIds())
+                val next = TokenStore(f.context, apiBase = { f.api.baseUrl })
+                assertTrue(f.shadeIds().isEmpty())
+                assertTrue(next.shownNotificationIds().isEmpty())
+                assertNotNull(next.reminderIdentity())
+                assertEquals(ReminderActionOwner.Rejected, next.reminderPublication.captureActionOwner(FAMILY_ID, oldStamp))
+                assertTrue(next.reminderPublication.bind(ReminderScope("user-1", FAMILY_ID), requireNotNull(next.reminderAdoptionIdentity())))
+                assertEquals(ReminderActionOwner.Rejected, next.reminderPublication.captureActionOwner(FAMILY_ID, oldStamp))
+            } finally { release.countDown() }
+            f.finishTeardown()
+        }
+    }
+
+    /** The usual sign-in, after a sign-out: nothing is left to clear, so the next start keeps its notices. */
+    @Test fun aFinishedSignInLeavesNothingToClear() = runTest {
+        ReminderPollFixture().use { f ->
+            f.runLive()
+            TokenStore(f.context, apiBase = { f.api.baseUrl }).also {
+                assertEquals(setOf("n-$FAMILY_ID".hashCode()), f.shadeIds())
+                assertTrue(it.reminderPublication.captureActionOwner(FAMILY_ID, "earlier") is ReminderActionOwner.Unbound)
+            }
+            // Straight over a live session: its own clean-up removes the mark.
+            withContext(Dispatchers.IO) { f.tokens.save(TokenPair("access-2", "header.payload.signature-2")) }
+            f.finishTeardown()
+            f.notify("new")
+            TokenStore(f.context, apiBase = { f.api.baseUrl })
+            assertEquals(setOf("new".hashCode()), f.shadeIds())
+        }
+    }
+
     @Test fun unadoptedReplayRetainsTheRowWithoutAnOsNotice() = runTest {
         ReminderPollFixture(adopted = false).use { f ->
             f.refusedReplay()

@@ -605,6 +605,8 @@ class TokenStore(
     private val accountDisplay = stringPreferencesKey("account_display_v1")
     private val shownNotes = stringPreferencesKey("shown_notification_ids")
     private val doseSlots = stringPreferencesKey("dose_alarm_slots")
+    /** Written with a new sign-in's credentials while the last session's notices may still be on screen. */
+    private val noticesToClear = stringPreferencesKey("notices_to_clear")
     // User ids that have dismissed/finished the getting-started wizard. Keyed by
     // user so the flag doesn't leak between accounts on a shared device.
     private val gettingStartedDone = stringPreferencesKey("getting_started_dismissed")
@@ -738,9 +740,17 @@ class TokenStore(
     private var credentialDeviceLocked = false
 
     init {
-        runBlocking(Dispatchers.IO) { loadFlags() }
-        coldStartReminderIdentity = reminderIdentity()
+        val left = runBlocking(Dispatchers.IO) { loadFlags(); clearLeftNotices() }
+        coldStartReminderIdentity = if (left) null else reminderIdentity()
     }
+
+    /** True when the last process stopped between a sign-in and its notice clean-up. The clean-up runs
+     *  now, and a "✓ Taken" from one of those notices is then nobody's: it was the last session's. */
+    private suspend fun clearLeftNotices(): Boolean = runCatching {
+        if (context.dataStore.data.first()[noticesToClear] == null) return false
+        androidx.core.app.NotificationManagerCompat.from(context).cancelAll()
+        clearNoticeRecords()
+    }.let { true }
 
     // TWIN: iOS credentialFailureMessage. Only an explicit device-lock error promises unlock.
     fun credentialFailureMessage(): String = lockedSession {
@@ -793,7 +803,7 @@ class TokenStore(
 
     // Caller holds the mutation lock on IO. No memory acknowledgement before this returns.
     private suspend fun writeCredentials(stored: StoredCredentials, durableTransition: () -> Unit = {},
-        clearDeadline: Boolean = false, clearAccountDisplay: Boolean = false): String {
+        clearDeadline: Boolean = false, clearAccountDisplay: Boolean = false, noticesLeft: Boolean = false): String {
         val raw = stored.encode()
         try {
             beforeCredentialWrite()
@@ -804,6 +814,7 @@ class TokenStore(
                     it[credentialKey] = raw; removeLegacy(it)
                     if (clearDeadline) { it.remove(lockDueAt); it.remove(widgetLockDeadline) }
                     if (clearAccountDisplay) { it.remove(accountDisplay); it.remove(accountTimeZone); it.remove(doseSlots) }
+                    if (noticesLeft) it[noticesToClear] = "true"
                 }
                 durableTransition()
             }
@@ -1101,7 +1112,9 @@ class TokenStore(
             runCatching { com.dossiermd.notify.GpsRecorderService.stop(context) }
             reminderPublication.retire()
             retireDurableIdentity()
-        }, clearAccountDisplay = true)
+        }, clearAccountDisplay = true,
+            // A finished retirement cleared them already, and no other clean-up would remove the mark.
+            noticesLeft = reminderPublication.currentRetirement?.isFinished != true)
         record = next; installedItem = raw
         credentialsLoaded = true; credentialsUnavailable = false
         biometricMode = false; pinMode = false
@@ -1843,7 +1856,15 @@ class TokenStore(
         prefs[shownNotes] = (current + ids).distinct().takeLast(500).joinToString(",")
     }.let { }
 
+    suspend fun removeShownNotificationIds(ids: Collection<String>) = editPrefs { prefs ->
+        prefs[shownNotes] = prefs[shownNotes].orEmpty().split(",").filter { it.isNotBlank() && it !in ids }.joinToString(",")
+    }.let { }
+
     internal suspend fun clearShownNotificationIds() = editPrefs { it.remove(shownNotes) }.let { }
+
+    /** Everything recorded about the notices of a session that has left the screen. */
+    internal suspend fun clearNoticeRecords() =
+        editPrefs { it.remove(shownNotes); it.remove(doseSlots); it.remove(noticesToClear) }.let { }
 
     /** The coming dose times the alarms are armed from (notify/DoseAlarms.kt): times and item ids,
      *  never a name. Dropped with the reminder owner and by every new sign-in. */
