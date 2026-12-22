@@ -1025,7 +1025,7 @@ describe("Idempotency-Key on creates", () => {
     ["createRecord", () => api.createRecord("fam", { member_id: "m1", record_type: "note", title: "t" }, opts)],
     ["addSupplement", () => api.addSupplement("fam", { member_id: "m1", name: "D3" }, opts)],
     ["createEvent", () => api.createEvent("fam", { title: "x" }, opts)],
-    ["resolveEvent", () => api.resolveEvent("fam", "e1", "completed", opts)],
+    ["resolveEvent", () => api.resolveEvent("fam", "e1", "completed", "2026-09-01", opts)],
     ["createImmunization", () => api.createImmunization("fam", { member_id: "m1" }, opts)],
     [
       "uploadDocument",

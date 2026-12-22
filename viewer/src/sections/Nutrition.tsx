@@ -15,6 +15,7 @@ import { FoodNutrientReference } from "@/components/FoodNutrientReference";
 import { MacroBar } from "@/components/MacroBar";
 import { MeasurementChart } from "@/components/MeasurementChart";
 import { StatCard } from "@/components/StatCard";
+import { EmptyState } from "@/components/ui/feedback";
 import { effectiveTargets } from "@/lib/dri";
 import {
   ALL_NUTRIENT_KEYS,
@@ -71,7 +72,7 @@ export function Nutrition() {
   const units = (boot?.viewer_context?.family_settings.nutrition_units ??
     "metric") as NutritionUnits;
   const targets = useMemo(() => effectiveTargets(goal, country), [goal, country]);
-  const showMember = memberId == null && members.length > 1;
+  const showMember = memberId == null && members.length !== 1;
   // Never sum several people's diets into one day, nor read one person's goal for
   // another — "everyone" partitions by person before any total, goal or assessment.
   const days = useMemo(() => groupByDay(entries, showMember), [entries, showMember]);
@@ -134,7 +135,7 @@ export function Nutrition() {
             </div>
           </section>
 
-          <GoalsTable goal={goal} targets={targets} />
+          {!showMember && <GoalsTable goal={goal} targets={targets} />}
           <MealPresets presets={presets} />
         </div>
       )}
@@ -167,11 +168,14 @@ const TREND_WINDOWS = [
  */
 export function NutritionTrends() {
   const boot = useBoot();
-  const { memberId } = useMemberScope();
+  const { memberId, members, status: membersStatus } = useMemberScope();
   const { rows: entries, status } = useMemberRows("food_entries", memberId);
   const { rows: goals } = useMemberRows("nutrition_goals", memberId);
   const [windowDays, setWindowDays] = useState(30);
   const [metric, setMetric] = useState<keyof Nutrients>("calories");
+  // Every figure below is one person's diary against that person's own targets, so "Everyone"
+  // asks for a person instead of adding several people's food together.
+  const everyone = memberId == null && members.length > 1;
 
   const goal = goals[0] as NutritionGoal | undefined;
   const country = boot?.viewer_context?.user.country ?? null;
@@ -206,8 +210,8 @@ export function NutritionTrends() {
     [avgValues, targets],
   );
   const chartData = useMemo(
-    () => nutritionChartData(days, metric, memberId ?? "family"),
-    [days, metric, memberId],
+    () => nutritionChartData(days, metric, memberId ?? members[0]?.id ?? ""),
+    [days, metric, memberId, members],
   );
   const cons = useMemo(() => consistency(days, targets, "calories"), [days, targets]);
 
@@ -224,6 +228,20 @@ export function NutritionTrends() {
           loading="Loading the diary…"
           title="No food diary in this archive"
           description="Log food in the app to see calorie and macro trends here."
+        />
+      ) : members.length === 0 ? (
+        <SectionEmpty
+          status={membersStatus}
+          icon={<TrendingUp />}
+          loading="Loading the diary…"
+          title="No people in this archive"
+          description="Trends belong to one person, and this archive lists nobody."
+        />
+      ) : everyone ? (
+        <EmptyState
+          icon={<TrendingUp />}
+          title="Choose one person"
+          description="Trends compare one person's food diary with their own targets. Pick a person to see theirs."
         />
       ) : (
         <div className="space-y-6">

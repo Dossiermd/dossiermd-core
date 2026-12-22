@@ -19,6 +19,7 @@ from app.models.schedule import CalendarEvent
 from app.schemas.hubs import HubWindow, Tile
 from app.security.principal import Principal
 from app.services.hubs.resolve import resolve_tiles
+from tests.event_helpers import resolve_body
 from tests.hub_helpers import resolve_ctx
 from tests.recent_auth_cases import proof_headers
 from tests.restore_helpers import restore_in_scope
@@ -142,7 +143,7 @@ async def _assert_deleted_document_privacy(client, private):
         await session.commit()
     resolved = await client.post(
         f"/families/{family}/events/{history['id']}/resolve",
-        json={"status": "completed"},
+        json=await resolve_body(history["id"]),
         headers=_auth(token),
     )
     assert resolved.status_code == 200, resolved.text
@@ -231,7 +232,7 @@ async def _assert_private_recurrence(client, source):
     assert before.status_code == 200 and before.json() == []
     resolved = await client.post(
         f"/families/{family}/events/{event['id']}/resolve",
-        json={"status": "completed"},
+        json=await resolve_body(event["id"]),
         headers=_auth(token),
     )
     assert resolved.status_code == 200, resolved.text
@@ -317,7 +318,7 @@ async def _assert_archive_event_round_trip(client, legacy):
     assert armed.status_code == 201, armed.text
     completed = await client.post(
         f"/families/{family}/events/{armed.json()['reminders_event_id']}/resolve",
-        json={"status": "completed"},
+        json=await resolve_body(armed.json()["reminders_event_id"]),
         headers=_auth(token),
     )
     assert completed.status_code == 200, completed.text

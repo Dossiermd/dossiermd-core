@@ -50,7 +50,7 @@ from app.export.dicom_preview import (
     PREVIEW_BATCH_SLICES,
     rasterize_dicom_batch_sandboxed,
 )
-from app.export.importer import member_life_date, member_sleep_target
+from app.export.importer import member_life_dates, member_sleep_target
 from app.export.measurement_policy import measurement_policy_snapshots
 from app.export.viewer import (
     BOOT_PROTOCOL,
@@ -194,6 +194,7 @@ from app.services.supply import (
     _write_event,
     unit_now,
 )
+from app.services.tree import edges_that_fit
 from app.services.zip_build import AsyncZipWriter, ZipBuildSlot, build_entrance
 
 if TYPE_CHECKING:
@@ -3640,6 +3641,10 @@ async def apply_portable_import(
             "workout_goals",
             "hubs",
             "photos",
+            # Left out as impossible: dates (a future birth, a death before birth) and
+            # relationships that contradict the rest of the file's family tree.
+            "life_dates_skipped",
+            "relationships_skipped",
         )
     }
     # old id -> new id, for claims/expenses to re-link their policy/claim references on import.
@@ -3698,17 +3703,15 @@ async def apply_portable_import(
 
         # People (+ photos).
         for m in members:
+            dates, skipped = member_life_dates(m, keep_impossible=relocation)
+            counts["life_dates_skipped"] += skipped
             member = FamilyMember(
                 id=uuid.uuid4(),
                 family_id=target_family_id,
                 display_name="" if cipher.strict_versioned else m["display_name"],
                 relationship_label=m.get("relationship_label"),
                 sex=_enum(BiologicalSex, m.get("sex")),
-                birth_year=m.get("birth_year"),
-                birth_date=member_life_date(m, "birth_date"),
-                is_deceased=m.get("is_deceased", False),
-                deceased_on=member_life_date(m, "deceased_on"),
-                deceased_on_approximate=m.get("deceased_on_approximate", False),
+                **dates,
                 blood_type=m.get("blood_type"),
                 sleep_target_min=member_sleep_target(m),
                 is_self=False,
@@ -3740,11 +3743,12 @@ async def apply_portable_import(
         await _barrier()  # everything below references member ids
 
         # Relationships.
+        file_rels: list[MemberRelationship] = []
         for rel in relationships:
             frm, to = id_map.get(rel["from_member_id"]), id_map.get(rel["to_member_id"])
             if frm is None or to is None:
                 continue
-            session.add(
+            file_rels.append(
                 MemberRelationship(
                     family_id=target_family_id,
                     from_member_id=frm,
@@ -3755,6 +3759,9 @@ async def apply_portable_import(
                     biological=bool(rel.get("biological", True)),
                 )
             )
+        kept_rels, counts["relationships_skipped"] = edges_that_fit(file_rels)
+        for kept in kept_rels:
+            session.add(kept)
             counts["relationships"] += 1
             await _added()
 
