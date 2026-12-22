@@ -571,6 +571,9 @@ async def file_item(
     )
     if any(supp.exclude_from_processing for supp in medication_targets.values()):
         raise HTTPException(422, PRIVATE_MEDICATION)  # one Keep private per filing
+    # Which 409 wins: targets are checked first, so when a target and a reference are both gone
+    # the answer names the target. The policy and claim DELETE routes take the family crypto
+    # lock this phase holds, so the order of the row locks cannot deadlock with them.
     # References are held FOR KEY SHARE until the commit, so a concurrent DELETE cannot turn
     # the claim/expense INSERT/UPDATE below into an FK violation after blobs are written.
     # An update re-sending its target's current reference takes no lock: PostgreSQL skips the
