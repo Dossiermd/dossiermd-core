@@ -219,7 +219,11 @@ enum CreateRetryFixtures {
             var visited = Set<ObjectIdentifier>(), result: [NSObject] = []
             func collect(_ object: NSObject) {
                 guard visited.insert(ObjectIdentifier(object)).inserted else { return }
+                // A row a Form removed waits in its list's reuse pool, hidden, with its old text.
+                if let cell = object as? UICollectionViewCell, cell.isHidden || cell.alpha < 0.01 { return }
                 result.append(object)
+                // A time wheel lists thousands of rows, which takes minutes to walk; no case reads them.
+                if object is UIPickerView { return }
                 if let view = object as? UIView { view.subviews.forEach(collect) }
                 let count = object.accessibilityElementCount()
                 if count > 0 && count != NSNotFound {
@@ -610,20 +614,25 @@ enum CreateRetryFixtures {
                 defer { acknowledgement.release() }
                 try await driver.wait("second response held at the transport boundary") { acknowledgement.isPending }
                 driver.assertLocked()
+                // Bounded by the clock, not by a count: reading a large screen is slow, and an answer
+                // held past the quick-log deadline (6 s) is rightly "not confirmed" once more.
+                let held = Date()
                 // A button can take a moment to show the attempt's disabled state on a busy runner.
-                for _ in 0..<100 where driver.completion(spec, context: context, editor: editor) != nil {
+                while driver.completion(spec, context: context, editor: editor) != nil, Date().timeIntervalSince(held) < 2 {
                     try await Task.sleep(nanoseconds: 20_000_000)
                 }
                 var early = driver.completion(spec, context: context, editor: editor)
                 // Once settled it must STAY unfinished while the answer is held: a control that
                 // comes back mid-flight is the double-submit window this check exists for.
-                for _ in 0..<25 where early == nil {
+                let settled = Date()
+                while early == nil, Date().timeIntervalSince(settled) < 0.5 {
                     try await Task.sleep(nanoseconds: 20_000_000)
                     early = driver.completion(spec, context: context, editor: editor)
                 }
                 XCTAssertNil(early, "\(id): cannot finish before ACK")
                 acknowledgement.release()
-                try await driver.wait("actual editor completion after ACK") { driver.finished(spec, context: context, editor: editor) }
+                let hold = String(format: "%.1f", Date().timeIntervalSince(held))
+                try await driver.wait("actual editor completion after ACK (held \(hold) s)") { driver.finished(spec, context: context, editor: editor) }
                 for endpoint in spec.precedingWrites.keys {
                     XCTAssertEqual(RepoStubURLProtocol.requests(pathSuffix: endpoint, method: "POST").count, 1,
                         "\(id): the acknowledged parent/child must not be created again")
@@ -711,6 +720,8 @@ enum CreateRetryFixtures {
         reads["/families/family-1/lab-catalog"] = #"{"analytes":[],"panels":[]}"#
         // The record editors' condition picker reads the curated set when it opens.
         reads["/families/family-1/condition-catalog"] = #"{"concepts":[]}"#
+        // Family history reads itself again after a save, which can land in the next case.
+        reads["/families/family-1/family-history"] = #"{"entries":[]}"#
         reads["/families/family-1/orthostatic-summary"] = #"{"count":0,"threshold":30,"trend":[]}"#
         reads["/families/family-1/members/m/orthostatic-summary"] = #"{"count":0,"threshold":30,"trend":[]}"#
         reads["/families/family-1/hub-templates"] = "[]"

@@ -251,7 +251,8 @@ final class WorkoutSubmissionTests: XCTestCase {
         let routed = OfflineQueue.PendingWrite(idempotencyKey: "routed-workout-key", kind: "workout", familyId: "f",
             pathSuffix: "workout-sessions",
             bodyJson: #"{"member_id":"m","performed_on":"2026-09-18","activity_type":"run","route":[\#(points)]}"#,
-            capturedAtEpochMs: 1)
+            // Captured now: a workout older than a year is held for review instead of being sent.
+            capturedAtEpochMs: entry.capturedAtEpochMs)
         let outcome = try await captureWorkout(queue(), routed, true, { true }) { _ in
             try await Task.sleep(nanoseconds: UInt64((OfflinePolicy.writeDeadline + 0.5) * 1_000_000_000))
             return (201, "application/json")
