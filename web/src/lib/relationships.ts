@@ -1,3 +1,4 @@
+import { ApiError } from "./api";
 import type { Schemas } from "./schema";
 import type { BiologicalSex, Relationship, RelationType } from "./types";
 
@@ -98,30 +99,65 @@ export function relationshipChoiceReady(
 /** Ids of a member's parents (stored parent edges where they are the child). */
 export function parentIdsOf(rels: Relationship[], memberId: string): string[] {
   return rels
-    .filter((r) => r.relation_type === "parent" && r.to_member_id === memberId)
+    .filter((r) => r.relation_type === "parent" && r.biological !== false && r.to_member_id === memberId)
     .map((r) => r.from_member_id);
 }
 
+/** The server's own sentence for a relationship it refuses as a correctable 422 (full siblings
+ *  with different parents), or null. A validation list is not a sentence for the person. */
+export function relationshipRefusal(error: unknown): string | null {
+  return error instanceof ApiError && error.isApiResponse && error.status === 422
+    && typeof error.detail === "string" ? error.detail : null;
+}
+
 /**
- * Ids of a member's siblings — explicit sibling edges plus implicit ones (anyone
- * sharing a parent). Mirrors the backend's parent→sibling inference so the
- * "shared parents" prompt previews exactly who the change will touch.
+ * Ids of the siblings a new parent of `memberId` also reaches: explicit sibling edges plus
+ * implicit ones (anyone sharing a parent). Never a recorded half-sibling of the child or of the
+ * child's full siblings (nor that person's own full siblings), someone who already has two
+ * parents, or someone whose recorded full sibling's parents rule it out. Mirrors the backend's `shared_parent_edges` so the "shared parents" prompt
+ * previews exactly who the change will touch.
  */
-export function siblingIdsOf(rels: Relationship[], memberId: string): string[] {
-  const out = new Set<string>();
-  for (const r of rels) {
-    if (r.relation_type === "sibling") {
-      if (r.from_member_id === memberId) out.add(r.to_member_id);
-      else if (r.to_member_id === memberId) out.add(r.from_member_id);
-    }
-  }
+export function siblingIdsOf(all: Relationship[], memberId: string): string[] {
+  const rels = all.filter((r) => r.biological !== false);
+  const siblings = (id: string, half: boolean) => rels
+    .filter((r) => r.relation_type === "sibling" && !!r.half === half && [r.from_member_id, r.to_member_id].includes(id))
+    .map((r) => (r.from_member_id === id ? r.to_member_id : r.from_member_id));
+  const withFullSiblings = (ids: string[]) => {
+    const group = new Set(ids);
+    for (const id of group) for (const sib of siblings(id, false)) group.add(sib);
+    return group;
+  };
+  const recordedHalf = siblings(memberId, true);
+  const otherSide = (id: string) =>
+    withFullSiblings([...withFullSiblings([id])].flatMap((sib) => siblings(sib, true)));
+  const halfSide = otherSide(memberId);
+  const out = new Set(siblings(memberId, false).filter((id) => !recordedHalf.includes(id)));
   const myParents = new Set(parentIdsOf(rels, memberId));
-  for (const r of rels) {
-    if (r.relation_type === "parent" && myParents.has(r.from_member_id) && r.to_member_id !== memberId) {
-      out.add(r.to_member_id);
-    }
+  if (myParents.size >= 2) return [];  // a third parent is this child's own
+  const guessed = rels
+    .filter((r) => r.relation_type === "parent" && myParents.has(r.from_member_id)
+      && r.to_member_id !== memberId && !halfSide.has(r.to_member_id))
+    .map((r) => r.to_member_id);
+  for (const id of guessed) {
+    if (![...otherSide(id)].some((sib) => guessed.includes(sib))) out.add(id);
   }
-  return [...out];
+  const NEW = "";  // the parent being added, who has no id yet
+  const stepParentsOf = (id: string) => all
+    .filter((r) => r.relation_type === "parent" && r.biological === false && r.to_member_id === id)
+    .map((r) => r.from_member_id);
+  return [...out].filter((id) => {
+    const parentsAfter = (who: string) =>
+      [...parentIdsOf(rels, who), ...(who === id || who === memberId ? [NEW] : [])];
+    if (parentsAfter(id).length > 2) return false;
+    // TWIN: `full_siblings_clash` in app/services/tree.py.
+    const group = [...withFullSiblings([id])];
+    const blood = group.map(parentsAfter);
+    const everyone = new Set(blood.flat());
+    const without = new Set(blood.filter((p) => p.length < everyone.size).flat());
+    return without.size <= 2 && !group.some((m, i) =>
+      siblings(m, true).some((sib) => group.includes(sib))
+      || stepParentsOf(m).some((p) => everyone.has(p) && !blood[i].includes(p)));
+  });
 }
 
 /**

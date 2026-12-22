@@ -634,7 +634,10 @@ are ordinary `FamilyMember` rows with optional demographics (`sex`, `birth_year`
   parent edges so full siblings actually sit under the same parents — a new
   `sibling` edge links both to each other's parents; a new `parent` edge links
   that parent to the child's existing siblings (so adding a parent *later* still
-  reaches them). Pure logic in `app/services/tree.py` `shared_parent_edges`
+  reaches them), but never to a recorded half-sibling or as anyone's third blood parent
+  (an edge that makes linked full siblings clash, over parents or a half link, is a 422, `splits_full_siblings`).
+  An import or backfill (`closure_parent_edges`) has nobody to ask, so it shares parents
+  only between people RECORDED as full siblings, never because two children share a parent. Pure logic in `app/services/tree.py` `shared_parent_edges`
   (mirrors the parent→sibling inference, the other direction), applied in
   `create_relationship`, gated by `RelationshipCreate.link_shared_parents`
   (default on). The extra edges are ordinary, individually removable parent edges.
@@ -2340,6 +2343,13 @@ pull restores only the period it read (`next_withheld`), so an older skipped row
 A measurement without a value is no data, not a skip; an Oura night without a sleep total is a
 skip, because the phone may have it. Never put a skip in `unavailable`: the clients read
 that as "reconnect".
+**One bad row costs only itself:** a mapper goes through `_map_rows`; only a wrong top-level shape
+fails its endpoint. A pulled reading whose stored one can't be corrected safely (another unit, two
+stored readings, a copy in another family that was edited or is read-only) is counted in
+`PulledCounts.conflicts`, stays as stored and never holds the cursor. A batch is refused, and the
+cursor held, only when a retry can help: an incomplete dedup read, or a copy's family that can't be
+opened now. A night or workout whose stored row can't be decrypted marks `<kind>:persist`. LibreView
+leaves out and counts malformed, future-dated and out-of-range points.
 
 **Endpoints:** `POST` / `GET` / `PATCH` / `DELETE /families/{id}/sleep-entries`. `PATCH`
 (`SleepEntryUpdate`, all-optional, no `member_id` — a night can't change person) is a
