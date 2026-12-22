@@ -575,3 +575,35 @@ it.each([401, 403])("Home private display routes current JSON %s to denial", asy
   expect(await screen.findByText("Access to this record was rejected.")).toBeTruthy();
   expect(screen.queryByRole("region", { name: "Your doses today" })).toBeNull();
 });
+
+it("opens with exactly these requests", async () => {
+  // Every request here is a wait on a slow connection and work for the server. If you add one, or
+  // ask for more, say in the pull request what it buys.
+  vi.mocked(api.getMeasurementsDaily).mockResolvedValue(dailyOf([6, 7].map((mean, i) => ({
+    member_id: SELF.id, metric_type: "blood_glucose", custom_metric: null, unit: "mmol/L",
+    day: addDaysIso(today(), i - 2), n: 96, mean, min: mean, max: mean,
+  }))));
+  renderHome();
+  const requests = () => [
+    ...Object.entries(api).flatMap(([name, read]) => vi.isMockFunction(read) ? read.mock.calls.map(() => name) : []),
+    ...vi.mocked(fetch).mock.calls.map(([url]) => String(url).split("?")[0]),
+  ].sort();
+  const expected = [
+    "/api/families/fam_demo/measurements/latest",
+    "auditLog",
+    "getMeasurementsDaily", "getMeasurementsDaily",
+    "getMeasurementsSummary", "getMeasurementsSummary",
+    "listDocuments",
+    "listEvents",
+    "listLabPanels",
+    "listMembers", "listMembers",
+    "listMetricRanges",
+    "listRecords",
+    "listSupplements", "listSupplements",
+    "unitUsage",
+  ];
+  await waitFor(() => expect(requests()).toEqual(expected));
+  // Nothing more may follow once they have answered.
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  expect(requests()).toEqual(expected);
+});
