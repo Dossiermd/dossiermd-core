@@ -333,13 +333,14 @@ describe("MeasurementSparklines over rollup buckets", () => {
     measured_at: new Date().toISOString(), ...over,
   }) as Measurement;
 
-  function renderBuckets({ days, latest = [], latestRefused = false, coverage = covered, raw, policy }: {
+  function renderBuckets({ days, latest = [], latestRefused = false, coverage = covered, raw, rawAt, policy }: {
     days: MeasurementDaily[];
     /** null: the read has not landed yet. */
     latest?: Measurement[] | null;
     latestRefused?: boolean | Error;
     coverage?: MeasurementDailyResponse["coverage"];
     raw?: Measurement[];
+    rawAt?: number;
     policy?: [Measurement, Partial<SeriesSummary>];
   }) {
     const listRaw = vi.spyOn(api, "listMeasurements");
@@ -349,7 +350,7 @@ describe("MeasurementSparklines over rollup buckets", () => {
     if (latest) qc.setQueryData(tileLatestKey(FAM, MEM), latest);
     else if (latestRefused) listLatest.mockRejectedValue(latestRefused === true ? new ApiError(429, "refused") : latestRefused);
     else listLatest.mockReturnValue(new Promise(() => {}));
-    if (raw) qc.setQueryData(["measurements", FAM, MEM], raw);
+    if (raw) qc.setQueryData(["measurements", FAM, MEM], raw, { updatedAt: rawAt });
     qc.setQueryData(["metric-ranges", FAM, MEM], []);
     if (policy) seedReadingPolicy(qc, FAM, [policy[0]], null, policy[1]);
     render(
@@ -431,11 +432,22 @@ describe("MeasurementSparklines over rollup buckets", () => {
     }
   });
 
-  it("falls back to the raw read when the newest readings are lost, not refused", async () => {
-    vi.spyOn(api, "listMeasurements").mockResolvedValue([reading("weight", "kg", 71.5)]);
+  it("does not head a tile with raw rows held for longer than five minutes", async () => {
     const { listRaw } = renderBuckets({
-      days: [bucket("weight", "kg")], latest: null, latestRefused: new NetworkError("timed out"),
+      days: [bucket("weight", "kg")], latest: null, latestRefused: true, raw: [reading("weight", "kg", 71.5)],
+      rawAt: Date.now() - 6 * 60_000,
     });
+    expect(await screen.findByText("Latest reading unavailable")).toBeTruthy();
+    expect(screen.queryByText("71.5")).toBeNull();
+    expect(listRaw).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["a lost connection", new NetworkError("timed out")],
+    ["a server fault", new ApiError(500, "fault")],
+  ])("falls back to the raw read after %s", async (_name, error) => {
+    vi.spyOn(api, "listMeasurements").mockResolvedValue([reading("weight", "kg", 71.5)]);
+    const { listRaw } = renderBuckets({ days: [bucket("weight", "kg")], latest: null, latestRefused: error });
     await waitFor(() => expect(listRaw).toHaveBeenCalledTimes(1));
     expect(await screen.findByText("71.5")).toBeTruthy();
   });

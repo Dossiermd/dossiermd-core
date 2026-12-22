@@ -8,8 +8,8 @@
  *
  * Anything the buckets cannot answer exactly keeps the raw 90-day read, so no one sees a worse
  * tile: an unbuilt, rebuilding or truncated cache, mixed units, and a sparse window, where
- * raw costs little and every reading stays on the line. A headline read that the
- * server refuses is never replaced by the raw one: the line stays and the figure is unavailable.
+ * raw costs little and every reading stays on the line. A headline read that a
+ * busy server refuses (429, 503) is never replaced by the raw one: the line stays and the figure is unavailable.
  */
 import { bucketFetchWindow, bucketToPoint, canRenderBuckets, shouldPromoteToRaw } from "@/lib/rollup";
 import { isCumulativeMetric, measurementSeriesKey } from "@/lib/schedule";
