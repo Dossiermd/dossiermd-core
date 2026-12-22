@@ -190,6 +190,34 @@ final class TnoCryptoTwinTests: XCTestCase {
         return reg.muk
     }
 
+    /// The P-256 reductions behind the OPAQUE exchange. The first case of each modulus takes the
+    /// division's rare "add the divisor back" step, which the protocol vectors do not reach.
+    func testP256ReductionMatchesReferenceValues() {
+        let p = "ffffffff00000001000000000000000000000000ffffffffffffffffffffffff"
+        let n = "ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551"
+        let max = String(repeating: "f", count: 128)
+        for (value, modulus, expected) in [
+            ("1487be32eb7841cd1487be3300000000000000001487be32ffffffffffffffffeb7841ccffffffffffffffff0c6d14677ec781c4", p,
+             "ffffffff00000001000000000000000000000000ffffffff0c6d14677ec781c3"),
+            (max, p, "00000004fffffffdfffffffffffffffefffffffbffffffff0000000000000002"),
+            (p, p, ""),
+            ("fffffffd00000002fffffffdffffffffbce6faae2d49a929a58a8db914ef8fcad843c167f2465a18", n,
+             "ffffffff00000000ffffffffffffffffbce6faada7179e84c4c3d6cceea97f69"),
+            (max, n, "66e12d94f3d956202845b2392b6bec594699799c49bd6fa683244c95be79eea1"),
+        ] {
+            XCTAssertEqual(TnoCrypto.BigUInt(hex: value).mod(TnoCrypto.BigUInt(hex: modulus)), TnoCrypto.BigUInt(hex: expected), value)
+        }
+    }
+
+    /// The device's half of a sign-in runs inside the sign-in deadline. Reducing one bit at a time
+    /// took about 25 s in a debug build, so every debug sign-in ended in "Can't reach DossierMD".
+    func testTheSignInArithmeticFitsWellInsideTheSignInDeadline() throws {
+        let started = Date()
+        let (blind, blinded) = try TnoCrypto.oprfBlind(password: "a password")
+        _ = try TnoCrypto.oprfFinalize(password: "a password", blindScalar: blind, evaluatedElement: blinded)
+        XCTAssertLessThan(Date().timeIntervalSince(started), OfflinePolicy.formWriteDeadline / 4)
+    }
+
     func testTnoCryptoVectorsMatchByteForByte() throws {
         let url = try XCTUnwrap(Bundle(for: type(of: self)).url(forResource: "tno_crypto_vectors_v1", withExtension: "json"))
         let f = try JSONDecoder().decode(Fixture.self, from: Data(contentsOf: url))
@@ -864,6 +892,88 @@ final class TnoCryptoTwinTests: XCTestCase {
         XCTAssertEqual(try TnoCrypto.b64uDecode(finObj.kc_std).count, KeyCommitment.commitmentLen)
         XCTAssertEqual(try TnoCrypto.b64uDecode(finObj.kc_priv).count, KeyCommitment.commitmentLen)
         XCTAssertNotEqual(finObj.kc_std, finObj.kc_priv)
+    }
+
+    /// Once the finish has made the account, its one-time recovery phrase comes back whatever
+    /// happens next on this device. Here the key epoch cannot be read, so the keys cannot be kept:
+    /// the session is dropped and the person signs in after saving the phrase.
+    /// TWIN: Android SignUpPhraseSafetyTest.
+    func testSignUpKeepsThePhraseWhenTheDeviceCannotKeepTheSession() async throws {
+        defer {
+            VaultCustody.clearAll()
+            VaultCustody.resetPinsForTest()
+            TnoStubURLProtocol.reset()
+        }
+        VaultCustody.clearAll()
+        VaultCustody.resetPinsForTest()
+        TnoStubURLProtocol.reset()
+
+        let baseUrl = URL(string: "http://tno-signup-phrase.localhost/")!
+        let fid = "11111111-2222-3333-4444-555555555555"
+        let uid = "00000000-0000-0000-0000-000000000001"
+        let issuerSeed = Data((0..<32).map { UInt8($0 + 31) })
+        let issuerPub = try TnoCrypto.ed25519PublicKeyFromSeed(issuerSeed)
+        let recPub = try TnoCrypto.xwingKeygenDerand(Data((0..<32).map { UInt8($0 + 41) })).publicKey
+        try VaultCustody.confirmServerKeyPin(origin: VaultCustody.canonicalOrigin(baseUrl), issuerPublicKey: issuerPub, pubRecovery: recPub)
+
+        let tokens = TokenStore(apiBase: { baseUrl.absoluteString })
+        tokens.clear()
+        defer { tokens.clear() }
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [TnoStubURLProtocol.self]
+        let api = ApiService(tokens: tokens, session: URLSession(configuration: config), baseURL: { baseUrl })
+        let repo = DossierMDRepository(api: api, tokens: tokens)
+
+        let url = try XCTUnwrap(Bundle(for: type(of: self)).url(forResource: "tno_crypto_vectors_v1", withExtension: "json"))
+        let f = try JSONDecoder().decode(Fixture.self, from: Data(contentsOf: url))
+        let regEvaluatedHex = f.opaque_rfc9807_v2.argon2id.reg_evaluated
+        let serverStaticPubHex = f.opaque_rfc9807_v2.argon2id.server_static_pub
+        TnoStubURLProtocol.handler = { req in
+            let path = req.url?.path ?? ""
+            if path.hasSuffix("/auth/opaque/register/start") {
+                let startJson: [String: Any] = [
+                    "ceremony_id": "ceremony-reg-00000002",
+                    "user_id": uid,
+                    "family_id": fid,
+                    "evaluated_element": TnoCrypto.b64uEncode(try! TnoCrypto.hexToBytes(regEvaluatedHex)),
+                    "server_public_key": TnoCrypto.b64uEncode(try! TnoCrypto.hexToBytes(serverStaticPubHex)),
+                    "recovery_escrow_enabled": true,
+                    "pub_recovery": TnoCrypto.b64uEncode(recPub),
+                    "verification_required": true,
+                ]
+                return (200, "application/json", try! JSONSerialization.data(withJSONObject: startJson))
+            }
+            if path.hasSuffix("/auth/opaque/register/finish") {
+                return (200, "application/json", Data(#"{"access_token":"a-new","refresh_token":"r-new","token_type":"bearer"}"#.utf8))
+            }
+            // The key epoch read fails after the account was made.
+            return (503, "application/json", Data(#"{"detail":"unavailable"}"#.utf8))
+        }
+        let acceptance = AccountAcceptanceRequest(
+            age_confirmed: true,
+            health_consent_version: "2026-01",
+            health_data_consent: true,
+            privacy_version: "2026-01",
+            terms_accepted: true,
+            terms_version: "2026-01",
+            timezone: "UTC"
+        )
+        let pending = try await repo.startSignup(email: "new@example.test", password: "Tr0ub4dor&3-NeverOnWire!",
+                                                 displayName: "Patient", familyName: "Family", country: "US",
+                                                 acceptance: acceptance)
+
+        let outcome = try await repo.finishSignup(pending, emailCode: "123456")
+
+        XCTAssertTrue(outcome.signInRequired)
+        XCTAssertNil(outcome.session)
+        XCTAssertEqual(outcome.recoveryPhrase.split(separator: " ").count, 24)
+        XCTAssertFalse(tokens.hasSession(), "no keys, no session")
+        // The key epoch could not be read, so the server key check refused the keys: its own
+        // warning is kept. (An unsigned simulator fails earlier, at the keychain, with none.)
+        if let problem = outcome.keyProblem {
+            XCTAssertEqual(problem, VaultCustody.ServerKeyUnverifiedError().errorDescription)
+        }
+        XCTAssertEqual(SIGNUP_SIGN_IN_AFTER, "Your account was created. Sign in to continue.")
     }
 
     func testOpaqueRfc9807NfkcAndRecoveryWrapV4() throws {
