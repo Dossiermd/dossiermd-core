@@ -63,10 +63,11 @@ class MailResult(str):
 
 
 class MailTransportError(Exception):
-    def __init__(self, error_type: str, *, uncertain: bool) -> None:
+    def __init__(self, error_type: str, *, uncertain: bool, refused: bool = False) -> None:
         super().__init__(error_type)
         self.error_type = error_type
         self.uncertain = uncertain
+        self.refused = refused
 
 
 class _SMTPReplyReader(io.RawIOBase):
@@ -180,6 +181,7 @@ class SMTPEmailSender(EmailSender):
         purpose: str | None = None,
     ) -> None:
         smtp = None
+        refused = False
         try:
             msg = EmailMessage()
             msg["From"] = self._from
@@ -198,7 +200,17 @@ class SMTPEmailSender(EmailSender):
                     smtp.starttls(context=ssl.create_default_context())
                 if self._username:
                     smtp.login(self._username, self._password)
-                smtp.send_message(msg)
+                try:
+                    smtp.send_message(msg)
+                except smtplib.SMTPRecipientsRefused as exc:
+                    refused = all(code >= 500 for code, _ in exc.recipients.values())
+                    raise
+                except smtplib.SMTPDataError as exc:
+                    refused = exc.smtp_code >= 500
+                    raise
+                except smtplib.SMTPNotSupportedError:  # an address the relay cannot take
+                    refused = True
+                    raise
         except Exception as exc:
             if smtp is not None and getattr(smtp, "accepted", False) is True:
                 return  # QUIT failure cannot undo the final DATA 250.
@@ -206,6 +218,7 @@ class SMTPEmailSender(EmailSender):
                 type(exc).__name__,
                 uncertain=isinstance(exc, MailBodyUnconfirmed)
                 or bool(smtp and smtp.delivery_uncertain),
+                refused=refused,
             ) from None
 
     async def send(
@@ -323,6 +336,8 @@ async def send_email(
         )
         if isinstance(exc, MailTransportError):
             uncertain = exc.uncertain
+            if reservation is not None:
+                reservation.refused = exc.refused
         elif isinstance(exc, MailBodyUnconfirmed):
             uncertain = True
         outcome = "uncertain" if uncertain else "failed"
