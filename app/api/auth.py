@@ -3963,6 +3963,7 @@ async def change_email(
         STALE_CREDENTIAL_VERSION,
         apply_email_rebind,
         email_rebind,
+        mark_owner_escrow_stale,
     )
 
     # The OPAQUE record proves the address with the password: it is rebuilt on the device
@@ -4066,6 +4067,7 @@ async def change_email(
     from app.services.breakglass import mark_creator_grants_for_rekey
 
     await mark_creator_grants_for_rekey(session, current.user_id)
+    await mark_owner_escrow_stale(session, current.user_id)
     user.email = new_email
     if rebind is not None:
         apply_email_rebind(user, rebind)

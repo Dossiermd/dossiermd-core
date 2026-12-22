@@ -17,6 +17,7 @@ struct AuditScreen: View {
     // Shared date-range picker (same as the Measurements screen); "all" = no date filter.
     @State private var range = TimeRangeSel(preset: "all")
     @State private var limit = 100
+    @State private var retry = 0
     @State private var entries: LoadState<[AuditEntryOut]> = .loading
 
     var body: some View {
@@ -41,7 +42,7 @@ struct AuditScreen: View {
             case .loading:
                 ProgressView().controlSize(.small)
             case .failed:
-                MutedText("Couldn't load — pull again later.")
+                SectionReadError("this activity log") { retry += 1 }
             case .loaded(let list):
                 if list.isEmpty {
                     EmptyState(icon: "tray", title: "No activity matches these filters.")
@@ -76,7 +77,7 @@ struct AuditScreen: View {
         .onChange(of: q) { _, _ in limit = 100 }
         .onChange(of: range) { _, _ in limit = 100 }
         .loadTask(
-            id: "\(fid)|\(actor)|\(q)|\(range.preset)|\(range.start ?? "")|\(range.end ?? "")|\(limit)",
+            id: "\(fid)|\(actor)|\(q)|\(range.preset)|\(range.start ?? "")|\(range.end ?? "")|\(limit)|\(retry)",
             into: $entries
         ) {
             let (rangeStart, rangeEnd) = rangeBounds(range)

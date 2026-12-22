@@ -101,6 +101,7 @@ struct GeneticsScreen: View {
             ListState(
                 state: variants,
                 empty: "",
+                onRetry: { refresh += 1 },
                 emptyContent: {
                     BlurredPreview(
                         title: "No variants recorded",
