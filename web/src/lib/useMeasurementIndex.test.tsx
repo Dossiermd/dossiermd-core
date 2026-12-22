@@ -1,0 +1,75 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { cleanup, renderHook, waitFor } from "@testing-library/react";
+import type { ReactNode } from "react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { api } from "@/lib/api";
+import type { Measurement, MeasurementDaily, MeasurementDailyResponse } from "@/lib/types";
+import { useMeasurementIndex } from "@/lib/useMeasurementIndex";
+
+const FAM = "fam";
+const MEM = "mem";
+const today = new Date().toISOString().slice(0, 10);
+
+const covered = { complete: true, rebuilding: false, truncated: false } as MeasurementDailyResponse["coverage"];
+const bucket = (metric: string, over: Partial<MeasurementDaily> = {}) => ({
+  member_id: MEM, metric_type: metric, custom_metric: null, day: today, grain: "day", hour: -1, count: 2000,
+  n_total: 2000, excluded_unconvertible: 0, mean: 5, min: 4, max: 6, total: 1, unit: "kg", mixed_units: false, ...over,
+}) as MeasurementDaily;
+const reading = (id: string, metric: string, over: Partial<Measurement> = {}) => ({
+  id, member_id: MEM, metric_type: metric, custom_metric: null, value: 5, unit: "kg", measured_at: `${today}T08:00:00Z`, ...over,
+}) as Measurement;
+
+function mount({ days, coverage = covered, latest, raw = [] }: {
+  days: MeasurementDaily[];
+  coverage?: MeasurementDailyResponse["coverage"];
+  latest: Measurement[] | Error;
+  raw?: Measurement[];
+}) {
+  vi.spyOn(api, "getMeasurementsDaily").mockResolvedValue({ coverage, days } as MeasurementDailyResponse);
+  const listLatest = vi.spyOn(api, "listLatestMeasurements");
+  if (latest instanceof Error) listLatest.mockRejectedValue(latest);
+  else listLatest.mockResolvedValue(latest);
+  const listRaw = vi.spyOn(api, "listMeasurements").mockResolvedValue(raw);
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+  const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={qc}>{children}</QueryClientProvider>;
+  const { result } = renderHook(() => useMeasurementIndex(FAM, MEM), { wrapper });
+  return { result, listRaw, listLatest };
+}
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+describe("useMeasurementIndex", () => {
+  it("answers a dense history from the newest readings, without the 90-day raw read", async () => {
+    const glucose = reading("g", "blood_glucose");
+    const weight = reading("w", "weight", { measured_at: `${today}T09:00:00Z` });
+    const { result, listRaw } = mount({
+      days: [bucket("blood_glucose"), bucket("weight", { day: "2026-01-01", count: 1, n_total: 1 })],
+      latest: [glucose, weight],
+    });
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    // In the order the series were first logged, as the raw rows list them.
+    expect(result.current.data).toEqual([weight, glucose]);
+    expect(result.current.newestOnly).toBe(true);
+    expect(listRaw).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["a sparse history", { days: [bucket("weight", { count: 3, n_total: 3 })], latest: [] }],
+    ["an unbuilt cache", { days: [], coverage: { ...covered, complete: false }, latest: [] }],
+    ["an excluded body measurement", { days: [bucket("weight", { excluded_unconvertible: 1 })], latest: [reading("w", "weight")] }],
+    ["a series the newest readings lack", { days: [bucket("weight"), bucket("heart_rate")], latest: [reading("w", "weight")] }],
+    ["refused newest readings", { days: [bucket("weight")], latest: new Error("refused") }],
+  ])("keeps the raw read for %s", async (_name, reads) => {
+    const raw = [reading("r1", "weight"), reading("r2", "weight")];
+    const { result, listRaw } = mount({ ...reads, raw });
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(result.current.data).toEqual(raw);
+    expect(result.current.newestOnly).toBe(false);
+    expect(listRaw).toHaveBeenCalledTimes(1);
+  });
+});

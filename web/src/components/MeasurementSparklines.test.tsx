@@ -333,10 +333,11 @@ describe("MeasurementSparklines over rollup buckets", () => {
     measured_at: new Date().toISOString(), ...over,
   }) as Measurement;
 
-  function renderBuckets({ days, latest = [], coverage = covered, raw, policy }: {
+  function renderBuckets({ days, latest = [], latestRefused = false, coverage = covered, raw, policy }: {
     days: MeasurementDaily[];
     /** null: the read has not landed yet. */
     latest?: Measurement[] | null;
+    latestRefused?: boolean;
     coverage?: MeasurementDailyResponse["coverage"];
     raw?: Measurement[];
     policy?: [Measurement, Partial<SeriesSummary>];
@@ -346,6 +347,7 @@ describe("MeasurementSparklines over rollup buckets", () => {
     const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
     qc.setQueryData(tileBucketsKey(FAM, MEM, tileFetchWindow()), { coverage, days });
     if (latest) qc.setQueryData(tileLatestKey(FAM, MEM), latest);
+    else if (latestRefused) listLatest.mockRejectedValue(new Error("refused"));
     else listLatest.mockReturnValue(new Promise(() => {}));
     if (raw) qc.setQueryData(["measurements", FAM, MEM], raw);
     qc.setQueryData(["metric-ranges", FAM, MEM], []);
@@ -371,6 +373,23 @@ describe("MeasurementSparklines over rollup buckets", () => {
     expect(screen.getByText("118/76")).toBeTruthy();
     expect(screen.queryByText(/^150/)).toBeNull();
     expect(listRaw).not.toHaveBeenCalled();
+  });
+
+  it("keeps the line and says the figure is unavailable when the newest readings are refused", async () => {
+    const summary = vi.spyOn(api, "getMeasurementsSummary");
+    const day = (ago: number) => new Date(Date.now() - ago * 86_400_000).toISOString().slice(0, 10);
+    const { listRaw } = renderBuckets({
+      days: [bucket("weight", "kg", { day: day(1) }), bucket("weight", "kg", { mean: 151 })],
+      latest: null,
+      latestRefused: true,
+    });
+
+    expect(await screen.findByText("Latest reading unavailable")).toBeTruthy();
+    expect(screen.getByText("Weight")).toBeTruthy();
+    expect(document.querySelector("svg polyline, svg path[d]")).toBeTruthy();
+    expect(screen.queryByText(/15[01]/)).toBeNull();
+    expect(listRaw).not.toHaveBeenCalled();
+    expect(summary).not.toHaveBeenCalled();
   });
 
   it("keeps the raw tiles and skips the latest read while the cache is incomplete", () => {

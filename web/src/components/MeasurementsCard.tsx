@@ -17,7 +17,8 @@ import { RegimenOverlayChips } from "@/components/RegimenOverlayChips";
 import { useRegimenOverlayControl } from "@/lib/useRegimenOverlay";
 import { TimeRangeChips } from "@/components/TimeRangeChips";
 import { autoFitPreset, measurementFetchBounds, validMeasurementRange, type TimeRangeSel } from "@/lib/timeRange";
-import { listMeasurementIndex, useMeasurementSeries } from "@/lib/useMeasurementSeries";
+import { useMeasurementIndex, useRecentReadings } from "@/lib/useMeasurementIndex";
+import { useMeasurementSeries } from "@/lib/useMeasurementSeries";
 import { summaryScope, useMeasurementSummary, useReadingPolicies } from "@/lib/useMeasurementSummary";
 import { WriteGate } from "@/components/WriteGate";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -38,6 +39,7 @@ import {
   accountDisplayUnit,
 } from "@/lib/schedule";
 import { readState, sectionReadError } from "@/lib/readState";
+import { TILE_WINDOW_DAYS } from "@/lib/tileSeries";
 import { useAuth } from "@/providers/AuthProvider";
 import { useFeatureFlags } from "@/lib/featureFlags";
 import { measurementImportPath } from "@/lib/measurementBackEntry";
@@ -64,11 +66,7 @@ export function MeasurementsCard({ familyId, member }: { familyId: string; membe
 
   // Index fetch (recent window, server default): drives the metric picker + defaults + the
   // recent-readings list. Bounded so the picker's options are stable across chart windows.
-  const measurements = useQuery({
-    queryKey: ["measurements", familyId, member.id],
-    queryFn: () => listMeasurementIndex(familyId, member.id),
-    enabled: !!familyId && !!member.id,
-  });
+  const measurements = useMeasurementIndex(familyId, member.id);
 
   const ranges = useQuery({
     queryKey: ["metric-ranges", familyId, member.id],
@@ -124,11 +122,24 @@ export function MeasurementsCard({ familyId, member }: { familyId: string; membe
     metric && present.some((m) => m.value === metric)
       ? metric
       : (latestSeriesKey ?? present[0]?.value ?? "weight");
-  const series = all.filter((m) => seriesKey(m) === activeKey);
+  // The active series' metric identity.
+  const isOther = activeKey.startsWith("other:");
+  const activeMetric = (isOther ? "other" : activeKey) as MetricType;
+  const activeCustom = isOther ? activeKey.slice(6) : null;
+  // An index of newest readings names the series but cannot fill its list, so the active one is
+  // read by itself, cut to the index's own window.
+  const recentQuery = useRecentReadings(familyId, member.id, activeMetric, activeCustom, measurements.newestOnly);
+  const recentSince = Date.now() - TILE_WINDOW_DAYS * 86_400_000;
+  const listed = measurements.newestOnly
+    ? recentQuery.data?.filter((m) => Date.parse(m.measured_at) >= recentSince) ?? all
+    : all;
+  const series = listed.filter((m) => seriesKey(m) === activeKey);
   const recent = [...series].sort(
     (a, b) => new Date(b.measured_at).getTime() - new Date(a.measured_at).getTime(),
   );
   const recentShown = recent.slice(0, 8);
+  // The newest reading alone is not the list: no count and no rows until the list is read.
+  const recentPending = measurements.newestOnly && !recentQuery.data;
 
   // Auto-fit: the chart is today-anchored, so a series last logged
   // three weeks ago would open on "Latest X" over "No readings in this range" — the original bug.
@@ -150,10 +161,6 @@ export function MeasurementsCard({ familyId, member }: { familyId: string; membe
     setRange((r) => (r.preset === preset ? r : { preset }));
   }, [rangePicked, fitReady, fitScope, newestMs]);
 
-  // The active series' metric identity + its effective reference band (override → default).
-  const isOther = activeKey.startsWith("other:");
-  const activeMetric = (isOther ? "other" : activeKey) as MetricType;
-  const activeCustom = isOther ? activeKey.slice(6) : null;
   // Checked values shown in the account's unit (a custom series keeps its own scale).
   const displayUnit = accountDisplayUnit(activeMetric, user);
   const shown = (m: Measurement) =>
@@ -199,7 +206,7 @@ export function MeasurementsCard({ familyId, member }: { familyId: string; membe
   const bandText = suggestionBandText(eff);
   // The product's suggestion; undefined = no summary delivered (the editor falls back to the built-in band).
   const suggestedRange = policy.state.status === "ready" ? policy.state.summary.suggested_range : undefined;
-  const policyFor = useReadingPolicies(familyId, recentShown);
+  const policyFor = useReadingPolicies(familyId, recentPending ? [] : recentShown);
 
   // Regimen overlay. PRIVACY: is_self, never a family-unit owner check.
   const {
@@ -381,9 +388,16 @@ export function MeasurementsCard({ familyId, member }: { familyId: string; membe
             {/* Detail rows hidden by default — expand to see / delete individual readings. The
                 row is the Measurements page's (one concept, one component); the label
                 counts the rows shown, and the rest are in the data table, opened on this series. */}
-            <Disclosure label={`Recent readings (${recentShown.length})`}>
+            <Disclosure label={recentPending ? "Recent readings" : `Recent readings (${recentShown.length})`}>
+              {recentQuery.isError && measurements.newestOnly && (
+                <PollReadError
+                  message={sectionReadError("the recent readings")}
+                  onRetry={() => void recentQuery.refetch()}
+                  checking={recentQuery.isFetching}
+                />
+              )}
               <div>
-                {recentShown.map((m) => (
+                {!recentPending && recentShown.map((m) => (
                   <RecentReadingRow
                     key={m.id}
                     reading={m}

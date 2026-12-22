@@ -412,7 +412,8 @@ function serve(
         ? url.pathname.endsWith("/measurements") && url.searchParams.has("limit") &&
           !url.searchParams.has("start")
         : failure === "index"
-        ? url.pathname.endsWith("/measurements") && !url.searchParams.has("metric_type")
+        ? url.pathname.endsWith("/measurements/latest") ||
+          (url.pathname.endsWith("/measurements") && !url.searchParams.has("metric_type"))
         : url.pathname.endsWith(failure === "raw" ? "/measurements" : "/measurements/summary"))
     ) {
       return {
@@ -1130,6 +1131,7 @@ describe("MeasurementsPage metric latch on delete", () => {
         calls.push({ url: url.pathname + url.search, seq: mutationLog().length });
         const q = url.searchParams;
         if (url.pathname.endsWith("/measurements/daily")) return json({ coverage: COMPLETE, days: [] });
+        if (url.pathname.endsWith("/measurements/latest")) return json([weight, bpNew]);
         if (url.pathname.endsWith("/measurements/summary")) return json([]);
         if (url.pathname.endsWith("/measurements")) {
           const metricType = q.get("metric_type");
@@ -1162,18 +1164,10 @@ describe("MeasurementsPage metric latch on delete", () => {
     }
     const refetchedTwice = (counts: Map<string, number>) =>
       Object.fromEntries([...counts].filter(([, n]) => n > 1));
-    // The page's index read: the person's recent window, every metric.
+    // The page's index read: the newest reading of each of the person's series.
     const indexCount = (counts: Map<string, number>) =>
       [...counts]
-        .filter(([u]) => {
-          const url = new URL(u, "http://x");
-          return (
-            url.pathname.endsWith("/measurements") &&
-            url.searchParams.get("member_id") === "mem_self" &&
-            url.searchParams.get("max_points") === "1000" &&
-            !url.searchParams.has("metric_type")
-          );
-        })
+        .filter(([u]) => new URL(u, "http://x").pathname.endsWith("/measurements/latest"))
         .reduce((n, [, c]) => n + c, 0);
 
     // Mount on blood pressure, let every read land, then delete the newest reading. Returns the

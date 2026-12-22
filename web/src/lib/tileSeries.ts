@@ -8,7 +8,8 @@
  *
  * Anything the buckets cannot answer exactly keeps the raw 90-day read, so no one sees a worse
  * tile: an unbuilt, rebuilding or truncated cache, mixed units, and a sparse window, where
- * raw costs little and every reading stays on the line.
+ * raw costs little and every reading stays on the line. A refused headline read is never
+ * replaced by the raw one: the line stays and the headline says it is unavailable.
  */
 import { bucketFetchWindow, bucketToPoint, canRenderBuckets, shouldPromoteToRaw } from "@/lib/rollup";
 import { isCumulativeMetric, measurementSeriesKey } from "@/lib/schedule";
@@ -87,4 +88,48 @@ export function bucketTileLine(days: MeasurementDaily[], latest: Measurement, { 
     if (point) values.push(point.value);
   }
   return { values, count, excluded };
+}
+
+/** What `BodyComposition` counts as excluded over every row, not over the newest one. */
+const BODY_METRICS = ["weight", "height", "waist", "hip"];
+
+/**
+ * The newest reading of each series as a page's measurement index, or null when only the raw
+ * readings can answer: a series the buckets hold is missing, or a body measurement was excluded.
+ * Series come in the order they were first logged, as the raw rows list them.
+ */
+export function indexFromLatest(days: MeasurementDaily[], latest: Measurement[]): Measurement[] | null {
+  const held = new Set(latest.map(tileSeriesKey));
+  const firstDay = new Map<string, string>();
+  for (const d of days) {
+    if ((d.n_total ?? d.count) === 0) continue;
+    const key = tileSeriesKey(d);
+    if (!held.has(key)) return null;
+    if (BODY_METRICS.includes(d.metric_type) && (d.excluded_unconvertible ?? 0) > 0) return null;
+    if (d.day < (firstDay.get(key) ?? "9999")) firstDay.set(key, d.day);
+  }
+  const first = (m: Measurement) => firstDay.get(tileSeriesKey(m)) ?? m.measured_at.slice(0, 10);
+  return [...latest].sort((a, b) => first(a).localeCompare(first(b)) || a.measured_at.localeCompare(b.measured_at));
+}
+
+/**
+ * The tiles while the newest readings are refused: each series' last day stands in for its reading,
+ * so the line stays and the caller shows the figure as unavailable. The day is stamped at midday,
+ * as a chart's day bucket is.
+ */
+export function lastBucketPerSeries(days: MeasurementDaily[]): Measurement[] {
+  const last = new Map<string, MeasurementDaily>();
+  for (const d of days) {
+    const key = tileSeriesKey(d);
+    if (d.day > (last.get(key)?.day ?? "")) last.set(key, d);
+  }
+  return [...last.values()].map(d => ({
+    id: tileSeriesKey(d),
+    member_id: d.member_id,
+    metric_type: d.metric_type,
+    custom_metric: d.custom_metric ?? null,
+    unit: d.unit ?? "",
+    value: Number.NaN,
+    measured_at: `${d.day}T12:00:00Z`,
+  }) as Measurement);
 }

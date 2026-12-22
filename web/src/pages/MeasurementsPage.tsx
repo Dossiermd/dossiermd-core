@@ -49,7 +49,8 @@ import {
   type TimeRangeSel,
 } from "@/lib/timeRange";
 import { SPARSE_READINGS, sparseNudge } from "@/lib/rollup";
-import { listMeasurementIndex, useMeasurementSeries } from "@/lib/useMeasurementSeries";
+import { RECENT_LIMIT, useMeasurementIndex, useRecentReadings } from "@/lib/useMeasurementIndex";
+import { useMeasurementSeries } from "@/lib/useMeasurementSeries";
 import { SUMMARY_AGP_SLOTS, summaryScope, useMeasurementSummary, useReadingPolicies } from "@/lib/useMeasurementSummary";
 import { RegimenOverlayChips } from "@/components/RegimenOverlayChips";
 import { useRegimenOverlayControl } from "@/lib/useRegimenOverlay";
@@ -77,10 +78,6 @@ import type { Measurement, MeasurementAnnotation, Member, MetricType } from "@/l
 import { effectiveTimeZone, formatDate, formatDateTime, today } from "@/lib/utils";
 import { useAuth } from "@/providers/AuthProvider";
 import { useUnit } from "@/providers/UnitProvider";
-
-/** The recent-readings probe's row limit. A probe that returns fewer holds the series' whole
- *  history, which is what makes its count an exact all-time total. */
-const RECENT_LIMIT = 50;
 
 /**
  * Dedicated Measurements page: pick a person + metric, chart the series with its
@@ -166,11 +163,7 @@ export function MeasurementsPage() {
   // Index fetch (recent window, server default): drives the metric selector, the default
   // metric, the sparklines snapshot and the "latest" headline — NOT the chart. Kept bounded
   // so the selector's options are stable regardless of the chart's chosen window.
-  const measurements = useQuery({
-    queryKey: ["measurements", familyId, activeMember],
-    queryFn: () => listMeasurementIndex(familyId!, activeMember!),
-    enabled: !!familyId && !!activeMember,
-  });
+  const measurements = useMeasurementIndex(familyId, activeMember);
   const ranges = useQuery({
     queryKey: ["metric-ranges", familyId, activeMember],
     queryFn: () => api.listMetricRanges(familyId!, activeMember),
@@ -335,19 +328,7 @@ export function MeasurementsPage() {
   });
   const series = chart.points;
 
-  const recentQuery = useQuery({
-    queryKey: ["measurements", familyId, activeMember, "recent", activeMetric, activeCustom ?? ""],
-    queryFn: () =>
-      api.listMeasurements(familyId!, {
-        member_id: activeMember,
-        metric_type: activeMetric,
-        // Narrowed to this custom series: a denser sibling under "other" (water, logged several
-        // times a day) would otherwise fill the 50 and push this series' readings out.
-        custom_metric: activeCustom ?? undefined,
-        limit: RECENT_LIMIT,
-      }),
-    enabled: !!familyId && !!activeMember,
-  });
+  const recentQuery = useRecentReadings(familyId, activeMember, activeMetric, activeCustom);
   // An empty bounded window cannot establish history when the all-time probe failed.
   // TWIN: Android/iOS MeasurementsScreen probe failure guards.
   const historyFailed = measurements.isError || recentQuery.isError || !!chart.error;

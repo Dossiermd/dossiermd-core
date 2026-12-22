@@ -343,6 +343,22 @@ describe("MeasurementsCard one refetch per write", () => {
   });
 });
 
+it("lists a dense series' own newest readings, without reading 90 days of every reading", async () => {
+  const rows = Array.from({ length: 10 }, (_, i) => reading(i, i));
+  const urls = serve(rows, { count: 2000 });
+  const served = vi.mocked(globalThis.fetch).getMockImplementation()!;
+  vi.mocked(globalThis.fetch).mockImplementation(async (input, init) =>
+    fetchUrl(input).pathname.endsWith("/measurements/latest")
+      ? ({ ok: true, status: 200, json: async () => [rows[0]] }) as unknown as Response
+      : served(input, init));
+  renderCard([]);
+
+  expect(await screen.findByRole("button", { name: "Recent readings (8)" })).toBeTruthy();
+  const raw = urls.filter((u) => u.pathname.endsWith("/measurements"));
+  expect(raw.filter((u) => !u.searchParams.has("metric_type"))).toEqual([]);
+  expect(raw.some((u) => u.searchParams.get("limit") === "50")).toBe(true);
+});
+
 it("retains all-excluded observations without claiming no readings", async () => {
   vi.useFakeTimers({toFake:["Date"]}); vi.setSystemTime(new Date("2026-10-18T12:00:00Z"));
   const excluded={...reading(1,1),metric_type:"blood_glucose" as const,custom_metric:null,value:999,unit:"cups",canonical_status:"unconvertible",canonical_value:null,canonical_value2:null,canonical_unit:null,canonical_version:1};

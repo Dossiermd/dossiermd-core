@@ -19,15 +19,8 @@ import {
 } from "@/lib/schedule";
 import { classifyRange, readingStatus } from "@/lib/measurementSummary";
 import { useReadingPolicies } from "@/lib/useMeasurementSummary";
-import {
-  TILE_WINDOW_DAYS,
-  bucketTileLine,
-  tileBucketsKey,
-  tileFetchWindow,
-  tileLatestKey,
-  tileReadSource,
-  tileSeriesKey,
-} from "@/lib/tileSeries";
+import { bucketTileLine, lastBucketPerSeries, tileSeriesKey } from "@/lib/tileSeries";
+import { useTileReads } from "@/lib/useMeasurementIndex";
 import type { Measurement } from "@/lib/types";
 import { useAuth } from "@/providers/AuthProvider";
 import { Sparkline } from "@/components/ui/sparkline";
@@ -67,26 +60,13 @@ export function MeasurementSparklines({
   // The signed-in account's /me: its unit system re-renders the tiles when Settings changes it.
   const { user } = useAuth();
   useFormatPreferences();
-  const on = !!familyId && !!memberId;
   // Buckets answer first; lib/tileSeries.ts decides whether they can carry these tiles. Until
   // they land, any raw readings another card already holds show straight away.
-  const fetchWindow = tileFetchWindow();
-  const buckets = useQuery({
-    queryKey: tileBucketsKey(familyId, memberId, fetchWindow),
-    queryFn: () => api.getMeasurementsDaily(familyId, { member_id: memberId, grain: "day", ...fetchWindow }),
-    enabled: on,
-  });
-  const source = buckets.isError ? "raw"
-    : buckets.data ? tileReadSource({ coverage: buckets.data.coverage, days: buckets.data.days ?? [] }) : null;
-  const latestReadings = useQuery({
-    queryKey: tileLatestKey(familyId, memberId),
-    queryFn: () => api.listLatestMeasurements(familyId, { member_id: memberId, active_days: TILE_WINDOW_DAYS }),
-    enabled: on && source === "buckets",
-  });
+  const { on, source, days: buckets = [], latest: latestReadings } = useTileReads(familyId, memberId);
   const measurements = useQuery({
     queryKey: ["measurements", familyId, memberId],
     queryFn: () => api.listMeasurements(familyId, { member_id: memberId, max_points: 1000 }),
-    enabled: on && (source === "raw" || (latestReadings.isError && !latestReadings.data)),
+    enabled: on && source === "raw",
   });
   // Favourited metrics (starred) are pinned into the snapshot regardless of recency.
   const ranges = useQuery({
@@ -109,7 +89,9 @@ export function MeasurementSparklines({
   }, []);
   const cutoff = days > 0 ? Date.now() - days * 86_400_000 : 0;
 
-  const fromBuckets = source === "buckets" && !!latestReadings.data;
+  // The newest readings were refused: keep the lines, and say each figure is unavailable.
+  const headlineRefused = source === "buckets" && latestReadings.isError && !latestReadings.data;
+  const fromBuckets = source === "buckets" && (!!latestReadings.data || headlineRefused);
   const all = fromBuckets ? [] : measurements.data ?? [];
   const groups = new Map<string, Measurement[]>();
   for (const m of all) {
@@ -118,12 +100,13 @@ export function MeasurementSparklines({
     if (arr) arr.push(m);
     else groups.set(k, [m]);
   }
-  const newest = new Map((fromBuckets ? latestReadings.data ?? [] : []).map(m => [tileSeriesKey(m), m]));
+  const newest = new Map((fromBuckets ? latestReadings.data ?? lastBucketPerSeries(buckets) : []).map(m => [tileSeriesKey(m), m]));
   const bucketSeries = [...newest.entries()].map(([key, row]) => {
     const unit = accountDisplayUnit(row.metric_type, user);
-    const checkedLatest = unit === null ? measurementForComputation(row) : measurementForDisplay(row, unit);
+    const checkedLatest = headlineRefused ? null
+      : unit === null ? measurementForComputation(row) : measurementForDisplay(row, unit);
     const latest = checkedLatest ?? row;
-    const { values, count, excluded } = bucketTileLine(buckets.data?.days ?? [], row, { cutoffMs: cutoff, unit });
+    const { values, count, excluded } = bucketTileLine(buckets, row, { cutoffMs: cutoff, unit });
     // A UTC bucket is not the person's day, so the headline waits for the account-day summary.
     const accountDayTotal = isCumulativeMetric(latest.metric_type, latest.custom_metric);
     return {
@@ -202,7 +185,7 @@ export function MeasurementSparklines({
   const shown = [...favourites, ...rest].slice(0, Math.max(5, favourites.length));
 
   // Each shown tile's latest label is judged against the delivered server policy covering it.
-  const policyFor = useReadingPolicies(familyId, shown.map((s) => s.original));
+  const policyFor = useReadingPolicies(familyId, headlineRefused ? [] : shown.map((s) => s.original));
 
   if (shown.length === 0) return null;
 
@@ -265,7 +248,7 @@ export function MeasurementSparklines({
             {s.label}
           </p>
         );
-        const figure = unavailable ? <p>{s.excluded > 0 ? `Latest unavailable · ${s.excluded} excluded from calculations` : "Latest total unavailable in this window"}</p> : totalPending ? <p className={cn("font-serif font-semibold leading-tight", panel ? "text-[22px] sm:text-[25px]" : "text-xl")}>—</p> : (() => {
+        const figure = headlineRefused ? <p>Latest reading unavailable</p> : unavailable ? <p>{s.excluded > 0 ? `Latest unavailable · ${s.excluded} excluded from calculations` : "Latest total unavailable in this window"}</p> : totalPending ? <p className={cn("font-serif font-semibold leading-tight", panel ? "text-[22px] sm:text-[25px]" : "text-xl")}>—</p> : (() => {
           // Split "117/75 mmHg" → big "117/75" + small muted "mmHg" so the figure reads as
           // the dominant serif number and the long unit never truncates it.
           const reading = formatReading(cumulative ? { ...s.latest, value: v } : s.latest);
