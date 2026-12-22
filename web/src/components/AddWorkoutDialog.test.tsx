@@ -30,7 +30,7 @@ beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new 
 afterEach(() => { auth.user.unit_system = "metric"; localStorage.clear(); cleanup(); vi.restoreAllMocks(); vi.useRealTimers(); });
 
 import { AddWorkoutDialog } from "./AddWorkoutDialog";
-import { loadWorkoutDraft } from "./LiveWorkoutShell";
+import { loadWorkoutDraft, saveWorkoutDraft } from "./LiveWorkoutShell";
 import { emptySet } from "@/lib/workouts";
 import { DECIMAL_HINT } from "@/lib/utils";
 import type { WorkoutExercise } from "@/lib/types";
@@ -326,15 +326,20 @@ it("a live workout with nothing logged leaves another workout's draft alone", ()
   expect(loadWorkoutDraft()).toEqual(crashed);
 });
 
-it("a live workout a minute in is drafted, whatever draft was there before", () => {
+it("a live workout a minute in replaces an earlier draft's clock, never its exercises", () => {
   vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"], now: Date.now() });
+  const aMinuteOfYoga = () => {
+    editor({ live: true, initialActivity: "yoga" });
+    act(() => vi.advanceTimersByTime(61_000));
+    cleanup();
+    return loadWorkoutDraft()!;
+  };
   workout(true);
-  const crashed = loadWorkoutDraft()!;
+  const lifted = loadWorkoutDraft()!;
   cleanup();
-  editor({ live: true, initialActivity: "yoga" });
-  vi.setSystemTime(crashed.startedAtMs! + 60_000);
-  act(() => vi.advanceTimersByTime(1000));
-  expect(loadWorkoutDraft()).toMatchObject({ activity: "yoga", exercises: [], startedAtMs: crashed.startedAtMs });
+  expect(aMinuteOfYoga()).toEqual(lifted);
+  saveWorkoutDraft({ ...lifted, exercises: [] });
+  expect(aMinuteOfYoga()).toMatchObject({ activity: "yoga", exercises: [] });
 });
 
 it("removing the last exercise keeps the live workout and asks before discarding it", () => {

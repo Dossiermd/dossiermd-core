@@ -394,15 +394,18 @@ export function AddWorkoutDialog({
   const dirty =
     exercises.length > 0 || (liveMode && (ownsDraftRef.current || activityView(activity) !== "strength"));
   const elapsed = startedAtMs !== null ? Math.max(0, Math.floor((nowMs - startedAtMs) / 1000)) : 0;
-  const underway = exercises.length > 0 || elapsed >= 60;
+  const underway = elapsed >= 60;
 
   // Draft persistence: every editor mutation while live serialises the state, so a
   // crash/reload resumes exactly where you were. Cleared on save or explicit discard.
   useEffect(() => {
     if (!open || !liveMode || !dirty) return;
-    // Opened by accident, a session leaves an earlier draft for the resume banner; once underway
-    // it is the workout to keep.
-    if (!ownsDraftRef.current && !underway && loadWorkoutDraft()) return;
+    // A clock alone never replaces an earlier draft's logged exercises, and one opened by accident
+    // replaces nothing: that draft stays for the resume banner.
+    if (!ownsDraftRef.current && exercises.length === 0) {
+      const earlier = loadWorkoutDraft();
+      if (earlier && (earlier.exercises.length > 0 || !underway)) return;
+    }
     ownsDraftRef.current = true;
     saveWorkoutDraft({
       familyId,
