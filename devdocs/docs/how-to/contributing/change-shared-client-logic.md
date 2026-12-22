@@ -35,7 +35,7 @@ language:
 | Web | [`normalizeCode` in web/src/lib/emailVerification.ts](gh:web/src/lib/emailVerification.ts#L32) |
 | Android | [`normalizeCode` in ui/EmailVerification.kt](gh:android/app/src/main/java/com/dossiermd/ui/EmailVerification.kt#L20) |
 | iOS | [`normalizeCode` in UI/EmailVerification.swift](gh:ios/DossierMD/UI/EmailVerification.swift#L17) |
-| Server | [`normalize_code` in app/services/email_verification.py](gh:app/services/email_verification.py#L136) |
+| Server | [`normalize_code` in app/services/email_verification.py](gh:app/services/email_verification.py#L139) |
 
 Each copy carries a `TWIN:` comment that names the others, and the test vectors in
 `emailVerification.test.ts`, `TwinLogicTest.kt` and `TwinLogicTests.swift` pin the same inputs
