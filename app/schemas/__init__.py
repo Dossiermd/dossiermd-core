@@ -7092,8 +7092,8 @@ class NotificationOut(BaseModel):
 
 
 class NextDueOut(BaseModel):
-    """Earliest upcoming timed reminder the bell would show once due — the Android
-    poller arms a one-shot wake for it."""
+    """Earliest upcoming timed reminder or held refill alert the bell would show once due —
+    the Android poller arms a one-shot wake for it."""
 
     next_due_at: datetime.datetime | None = None
 

@@ -140,6 +140,19 @@ class ReminderPollTest {
         }
     }
 
+    /** The phone runs ten minutes fast, so by its clock the next reminder is already past. */
+    @Test fun aPhoneClockThatRunsAheadStillWakesAtTheServersTime() = runTest {
+        ReminderPollFixture().use { f ->
+            f.clock = Clock.fixed(Instant.parse("2026-10-19T12:08:00Z"), ZoneOffset.UTC)
+            f.serverDate = "Mon, 19 Oct 2026 11:58:00 GMT"
+            val work = f.start(ParkPoint.NEXT_DUE, ignoreCancellation = false)
+            f.awaitEntered(work)
+            f.release.complete(Unit)
+            work.awaitWithTimeout()
+            assertEquals(listOf(150_000L), f.armedWakeDelays())
+        }
+    }
+
     @Test fun notifyAndShownCommitCannotStraddleTeardown() = runTest {
         ReminderPollFixture().use { f ->
             // Park on the IO dispatcher immediately before publication acquires its monitor.
@@ -411,6 +424,8 @@ internal class ReminderPollFixture(adopted: Boolean = true, appContext: Context?
     @Volatile var stalled = false
     @Volatile var regimenStalled = false
     @Volatile var feedEmpty = false
+    /** The next-due answer's `Date` header; null leaves it out. */
+    @Volatile var serverDate: String? = null
     var availableFamilies = testSession().me.units + UnitDto("family-2", "Other fictional family")
     private val dir = Files.createTempDirectory("reminder-poll-").toFile()
     val vault = OfflineVault(dir) { SecretKeySpec(ByteArray(32) { 7 }, "AES") }
@@ -440,9 +455,10 @@ internal class ReminderPollFixture(adopted: Boolean = true, appContext: Context?
             // Refresh stops here; it is not the notification publication being tested.
             throw java.io.IOException("fixture widget snapshot unavailable")
         }
-        override suspend fun nextDue(familyId: String): NextDueOut {
+        override suspend fun nextDue(familyId: String): retrofit2.Response<NextDueOut> {
             nextDue += familyId; gate(ParkPoint.NEXT_DUE)
-            return NextDueOut("2026-10-19T12:00:00Z")
+            return retrofit2.Response.success(NextDueOut("2026-10-19T12:00:00Z"),
+                serverDate?.let { okhttp3.Headers.headersOf("Date", it) } ?: okhttp3.Headers.headersOf())
         }
     }
     val repo = DossierMDRepository(service, tokens, HealthConnectManager(context), vault = vault, appContext = appContext,
