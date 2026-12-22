@@ -196,6 +196,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.dossiermd.app.tests
         GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_NSPrincipalClass: DossierMDTestBundleSetup
         # TestBundleSetup turns on accessibility automation before any test runs.
         INFOPLIST_KEY_NSPrincipalClass: DossierMDTestBundleSetup
 
