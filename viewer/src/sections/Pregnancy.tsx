@@ -10,7 +10,6 @@ import { useFormatPreferences } from "@/lib/formatPreferences";
  * its own `ended_on`, so passing the EXPORT date is what makes an archive honest: an active
  * pregnancy reads as it stood on export day, not as though the reader had opened the app.
  */
-import { EmptyState } from "@/components/ui/feedback";
 import {
   contractionStats,
   dueDate,
@@ -27,6 +26,7 @@ import { Card } from "@dossiermd/shared/ui/card";
 import { Table, TBody, TD, TH, THead, TR } from "@dossiermd/shared/ui/table";
 import { Baby } from "lucide-react";
 import { PageHeader } from "~/components/PageHeader";
+import { SectionEmpty } from "~/components/SectionEmpty";
 import { useBoot, useMemberRows } from "~/data/hooks";
 import { useMemberScope } from "~/data/scope";
 
@@ -46,9 +46,11 @@ export function Pregnancy() {
         subtitle="Each pregnancy in this archive, with its dates and everything logged along the way."
       />
       {rows.length === 0 ? (
-        <EmptyState
+        <SectionEmpty
+          status={status}
           icon={<Baby />}
-          title={status === "loading" ? "Loading pregnancies…" : "No pregnancies in this archive"}
+          loading="Loading pregnancies…"
+          title="No pregnancies in this archive"
           description="A pregnancy tracked in the app appears here with its gestational timeline and logs."
         />
       ) : (

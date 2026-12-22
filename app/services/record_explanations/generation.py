@@ -198,19 +198,27 @@ def generation_configured() -> bool:
         return False
 
 
-async def resolve_generation_identity(provider: dict[str, str | None]) -> str | None:
-    """One source-free archive preflight, bounded across DNS/connect/read, no retries."""
+async def resolve_generation_identity(
+    provider: dict[str, str | None], *, timeout: float = 2
+) -> str | None:
+    """One source-free call the AI service answers without touching its provider, bounded
+    across DNS/connect/read, no retries. Enough to check a saved result, so reads and
+    archives use it."""
     settings = get_settings()
     try:
-        async with asyncio.timeout(2):
+        async with asyncio.timeout(timeout):
             target = await resolve_destination(
                 settings.ai_service_url, settings.ai_record_explanation_allowed_origins
             )
             response = await post_json(
-                target, "/explain-record/identity", provider, ai_service_headers(), timeout=2
+                target,
+                "/explain-record/identity",
+                provider,
+                ai_service_headers(),
+                timeout=timeout,
             )
             return GenerationIdentity.model_validate(response, strict=True).configuration_id
-    except Exception:  # noqa: S110 — no provider diagnostics in portable archives
+    except Exception:  # noqa: S110 — no provider diagnostics in archives or reads
         pass
     return None
 
@@ -222,8 +230,10 @@ async def resolve_generation_context(provider: dict[str, str | None]) -> Generat
             target = await resolve_destination(
                 settings.ai_service_url, settings.ai_record_explanation_allowed_origins
             )
+            # Longer than the 10 s the AI service gives its provider: its own "unavailable"
+            # names the configuration, which giving up at the same moment would lose.
             response = await post_json(
-                target, "/explain-record/capability", provider, ai_service_headers(), timeout=10
+                target, "/explain-record/capability", provider, ai_service_headers(), timeout=12
             )
         context = GenerationContext.model_validate(response)
         # The internal reason is deliberately closed; don't trust provider error detail.

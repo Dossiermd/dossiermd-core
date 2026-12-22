@@ -15,7 +15,6 @@ import { SavedExplanationLinks } from "./RecordExplanations";
  * thing a browser can't open, and the exporter's pre-rendered previews are what makes the
  * study browsable at all.
  */
-import { EmptyState } from "@/components/ui/feedback";
 import { documentName, documentTypeIcon, documentTypeLabel, formatBytes } from "@/lib/documents";
 import { formatDate, titleCase } from "@/lib/utils";
 import { Badge } from "@dossiermd/shared/ui/badge";
@@ -32,6 +31,7 @@ import {
   documentHref,
 } from "~/components/DocumentPreview";
 import { PageHeader } from "~/components/PageHeader";
+import { SectionEmpty } from "~/components/SectionEmpty";
 import { LinkedRecordList, LoadRetry } from "~/components/RecordLinks";
 import type { PreviewEntry } from "~/data/contract";
 import type { CollectionRow, DocumentRow } from "~/data/datasets";
@@ -44,7 +44,7 @@ export function DocumentsIndex() {
   const { memberId, members } = useMemberScope();
   const [params] = useSearchParams();
   const { rows: documents, status } = useMemberRows("documents", memberId);
-  const { rows: collections } = useMemberRows("collections", memberId);
+  const { rows: collections, status: collectionsStatus } = useMemberRows("collections", memberId);
   // Twin of the app's library filter: only the shown person's conditions, ID identity,
   // and a stored choice filters only while the current options still offer it.
   const records = useMemberRows("records", memberId);
@@ -85,9 +85,11 @@ export function DocumentsIndex() {
         subtitle="Every file in this archive. The originals are in its documents/ folder — these rows link straight at them."
       />
       {documents.length === 0 && collections.length === 0 ? (
-        <EmptyState
+        <SectionEmpty
+          status={[status, collectionsStatus]}
           icon={<FileText />}
-          title={status === "loading" ? "Loading documents…" : "No documents in this archive"}
+          loading="Loading documents…"
+          title="No documents in this archive"
           description="Files uploaded in the app are exported in their original format and listed here."
         />
       ) : (
@@ -223,15 +225,17 @@ export function DocumentDetail() {
   const boot = useBoot();
   const { members } = useMemberScope();
   // Not member-scoped: a link to a file must open whoever the picker is currently on.
-  const { rows: documents } = useMemberRows("documents", null);
+  const { rows: documents, status } = useMemberRows("documents", null);
   const doc = documents.find((d) => d.id === documentId);
 
   if (!doc) {
     return (
       <div className="mx-auto max-w-4xl">
         <PageHeader title="Document" back={{ to: "/documents", label: "All documents" }} />
-        <EmptyState
+        <SectionEmpty
+          status={status}
           icon={<FileText />}
+          loading="Loading the document…"
           title="This archive has no document with that address"
           description="It may have been added after the export, or the link is from another archive."
         />
@@ -279,8 +283,8 @@ export function CollectionDetail() {
   const { id: collectionId } = useParams();
   const boot = useBoot();
   const { members } = useMemberScope();
-  const { rows: collections } = useMemberRows("collections", null);
-  const { rows: documents } = useMemberRows("documents", null);
+  const { rows: collections, status } = useMemberRows("collections", null);
+  const { rows: documents, status: documentsStatus } = useMemberRows("documents", null);
   const collection = collections.find((c) => c.id === collectionId);
   const slices = useMemo(
     () =>
@@ -294,8 +298,10 @@ export function CollectionDetail() {
     return (
       <div className="mx-auto max-w-4xl">
         <PageHeader title="Study" back={{ to: "/documents", label: "All documents" }} />
-        <EmptyState
+        <SectionEmpty
+          status={status}
           icon={<Folder />}
+          loading="Loading the study…"
           title="This archive has no study with that address"
           description="It may have been created after the export, or the link is from another archive."
         />
@@ -327,8 +333,10 @@ export function CollectionDetail() {
         ))}
       </div>
       {slices.length === 0 && (
-        <EmptyState
+        <SectionEmpty
+          status={documentsStatus}
           icon={<Folder />}
+          loading="Loading the study’s files…"
           title="This study lists no files"
           description="Its files may have been moved out of the study before the export."
         />

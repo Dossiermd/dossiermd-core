@@ -60,6 +60,7 @@ from app.export.revision import source_revision as _source_revision
 from app.models.audit import AuditLog
 from app.models.family import FamilyMember, Membership, Role
 from app.models.family_key import FamilyKey
+from app.models.integration import ConnectorDeletion
 from app.models.user import User
 from app.security.boundary import (
     RecoveryKdf,
@@ -462,7 +463,9 @@ async def move_out_member(
         new_family, recovery_phrase = await create_unit(
             session,
             owner=user,
-            name=display_name,
+            # Family.name is stored in clear: the login's own name (already plaintext), never
+            # the person's, which a device-held family keeps only as ciphertext.
+            name=user.display_name,
             is_personal=True,
             self_member_name=None,
             prepared_key=prepared_key,
@@ -533,6 +536,22 @@ async def move_out_member(
         set_committed_value(new_self, "display_name", display_name)
     else:
         new_self.display_name = display_name
+
+    # The archive leaves these out: reconnecting in the new family must not bring back what the
+    # person deleted here.
+    for deleted in await session.scalars(
+        select(ConnectorDeletion).where(
+            ConnectorDeletion.family_id == family_id, ConnectorDeletion.member_id == member_id
+        )
+    ):
+        session.add(
+            ConnectorDeletion(
+                family_id=new_family.id,
+                member_id=new_self.id,
+                provider=deleted.provider,
+                item_key=deleted.item_key,
+            )
+        )
 
     # The journal has travelled, so the copy left behind becomes the departing person's too:
     # sealed, nobody in the old family can open it (a caregiver-kept

@@ -8,7 +8,7 @@ vi.mock("@/lib/api", () => ({
   sessionEpoch: () => session.epoch,
   LOCAL_PHI_CLEARED_EVENT: "dm-local-phi-cleared",
   ApiError: class extends Error {
-    constructor(public status: number, message: string, public detail?: unknown) { super(message); }
+    constructor(public status: number, message: string, public detail?: unknown, public isApiResponse = false) { super(message); }
   },
 }));
 
@@ -151,7 +151,7 @@ describe("multipart and capability adoption", () => {
   });
 
   it.each([404, 409])("uses public review guidance for spent %s", async (status) => {
-    const send = vi.fn().mockRejectedValue(new ApiError(status, "spent"));
+    const send = vi.fn().mockRejectedValue(new ApiError(status, "spent", undefined, true));
     const { result } = renderHook(() => useFormWrite<string, never, CapabilityWriteOwner>({ owner: capability(), send, reviewCopy }));
     await act(async () => { await result.current.submit("fictional answers"); });
     expect(result.current.error).toBe(reviewCopy.spent);
@@ -172,6 +172,17 @@ describe("multipart and capability adoption", () => {
 });
 
 describe("useFormWrite", () => {
+  it.each([404, 409])("a proxy's %s page keeps the key and offers Retry", async (status) => {
+    const { result, send } = setup(vi.fn().mockRejectedValueOnce(new ApiError(status, "<html>")).mockResolvedValue({ outcome: "confirmed", result: { id: "saved" } }));
+    await act(async () => { await result.current.submit(body()); });
+    expect(result.current.canRetry).toBe(true);
+    expect(result.current.editsLocked).toBe(true);
+    expect(result.current.error).toContain("We couldn't confirm whether this was saved");
+    await act(async () => { await result.current.retry(); });
+    expect(send.mock.calls[1][0]).toEqual(send.mock.calls[0][0]);
+    expect(result.current.phase).toBe("confirmed");
+  });
+
   it("accepts the first submission after StrictMode replays mount effects", async () => {
     const send = vi.fn().mockResolvedValue({ outcome: "confirmed", result: { id: "saved" } });
     const clock = { wallMs: () => NOW, monotonicMs: () => 1000 };
@@ -295,7 +306,7 @@ describe("useFormWrite", () => {
   });
 
   it.each([429, 500, 503])("rate_limit_and_5xx_keep_key (%s)", async (status) => {
-    const { result, send } = setup(vi.fn().mockRejectedValue(new ApiError(status, "raw server message")));
+    const { result, send } = setup(vi.fn().mockRejectedValue(new ApiError(status, "raw server message", undefined, true)));
     await act(async () => { await result.current.submit(body()); });
     const snapshot = result.current.snapshot;
     expect(result.current.phase).toBe(status === 429 ? "failed" : "unknown");
@@ -307,7 +318,7 @@ describe("useFormWrite", () => {
   });
 
   it.each([404, 409])("spent_key_requires_deliberate_new_attempt (%s)", async (status) => {
-    const { result, send } = setup(vi.fn().mockRejectedValue(new ApiError(status, "spent")));
+    const { result, send } = setup(vi.fn().mockRejectedValue(new ApiError(status, "spent", undefined, true)));
     await act(async () => { await result.current.submit(body()); });
     const original = result.current.snapshot!;
     expect(result.current.error).toBe("This attempt can't be retried. Check your saved history before starting a new entry.");
@@ -541,7 +552,7 @@ describe("useFormWrite", () => {
 });
 
 it("keeps a safe refusal explanation alongside the canonical recovery guidance", async () => {
-  const send = vi.fn().mockRejectedValue(new ApiError(409, "person_reserved"));
+  const send = vi.fn().mockRejectedValue(new ApiError(409, "person_reserved", undefined, true));
   const { result } = renderHook(() => useFormWrite({ owner: owner(), send,
     failureMessage: () => "Only the previous login can use this person." }));
   await act(async () => { await result.current.submit(body()); });

@@ -217,7 +217,7 @@ async def test_historical_jobs_never_gain_execution_authority(
     else:
         spies = egress_work_spies.__wrapped__(monkeypatch)
         async with db.SessionLocal() as session:
-            await export_jobs.run_export_job(session, job_id)
+            await export_jobs.run_export_job(session, job_id, resume=state == "running")
         async with db.SessionLocal() as observer:
             job = await observer.get(ExportJob, job_id)
             assert job.status == "failed"

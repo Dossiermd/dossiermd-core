@@ -305,7 +305,7 @@ struct EpisodesScreen: View {
         }
         // A person switch hides the shown person's attempt (CreateSubmitStore, under its owner); an
         // account or unit switch, like a session boundary, erases every attempt.
-        .retainsCreateSubmit(owner: addOwner) { _ in reviewEpisode = nil; addOpen = false }
+        .retainsCreateSubmit(owner: addOwner, onShow: { _ in reviewEpisode = nil; addOpen = false })
         .onReceive(NotificationCenter.default.publisher(for: TokenStore.sessionBoundaryChanged, object: repo.tokens).receive(on: DispatchQueue.main)) { _ in
             reviewEpisode = nil; addOpen = false
         }
@@ -672,7 +672,6 @@ private func localMonth(_ iso: String) -> String {
 }
 
 private extension String {
-    var trimmed: String { trimmingCharacters(in: .whitespacesAndNewlines) }
     /// Kotlin `.trim().ifBlank { null }`.
     var blankToNil: String? {
         let t = trimmed

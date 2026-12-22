@@ -16,7 +16,13 @@ from app.schemas.hubs import HubWindow, SeriesRef
 from app.security.boundary import open_family_cipher
 from app.security.principal import Principal
 from app.services.hubs.context import TileError
-from app.services.hubs.series import DAY_LOADERS, load_points, timed_efficiency
+from app.services.hubs.series import (
+    DAY_LOADERS,
+    Reading,
+    decimate,
+    load_points,
+    timed_efficiency,
+)
 from app.services.hubs.windows import resolve_window
 from tests.hub_helpers import add_login, add_reading, add_supplement, auth, ctx, resolve_ctx
 
@@ -439,3 +445,17 @@ async def test_a_negative_food_amount_cannot_lower_a_day_or_pass_as_complete(cli
     assert pts.interpretation is not None
     assert pts.interpretation["complete"] is False
     assert pts.interpretation["days"][0]["nutrients"] == {"vitamin_c_mg": 2100.0}
+
+
+def test_a_long_blood_pressure_series_keeps_its_diastolic_extremes():
+    start = datetime.datetime(2026, 1, 1, tzinfo=datetime.UTC)
+    readings = [
+        Reading(start + datetime.timedelta(hours=i), 110.0 + i % 21, 70.0 + i % 11)
+        for i in range(3000)
+    ]
+    readings[1100] = Reading(readings[1100].at, 120.0, 115.0)
+    readings[1900] = Reading(readings[1900].at, 120.0, 41.0)
+    kept = decimate(readings, 1000)
+    assert len(kept) <= 1000
+    assert readings[1100] in kept
+    assert readings[1900] in kept

@@ -39,7 +39,7 @@ export function RegisterPage() {
   const { signupReferral, signupPlan } = eeWeb;
   const referralCode = signupReferral?.code(searchParams) ?? null;
   const planDestination = signupPlan?.destination(searchParams) ?? "/";
-  const { recoveryCode, completeRegistration, onContinue } = useRegistrationRecovery(planDestination);
+  const { recoveryCode, keysNotStored, completeRegistration, onContinue } = useRegistrationRecovery(planDestination);
 
   // email may be pre-filled from a ?email= param (the marketing site's email-capture CTA
   // hands it over so signup starts with one field already done).
@@ -151,7 +151,13 @@ export function RegisterPage() {
     return (
       <AuthLayout title="One last thing" subtitle="Keep this somewhere safe before you continue.">
         <Card>
-          <CardContent className="pt-5">
+          <CardContent className="space-y-4 pt-5">
+            {keysNotStored && (
+              <p role="status" className="text-sm text-muted-foreground">
+                Your account is ready, but this browser couldn't keep your encryption keys. After you
+                continue, you may be asked for your password to unlock them.
+              </p>
+            )}
             <RecoveryReveal code={recoveryCode} onContinue={onContinue} />
           </CardContent>
         </Card>

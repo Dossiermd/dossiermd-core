@@ -11,6 +11,7 @@ import { Spinner } from "@/components/ui/feedback";
 import { Select } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { api, LOCAL_PHI_CLEARED_EVENT, sessionEpoch } from "@/lib/api";
+import { alreadyDeleted, deleteFailure } from "@/lib/deleteFailure";
 import { useFormWrite } from "@/lib/useFormWrite";
 import { FormWriteError } from "@/components/FormWriteError";
 import { useAuth } from "@/providers/AuthProvider";
@@ -55,8 +56,11 @@ export function RelationshipsCard({ familyId, member }: { familyId: string; memb
     enabled: !!familyId,
   });
 
-  const nameOf = (id: string) =>
-    members.data?.find((m) => m.id === id)?.display_name ?? "Unknown";
+  const nameOf = (id: string) => members.data
+    ? members.data.find((m) => m.id === id)?.display_name ?? "Unknown"
+    : members.isError ? "Name unavailable" : "Loading name…";
+  // Removing asks about named people and their shared parents, so both lists must have loaded.
+  const canRemove = !!rels.data && !!members.data;
 
   const invalidate = () => {
     qc.invalidateQueries({ queryKey: ["relationships", familyId] });
@@ -111,13 +115,18 @@ export function RelationshipsCard({ familyId, member }: { familyId: string; memb
 
   const remove = useMutation({
     // The confirmed link first, then each ticked parent link, one at a time. A parent link
-    // that fails doesn't stop the rest; the result says whether every one went.
+    // that fails doesn't stop the rest; the result says whether every one went. A link that is
+    // already gone counts as removed: a second try after a lost answer must reach the parent links.
     mutationFn: async ({ id, parentLinkIds }: { id: string; parentLinkIds: string[] }) => {
-      await api.deleteRelationship(familyId, id);
+      const removeLink = (linkId: string) =>
+        api.deleteRelationship(familyId, linkId).catch((error) => {
+          if (!alreadyDeleted(error)) throw error;
+        });
+      await removeLink(id);
       let allRemoved = true;
       for (const linkId of parentLinkIds) {
         try {
-          await api.deleteRelationship(familyId, linkId);
+          await removeLink(linkId);
         } catch {
           allRemoved = false;
         }
@@ -125,18 +134,15 @@ export function RelationshipsCard({ familyId, member }: { familyId: string; memb
       return allRemoved;
     },
     onSuccess: (allRemoved) => {
+      setPending(null);
       if (allRemoved) toast.success("Relationship removed");
       else
         toast.error(
           "Removed the sibling link, but couldn't remove every parent link — the list shows what's still recorded.",
         );
     },
-    onError: () => toast.error("Could not remove relationship."),
     // Some links may be gone even on a failure — refresh so the list shows what's recorded.
-    onSettled: () => {
-      invalidate();
-      setPending(null);
-    },
+    onSettled: invalidate,
   });
 
   // This person's relationships, described from their point of view. "No relationships yet."
@@ -148,6 +154,7 @@ export function RelationshipsCard({ familyId, member }: { familyId: string; memb
     }),
   );
   const subject = "this person's relationships";
+  const people = "the people in this family";
 
   // Removing a sibling edge alone leaves the pair siblings (and blood relatives for family
   // history) while they share a recorded parent — list those links so the user can fix them too.
@@ -169,6 +176,14 @@ export function RelationshipsCard({ familyId, member }: { familyId: string; memb
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-3">
+        {rels.isError && read.state === "known" && (
+          <PollReadError message={sectionReadError(subject)} stale subject={subject}
+            onRetry={() => void rels.refetch()} checking={rels.isFetching} />
+        )}
+        {members.isError && (
+          <PollReadError message={sectionReadError(people)} stale={members.data !== undefined} subject={people}
+            onRetry={() => void members.refetch()} checking={members.isFetching} />
+        )}
         {read.state === "pending" ? (
           <p className="text-sm text-muted-foreground">Checking {subject}…</p>
         ) : read.state === "unavailable" ? (
@@ -177,6 +192,8 @@ export function RelationshipsCard({ familyId, member }: { familyId: string; memb
             onRetry={() => void rels.refetch()}
             checking={false}
           />
+        ) : rels.isError && read.value.length === 0 ? (
+          null
         ) : read.value.length > 0 ? (
           <div className="space-y-1.5">
             {read.value.map((r) => (
@@ -193,6 +210,7 @@ export function RelationshipsCard({ familyId, member }: { familyId: string; memb
                     variant="ghost"
                     size="icon"
                     aria-label={`Remove ${r.label} relationship`}
+                    disabled={!canRemove}
                     onClick={() => {
                       setTicked(new Set());
                       setPending({ rel: r.rel, otherId: r.otherId, label: r.label.toLowerCase() });
@@ -209,7 +227,7 @@ export function RelationshipsCard({ familyId, member }: { familyId: string; memb
         )}
 
         <WriteGate>
-          {others.length > 0 ? (
+          {!members.data ? null : others.length > 0 ? (
             <form
               aria-describedby={add.error ? "person-relationship-write-error" : undefined}
               className="border-t pt-3"
@@ -287,10 +305,11 @@ export function RelationshipsCard({ familyId, member }: { familyId: string; memb
         <ConfirmDialog
           open={pending !== null}
           onOpenChange={(open) => {
-            // Stay open while the removal runs: its onSettled clears `pending`, which would
+            // Stay open while the removal runs: its onSuccess clears `pending`, which would
             // otherwise dismiss a second removal opened before the first finished.
-            if (!open && !remove.isPending) setPending(null);
+            if (!open && !remove.isPending) { setPending(null); remove.reset(); }
           }}
+          error={deleteFailure(remove.error, "Could not remove the relationship. Try again.")}
           destructive
           title={`Remove ${pending?.label ?? ""} link?`}
           description={
@@ -300,6 +319,7 @@ export function RelationshipsCard({ familyId, member }: { familyId: string; memb
           }
           confirmLabel="Remove"
           loading={remove.isPending}
+          confirmDisabled={!canRemove}
           onConfirm={() => {
             if (!pending) return;
             remove.mutate({
@@ -325,7 +345,7 @@ export function RelationshipsCard({ familyId, member }: { familyId: string; memb
                       type="checkbox"
                       className="mt-0.5"
                       checked={ticked.has(l.id)}
-                      disabled={remove.isPending}
+                      disabled={remove.isPending || !canRemove}
                       onChange={(e) => {
                         const next = new Set(ticked);
                         if (e.target.checked) next.add(l.id);

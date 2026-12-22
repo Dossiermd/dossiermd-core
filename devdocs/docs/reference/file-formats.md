@@ -57,7 +57,7 @@ Each row object has one key per mapped column, with these encodings: bytes (ciph
 
 ### Coverage
 
-The `BACKUP_TABLES` list in [`app/backup/archive.py`](gh:app/backup/archive.py#L166) names every table the backup carries, in parent-before-child order. It covers nearly every family-scoped health domain: people, relationships, records, documents and collections, measurements and packed measurement chunks, ranges, labs, calendar events, medications and supplements with their intake and stock history, sleep, nutrition, workouts, journals, assessments, care team, insurance, pregnancy, immunisations, hubs and integration metadata.
+The `BACKUP_TABLES` list in [`app/backup/archive.py`](gh:app/backup/archive.py#L166) names every table the backup carries, in parent-before-child order. It covers nearly every family-scoped health domain: people, relationships, records, documents and collections, measurements and packed measurement chunks, ranges, labs, calendar events, medications and supplements with their intake and stock history, sleep, nutrition, workouts, journals, assessments, care team, insurance, pregnancy, immunisations, hubs, integration metadata and the list of deleted connector nights and workouts.
 
 `BACKUP_EXCLUDED_TABLES` names every table it leaves out, each with a reason. The main exclusions are:
 

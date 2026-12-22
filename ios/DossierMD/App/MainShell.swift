@@ -66,6 +66,13 @@ struct MainShell: View {
     /// with — issued by `issueQuickAdd` once that sheet has finished dismissing.
     @State private var pendingQuickAdd: (dest: String, key: String)? = nil
     @State private var intimacyOpen = false
+    /// The dose or intimacy sheet picked in the ＋ sheet, opened by `dismissShellSheet` once the
+    /// ＋ sheet has gone: a sheet presented while another is still going away is dropped.
+    @State private var sheetAfterQuickAdd: String? = nil
+    /// A route picked in the menu or the intimacy sheet while a Settings draft is dirty, requested
+    /// once that sheet has gone: the guard's "Unsaved changes" alert, presented under a sheet that
+    /// is still going away, never shows, and the navigation is then lost.
+    @State private var routeAfterSheet: String? = nil
     @State private var voiceOpen = false
     @State private var voiceAutoStart = false
     @State private var notifRefresh = 0
@@ -147,6 +154,24 @@ struct MainShell: View {
         }
         focusHost.dismissed(presentation)
         issueQuickAdd()
+        switch sheetAfterQuickAdd {
+        case "dose": doseOpen = true
+        case "intimacy": intimacyOpen = true
+        default: break
+        }
+        sheetAfterQuickAdd = nil
+    }
+
+    /// Navigate now, or, with a dirty Settings draft, once the closing sheet has gone
+    /// (`navigateAfterSheet`), so its "Unsaved changes" alert can show.
+    private func navigateClosingSheet(_ route: String) {
+        if vm.settingsDraftGuard.dirty { routeAfterSheet = route } else { navigate(route) }
+    }
+
+    private func navigateAfterSheet() {
+        guard let route = routeAfterSheet else { return }
+        routeAfterSheet = nil
+        navigate(route)
     }
 
     /// Cancel every pending return and install a fresh host on the current route (no arrival).
@@ -308,7 +333,7 @@ struct MainShell: View {
                     focusHost.handoff(from: quickAddPresentation)
                     quickAddOpen = false
                     focusHost.open(dosePresentation, from: nil, route: nil)
-                    doseOpen = true
+                    sheetAfterQuickAdd = "dose"
                 },
                 onMedication: session.flag("medications") ? {
                     openAddRegimen("medication", quickAddSubject)
@@ -319,7 +344,7 @@ struct MainShell: View {
                     focusHost.handoff(from: quickAddPresentation)
                     quickAddOpen = false
                     focusHost.open(intimacyPresentation, from: nil, route: nil)
-                    intimacyOpen = true
+                    sheetAfterQuickAdd = "intimacy"
                 } : nil,
                 cycleEnabled: session.flag("cycle")
             )
@@ -355,13 +380,13 @@ struct MainShell: View {
                         focusHost.closeForNavigation(intimacyPresentation)
                         intimacyOpen = false
                         // Twins: Android AppRoot.openCaptureDestination ↔ web SettingsDraftGuard route blocking.
-                        navigate("intimacy/\(selfId)")
+                        navigateClosingSheet("intimacy/\(selfId)")
                     },
                     isPresented: $intimacyOpen
                 )
                 // The dialog presents itself (formPresentation); its sheet's onDismiss is this.
                 .focusPresented(intimacyPresentation)
-                .environment(\.formSheetOnDismiss, { focusHost.dismissed(intimacyPresentation) })
+                .environment(\.formSheetOnDismiss, { focusHost.dismissed(intimacyPresentation); navigateAfterSheet() })
                 .id("\(vm.repo.tokens.refreshOwner()?.generation ?? -1)|\(session.me.id)|\(session.activeFamilyId)|\(selfId)|intimacy")
             }
         }
@@ -448,6 +473,13 @@ struct MainShell: View {
             }
             pendingNav.route = nil
         }
+        #if DEBUG
+        .onChange(of: pendingNav.inAppRoute, initial: true) { _, target in
+            guard let target else { return }
+            navigate(target)
+            pendingNav.inAppRoute = nil
+        }
+        #endif
         // Live updates over SSE while the app is foregrounded: a `notifications` event
         // pushes immediately (refreshes the bell + local notifications) instead of
         // waiting for the background poll, which stays as the fallback.
@@ -545,7 +577,7 @@ struct MainShell: View {
                     )
                 }
         }
-        .sheet(isPresented: $menuOpen, onDismiss: { focusHost.dismissed(menuPresentation) }) {
+        .sheet(isPresented: $menuOpen, onDismiss: { focusHost.dismissed(menuPresentation); navigateAfterSheet() }) {
             MenuSheet(
                 groups: navGroupsVisible,
                 route: path.last ?? rootRoute,
@@ -558,7 +590,7 @@ struct MainShell: View {
                     // A navigation: the destination's heading takes focus, not the Menu button.
                     focusHost.closeForNavigation(menuPresentation)
                     menuOpen = false
-                    navigate(r)
+                    navigateClosingSheet(r)
                 }
             )
             .focusPresented(menuPresentation)

@@ -234,7 +234,7 @@ struct NewbornScreen: View {
         // and restored with the same key when that baby is shown again); another unit or the session
         // boundary erases every one. TWIN: Android NewbornScreen newbornMemory (rememberCreateFormMemory).
         // (CreateSubmitStore; a family switch erases every one.)
-        .retainsCreateSubmit(owner: actionOwner) { _ in bottleOpen = false }
+        .retainsCreateSubmit(owner: actionOwner, onShow: { _ in bottleOpen = false })
         .onReceive(NotificationCenter.default.publisher(for: TokenStore.sessionBoundaryChanged, object: repo.tokens).receive(on: DispatchQueue.main)) { _ in
             bottleOpen = false
         }

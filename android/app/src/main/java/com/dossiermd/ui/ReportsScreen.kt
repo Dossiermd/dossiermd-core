@@ -401,6 +401,7 @@ private fun ReportsContent(vm: MainViewModel, session: Session, onOpenData: () -
     val scope = rememberCoroutineScope()
 
     val membersState by load(fid) { repo.api.members(fid) }
+    // Read-safe: who is on screen; the screen shows its own error when people fail to load.
     val members = membersState?.getOrNull() ?: emptyList()
     var memberId by
         remember(members) {
@@ -641,6 +642,7 @@ private fun ReportsContent(vm: MainViewModel, session: Session, onOpenData: () -
             ReadFactSection(schedules.readFact(), "your email schedules", onRetry = { refresh++ }) { list ->
                 if (list.isEmpty()) ListReadEmpty("No schedules — send yourself a report on a cadence.")
                 else Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    // Read-safe: unread templates only keep Resume off.
                     val reviewed = templates?.getOrNull().orEmpty()
                         .filter { it.selection_policy_version == DOCTOR_SELECTION_POLICY }.map { it.id }.toSet()
                     list.forEach { s ->

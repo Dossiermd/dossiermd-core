@@ -39,7 +39,7 @@ import { readState, sectionReadError } from "@/lib/readState";
 import { useUnitRole } from "@/lib/roles";
 import { awaitOwnRefresh, ownWrite } from "@/lib/realtime";
 import type { Assessment, Measurement, QuestionnaireDef } from "@/lib/types";
-import { cn, effectiveTimeZone, formatDate, today } from "@/lib/utils";
+import { civilNoonIso, cn, effectiveTimeZone, formatDate, today } from "@/lib/utils";
 import { useAuth } from "@/providers/AuthProvider";
 import { useUnit } from "@/providers/UnitProvider";
 
@@ -91,7 +91,7 @@ function InstrumentSection({
   rows: Assessment[];
   onRestore: (assessment: Assessment) => void;
 }) {
-  useFormatPreferences();
+  const formatContext = useFormatPreferences();
   const qc = useQueryClient();
   const crisis = useCrisisResources(familyId);
   // Deleting an assessment destroys Tier-1 answers that exist nowhere else, and takes a point
@@ -124,7 +124,7 @@ function InstrumentSection({
           metric_type: "other" as const,
           custom_metric: def.short_name,
           unit: "score",
-          measured_at: `${a.taken_on}T12:00:00`,
+          measured_at: civilNoonIso(a.taken_on),
           value: a.score,
           value2: null,
           notes: a.interpretation,
@@ -133,7 +133,7 @@ function InstrumentSection({
           source_label: null,
         }))
         .sort((a, b) => new Date(a.measured_at).getTime() - new Date(b.measured_at).getTime()),
-    [rows, def.short_name],
+    [rows, def.short_name, formatContext],
   );
 
   const hint = audienceHint(def);

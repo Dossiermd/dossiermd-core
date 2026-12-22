@@ -1170,7 +1170,11 @@ async def create_relationship(
     # The receipt INSERT takes a user FK lock. Take the family lock first.
     await acquire_family_crypto_lock(session, family_id, blocking=True)
     reservation = await reserve(
-        session, request, current.user.id, form_endpoint("relationship", family_id)
+        session,
+        request,
+        current.user.id,
+        form_endpoint("relationship", family_id),
+        resource=MemberRelationship,
     )
     if isinstance(reservation, Replayed):
         replayed = await session.get(MemberRelationship, reservation.resource_id)
