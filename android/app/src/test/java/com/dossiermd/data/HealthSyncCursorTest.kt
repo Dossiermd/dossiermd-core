@@ -1101,11 +1101,22 @@ class HealthSyncCursorTest {
         assertTrue(batches.isEmpty())
     }
 
+    @Test fun aSignInThatReplacesTheLoginStopsASync() = runBlocking {
+        repo.tokens.save(TokenPair("access", "refresh"))
+        onRequest = { if (it == "sleep") kotlin.concurrent.thread { runBlocking { repo.tokens.save(TokenPair("other", "other")) } }.join() }
+        val outcome = runCatching { repo.syncHealth(session) }
+        assertTrue("the sync outlived its login: $outcome", outcome.exceptionOrNull() is LoginEndedException)
+        assertEquals(0, workoutPosts)
+        assertNull(repo.tokens.lastSync())
+    }
+
     @Test fun anAppLockOrNewTokensForTheSameLoginDoNotStopASync() = runBlocking {
+        repo.tokens.save(TokenPair("access", "refresh"))
         onRequest = {
             if (it == "sleep") {
                 kotlin.concurrent.thread {
-                    runBlocking { repo.tokens.save(TokenPair("access-2", "refresh-2")) }
+                    val owner = requireNotNull(repo.tokens.refreshOwner())
+                    assertTrue(runBlocking { repo.tokens.saveRefreshed(owner, TokenPair("access-2", "refresh-2")) })
                     repo.tokens.clearMemory()
                 }.join()
             }

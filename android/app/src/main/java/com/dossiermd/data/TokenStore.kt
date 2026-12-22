@@ -199,7 +199,7 @@ class TokenStore(
         }
     }
 
-    // Moves only when a login really ends ([clearValue], duress), before the next one can start.
+    // Moves only when a login ends ([clearValue], duress) or another one replaces it ([save]).
     // Not [sessionGeneration]: that also moves on an app lock, which must not stop a sync.
     private val logins = MutableStateFlow(0)
 
@@ -1093,8 +1093,10 @@ class TokenStore(
         }
     }
 
+    /** A new sign-in. Refreshes and password changes keep their login: [publishPair]. */
     suspend fun save(tokens: TokenPair) = mutateSession {
         val next = CredentialRecord.fromPair(tokens, apiBase())
+        logins.update { it + 1 }
         val raw = writeCredentials(StoredCredentials("none", next.encode(true)), durableTransition = {
             runCatching { com.dossiermd.notify.CgmLiveService.stop(context) }
             runCatching { com.dossiermd.notify.GpsRecorderService.stop(context) }

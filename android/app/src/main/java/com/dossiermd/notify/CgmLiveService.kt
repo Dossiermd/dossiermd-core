@@ -73,14 +73,14 @@ class CgmLiveService : Service() {
                                     }
                                 }
                             }
+                            // The heartbeat is how CgmSyncWorker knows to stand down. We deliberately do
+                            // NOT cancel that worker: cancelled periodic work does not survive a reboot,
+                            // so between a reboot and the next app open there would be nothing polling at
+                            // all — worse than the double-poll it avoids. A stale heartbeat (process
+                            // death, where onDestroy never runs) simply lets the worker resume.
+                            runCatching { repo.tokens.setCgmLiveHeartbeat(System.currentTimeMillis()) }
                         }
                     }
-                    // The heartbeat is how CgmSyncWorker knows to stand down. We deliberately do
-                    // NOT cancel that worker: cancelled periodic work does not survive a reboot,
-                    // so between a reboot and the next app open there would be nothing polling at
-                    // all — worse than the double-poll it avoids. A stale heartbeat (process
-                    // death, where onDestroy never runs) simply lets the worker resume.
-                    runCatching { repo.tokens.setCgmLiveHeartbeat(System.currentTimeMillis()) }
                     delay(minutes.coerceIn(1, 60) * 60_000L)
                 }
             }
