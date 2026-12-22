@@ -123,21 +123,18 @@ async def _freeze(session: AsyncSession, current: CurrentUser, family_id: uuid.U
 
 
 async def _grant_rows(session: AsyncSession, user_id: uuid.UUID) -> list[McpGrantOut]:
-    now = datetime.now(UTC)
+    until = {grant.id: at for grant, at in await tokens.live_grants(session, user_id)}
     rows = (
         await session.execute(
             select(McpGrant, Family.name, McpClient)
             .join(Family, Family.id == McpGrant.family_id)
             .outerjoin(McpClient, McpClient.id == McpGrant.client_id)
-            .where(McpGrant.user_id == user_id, McpGrant.revoked_at.is_(None))
+            .where(McpGrant.id.in_(until))
             .order_by(McpGrant.created_at.desc(), McpGrant.id)
         )
     ).all()
     out = []
     for grant, family_name, client in rows:
-        until = await tokens.live_until(session, grant, now)
-        if until is None:
-            continue  # it can never be used again: nothing left to show or revoke
         out.append(
             McpGrantOut(
                 id=grant.id,
@@ -150,7 +147,7 @@ async def _grant_rows(session: AsyncSession, user_id: uuid.UUID) -> list[McpGran
                 kind="connector" if client is None else "oauth",
                 created_at=grant.created_at,
                 last_used_at=grant.last_used_at,
-                expires_at=until if client is None else None,
+                expires_at=until[grant.id] if client is None else None,
             )
         )
     return out
@@ -261,7 +258,7 @@ async def view_mcp_authorization(
     host = clients.redirect_host(pending.redirect_uri)
     connected = Counter(
         grant.family_id
-        for grant in await tokens.live_grants(session, current.user_id)
+        for grant, _ in await tokens.live_grants(session, current.user_id)
         if grant.redirect_host == host
     )
     families = [

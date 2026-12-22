@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
 from fastapi import HTTPException
-from sqlalchemy import select, update
+from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.audit.log import AuditDetails, record_audit
@@ -163,34 +163,43 @@ def add_token(
     return row, raw
 
 
-async def live_until(session: AsyncSession, grant: McpGrant, now: datetime) -> datetime | None:
-    """When the last live token of an unrevoked grant expires, or None once the grant can never
-    be used again: every token has ended, or the login left the family since
-    (``grant_outlived_membership``). An approved sign-in whose code is not exchanged yet lives
-    for ``PENDING_SIGN_IN``."""
-    if await grant_outlived_membership(session, grant):
-        return None
-    until = await session.scalar(
-        select(McpToken.expires_at)
-        .where(McpToken.grant_id == grant.id, McpToken.revoked_at.is_(None))
-        .order_by(McpToken.expires_at.desc())
-        .limit(1)
-    )
-    if until is None and grant.client_id is not None:
-        until = _aware(grant.created_at) + PENDING_SIGN_IN
-    return None if until is None or _aware(until) <= now else until
+async def live_grants(
+    session: AsyncSession, user_id: uuid.UUID
+) -> list[tuple[McpGrant, datetime | None]]:
+    """The grants a login can still use or remove, each with when its last live token expires.
+    A grant is over once every token has ended, or once the login left the family since
+    (``grant_outlived_membership``, the same rule in SQL). An approved sign-in whose code is not
+    exchanged yet (no expiry) lives for ``PENDING_SIGN_IN``.
 
-
-async def live_grants(session: AsyncSession, user_id: uuid.UUID) -> list[McpGrant]:
-    """Grants the login can still use or remove. The overview hides by the same rule
-    (``live_until``), so a dead grant never holds a slot the login cannot free."""
+    Settings lists exactly these, so a dead grant never holds a slot the login cannot free. One
+    query, because dead rows stay until retention deletes them."""
     now = datetime.now(UTC)
-    unrevoked = (
-        await session.execute(
-            select(McpGrant).where(McpGrant.user_id == user_id, McpGrant.revoked_at.is_(None))
+    until = func.max(McpToken.expires_at)
+    rows = await session.execute(
+        select(McpGrant, until)
+        .join(
+            Membership,
+            and_(
+                Membership.user_id == McpGrant.user_id,
+                Membership.family_id == McpGrant.family_id,
+                Membership.created_at <= McpGrant.created_at,
+            ),
         )
-    ).scalars()
-    return [g for g in list(unrevoked) if await live_until(session, g, now) is not None]
+        .outerjoin(McpToken, and_(McpToken.grant_id == McpGrant.id, McpToken.revoked_at.is_(None)))
+        .where(McpGrant.user_id == user_id, McpGrant.revoked_at.is_(None))
+        .group_by(McpGrant.id)
+        .having(
+            or_(
+                until > now,
+                and_(
+                    until.is_(None),
+                    McpGrant.client_id.is_not(None),
+                    McpGrant.created_at > now - PENDING_SIGN_IN,
+                ),
+            )
+        )
+    )
+    return [(grant, expires_at) for grant, expires_at in rows]
 
 
 async def require_grant_capacity(session: AsyncSession, user_id: uuid.UUID) -> None:
