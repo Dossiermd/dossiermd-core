@@ -382,6 +382,28 @@ final class WriteSiteOutcomeTests: XCTestCase {
         XCTAssertEqual([], offenders, "these creates swallow their failure — keep the sheet open with the reason and retry under its key")
     }
 
+    /// Deletes, one-tap changes and pins go through `ActionWrites`, edit sheets through `sendEdit`: a
+    /// `try?` hides the failure, and the sheet closes or the row comes back with no word about why.
+    func testNoScreenSwallowsAFailedChange() throws {
+        // Background clean-up of a photo nobody kept.
+        let allowed = ["FoodEstimateDialog.swift": 1]
+        let screens = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("DossierMD/Screens")
+        let swallowed = try NSRegularExpression(
+            pattern: #"try\?\s+await\s+[\w.]*\brepo\.(api\.)?(delete|remove|update|set|mark)[A-Z]\w*\("#)
+        for case let file as URL in try XCTUnwrap(FileManager.default.enumerator(at: screens, includingPropertiesForKeys: nil))
+        where file.pathExtension == "swift" {
+            let source = try String(contentsOf: file, encoding: .utf8)
+            let found = swallowed.numberOfMatches(in: source, range: NSRange(source.startIndex..., in: source))
+            XCTAssertEqual(allowed[file.lastPathComponent] ?? 0, found, file.lastPathComponent)
+            XCTAssertNil(source.range(of: #"private struct \w*DialogSheet"#, options: .regularExpression),
+                         "\(file.lastPathComponent): form sheets share UI/DialogSheet.swift")
+            XCTAssertNil(source.range(of: #"\brepo\.(api\.)?(delete|remove|submit)[A-Z]\w*\([^{}]*\}\s*catch\s*\{\s*(return)?\s*\}"#,
+                                      options: .regularExpression), "\(file.lastPathComponent): a caught failure is said")
+        }
+    }
+
     /// The tests above pin the helpers; this pins that the screens still call them, with the argument
     /// that makes each fix work. Dropping any of these compiles (at most an unused-result warning)
     /// and brings its bug back: a password change's pair dropped signs the user out and wipes the

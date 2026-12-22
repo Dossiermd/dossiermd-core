@@ -395,7 +395,7 @@ import SwiftUI
         AnyView(PersonScreen(vm: c.vm, session: c.session, memberId: "m", onBack: {}))
     }
     private static func personSections(_ c: Context) -> AnyView {
-        AnyView(PersonHealthSections(repo: c.repo, session: c.session, currentSession: { c.session }, memberId: "m", memberName: "Fixture Person", editable: true,
+        AnyView(PersonHealthSections(repo: c.repo, session: c.session, currentSession: { c.session }, memberId: "m", memberName: "Fixture Person", editable: true, actions: ActionWrites(),
             onOpenCollection: { _ in }, onOpenSleep: {}, onOpenCycle: {}, onOpenNutrition: {}, onOpenExercise: {}, onOpenMeasurements: {}, onOpenLabs: {}, labsEnabled: true))
     }
 

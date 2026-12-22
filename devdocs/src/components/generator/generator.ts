@@ -11,6 +11,8 @@ export interface Option {
   value: string;
   label: string;
   hint: string;
+  /** Shown under the question while this option is chosen. */
+  warning?: string;
 }
 export interface Question {
   id: string;
@@ -108,7 +110,9 @@ export function variables(inputs: Record<string, string>): Record<string, string
   const vars: Record<string, string> = { ...CONSTANTS };
   for (const field of FIELDS) {
     const typed = clean(inputs[field.id] ?? "");
-    vars[field.id] = typed || fieldDefault(field, appHost);
+    // A public address must not reach the files: it would publish a server meant to be private.
+    const refused = field.kind === "ip" && fieldError(field, typed, vars) !== null;
+    vars[field.id] = refused || !typed ? fieldDefault(field, appHost) : typed;
   }
   return vars;
 }
@@ -128,6 +132,17 @@ const EMAIL = /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/;
 const URL = /^https?:\/\/[^\s"'<>#$\\]+$/;
 const VERSION = /^\d{1,4}\.\d{1,4}\.\d{1,4}$/;
 const IPV4 = /^(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)$/;
+
+/** Home networks (RFC 1918) and the range Tailscale gives its devices (RFC 6598). */
+const PRIVATE_IPV4 = /^(?:10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.)/;
+
+/** Why an address cannot be the private one a server listens on, or null. */
+export function privateAddressError(value: string): string | null {
+  if (!IPV4.test(value)) return "Use the server's IPv4 address, such as 192.168.1.20.";
+  return PRIVATE_IPV4.test(value)
+    ? null
+    : "This address is not private, so it could put your server on the internet. Use its address on your home network or VPN.";
+}
 
 /** A plain-language problem with one typed value, or null. Empty inputs use the default. */
 export function fieldError(field: Field, raw: string, vars: Record<string, string>): string | null {
@@ -153,7 +168,7 @@ export function fieldError(field: Field, raw: string, vars: Record<string, strin
     case "version":
       return VERSION.test(value) ? null : "Use a release number such as 0.2.0, without the v.";
     case "ip":
-      return IPV4.test(value) ? null : "Use the server's IPv4 address, such as 192.168.1.20.";
+      return privateAddressError(value);
     case "text":
       return /[#"'\\$]/.test(value) ? "Leave out #, $, quotes and backslashes: .env would read them differently." : null;
   }

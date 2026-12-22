@@ -43,11 +43,12 @@ cleanup() {
 trap cleanup EXIT
 
 # Production settings with fresh secrets and the answers as flags, as the install guide
-# writes them. make_env.py never prints a secret.
+# writes them. make_env.py never prints a secret. --internet leaves the address out, because the
+# lines below keep this stack on 127.0.0.1, which is no address for a real server.
 env_created=1
 python3 scripts/make_env.py "${make_env_flags[@]}" --app-host app.dossier.test --admin-host admin.dossier.test \
   --controller "CI" --smtp-host mailpit --smtp-port 1025 --smtp-no-tls \
-  --email-from dossiermd@dossier.test < /dev/null > /dev/null
+  --email-from dossiermd@dossier.test --internet < /dev/null > /dev/null
 if [ -n "${GITHUB_ACTIONS:-}" ]; then
   grep -E '^DM_[A-Z_]*(KEY|SECRET|TOKEN|SEED|PASSWORD)=.' .env | cut -d= -f2- | sed 's/^/::add-mask::/'
 fi

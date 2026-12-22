@@ -2485,7 +2485,8 @@ class ShareOverviewItem(BaseModel):
 
     `kind` tells the client which revoke endpoint to call with `id`:
     document_link → DELETE /document-share-links/{id}; report_link →
-    DELETE /report-links/{id}; connection → POST /connections/{id}/revoke;
+    DELETE /report-links/{id}; connection → POST /connections/{id}/revoke
+    (a pending request the other unit sent → POST /connections/{id}/reject);
     record_share → POST /shares/{id}/revoke. All fields are Tier-0 (no decryption)."""
 
     kind: Literal["document_link", "report_link", "connection", "record_share"]

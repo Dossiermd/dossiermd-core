@@ -80,6 +80,18 @@
   color: var(--dm-muted);
 }
 
+/* What a choice we advise against does, shown while it is chosen. */
+.warning {
+  margin: 0.9rem 0 0;
+  padding: 0.8rem 1rem;
+  font-size: 0.94rem;
+  line-height: 1.55;
+  color: var(--dm-body);
+  background: var(--dm-band);
+  border: 1px solid var(--dm-border);
+  border-left: 3px solid var(--ifm-color-danger);
+}
+
 /* The choices of one question read as one list: joined rows, one of them taken. */
 .options {
   overflow: hidden;
