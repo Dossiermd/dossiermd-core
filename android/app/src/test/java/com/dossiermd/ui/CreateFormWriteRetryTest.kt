@@ -1721,8 +1721,8 @@ class CreateFormWriteRetryTest {
         fixture = {
             exerciseReads()
             val points = listOf(RoutePoint(51.0, -0.1, t = 1792152000.0), RoutePoint(51.001, -0.1, t = 1792152060.0))
-            if (finish) { com.dossiermd.notify.RouteRecorder.begin(); com.dossiermd.notify.RouteRecorder.points.addAll(points) }
-            else compose.runSessionIo { PendingTrackStore.save(RuntimeEnvironment.getApplication(), PendingTrackData(points, clock, "2026-10-16T12:01:00Z", "running")) }
+            if (finish) { com.dossiermd.notify.RouteRecorder.begin("mem-1"); com.dossiermd.notify.RouteRecorder.points.addAll(points) }
+            else compose.runSessionIo { PendingTrackStore.save(RuntimeEnvironment.getApplication(), PendingTrackData(points, clock, "2026-10-16T12:01:00Z", "running", "mem-1")) }
         }, host = { ExerciseScreen(repo, session, "mem-1", view = "cardio", todayDate = day) },
         // A stashed track opens the "Record a run or ride" disclosure by itself, as recording does.
         fill = { compose.awaitText(if (finish) "Pause" else "Discard track") },

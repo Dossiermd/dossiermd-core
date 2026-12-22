@@ -67,11 +67,16 @@ object RouteRecorder {
     var activity = "running"
         private set
 
+    /** The person on screen when recording started. */
+    var memberId = ""
+        private set
+
     /** Finish or Discard is under way: no further checkpoint may be written. */
     @Volatile var closing = false
 
-    fun begin(activity: String = "running") {
+    fun begin(memberId: String, activity: String = "running") {
         points.clear()
+        this.memberId = memberId
         this.activity = activity
         closing = false
         startedAtMs = System.currentTimeMillis()

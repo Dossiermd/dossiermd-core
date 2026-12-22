@@ -171,7 +171,7 @@ class LocalPhiTest {
         PendingTrackStore.key = { javax.crypto.spec.SecretKeySpec(ByteArray(32) { 7 }, "AES") }
         shadowOf(app).grantPermissions(android.Manifest.permission.ACCESS_FINE_LOCATION)
         runBlocking { tokens.save(TokenPair("access", "refresh")) }
-        RouteRecorder.begin()
+        RouteRecorder.begin("mem-1")
         val service = Robolectric.buildService(GpsRecorderService::class.java).create().startCommand(0, 1)
         val gps = shadowOf(app.getSystemService(LocationManager::class.java))
         fun stored() = runBlocking { PendingTrackStore.load(app) }

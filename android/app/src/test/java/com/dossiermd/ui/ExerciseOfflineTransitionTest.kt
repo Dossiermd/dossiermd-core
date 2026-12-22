@@ -5,6 +5,8 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import com.dossiermd.data.*
 import com.dossiermd.notify.RouteRecorder
 import com.google.gson.Gson
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.*
 import org.junit.runner.RunWith
@@ -133,7 +135,7 @@ class ExerciseOfflineTransitionTest {
     }
 
     @Test fun activeGpsRecorderKeepsLocalControlsAcrossConnectivityDropAndStashesBeforeClosing() {
-        RouteRecorder.begin()
+        RouteRecorder.begin("mem-1")
         val points = listOf(RoutePoint(51.0, -0.1, t = 1000.0), RoutePoint(51.001, -0.1, t = 1060.0))
         RouteRecorder.points.addAll(points)
         val repo = api.repository()
@@ -162,8 +164,8 @@ class ExerciseOfflineTransitionTest {
     private val runPoints = listOf(RoutePoint(51.0, -0.1, t = 1_788_000_000.0), RoutePoint(51.001, -0.1, t = 1_788_000_060.0))
 
     /** A recording with a checkpoint on disk, then the process dying: memory is gone. */
-    private fun recordThenDie(activity: String = "cycling") {
-        RouteRecorder.begin(activity)
+    private fun recordThenDie(activity: String = "cycling", memberId: String = "mem-1") {
+        RouteRecorder.begin(memberId, activity)
         RouteRecorder.points.addAll(runPoints)
         runBlocking { PendingTrackStore.checkpoint(context) }
         RouteRecorder.discard()
@@ -203,8 +205,43 @@ class ExerciseOfflineTransitionTest {
         Assert.assertTrue(sent, "\"performed_on\":\"${todayAt(startMs, DateFormatPrefs.context)}\"" in sent)
     }
 
+    @Test fun aRouteRecordedForSomeoneElseIsNotSavedToThePersonOnScreen() {
+        api.on("$base/members", """[{"id":"mem-1","display_name":"Maya Ellison"},{"id":"mem-2","display_name":"Tom Ellison"}]""")
+        recordThenDie(memberId = "mem-2")
+        val repo = api.repository()
+        compose.renderScreen { ExerciseScreen(repo, testSession(), view = "cardio", todayDate = day) }
+        compose.awaitText("This route was recorded for Tom Ellison. Switch to that person to save it.")
+        compose.onNodeWithText("Save track", substring = false).assertIsNotEnabled()
+        compose.onNodeWithText("Discard track", substring = false).assertIsEnabled()
+    }
+
+    @Test fun aFinishedTrackIsKeptEvenWhenTheOldKeyNoLongerWorks() = runBlocking {
+        val finished = PendingTrackData(runPoints, 1L, "2026-08-29T10:42:00Z", memberId = "mem-1")
+        val good = PendingTrackStore.key
+        PendingTrackStore.key = {
+            PendingTrackStore.key = good
+            throw com.dossiermd.data.offline.DeviceKeyUnavailableException()
+        }
+        PendingTrackStore.save(context, finished)
+        Assert.assertEquals(finished, PendingTrackStore.load(context))
+    }
+
+    /** A checkpoint starts on Main but must finish without it: a sign-out can hold Main up while it
+     *  waits for the same store. */
+    @Test fun aCheckpointIsWrittenWhileTheMainThreadIsBusy() {
+        RouteRecorder.begin("mem-1")
+        RouteRecorder.points.addAll(runPoints)
+        val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main)
+        scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { PendingTrackStore.checkpoint(context) }
+        // This test runs on Main and never lets its looper turn.
+        val deadline = System.nanoTime() + 10_000_000_000
+        while (runBlocking { PendingTrackStore.load(context) } == null && System.nanoTime() < deadline) Thread.sleep(10)
+        Assert.assertEquals(runPoints, runBlocking { PendingTrackStore.load(context) }?.points)
+        scope.cancel()
+    }
+
     @Test fun discardingARunningRecordingDeletesItsCheckpoint() {
-        RouteRecorder.begin()
+        RouteRecorder.begin("mem-1")
         RouteRecorder.points.addAll(runPoints)
         runBlocking { PendingTrackStore.checkpoint(context) }
         val repo = api.repository()
@@ -227,7 +264,7 @@ class ExerciseOfflineTransitionTest {
     }
 
     @Test fun aLateCheckpointNeverReplacesTheFinishedTrackOrBringsBackADiscardedOne() = runBlocking {
-        RouteRecorder.begin()
+        RouteRecorder.begin("mem-1")
         RouteRecorder.points.addAll(runPoints)
         val finished = PendingTrackData(runPoints, RouteRecorder.startedAtMs, "2026-08-29T10:42:00Z")
         // Each hook runs while the checkpoint is being sealed: after it read the recorder, before

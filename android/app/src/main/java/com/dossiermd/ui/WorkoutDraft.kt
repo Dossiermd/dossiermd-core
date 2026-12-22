@@ -1,6 +1,7 @@
 package com.dossiermd.ui
 
 import android.content.Context
+import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -25,6 +26,13 @@ import kotlinx.coroutines.withContext
  * explicit discard, and — with the recorded track — whenever the session ends (see [LocalPhi]).
  */
 private val Context.workoutStore by preferencesDataStore("mm_workout")
+
+/** Every edit but [LocalPhi.clearAll]'s runs on IO. DataStore runs an edit in its caller's context,
+ *  so one queued from Main while a sign-out holds the session monitor and waits behind it, with Main
+ *  waiting for that monitor, would deadlock (see `TokenStore.editPrefs`). */
+private suspend fun Context.editWorkoutStore(change: (MutablePreferences) -> Unit) {
+    withContext(Dispatchers.IO) { workoutStore.edit { change(it) } }
+}
 
 // Key NAMES as constants so the PHI registry below can be asserted by a plain JVM unit test
 // (the store itself needs a Context, which those tests don't have).
@@ -196,19 +204,19 @@ object WorkoutDraftStore {
         json?.let { runCatching { gson.fromJson(it, WorkoutDraftData::class.java) }.getOrNull() }
 
     suspend fun save(context: Context, json: String) {
-        context.workoutStore.edit { it[DRAFT_KEY] = json }
+        context.editWorkoutStore { it[DRAFT_KEY] = json }
     }
 
     suspend fun load(context: Context): WorkoutDraftData? =
         fromJson(context.workoutStore.data.first()[DRAFT_KEY])
 
     suspend fun clear(context: Context) {
-        context.workoutStore.edit { it.remove(DRAFT_KEY) }
+        context.editWorkoutStore { it.remove(DRAFT_KEY) }
     }
 
     /** A delayed acknowledgement may clear only its own capture, never a newer draft. */
     suspend fun clearCapture(context: Context, submissionKey: String) {
-        context.workoutStore.edit {
+        context.editWorkoutStore {
             if (fromJson(it[DRAFT_KEY])?.submissionKey == submissionKey) it.remove(DRAFT_KEY)
         }
     }
@@ -223,6 +231,8 @@ data class PendingTrackData(
     val startMs: Long = 0L,
     val endedAt: String = "",
     val activity: String = "running",
+    /** The person it was recorded for, and the only one it may be saved to. */
+    val memberId: String = "",
     /** Written while still recording: seen after a restart, the app closed before Finish. */
     val interrupted: Boolean = false,
 )
@@ -237,7 +247,15 @@ object PendingTrackStore {
     /** The sealing key. Tests replace it: Robolectric has no Android Keystore. */
     @Volatile internal var key: () -> SecretKey = TrackKey::get
 
-    suspend fun save(context: Context, t: PendingTrackData) = write(context, t) { true }
+    /** Keep a finished track. It replaces whatever is stored, so a key that will not seal has nothing
+     *  left to protect: it is replaced too, rather than making the recording impossible to finish. */
+    suspend fun save(context: Context, t: PendingTrackData) =
+        try {
+            write(context, t) { true }
+        } catch (_: java.security.GeneralSecurityException) {
+            TrackKey.delete()
+            write(context, t) { true }
+        }
 
     /** Keep the running recording. Skipped once Finish, Discard or a sign-out has begun, checked
      *  inside the edit (edits run one at a time), so a late one never replaces the finished track
@@ -251,6 +269,7 @@ object PendingTrackStore {
             startMs = startMs,
             endedAt = java.time.Instant.ofEpochMilli(last.t?.let { (it * 1000).toLong() } ?: startMs).toString(),
             activity = RouteRecorder.activity,
+            memberId = RouteRecorder.memberId,
             interrupted = true,
         )
         write(context, track) {
@@ -260,19 +279,19 @@ object PendingTrackStore {
 
     private suspend fun write(context: Context, t: PendingTrackData, stillWanted: () -> Boolean) {
         val generation = LocalPhi.generation
-        val sealed = withContext(Dispatchers.Default) {
+        withContext(Dispatchers.IO) {
             val blob = VaultCodec.sealWith(VaultCodec.KEYSTORE_VERSION, key(), gson.toJson(t).toByteArray(), AAD)
-            Base64.getEncoder().encodeToString(blob)
-        }
-        context.workoutStore.edit {
-            if (LocalPhi.generation == generation && stillWanted()) it[TRACK_KEY] = sealed
+            val sealed = Base64.getEncoder().encodeToString(blob)
+            context.editWorkoutStore {
+                if (LocalPhi.generation == generation && stillWanted()) it[TRACK_KEY] = sealed
+            }
         }
     }
 
     /** Null when no track is stored. Throws when one is stored but cannot be opened. */
     suspend fun load(context: Context): PendingTrackData? {
         val sealed = context.workoutStore.data.first()[TRACK_KEY] ?: return null
-        return withContext(Dispatchers.Default) {
+        return withContext(Dispatchers.IO) {
             val json = checkNotNull(
                 VaultCodec.openStrict(VaultCodec.KEYSTORE_VERSION, key(), Base64.getDecoder().decode(sealed), AAD),
             ) { "the stored track is malformed" }
@@ -281,7 +300,8 @@ object PendingTrackStore {
     }
 
     suspend fun clear(context: Context) {
-        context.workoutStore.edit { it.remove(TRACK_KEY) }
+        context.editWorkoutStore { it.remove(TRACK_KEY) }
+        TrackKey.delete()
     }
 }
 
@@ -310,7 +330,7 @@ object ExerciseFavourites {
             } else {
                 current + fav
             }
-        context.workoutStore.edit { it[FAVS_KEY] = gson.toJson(next) }
+        context.editWorkoutStore { it[FAVS_KEY] = gson.toJson(next) }
         return next
     }
 }
