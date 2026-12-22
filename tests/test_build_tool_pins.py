@@ -86,11 +86,11 @@ def test_nothing_turns_gradle_verification_off() -> None:
     files = [
         *(ROOT / ".github/workflows").glob("*.yml"),
         android / "gradle.properties",
-        *android.glob("*.gradle.kts"),
-        *android.glob("*/*.gradle.kts"),
+        *(p for glob in ("*.gradle*", "*/*.gradle*") for p in android.glob(glob) if p.is_file()),
     ]
+    assert android / "licences/verify.gradle" in files
     off = re.compile(
-        r"dependency[-.]verification|disableDependencyVerification|write-verification"
+        r"(?i:dependency[-.]?verification|write-verification)"
         r"|gradlew[^\n]*\s-[FM]"  # the short forms
     )
     for path in files:
