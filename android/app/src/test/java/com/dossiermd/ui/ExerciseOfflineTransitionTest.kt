@@ -253,7 +253,7 @@ class ExerciseOfflineTransitionTest {
         compose.awaitText("Finish & save")
         compose.onNodeWithText("Finish & save", substring = false).performScrollTo().performClick()
         // The upload failed too: the route is still on screen to retry.
-        compose.awaitText("Save track")
+        compose.awaitText("Retry save")
         compose.waitUntil(10_000) { uploads.get() == 1 }
     }
 
