@@ -2615,6 +2615,8 @@ class DossierMDRepository(
                         // The upsert rewrites the flag too, so carry "Keep private" across or an
                         // imported day silently loses its opt-out (iOS already does).
                         exclude_from_processing = prev?.exclude_from_processing ?: false,
+                        // Replace only the version read above; a day changed since is refused.
+                        expected_updated_at = prev?.updated_at,
                     ),
                 )
                 imported++

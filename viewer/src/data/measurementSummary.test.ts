@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import inputs from "../../../tests/fixtures/measurement_summary_reducer_inputs_v1.json";
+import agp from "../../../tests/fixtures/agp_profile_v1.json";
 import wire from "../../../tests/fixtures/measurement_summary_contract_v1.json";
 import { measurementFetchBounds } from "@/lib/timeRange";
 import type { MetricType } from "@/lib/types";
@@ -71,6 +72,33 @@ describe("reduceSummaryReadings (server parity)", () => {
       check(reduceCase(c), wire.cases[name as keyof typeof wire.cases], name);
     });
   }
+
+  it("cuts the daily glucose pattern like the server, on the person's own clock", () => {
+    const key: SummarySeriesKey = { memberId: "m1", metric: "blood_glucose", customMetric: null, unit: "mmol/L" };
+    for (const c of agp.cases) {
+      const s = reduceSummaryReadings(
+        agp.readings.map((r, i) => ({ id: String(i).padStart(2, "0"), atMs: Date.parse(r.at), value: r.value, value2: null })),
+        { key, policy: clinicalReportPolicy(), window: { startMs: null, endExclusiveMs: null, tz: c.tz },
+          generatedAt: CLINICAL_AS_OF, complete: true, agpSlots: c.slots },
+      );
+      check(s.profile, c.profile, c.tz);
+    }
+  });
+
+  it("gives no share for a range with one edge, even when every reading is outside it", () => {
+    const base = clinicalReportPolicy();
+    const policy = { ...base, resolved_range: { ...base.resolved_range, low: null, high: 5,
+      sources: { ...base.resolved_range.sources, low: "none" }, states: { ...base.resolved_range.states, low: "absent" } },
+    } as ArchiveResolvedPolicy;
+    const s = reduceSummaryReadings(
+      [6, 7, 8, 9, 10].map((value, i) => ({ id: String(i), atMs: i * 60_000, value, value2: null })),
+      { key: { memberId: "m1", metric: "blood_glucose", customMetric: null, unit: "mmol/L" }, policy,
+        window: { startMs: null, endExclusiveMs: null, tz: "UTC" }, generatedAt: CLINICAL_AS_OF, complete: true },
+    );
+    expect(s.counts).toBeNull();
+    expect(s.percentages).toBeNull();
+    expect(s.range_method).toBe("unavailable");
+  });
 
   it("never presents a partial window as complete", () => {
     expect(() => reduceCase(inputs.cases.complete, false)).toThrow(MeasurementSummaryIncomplete);
