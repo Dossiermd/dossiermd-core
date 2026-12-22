@@ -26128,6 +26128,8 @@ export interface components {
             source_app?: string | null;
             /** Stages */
             stages?: components["schemas"]["SleepStageIn"][] | null;
+            /** Synced Night Of */
+            synced_night_of?: string | null;
             /** Tz Offset Min */
             tz_offset_min?: number | null;
         };
@@ -26179,6 +26181,8 @@ export interface components {
             source_app?: string | null;
             /** Stages */
             stages?: components["schemas"]["SleepStage"][] | null;
+            /** Synced Night Of */
+            synced_night_of?: string | null;
             /** Tz Offset Min */
             tz_offset_min?: number | null;
         };
@@ -27056,6 +27060,8 @@ export interface components {
             /** Route */
             route?: string | null;
             schedule: components["schemas"]["DoseSchedule"];
+            /** Schedule From */
+            schedule_from?: string | null;
             /** Source Url */
             source_url?: string | null;
             /** Spans */
