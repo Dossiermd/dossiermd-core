@@ -20,11 +20,9 @@ ROOT = Path(__file__).resolve().parents[1]
 WORKFLOWS = ROOT / ".github/workflows"
 DRAFT_SKIP = "github.event_name != 'pull_request' || !github.event.pull_request.draft"
 PG_SCOPE = "needs.scope.outputs.run == 'true' && needs.scope.outputs.tests == ''"
-PG_IMAGE = (
-    "pgvector/pgvector:pg16@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f"
-)
+PG_IMAGE = "pgvector/pgvector:pg16-bookworm@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f"
 REDIS_IMAGE = (
-    "redis:7-alpine@sha256:6ab0b6e7381779332f97b8ca76193e45b0756f38d4c0dcda72dbb3c32061ab99"
+    "redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe"
 )
 
 

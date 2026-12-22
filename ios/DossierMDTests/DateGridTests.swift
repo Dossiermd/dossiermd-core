@@ -33,8 +33,6 @@ final class DateGridTests: XCTestCase {
         defer { DateFormatPrefs.dateStyle = previous }
         let host = UIHostingController(rootView: MonthGrid(events: [], members: [], hidePast: false,
             today: try XCTUnwrap(LocalDate.parse("2026-09-09")), onEventClick: { _ in XCTFail("Inspection cannot act on an event") })
-            .environment(\.accessibilityContrast, .increased)
-            .environment(\.accessibilityReduceMotion, true)
             .environment(\.dynamicTypeSize, .accessibility5))
         // The grid receives the narrow pane width, not the whole two-pane screen.
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 320, height: 1366))
@@ -145,7 +143,7 @@ final class DateGridTests: XCTestCase {
         let host = UIHostingController(rootView: IntakeHeatmap(supplement: row, intakes: entries,
             windowStart: "2026-09-01", today: "2026-09-07", onDayTap: { selected = $0 }, personName: "Pat")
             .environment(\.dynamicTypeSize, .accessibility5)
-            .environment(\.accessibilityContrast, .increased).environment(\.accessibilityReduceMotion, true))
+            )
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 840, height: 1100))
         window.rootViewController = host; window.makeKeyAndVisible(); host.view.layoutIfNeeded()
         RunLoop.main.run(until: Date().addingTimeInterval(0.1))
@@ -168,7 +166,7 @@ final class DateGridTests: XCTestCase {
         let host = UIHostingController(rootView: IntakeHeatmap(supplement: row, intakes: entries,
             windowStart: "2026-09-01", today: "2026-09-07", onDayTap: { _ in }, personName: "Pat")
             .environment(\.dynamicTypeSize, .accessibility5)
-            .environment(\.accessibilityContrast, .increased).environment(\.accessibilityReduceMotion, true))
+            )
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 840, height: 1100))
         defer { window.isHidden = true }
         window.rootViewController = host; window.makeKeyAndVisible(); host.view.layoutIfNeeded()

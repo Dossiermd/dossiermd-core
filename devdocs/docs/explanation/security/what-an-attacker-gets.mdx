@@ -104,7 +104,7 @@ A family backup leaves out the search index, login accounts with their secrets a
 
 <Scenario id="archive" label="Portable archive" group="copies">
 
-A portable archive without a passphrase is the browsable ZIP a family member downloads to take their data elsewhere ([`build_portable_archive`](gh:app/export/portable.py#L2306)).
+A portable archive without a passphrase is the browsable ZIP a family member downloads to take their data elsewhere ([`build_portable_archive`](gh:app/export/portable.py#L2307)).
 
 <Yield rows="t0 t1 t2 files" verdict="open">
 
@@ -300,7 +300,7 @@ A console account with the `super_admin` role can do what an admin does, and can
 
 <Yield rows="t1" verdict="partial">
 
-A super_admin still cannot read medical content in the console, but can change where the assistant sends the text it is given. Questions people ask after the change could reach an address the attacker chose: one on the server's own network, or an external host if the server's environment turns external AI on ([`put_ai_settings`](gh:app/api/admin.py#L1523-L1559)). Private items never reach the assistant.
+A super_admin still cannot read medical content in the console, but can change where the assistant sends the text it is given. Questions people ask after the change could reach an address the attacker chose: one on the server's own network, or an external host if the server's environment turns external AI on ([`put_ai_settings`](gh:app/api/admin.py#L1578-L1614)). Private items never reach the assistant.
 
 </Yield>
 

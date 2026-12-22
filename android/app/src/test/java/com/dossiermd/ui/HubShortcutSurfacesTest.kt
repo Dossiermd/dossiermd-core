@@ -95,7 +95,7 @@ class HubShortcutSurfacesTest {
         compose.awaitText("Current hub")
         compose.onNodeWithText("Current hub").performScrollTo().performClick()
         compose.awaitText("Redirected hub plan")
-        compose.awaitText("MAYA ELLISON")
+        compose.awaitText("Maya Ellison")
         Assert.assertTrue(api.requests.any { it == "GET $base/hubs/uuid" })
         Assert.assertTrue(api.requests.all { it.startsWith("GET ") || it == "POST $base/members/mem-1/hub-data" })
     }

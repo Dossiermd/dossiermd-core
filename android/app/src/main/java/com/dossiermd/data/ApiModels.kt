@@ -2455,6 +2455,8 @@ data class MemberDataQuality(
     val member_id: String,
     val is_deceased: Boolean = false,
     val missing_demographics: List<String> = emptyList(),
+    // impossible_dates | ancestry_loop. Null from an older server (Gson skips the default).
+    val problems: List<String>? = null,
     val domains: Map<String, DomainFreshness> = emptyMap(),
 )
 
@@ -2487,7 +2489,10 @@ data class EventCreate(
     val record_id: String? = null, // event_type=="checkin": linked condition (for the deep-link)
 )
 
-data class EventResolve(val status: String) // completed | cancelled | missed
+data class EventResolve(
+    val status: String, // completed | cancelled | missed
+    val scheduled_for: String, // the occurrence the person answered for; the row may have moved on
+)
 
 data class RecordCreate(
     val member_id: String,

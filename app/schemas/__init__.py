@@ -3866,6 +3866,8 @@ class EventResolve(BaseModel):
     """Resolve a scheduled event to a final outcome (attended/cancelled/missed)."""
 
     status: EventStatus
+    # The date of the occurrence the person saw: a repeating reminder's row moves on.
+    scheduled_for: datetime.date
 
 
 class EventOut(BaseModel):
@@ -4472,6 +4474,8 @@ class MemberDataQuality(BaseModel):
     member_id: uuid.UUID
     is_deceased: bool = False
     missing_demographics: list[str]  # subset of ["sex", "birth_year"]
+    # Stored before today's checks: subset of ["impossible_dates", "ancestry_loop"].
+    problems: list[str]
     domains: dict[str, DomainFreshness]
 
 

@@ -368,7 +368,7 @@ private final class ConnectionCodeTestApi: ApiService, @unchecked Sendable {
     let server: ConnectionCodeServer
     init(tokens: TokenStore, server: ConnectionCodeServer) { self.server = server; super.init(tokens: tokens) }
     override func connectionCodeStatus(_ familyId: String) async throws -> ConnectionCodeStatus { await server.status() }
-    override func createConnectionCode(_ familyId: String) async throws -> ConnectionCodeIssued { try await server.mint() }
+    override func createConnectionCode(_ familyId: String, stepUpToken: String? = nil) async throws -> ConnectionCodeIssued { try await server.mint() }
     override func deleteConnectionCode(_ familyId: String) async throws { try await server.stop() }
     override func connections(_ familyId: String) async throws -> [ConnectionOut] { [] }
 }

@@ -329,7 +329,7 @@ class ActualShellRedesignTest {
         // is proved on the screen the user actually lands on.
         compose.awaitText("Hide pages you don't need from your menu.")
         compose.onNodeWithText("Choose features", substring = false).assertExists()
-        compose.onNodeWithText("SETTINGS", substring = false).assertExists()
+        compose.onNodeWithText("Settings", substring = false).assertExists()
         tab("More").assertIsSelected()
     }
 
@@ -426,7 +426,7 @@ class ActualShellRedesignTest {
         compose.onNodeWithText("switched off", substring = true).performScrollTo().performClick()
         // Same deep link as the feature-off page above: the toggles, not the Settings root.
         compose.awaitText("Hide pages you don't need from your menu.")
-        compose.onNodeWithText("SETTINGS", substring = false).assertExists()
+        compose.onNodeWithText("Settings", substring = false).assertExists()
     }
     @Test fun landscapeUsesRealRailAndHighContrastMore() {
         render(width = 900, height = 412, contrast = true)

@@ -3,8 +3,8 @@
 A scan study imported from an archive that had to leave out one of its private files keeps that
 marker, so a doctor report doesn't print the study's name.
 
-Revision ID: 0008_collection_files_left_out
-Revises: 0006_mcp_token_chains
+Revision ID: 0009_collection_files_left_out
+Revises: 0008_intake_reminder_occurrence
 Create Date: 2026-12-22
 """
 
@@ -12,8 +12,8 @@ from __future__ import annotations
 
 from alembic import op
 
-revision = "0008_collection_files_left_out"
-down_revision = "0006_mcp_token_chains"
+revision = "0009_collection_files_left_out"
+down_revision = "0008_intake_reminder_occurrence"
 branch_labels = None
 depends_on = None
 

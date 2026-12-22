@@ -280,7 +280,7 @@ class RealScreenScreenshotTest {
         shows("Polio (IPV)")
         // Recorded doses, straight off the wire, reached through the real lazy list.
         compose.onNode(hasScrollToIndexAction()).performScrollToKey("recorded/header")
-        shows("RECORDED DOSES")
+        shows("Recorded doses")
         shows("Dose 1")
     }
 
@@ -330,7 +330,7 @@ class RealScreenScreenshotTest {
         shows("Care team")
         shows("Dr Amara Okafor")
         // SectionLabel uppercases its title — the tree carries what the screen actually draws.
-        shows("ENDOCRINOLOGY")
+        shows("Endocrinology")
         // An un-specialised entry falls into "Other", last.
         shows("Northgate Pharmacy")
     }

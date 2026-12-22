@@ -33,7 +33,7 @@ import UIKit
     func testSessionDurationOversizedOffline() async throws { try await duration(set: false, offline: true) }
     func testSetDurationOversizedOffline() async throws { try await duration(set: true, offline: true) }
     private func duration(set: Bool, offline: Bool) async throws {
-        if offline { OfflineState.shared.markOffline() } else { OfflineState.shared.markOnline() }
+        if offline { OfflineState.shared.markOffline(nil) } else { OfflineState.shared.markOnline() }
         let label = set ? "mm:ss" : "Duration (mm:ss or minutes, optional)"
         let draft = WorkoutDraftData(familyId: "f1", memberId: "m1", day: "2026-10-01", activity: "running", durationInput: "1",
             exercises: [WorkoutDraftExercise(name: "Synthetic run", measurementType: "distance_duration", sets: [WorkoutDraftSet(distanceKm: "1", duration: "1")])], submissionKey: "decimal-duration-capture")
@@ -84,7 +84,7 @@ import UIKit
         let previousSystem = UnitSystemPrefs.system
         UnitSystemPrefs.system = live ? "imperial" : "metric"
         defer { UnitSystemPrefs.system = previousSystem }
-        OfflineState.shared.markOffline()
+        OfflineState.shared.markOffline(nil)
         let draft = WorkoutDraftData(familyId: "f1", memberId: "m1", day: "2026-10-01", live: live, startedAtMs: Int64(Date().timeIntervalSince1970 * 1000) - 60000, exercises: [
             WorkoutDraftExercise(name: "Synthetic lift", restSeconds: "60", sets: [WorkoutDraftSet(completed: true, weight: "0.0000001", reps: "6", rpe: "2", rir: "2")]),
             WorkoutDraftExercise(name: "Synthetic run", measurementType: "distance_duration", sets: [WorkoutDraftSet(completed: true, distanceKm: "0.0000001", duration: "2:29")])], submissionKey: "decimal-fields-capture")
@@ -145,7 +145,7 @@ import UIKit
         XCTAssertEqual(body.exercises[0].sets[0].weight, 6.2); XCTAssertEqual(body.exercises[1].sets[0].duration_seconds, 149)
     }
     func testGhostDistanceAdoptionKeepsTinyStoredPrecisionInTheRealSave() async throws {
-        OfflineState.shared.markOffline()
+        OfflineState.shared.markOffline(nil)
         let previous = try JSONDecoder().decode(WorkoutSessionOut.self, from: Data(#"{"id":"prior","member_id":"m1","performed_on":"2026-09-30","activity_type":"running","exercises":[{"name":"Synthetic run","measurement_type":"distance_duration","sets":[{"distance_m":0.0001,"duration_seconds":149}]}]}"#.utf8))
         let draft = WorkoutDraftData(familyId: "f1", memberId: "m1", day: "2026-10-01", activity: "running", exercises: [WorkoutDraftExercise(name: "Synthetic run", measurementType: "distance_duration", sets: [WorkoutDraftSet()])], submissionKey: "ghost-distance-capture")
         var saved = false

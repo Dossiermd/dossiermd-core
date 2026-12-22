@@ -155,6 +155,7 @@ export function ReportReview({
   available,
   onEdit,
   continueLabel = REPORT_REVIEW_COPY.CONTINUE,
+  testIdPrefix,
   children,
 }: {
   review: ReportReviewHandle;
@@ -164,6 +165,8 @@ export function ReportReview({
   /** The review → delivery button (the doctor flow says "Continue to delivery").
    *  Twin: Android ui/ReportReview.kt ↔ iOS UI/ReportReview.swift continue label. */
   continueLabel?: string;
+  /** The doctor flow passes "doctor": the test id `doctor.edit` its Android and iOS twins carry. */
+  testIdPrefix?: string;
   children?: ReactNode;
 }) {
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -207,7 +210,7 @@ export function ReportReview({
       <h3 id={`${ackId}-heading`} ref={headingRef} tabIndex={-1} className="text-base font-semibold outline-none">
         {REPORT_REVIEW_COPY.REVIEW_HEADING}
       </h3>
-      <Button variant="outline" size="sm" onClick={onEdit}>
+      <Button variant="outline" size="sm" onClick={onEdit} data-testid={testIdPrefix && `${testIdPrefix}.edit`}>
         {REPORT_REVIEW_COPY.EDIT_SECTIONS}
       </Button>
       {review.loading && (

@@ -329,6 +329,8 @@ describe("ReportShareDialog review", () => {
     await flow.review();
     expect(screen.getByRole("heading", { name: "Documents" })).toBeTruthy();
     expect(screen.getByText("scan.pdf")).toBeTruthy();
+    // The id the Android and iOS doctor flows carry.
+    expect(screen.getByTestId("doctor.edit").textContent).toBe(REPORT_REVIEW_COPY.EDIT_SECTIONS);
     expect(flow.previewPosts()[0].body?.sections).toContain("documents");
     expect((await axe.run(document.body, { rules: RULES })).violations).toHaveLength(0);
     await flow.user.click(screen.getByRole("button", { name: DOCTOR_SHARING_COPY.CONTINUE_TO_DELIVERY }));

@@ -97,7 +97,7 @@ _DEFAULT_PORTS = {"https": 443, "http": 80}
 # Same shape as the console login's placeholder: an unknown email still pays one KDF.
 _PLACEHOLDER_HASH = "$argon2id$v=19$m=65536,t=3,p=4$" + "A" * 22 + "$" + "A" * 43
 
-CeremonyPurpose = Literal["signin", "enrollment", "step_up"]
+CeremonyPurpose = Literal["signin", "enrollment", "step_up", "passkey_add"]
 _Transient = (
     type[AdminWebauthnChallenge] | type[AdminEnrollmentCapability] | type[AdminStepUpReceipt]
 )
@@ -541,7 +541,7 @@ async def verify_operator_factor(
     """Verify a UV ceremony outside locks. A failure counts toward the challenge's five
     attempts and creates no authority; success returns a proof for the locked finalizer."""
     _check_ceremony_config(rp_id, origin)
-    if purpose not in ("signin", "enrollment", "step_up"):
+    if purpose not in ("signin", "enrollment", "step_up", "passkey_add"):
         raise ValueError("unsupported operator ceremony")
     core._require_clean(session)
     now = core._utc(now)
@@ -591,7 +591,7 @@ async def verify_operator_factor(
                 or core._utc(context.expires_at) <= now
                 else _signin_context_refusal(context)
                 if purpose == "signin"
-                # Step-up runs on the caller's own live (active) session context.
+                # Step-up and adding a passkey run on the caller's own live (active) context.
                 else None
                 if context.state == "active"
                 else session_error(409, "auth_context_superseded")
@@ -599,14 +599,15 @@ async def verify_operator_factor(
             if refusal is not None:
                 await session.rollback()
                 raise refusal
-            stored = (
-                await session.execute(
-                    select(AdminWebauthnCredential).where(
-                        AdminWebauthnCredential.admin_user_id == row.admin_user_id,
-                        AdminWebauthnCredential.credential_id == credential.get("id"),
+            if purpose != "passkey_add":
+                stored = (
+                    await session.execute(
+                        select(AdminWebauthnCredential).where(
+                            AdminWebauthnCredential.admin_user_id == row.admin_user_id,
+                            AdminWebauthnCredential.credential_id == credential.get("id"),
+                        )
                     )
-                )
-            ).scalar_one_or_none()
+                ).scalar_one_or_none()
         captured = (
             row.id,
             row.admin_user_id,
@@ -625,7 +626,7 @@ async def verify_operator_factor(
         raise session_error(503, "session_unavailable", 5) from None
     row_id, admin_id, context_id, context_epoch, token_version, expected = captured
     try:
-        if purpose == "enrollment":
+        if purpose in ("enrollment", "passkey_add"):
             registered = verify_registration_response(
                 credential=credential,
                 expected_challenge=expected,
@@ -643,7 +644,7 @@ async def verify_operator_factor(
                 context_id=context_id,
                 context_epoch=context_epoch,
                 token_version=token_version,
-                purpose="enrollment",
+                purpose="enrollment" if purpose == "enrollment" else "passkey_add",
                 verified_at=now,
                 source_sign_count=0,
                 resulting_sign_count=registered.sign_count,
@@ -963,6 +964,11 @@ STEP_UP_MIN_ROLE: dict[str, AdminRole] = {
     "security_response": AdminRole.admin,
     # Irreversible patient erasure, never a deactivation receipt.
     "patient_erase": AdminRole.super_admin,
+    # Self-service on the operator's OWN account, so every role; ``_own_target`` holds the target
+    # to that account (app/services/admin_account.py).
+    "own_password": AdminRole.support,
+    "own_passkey_add": AdminRole.support,
+    "own_passkey_remove": AdminRole.support,
 }
 # An extension's own purposes (``Extension.step_up_purposes``).
 STEP_UP_MIN_ROLE.update(
@@ -992,6 +998,18 @@ def step_up_target(target: UUID | str) -> str:
 def _role_allows(admin: AdminUser, purpose: str) -> bool:
     minimum = STEP_UP_MIN_ROLE.get(purpose)
     return minimum is not None and ADMIN_ROLE_RANK[admin.role] >= ADMIN_ROLE_RANK[minimum]
+
+
+def _own_target(
+    actor: AdminUser, purpose: str, target: str, credentials: list[AdminWebauthnCredential]
+) -> bool:
+    """Self-service purposes name the operator's own account, or one of its own passkeys while
+    another remains to confirm with and keep. Other purposes check their target on use."""
+    if purpose in ("own_password", "own_passkey_add"):
+        return target == str(actor.id)
+    if purpose == "own_passkey_remove":
+        return len(credentials) > 1 and target in {str(row.id) for row in credentials}
+    return True
 
 
 async def _lock_actor_chain(
@@ -1036,7 +1054,9 @@ async def begin_operator_step_up(
     now: datetime,
 ) -> AdminChallengeOut:
     """One UV assertion challenge bound to the caller's live session, context, purpose and
-    target (commits). Support and other insufficient roles get no challenge at all."""
+    target (commits). An insufficient role, or a self-service target that is not the
+    caller's own, gets no challenge at all. Removing a passkey is confirmed with another one,
+    which proves the operator can still sign in without it."""
     _check_ceremony_config(rp_id, origin)
     core._require_clean(session)
     now = core._utc(now)
@@ -1068,6 +1088,8 @@ async def begin_operator_step_up(
         )
         if not credentials:
             raise session_error(401, "revoked")
+        if not _own_target(actor, purpose, target, credentials):
+            raise step_up_required()
         await session.execute(
             delete(AdminWebauthnChallenge).where(
                 AdminWebauthnChallenge.admin_user_id == actor.id,
@@ -1083,6 +1105,7 @@ async def begin_operator_step_up(
             allow_credentials=[
                 PublicKeyCredentialDescriptor(id=base64url_to_bytes(row.credential_id))
                 for row in credentials
+                if purpose != "own_passkey_remove" or str(row.id) != target
             ],
             user_verification=UserVerificationRequirement.REQUIRED,
         )
@@ -1188,6 +1211,11 @@ async def complete_operator_step_up(
             credential is None
             or credential.admin_user_id != actor.id
             or credential.sign_count != proof.source_sign_count
+            # The passkey being removed can't confirm its own removal.
+            or (
+                challenge.step_up_purpose == "own_passkey_remove"
+                and challenge.step_up_target == str(credential.id)
+            )
         ):
             raise _invalid()
         challenge.consumed_at = now
