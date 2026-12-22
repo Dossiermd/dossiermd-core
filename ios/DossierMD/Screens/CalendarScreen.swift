@@ -24,11 +24,13 @@ func eventTimeLabel(_ event: EventOut, context: FormatContext = DateFormatPrefs.
         .compactMap { $0 }.joined(separator: " · ")
 }
 
-/// The zone to send with an event: the one it has, else the account's once it has a time.
+/// The zone to send with an event: the one it has, else the account's for a time just entered. A
+/// stored time without a zone stays without one: the editor's own zone would be a guess.
 /// TWIN: web/src/lib/eventActions.ts ↔ Android ui/CalendarScreen.kt.
-func eventTimezone(_ time: String?, stored: String? = nil) -> String? {
-    if let stored { return stored }
-    guard let time, !time.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+func eventTimezone(_ time: String?, existing: EventOut? = nil) -> String? {
+    if let stored = existing?.timezone { return stored }
+    guard let time = time?.trimmingCharacters(in: .whitespacesAndNewlines), !time.isEmpty,
+          time != existing?.scheduled_time else { return nil }
     return displayZone().identifier
 }
 
@@ -585,7 +587,7 @@ struct EventAgenda<HeaderAction: View, TopContent: View>: View {
                 onDismiss: { editEvent = nil },
                 // A PATCH: no create key. A failure keeps the sheet open with the reason.
                 onSave: { upd, _ in
-                    _ = try await repo.api.updateEvent(fid, e.id, upd)
+                    _ = try await repo.api.updateEvent(fid, e.id, upd, clear: EventUpdateBody.formClears)
                     editEvent = nil
                     bump()
                 },

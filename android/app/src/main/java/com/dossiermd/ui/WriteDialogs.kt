@@ -408,7 +408,7 @@ internal fun AddEventDialog(
                             event_type = type,
                             scheduled_for = date.trim(),
                             scheduled_time = time.trim().ifBlank { null },
-                            timezone = eventTimezone(time, existing?.timezone),
+                            timezone = eventTimezone(time.trim(), existing),
                             title = finalTitle,
                             notes = notes.trim().ifBlank { null },
                             location = location.trim().ifBlank { null },

@@ -81,8 +81,10 @@ describe("an event's clock time and its zone", () => {
 
   it("sends the zone an event has, else the account's once it has a time", () => {
     expect(eventTimezone("09:00")).toBe("Europe/London");
-    expect(eventTimezone("09:00", "Asia/Tokyo")).toBe("Asia/Tokyo");
-    expect(eventTimezone("", "Asia/Tokyo")).toBe("Asia/Tokyo");
+    expect(eventTimezone("09:00", { scheduled_time: null, timezone: "Asia/Tokyo" })).toBe("Asia/Tokyo");
+    expect(eventTimezone("", { scheduled_time: null, timezone: "Asia/Tokyo" })).toBe("Asia/Tokyo");
+    expect(eventTimezone("09:00", { scheduled_time: "09:00", timezone: null })).toBeNull();
+    expect(eventTimezone("10:00", { scheduled_time: "09:00", timezone: null })).toBe("Europe/London");
     expect(eventTimezone("")).toBeNull();
     expect(eventTimezone(null)).toBeNull();
   });

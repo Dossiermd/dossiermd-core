@@ -235,7 +235,7 @@ export function AddEventDialog({
         : title),
     scheduled_for: date,
     scheduled_time: time || null,
-    timezone: eventTimezone(time, event?.timezone),
+    timezone: eventTimezone(time, event),
     // A measurement reminder fires on the day itself — no appointment-style advance notice.
     reminder_days_before: type === "measurement" ? 0 : Number(reminderDays),
     recurrence_interval: repeats ? Number(interval) : null,

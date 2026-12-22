@@ -100,6 +100,28 @@ struct EventCreate: Codable, Hashable {
     var record_id: String? // event_type=="checkin": linked condition (for the deep-link)
 }
 
+/// An edit's PATCH body: a field in `clear` left empty is sent as null, or the server would keep
+/// the old value (a nil is not encoded). TWIN: Android ui/CalendarScreen.kt `toUpdateBody`.
+struct EventUpdateBody: Encodable {
+    enum Key: String, CodingKey, CaseIterable {
+        case scheduled_time, notes, location, metric_type, custom_metric
+        case recurrence_interval, recurrence_unit, recurrence_weekdays, recurrence_until, recurrence_count
+    }
+
+    /// The fields the event form owns, so leaving one empty in an edit clears it.
+    static let formClears = Key.allCases
+
+    let event: EventCreate
+    var clear: [Key] = []
+
+    func encode(to encoder: Encoder) throws {
+        var fields = encoder.container(keyedBy: Key.self)
+        for key in clear { try fields.encodeNil(forKey: key) }
+        // Written second: a value the form holds replaces the null.
+        try event.encode(to: encoder)
+    }
+}
+
 struct EventResolve: Codable, Hashable {
     var status: String // completed | cancelled | missed
     var scheduled_for: String // the occurrence the person answered for; the row may have moved on

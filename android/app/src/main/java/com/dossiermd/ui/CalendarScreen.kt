@@ -41,11 +41,17 @@ import com.dossiermd.data.MemberDto
 import com.dossiermd.data.offline.OfflinePolicy
 import com.dossiermd.ui.design.*
 import com.dossiermd.ui.theme.Tone
+import com.google.gson.Gson
+import com.google.gson.GsonBuilder
+import com.google.gson.JsonNull
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.RequestBody
+import okhttp3.RequestBody.Companion.toRequestBody
 
 /** "Tokyo time" when the event's clock time is in a zone other than the account's; the time itself
  *  is never converted. TWIN: web/src/lib/eventActions.ts ↔ iOS Screens/CalendarScreen.swift. */
@@ -59,10 +65,26 @@ internal fun eventTimeLabel(event: EventOut, context: FormatContext = DateFormat
     return listOfNotNull(fmtTime(time, context), eventZoneNote(event, context)).joinToString(" · ")
 }
 
-/** The zone to send with an event: the one it has, else the account's once it has a time.
+/** The zone to send with an event: the one it has, else the account's for a time just entered. A
+ *  stored time without a zone stays without one: the editor's own zone would be a guess.
  *  TWIN: web/src/lib/eventActions.ts ↔ iOS Screens/CalendarScreen.swift. */
-internal fun eventTimezone(time: String?, stored: String? = null): String? =
-    stored ?: if (time.isNullOrBlank()) null else displayZone().id
+internal fun eventTimezone(time: String?, existing: EventOut? = null): String? =
+    existing?.timezone ?: if (time.isNullOrBlank() || time == existing?.scheduled_time) null else displayZone().id
+
+/** The fields the event form owns, so leaving one empty in an edit clears it. */
+internal val EVENT_FORM_CLEARS = setOf(
+    "scheduled_time", "notes", "location", "metric_type", "custom_metric", "recurrence_interval",
+    "recurrence_unit", "recurrence_weekdays", "recurrence_until", "recurrence_count",
+)
+
+/** An edit's PATCH body: a field in [clear] left empty is sent as null, or the server would keep
+ *  the old value (Gson drops nulls). TWIN: iOS Data/ApiModelsCare.swift `EventUpdateBody`. */
+internal fun EventCreate.toUpdateBody(clear: Set<String> = emptySet()): RequestBody {
+    val body = Gson().toJsonTree(this).asJsonObject
+    for (key in clear) if (!body.has(key)) body.add(key, JsonNull.INSTANCE)
+    return GsonBuilder().serializeNulls().create().toJson(body)
+        .toRequestBody("application/json; charset=utf-8".toMediaType())
+}
 
 // TWIN: web/src/lib/eventActions.ts ↔ iOS Screens/CalendarScreen.swift.
 internal fun rescheduledEventCreate(event: EventOut, date: String): EventCreate {
@@ -947,7 +969,7 @@ private fun EventAgendaContent(
             error = mutationError,
             onDismiss = { if (!mutating) editEvent = null },
             onSave = { upd ->
-                mutate({ editEvent = null }) { repo.api.updateEvent(fid, e.id, upd) }
+                mutate({ editEvent = null }) { repo.api.updateEvent(fid, e.id, upd.toUpdateBody(EVENT_FORM_CLEARS)) }
             },
         )
     }

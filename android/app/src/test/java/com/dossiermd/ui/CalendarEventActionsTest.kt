@@ -84,13 +84,27 @@ class CalendarEventActionsTest {
             assertNull(eventZoneNote(event.copy(scheduled_time = null, timezone = "Asia/Tokyo")))
 
             assertEquals("Europe/London", eventTimezone("09:00"))
-            assertEquals("Asia/Tokyo", eventTimezone("09:00", "Asia/Tokyo"))
-            assertEquals("Asia/Tokyo", eventTimezone("", "Asia/Tokyo"))
+            assertEquals("Asia/Tokyo", eventTimezone("09:00", event.copy(timezone = "Asia/Tokyo")))
+            assertEquals("Asia/Tokyo", eventTimezone("", event.copy(timezone = "Asia/Tokyo")))
+            assertNull(eventTimezone("09:30", event))
+            assertEquals("Europe/London", eventTimezone("10:00", event))
             assertNull(eventTimezone(""))
             assertNull(eventTimezone(null))
         } finally {
             DateFormatPrefs.apply(AccountFormatPreferences(previous.country, previous.dateStyle, previous.timeStyle, account))
         }
+    }
+
+    @Test fun anEditSendsWhatTheFormClearedAsNull() {
+        val edit = EventCreate(member_id = "person-1", event_type = "measurement", scheduled_for = "2026-10-12", title = "Weight")
+        fun json(clear: Set<String>) = okio.Buffer().also { edit.toUpdateBody(clear).writeTo(it) }.readUtf8()
+            .let { com.google.gson.JsonParser.parseString(it).asJsonObject }
+        for (key in EVENT_FORM_CLEARS) {
+            assertTrue(key, json(EVENT_FORM_CLEARS).get(key).isJsonNull)
+            assertFalse(key, json(emptySet()).has(key))
+        }
+        // A link or zone the form does not own is left alone.
+        for (key in listOf("record_id", "questionnaire_key", "timezone")) assertFalse(key, json(EVENT_FORM_CLEARS).has(key))
     }
 
     @Test fun rescheduleStaysInTheEventsOwnZone() {

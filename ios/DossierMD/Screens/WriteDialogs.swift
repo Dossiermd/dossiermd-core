@@ -392,7 +392,7 @@ struct AddEventDialog: View {
             event_type: type,
             scheduled_for: date.trimmed,
             scheduled_time: time.blankToNil,
-            timezone: eventTimezone(time, stored: existing?.timezone),
+            timezone: eventTimezone(time, existing: existing),
             title: finalTitle,
             notes: notes.blankToNil,
             location: location.blankToNil,

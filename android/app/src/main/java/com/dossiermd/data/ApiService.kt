@@ -1838,11 +1838,12 @@ interface ApiService {
         @Path("recordId") recordId: String,
     )
 
+    // Built by ui/CalendarScreen.kt EventCreate.toUpdateBody, so a cleared field reaches the server.
     @PATCH("families/{familyId}/events/{eventId}")
     suspend fun updateEvent(
         @Path("familyId") familyId: String,
         @Path("eventId") eventId: String,
-        @Body body: EventCreate,
+        @Body body: RequestBody,
     ): EventOut
 
     @DELETE("families/{familyId}/events/{eventId}")
