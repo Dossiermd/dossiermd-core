@@ -85,6 +85,20 @@
   },
   {
     "path": "android/app/src/main/java/com/dossiermd/ui/AgpChart.kt",
+    "symbol": "agpRunPoints",
+    "expression": "run [ 0 ] . fromMinute . toFloat ( )",
+    "count": 1,
+    "reason": "E10: Typed numeric arithmetic/cast in agpRunPoints; no editable string input."
+  },
+  {
+    "path": "android/app/src/main/java/com/dossiermd/ui/AgpChart.kt",
+    "symbol": "agpRunPoints",
+    "expression": "run [ 0 ] . toMinute . toFloat ( )",
+    "count": 1,
+    "reason": "E10: Typed numeric arithmetic/cast in agpRunPoints; no editable string input."
+  },
+  {
+    "path": "android/app/src/main/java/com/dossiermd/ui/AgpChart.kt",
     "symbol": "AgpChart.y",
     "expression": "( ( v - minV ) / ( maxV - minV ) ) . toFloat ( )",
     "count": 1,
@@ -3211,6 +3225,27 @@
     "expression": "Double ( adherences . count )",
     "count": 1,
     "reason": "E10: Typed numeric arithmetic/cast in YearReviewScreen.reviewBody.avgAdherence; no editable string input."
+  },
+  {
+    "path": "ios/DossierMD/UI/AgpChart.swift",
+    "symbol": "agpRunPoints",
+    "expression": "Double ( run [ 0 ] . from_minute )",
+    "count": 1,
+    "reason": "E10: Typed numeric arithmetic/cast in agpRunPoints; no editable string input."
+  },
+  {
+    "path": "ios/DossierMD/UI/AgpChart.swift",
+    "symbol": "agpRunPoints",
+    "expression": "Double ( run [ 0 ] . to_minute )",
+    "count": 1,
+    "reason": "E10: Typed numeric arithmetic/cast in agpRunPoints; no editable string input."
+  },
+  {
+    "path": "ios/DossierMD/UI/AgpChart.swift",
+    "symbol": "agpRunPoints",
+    "expression": "Double ( $0 . from_minute + $0 . to_minute )",
+    "count": 1,
+    "reason": "E10: Typed numeric arithmetic/cast in agpRunPoints; no editable string input."
   },
   {
     "path": "ios/DossierMD/UI/Analytics.swift",

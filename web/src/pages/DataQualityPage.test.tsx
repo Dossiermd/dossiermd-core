@@ -29,7 +29,7 @@ const quality = {
   documents_skipped: 0,
   overdue_events: 0,
   members: [
-    { member_id: "m1", is_deceased: false, missing_demographics: ["birth_year"], domains: {} },
+    { member_id: "m1", is_deceased: false, missing_demographics: ["birth_year"], problems: [], domains: {} },
   ],
 };
 
@@ -76,5 +76,30 @@ describe("DataQualityPage over failed reads", () => {
     page();
     expect(await screen.findByText("Jane Doe is missing birth year")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+
+  it("links stored impossible dates and parent loops to the person, deceased or not", async () => {
+    vi.mocked(api.listMembers).mockResolvedValue([jane] as never);
+    vi.mocked(api.getDataQuality).mockResolvedValue({
+      ...quality,
+      members: [
+        {
+          member_id: "m1",
+          is_deceased: true,
+          missing_demographics: ["birth_year"],
+          problems: ["impossible_dates", "ancestry_loop"],
+          domains: {},
+        },
+      ],
+    } as never);
+    page();
+    for (const text of [
+      "Jane Doe has dates of birth or passing that can't be right",
+      "Jane Doe is recorded as their own ancestor",
+    ])
+      expect((await screen.findByRole("link", { name: text })).getAttribute("href")).toBe(
+        "/people/m1",
+      );
+    expect(screen.queryByText(/is missing/)).toBeNull();
   });
 });

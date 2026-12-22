@@ -1786,6 +1786,9 @@ def test_measurement_reference_sealed_input_amendment():
     # ADR-0062: the public minimum-version policy read (no baseline or debt row).
     client_policy_operations = {("GET", "/client-policy")}
     assert client_policy_operations <= reviewed_keys
+    # Retired with its handler; its sealed baseline and debt rows stay as history.
+    retired_operations = {("POST", family + "/events/{event_id}/complete")}
+    assert not retired_operations & reviewed_keys
     # A restored family's one-time claim link: the start closed-admitted, the finish under the
     # family-erase re-auth (no baseline or debt row).
     family_claim_operations = {("POST", "/family-claims/start"), ("POST", "/family-claims/finish")}
@@ -1801,6 +1804,7 @@ def test_measurement_reference_sealed_input_amendment():
         + len(recovery_operations)
         + len(claim_operations)
         - len(disabled_docs)
+        - len(retired_operations)
         + len(owner_operations)
         + len(catalog_operations)
         + len(record_link_operations)
@@ -1829,7 +1833,7 @@ def test_measurement_reference_sealed_input_amendment():
     assert any(row["key"] == connection_request for row in debt)
     assert not any(row["key"] == connection_request for row in review["debt_proposals"])
     # 519 proposals in all: the hosted extension's review holds the 47 of its moved handlers.
-    assert len(review["debt_proposals"]) == 519 - 47
+    assert len(review["debt_proposals"]) == 519 - 47 - len(retired_operations)
     if hosted():
         hosted_review = ROOT / HOSTED_REVIEW_DIR / "route-policy-review.json"
         assert len(json.loads(hosted_review.read_text())["debt_proposals"]) == 47
