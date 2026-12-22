@@ -3,8 +3,8 @@
 A scheduled report whose email the relay refuses is retried a fixed number of times, then
 moves to its next date. The schedule counts the refusals of its current run.
 
-Revision ID: 0004_report_schedule_failures
-Revises: 0003_encrypt_series_names
+Revision ID: 0005_report_schedule_failures
+Revises: 0004_connector_deletions
 Create Date: 2026-12-22
 """
 
@@ -12,8 +12,8 @@ from __future__ import annotations
 
 from alembic import op
 
-revision = "0004_report_schedule_failures"
-down_revision = "0003_encrypt_series_names"
+revision = "0005_report_schedule_failures"
+down_revision = "0004_connector_deletions"
 branch_labels = None
 depends_on = None
 
