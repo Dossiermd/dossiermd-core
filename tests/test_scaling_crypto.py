@@ -483,6 +483,7 @@ async def test_rotate_family_dek_reencrypts_fs_offloaded_blob(client, tmp_path, 
     import datetime as _dt
 
     import app.db as _db
+    from app.models.blob_delete import BlobDelete
     from app.models.document import Document, DocumentType, ParseStatus
     from app.security.kms import get_kms
     from app.security.rotation import purge_rotation_blobs, rotate_family_dek
@@ -491,6 +492,7 @@ async def test_rotate_family_dek_reencrypts_fs_offloaded_blob(client, tmp_path, 
     store = FsBlobStore(str(tmp_path))
     # Route rotation's blob reads/writes/deletes to our tmp fs store (default harness is "db").
     monkeypatch.setattr("app.security.rotation.get_blob_store", lambda: store)
+    monkeypatch.setattr("app.services.blob_mutation.blob_store_for", lambda backend: store)
 
     body = await _register(client, "fsrotate@example.com")
     fid = await _unit_id(client, body["access_token"])
@@ -527,6 +529,10 @@ async def test_rotate_family_dek_reencrypts_fs_offloaded_blob(client, tmp_path, 
     async with _db.SessionLocal() as s:
         await rotate_family_dek(s, fid, Principal.worker("test"))
         await s.commit()
+        # A command stopped right here, or a store that refuses, loses nothing: the old file is
+        # queued by the rotation's own transaction and the worker deletes it.
+        queued = list(await s.scalars(select(BlobDelete)))
+        assert [(row.backend, row.ref) for row in queued] == [(BACKEND_FS, old_ref)]
         purged = await purge_rotation_blobs(s)
     assert purged == 1  # the superseded old ref was deleted post-commit
 
