@@ -7,7 +7,6 @@ import SwiftUI
 // SupplementHistoryDialog intake heatmap with dated inspection.
 
 fileprivate extension String {
-    var trimmed: String { trimmingCharacters(in: .whitespacesAndNewlines) }
     /// Kotlin `.trim().ifBlank { null }`.
     var blankToNil: String? {
         let t = trimmed
@@ -875,7 +874,7 @@ struct AddSupplementDialog: View {
                 // freeze a new parent. Catalog picks already exist.
                 if let parent, parent.confirmedId == nil {
                     do {
-                        let created = try await repo.api.createSupplementCatalog(snapshot.owner.familyId, idempotencyKey: parent.key, parent.body)
+                        let created = try await repo.api.createSupplementCatalog(snapshot.owner.familyId, idempotencyKey: parent.key, bodyJson: parent.bodyJson)
                         await MainActor.run { if catalogParent?.key == parent.key { catalogParent?.confirmedId = created.id; catalogParent?.entryKey = snapshot.key } }
                     } catch let refusal as ApiError where refusal.status >= 400 && refusal.status < 500 && !OfflinePolicy.isUnreachable(refusal) {
                         await MainActor.run { if catalogParent?.key == parent.key { catalogParent?.refused = true } }
@@ -910,11 +909,22 @@ struct AddSupplementDialog: View {
 struct SupplementCatalogParent: Equatable {
     let key: String
     let body: SupplementCatalogCreate
+    /// The bytes the first send put on the wire: a Retry resends exactly these (JSONEncoder's key
+    /// order is not fixed from one encode to the next).
+    let bodyJson: String
     var confirmedId: String? = nil
     /// The server definitively refused this parent (nothing filed): the next Save mints a new key.
     var refused = false
     /// The entry attempt (its key) the confirmation belongs to: only that entry keeps the parent.
     var entryKey: String? = nil
+
+    init(key: String, body: SupplementCatalogCreate) {
+        self.key = key
+        self.body = body
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        bodyJson = (try? encoder.encode(body)).map { String(decoding: $0, as: UTF8.self) } ?? "{}"
+    }
 }
 
 // --- typed timing refusal ------------------------------------------

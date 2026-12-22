@@ -473,7 +473,7 @@ struct ImmunizationsScreen: View {
         }
         // A person switch hides the taps and the Record card's attempt (CreateSubmitStore); the shown
         // person's own Record attempt reseeds the card, else it starts afresh.
-        .retainsCreateSubmit(owner: doseOwner(fid, memberId ?? ""), row: Self.recordRow) { restored in
+        .retainsCreateSubmit(owner: doseOwner(fid, memberId ?? ""), row: Self.recordRow, onShow: { restored in
             if let restored, let sent = try? restored.decoded(ImmunizationCreate.self) {
                 recordCode = sent.vaccine_code; recordDose = sent.dose_number.map(String.init) ?? ""
                 recordGivenOn = sent.given_on ?? ""; recordProvider = sent.provider ?? ""; recordLot = sent.lot ?? ""
@@ -481,7 +481,7 @@ struct ImmunizationsScreen: View {
             }
             recordCode = VACCINES.first!.code
             recordDose = "1"; recordGivenOn = today(); recordProvider = ""; recordLot = ""
-        }
+        })
         .onReceive(NotificationCenter.default.publisher(for: TokenStore.sessionBoundaryChanged, object: repo.tokens).receive(on: DispatchQueue.main)) { _ in
             recordProvider = ""; recordLot = ""
         }
@@ -693,7 +693,6 @@ private struct AmberNote: View {
 }
 
 private extension String {
-    var trimmed: String { trimmingCharacters(in: .whitespacesAndNewlines) }
     /// Kotlin `.trim().ifBlank { null }`.
     var blankToNil: String? {
         let t = trimmed
