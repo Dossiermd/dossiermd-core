@@ -213,7 +213,7 @@ final class CreateReplayMatrixTests: XCTestCase {
             let boundary = try XCTUnwrap(contentType.components(separatedBy: "boundary=").last)
             let raw = try XCTUnwrap(String(data: try XCTUnwrap(request.body), encoding: .isoLatin1))
             let parts = raw.components(separatedBy: "--" + boundary).filter { $0.hasPrefix("\r\nContent-Disposition:") }
-                .map { String($0.dropFirst(2).dropLast(2)) }
+                .map { String($0.dropFirst().dropLast()) }  // "\r\n" is one Character
             XCTAssertEqual(parts.count, 4)
             XCTAssertTrue(parts.last?.contains("name=\"file\"; filename=\"fictional.bin\"") == true)
             XCTAssertTrue(parts.last?.contains("Content-Type: application/octet-stream") == true)

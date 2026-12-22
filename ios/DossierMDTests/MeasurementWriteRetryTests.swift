@@ -365,9 +365,21 @@ final class MeasurementWriteRetryTests: XCTestCase {
     }
 
     @MainActor private func activate(_ label: String, in view: UIView) async throws {
-        try await waitFor { self.accessible(view).contains { $0.accessibilityLabel == label && !$0.accessibilityTraits.contains(.notEnabled) } }
-        let action = try XCTUnwrap(accessible(view).first { $0.accessibilityLabel == label && !$0.accessibilityTraits.contains(.notEnabled) })
-        XCTAssertTrue(action.accessibilityActivate())
+        // The button itself, not the toolbar item's host that shares its name and is there first.
+        func enabled() -> [NSObject] {
+            accessible(view).filter { $0.isAccessibilityElement && $0.accessibilityLabel == label && !$0.accessibilityTraits.contains(.notEnabled) }
+        }
+        try await waitFor { !enabled().isEmpty }
+        // A toolbar button's text label shares its name but does not activate: buttons first, then
+        // any match, then the control around it.
+        let matches = enabled()
+        let ordered = matches.filter { $0.accessibilityTraits.contains(.button) } + matches.filter { !$0.accessibilityTraits.contains(.button) }
+        var activated = ordered.contains { $0.accessibilityActivate() }
+        if !activated, var ancestor = ordered.compactMap({ $0 as? UIView }).first {
+            while !(ancestor is UIControl), let next = ancestor.superview { ancestor = next }
+            if let control = ancestor as? UIControl { control.sendActions(for: .touchUpInside); activated = true }
+        }
+        XCTAssertTrue(activated, "\(label): \(matches.map { "\(type(of: $0)) traits \($0.accessibilityTraits.rawValue)" })")
     }
 
     @MainActor private func descendant<T: UIView>(_ view: UIView, _ type: T.Type) -> T? {

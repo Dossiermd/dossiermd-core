@@ -1,4 +1,3 @@
-import { metricDefinition, metricValueOrNull } from "./units";
 import { describe, expect, it } from "vitest";
 import {
   allClear,
@@ -19,7 +18,7 @@ import type {
   CalendarEvent,
   DocumentMeta,
   LabPanel,
-  Measurement,
+  MeasurementDaily,
   Member,
   SeriesSummary,
   Supplement,
@@ -47,23 +46,10 @@ function base(over: Partial<SignalInput> = {}): SignalInput {
   return { members: MEMBERS, now: NOW, ...over };
 }
 
-function reading(over: Partial<Measurement> & { value: number; daysAgo: number }): Measurement {
-  const { daysAgo, ...rest } = over;
-  return {
-    id: `m-${daysAgo}-${rest.value}-${rest.metric_type ?? "x"}`,
-    member_id: "p1",
-    metric_type: "heart_rate",
-    unit: "bpm",
-    measured_at: iso(daysAgo),
-    value2: null,
-    notes: null,
-    source: "manual",
-    source_id: null,
-    custom_metric: null,
-    canonical_value:metricValueOrNull(rest.metric_type ?? "heart_rate",rest.value,rest.unit ?? "bpm",metricDefinition(rest.metric_type ?? "heart_rate")?.canonical_unit),
-    canonical_value2:rest.value2 ?? null, canonical_unit:metricDefinition(rest.metric_type ?? "heart_rate")?.canonical_unit ?? null,canonical_status:rest.metric_type === "other"?"custom":"ready",canonical_version:1,
-    ...rest,
-  } as Measurement;
+/** One day's heart-rate bucket: drawing input. */
+function bucket(mean: number, daysAgo: number): MeasurementDaily {
+  return { member_id: "p1", metric_type: "heart_rate", custom_metric: null, unit: "bpm", day: day(daysAgo), grain: "day", hour: -1,
+    count: 1, mean, min: mean, max: mean, total: mean } as MeasurementDaily;
 }
 
 // Measurement verdicts come ONLY from complete server summaries of the current (and, for
@@ -199,8 +185,8 @@ describe("measurement signals", () => {
   });
 
   it("says nothing from readings alone — drawing points never supply a verdict", () => {
-    const many = [118, 120, 122, 70, 124, 126].map((v, i) => reading({ value: v, daysAgo: 6 - i }));
-    expect(sweepSignals(base({ measurements: many }))).toHaveLength(0);
+    const many = [118, 120, 122, 70, 124, 126].map((v, i) => bucket(v, 6 - i));
+    expect(sweepSignals(base({ dailyReadings: many }))).toHaveLength(0);
   });
 
   it("ignores an incomplete or unsupported summary", () => {
@@ -706,8 +692,8 @@ describe("diffSignals — what actually makes it a digest", () => {
 
 describe("signal presentation data", () => {
   it("carries the series shape and the delivered band so the claim can be DRAWN, not just stated", () => {
-    const many = [118, 120, 122, 70, 124, 126].map((v, i) => reading({ value: v, daysAgo: 6 - i }));
-    const s = sweepSignals(base({ measurements: many, measurementSummaries: [summary({ shares: { within: 16.67 } })] }));
+    const many = [118, 120, 122, 70, 124, 126].map((v, i) => bucket(v, 6 - i)).reverse();
+    const s = sweepSignals(base({ dailyReadings: many, measurementSummaries: [summary({ shares: { within: 16.67 } })] }));
     const oor = s.find((x) => x.id.startsWith("oor:"))!;
     expect(oor.spark).toEqual([118, 120, 122, 70, 124, 126]);
     expect(oor.band).toEqual({ low: 60, high: 100 });
@@ -850,7 +836,7 @@ describe("signalCoverage — what the sweep could actually check", () => {
     expect(signalCoverage(base({ measurementSummaries: [summary({ n: 4 })] }), NOW).sources).toEqual([]);
     expect(signalCoverage(base({ measurementSummaries: [summary({ n: 5 })] }), NOW).sources).toEqual(["readings"]);
     // Readings without a summary were not checked.
-    expect(signalCoverage(base({ measurements: [reading({ value: 70, daysAgo: 1 })] }), NOW).sources).toEqual([]);
+    expect(signalCoverage(base({ dailyReadings: [bucket(70, 1)] }), NOW).sources).toEqual([]);
   });
 
   it("does not add up thin series across metrics or people", () => {

@@ -51,6 +51,7 @@ from app.security.envelope import FamilyCipher
 from app.security.field_aad import field_aad
 from app.security.locks import acquire_family_crypto_lock, acquire_family_crypto_locks
 from app.security.principal import Principal
+from app.security.tno_metadata import is_blinded
 from app.services import measurement_units
 from app.services.cost_admission import thread_work_to_completion
 from app.services.day_total_sources import counted_in_day_total
@@ -1016,8 +1017,6 @@ async def create_annotation(
 def _decrypt_entered(
     cipher: FamilyCipher, measurement: Measurement | RowReading
 ) -> MeasurementValue:
-    from app.security.tno_metadata import is_blinded
-
     data = json.loads(
         cipher.decrypt_str(
             measurement.value_ciphertext, context=measurement.aad_context("value_ciphertext")
@@ -1258,8 +1257,6 @@ def _measurement_chunk_sample(
             and (not isinstance(pair["value2"], int | float) or not math.isfinite(pair["value2"]))
         ):
             raise ValueError("invalid canonical payload")
-    from app.security.tno_metadata import is_blinded
-
     at = row.measured_at
     if at.tzinfo is None:
         at = at.replace(tzinfo=datetime.UTC)

@@ -280,23 +280,23 @@ final class OnboardingStepsATests: XCTestCase {
     }
 
     func testThePersonLimitIsOnePlainSentenceWithNoErrorCode() throws {
-        let limit = ApiError.http(status: 403, body: """
-            {"detail":"member limit reached (3 seats). Remove a person you no longer track, or ask your operator to raise this unit's member seat limit."}
+        let limit = ApiError.http(status: 409, body: """
+            {"detail":{"code":"member_limit_reached","message":"member limit reached (3 seats). Ask your operator."}}
             """, contentType: "application/json")
         let refusal = try XCTUnwrap(peopleLimitRefusal(limit, billing: true))
         XCTAssertEqual("Your plan has reached its limit for people. You can remove someone or upgrade from Settings.", refusal.message)
         XCTAssertEqual(PEOPLE_LIMIT_COPY, refusal.message)
-        for banned in ["403", "member limit reached", "operator"] { XCTAssertFalse(refusal.message.contains(banned)) }
+        for banned in ["409", "member_limit_reached", "member limit reached", "operator"] { XCTAssertFalse(refusal.message.contains(banned)) }
         // No upgrade line on a server that sells no plans.
         XCTAssertEqual(
             "This family has reached its limit for people. You can remove someone, or ask whoever runs this server to raise the limit.",
             peopleLimitRefusal(limit, billing: false)?.message)
-        // Another 403, a 409, and a gateway's non-JSON 403 are not the plan's limit.
+        // A 403, another 409, and a gateway's non-JSON 409 are not the plan's limit.
         let other = ApiError.http(status: 403, body: "{\"detail\":\"read-only access\"}", contentType: "application/json")
         XCTAssertNil(peopleLimitRefusal(other, billing: true))
         let conflict = ApiError.http(status: 409, body: "{\"detail\":\"That person already exists.\"}", contentType: "application/json")
         XCTAssertNil(peopleLimitRefusal(conflict, billing: true))
-        let gateway = ApiError.http(status: 403, body: "member limit reached", contentType: "text/html")
+        let gateway = ApiError.http(status: 409, body: "member_limit_reached", contentType: "text/html")
         XCTAssertNil(peopleLimitRefusal(gateway, billing: true))
         XCTAssertNil(peopleLimitRefusal(URLError(.notConnectedToInternet), billing: true))
     }

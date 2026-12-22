@@ -1,17 +1,23 @@
+import { Suspense } from "react";
 import { Link } from "react-router-dom";
 import { AppShell } from "@/components/AppShell";
 import { useSignupOpen } from "@/components/AccountAcceptanceFields";
+import { ErrorBoundary, lazyPage } from "@/components/ErrorBoundary";
 import { useRouteHeading } from "@/components/RouteFocus";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { API_REFERENCE_CONFIG } from "@/lib/apiReference";
 import { eeWeb } from "#extension/web";
 import { buttonVariants } from "@/components/ui/button";
+import { PageSkeleton } from "@/components/ui/feedback";
 import { useOperatorFlag } from "@/lib/featureFlags";
 import { NAV_GROUPS } from "@/lib/nav";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/providers/AuthProvider";
-import { HelpCenterView, HelpChromeProvider } from "@dossiermd/shared/help";
+import { HelpChromeProvider } from "@dossiermd/shared/help/context";
 import { BrandMark } from "@dossiermd/shared/brand/BrandMark";
+
+// Every article is one large module: only a visitor to the help center downloads it.
+const HelpCenterView = lazyPage(() => import("@dossiermd/shared/help/HelpCenterView").then((m) => m.HelpCenterView));
 
 /**
  * The DossierMD help center — a thin web wrapper around the SHARED <HelpCenterView/>
@@ -73,7 +79,7 @@ export function HelpCenter() {
     </HelpChromeProvider>
   );
   if (user) return <AppShell>{inner}</AppShell>;
-  return <StandaloneLayout>{inner}</StandaloneLayout>;
+  return <StandaloneLayout><ErrorBoundary><Suspense fallback={<PageSkeleton />}>{inner}</Suspense></ErrorBoundary></StandaloneLayout>;
 }
 
 // The adapter must run beneath AppShell's RouteFocusProvider, not in its parent.
