@@ -1649,13 +1649,18 @@ async def overwrite_chunk_readings(
     drafts: list[MeasurementDraft],
     overwrites: list[bool],
     raw_overwrites: list[MeasurementDraft],
+    replaced: list[Measurement],
     held: Iterable[MeasurementDraft] = (),
     principal: Principal,
 ) -> AsyncIterator[FamilyCipher | None]:
     """Apply same-writer (source family + origin) overwrite to raw and packed samples.
     Query only the overwrite members/metrics/UTC days, never history; refresh any
     touched days not covered by the caller's inserted drafts. ``held`` drafts are not inserted
-    (``find_held_copies``), but still replace this unit's own packed sample when it differs."""
+    (``find_held_copies``), but still replace this unit's own packed sample when it differs.
+
+    ``replaced`` are the raw rows to delete: the ones the caller matched under the family's locks
+    AND checked with ``require_replaceable_mirrors``. They are never looked up again here, or a
+    delete could reach a row nobody authorised and cascade into another unit."""
     from app.services.measurement_compaction import _cutoffs
 
     replacing = [d for d, overwrite in zip(drafts, overwrites, strict=True) if overwrite]
@@ -1722,29 +1727,14 @@ async def overwrite_chunk_readings(
                 await acquire_family_crypto_lock(session, family_id, blocking=True)
         else:
             stmt = None
-    # Keep every validated overwrite's raw delete, including superseded in-batch drafts.
     await lock_rollup_families(session, [family_id])
-    for d in raw_overwrites:
-        to_delete = await find_overwrite_measurements(
-            session,
-            family_id=family_id,
-            member_id=d.member_id,
-            metric_type=d.metric_type,
-            custom_metric=d.custom_metric,
-            measured_at=d.measured_at,
-            writer_source=measurement_writer_source(d.source),
-            source_app=d.source_app,
-            filter_source=True,
-            principal=principal,
+    if replaced:
+        ids = [r.id for r in replaced]
+        await retire_sealed_series(
+            session, family_id, [(r.member_id, r.metric_type, r.measured_at) for r in replaced]
         )
-        if to_delete:
-            await retire_sealed_series(
-                session, family_id, [(r.member_id, r.metric_type, r.measured_at) for r in to_delete]
-            )
-            await retire_sealed_mirror_series(session, [r.id for r in to_delete])
-            await session.execute(
-                delete(Measurement).where(Measurement.id.in_([r.id for r in to_delete]))
-            )
+        await retire_sealed_mirror_series(session, ids)
+        await session.execute(delete(Measurement).where(Measurement.id.in_(ids)))
     if stmt is None:
         yield None
         return
@@ -2924,14 +2914,24 @@ async def refresh_mirror_rollups(
         if await lacks_keys_to_replace(session, family_id):
             await mark_rollups_stale(session, family_id)
             continue
-        try:
-            async with session.begin_nested():
-                await recompute_rollups(
-                    session, family_id=family_id, keys=keys[family_id], principal=principal
-                )
-        except (InvalidTag, ValueError, KeyError, TypeError, MeasurementDataUnreadable):
-            logging.getLogger(__name__).warning("mirror_rollups_unreadable marked stale")
-            await mark_rollups_stale(session, family_id)
+        if not await _rollups_available(session):
+            continue
+        async with open_family_cipher(
+            session, family_id, principal, reason="refresh measurement rollups"
+        ) as cipher:
+            await session.flush()  # the key_unwrap audit row must outlive a rolled-back savepoint
+            try:
+                async with session.begin_nested():
+                    await _refresh_rollups(
+                        session,
+                        family_id=family_id,
+                        cipher=cipher,
+                        keys=keys[family_id],
+                        principal=principal,
+                    )
+            except (InvalidTag, ValueError, KeyError, TypeError, MeasurementDataUnreadable):
+                logging.getLogger(__name__).warning("mirror_rollups_unreadable marked stale")
+                await mark_rollups_stale(session, family_id)
 
 
 async def affected_rollup_keys(

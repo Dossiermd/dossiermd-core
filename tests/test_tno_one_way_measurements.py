@@ -18,6 +18,7 @@ from sqlalchemy import select
 import app.db as _db
 from app.models.family import Family, FamilyMember, Membership, Role
 from app.models.measurement import Measurement
+from app.models.user import User
 from app.security.boundary import provision_tno_family_key
 from app.security.envelope import ENVELOPE_V2_1, ENVELOPE_V3, envelope_version
 from app.security.grant_context import (
@@ -460,3 +461,105 @@ async def test_two_sealed_spellings_in_one_overwrite_batch_are_both_kept(client)
     assert len(await _rows(fid)) == 2
     assert await send(("ketones", 0.8), ("Ketones", 0.3)) == [("ketones", 0.8), ("Ketones", 0.3)]
     assert len(await _rows(fid)) == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("stored", [None, "KETONES"])
+async def test_one_sealed_overwrite_batch_keeps_one_spelling(client, stored):
+    """The readings are at different instants, so they are one series with one name: the one
+    already on file when a reading in the batch replaces it, else the first one sent."""
+    uid, fid, mid, tv, dk_std, _dkp, vault_kp, _vpkp = await _seed_tno_family(
+        email=f"sealed-one-{stored}@example.com"
+    )
+    token = create_token(str(uid), "access", token_version=tv)
+    path = f"/families/{fid}/measurements/batch"
+
+    async def send(*items: tuple[str, int, bool]) -> set[str]:
+        r = await client.post(
+            path,
+            headers={
+                "Authorization": f"Bearer {token}",
+                "X-Vault-Grant": _grant(fid, dk_std, token, "POST", path, seed=vault_kp.seed),
+            },
+            json={
+                "source": "manual",
+                "measurements": [
+                    _reading(
+                        mid,
+                        f"2026-06-01T{hour}:00:00Z",
+                        metric_type="other",
+                        custom_metric=name,
+                        unit="mmol/L",
+                        value=0.4,
+                        overwrite=overwrite,
+                        source="manual",
+                    )
+                    for name, hour, overwrite in items
+                ],
+            },
+        )
+        assert r.status_code == 201, r.text
+        return {m["custom_metric"] for m in r.json()}
+
+    if stored:
+        await send((stored, 12, True))
+    names = await send(("Ketones", 10, True), ("ketones", 11, False), ("kEtones", 12, True))
+    assert names == {stored or "Ketones"}
+    assert len(await _rows(fid)) == 3
+
+
+@pytest.mark.asyncio
+async def test_a_renamed_batch_overwrite_never_reaches_a_reading_it_was_not_checked_for(client):
+    """An editor of one unit cannot delete a reading mirrored to a unit they have no part in. The
+    name they send matches nothing, and taking the batch's other spelling must not change that."""
+    uid, fid, mid, tv, dk_std, _dkp, vault_kp, _vpkp = await _seed_tno_family(
+        email="mirror-owner@example.com"
+    )
+    other_fid, _ = await _second_tno_family(uid)
+    async with _db.SessionLocal() as s:
+        editor = User(email="mirror-editor@example.com", display_name="Editor", is_active=True)
+        s.add(editor)
+        await s.flush()
+        s.add(Membership(user_id=editor.id, family_id=fid, role=Role.member))
+        await s.commit()
+        editor_id, editor_tv = editor.id, editor.token_version
+    path = f"/families/{fid}/measurements/batch"
+
+    async def send(user_id, token_version, *items: tuple[str, int, bool]):
+        token = create_token(str(user_id), "access", token_version=token_version)
+        return await client.post(
+            path,
+            headers={
+                "Authorization": f"Bearer {token}",
+                "X-Vault-Grant": _grant(fid, dk_std, token, "POST", path, seed=vault_kp.seed),
+            },
+            json={
+                "source": "manual",
+                "measurements": [
+                    _reading(
+                        mid,
+                        f"2026-06-01T{hour}:00:00Z",
+                        metric_type="other",
+                        custom_metric=name,
+                        unit="mmol/L",
+                        value=0.4,
+                        overwrite=overwrite,
+                        source="manual",
+                    )
+                    for name, hour, overwrite in items
+                ],
+            },
+        )
+
+    r = await send(uid, tv, ("Blood ketones", 10, False))
+    assert r.status_code == 201, r.text
+    [original] = await _rows(fid)
+    [copy] = await _rows(other_fid)
+    assert copy.origin_id == original.id
+
+    refused = await send(editor_id, editor_tv, ("Blood ketones", 10, True))
+    assert refused.status_code == 409, refused.text
+    r = await send(editor_id, editor_tv, ("Blood ketones", 12, False), ("Blood  ketones", 10, True))
+    assert r.status_code == 201, r.text
+    assert original.id in {m.id for m in await _rows(fid)}
+    assert [m.id for m in await _rows(other_fid)] == [copy.id]

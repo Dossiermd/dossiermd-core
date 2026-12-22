@@ -9,10 +9,11 @@ from __future__ import annotations
 import uuid
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm.attributes import set_committed_value
 
 from app import db
+from app.models.audit import AuditAction, AuditLog
 from app.models.measurement import Measurement
 from app.services import measurement as svc
 from tests.quota_cases import legacy_create_unit
@@ -139,14 +140,19 @@ async def test_an_overwrite_clears_the_day_a_moved_original_left_its_copy_on(rcl
 
 async def test_an_ordinary_overwrite_recomputes_no_extra_day(rclient, monkeypatch):
     """Phones overwrite on every sync: the new copy already refreshed the day it shares."""
-    token, fid, mid, _dst = await _two_units(rclient, "mirror-same@example.com")
+    token, fid, mid, dst = await _two_units(rclient, "mirror-same@example.com")
     await _log(rclient, token, fid, _reading(mid, 8, 61))
 
-    async def refuse(*args, **kwargs):
-        raise AssertionError("no bucket was left to recompute")
+    refreshed = []
+    real = svc._refresh_rollups
 
-    monkeypatch.setattr(svc, "recompute_rollups", refuse)
+    async def record(session, **kwargs):
+        refreshed.append(str(kwargs["family_id"]))
+        await real(session, **kwargs)
+
+    monkeypatch.setattr(svc, "_refresh_rollups", record)
     await _log(rclient, token, fid, _reading(mid, 8, 70, overwrite=True))
+    assert sorted(refreshed) == sorted([fid, dst])
 
 
 @pytest.mark.parametrize("bulk", [False, True])
@@ -178,9 +184,16 @@ async def test_a_damaged_reading_in_the_mirror_unit_does_not_stop_the_delete(rcl
         blob[-1] ^= 1
         copy.value_ciphertext = copy.canonical_value_ciphertext = bytes(blob)
         await session.commit()
+        unwraps = (
+            select(func.count())
+            .select_from(AuditLog)
+            .where(AuditLog.family_id == uuid.UUID(dst), AuditLog.action == AuditAction.key_unwrap)
+        )
+        before = await session.scalar(unwraps)
     await _delete(rclient, token, fid, mid, gone, bulk)
     assert await _days(rclient, token, fid) == {DAY: (1, 90)}
     async with db.SessionLocal() as session:
+        assert await session.scalar(unwraps) == before + 1  # opening the unit stays audited
         assert await session.get(Measurement, uuid.UUID(gone)) is None
         assert (await svc.rollup_coverage(session, uuid.UUID(dst)))["complete"] is False
 

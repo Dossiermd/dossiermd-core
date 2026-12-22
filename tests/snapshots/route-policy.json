@@ -9888,6 +9888,14 @@
               "app.services.measurement.recompute_rollups",
               "app.security.boundary.open_family_cipher"
             ]
+          ],
+          [
+            "decrypt",
+            [
+              "app.api.measurement.bulk_delete_measurements",
+              "app.services.measurement.refresh_mirror_rollups",
+              "app.security.boundary.open_family_cipher"
+            ]
           ]
         ],
         "credential_response": false,
@@ -10161,6 +10169,14 @@
             [
               "app.api.measurement.delete_measurement",
               "app.services.measurement.recompute_rollups",
+              "app.security.boundary.open_family_cipher"
+            ]
+          ],
+          [
+            "decrypt",
+            [
+              "app.api.measurement.delete_measurement",
+              "app.services.measurement.refresh_mirror_rollups",
               "app.security.boundary.open_family_cipher"
             ]
           ]
@@ -93852,7 +93868,6 @@
               "app.api.measurement.log_measurement",
               "app.api.measurement._refresh_replaced_mirrors",
               "app.services.measurement.refresh_mirror_rollups",
-              "app.services.measurement.recompute_rollups",
               "app.security.boundary.open_family_cipher"
             ]
           ],
@@ -94178,7 +94193,6 @@
               "app.api.measurement.batch_log_measurements",
               "app.api.measurement._refresh_replaced_mirrors",
               "app.services.measurement.refresh_mirror_rollups",
-              "app.services.measurement.recompute_rollups",
               "app.security.boundary.open_family_cipher"
             ]
           ],
@@ -137477,7 +137491,6 @@
               "app.api.measurement.log_measurement",
               "app.api.measurement._refresh_replaced_mirrors",
               "app.services.measurement.refresh_mirror_rollups",
-              "app.services.measurement.recompute_rollups",
               "app.security.boundary.open_family_cipher"
             ]
           ],
@@ -137817,7 +137830,6 @@
               "app.api.measurement.batch_log_measurements",
               "app.api.measurement._refresh_replaced_mirrors",
               "app.services.measurement.refresh_mirror_rollups",
-              "app.services.measurement.recompute_rollups",
               "app.security.boundary.open_family_cipher"
             ]
           ],

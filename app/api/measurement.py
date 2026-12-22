@@ -873,8 +873,8 @@ async def batch_log_measurements(
         if any(m.user_id == current.user.id for m in draft_members)
         else None,
     )
-    # Match overwrite_chunk_readings' raw delete: another writer's untouched
-    # mirror must not prevent this write.
+    # Only the matched rows are deleted (overwrite_chunk_readings), and each is checked here:
+    # another writer's untouched mirror must not prevent this write.
     matches: dict[int, list[Measurement]] = {}
     # Two spellings sent for one instant are two series: each then matches only its own name.
     sent_spellings: dict[tuple[uuid.UUID, str, int], set[str]] = {}
@@ -907,6 +907,22 @@ async def batch_log_measurements(
         await require_replaceable_mirrors(
             session, primaries=replacing, acting_user_id=current.user_id
         )
+    if sealed_names:
+        # The sealed names are read now: an overwrite that replaced nothing takes the first
+        # spelling this batch uses, one on file before a new one, as every other typed name does.
+        on_file = [d for d in raw_overwrites if id(d) in sent_names and matches[id(d)]]
+        series: dict[tuple[uuid.UUID, str], str] = {}
+        for draft in (*on_file, *drafts):
+            if not draft.custom_metric or not _folds_custom_name(
+                draft.metric_type, draft.source, None
+            ):
+                continue
+            name = series.setdefault(
+                (draft.member_id, _custom_key(draft.custom_metric)), draft.custom_metric
+            )
+            at = (draft.member_id, _custom_key(draft.custom_metric), _utc_us(draft.measured_at))
+            if not matches.get(id(draft)) and len(sent_spellings.get(at, ())) < 2:
+                draft.custom_metric = name
     # A copy mirrored from another unit that already holds the reading stays, and the reading
     # is not stored again: that would mirror a duplicate back to the other unit.
     held = await _held_copies(
@@ -917,8 +933,9 @@ async def batch_log_measurements(
     ]
     new = [i for i, m in enumerate(held) if m is None]
     held_ids = {m.id for m in held if m is not None}
-    replaced_ids = {m.id for rows in matches.values() for m in rows} - held_ids
-    old_mirrors = await mirror_rollup_keys(session, replaced_ids) if replaced_ids else {}
+    # Every validated overwrite's match goes, including a superseded in-batch draft's.
+    replaced = {m.id: m for rows in matches.values() for m in rows if m.id not in held_ids}
+    old_mirrors = await mirror_rollup_keys(session, replaced) if replaced else {}
     async with overwrite_chunk_readings(
         session,
         family_id=family_id,
@@ -927,6 +944,7 @@ async def batch_log_measurements(
         raw_overwrites=[
             d for d in raw_overwrites if held_ids.isdisjoint(m.id for m in matches[id(d)])
         ],
+        replaced=list(replaced.values()),
         held=[d for d, m in zip(drafts, held, strict=True) if m is not None],
         principal=current.principal,
     ) as cipher:
