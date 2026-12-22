@@ -18322,6 +18322,8 @@ export interface components {
         McpAuthorizeFamilyOut: {
             /** Can Write */
             can_write: boolean;
+            /** Existing Connections */
+            existing_connections: number;
             /**
              * Id
              * Format: uuid
@@ -18358,9 +18360,9 @@ export interface components {
         };
         /**
          * McpGrantOut
-         * @description One live connection: a connector token the patient minted, or a hosted assistant they
-         *     approved. ``client_name`` is what the client declared about itself, so the clients show
-         *     ``redirect_host`` beside it.
+         * @description One live connection: a connector token the patient minted, or one sign-in of a hosted
+         *     assistant they approved (signing in again adds another). ``client_name`` is what the client
+         *     declared about itself, so the clients show ``redirect_host`` beside it.
          */
         McpGrantOut: {
             /** Client Name */

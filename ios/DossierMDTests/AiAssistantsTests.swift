@@ -31,7 +31,13 @@ final class AiAssistantsTests: XCTestCase {
 
     // Several Disconnect buttons can be told apart.
     func testNamesEachDisconnectButtonAfterItsGrant() {
-        XCTAssertEqual(disconnectLabel("Claude (claude.ai)"), "Disconnect Claude (claude.ai)")
+        XCTAssertEqual(disconnectLabel("Laptop", nil), "Disconnect Laptop")
+        XCTAssertEqual(disconnectLabel("Claude (claude.ai)", "3 Nov 2026, 9:00"),
+                       "Disconnect Claude (claude.ai), signed in 3 Nov 2026, 9:00")
+        XCTAssertEqual(signedInLabel("3 Nov 2026, 9:00"), "Signed in 3 Nov 2026, 9:00")
+        XCTAssertEqual(disconnectDescription("3 Nov 2026, 9:00"),
+                       "Signed in 3 Nov 2026, 9:00. It stops working at once. To use it again, connect it again.")
+        XCTAssertEqual(disconnectDescription(nil), "It stops working at once. To use it again, connect it again.")
         XCTAssertEqual(disconnectTitle("Laptop"), "Disconnect “Laptop”?")
     }
 

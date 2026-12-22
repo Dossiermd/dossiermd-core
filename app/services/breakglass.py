@@ -116,27 +116,17 @@ async def create_request(
     # (a double tap, a retry racing its original) both saw "none pending" and both inserted.
     # On Postgres the second waits here until the first commits, and its lookup below is a
     # fresh READ COMMITTED statement that sees the committed row. SQLite renders no
-    # FOR UPDATE; its single writer serialises anyway. The lookup takes the OLDEST pending
-    # row rather than scalar_one_or_none so duplicates left by the old race don't 500 every
-    # later request. A partial unique index (one pending row per grant) is a recorded
-    # follow-up, deferred until the migration chain is reconciled.
+    # FOR UPDATE; its single writer serialises anyway. The unique index
+    # uq_break_glass_requests_pending_grant holds the same rule in the database. It can't be
+    # violated here: inserting a request takes a key share lock on its grant row, so nothing
+    # else can add one while this lock is held.
     await session.execute(
         select(BreakGlassGrant.id).where(BreakGlassGrant.id == grant.id).with_for_update()
     )
-    existing = (
-        (
-            await session.execute(
-                select(BreakGlassRequest)
-                .where(
-                    BreakGlassRequest.grant_id == grant.id,
-                    BreakGlassRequest.status == "pending",
-                )
-                .order_by(BreakGlassRequest.created_at, BreakGlassRequest.id)
-                .limit(1)
-            )
+    existing = await session.scalar(
+        select(BreakGlassRequest).where(
+            BreakGlassRequest.grant_id == grant.id, BreakGlassRequest.status == "pending"
         )
-        .scalars()
-        .first()
     )
     if existing is not None:
         return existing
@@ -185,7 +175,15 @@ async def create_request(
             )
         if owner_user is None:
             raise emergency_unavailable()
-        await get_recovery_hsm_client().start_breakglass_hold(
+        hsm = get_recovery_hsm_client()
+        if await session.scalar(
+            select(BreakGlassRequest.id)
+            .where(BreakGlassRequest.grant_id == grant.id, BreakGlassRequest.status == "cancelled")
+            .limit(1)
+        ):
+            # A timer that outlived its cancelled request (a key change) would block this one.
+            await hsm.veto_breakglass_grant(grant_id=grant.id)
+        await hsm.start_breakglass_hold(
             request_id=req.id,
             grant_id=grant.id,
             wrapped_share_b=grant.wrapped_share_b,
@@ -680,11 +678,14 @@ async def revoke_grant_links(session: AsyncSession, grant_id: uuid.UUID) -> int:
 
 
 async def retire_grant_requests(
-    session: AsyncSession, grant_id: uuid.UUID, *, reason: str | None = None
+    session: AsyncSession, grant_id: uuid.UUID, *, reason: str | None = None, veto: bool = True
 ) -> None:
     """Switching a grant off retires its requests at once, as an erasure cut and a
     disconnect do: pending ones are cancelled and their break-glass bells go. Whatever
-    ended access, the grantee then sees one ``cancelled`` state. Metadata only."""
+    ended access, the grantee then sees one ``cancelled`` state. Metadata only.
+
+    ``veto=False`` tells the recovery service nothing yet: its veto is final, so a transaction
+    that may still roll back leaves it to the grant's next request."""
     from app.services.recovery_hsm_client import get_recovery_hsm_client
 
     del reason
@@ -711,7 +712,7 @@ async def retire_grant_requests(
         .execution_options(synchronize_session="fetch")
     )
     hsm = get_recovery_hsm_client()
-    if pending_ids:
+    if pending_ids and veto:
         await hsm.veto_breakglass_grant(grant_id=grant_id)
 
 
