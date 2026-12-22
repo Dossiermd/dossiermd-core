@@ -705,6 +705,9 @@ console access. Operators sign in with a password plus a user-verified passkey; 
 issuer is the passkey step. Provisioning and recovery are the audited CLI commands
 `create-admin` (one-shot first operator), `issue-admin-enrollment` and `reset-admin-factor`,
 which write a one-use enrollment code to a private file; there is no env bootstrap.
+A signed-in operator changes their own password and adds or removes passkeys in the console,
+each behind a fresh step-up; a password change or a removal ends all of their sessions, and
+the last passkey can't be removed.
 The console is a smaller surface but a
 real one — it can read instance-wide metadata (counts, the global audit log) and
 toggle features; it does **not** get family DEKs, so it still cannot read Tier-1/2
@@ -1726,8 +1729,10 @@ GitHub issues, which are the source of truth.
   name. Pending requests (600 s) and codes (60 s, single use, stored by digest) live in Redis;
   without it these answer 503 `security_store_unavailable`. A refresh token presented after it
   was rotated revokes the whole grant (`mcp_refresh_reuse`), and every rotation ends the
-  grant's earlier access tokens, so a grant holds one live access token at a time (a stolen
-  access token still works until the next refresh or its hour runs out). `authorize` never
+  earlier access tokens of its own refresh chain, so a chain holds one live access token at a
+  time (a stolen access token still works until that chain's next refresh or its hour runs out).
+  A grant holds one chain per completed sign-in, and each needs its own consent under the
+  `sharing` proof. `authorize` never
   redirects an error to the client: anyone can register a redirect URI, so every refusal is
   DossierMD's own 400 page and only the consent page's explicit Allow or deny returns to the
   client. The anonymous routes take closed per-network budgets before any lookup, separate for

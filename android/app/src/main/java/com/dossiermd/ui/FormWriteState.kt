@@ -208,6 +208,9 @@ internal class FormWriteState(
         phase = WritePhase.UNKNOWN; error = KEYED_WRITE_UNKNOWN; failureRevision++
     }
 
+    /** The person's own Cancel: the attempt is hidden as above, and its send is stopped too. */
+    fun cancelSend() { hide(); flight?.cancel() }
+
     fun clear() { if (!busy) invalidate() }
     /** Teardown cuts publication even when a non-cancellable enqueue is still finishing. */
     fun invalidate() {

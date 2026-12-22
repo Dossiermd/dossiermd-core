@@ -53,7 +53,7 @@ class MedicalHistoryRedesignTest {
         compose.renderScreen { MedicalHistoryScreen(vm, testSession()) }
         compose.awaitText("Cholecystectomy")
         // EPISODES is its own read, settled by nothing above; wait for it rather than assume it.
-        compose.awaitText("EPISODES")
+        compose.awaitText("Episodes")
         compose.awaitText("2 d")
         compose.capture("medical-history-redesign")
         // The record detail is a pushed pane with an Edit action now; it

@@ -174,6 +174,24 @@ data class AdminLoginRequest(
     val password: String,
 )
 
+data class AdminPasskeyCompleteRequest(
+    val challenge_id: String,
+    val credential: Map<String, Any?>,
+    val label: String,
+)
+
+data class AdminPasskeyOut(
+    val created_at: String,
+    val id: String,
+    val label: String,
+    val last_used_at: String? = null,
+)
+
+data class AdminPasswordChangeRequest(
+    val current_password: String,
+    val new_password: String,
+)
+
 typealias AdminRole = String // enum: super_admin | admin | support
 
 data class AdminSecurityNoticeOut(
