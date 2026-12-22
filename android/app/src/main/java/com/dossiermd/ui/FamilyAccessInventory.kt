@@ -128,6 +128,7 @@ private fun FamilyAccessInventoryContent(
     Column(Modifier.fillMaxWidth().testTag(FAMILY_ACCESS_TAG), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(DoctorSharingCopy.INVENTORY_HEADING, style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
         MutedText(ACCESS_KINDS.first { it.key == "logins" }.copy)
+        FamilyKeyChangeOffer(repo, session, listOf(refresh, MembershipsRefresh.version), onOpenSecurity)
         message?.let { MutedText(it) }
         roleResolutionError?.let { WriteError(it) }
         ListState(

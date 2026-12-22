@@ -168,7 +168,7 @@ object VaultCustody {
         return FAMILY_PATH_RE.find(canon)?.groupValues?.getOrNull(1)?.lowercase(Locale.ROOT)
     }
 
-    private fun wipeBundle(b: TnoCrypto.VaultKeyBundle) {
+    internal fun wipeBundle(b: TnoCrypto.VaultKeyBundle) {
         TnoCrypto.zeroize(b.dkStandard)
         TnoCrypto.zeroize(b.dkPrivate)
         TnoCrypto.zeroize(b.privVaultSeed)
@@ -868,12 +868,45 @@ object VaultCustody {
     ): String? {
         if (bearerToken.isBlank()) return null
         val fid = familyIdFromPath(rawPath) ?: return null
-        val canonPath = canonicalApiPath(rawPath)
+        val bundle = synchronized(lock) { bundles[fid]?.let { cloneBundle(it) } } ?: return null
+        return try {
+            if ((includePrivate && bundle.dkPrivate == null) || (includeBlindSeeds && bundle.privVaultSeed == null)) {
+                null
+            } else {
+                sealForServer(
+                    TnoCrypto.VaultKeyBundle(
+                        familyId = bundle.familyId,
+                        keyEpoch = bundle.keyEpoch,
+                        dkStandard = bundle.dkStandard,
+                        dkPrivate = if (includePrivate) bundle.dkPrivate else null,
+                        privVaultSeed = if (includeBlindSeeds) bundle.privVaultSeed else null,
+                        privVaultPrivateSeed = if (includePrivate && includeBlindSeeds) bundle.privVaultPrivateSeed else null,
+                    ),
+                    rawPath, method, bearerToken, originUrl, context,
+                )
+            }
+        } finally {
+            wipeBundle(bundle)
+        }
+    }
+
+    /**
+     * Seal [bundle] to the server's current grant key for ONE request ([method], [rawPath],
+     * [bearerToken]); null when no accepted issuer signed the key held. The family's current keys
+     * ([grantHeaderForRequest]) and the new ones an owner sends in a key change both go this way.
+     */
+    fun sealForServer(
+        bundle: TnoCrypto.VaultKeyBundle,
+        rawPath: String,
+        method: String,
+        bearerToken: String,
+        originUrl: String? = null,
+        context: Context? = null,
+    ): String? {
         val effectiveOrigin = originUrl ?: synchronized(lock) { activeOrigin }
         val originPin = effectiveOrigin?.let { resolveServerKeyPin(it, context) }
-        val (bundle, epoch, skewAndPin) = synchronized(lock) {
-            val b = bundles[fid]?.let { cloneBundle(it) } ?: return null
-            val ep = currentEpoch ?: run { wipeBundle(b); return null }
+        val (epoch, skew, pinned) = synchronized(lock) {
+            val ep = currentEpoch ?: return null
             // The accepted key (primary or backup) that signed the cached epoch; none, no grant.
             val pinBytes = if (originPin != null) {
                 runCatching { TnoCrypto.b64uDecode(ep.issuerPublicKeyB64u) }.getOrNull()
@@ -881,40 +914,23 @@ object VaultCustody {
             } else {
                 pinnedIssuerPublicKey?.copyOf()
             }
-            Triple(b, ep, clockSkewSec to pinBytes)
+            Triple(ep, clockSkewSec, pinBytes)
         }
-        val (skew, pinned) = skewAndPin
-        if (pinned == null ||
-            (includePrivate && bundle.dkPrivate == null) ||
-            (includeBlindSeeds && bundle.privVaultSeed == null)
-        ) {
-            wipeBundle(bundle)
-            TnoCrypto.zeroize(pinned)
-            return null
-        }
-        val scopedBundle = TnoCrypto.VaultKeyBundle(
-            familyId = bundle.familyId,
-            keyEpoch = bundle.keyEpoch,
-            dkStandard = bundle.dkStandard,
-            dkPrivate = if (includePrivate) bundle.dkPrivate else null,
-            privVaultSeed = if (includeBlindSeeds) bundle.privVaultSeed else null,
-            privVaultPrivateSeed = if (includePrivate && includeBlindSeeds) bundle.privVaultPrivateSeed else null,
-        )
+        if (pinned == null) return null
         return try {
             val ts = maxOf(0L, (System.currentTimeMillis() / 1000L) + skew)
             TnoCrypto.sealVaultGrant(
                 epoch = epoch,
-                bundle = scopedBundle,
+                bundle = bundle,
                 bearerToken = bearerToken,
                 method = method,
-                path = canonPath,
+                path = canonicalApiPath(rawPath),
                 timestamp = ts,
                 pinnedIssuerPublicKey = pinned,
             )
         } catch (_: Exception) {
             null
         } finally {
-            wipeBundle(bundle)
             TnoCrypto.zeroize(pinned)
         }
     }
@@ -1285,7 +1301,8 @@ object VaultCustody {
      *
      * This device keeps no user private key after unlock (the unlock key and the user keypair
      * are zeroed there), so only a bundle that needs none, a demo bundle in a demo session
-     * ([acceptDemoBundles]), can be refreshed. A real family's new wrap waits for the next sign-in.
+     * ([acceptDemoBundles]), can be refreshed. For a real family the app asks for the password
+     * ([com.dossiermd.data.VaultUnlockPrompt]).
      * TWIN: iOS Security/VaultCustody.swift `refreshFamilyBundle`.
      */
     fun refreshFamilyBundle(
@@ -1511,6 +1528,20 @@ object VaultCustody {
             if (b.keyEpoch > prefs.getInt(key, -1)) edit.putInt(key, b.keyEpoch)
         }
         edit.apply()
+    }
+
+    /** Hold the keys this device itself made, now that the server says the family uses them.
+     *  TWIN: web lib/vaultCustody.ts `adoptChangedFamilyKeys`. */
+    fun adoptChangedFamilyKeys(
+        userId: String,
+        bundle: TnoCrypto.VaultKeyBundle,
+        context: Context?,
+        appLockEnabled: Boolean,
+    ) {
+        val held = heldKeyEpoch(bundle.familyId)
+        if (held != null && held >= bundle.keyEpoch) return
+        storeBundles(listOf(bundle), context = context, appLockEnabled = appLockEnabled)
+        raiseKeyEpochFloors(userId, listOf(bundle), context)
     }
 
     private fun floorKey(userId: String, familyId: String) =

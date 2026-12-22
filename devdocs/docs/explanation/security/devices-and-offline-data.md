@@ -62,6 +62,10 @@ answering their requests, but it does not take back keys their phone already hel
 then [change the family's keys](encryption-model.md#changing-the-keys), so that the old ones do not
 open later data.
 
+After such a change, the Android app asks every other member for their password once, because the
+phone keeps nothing that opens the new copy. The person stays signed in, so entries that are still
+waiting to be sent are not lost.
+
 The web app keeps the keys in the memory of a shared worker. To survive a page reload it splits
 the key that protects them in two: one share in session storage, the other a non-extractable key
 in IndexedDB. Both are wiped at sign-out.

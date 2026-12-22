@@ -1509,6 +1509,16 @@ class TokenStore(
     }
 
     // Compatibility handover: the production REAL unlock uses unlockCredentials before refresh.
+    /**
+     * Seal the vault keys now in memory into the lock-protected credential, so an app unlock
+     * restores THEM and not the ones it replaced. False when the login moved on; without an app
+     * lock there is nothing to do (the device's own wrap was written with the keys).
+     */
+    internal suspend fun resealVaultCustody(): Boolean {
+        val owner = refreshOwner() ?: return false
+        return editRecord(owner) { it }
+    }
+
     suspend fun resealPinRefresh(pin: String): Boolean {
         val owner = refreshOwner() ?: return false
         val s = mutateSession {

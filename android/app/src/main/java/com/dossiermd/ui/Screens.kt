@@ -1042,6 +1042,7 @@ fun SecurityScreen(
             }
         }
         ZeroKnowledgeCustodyCard(repo, session.activeFamilyId, session.me.email, canReissue, offline, session.me)
+        FamilyKeyChangeCard(repo, session, offline)
     }
     // A change that ended this phone's sign-in signs out, asking first when entries are waiting to
     // be sent. TWIN: iOS SecurityScreen.swift / ChangePasswordDialog.

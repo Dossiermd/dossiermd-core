@@ -66,5 +66,5 @@ We will offer an owner a full change, and recommend it after someone who held th
 - Every other member enters their password once on each device.
 - A family with a lot of data cannot be used for several minutes. We accept that for a rare
   action. We would look at a change in stages if it takes too long in practice.
-- If the owner's page closes before the new phrase is shown, the phrase is lost. The owner is
+- If the owner's app closes before the new phrase is shown, the phrase is lost. The owner is
   signed in and can make another one.

@@ -61,12 +61,12 @@ export const KEY_CHANGE_COPY = {
   ],
   start: "Change the keys",
   confirm_title: "Change your family's keys?",
-  confirm_body: "Keep this page open until the new recovery phrase appears.",
+  confirm_body: "Keep DossierMD open until the new recovery phrase appears.",
   preparing: "Making the new keys. This takes a few seconds.",
   running:
-    "Your family's keys are being changed. Keep this page open until the new recovery phrase appears.",
+    "Your family's keys are being changed. Keep DossierMD open until the new recovery phrase appears.",
   running_elsewhere:
-    "Your family's keys are being changed. This was started on another page or device.",
+    "Your family's keys are being changed. This was started somewhere else.",
   done: "Your family's keys have changed.",
   done_elsewhere:
     "If you didn't save the new recovery phrase, make a new one with Reissue recovery phrase.",
@@ -84,7 +84,7 @@ export const KEY_CHANGE_FAILED: Readonly<Record<string, string>> = {
   owner_changed:
     "Your sign-in or your role changed while the change was waiting, so nothing has changed. Please try again.",
   members_changed: "The people in your family changed, so the keys have not. Please try again.",
-  keys_changed: "Your family's keys had already been changed. Please reload the page.",
+  keys_changed: "Your family's keys had already been changed. Please try again.",
   entries_unreadable:
     "Some entries could not be opened with the current keys, so nothing has changed. Please ask the person who runs this server for help.",
   failed: "Something went wrong, so nothing has changed. Please try again.",
