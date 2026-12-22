@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { DoseSchedule } from "@/lib/doseSchedule";
 import { setUserFormatPreferences, setUserTimeZone } from "@/lib/utils";
 import { FIXTURES, MAYA, THEO } from "~/test/fixtures";
-import { buildReport, isScanImage, ReportSelectionError, VIEWER_REPORT_SECTIONS } from "./report";
+import { buildReport, ReportSelectionError, VIEWER_REPORT_SECTIONS } from "./report";
 import type { DatasetRows } from "./datasets";
 import { fixtureBoot } from "~/test/archive";
 import registry from "../../../tests/fixtures/measurement_registry_v1.json";
@@ -538,23 +538,9 @@ it("lists a scan study once, not once per slice", () => {
   const r = buildReport({ ...FIXTURES, documents: [slice, { ...slice, id: "slice-2", filename: "knee-mri-0002.dcm" }] },
     { memberIds: [MAYA], sections: ["documents"] });
   expect(r.documents).toEqual([{
-    member_id: MAYA, filename: slice.filename, display_name: study.name, document_type: study.document_type,
+    member_id: MAYA, filename: slice.filename, display_name: `${study.name} (2 files)`, document_type: study.document_type,
     document_date: study.collection_date, size_bytes: 2 * slice.size_bytes,
   }]);
-});
-
-// The same vectors as tests/test_report_condition.py.
-it.each([
-  ["application/dicom", "a.dcm", true],
-  ["image/png", "a.png", true],
-  ["application/octet-stream", "IM0001", true],
-  ["application/octet-stream", "1.2.840.113", true],
-  ["application/octet-stream", "CT.0001.IMA", true],
-  ["application/octet-stream", "report.doc", false],
-  ["application/octet-stream", "loop.mp4", false],
-  ["application/pdf", "IM0001", false],
-] as const)("knows a scan image: %s %s", (type, name, scan) => {
-  expect(isScanImage(type, name)).toBe(scan);
 });
 
 describe("a study or link that touches something private", () => {
@@ -581,6 +567,11 @@ describe("a study or link that touches something private", () => {
       .toEqual([study.name, "Radiologist's letter"].sort());
   });
 
+  it("counts a slice whose name has no known extension as part of the scan", () => {
+    expect(listed({ documents: [slice, { ...two, filename: "IM0002", content_type: "application/octet-stream" }], collections: [study] }))
+      .toEqual([`${study.name} (2 files)`]);
+  });
+
   it("keeps the name and date the person gave one image", () => {
     const named = { ...two, display_name: "Best view", document_date: "2025-02-03" };
     const r = buildReport({ ...FIXTURES, documents: [slice, named], collections: [study] }, { memberIds: [MAYA], sections: ["documents"] });
@@ -593,7 +584,7 @@ describe("a study or link that touches something private", () => {
     const r = buildReport({ ...FIXTURES, documents: [slice, { ...slice, id: "slice-3" }, later], collections: [study] },
       { memberIds: [MAYA], sections: ["documents"] });
     expect(r.documents.map((d) => [d.display_name, d.document_date, d.size_bytes])).toEqual([
-      [study.name, "2027-02-03", later.size_bytes], [study.name, slice.document_date, 2 * slice.size_bytes],
+      [study.name, "2027-02-03", later.size_bytes], [`${study.name} (2 files)`, slice.document_date, 2 * slice.size_bytes],
     ]);
   });
 

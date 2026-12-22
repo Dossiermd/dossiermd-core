@@ -14,7 +14,6 @@ from app.models.report import ProfileShareLink
 from app.models.user import User
 from app.security.principal import Principal
 from app.services.episode import create_episode
-from app.services.report_share import _is_scan_image
 from tests.account_acceptance import valid_acceptance
 from tests.capability_client import report_content
 from tests.capability_helpers import link_token
@@ -173,24 +172,6 @@ async def test_condition_scoped_report_only_includes_that_condition(client):
     assert filenames == {"asthma-spiro.pdf"}  # only its linked document
 
 
-@pytest.mark.parametrize(
-    ("content_type", "filename", "scan"),
-    [
-        ("application/dicom", "a.dcm", True),
-        ("image/png", "a.png", True),
-        ("application/octet-stream", "IM0001", True),
-        ("application/octet-stream", "1.2.840.113", True),
-        ("application/octet-stream", "CT.0001.IMA", True),
-        ("application/octet-stream", "report.doc", False),
-        ("application/octet-stream", "loop.mp4", False),
-        ("application/pdf", "IM0001", False),
-    ],
-)
-def test_scan_images_are_known_with_or_without_an_extension(content_type, filename, scan):
-    """The same vectors as viewer/src/data/report.test.ts."""
-    assert _is_scan_image(content_type, filename) is scan
-
-
 _DICOM = b"\0" * 128 + b"DICM slice"
 
 
@@ -201,7 +182,7 @@ async def _folder(client, token, unit_id, self_id, name, document_type, extra=()
         f"/families/{unit_id}/collections",
         files=[
             *(("files", (f"{name}-{i}.{page[0]}", *page[1:])) for i in range(3)),
-            *(("files", (name, b"%PDF-1.4", "application/pdf")) for name in extra),
+            *(("files", (name, *body)) for name, *body in extra),
         ],
         data={"member_id": self_id, "name": name, "document_type": document_type},
         headers=_auth(token),
@@ -227,12 +208,21 @@ async def _shared_documents(client, token, unit_id, self_id, **scope):
 async def test_report_lists_a_scan_study_once_not_per_slice(client):
     token, unit_id, self_id = await _ctx(client, "report-study@example.com")
     slices = await _folder(
-        client, token, unit_id, self_id, "Knee MRI", "imaging", extra=["radiology.pdf"]
+        client,
+        token,
+        unit_id,
+        self_id,
+        "Knee MRI",
+        "imaging",
+        extra=[
+            ("radiology.pdf", b"%PDF-1.4", "application/pdf"),
+            ("IM0004", _DICOM, "application/octet-stream"),  # a CD slice with no extension
+        ],
     )
     # The radiologist's written report filed with the scan is a document of its own.
     slices = [d for d in slices if d["filename"] != "radiology.pdf"]
     # So is an image the person named and dated themselves.
-    named = slices.pop()
+    named = slices.pop(0)
     renamed = await client.patch(
         f"/families/{unit_id}/documents/{named['id']}",
         json={"display_name": "Best view", "document_date": "2025-02-03"},
@@ -245,13 +235,13 @@ async def test_report_lists_a_scan_study_once_not_per_slice(client):
     documents = await _shared_documents(client, token, unit_id, self_id)
     assert sorted(d["display_name"] or d["filename"] for d in documents) == [
         "Best view",
-        "Knee MRI",
+        "Knee MRI (3 files)",
         "Letters-0.pdf",
         "Letters-1.pdf",
         "Letters-2.pdf",
         "radiology.pdf",
     ]
-    study = next(d for d in documents if d["display_name"] == "Knee MRI")
+    study = next(d for d in documents if d["display_name"] == "Knee MRI (3 files)")
     assert study["document_type"] == "imaging"
     assert documents[0]["display_name"] == "Best view"
     assert documents[0]["document_date"] == "2025-02-03"
@@ -288,7 +278,7 @@ async def test_a_study_line_never_shows_another_images_date(client):
     size = slices[0]["size_bytes"]
     assert [(d["display_name"], d["document_date"], d["size_bytes"]) for d in documents] == [
         ("Knee MRI", "2025-02-03", size),
-        ("Knee MRI", None, 2 * size),
+        ("Knee MRI (2 files)", None, 2 * size),
     ]
 
 

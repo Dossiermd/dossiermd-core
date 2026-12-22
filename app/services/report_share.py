@@ -18,7 +18,6 @@ from __future__ import annotations
 import datetime
 import json
 import math
-import re
 import secrets
 import uuid
 from collections import Counter
@@ -665,16 +664,13 @@ async def assemble_egress_report(
     )
 
 
-# An extension other than a scanner's ".ima" (a UID name such as "1.2.840.113" has none).
-_OTHER_EXTENSION = re.compile(r"\.(?!ima$)[a-z][a-z0-9]*$", re.IGNORECASE)
-
-
-def _is_scan_image(content_type: str, filename: str) -> bool:
-    """An image slice, including one off a hospital CD, whose name has no known extension and so
-    is stored as plain bytes. TWIN: ``isScanImage`` in viewer/src/data/report.ts."""
-    if content_type == "application/octet-stream":
-        return not _OTHER_EXTENSION.search(filename)
-    return content_type == "application/dicom" or content_type.startswith("image/")
+def _is_scan_image(content_type: str) -> bool:
+    """Plain bytes count too: a slice off a hospital CD often has no known extension. TWIN:
+    ``isScanImage`` in viewer/src/data/report.ts."""
+    return content_type in (
+        "application/dicom",
+        "application/octet-stream",
+    ) or content_type.startswith("image/")
 
 
 async def assemble_report(
@@ -1756,33 +1752,39 @@ async def assemble_report(
                     )
                 ).scalars()
             }
-        studies: dict[tuple[uuid.UUID, datetime.date | None], ReportDocumentItem] = {}
+        # Each study line with its name and file count.
+        studies: dict[
+            tuple[uuid.UUID, datetime.date | None], tuple[ReportDocumentItem, str, int]
+        ] = {}
         for d in drows:
             # One line per scan study, not one per image slice. A written report filed with the
             # scan, an image the person named, images dated differently and every other folder's
-            # files stay apart. TWIN: the offline viewer's `documentsOf`
-            # (viewer/src/data/report.ts).
+            # files stay apart. The line counts its files, so none is folded in unseen. TWIN: the
+            # offline viewer's `documentsOf` (viewer/src/data/report.ts).
             study = (
                 collections.get(d.collection_id)
                 if d.collection_id
                 and d.document_type == DocumentType.imaging
-                and _is_scan_image(d.content_type, d.filename)
+                and _is_scan_image(d.content_type)
                 and not d.display_name
                 else None
             )
             if study is not None and (study.id, d.document_date) in studies:
-                studies[study.id, d.document_date].size_bytes += d.size_bytes
+                line, name, count = studies[study.id, d.document_date]
+                line.size_bytes += d.size_bytes
+                line.display_name = f"{name} ({count + 1} files)"
+                studies[study.id, d.document_date] = (line, name, count + 1)
                 continue
             item = ReportDocumentItem(
                 filename=d.filename,
                 display_name=study.name if study else d.display_name,
-                document_type=(study or d).document_type.value,
+                document_type=d.document_type.value,
                 document_date=d.document_date,
                 size_bytes=d.size_bytes,
             )
             documents.append(item)
             if study is not None:
-                studies[study.id, d.document_date] = item
+                studies[study.id, d.document_date] = (item, study.name, 1)
         if studies:
             # A sealed copy prints these names, so it goes when a study does.
             note_refs(SourceRef("document_collections", sid, member_id) for sid, _ in studies)

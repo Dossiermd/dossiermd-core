@@ -574,12 +574,10 @@ function assessmentsOf(rows: LoadedRows, ids: Set<string>): ReportAssessment[] {
     }));
 }
 
-/** An image slice, including one off a hospital CD, whose name has no known extension and so is
- *  stored as plain bytes. TWIN: `_is_scan_image` in `app/services/report_share.py`. */
-export function isScanImage(contentType: string, filename: string): boolean {
-  if (contentType === "application/octet-stream") return !/\.(?!ima$)[a-z][a-z0-9]*$/i.test(filename);
-  return contentType === "application/dicom" || contentType.startsWith("image/");
-}
+/** Plain bytes count too: a slice off a hospital CD often has no known extension. TWIN:
+ *  `_is_scan_image` in `app/services/report_share.py`. */
+const isScanImage = (contentType: string) =>
+  /^(application\/(dicom|octet-stream)$|image\/)/.test(contentType);
 
 function documentsOf(rows: LoadedRows, ids: Set<string>): ReportDocument[] {
   // Privacy follows the links, as on the server (`app/services/private_egress.py`): a file linked
@@ -599,7 +597,7 @@ function documentsOf(rows: LoadedRows, ids: Set<string>): ReportDocument[] {
   const collections = new Map(
     [...allCollections].filter(([id, c]) => c.document_type === "imaging" && !c.files_left_out && !mixed.has(id)),
   );
-  const studies = new Map<string, ReportDocument>();
+  const studies = new Map<string, { line: ReportDocument; name: string; count: number }>();
   const out: ReportDocument[] = [];
   const kept = (rows.documents ?? [])
     .filter((d) => ids.size === 0 || ids.has(d.member_id))
@@ -613,25 +611,27 @@ function documentsOf(rows: LoadedRows, ids: Set<string>): ReportDocument[] {
   for (const d of kept) {
     // One line per scan study, not one per image slice. A written report filed with the scan,
     // an image the person named, images dated differently and every other folder's files stay
-    // apart. TWIN: the server's report (`app/services/report_share.py`).
-    const groups = d.document_type === "imaging" && isScanImage(d.content_type, d.filename) && !d.display_name;
+    // apart. The line counts its files, so none is folded in unseen. TWIN: the server's report (`app/services/report_share.py`).
+    const groups = d.document_type === "imaging" && isScanImage(d.content_type) && !d.display_name;
     const study = groups && d.collection_id ? collections.get(d.collection_id) : undefined;
     const key = `${study?.id}|${d.document_date}`;
     const listed = study && studies.get(key);
     if (listed) {
-      listed.size_bytes += d.size_bytes;
+      listed.count += 1;
+      listed.line.size_bytes += d.size_bytes;
+      listed.line.display_name = `${listed.name} (${listed.count} files)`;
       continue;
     }
     const item: ReportDocument = {
       member_id: d.member_id,
       filename: d.filename,
       display_name: study ? study.name : d.display_name,
-      document_type: (study ?? d).document_type,
+      document_type: d.document_type,
       document_date: d.document_date,
       size_bytes: d.size_bytes,
     };
     out.push(item);
-    if (study) studies.set(key, item);
+    if (study) studies.set(key, { line: item, name: study.name, count: 1 });
   }
   return out;
 }
