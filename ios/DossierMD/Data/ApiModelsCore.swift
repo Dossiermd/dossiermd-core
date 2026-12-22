@@ -1392,6 +1392,7 @@ struct FamilyMemberKeyOut: Codable, Hashable {
     var key_epoch: Int
     var strict_tno: Bool
     var recovery_escrow_active: Bool
+    var recovery_escrow_stale: Bool? = nil
     var pub_vault: String? = nil
     var pub_vault_owner_sig: String? = nil
     var pub_vault_private: String? = nil
@@ -1446,6 +1447,7 @@ struct StrictTnoOut: Codable, Hashable {
     var family_id: String
     var strict_tno: Bool
     var recovery_escrow_active: Bool
+    var recovery_escrow_stale: Bool? = nil
     var has_secret_key: Bool
     var rebind_cred_version: Int? = nil
     var rebind_evaluated_element: String? = nil

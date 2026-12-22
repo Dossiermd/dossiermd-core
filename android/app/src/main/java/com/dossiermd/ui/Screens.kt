@@ -2711,6 +2711,13 @@ internal fun ZeroKnowledgeCustodyCard(
                 else -> CUSTODY_STANDARD_NOTE
             },
         )
+        if (fk.recovery_escrow_stale) {
+            Text(
+                RecoveryEscrowCopy.escrow_stale,
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = FontWeight.Medium,
+            )
+        }
         if (vk.has_secret_key) {
             MutedText("31-character Client Secret Key active.")
         }

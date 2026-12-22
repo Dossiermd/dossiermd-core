@@ -1981,6 +1981,7 @@ data class FamilyMemberKeyOut(
     val pub_vault_private: String? = null,
     val pub_vault_private_owner_sig: String? = null,
     val recovery_escrow_active: Boolean,
+    val recovery_escrow_stale: Boolean? = null,
     val signature: String? = null,
     val signer_pub_user_sign: String? = null,
     val signer_user_id: String? = null,
@@ -6823,6 +6824,7 @@ data class StrictTnoOut(
     val rebind_ke2: String? = null,
     val rebind_server_public_key: String? = null,
     val recovery_escrow_active: Boolean,
+    val recovery_escrow_stale: Boolean? = null,
     val strict_tno: Boolean,
     val tokens: Any? = null,
 )
