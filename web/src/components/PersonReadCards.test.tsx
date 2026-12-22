@@ -315,10 +315,15 @@ describe("LogDoseDialog amount", () => {
   it("sends a blank amount as no amount, and says what blank means", async () => {
     vi.mocked(api.createDose).mockResolvedValue({ id: "d1" } as never);
     const dialog = await openForm();
-    const description = within(dialog).getByLabelText("Amount").getAttribute("aria-describedby") ?? "";
-    expect(description.split(" ").map((id) => document.getElementById(id)?.textContent)).toContain(
-      "Leave the amount blank for the usual dose.",
+    const descriptions = () =>
+      (within(dialog).getByLabelText("Amount").getAttribute("aria-describedby") ?? "")
+        .split(" ")
+        .map((id) => document.getElementById(id)?.textContent);
+    expect(descriptions()).toContain(
+      "Leave the amount blank for the usual dose. Insulin with no amount is left out of charts and totals.",
     );
+    fireEvent.change(within(dialog).getByLabelText("Type"), { target: { value: "medication" } });
+    expect(descriptions()).toContain("Leave the amount blank for the usual dose.");
     fireEvent.submit(dialog.querySelector("form")!);
     await waitFor(() => expect(api.createDose).toHaveBeenCalledTimes(1));
     expect(vi.mocked(api.createDose).mock.calls[0][1].amount).toBeNull();

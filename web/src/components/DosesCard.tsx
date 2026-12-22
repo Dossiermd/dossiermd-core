@@ -308,6 +308,7 @@ function LogDoseDialog({ familyId, member }: { familyId: string; member: Member 
             </div>
             <p id="dose-amount-blank" className="text-xs text-muted-foreground">
               Leave the amount blank for the usual dose.
+              {kind === "insulin" && " Insulin with no amount is left out of charts and totals."}
             </p>
             <div className="grid grid-cols-2 gap-3">
               <Field label="Date" htmlFor="dose-when-date">

@@ -1857,7 +1857,8 @@ struct LogDoseDialog: View {
                             DecimalField("Amount", text: $amount, error: localError) { _, _ in localError = nil }
                             Field("Unit", text: $unit)
                         }
-                        MutedText("Leave the amount blank for the usual dose.")
+                        MutedText("Leave the amount blank for the usual dose."
+                            + (kind == "insulin" ? " Insulin with no amount is left out of charts and totals." : ""))
                         Field("Notes (optional)", text: $notes)
                     }
                     .padding(16)
