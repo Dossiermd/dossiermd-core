@@ -116,7 +116,11 @@ from app.services.link_revoke import link_revoke_rights, may_revoke_link, requir
 from app.services.malware import MalwareScanner, get_scanner
 from app.services.measurement import require_keys_to_replace
 from app.services.members import get_member
-from app.services.outward import retire_link_blobs, sealed_mint_required
+from app.services.outward import (
+    retire_link_blobs,
+    retire_sealed_for_sources,
+    sealed_mint_required,
+)
 from app.services.parser_algorithms import review_candidates_isolated
 from app.services.parser_client import preparation_reservation
 from app.services.private_egress import (
@@ -840,6 +844,11 @@ async def delete_collection(
             await delete_source_document(session, d)
         else:
             d.collection_id = None
+    await retire_sealed_for_sources(
+        session,
+        family_id=family_id,
+        refs=[SourceRef("document_collections", collection.id, collection.member_id)],
+    )
     await session.delete(collection)
     await record_audit(
         session,

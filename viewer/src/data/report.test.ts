@@ -577,6 +577,7 @@ describe("a study or link that touches something private", () => {
     expect(listed(linked("open"))).toEqual([study.name]);
     expect(listed(linked("secret"))).toEqual([]);
     expect(listed(linked("gone"))).toEqual([]);
+    expect(listed({ documents: [slice], collections: [] })).toEqual([]);
     expect(listed({ records: [open, secret], documents: [slice], collections: [{ ...study, linked_record_ids: ["secret"] }] })).toEqual([]);
   });
 });

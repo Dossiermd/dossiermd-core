@@ -1762,6 +1762,9 @@ async def assemble_report(
             documents.append(item)
             if study is not None:
                 studies[study.id] = item
+        if studies:
+            # A sealed copy prints these names, so it goes when a study does.
+            note_refs(SourceRef("document_collections", sid, member_id) for sid in studies)
 
     profile = None
     if "profile" in want:

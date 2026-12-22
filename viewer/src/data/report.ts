@@ -576,7 +576,7 @@ function assessmentsOf(rows: LoadedRows, ids: Set<string>): ReportAssessment[] {
 
 function documentsOf(rows: LoadedRows, ids: Set<string>): ReportDocument[] {
   // Privacy follows the links, as on the server (`app/services/private_egress.py`): a file linked
-  // to a private record, or one this copy can't resolve, stays out.
+  // to a private record, or to a record or study this copy can't resolve, stays out.
   const openRecords = new Map(
     (rows.records ?? []).filter((r) => !r.exclude_from_processing).map((r) => [r.id, r.member_id]),
   );
@@ -585,7 +585,7 @@ function documentsOf(rows: LoadedRows, ids: Set<string>): ReportDocument[] {
   const allCollections = new Map((rows.collections ?? []).map((c) => [c.id, c]));
   const isOpen = (d: DocumentRow) => {
     const c = d.collection_id ? allCollections.get(d.collection_id) : undefined;
-    return !d.exclude_from_processing && linksOpen(d) && (!c || linksOpen(c));
+    return !d.exclude_from_processing && linksOpen(d) && (!d.collection_id || (!!c && linksOpen(c)));
   };
   // A study holding anything private keeps its name out; its other files are listed one by one.
   const mixed = new Set((rows.documents ?? []).filter((d) => !isOpen(d)).map((d) => d.collection_id));
