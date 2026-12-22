@@ -762,7 +762,7 @@ final class ReminderPollTests: XCTestCase {
 
     @MainActor
     func testOfflineUnlockKeepsUIAndResumesOnlyAfterAccessMint() async {
-        let f = fixture()
+        Diag.reset(); let f = fixture()
         let vm = await f.viewModel()
         await f.enablePin(vm)
         vm.setLockTimeout(0)
@@ -770,7 +770,7 @@ final class ReminderPollTests: XCTestCase {
         await vm.awaitReminderTeardown()
         ReminderLifecycleURLProtocol.reply("/auth/refresh", status: 503, body: "{}")
         vm.onAppForegrounded()
-        await f.unlock(vm)
+        await f.unlock(vm); Diag.log("unlocked offline=\(OfflineState.shared.offline)")
         XCTAssertFalse(vm.locked)
         guard case .LoggedIn = vm.auth else { return XCTFail("offline unlock lost the held UI session") }
         XCTAssertNil(f.publication.capture(), "refresh-only sessions cannot poll")
@@ -786,7 +786,10 @@ final class ReminderPollTests: XCTestCase {
         let accepted = Parked<Void>("fresh production poll add")
         f.fake.parkAdd(accepted)
         Reminders.pollNow()
-        await fulfillment(of: [accepted.entered], timeout: 5)
+        Diag.log("polled lease=\(f.publication.capture() != nil)")
+        let r = await XCTWaiter.fulfillment(of: [accepted.entered], timeout: 5)
+        Diag.log("waited \(r.rawValue) lease=\(f.publication.capture() != nil) offline=\(OfflineState.shared.offline)")
+        if r != .completed { XCTFail(Diag.text) }
         accepted.release(())
         XCTAssertEqual(f.fake.addAttempts.filter { $0 == "fresh-owned" }.count, 1)
         XCTAssertEqual(f.deliveredIds, ["fresh-owned"])

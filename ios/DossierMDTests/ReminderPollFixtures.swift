@@ -486,6 +486,7 @@ final class ReminderLifecycleURLProtocol: URLProtocol {
         Self.lock.lock()
         Self.seen.append(request)
         let path = request.url!.path
+        Diag.log("req \(path)")
         let reply = Self.replies.first { path.hasSuffix($0.key) }?.value ?? Self.defaultReply(path)
         let gateKey = Self.gates.keys.first { path.hasSuffix($0) }
         let gate = gateKey.flatMap { Self.gates.removeValue(forKey: $0) }
@@ -503,7 +504,7 @@ final class ReminderLifecycleURLProtocol: URLProtocol {
         }
         if let gate { gate.hold { _ in finish() } } else { finish() }
     }
-    override func stopLoading() { Self.lock.lock(); stopped = true; Self.lock.unlock() }
+    override func stopLoading() { Diag.log("stop \(request.url!.path)"); Self.lock.lock(); stopped = true; Self.lock.unlock() }
     private static func defaultReply(_ path: String) -> (Int, String) {
         if path.hasSuffix("/me") { return (200, ReminderPollFixture.meJson) }
         // The sign-in the app performs (OpaqueLoginStub); a test scripts `/finish` with its tokens.
@@ -515,4 +516,16 @@ final class ReminderLifecycleURLProtocol: URLProtocol {
         if path.hasSuffix("/members") || path.hasSuffix("/notifications") { return (200, "[]") }
         return (200, "{}")
     }
+}
+
+/// TEMPORARY diagnosis.
+enum Diag {
+    private static let lock = NSLock()
+    private static var lines: [String] = []
+    private static var start = Date()
+    static func reset() { lock.lock(); lines = []; start = Date(); lock.unlock() }
+    static func log(_ text: String) {
+        lock.lock(); lines.append(String(format: "%.2f ", Date().timeIntervalSince(start)) + text); lock.unlock()
+    }
+    static var text: String { lock.lock(); defer { lock.unlock() }; return "DIAG " + lines.joined(separator: " | ") }
 }
