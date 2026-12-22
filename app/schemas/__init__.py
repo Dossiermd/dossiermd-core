@@ -4474,6 +4474,8 @@ class MemberDataQuality(BaseModel):
     member_id: uuid.UUID
     is_deceased: bool = False
     missing_demographics: list[str]  # subset of ["sex", "birth_year"]
+    # Stored before today's checks: subset of ["impossible_dates", "ancestry_loop"].
+    problems: list[str]
     domains: dict[str, DomainFreshness]
 
 

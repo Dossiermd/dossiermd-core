@@ -1214,7 +1214,7 @@ async def _backfill_shared_parents(args: argparse.Namespace) -> None:
     """Repair full siblings that lack shared parent edges (data created before the
     maintenance existed, or via raw seeds). Idempotent; safe to re-run."""
     from app.models.relationship import MemberRelationship, RelationType
-    from app.services.tree import closure_parent_edges
+    from app.services.tree import EdgeGuard, ParentEdge, closure_parent_edges
 
     async with SessionLocal() as session:
         stmt = select(MemberRelationship)
@@ -1227,7 +1227,8 @@ async def _backfill_shared_parents(args: argparse.Namespace) -> None:
 
         total = 0
         for fid, frels in by_family.items():
-            added = closure_parent_edges(frels)
+            guard = EdgeGuard(frels)
+            added = [e for e in closure_parent_edges(frels) if guard.add(ParentEdge(*e)) is None]
             for parent_id, child_id in added:
                 session.add(
                     MemberRelationship(

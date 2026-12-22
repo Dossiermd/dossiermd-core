@@ -1,6 +1,6 @@
 // Life-date sanity checks for the add/edit person forms.
 //
-// Assist twin of app/api/members.py `_life_date_errors` — same rules, same messages — so a form
+// Assist twin of app/services/life_dates.py `life_date_errors` — same rules, same messages — so a form
 // can say what's wrong before Save. The SERVER is the guard (it refuses these with a 422); this
 // only saves a round trip. Differences, both deliberate: `today` is the caller's local date (the
 // server allows UTC today + 1 day for callers ahead of UTC), and only the FIRST problem is

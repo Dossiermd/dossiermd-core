@@ -19365,6 +19365,8 @@ export interface components {
             member_id: string;
             /** Missing Demographics */
             missing_demographics: string[];
+            /** Problems */
+            problems: string[];
         };
         /**
          * MemberDeleteRequest

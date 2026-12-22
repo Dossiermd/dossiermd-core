@@ -3913,6 +3913,7 @@ data class MemberDataQuality(
     val is_deceased: Boolean? = null,
     val member_id: String,
     val missing_demographics: List<String>,
+    val problems: List<String>,
 )
 
 data class MemberDeleteRequest(
