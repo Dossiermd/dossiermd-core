@@ -208,13 +208,15 @@ enum Reminders {
         let regimen = try? await io.regimen(lease.scope.familyId)
         // Read after the regimen: a dose sent in between must not count twice.
         let queued = await repo.offlineQueue()?.snapshot() ?? []
-        await reconcileDoses(repo, lease: lease, feed: notes, regimen: regimen, queued: queued, now: now())
+        await reconcileDoses(repo, lease: lease, feed: notes, regimen: regimen, queued: queued, clock: now)
     }
 
     /// Take down dose notices that are no longer due, and bring the scheduled doses in line with the
     /// regimen: logged, paused, ended, deleted or retimed ones go, the coming ones are scheduled.
     private static func reconcileDoses(_ repo: DossierMDRepository, lease: ReminderLease, feed: [NotificationOut],
-                                       regimen: DoseRegimen?, queued: [OfflineQueue.PendingWrite], now: Date) async {
+                                       regimen: DoseRegimen?, queued: [OfflineQueue.PendingWrite],
+                                       clock: @Sendable () -> Date) async {
+        let now = clock()
         let publication = repo.tokens.reminderPublication
         publication.forgetDoses(before: now.addingTimeInterval(-2 * 86400), lease: lease)
         let delivered = await publication.deliveredRequests()
@@ -223,7 +225,8 @@ enum Reminders {
 
         let since = now.addingTimeInterval(-DOSE_FEED_GRACE)
         let slots = regimen.map { upcomingDoseSlots($0, now: now, from: since) }
-        let recent = slots.map { $0.filter { $0.at <= now }.map(\.id) }
+        // A slot still to come counts too: its notice may go out while this runs.
+        let recent = slots.map { $0.map(\.id) }
             ?? scheduled.filter { $0.value.atMs > Int64(since.timeIntervalSince1970 * 1000) }.map { $0.key }
         let onScreen = delivered.filter {
             isDoseNoticeId($0.identifier) || $0.content.userInfo["supplement_id"] != nil
@@ -243,6 +246,8 @@ enum Reminders {
         let waiting = Dictionary(pending.map { ($0.identifier, $0) }, uniquingKeysWith: { a, _ in a })
         for slot in wanted {
             guard !Task.isCancelled, publication.isCurrent(lease) else { return }
+            // Gone out since this poll began: never a second one, and never a time already past.
+            if onScreen.contains(slot.id) || slot.at <= clock() { continue }
             let lockArmed = repo.tokens.biometricEnabled() || repo.tokens.pinLockEnabled()
             let request = doseRequest(slot, familyId: lease.scope.familyId, lockArmed: lockArmed,
                                       ownerStamp: lease.requestOwnerStamp)

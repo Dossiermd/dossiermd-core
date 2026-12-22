@@ -167,7 +167,7 @@ final class ReminderPublication: @unchecked Sendable {
         firstOwner = false
         let nowMs = Int64(clock().timeIntervalSince1970 * 1000)
         let coming = (tokens?.scheduledDoses() ?? [:]).filter { $0.value.atMs > nowMs }
-        keptDoses = keepingNeutralDoses && !coming.isEmpty && coming.values.allSatisfy(\.neutral)
+        keptDoses = keepingNeutralDoses && !coming.isEmpty && coming.values.allSatisfy { $0.neutral || $0.takenDown }
         // A dose already shown leaves the screen here, so the feed may post it again after the unlock.
         if keptDoses { tokens?.setScheduledDoses(coming) }
         invalidateIdentity()
@@ -260,10 +260,14 @@ final class ReminderPublication: @unchecked Sendable {
     }
 
     /// Take down dose notices that a dose waiting in the offline queue covers. Their record stays, so the
-    /// feed does not post them again before the server has that dose.
+    /// feed does not post them again before the server has that dose; if it never does, the feed may.
     func takeDown(_ ids: [String], lease: ReminderLease) {
         sessionLock.lock(); defer { sessionLock.unlock() }
-        if !ids.isEmpty, isCurrent(lease) { delivery.remove(ids) }
+        guard !ids.isEmpty, isCurrent(lease), let tokens else { return }
+        delivery.remove(ids)
+        var scheduled = tokens.scheduledDoses()
+        for id in ids { scheduled[id]?.takenDown = true }
+        tokens.setScheduledDoses(scheduled)
     }
 
     /// Take notices down, on screen or still pending, and forget them: a snoozed one comes back when the

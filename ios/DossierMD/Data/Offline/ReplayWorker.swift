@@ -180,8 +180,9 @@ enum ReplayWorker {
            lease.scope.userId == owner.user, lease.scope.familyId == owner.family {
             await notifySyncFailed(failures, publication: repo.tokens.reminderPublication, lease: lease)
         }
-        // The server counts the replayed doses now. TWIN: Android `pollForSession` after a drain.
-        if drained && current() { await Reminders.pollNow() }
+        // The server counts the replayed doses now, and a refused one needs its reminder back.
+        // TWIN: Android `pollForSession` after a drain.
+        if (drained || failures > 0) && current() { await Reminders.pollNow() }
         if finished && drained && current() {
             // The replayed rows are server-side now — refresh the snapshot to include them.
             if let session = try? await repo.loadSession(refreshVault: false, applyPreferences: false),

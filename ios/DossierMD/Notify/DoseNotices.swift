@@ -46,12 +46,14 @@ struct DoseSlot: Equatable, Sendable {
 }
 
 /// A dose handed to the system: when it fires, whether its text is the neutral app-lock copy, and
-/// [DoseSlot]'s `cover` and `zone`, so a dose logged offline can take it down.
+/// [DoseSlot]'s `cover` and `zone`, so a dose logged offline can take it down. `takenDown`: one did, so
+/// the system may never have shown it.
 struct ScheduledDose: Equatable, Sendable {
     let atMs: Int64
     let neutral: Bool
     let cover: Int
     let zone: String
+    var takenDown = false
 }
 
 /// Stable per item, day and time, so scheduling again replaces.
@@ -125,7 +127,7 @@ func dosesToSchedule(_ slots: [DoseSlot], listed: Set<String>, now: Date) -> [Do
 /// Whether the system has already shown this dose: it was scheduled, its time has come and it is
 /// no longer waiting.
 func doseWasShown(_ id: String, scheduled: [String: ScheduledDose], pending: Set<String>, now: Date) -> Bool {
-    guard let dose = scheduled[id], !pending.contains(id) else { return false }
+    guard let dose = scheduled[id], !dose.takenDown, !pending.contains(id) else { return false }
     return dose.atMs <= Int64(now.timeIntervalSince1970 * 1000)
 }
 

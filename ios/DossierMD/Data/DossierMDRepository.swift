@@ -1721,6 +1721,8 @@ final class DossierMDRepository: @unchecked Sendable {
                 do { try await queue.setFailure(entry.idempotencyKey, status, failureBody: (refusal as? ApiError)?.body) } catch {
                     do { try await queue.setFailure(entry.idempotencyKey, status, failureBody: (refusal as? ApiError)?.body) } catch { return refusal }
                 }
+                // The dose is not recorded after all: its reminder comes back.
+                if entry.kind == "supplement_intake" { await Reminders.pollNow() }
                 await MainActor.run {
                     if current() && (entry.kind != "measurement" || confirmOffline) {
                         OfflineState.shared.toast = "Entry couldn't sync (\(status)). It is saved on this device and needs review."

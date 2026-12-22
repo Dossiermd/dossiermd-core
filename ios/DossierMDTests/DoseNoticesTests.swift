@@ -252,6 +252,52 @@ final class DoseNoticesTests: XCTestCase {
         XCTAssertTrue(f.pendingIds.contains("dose:s:2026-12-22:20:00"))
     }
 
+    /// Logged by mistake and removed again, or refused by the server: the system never showed that dose.
+    @MainActor
+    func testADoseTakenDownForALogThatFellThroughStillReminds() async throws {
+        let f = fixture([item()])
+        await f.start().value
+        let queue = try XCTUnwrap(f.repo.offlineQueue())
+        let log = queuedDose(#"{"taken_at":"2026-12-22T06:30:00Z"}"#)
+        try await queue.enqueue(log)
+        await Reminders.doseLogged(f.repo)
+        XCTAssertFalse(f.pendingIds.contains(first))
+        try await queue.setFailure(log.idempotencyKey, 422, failureBody: nil)
+        await f.start().value
+        XCTAssertTrue(f.pendingIds.contains(first), "still to come, so it waits again")
+
+        f.publication.takeDown([first], lease: try XCTUnwrap(f.publication.capture()))
+        f.clock = Self.at("2026-12-22T07:30:00Z")
+        f.notes = [row("n1")]
+        await f.start().value
+        XCTAssertEqual(f.deliveredIds, ["n1"])
+    }
+
+    /// The notice goes out while a poll that read the clock just before it is still running.
+    @MainActor
+    func testADoseThatFallsDueDuringAPollIsNeitherRemovedNorRepeated() async {
+        let f = fixture([item()])
+        await f.start().value
+        f.fake.fire(first)
+        f.clock = Self.at("2026-12-22T06:59:59Z")
+        await f.start().value
+        XCTAssertEqual(f.deliveredIds, [first])
+        XCTAssertFalse(f.pendingIds.contains(first))
+        XCTAssertEqual(f.addAttempts.filter { $0 == first }.count, 1)
+    }
+
+    @MainActor
+    func testADoseTakenDownDoesNotCostTheOthersAtAnAppLock() async throws {
+        let f = fixture([item()])
+        await f.start().value
+        f.publication.takeDown([first], lease: try XCTUnwrap(f.publication.capture()))
+        f.tokens.setMemoryTokens(f.tokens.accessToken(), f.tokens.refreshToken())
+        try f.tokens.enablePinLock(PinLock.seal("246810", Data("sealed.refresh.token".utf8)), PinLock.sealFillerDuress())
+        await f.neutralize()?.value
+        await f.publication.retire(keepingNeutralDoses: true).finish()
+        XCTAssertEqual(f.pendingIds.count, 6)
+    }
+
     @MainActor
     func testARowListedEarlyReplacesThePendingNotice() async {
         let f = fixture([item()])
