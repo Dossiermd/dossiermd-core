@@ -142,6 +142,8 @@ import UIKit
             XCTAssertEqual(try body("sleep-entries/night", "PATCH")["duration_min"] as? Double, duration)
             // A sleep edit PATCHes only edited fields: the untouched latency is preserved by omission.
             XCTAssertNil(try body("sleep-entries/night", "PATCH")["latency_min"])
+            // The form closes once its save settles; closed earlier, the attempt would lock the next form.
+            try await host.waitFor { host.presentedController == nil }
             host.close()
         }
     }
@@ -286,6 +288,8 @@ import UIKit
             // A sleep edit PATCHes only edited fields: untouched bed and wake instants are preserved by omission.
             XCTAssertNil(saved["sleep_start"]); XCTAssertNil(saved["sleep_end"])
             XCTAssertEqual(saved["latency_min"] as? Double, 6.2); XCTAssertNil(saved["duration_min"])
+            // The form closes once its save settles; closed earlier, the attempt would lock the next form.
+            try await host.waitFor { host.presentedController == nil }
             host.close()
         } }
     }
@@ -320,6 +324,8 @@ import UIKit
             let saved = try JSONDecoder().decode(EpisodeCreate.self, from: Data(entry.bodyJson.utf8))
             XCTAssertEqual(saved.started_at, original.started_at); XCTAssertEqual(saved.ended_at, original.ended_at)
             XCTAssertEqual(saved.notes, original.notes)
+            // The form closes once its save settles; closed earlier, the attempt would lock the next form.
+            try await host.waitFor { host.presentedController == nil }
             host.close(); try await queue.remove(entry.idempotencyKey)
         } }
     }

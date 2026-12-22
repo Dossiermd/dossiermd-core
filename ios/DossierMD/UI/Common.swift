@@ -666,9 +666,10 @@ struct Field: View {
 
     var body: some View {
         FieldChrome(label: label) {
-            // The title is what VoiceOver says; an example shown in the empty field is only its prompt.
-            TextField(label, text: $text, prompt: placeholder.isEmpty ? nil : Text(placeholder))
+            // Without its own name, VoiceOver would call the field by the example shown inside it.
+            TextField(placeholder.isEmpty ? label : placeholder, text: $text)
                 .keyboardType(keyboard)
+                .accessibilityLabel(label)
         }
     }
 }

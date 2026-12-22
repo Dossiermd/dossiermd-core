@@ -418,10 +418,15 @@ import UIKit
         try await host.waitFor { host.fields.contains { $0.accessibilityLabel == "Value (mmol/L)" } }
         try await host.paste("6,2", into: host.field("Value (mmol/L)"))
         try await host.activate("Save")
-        try await host.waitFor { self.writes.count == 1 && host.accessibleObjects.contains { $0.accessibilityLabel == "Save" && !$0.accessibilityTraits.contains(.notEnabled) } }
+        // A 503 may still have saved the reading, so the form keeps it as sent and offers Retry, not a second Save.
+        try await host.waitFor { self.writes.count == 1 && host.accessibleObjects.contains { $0.accessibilityLabel == "Retry" } }
         XCTAssertEqual(try host.field("Value (mmol/L)").text, "6,2")
-        try await host.activate("Save")
+        try await assertSaveDisabled(host)
+        try await host.activate("Retry")
         try await host.waitFor { self.writes.count == 2 }
+        let keys = writes.map { $0.request.value(forHTTPHeaderField: "Idempotency-Key") }
+        XCTAssertNotNil(keys[0])
+        XCTAssertEqual(keys[0], keys[1])
         let body = try json(XCTUnwrap(writes.last))
         XCTAssertEqual((body["value"] as? NSNumber)?.doubleValue, 6.2)
     }

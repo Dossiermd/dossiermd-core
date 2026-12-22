@@ -70,7 +70,9 @@ import UIKit
         let vm = MainViewModel(repo: DossierMDRepository(api: api, tokens: tokens), startBackgroundWork: false)
         let me = try JSONDecoder().decode(Me.self, from: Data(#"{"id":"u1","email":"synthetic@example.com","display_name":"Alex","country":"GB"}"#.utf8))
         let session = Session(me: me, activeFamilyId: "family", selfMemberId: nil, role: "owner", usage: usage, flagResolution: .resolved)
-        let host = DecimalFormHost(DataExportScreen(vm: vm, session: session), inScene: true)
+        let host = DecimalFormHost(
+            // A hosted view reads its scene as in the background, where the export list pauses its reads.
+            DataExportScreen(vm: vm, session: session).environment(\.scenePhase, .active), inScene: true)
         defer { host.close() }
         XCTAssertTrue(host.hasWindowScene, "A scene is required to exercise the real share sheet")
         XCTAssertFalse(usage.archive_import_enabled)
