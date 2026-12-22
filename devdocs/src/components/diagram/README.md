@@ -278,7 +278,7 @@ two-column list:
 - **Plaintext:** the value and note, in memory until the request ends.
 - **Ciphertext:** `value_ciphertext`, `notes_ciphertext`.
 - **Key:** the family DEK, unwrapped by the master key.
-- **Code:** [`create_measurement`](gh:app/services/measurement.py#L465-L532)
+- **Code:** [`create_measurement`](gh:app/services/measurement.py#L467-L534)
 
 </Facts>
 ```

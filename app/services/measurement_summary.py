@@ -57,6 +57,7 @@ from app.security.boundary import open_family_cipher
 from app.security.envelope import FamilyCipher
 from app.security.principal import Principal
 from app.security.tno_metadata import hydrate_custom_metric_with_cipher
+from app.services.day_total_sources import counted_in_day_total
 from app.services.measurement import (
     MeasurementReadTooLarge,
     SeriesResult,
@@ -288,6 +289,8 @@ class SummaryReading:
     at: datetime.datetime
     value: float | None
     value2: float | None
+    source: str = "manual"
+    source_app: str | None = None
 
 
 @dataclass(frozen=True)
@@ -495,9 +498,9 @@ def reduce_measurement_summary(
     analytics_values = values
     if policy.cumulative and values:
         dates: dict[datetime.date, float] = {}
-        for at, value in points:
-            day = at.astimezone(zone).date()
-            dates[day] = dates.get(day, 0) + value
+        for r in counted_in_day_total(included, lambda r: r.at.astimezone(zone).date()):
+            day = r.at.astimezone(zone).date()
+            dates[day] = dates.get(day, 0) + cast(float, r.value)
         daily_values = [dates[day] for day in sorted(dates)]
         daily_weekdays: dict[int, list[float]] = {}
         for day, value in dates.items():
@@ -997,6 +1000,8 @@ async def summarise_with_cipher(
                 _aware(row.measured_at),
                 value.value if value else None,
                 value.value2 if value else None,
+                row.source.value,
+                row.source_app,
             )
         )
     members = {key.member_id for key in grouped}

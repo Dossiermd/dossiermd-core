@@ -62,6 +62,7 @@ from app.services.hubs.metrics import (
 from app.services.hubs.series import (
     POINT_LOADERS,
     Reading,
+    counted_by_local_day,
     coverage,
     decimate,
     load_measurement,
@@ -200,7 +201,7 @@ async def _measurement_days(ctx: ResolveContext, ref: SeriesRef, win: Win) -> Da
         require_single_unit(metric, (r.unit for r in readings))
         pairs = [
             (ctx.local_date(r.at), cast(float, r.value2 if second else r.value), 1)
-            for r in readings
+            for r in (counted_by_local_day(ctx, readings) if cumulative else readings)
             if (r.value2 if second else r.value) is not None
         ]
         return DayValues(

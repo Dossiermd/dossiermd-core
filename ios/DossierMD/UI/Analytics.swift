@@ -27,8 +27,9 @@ struct SeriesStats {
 
 private func dailyTotals(_ series: [MeasurementOut]) -> [(String, Double)] {
     var byDay: [String: Double] = [:]
-    for m in series {
-        let d = localDayString(measuredMillis(m.measured_at))
+    let dayOf = { (m: MeasurementOut) in localDayString(measuredMillis(m.measured_at)) }
+    for m in countedInDayTotal(series, dayOf) {
+        let d = dayOf(m)
         byDay[d] = (byDay[d] ?? 0.0) + m.value
     }
     return byDay.map { ($0.key, $0.value) }.sorted { $0.0 < $1.0 }
@@ -408,7 +409,8 @@ func partOfDayAverages(_ series: [MeasurementOut]) -> [Bucket] {
 func dayOfWeekAverages(_ series: [MeasurementOut], _ cumulative: Bool) -> [Bucket] {
     struct Day { var sum: Double; var n: Int; let dow: Int }
     var byDay: [String: Day] = [:]
-    for m in series {
+    let counted = cumulative ? countedInDayTotal(series) { localDayString(measuredMillis($0.measured_at)) } : series
+    for m in counted {
         let ms = measuredMillis(m.measured_at)
         let key = localDayString(ms)
         var e = byDay[key] ?? Day(sum: 0.0, n: 0, dow: localDowMon0(ms))
@@ -949,7 +951,7 @@ func pearson(_ xs: [Double], _ ys: [Double]) -> Double? {
 func dailySeriesMap(_ series: [MeasurementOut], _ cumulative: Bool) -> [String: Double] {
     let grouped = Dictionary(grouping: series) { String($0.measured_at.prefix(10)) }
     return grouped.mapValues { rows in
-        cumulative ? rows.map { $0.value }.reduce(0, +) : average(rows.map { $0.value })
+        cumulative ? countedInDayTotal(rows) { _ in "" }.map { $0.value }.reduce(0, +) : average(rows.map { $0.value })
     }
 }
 

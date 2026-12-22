@@ -66,9 +66,10 @@ data class SeriesStats(
 
 private fun dailyTotals(series: List<MeasurementOut>): List<Pair<String, Double>> {
     val zone = ZoneId.systemDefault()
+    val dayOf = { m: MeasurementOut -> Instant.ofEpochMilli(measuredMillis(m.measured_at)).atZone(zone).toLocalDate().toString() }
     val byDay = LinkedHashMap<String, Double>()
-    series.forEach { m ->
-        val d = Instant.ofEpochMilli(measuredMillis(m.measured_at)).atZone(zone).toLocalDate().toString()
+    countedInDayTotal(series, dayOf).forEach { m ->
+        val d = dayOf(m)
         byDay[d] = (byDay[d] ?: 0.0) + m.value
     }
     return byDay.entries.map { it.key to it.value }.sortedBy { it.first }
@@ -410,9 +411,10 @@ fun partOfDayAverages(series: List<MeasurementOut>): List<Bucket> {
 fun dayOfWeekAverages(series: List<MeasurementOut>, cumulative: Boolean): List<Bucket> {
     val zone = ZoneId.systemDefault()
     data class Day(var sum: Double, var n: Int, val dow: Int)
+    val dayOf = { m: MeasurementOut -> Instant.ofEpochMilli(measuredMillis(m.measured_at)).atZone(zone).toLocalDate() }
     val byDay = LinkedHashMap<String, Day>()
-    series.forEach { m ->
-        val date = Instant.ofEpochMilli(measuredMillis(m.measured_at)).atZone(zone).toLocalDate()
+    (if (cumulative) countedInDayTotal(series, dayOf) else series).forEach { m ->
+        val date = dayOf(m)
         val dow = (date.dayOfWeek.value + 6) % 7 // Mon=0
         val e = byDay.getOrPut(date.toString()) { Day(0.0, 0, dow) }
         e.sum += m.value
@@ -914,7 +916,7 @@ fun pearson(xs: List<Double>, ys: List<Double>): Double? {
 fun dailySeriesMap(series: List<MeasurementOut>, cumulative: Boolean): Map<String, Double> {
     val grouped = series.groupBy { it.measured_at.take(10) }
     return grouped.mapValues { (_, rows) ->
-        if (cumulative) rows.sumOf { it.value } else rows.map { it.value }.average()
+        if (cumulative) countedInDayTotal(rows) { "" }.sumOf { it.value } else rows.map { it.value }.average()
     }
 }
 

@@ -180,7 +180,7 @@ internal fun trendMetricRowsFromReadings(
     val key=seriesKeyOf(original)
     val sorted=rows.mapNotNull { measurementForAccount(it,me) }.sortedBy { measurementInstant(it.measured_at) ?: Instant.MIN }
     val cumulative=isCumulativeMetric(original.metric_type,original.custom_metric)
-    val daily=sorted.groupBy { localDayOf(it.measured_at,zone) }.mapValues { (_,v) -> v.sumOf { it.value } }.toSortedMap()
+    val daily=sorted.groupBy { localDayOf(it.measured_at,zone) }.mapValues { (_,v) -> countedInDayTotal(v) { "" }.sumOf { it.value } }.toSortedMap()
     val day=localDayOf(original.measured_at,zone)
     trendRow(key,if (newest == null) null else if(cumulative) daily[day] else newest.value,
         if(cumulative) null else newest?.value2,newest?.unit ?: original.unit,day.toString(),

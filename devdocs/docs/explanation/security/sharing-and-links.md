@@ -223,7 +223,7 @@ The single exception is an emergency release. In a family with a server-held key
 password, and when its grant says `include_private` it carries the person's private records and
 documents; private lab results, medications and cycle data stay out
 ([`resolve_request`](gh:app/services/breakglass.py#L524-L534),
-[`report_share.py`](gh:app/services/report_share.py#L878-L888)). Each grant defaults to leaving
+[`report_share.py`](gh:app/services/report_share.py#L910-L920)). Each grant defaults to leaving
 private items out, and for a person with their own login only that person can opt them in. Every
 request puts a notice in the owner family's notifications, and nothing is released before the
 grant's veto window ends. The window is set per grant, from 0 to 168 hours (24 by default); a

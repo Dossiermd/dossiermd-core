@@ -38,6 +38,7 @@ from app.models.supplement import Supplement, SupplementIntake
 from app.schemas.hubs import SeriesPayload, SeriesPoint, SeriesRef
 from app.schemas.measurement_summary import SeriesSummaryOut
 from app.services.checkin import decrypt_checkin
+from app.services.day_total_sources import counted_in_day_total
 from app.services.hubs import grain as grain_mod
 from app.services.hubs.context import ResolveContext, TileError
 from app.services.hubs.metrics import (
@@ -88,13 +89,15 @@ class Reading:
     value: float
     value2: float | None = None
     unit: str | None = None
+    source: str = "manual"
+    source_app: str | None = None
 
 
 @dataclass
 class Bucket:
     at: datetime.datetime
     count: int
-    total: float
+    total: float | None  # None: another source supplies this day's total
     lo: float
     hi: float
     mean: float
@@ -279,7 +282,14 @@ async def read_raw(
                 a,
                 b,
                 [
-                    Reading(at=_aware(m.measured_at), value=p.value, value2=p.value2, unit=p.unit)
+                    Reading(
+                        at=_aware(m.measured_at),
+                        value=p.value,
+                        value2=p.value2,
+                        unit=p.unit,
+                        source=m.source.value,
+                        source_app=m.source_app,
+                    )
                     for m, v in result.items
                     if (p := measurement_computation(m, v)) is not None
                 ],
@@ -295,6 +305,32 @@ async def read_raw(
         if cursor > end:
             break
     return sorted(readings, key=lambda r: r.at)
+
+
+def counted_by_local_day(ctx: ResolveContext, readings: list[Reading]) -> list[Reading]:
+    """A cumulative series' readings without those another source replaces that local day."""
+    return counted_in_day_total(readings, lambda r: (ctx.local_date(r.at), r.unit))
+
+
+async def counted_in_buckets(
+    ctx: ResolveContext,
+    metric: MetricType,
+    custom: str | None,
+    start: datetime.datetime,
+    end: datetime.datetime,
+) -> list[Reading]:
+    """The part of a stored bucket inside ``start``..``end`` that its total counts. Buckets
+    choose one source per WHOLE UTC day, so a slice reads the days around it to agree."""
+    utc = datetime.UTC
+    whole = await read_raw(
+        ctx,
+        metric,
+        custom,
+        datetime.datetime.combine(start.astimezone(utc).date(), datetime.time.min, tzinfo=utc),
+        datetime.datetime.combine(end.astimezone(utc).date(), datetime.time.max, tzinfo=utc),
+    )
+    counted = counted_in_day_total(whole, lambda r: (r.at.astimezone(utc).date(), r.unit))
+    return [r for r in counted if start <= r.at <= end]
 
 
 def raw_excluded(
@@ -317,7 +353,7 @@ def _bucket(row: MeasurementDailyRollup, payload: dict[str, Any]) -> Bucket:
     return Bucket(
         at=at,
         count=int(payload["count"]),
-        total=float(payload["sum"]),
+        total=payload["total"],
         lo=float(payload["min"]),
         hi=float(payload["max"]),
         mean=float(stats["mean"]),
@@ -439,6 +475,11 @@ async def window_buckets(
         if not rows:
             continue
         values = [r.value for r in rows]
+        counted = (
+            [r.value for r in await counted_in_buckets(ctx, metric, custom, left, right)]
+            if is_cumulative_metric(metric, custom)
+            else values
+        )
         second = [r.value2 for r in rows if r.value2 is not None]
         units = {r.unit for r in rows}
         mixed = mixed or len(units) > 1
@@ -446,7 +487,7 @@ async def window_buckets(
             Bucket(
                 at,
                 len(values),
-                sum(values),
+                sum(counted) if counted else None,
                 min(values),
                 max(values),
                 sum(values) / len(values),
@@ -553,6 +594,8 @@ async def load_measurement(ctx: ResolveContext, ref: SeriesRef, win: Win) -> Mea
     if ms.grain == "raw":
         require_single_unit(metric, (r.unit for r in ms.readings))
         ms.excluded = raw_excluded(ctx, metric, custom, ms.window.start, ms.window.end)
+        if ms.cumulative:
+            ms.readings = counted_by_local_day(ctx, ms.readings)
     else:
         ms.excluded = ctx.memo.get(("window_excluded", metric, custom, win.start, win.end), 0)
     if ms.total_count == 0 and ms.excluded:
@@ -584,7 +627,8 @@ def series_payload(ms: MeasurementSeries, ref: SeriesRef, axis: str = "left") ->
                 if b.mean2 is not None:
                     points.append(SeriesPoint(t=b.at, v=b.mean2, lo=b.lo2, hi=b.hi2, n=b.count2))
             elif ms.cumulative:
-                points.append(SeriesPoint(t=b.at, v=b.total, n=b.count))
+                if b.total is not None:
+                    points.append(SeriesPoint(t=b.at, v=b.total, n=b.count))
             else:
                 points.append(
                     SeriesPoint(t=b.at, v=b.mean, v2=b.mean2, lo=b.lo, hi=b.hi, n=b.count)

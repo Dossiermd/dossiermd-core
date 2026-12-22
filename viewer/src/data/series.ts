@@ -45,6 +45,7 @@ import {
   metricLabel,
   metricUnit,
 } from "@/lib/schedule";
+import { countedInDayTotal } from "@/lib/dayTotals";
 import { measurementFetchBounds, type TimeRangeSel } from "@/lib/timeRange";
 import type { Measurement, MeasurementDaily, MetricType } from "@/lib/types";
 import { convertMetricValueChecked, metricDefinition, metricValueOrNull } from "@/lib/units";
@@ -344,14 +345,19 @@ export function edgeBuckets(input: {
         Number.isFinite(at) && at >= edge.startMs && at < edge.endMs;
     }).sort((a, b) => a.measured_at.localeCompare(b.measured_at));
     if (!rows.length) continue;
-    const values = rows.map((m) => convertReading(m, input.unit, policy)?.value ?? null)
-      .filter((v): v is number => v !== null && Number.isFinite(v));
-    const total = values.reduce((n, v) => n + v, 0);
+    const usable = rows.flatMap((m) => {
+      const value = convertReading(m, input.unit, policy)?.value ?? null;
+      return value !== null && Number.isFinite(value) ? [{ value, source: m.source, source_app: m.source_app }] : [];
+    });
+    const values = usable.map((r) => r.value);
+    const sum = values.reduce((n, v) => n + v, 0);
+    const total = isCumulativeMetric(input.id.metric, input.id.customMetric)
+      ? countedInDayTotal(usable, () => edge.day).reduce((n, r) => n + r.value, 0) : sum;
     out.push({
       member_id: rows[0].member_id, metric_type: input.id.metric, custom_metric: input.id.customMetric,
       unit: input.unit, day: edge.day, grain: "day", hour: -1, count: values.length,
       n_total: rows.length, excluded_unconvertible: rows.length - values.length,
-      mean: values.length ? total / values.length : null,
+      mean: values.length ? sum / values.length : null,
       min: values.length ? values.reduce((a, b) => Math.min(a, b)) : null,
       max: values.length ? values.reduce((a, b) => Math.max(a, b)) : null,
       first: values[0] ?? null, last: values[values.length - 1] ?? null,

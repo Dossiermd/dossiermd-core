@@ -21,9 +21,11 @@
  * listed in `sections` by default, so the report never claims to show them.
  */
 import { analyzeCycles, detectPeriodStarts } from "@/lib/cycle";
+import { countedInDayTotal } from "@/lib/dayTotals";
 import { describeSchedule, scheduleOf } from "@/lib/doseSchedule";
 import { type FoodEvidence, isApprox } from "@/lib/nutrition";
 import { normalizeSleepEntry, summarise } from "@/lib/sleep";
+import { isCumulativeMetric } from "@/lib/schedule";
 import { initialReportSections, REPORT_SECTION_KEYS } from "@/lib/report";
 import { clampMeasurementWindow, measurementFetchBounds } from "@/lib/timeRange";
 import { ageInYears } from "@/lib/age";
@@ -175,7 +177,7 @@ export function buildReport(rows: LoadedRows, opts: BuildReportOptions = {}): Re
     measurement_window,
     profile: want("profile") ? profileOf(members[0]) : null,
     records: records.map(toReportRecord),
-    measurements: measurementsOf(measurementRows, policy),
+    measurements: measurementsOf(measurementRows, policy, zone),
     measurement_summaries: opts.measurementsComplete === false ? [] : measurementSummariesOf(measurementRows, {
       archive: opts.archive ?? null, policy, generatedAt,
       window: { startMs: measurementStart == null ? null : Date.parse(measurementStart),
@@ -286,9 +288,23 @@ function measurementSummariesOf(
   return out;
 }
 
+/** Steps, calories and other per-day totals come from one source per day, as on the server
+ *  (`report_share.py` `_drawable`): the report's chart adds up the rows it is given. */
+function withoutReplacedTotals(
+  list: NonNullable<LoadedRows["measurements"]>,
+  policy: ReturnType<typeof archiveMeasurementPolicy>,
+  zone: string,
+): NonNullable<LoadedRows["measurements"]> {
+  if (!isCumulativeMetric(list[0].metric_type, list[0].custom_metric)) return list;
+  const usable = new Set(list.filter((m) => archiveMeasurement(m, policy) !== null));
+  const counted = new Set(countedInDayTotal([...usable], (m) => isoDateInZone(m.measured_at, zone) ?? ""));
+  return list.filter((m) => counted.has(m) || !usable.has(m));
+}
+
 function measurementsOf(
   kept: NonNullable<LoadedRows["measurements"]>,
   policy: ReturnType<typeof archiveMeasurementPolicy>,
+  zone: string,
 ): ReportMeasurement[] {
   // Per series, oldest→newest, thinned to a chartable number of points.
   const series = new Map<string, typeof kept>();
@@ -301,7 +317,7 @@ function measurementsOf(
   const out: ReportMeasurement[] = [];
   for (const list of series.values()) {
     list.sort(byAsc((m) => m.measured_at));
-    for (const m of thin(list, MAX_POINTS_PER_SERIES)) {
+    for (const m of thin(withoutReplacedTotals(list, policy, zone), MAX_POINTS_PER_SERIES)) {
       const checked = archiveMeasurement(m, policy);
       out.push({
         member_id: m.member_id,

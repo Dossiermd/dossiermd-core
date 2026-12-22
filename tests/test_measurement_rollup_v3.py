@@ -286,7 +286,7 @@ def test_v3_canonical_histogram_does_not_multiply_input_scales():
     ]
     samples.append(sample(None, None, i=6, entered="cups", status="unconvertible"))
     p = _aggregate(samples)
-    assert (p["v"], p["count"], p["n_total"], p["excluded_unconvertible"]) == (3, 5, 6, 1)
+    assert (p["v"], p["count"], p["n_total"], p["excluded_unconvertible"]) == (4, 5, 6, 1)
     assert p["units"] == {"mmol/L": 5}
     assert p["input_units"] == {"mmol/L": 3, "mg/dL": 2, "cups": 1}
     assert p["sum"] == pytest.approx(37.9)

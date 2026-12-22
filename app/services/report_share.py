@@ -23,6 +23,7 @@ import secrets
 import uuid
 from collections import Counter
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException
 from sqlalchemy import or_, select
@@ -47,7 +48,7 @@ from app.models.family import FamilyMember
 from app.models.immunization import Immunization
 from app.models.lab import LabPanel, LabResult
 from app.models.lifestyle import SocialHistory
-from app.models.measurement import Measurement, MeasurementChunk
+from app.models.measurement import Measurement, MeasurementChunk, MetricType
 
 # (Measurement rows are read via the shared chunk-aware reader below)
 from app.models.nutrition import FoodEntry, FoodEntrySource
@@ -93,6 +94,7 @@ from app.security.tno_metadata import (
 from app.services import assessment as assessment_service
 from app.services import questionnaire_catalog as qcatalog
 from app.services.condition_pack_catalog import CATALOG
+from app.services.day_total_sources import counted_in_day_total
 from app.services.dose_schedule import describe_schedule, effective_schedule
 from app.services.erasure.guard import subject_erasure_pending
 from app.services.feature_flags import (
@@ -105,9 +107,16 @@ from app.services.hereditary import compute_hereditary_risk
 from app.services.immunization import decrypt_immunization
 from app.services.integration_authority import subject_live
 from app.services.lab import decrypt_panel, decrypt_result, resolve_flag, stored_ref_source
-from app.services.measurement import _downsample_per_series, measurement_computation
+from app.services.measurement import (
+    ChunkReading,
+    MeasurementValue,
+    _downsample_per_series,
+    measurement_computation,
+)
+from app.services.measurement_policy import is_cumulative_metric
 from app.services.measurement_summary import (
     MeasurementSummaryTooLarge,
+    _aware,
     summarise_with_cipher,
     summary_for_egress,
 )
@@ -182,6 +191,29 @@ def _round_half_away(value: float, places: int = 0) -> float:
     summary agree; Python's ``round`` is half-to-even and read 450.5 minutes as 450."""
     scale = 10**places
     return math.copysign(math.floor(abs(value) * scale + 0.5), value) / scale
+
+
+def _drawable(
+    items: list[tuple[Measurement | ChunkReading, MeasurementValue]], zone: ZoneInfo
+) -> list[tuple[Measurement | ChunkReading, MeasurementValue]]:
+    """The readings a report's charts may draw: convertible, and for steps, calories and other
+    per-day totals only those from the source that supplies the day."""
+    usable = [(m, v) for m, v in items if measurement_computation(m, v) is not None]
+    daily = [m for m, _ in usable if is_cumulative_metric(m.metric_type, m.custom_metric)]
+    counted = {
+        id(m)
+        for m in counted_in_day_total(
+            daily,
+            lambda m: (
+                m.metric_type,
+                m.custom_metric,
+                m.unit if m.metric_type == MetricType.other else None,
+                _aware(m.measured_at).astimezone(zone).date(),
+            ),
+        )
+    }
+    left_out = {id(m) for m in daily} - counted
+    return [(m, v) for m, v in usable if id(m) not in left_out]
 
 
 # Fixed copy twins: web src/lib/reportAvailability.ts ↔ Android ui/Roles.kt ↔ iOS UI/Roles.swift.
@@ -1091,9 +1123,9 @@ async def assemble_report(
                         measurement_unavailable = "no_convertible_values"
                     # Excluded observations stay out of the drawing rows (they are counted above);
                     # the downsampler itself now passes them through for the measurement list.
-                    drawable = [
-                        (m, v) for m, v in merged.items if measurement_computation(m, v) is not None
-                    ]
+                    # So do steps and calories another source already supplies that day: the
+                    # report's chart adds up the rows it is given.
+                    drawable = _drawable(merged.items, ZoneInfo(measurement_window.tz))
                     for m, val in reversed(_downsample_per_series(drawable, 200)):  # newest first
                         # A non-numeric / absent reading value must never 500 the whole report.
                         if val.value is None:

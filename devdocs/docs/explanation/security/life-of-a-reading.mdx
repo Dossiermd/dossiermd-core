@@ -112,7 +112,7 @@ The API checks the caller's session, that the caller may write to this family an
 - **Plaintext:** the value and note, in memory until the request ends; the DEK, in memory for the block only.
 - **Ciphertext:** `value_ciphertext`, `notes_ciphertext` and `canonical_value_ciphertext`.
 - **Key:** the family DEK, unwrapped by the master key. In a Compose install the master key stays in the separate `kms` container; the API holds only a token to ask it for unwraps.
-- **Code:** [`create_measurement`](gh:app/services/measurement.py#L465-L532), [`write_measurement_value`](gh:app/services/measurement.py#L190-L385), [`open_family_cipher`](gh:app/security/boundary.py#L1344-L1372), [`FamilyCipher.encrypt`](gh:app/security/envelope.py#L111-L119)
+- **Code:** [`create_measurement`](gh:app/services/measurement.py#L467-L534), [`write_measurement_value`](gh:app/services/measurement.py#L192-L387), [`open_family_cipher`](gh:app/security/boundary.py#L1344-L1372), [`FamilyCipher.encrypt`](gh:app/security/envelope.py#L111-L119)
 
 </Facts>
 

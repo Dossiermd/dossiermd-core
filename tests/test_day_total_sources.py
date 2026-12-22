@@ -1,0 +1,267 @@
+"""One source per day for steps, calories and other per-day totals (ADR-0075)."""
+
+from __future__ import annotations
+
+import datetime as dt
+import json
+import uuid
+from collections import defaultdict
+from dataclasses import dataclass
+from pathlib import Path
+
+import pytest
+
+import app.db as db
+from app.export.viewer import daily_buckets
+from app.security.boundary import open_family_cipher
+from app.security.principal import Principal
+from app.services import triggers
+from app.services.condition_pack_catalog import SRC_MEASUREMENT, ConditionPack, Feature
+from app.services.day_total_sources import (
+    CLOUD_LABELS,
+    TYPED_SOURCES,
+    counted_in_day_total,
+)
+from app.services.oauth_health import PROVIDER_LABELS
+from app.services.report_share import assemble_report
+from tests.hub_helpers import auth, ctx, hub_data
+
+FIXTURE = json.loads((Path(__file__).parent / "fixtures" / "day_total_sources_v1.json").read_text())
+CASES = FIXTURE["cases"]
+
+
+@dataclass
+class Row:
+    id: str
+    at: str
+    value: float
+    source: str
+    source_app: str | None
+
+
+def _day(row: Row) -> str:
+    return row.at[:10]
+
+
+def test_the_cloud_labels_are_the_ones_connectors_write():
+    assert sorted(PROVIDER_LABELS.values()) == FIXTURE["cloud_labels"] == sorted(CLOUD_LABELS)
+    assert FIXTURE["typed_sources"] == sorted(TYPED_SOURCES)
+
+
+@pytest.mark.parametrize("case", CASES, ids=lambda c: c["id"])
+def test_shared_cases(case):
+    rows = [Row(**r) for r in case["readings"]]
+    counted = counted_in_day_total(rows, _day)
+    assert [r.id for r in counted] == case["counted"]
+    # The order readings arrive in never changes the choice.
+    assert {r.id for r in counted_in_day_total(rows[::-1], _day)} == set(case["counted"])
+    totals: dict[str, float] = defaultdict(float)
+    for r in counted:
+        totals[_day(r)] += r.value
+    assert totals == case["totals"]
+
+
+@pytest.mark.parametrize("case", CASES, ids=lambda c: c["id"])
+def test_archive_day_buckets_follow_the_shared_cases(case):
+    member = str(uuid.uuid4())
+    rows = [
+        {
+            "id": r["id"],
+            "member_id": member,
+            "metric_type": "steps",
+            "custom_metric": None,
+            "unit": "steps",
+            "measured_at": r["at"],
+            "value": r["value"],
+            "source": r["source"],
+            "source_app": r["source_app"],
+        }
+        for r in case["readings"]
+    ]
+    buckets = daily_buckets(rows)
+    assert {b["day"]: b["total"] for b in buckets} == case["totals"]
+    # Every reading is still counted as recorded.
+    assert sum(b["count"] for b in buckets) == len(rows)
+
+
+def test_a_reading_total_of_another_metric_still_adds_every_source():
+    rows = [
+        {
+            "member_id": "m",
+            "metric_type": "heart_rate",
+            "custom_metric": None,
+            "unit": "bpm",
+            "measured_at": "2026-10-08T12:00:00Z",
+            "value": value,
+            "source": source,
+            "source_app": app,
+        }
+        for value, source, app in ((60, "health_app", None), (70, "device", "Oura"))
+    ]
+    assert daily_buckets(rows)[0]["total"] == 130
+
+
+# --- the same day, read every way the server serves it ---------------------------------
+
+NOW = dt.datetime.now(tz=dt.UTC)
+
+
+async def _two_sources(client, email: str, noon: dt.datetime):
+    """A phone total in two parts and an Oura day total, all for one day."""
+    token, fid, me = await ctx(client, email)
+    for at, value, source, app in (
+        (noon - dt.timedelta(hours=3), 4000, "health_app", None),
+        (noon, 5000, "health_app", None),
+        (noon, 8000, "device", "Oura"),
+    ):
+        item = {
+            "member_id": str(me),
+            "metric_type": "steps",
+            "value": value,
+            "unit": "steps",
+            "measured_at": at.isoformat(),
+            "source_app": app,
+        }
+        r = await client.post(
+            f"/families/{fid}/measurements/batch",
+            json={"measurements": [item], "source": source},
+            headers=auth(token),
+        )
+        assert r.status_code == 201, r.text
+    return token, fid, me
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("days_ago", [2, 120])
+@pytest.mark.parametrize("tz", ["UTC", "Asia/Kathmandu"])
+async def test_summary_chart_and_hub_tiles_show_one_total(client, days_ago, tz):
+    noon = (NOW - dt.timedelta(days=days_ago)).replace(hour=12, minute=0, second=0, microsecond=0)
+    token, fid, me = await _two_sources(client, f"one-{days_ago}-{tz[:3]}@example.com", noon)
+    start, end = (noon - dt.timedelta(days=100)).date(), min(noon + dt.timedelta(days=1), NOW)
+    params = {"member_id": str(me), "metric_type": "steps"}
+
+    r = await client.get(
+        f"/families/{fid}/measurements/summary",
+        params={**params, "start": noon.date().isoformat(), "end": end.date().isoformat()},
+        headers=auth(token),
+    )
+    [summary] = r.json()
+    assert summary["n"] == 3  # every reading is kept and counted
+    assert summary["daily_totals"]["total"] == 8000
+
+    for grain, expected in (("day", [8000]), ("hour", [None, 8000])):
+        r = await client.get(
+            f"/families/{fid}/measurements/daily",
+            params={
+                **params,
+                "start": noon.date().isoformat(),
+                "end": noon.date().isoformat(),
+                "grain": grain,
+            },
+            headers=auth(token),
+        )
+        rows = r.json()["days"]
+        assert [d["total"] for d in rows] == expected
+        assert sum(d["count"] for d in rows) == 3
+        # The mean stays the mean of the bucket's readings.
+        assert sum(d["mean"] * d["count"] for d in rows) == pytest.approx(17000)
+
+    ref = {"domain": "measurement", "key": "steps"}
+    out = await hub_data(
+        client,
+        token,
+        fid,
+        me,
+        [
+            {"id": "s", "kind": "stat", "ref": ref, "stat": "max"},
+            {"id": "c", "kind": "chart", "ref": ref},
+        ],
+        window={"start": start.isoformat(), "end": end.date().isoformat()},
+        tz=tz,
+    )
+    assert out["s"]["stat"]["value"] == 8000, out["s"]
+    assert sum(p["v"] for p in out["c"]["series"]["series"][0]["points"]) == 8000
+
+
+@pytest.mark.asyncio
+async def test_a_deleted_cloud_total_gives_the_day_back_to_the_phone(client):
+    noon = (NOW - dt.timedelta(days=2)).replace(hour=12, minute=0, second=0, microsecond=0)
+    token, fid, me = await _two_sources(client, "gives-back@example.com", noon)
+    params = {"member_id": str(me), "metric_type": "steps"}
+    rows = (
+        await client.get(f"/families/{fid}/measurements", params=params, headers=auth(token))
+    ).json()
+    cloud = next(m for m in rows if m["source_app"] == "Oura")
+    r = await client.delete(f"/families/{fid}/measurements/{cloud['id']}", headers=auth(token))
+    assert r.status_code == 204, r.text
+    r = await client.get(
+        f"/families/{fid}/measurements/daily",
+        params={
+            **params,
+            "start": noon.date().isoformat(),
+            "end": noon.date().isoformat(),
+            "grain": "hour",
+        },
+        headers=auth(token),
+    )
+    assert [d["total"] for d in r.json()["days"]] == [4000, 5000]
+
+
+@pytest.mark.asyncio
+async def test_the_doctor_report_draws_the_source_that_supplies_the_day(client):
+    noon = (NOW - dt.timedelta(days=2)).replace(hour=12, minute=0, second=0, microsecond=0)
+    token, fid, me = await _two_sources(client, "report-steps@example.com", noon)
+    async with db.SessionLocal() as session:
+        report = await assemble_report(
+            session,
+            family_id=fid,
+            member_id=me,
+            sections=["measurements"],
+            principal=Principal.worker("test"),
+            reason="day totals",
+            window_days=30,
+        )
+    assert [m.value for m in report.measurements] == [8000]
+    assert report.measurement_summaries[0].daily_totals.total == 8000
+
+
+@pytest.mark.asyncio
+async def test_trigger_analysis_reads_the_day_total(client, monkeypatch):
+    noon = (NOW - dt.timedelta(days=2)).replace(hour=12, minute=0, second=0, microsecond=0)
+    token, fid, me = await _two_sources(client, "trigger-steps@example.com", noon)
+    # A phone-only day in two parts is their sum, not their mean.
+    before = noon - dt.timedelta(days=1)
+    r = await client.post(
+        f"/families/{fid}/measurements/batch",
+        json={
+            "measurements": [
+                {
+                    "member_id": str(me),
+                    "metric_type": "steps",
+                    "value": value,
+                    "unit": "steps",
+                    "measured_at": at.isoformat(),
+                }
+                for value, at in ((4000, before - dt.timedelta(hours=3)), (5000, before))
+            ],
+            "source": "health_app",
+        },
+        headers=auth(token),
+    )
+    assert r.status_code == 201, r.text
+    steps = Feature("steps", "Steps", SRC_MEASUREMENT, "continuous", "high", metric="steps")
+    monkeypatch.setattr(triggers, "analyze_pack", lambda pack, attacks, series, window: series)
+    async with db.SessionLocal() as session:
+        async with open_family_cipher(
+            session, fid, Principal.worker("test"), reason="day totals"
+        ) as cipher:
+            series = await triggers.compute_triggers(
+                session,
+                fid,
+                me,
+                cipher,
+                ConditionPack("test", "test", (), (), (steps,)),
+                start=before.date(),
+                end=noon.date(),
+            )
+    assert series["steps"] == {before.date(): 9000, noon.date(): 8000}

@@ -135,6 +135,8 @@ targets:
         buildPhase: resources
       - path: ../tests/fixtures/medication_supply_v1.json
         buildPhase: resources
+      - path: ../tests/fixtures/day_total_sources_v1.json
+        buildPhase: resources
       - path: ../tests/fixtures/auth_messages_v1.json
         buildPhase: resources
       - path: ../tests/fixtures/security_activity_v1.json

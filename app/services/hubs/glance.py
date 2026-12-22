@@ -46,6 +46,8 @@ from app.services.hubs.metrics import (
 )
 from app.services.hubs.series import (
     _aware,
+    counted_by_local_day,
+    counted_in_buckets,
     coverage,
     load_measurement,
     load_points,
@@ -476,7 +478,7 @@ async def _long_measurement_stat(ctx: ResolveContext, ref: Any, stat: str, win: 
             if cumulative:
                 end = b.at + datetime.timedelta(hours=1) - datetime.timedelta(microseconds=1)
                 if grain == "hour" and ctx.local_date(b.at) != ctx.local_date(end):
-                    for r in await read_raw(
+                    for r in await counted_in_buckets(
                         ctx, metric, custom, max(win.start, b.at), min(win.end, end)
                     ):
                         day = ctx.local_date(r.at)
@@ -492,10 +494,10 @@ async def _long_measurement_stat(ctx: ResolveContext, ref: Any, stat: str, win: 
     else:
         # A missing/rebuilding cache may use the complete bounded raw window, never
         # the chart loader's shortened fallback or a mean of plotted points.
-        rows = await read_raw(ctx, metric, custom, win.start, win.end)
-        require_single_unit(metric, (r.unit for r in rows))
-        unit = modal_unit(r.unit for r in rows)
-        for r in rows:
+        readings = await read_raw(ctx, metric, custom, win.start, win.end)
+        require_single_unit(metric, (r.unit for r in readings))
+        unit = modal_unit(r.unit for r in readings)
+        for r in counted_by_local_day(ctx, readings) if cumulative else readings:
             value = r.value2 if second else r.value
             if value is None:
                 continue

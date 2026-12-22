@@ -18,6 +18,7 @@ import {
   SUMMARY_POLICY_VERSION, SUMMARY_SPARSE, SUMMARY_UNAVAILABLE, SUMMARY_UNSUPPORTED,
   type ResolvedRange, type SummaryState,
 } from "@/lib/measurementSummary";
+import { countedInDayTotal } from "@/lib/dayTotals";
 import { convertMetricValueChecked, metricDefinition, MEASUREMENT_REGISTRY_VERSION } from "@/lib/units";
 import type { Measurement, MetricType, SeriesSummary } from "@/lib/types";
 import type { ArchivePolicyBand, ArchiveResolvedPolicy, ResolvedMeasurementPolicySnapshot } from "./contract";
@@ -34,7 +35,7 @@ export class UnsupportedMeasurementPolicy extends Error {
 export const TIR_MAX_GAP_SECONDS = 1800;
 
 /** One complete reader item projected through measurement_computation; a null value retains an excluded original. */
-export interface SummaryReading { id: string; atMs: number; value: number | null; value2: number | null }
+export interface SummaryReading { id: string; atMs: number; value: number | null; value2: number | null; source?: string | null; source_app?: string | null }
 export interface SummarySeriesKey { memberId: string; metric: MetricType; customMetric: string | null; unit: string | null }
 /** A half-open window; a null edge is open (a whole-archive report). */
 export interface SummaryWindow { startMs: number | null; endExclusiveMs: number | null; tz: string; assumedUtc?: boolean }
@@ -344,10 +345,8 @@ export function reduceSummaryReadings(readings: readonly SummaryReading[], optio
   let analyticsValues = values;
   if (policy.cumulative && values.length) {
     const dates = new Map<string, number>();
-    for (const [at, value] of points) {
-      const day = zonedParts(at, zone).date;
-      dates.set(day, (dates.get(day) ?? 0) + value);
-    }
+    const dayOf = (r: SummaryReading) => zonedParts(r.atMs, zone).date;
+    for (const r of countedInDayTotal(included, dayOf)) dates.set(dayOf(r), (dates.get(dayOf(r)) ?? 0) + r.value!);
     const days = [...dates.keys()].sort();
     const dailyValues = days.map((d) => dates.get(d)!);
     const weekdays = new Map<number, number[]>();
@@ -544,7 +543,7 @@ export function reduceMeasurementSummary(
   if (options.archive.status === "unsupported") throw new UnsupportedMeasurementPolicy();
   const readings = rows.filter((m) => inSeries(m, options.scope.key)).map((m) => {
     const checked = archiveMeasurement(m, options.archive);
-    return { id: m.id, atMs: Date.parse(m.measured_at), value: checked ? checked.value : null, value2: checked ? checked.value2 ?? null : null };
+    return { id: m.id, atMs: Date.parse(m.measured_at), value: checked ? checked.value : null, value2: checked ? checked.value2 ?? null : null, source: m.source, source_app: m.source_app };
   });
   return reduceSummaryReadings(readings, {
     key: options.scope.key, policy: options.policy, window: options.scope.window, generatedAt: options.generatedAt,
