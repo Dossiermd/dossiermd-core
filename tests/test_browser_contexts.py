@@ -28,7 +28,8 @@ async def test_late_completion_is_nonterminal(db_session):
 @pytest.mark.parametrize(
     "case",
     [
-        cases.test_missing_context_creates_once_and_expired_context_is_not_replaced,
+        cases.test_missing_or_expired_context_is_created_once,
+        cases.test_a_browser_from_before_a_database_reset_can_sign_in_again,
         cases.test_old_context_logout_preserves_newer_install_chain,
     ],
 )

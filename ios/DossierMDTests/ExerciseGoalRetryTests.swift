@@ -16,7 +16,7 @@ final class ExerciseGoalRetryTests: XCTestCase {
         XCTAssertTrue(editor.contains("guard !offline.offline, !saving else { return }"))
         XCTAssertTrue(editor.contains(".disabled(saving || offline.offline)"))
         XCTAssertTrue(editor.contains("FormActionMessage(error: offline.offline ? nil : error, blockedReason: networkFormBlockReason(offline: offline.offline))"))
-        let caller = String(source.components(separatedBy: ".sheet(isPresented: $goalsOpen)")[1]
+        let caller = String(source.components(separatedBy: ".sheet(isPresented: $goalsOpen, onDismiss:")[1]
             .components(separatedBy: "// The logger is a FULL-SCREEN")[0])
         XCTAssertTrue(caller.contains("guard !offlineState.offline, !goalSaving else { return }"))
         XCTAssertFalse(caller.contains("try?"))
