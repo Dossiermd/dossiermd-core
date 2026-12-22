@@ -70,4 +70,20 @@ final class ServerAddressTests: XCTestCase {
         XCTAssertEqual(ApiEnvironment.current(defaults, debug: false), .prodEu)
         XCTAssertEqual(ApiEnv.presets(debug: false), [.prodEu, .prodUs])
     }
+
+    /// The phrase-only recovery entry opens the chosen server's own `/recover` page, like Android's
+    /// `loginRecoveryUrl` (`LoginRecoveryParityTest`): the origin only, never a path, query or plain http.
+    func testRecoveryOpensTheChosenServersRecoverPage() {
+        for env in ApiEnv.regions {
+            let base = env.presetBaseUrl!
+            XCTAssertEqual(ApiEnvironment.recoveryUrl(baseUrl: base, debug: false)?.absoluteString,
+                           "https://\(URLComponents(string: base)!.host!)/recover")
+        }
+        XCTAssertEqual(ApiEnvironment.recoveryUrl(baseUrl: "https://health.example.org:8443/api/", debug: false)?.absoluteString,
+                       "https://health.example.org:8443/recover")
+        XCTAssertNil(ApiEnvironment.recoveryUrl(baseUrl: "http://health.example.org/api/", debug: false))
+        XCTAssertEqual(ApiEnvironment.recoveryUrl(baseUrl: "http://localhost:7400/", debug: true)?.absoluteString,
+                       "http://localhost:7400/recover")
+        XCTAssertNil(ApiEnvironment.recoveryUrl(baseUrl: "not a url", debug: false))
+    }
 }

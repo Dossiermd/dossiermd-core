@@ -85,6 +85,9 @@ rules follow.
   opens at most three times. It holds the standard key only; an export ticket may also hold the
   key for private items. A malware scan gets a narrower ticket: the key of the one file, for 15
   minutes ([`app/security/worker_ticket.py`](gh:app/security/worker_ticket.py)).
+  A finished job marks its ticket as used in Redis. If Redis does not answer at that moment, the
+  job still counts as finished and does not run again: the worker process that ran it refuses the
+  ticket, and any other is held to the same open count and expiry.
 - **A job without a usable ticket does not read the family.** It ends without a result. For a
   reindex, a share refresh, a propagation, a parse or a record explanation the worker logs a line
   containing `job skipped: family keys unavailable`, with the job kind and the family id. A
