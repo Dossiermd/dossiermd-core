@@ -4414,10 +4414,7 @@ def _operator_ceremony_bindings(definitions: dict[str, LimiterDefinition]) -> No
             ),
         ),
     )
-    privileged_chain = (
-        "app.api.admin.reset_admin_factor",
-        "app.services.cost_admission.admit_operator_privileged",
-    )
+    admit_privileged = "app.services.cost_admission.admit_operator_privileged"
     definitions["admin.privileged.user"] = LimiterDefinition(
         "admin.privileged.user",
         "user",
@@ -4428,13 +4425,22 @@ def _operator_ceremony_bindings(definitions: dict[str, LimiterDefinition]) -> No
         "closed",
         None,
         None,
-        (
-            ref(
-                privileged_chain[-1],
-                privileged_chain,
-                "handler",
-                "tests/test_admin_step_up.py::test_factor_reset_budget_denies_before_effects",
-            ),
+        tuple(
+            ref(admit_privileged, (f"app.api.admin.{endpoint}", admit_privileged), "handler", node)
+            for endpoint, node in (
+                (
+                    "reset_admin_factor",
+                    "tests/test_admin_step_up.py::test_factor_reset_budget_denies_before_effects",
+                ),
+                (
+                    "admin_ownerless_families",
+                    "tests/test_family_owner.py::test_budget_denies_before_effects",
+                ),
+                (
+                    "admin_assign_family_owner",
+                    "tests/test_family_owner.py::test_budget_denies_before_effects",
+                ),
+            )
         ),
     )
     notice_chain = (

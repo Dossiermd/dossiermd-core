@@ -9858,6 +9858,87 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             session_adapter=None,
             terminal_refusal=None,
         ),
+        OperationKey(method="GET", path="/admin/ownerless-families"): OperationPolicy(
+            key=OperationKey(method="GET", path="/admin/ownerless-families"),
+            realm="operator-session",
+            authentication=(
+                EnforcementRef(
+                    callable="app.deps.get_current_admin",
+                    arguments=(),
+                    kind="dependency",
+                    phase="handler",
+                    call_chain=(),
+                    regression_node="tests/test_family_owner.py::test_super_admin_only",
+                ),
+            ),
+            authority=AuthorityPolicy(
+                role="super_admin",
+                scope=None,
+                subject_rule=(
+                    "super_admin only. Closed per-operator budget. Lists fa"
+                    "milies that have logins but no owner, page-limited: fa"
+                    "mily id and each login's id, name, email, role and why"
+                    " it can't own; never the family's name, people or reco"
+                    "rds. Audited as admin_user_list."
+                ),
+                enforcement=(
+                    EnforcementRef(
+                        callable="app.deps.require_admin_role.<locals>._dep",
+                        arguments=(("minimum", "super_admin"),),
+                        kind="dependency",
+                        phase="handler",
+                        call_chain=(),
+                        regression_node="tests/test_family_owner.py::test_super_admin_only",
+                    ),
+                ),
+                reason=(
+                    "super_admin only. Closed per-operator budget. Lists fa"
+                    "milies that have logins but no owner, page-limited: fa"
+                    "mily id and each login's id, name, email, role and why"
+                    " it can't own; never the family's name, people or reco"
+                    "rds. Audited as admin_user_list."
+                ),
+            ),
+            family_source="none",
+            capability=None,
+            feature_actions=(),
+            cost=("bounded-db",),
+            limiter_ids=("admin.privileged.user",),
+            exposure="operator",
+            absence_reasons=(
+                (
+                    "family",
+                    (
+                        "No patient family authority or medical family binding "
+                        "is granted by this operation. Operator query selectors"
+                        ", where present, are described in subject_rule; the en"
+                        "um lacks query source."
+                    ),
+                ),
+                (
+                    "capability",
+                    (
+                        "No FAMILY capability applies. Session, inline credenti"
+                        "al/provider proof, configuration or public admission s"
+                        "emantics are described in authentication/subject_rule."
+                    ),
+                ),
+                (
+                    "feature",
+                    (
+                        "No registered feature evaluator gates this operation. "
+                        "Demo and verification configuration checks, and operat"
+                        "or flag configuration, are described in subject_rule w"
+                        "here applicable."
+                    ),
+                ),
+            ),
+            legacy_cost_debt=None,
+            overlap_reasons=(),
+            payload_bounds=(),
+            session_adapter=None,
+            terminal_refusal=None,
+        ),
         OperationKey(method="GET", path="/admin/secops/activity"): OperationPolicy(
             key=OperationKey(method="GET", path="/admin/secops/activity"),
             realm="operator-session",
@@ -34164,6 +34245,119 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
                 owner_package="admission-general",
                 reason="bounded-db; missing closed-admission",
             ),
+            overlap_reasons=(),
+            payload_bounds=(),
+            session_adapter=None,
+            terminal_refusal=None,
+        ),
+        OperationKey(
+            method="POST", path=("/admin/families/{family_id}/memberships/{membership_id}/owner")
+        ): OperationPolicy(
+            key=OperationKey(
+                method="POST",
+                path=("/admin/families/{family_id}/memberships/{membership_id}/owner"),
+            ),
+            realm="operator-session",
+            authentication=(
+                EnforcementRef(
+                    callable="app.deps.get_current_admin",
+                    arguments=(),
+                    kind="dependency",
+                    phase="handler",
+                    call_chain=(),
+                    regression_node="tests/test_family_owner.py::test_super_admin_only",
+                ),
+            ),
+            authority=AuthorityPolicy(
+                role="super_admin",
+                scope=None,
+                subject_rule=(
+                    "super_admin only. Closed per-operator budget. Under th"
+                    "e family crypto lock, the locked roster and the locked"
+                    " login: refuses while the family has any owner whose l"
+                    "ogin is not being erased, for a login outside the fami"
+                    "ly, and for one that is inactive, being erased, demo, "
+                    "unverified or (zero-standing-key family) without a usa"
+                    "ble key copy. A fresh destructive receipt for exactly "
+                    "this membership is consumed with the effect; the membe"
+                    "r becomes owner, their token version is bumped, and th"
+                    "e audit row commits together. Grants the operator no f"
+                    "amily access; the family's logins are mailed."
+                ),
+                enforcement=(
+                    EnforcementRef(
+                        callable="app.deps.require_admin_role.<locals>._dep",
+                        arguments=(("minimum", "super_admin"),),
+                        kind="dependency",
+                        phase="handler",
+                        call_chain=(),
+                        regression_node="tests/test_family_owner.py::test_super_admin_only",
+                    ),
+                    EnforcementRef(
+                        callable=("app.services.admin_factors.consume_operator_step_up_locked"),
+                        arguments=(),
+                        kind="service-call",
+                        phase="handler",
+                        call_chain=(
+                            "app.api.admin.admin_assign_family_owner",
+                            "app.api.admin._consume_step_up",
+                            ("app.services.admin_factors.consume_operator_step_up_locked"),
+                        ),
+                        regression_node=(
+                            "tests/test_family_owner.py::test_needs_a_fresh_confirm"
+                            "ation_of_exactly_this_member"
+                        ),
+                    ),
+                ),
+                reason=(
+                    "super_admin only. Closed per-operator budget. Under th"
+                    "e family crypto lock, the locked roster and the locked"
+                    " login: refuses while the family has any owner whose l"
+                    "ogin is not being erased, for a login outside the fami"
+                    "ly, and for one that is inactive, being erased, demo, "
+                    "unverified or (zero-standing-key family) without a usa"
+                    "ble key copy. A fresh destructive receipt for exactly "
+                    "this membership is consumed with the effect; the membe"
+                    "r becomes owner, their token version is bumped, and th"
+                    "e audit row commits together. Grants the operator no f"
+                    "amily access; the family's logins are mailed."
+                ),
+            ),
+            family_source="none",
+            capability=None,
+            feature_actions=(),
+            cost=("bounded-db", "email"),
+            limiter_ids=("admin.privileged.user",),
+            exposure="operator",
+            absence_reasons=(
+                (
+                    "family",
+                    (
+                        "No patient family authority or medical family binding "
+                        "is granted by this operation. Operator query selectors"
+                        ", where present, are described in subject_rule; the en"
+                        "um lacks query source."
+                    ),
+                ),
+                (
+                    "capability",
+                    (
+                        "No FAMILY capability applies. Session, inline credenti"
+                        "al/provider proof, configuration or public admission s"
+                        "emantics are described in authentication/subject_rule."
+                    ),
+                ),
+                (
+                    "feature",
+                    (
+                        "No registered feature evaluator gates this operation. "
+                        "Demo and verification configuration checks, and operat"
+                        "or flag configuration, are described in subject_rule w"
+                        "here applicable."
+                    ),
+                ),
+            ),
+            legacy_cost_debt=None,
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,

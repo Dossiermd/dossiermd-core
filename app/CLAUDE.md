@@ -760,7 +760,9 @@ are ordinary `FamilyMember` rows with optional demographics (`sex`, `birth_year`
   unit's DEK via the boundary, so the recipient reads with *its own* key, never
   the owner's. Revoke nulls `cek_wrapped_recipient`. `app/api/sharing.py`.
 - **Revoke-vs-keep** on disconnect: `POST /connections/{id}/revoke?mode=&revoke_shares=`
-  — two INDEPENDENT choices. `mode=preserve` copies the other family's people the tree
+  — two INDEPENDENT choices. Send `expected_status` (the status on screen): anything else by
+  then is a 409 `connection_changed` and nothing changes. A received pending request is
+  declined (`/reject`), never revoked. `mode=preserve` copies the other family's people the tree
   shows into the caller's family as managed members (`remove`, the default, just
   severs); `revoke_shares=true` revokes only the records the CALLER's family shared with
   the other (`sharing.revoke_outgoing_shares`) — incoming shares stay until their owner
@@ -1142,8 +1144,12 @@ row-deleting loop in an endpoint or CLI.
   If the restored snapshot has no eligible successor, replay still detaches the login
   and completes the recorded choice. `ReapplySummary.ownerless_families` lists
   affected live families with no non-pending owner, including on reruns; each gets an
-  ids-only warning. No operator ownership-recovery tool exists: preserve needed data
-  with an operator export/archive, or erase the family. Completed ownerless replay
+  ids-only warning. `app/services/family_owner.py` is the one operator way out: it makes an
+  EXISTING member the owner (console `POST /admin/families/{id}/memberships/{id}/owner`,
+  super_admin + `destructive` step-up on the membership id; CLI `assign-owner`), only while no
+  owner's login is live or merely deactivated, and in a `tno_v3` family only for a member with a
+  usable key wrap. It bumps the member's `token_version`, audits `owner assigned by operator`
+  and mails the family. Completed ownerless replay
   does not block startup.
   An open ordinary request covers its target only when it
   removes at least as much — a stronger recorded `stays` waits for it, then runs. It retries

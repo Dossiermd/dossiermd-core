@@ -19,6 +19,7 @@ struct IntegrationsScreen: View {
     let session: Session
     let onOpenImportData: () -> Void
 
+    @StateObject private var actions = ActionWrites()
     @State private var refresh = 0
     @State private var syncMessage: String?
     // Keep the last successful connections across a failed explicit refresh.
@@ -173,10 +174,9 @@ struct IntegrationsScreen: View {
                                     }
                                 },
                                 onRemove: !manageable ? nil : {
-                                    _ = Task<Void, Never> {
-                                        try? await repo.api.deleteIntegration(fid, integration.id)
-                                        refresh += 1
-                                    }
+                                    actions.run("remove|\(integration.id)", "Couldn't remove \(capitalize(integration.provider)). Try again.", deleting: true) {
+                                        try await repo.api.deleteIntegration(fid, integration.id)
+                                    } onDone: { refresh += 1 }
                                 }
                             )
                         }
@@ -203,6 +203,7 @@ struct IntegrationsScreen: View {
             // this page under the cadence split.
             if appleHealthEnabled { AppleHealthAppCard() }
         }
+        .actionWriteErrors(actions)
         .settledPoll(id: fid, refresh: refresh, into: $integrations, next: { _ in nil }) { [repo] in
             try await repo.api.integrations(fid)
         }

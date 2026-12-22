@@ -18,9 +18,12 @@ name: CI
 # (scripts/ci_changes.py): a pull request that only touches the docs site, the phone apps or
 # Markdown skips them. The clinical correctness lane keeps running on every pull request.
 #
-# DRAFT PULL REQUESTS RUN NOTHING (root CLAUDE.md §0): every job is skipped on a draft, `CI
-# passed` included, so a draft push bills nothing. Mark the pull request ready (`gh pr ready`) for
-# the final checks; `ready_for_review` starts the run.
+# DRAFT PULL REQUESTS RUN NO LANE (root CLAUDE.md §0): every lane is skipped on a draft, so a
+# draft push bills only `CI passed`, which FAILS on a draft. A skipped required check counts as
+# passed, and when a draft is marked ready the new run's `CI passed` has no check run until its
+# lanes finish, so a skipped draft result would leave the pull request mergeable before any real
+# CI ran. Mark the pull request ready (`gh pr ready`) for the final checks; `ready_for_review`
+# starts the run, whose `CI passed` supersedes the draft failure.
 #
 # A new push to the same pull request cancels the run in progress (the concurrency group below).
 #
@@ -183,12 +186,17 @@ jobs:
       - browser-session-policy
       - selfhost
       - clinical
-    # Runs after a failure too (a failed lane would otherwise SKIP this job, and a skipped required
-    # check passes). Only a draft skips it, and a draft cannot be merged.
-    if: ${{ !cancelled() && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
+    # Always runs, never skips: a skipped required check passes. A failed or cancelled lane, a
+    # cancelled run and a draft all leave it failed.
+    if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      - name: A draft is not ready to merge
+        if: github.event_name == 'pull_request' && github.event.pull_request.draft
+        run: |
+          echo "::error::Draft pull request: no lane ran. Mark it ready to run CI."
+          exit 1
       - name: Every lane passed or was skipped
         env:
           RESULTS: ${{ toJSON(needs) }}

@@ -12,6 +12,7 @@ struct ImportDataScreen: View {
 
     @ObservedObject private var activePerson = ActivePerson.shared
     @ObservedObject private var importsRefresh = ImportsRefresh.shared
+    @StateObject private var actions = ActionWrites()
     @State private var sourcesRefresh = 0
     @State private var sources: LoadState<[HealthSourceOut]> = .loading
     /// A measurement page's import link names the person (adopted into the header
@@ -79,10 +80,9 @@ struct ImportDataScreen: View {
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 if editable {
                                     Button("Remove", role: .destructive) {
-                                        Task {
-                                            try? await repo.api.deleteHealthSource(fid, s.id)
-                                            sourcesRefresh += 1
-                                        }
+                                        actions.run("remove|\(s.id)", "Couldn't remove \(s.label). Try again.", deleting: true) {
+                                            try await repo.api.deleteHealthSource(fid, s.id)
+                                        } onDone: { sourcesRefresh += 1 }
                                     }
                                     .buttonStyle(.plain)
                                     .foregroundStyle(Color.brandDestructive)
@@ -94,6 +94,7 @@ struct ImportDataScreen: View {
                 }
             }
         }
+        .actionWriteErrors(actions)
         .loadTask(id: "\(fid)|import-roster|\(preselectMemberId ?? "")", into: $roster) {
             guard preselectMemberId != nil else { return [] }
             return try await vm.repo.api.members(fid)

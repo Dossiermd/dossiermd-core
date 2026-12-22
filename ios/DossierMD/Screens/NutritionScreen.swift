@@ -59,6 +59,7 @@ private struct NutritionBody: View {
     let memberId: String
 
     @State private var day = today()
+    @StateObject private var actions = ActionWrites()
     @State private var refresh = 0
     /// Bumped when a water log is saved: the card empties its amount only then, so a failed or
     /// unconfirmed log keeps what was typed (TWIN: Android WaterCard `write.receivedCount`).
@@ -271,7 +272,7 @@ private struct NutritionBody: View {
             // still empty (parity with the web page — keyed on entries, not the goal; the whole day
             // view is hidden during first-run). Also the fix for "goals unreachable until one exists":
             // the CTA opens the goal editor. Marks done on goal save OR first food logged.
-            if foodBaseline != nil && windowEntries.isEmpty && list.isEmpty && onboardingActive(session, "nutrition") {
+            if g != nil && foodBaseline != nil && windowEntries.isEmpty && list.isEmpty && onboardingActive(session, "nutrition") {
                 PageSetup(
                     session: session,
                     pageKey: "nutrition",
@@ -323,6 +324,12 @@ private struct NutritionBody: View {
                         .focusReturnTarget(mealsAnchor)
                         .accessibilityIdentifier("nutrition-meals")
                     }
+                    // Both editors save the whole record: opened on a goal that was never read, they
+                    // would write the defaults over the saved one.
+                    .disabled(g == nil)
+                }
+                if case .failed = goal {
+                    SectionReadError(message: "Couldn't load your targets. The defaults are shown.") { refresh += 1 }
                 }
 
                 CaptureRefusalNotice(writes: captureRead.writes, familyId: fid, kinds: ["food_entry", "meal_preset_log", "measurement"])
@@ -370,10 +377,9 @@ private struct NutritionBody: View {
                         catch { waterSubmit.end(formWriteFailureMessage(error, "Couldn't log that water.")) }
                     },
                     onDelete: { id in
-                        Task {
-                            try? await repo.api.deleteMeasurement(fid, id)
-                            refresh += 1
-                        }
+                        actions.run("water|\(id)", "Couldn't delete this reading.", deleting: true) {
+                            try await repo.api.deleteMeasurement(fid, id)
+                        } onDone: { refresh += 1 }
                     }
                 )
                 .disabled(waterSubmit.editsLocked)
@@ -450,6 +456,7 @@ private struct NutritionBody: View {
                 )
             }
         }
+        .actionWriteErrors(actions)
         // The bottom-bar "＋ → Log food" opens the food dialog straight away; it claims the shell's
         // Add launch, so the final close returns to Add.
         .consumeQuickAdd("food") { present(addFoodSheet, from: nil); addMeal = "snack" }
@@ -503,12 +510,12 @@ private struct NutritionBody: View {
                 imperial: imperial,
                 onDismiss: { goalsOpen = false },
                 onSave: { update in
-                    Task {
-                        _ = try? await repo.api.setNutritionGoal(fid, memberId: memberId, update)
-                        goalsOpen = false
-                        refresh += 1
-                        completeNutritionSetup()
-                    }
+                    _ = try await repo.api.setNutritionGoal(fid, memberId: memberId, update)
+                    completeNutritionSetup()
+                },
+                onSaved: {
+                    goalsOpen = false
+                    refresh += 1
                 }
             )
             .focusPresented(targetsSheet)
@@ -518,24 +525,24 @@ private struct NutritionBody: View {
                 goal: g,
                 onDismiss: { mealsOpen = false },
                 onSave: { slots in
-                    Task {
-                        _ = try? await repo.api.setNutritionGoal(
-                            fid,
-                            memberId: memberId,
-                            NutritionGoalUpdate(
-                                calorie_target: g?.calorie_target ?? 2000,
-                                protein_g: g?.protein_g ?? 100,
-                                carbs_g: g?.carbs_g ?? 250,
-                                fat_g: g?.fat_g ?? 67,
-                                water_target_ml: g?.water_target_ml ?? 2000,
-                                dri_preset: g?.dri_preset ?? "",
-                                nutrient_targets: g?.nutrient_targets ?? [:],
-                                meals: slots
-                            )
+                    _ = try await repo.api.setNutritionGoal(
+                        fid,
+                        memberId: memberId,
+                        NutritionGoalUpdate(
+                            calorie_target: g?.calorie_target ?? 2000,
+                            protein_g: g?.protein_g ?? 100,
+                            carbs_g: g?.carbs_g ?? 250,
+                            fat_g: g?.fat_g ?? 67,
+                            water_target_ml: g?.water_target_ml ?? 2000,
+                            dri_preset: g?.dri_preset ?? "",
+                            nutrient_targets: g?.nutrient_targets ?? [:],
+                            meals: slots
                         )
-                        mealsOpen = false
-                        refresh += 1
-                    }
+                    )
+                },
+                onSaved: {
+                    mealsOpen = false
+                    refresh += 1
                 }
             )
             .focusPresented(mealsSheet)
@@ -611,11 +618,9 @@ private struct NutritionBody: View {
             presenting: deleteEntry
         ) { e in
             Button("Delete", role: .destructive) {
-                Task {
-                    try? await repo.api.deleteFood(fid, e.id)
-                    deleteEntry = nil
-                    refresh += 1
-                }
+                actions.run("food|\(e.id)", "Couldn't remove this food.", deleting: true) {
+                    try await repo.api.deleteFood(fid, e.id)
+                } onDone: { refresh += 1 }
             }
             Button("Cancel", role: .cancel) { deleteEntry = nil }
         } message: { e in
@@ -630,11 +635,9 @@ private struct NutritionBody: View {
             presenting: deletePreset
         ) { p in
             Button("Delete", role: .destructive) {
-                Task {
-                    try? await repo.api.deleteMealPreset(fid, p.id)
-                    deletePreset = nil
-                    presetRefresh += 1
-                }
+                actions.run("preset|\(p.id)", "Couldn't delete this saved meal.", deleting: true) {
+                    try await repo.api.deleteMealPreset(fid, p.id)
+                } onDone: { presetRefresh += 1 }
             }
             Button("Cancel", role: .cancel) { deletePreset = nil }
         } message: { p in
