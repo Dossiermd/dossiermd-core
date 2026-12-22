@@ -272,6 +272,34 @@ class DocumentImagePreviewTest {
         }
     }
 
+    /** Opens the first of two rows, then recreates the list as [after] gives it. */
+    private fun reopenFromAList(after: (List<DocumentOut>) -> List<DocumentOut>) {
+        api.onBytes(path, encoded(400, 300))
+        val repo = api.repository()
+        var rows = listOf(photo, photo.copy(id = "doc-2", filename = "Other letter.png"))
+        val restoration = StateRestorationTester(compose)
+        restoration.setContent {
+            DossierMDTheme { ScreenColumn("Documents") { rows.forEach { DocumentRow(repo, FAMILY_ID, it) } } }
+        }
+        compose.onNodeWithText("Clinic letter.png").performClick()
+        compose.awaitUiWithFrames { compose.countOf("View full screen") > 0 }
+        rows = after(rows)
+        restoration.emulateSavedInstanceStateRestore()
+    }
+
+    @Test fun turningThePhoneKeepsADocumentOpenedFromAList() {
+        reopenFromAList { it }
+        compose.awaitUiWithFrames { compose.countOf("View full screen") > 0 }
+        assertEquals(2, api.requests.count { it == "GET $path" })
+    }
+
+    @Test fun aListRestoredInAnotherOrderNeverOpensADifferentDocument() {
+        reopenFromAList { it.reversed() }
+        compose.waitForIdle()
+        assertEquals(0, compose.countOf("Save or share original"))
+        assertTrue(api.requests.none { it.contains("doc-2") })
+    }
+
     @Test fun aPendingOrBlockedPhotoIsNeverRequested() {
         val repo = api.repository()
         compose.renderScreen {
@@ -360,5 +388,13 @@ class DocumentImagePreviewTest {
         state.fitWidth()
         assertEquals(2f, state.scale, 0f)
         assertEquals(Offset.Zero, state.offset)
+    }
+
+    @Test fun aLongScreenshotStillReachesTheFullWidth() {
+        val state = ZoomState().apply { measure(viewport = IntSize(1000, 2000), content = IntSize(1000, 20_000)) }
+        state.fitWidth()
+        assertEquals(10f, state.scale, 0f)
+        state.transform(2f)
+        assertEquals(10f, state.scale, 0f)
     }
 }

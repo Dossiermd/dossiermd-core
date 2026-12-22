@@ -58,7 +58,7 @@ private const val ZOOM_DISMISS_DISTANCE_DP = 96f
 private const val ZOOM_VERTICAL_DOMINANCE = 1.25f
 
 /** Scale and pan of content drawn whole ([ContentScale.Fit]) in the viewport at 1×. Scale stays in
- *  1..[ZOOM_MAX_SCALE], and a pan stops at the content's edge, so it can never leave the screen. */
+ *  1..[maxScale], and a pan stops at the content's edge, so it can never leave the screen. */
 @Stable
 internal class ZoomState {
     var scale by mutableStateOf(1f)
@@ -71,19 +71,23 @@ internal class ZoomState {
     /** The scale at which the content is as wide as the viewport. */
     val fitWidthScale: Float
         get() = if (viewport.width <= 0 || viewport.height <= 0 || content.width <= 0 || content.height <= 0) 1f
-        else (viewport.width.toFloat() * content.height / (viewport.height.toFloat() * content.width)).coerceIn(1f, ZOOM_MAX_SCALE)
+        else (viewport.width.toFloat() * content.height / (viewport.height.toFloat() * content.width)).coerceAtLeast(1f)
+
+    /** A long narrow image, such as a tall screenshot, may need more than [ZOOM_MAX_SCALE] to fill the width. */
+    val maxScale: Float get() = maxOf(ZOOM_MAX_SCALE, fitWidthScale)
 
     val isFitWidth: Boolean get() = abs(scale - fitWidthScale) <= ZOOM_SCALE_EPSILON
 
     fun measure(viewport: IntSize = this.viewport, content: IntSize = this.content) {
         this.viewport = viewport
         this.content = content
+        scale = scale.coerceAtMost(maxScale)
         offset = clamped(offset, scale)
     }
 
     /** Zoom about the viewport's centre, then move by [pan]. */
     fun transform(zoom: Float, pan: Offset = Offset.Zero) {
-        val next = (scale * zoom).coerceIn(1f, ZOOM_MAX_SCALE)
+        val next = (scale * zoom).coerceIn(1f, maxScale)
         offset = clamped(offset * (next / scale) + pan, next)
         scale = next
     }
@@ -253,7 +257,7 @@ internal fun ZoomControls(state: ZoomState) {
             style = MaterialTheme.typography.bodyMedium,
             modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
         )
-        ViewerIconButton(Icons.Outlined.ZoomIn, "Zoom in", state.scale < ZOOM_MAX_SCALE) { state.transform(ZOOM_BUTTON_STEP) }
+        ViewerIconButton(Icons.Outlined.ZoomIn, "Zoom in", state.scale < state.maxScale) { state.transform(ZOOM_BUTTON_STEP) }
         ViewerIconButton(Icons.Outlined.FitScreen, "Fit width", !state.isFitWidth || state.offset != Offset.Zero) { state.fitWidth() }
     }
 }

@@ -1455,6 +1455,28 @@ class InboxScreenTest {
         assertFalse(api.requests.any { it.startsWith("POST ") })
     }
 
+    @Test fun turningThePhoneKeepsAnOpenAttachment() {
+        setupDetail(detail(parts = """[{"part_id":"part-1","filename":"fixture.pdf","content_type":"application/pdf","kind":"attachment","size":10}]"""))
+        val repo = api.repository()
+        val reads = java.util.concurrent.atomic.AtomicInteger()
+        repo.rebindApi(object : com.dossiermd.data.ApiService by repo.rawApi {
+            override suspend fun inboxPart(familyId: String, itemId: String, partId: String): okhttp3.ResponseBody {
+                reads.incrementAndGet()
+                return "<p>fixture</p>".toByteArray().toResponseBody("text/html".toMediaType())
+            }
+        })
+        val restoration = androidx.compose.ui.test.junit4.StateRestorationTester(compose)
+        restoration.setContent { com.dossiermd.ui.theme.DossierMDTheme { com.dossiermd.ui.InboxItemScreen(repo, session(), "item-1", {}) } }
+        compose.awaitText("fixture.pdf")
+        compose.onNodeWithText("fixture.pdf", substring = false).performScrollTo().performClick()
+        compose.awaitUiWithFrames { compose.countOf("Retry preview") > 0 }
+
+        restoration.emulateSavedInstanceStateRestore()
+        compose.awaitUiWithFrames { reads.get() == 2 && compose.countOf("Save or share original") > 0 }
+        compose.onNodeWithText("Close", substring = false).performClick()
+        compose.awaitUiWithFrames { compose.countOf("Save or share original") == 0 }
+    }
+
     @Test fun fixRoundRealtime404CancelsPendingPreview() {
         setupDetail(detail(parts = """[{"part_id":"part-1","filename":"fixture.pdf","content_type":"application/pdf","kind":"attachment","size":10}]"""))
         val repo = api.repository()
