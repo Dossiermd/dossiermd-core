@@ -34,8 +34,7 @@ internal fun blockedReminders(context: Context): BlockedReminders {
     val appOff = !manager.areNotificationsEnabled()
     fun off(id: String): Boolean {
         val channel = manager.getNotificationChannel(id) ?: return appOff
-        return appOff || channel.importance == NotificationManager.IMPORTANCE_NONE ||
-            channel.group?.let { manager.getNotificationChannelGroup(it) }?.isBlocked == true
+        return appOff || channel.importance == NotificationManager.IMPORTANCE_NONE
     }
     return BlockedReminders(off(CHANNEL_MEDICATION), off(CHANNEL_REMINDERS))
 }
