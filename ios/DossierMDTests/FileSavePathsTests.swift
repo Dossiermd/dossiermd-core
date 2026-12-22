@@ -106,17 +106,20 @@ final class FileSavePathsTests: XCTestCase {
             share.window.rootViewController = root
             share.front = true
             try await share.start().value
-            let sheet = try XCTUnwrap(root.presentedViewController as? FileShareSheet)
             XCTAssertNil(sharePresenter(over: share.scene), "one sheet at a time")
             if opened {
-                for _ in 0..<100 where sheet.isBeingPresented { try await Task.sleep(nanoseconds: 50_000_000) }
-                XCTAssertFalse(sheet.isBeingPresented)
+                try await wait { root.presentedViewController is FileShareSheet && FileShareSheet.opening == nil }
+                XCTAssertNil(sharePresenter(over: share.scene), "one sheet at a time")
             }
             share.tokens.clearMemory() // what the app lock does
-            for _ in 0..<100 where root.presentedViewController != nil { try await Task.sleep(nanoseconds: 50_000_000) }
-            XCTAssertNil(root.presentedViewController)
+            try await wait { sharePresenter(over: share.scene) === root }
             XCTAssertFalse(FileManager.default.fileExists(atPath: share.target.path))
         }
+    }
+
+    @MainActor private func wait(line: UInt = #line, until done: () -> Bool) async throws {
+        for _ in 0..<200 where !done() { try await Task.sleep(nanoseconds: 50_000_000) }
+        XCTAssertTrue(done(), line: line)
     }
 
     @MainActor func testAFinishedDownloadWaitsForAnOpenPrompt() async throws {
@@ -133,9 +136,9 @@ final class FileSavePathsTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: share.target.path))
         root.dismiss(animated: false)
         try await download.value
-        XCTAssertTrue(root.presentedViewController is FileShareSheet)
+        try await wait { root.presentedViewController is FileShareSheet }
         share.tokens.clearMemory()
-        for _ in 0..<100 where root.presentedViewController != nil { try await Task.sleep(nanoseconds: 50_000_000) }
+        try await wait { sharePresenter(over: share.scene) === root }
     }
 
     @MainActor func testNoSceneIsSharedOverBeforeTheLockIsDecided() {

@@ -507,13 +507,17 @@ func activeScene() -> UIWindowScene? {
 /// with it when that closes, unseen and with its file left behind.
 @MainActor
 func sharePresenter(over scene: UIWindowScene?) -> UIViewController? {
-    guard let root = scene?.keyWindow?.rootViewController, root.presentedViewController == nil else { return nil }
+    guard FileShareSheet.opening == nil,
+          let root = scene?.keyWindow?.rootViewController, root.presentedViewController == nil else { return nil }
     return root
 }
 
 /// The system share sheet for one of the app's own files. It is opened through UIKit, so the lock
 /// screen would appear underneath it: it closes itself when its session locks or ends.
 final class FileShareSheet: UIActivityViewController {
+    /// The sheet on its way up: iOS sets `presentedViewController` for it only some time after
+    /// `present`. Weak, so a sheet that never comes up blocks nothing.
+    fileprivate(set) static weak var opening: FileShareSheet?
     fileprivate var boundary: AnyCancellable?
     private var ended = false
 
@@ -525,6 +529,7 @@ final class FileShareSheet: UIActivityViewController {
     // UIKit ignores a dismissal while the sheet is still opening.
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
+        if Self.opening === self { Self.opening = nil }
         if ended { end() }
     }
 }
@@ -549,6 +554,7 @@ func presentShareSheet(url: URL, over root: UIViewController, tokens: TokenStore
         popover.sourceRect = CGRect(x: root.view.bounds.midX, y: root.view.bounds.midY, width: 0, height: 0)
         popover.permittedArrowDirections = []
     }
+    FileShareSheet.opening = controller
     root.present(controller, animated: true)
 }
 
