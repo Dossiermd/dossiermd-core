@@ -4,8 +4,8 @@ An operator had one passkey at most. Now each has its own name, the per-operator
 becomes a plain index, and the challenge and receipt checks admit the operator's own account
 changes: a new password, and adding or removing a passkey.
 
-Revision ID: 0005_operator_passkeys
-Revises: 0004_connector_deletions
+Revision ID: 0006_operator_passkeys
+Revises: 0005_report_schedule_failures
 Create Date: 2026-12-22
 """
 
@@ -13,8 +13,8 @@ from __future__ import annotations
 
 from alembic import op
 
-revision = "0005_operator_passkeys"
-down_revision = "0004_connector_deletions"
+revision = "0006_operator_passkeys"
+down_revision = "0005_report_schedule_failures"
 branch_labels = None
 depends_on = None
 
