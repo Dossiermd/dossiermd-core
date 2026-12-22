@@ -110,7 +110,7 @@ from app.security.envelope import (
 )
 from app.security.field_aad import field_aad
 from app.security.key_commitment import commit_private, commit_standard
-from app.security.kms import KMS, KMSBusy, get_kms, is_integrity_failure
+from app.security.kms import KMS, KMSBusy, VaultKMS, get_kms, is_integrity_failure
 from app.security.kms_preparation import OperatorPacer
 from app.security.locks import (
     _LEASES,
@@ -1390,12 +1390,18 @@ async def _unwrap_or_none(
     # longer). Reject truncation before a remote KMS call.
     if len(wrapped) < 12:
         return None
+    if isinstance(kms, VaultKMS) and not wrapped.isascii():
+        return None  # Vault's own wraps are ASCII; it can't be offered any other
     try:
         return bytes(await _call(pacer, partial(kms.unwrap_async, wrapped, **context)))
     except Exception as exc:
         if not is_integrity_failure(exc):
             raise
         return None
+
+
+async def opens_wrap(kms: KMS, wrapped: bytes, *, aad: bytes) -> bool:
+    return await _unwrap_or_none(kms, None, wrapped, aad=aad) is not None
 
 
 async def _totp_snapshot(session: AsyncSession) -> _Snapshot:
@@ -1652,9 +1658,9 @@ async def rewrap_all(
     credential that opens under neither key without ``accept_skipped``, stops the change
     before anything is saved. Family DEKs then commit individually and resume on retry. The
     prepared values are applied in the one remaining transaction with zero KMS calls; the
-    caller commits it, then swaps ``DM_MASTER_KEY`` and restarts. Keep ingress and workers stopped and retain
-    both keys until completion. Returns per-kind counts: ``skipped`` opens under neither key and
-    is left as it is; what an earlier run moved is not counted."""
+    caller commits it, then swaps ``DM_MASTER_KEY`` and restarts. Keep ingress and workers
+    stopped and retain both keys until completion. Returns per-kind counts: ``skipped`` opens
+    under neither key and is left as it is; what an earlier run moved is not counted."""
     totp = await _prepare_totp(session, old_kms, new_kms, pacer)
     inbound = await _prepare_inbound(session, old_kms, new_kms, pacer)
     integ_snapshot, integ_values, integ_skipped = await _prepare_integrations(

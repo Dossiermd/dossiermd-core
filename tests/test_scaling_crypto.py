@@ -559,6 +559,7 @@ async def test_rewrap_master_refuses_credentials_neither_key_opens(monkeypatch, 
     import app.db as _db
     import app.security.kms as kms_mod
     from app import cli
+    from app.config import get_settings
     from app.security.kms import LocalKMS
 
     await _register(client, "skipped@example.com")
@@ -592,6 +593,15 @@ async def test_rewrap_master_refuses_credentials_neither_key_opens(monkeypatch, 
     assert '{"totp_skipped": 1}' in (err := capsys.readouterr().err) and "Done" not in err
     assert await stored() == (before, lost)
     assert families and await family_wraps() == families
+
+    # The current key as the "new" one would rotate nothing and look like success.
+    same = base64.b64encode(get_settings().master_key_bytes()).decode()
+    with pytest.raises(SystemExit):
+        await cli._rewrap_master(
+            cli.build_parser().parse_args(["rewrap-master", "--new-key", same, "--accept-skipped"])
+        )
+    assert "the new key is the current key" in capsys.readouterr().err
+    assert await stored() == (before, lost)
 
     await cli._rewrap_master(cli.build_parser().parse_args([*command, "--accept-skipped"]))
     assert "Done" in capsys.readouterr().err
