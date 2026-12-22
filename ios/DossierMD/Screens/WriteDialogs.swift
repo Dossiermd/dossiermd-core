@@ -16,7 +16,6 @@ private func label(_ value: String) -> String {
 }
 
 fileprivate extension String {
-    var trimmed: String { trimmingCharacters(in: .whitespacesAndNewlines) }
     /// Kotlin `.trim().ifBlank { null }`.
     var blankToNil: String? {
         let t = trimmed
@@ -933,16 +932,18 @@ struct AddRecordDialog: View {
     private var repairDirty: Bool {
         guard let existing else { return false }
         let d = existing.details ?? [:]
-        return selection.concept != nil ||
-            dates != recordFormState(existing) || onset != onsetFormState(existing) ||
-            [type, title, bodyText, endedOn, inheritance, dose, frequency, route, intakeTiming,
-             reaction, severity, pattern, surgeon, facility, bodySite, outcome, followUp, injury] !=
-            [existing.record_type, existing.title, existing.body ?? "", existing.ended_on ?? "",
-             existing.inheritance_pattern ?? "unknown", d["dose"] ?? "", d["frequency"] ?? "", d["route"] ?? "",
-             d["intake_timing"] ?? "", d["reaction"] ?? "", d["severity"] ?? "", d["pattern"] ?? "",
-             d["surgeon"] ?? "", d["facility"] ?? "", d["body_site"] ?? "", d["outcome"] ?? "", d["follow_up"] ?? "", d["injury"] ?? ""] ||
-            [ongoing, hereditary, keepPrivate == true, erVisit] !=
-            [existing.ended_on == nil, existing.is_hereditary, existing.exclude_from_processing, d["er_visit"] == "true"]
+        // Typed locals: as one expression this did not type-check in reasonable time.
+        let fields: [String] = [type, title, bodyText, endedOn, inheritance, dose, frequency, route, intakeTiming,
+                                reaction, severity, pattern, surgeon, facility, bodySite, outcome, followUp, injury]
+        let saved: [String] = [existing.record_type, existing.title, existing.body ?? "", existing.ended_on ?? "",
+                               existing.inheritance_pattern ?? "unknown", d["dose"] ?? "", d["frequency"] ?? "", d["route"] ?? "",
+                               d["intake_timing"] ?? "", d["reaction"] ?? "", d["severity"] ?? "", d["pattern"] ?? "",
+                               d["surgeon"] ?? "", d["facility"] ?? "", d["body_site"] ?? "", d["outcome"] ?? "", d["follow_up"] ?? "", d["injury"] ?? ""]
+        let flags: [Bool?] = [ongoing, hereditary, keepPrivate == true, erVisit]
+        let savedFlags: [Bool?] = [existing.ended_on == nil, existing.is_hereditary, existing.exclude_from_processing, d["er_visit"] == "true"]
+        if selection.concept != nil { return true }
+        if dates != recordFormState(existing) || onset != onsetFormState(existing) { return true }
+        return fields != saved || flags != savedFlags
     }
 
     private func repair() {

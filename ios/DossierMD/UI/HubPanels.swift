@@ -566,7 +566,7 @@ struct TriggersPanel: View {
         }
         // A person switch hides the one-tap attack and the reminder attempt (CreateSubmitStore);
         // returning restores them. The session boundary erases them in the store.
-        .retainsCreateSubmit(owner: episodeOwner, row: Self.oneTapRow) { _ in retainedCheckinPack = nil; savedCapture = nil }
+        .retainsCreateSubmit(owner: episodeOwner, row: Self.oneTapRow, onShow: { _ in retainedCheckinPack = nil; savedCapture = nil })
         .retainsCreateSubmit(owner: reminderOwner, row: Self.reminderRow)
         .onReceive(NotificationCenter.default.publisher(for: TokenStore.sessionBoundaryChanged, object: repo.tokens).receive(on: DispatchQueue.main)) { _ in
             retainedCheckinPack = nil; savedCapture = nil; checkinOpen = false

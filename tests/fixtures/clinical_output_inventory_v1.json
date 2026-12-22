@@ -1604,7 +1604,7 @@
       },
       {
        "path": "ios/DossierMD/Screens/MeasurementsScreen.swift",
-       "owner": "MeasurementsScreen.resolvedContent",
+       "owner": "MeasurementsScreen.resolvedContent.policyRange",
        "kind": "field",
        "callee": "resolved_range",
        "ordinal": 1
@@ -2267,7 +2267,7 @@
       },
       {
        "path": "ios/DossierMD/Screens/PersonSections.swift",
-       "owner": "MeasurementsBody.body",
+       "owner": "MeasurementsBody.body.policyRange",
        "kind": "field",
        "callee": "resolved_range",
        "ordinal": 1
