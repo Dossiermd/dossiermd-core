@@ -1287,12 +1287,15 @@ private struct DayEditorCard: View {
     // late answer ever overwrites a choice. TWIN: Android `chosenPrivacy ?: seed ?: defaultPrivate ?: true`.
     @State private var chosenPrivacy: Bool?
     private var keepPrivate: Bool {
-        chosenPrivacy ?? draft?.exclude_from_processing ?? (landed != nil ? current : shownDay)?.exclude_from_processing
+        chosenPrivacy ?? draft?.exclude_from_processing ?? dayShown?.exclude_from_processing
             ?? defaultPrivate ?? true
     }
     // The day as the last landed read showed it. While the day reloads `current` is nil, so a
     // saved private day keeps showing (and saving) private instead of falling to the default.
     @State private var shownDay: CycleLogOut?
+    /// The stored day this editor shows: the landed read's, else (while the day reloads) the last
+    /// one shown. Whether the day exists, and its privacy, follow it.
+    private var dayShown: CycleLogOut? { landed != nil ? current : shownDay }
     // The saved day's revision this editor was seeded from (nil: none was saved). It moves only
     // with `followLandedRead`, so a newer day read under typed input never lends it its revision.
     @State private var revision: String?
@@ -1364,16 +1367,16 @@ private struct DayEditorCard: View {
     // Offline before any read: a new day saves private (the fallback) and the server refuses it
     // as create-only if the day was saved elsewhere.
     private var privacyReady: Bool {
-        chosenPrivacy != nil || current != nil || shownDay != nil || draft != nil || defaultPrivate != nil ||
+        chosenPrivacy != nil || dayShown != nil || draft != nil || defaultPrivate != nil ||
             (offlineState.offline && landed == nil)
     }
 
-    /// The fields the person types, as seeded. Privacy is not one of them: it is derived, and a
-    /// choice made before the read landed stays on top of the saved day.
+    /// Nothing typed or chosen since seeding. Privacy is derived, so it counts once chosen (as on
+    /// Android): a choice then keeps the old revision unless the landed day shows it.
     private var untouched: Bool {
         var now = fieldsNow, seeded = seededFields
         now.keepPrivate = false; seeded.keepPrivate = false
-        return now == seeded
+        return chosenPrivacy == nil && now == seeded
     }
 
     private var fieldsNow: DayFields {
@@ -1463,9 +1466,11 @@ private struct DayEditorCard: View {
                 // "Keep private" — the same Tier-2 opt-out medications have. A private day is
                 // filtered from the physician report, the caregiver digest and the assistant's
                 // context; it still rides your own archive.
-                // Chosen only once the day's read has landed, so a choice never lands on a stored
-                // day the person had not seen (the lock the medication form has too).
-                ToggleRow(label: "Keep this day private", checked: keepPrivate, enabled: landed != nil) { chosenPrivacy = $0 }
+                // Chosen once the day's read has landed, so a choice never lands on a stored day
+                // the person had not seen (the lock the medication form has too). Offline with no
+                // day shown it is open: a new day there saves create-only.
+                ToggleRow(label: "Keep this day private", checked: keepPrivate,
+                          enabled: landed != nil || (offlineState.offline && shownDay == nil)) { chosenPrivacy = $0 }
                 if !privacyReady {
                     MutedText(privacyFailed ? "Couldn't load the privacy default. Choose privacy for this day or retry."
                         : "Loading privacy default. You can choose privacy for this day.")
@@ -1487,9 +1492,9 @@ private struct DayEditorCard: View {
                         .font(.footnote)
                         .foregroundStyle(Color.brandDestructive)
                 }
-                if queuedDay { MutedText(CYCLE_DAY_SENDING) } else if current != nil && offlineState.offline { MutedText("Connect to update or delete an existing cycle day.") }
+                if queuedDay { MutedText(CYCLE_DAY_SENDING) } else if dayShown != nil && offlineState.offline { MutedText("Connect to update or delete an existing cycle day.") }
                 HStack(spacing: 8) {
-                    Button(saving ? "Saving…" : current != nil ? "Update day" : "Save day") {
+                    Button(saving ? "Saving…" : dayShown != nil ? "Update day" : "Save day") {
                         let trimmedNotes = notes.trimmingCharacters(in: .whitespacesAndNewlines)
                         onSave(
                             CycleLogCreate(
@@ -1511,7 +1516,7 @@ private struct DayEditorCard: View {
                         )
                     }
                     .buttonStyle(.borderedProminent)
-                    .disabled(saving || (!bbt.isBlank && parseNumber(bbt) == nil) || queuedDay || (landed == nil && !offlineState.offline) || !privacyReady || !cycleDaySubmitAllowed(current != nil, offlineState.offline))
+                    .disabled(saving || (!bbt.isBlank && parseNumber(bbt) == nil) || queuedDay || (landed == nil && !offlineState.offline) || !privacyReady || !cycleDaySubmitAllowed(dayShown != nil, offlineState.offline))
                     if current != nil {
                         Button("Clear this day") { confirmClear = true }
                             .font(.subheadline)
