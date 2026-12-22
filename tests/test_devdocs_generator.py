@@ -504,7 +504,8 @@ def test_published_images_are_the_releases(answers: dict[str, str]) -> None:
     assert IMAGES_FROM_MAP in commands, "the published images are not taken from the map"
     written = set(_images_from_map())
     for service, spec in _yaml(COMPOSE)["services"].items():
-        variable = re.match(r"\$\{(DM_IMAGE_\w+)", spec["image"])
+        # A service that `extends` another (the restore job) has no image of its own.
+        variable = re.match(r"\$\{(DM_IMAGE_\w+)", spec.get("image", ""))
         if variable:
             assert variable.group(1) in written, f"{service} would be built: no {variable.group(1)}"
 

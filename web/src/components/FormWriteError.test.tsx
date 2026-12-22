@@ -94,7 +94,7 @@ it("shows queued status and suppresses Retry for parked attempts", () => {
 
 
 it.each([404, 409])("confirms history review before resetting a spent %s attempt without sending", async (status) => {
-  const send = vi.fn().mockRejectedValue({ status });
+  const send = vi.fn().mockRejectedValue({ status, isApiResponse: true });
   function Form() {
     const write = useFormWrite({ owner: { epoch: 1, userId: "u", familyId: "f", subjectId: "m", endpoint: "events" }, send });
     return <><button disabled={write.editsLocked} onClick={() => void write.submit({ title: "Appointment" })}>Save</button>

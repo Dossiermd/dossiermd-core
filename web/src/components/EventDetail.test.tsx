@@ -25,7 +25,7 @@ vi.mock("@/lib/api", async importOriginal => ({
   sessionEpoch: () => 0,
   LOCAL_PHI_CLEARED_EVENT: "dossiermd:local-phi-cleared",
   ApiError: class ApiError extends Error {
-    constructor(public status: number, message: string) { super(message); }
+    constructor(public status: number, message: string, public detail?: unknown, public isApiResponse = false) { super(message); }
   },
   api: {
     resolveEvent: state.resolveEvent,
@@ -517,7 +517,7 @@ it("deletes an expired pending resolve so a reviewed new attempt can proceed", a
 });
 
 it("requires review before starting a new resolve and sends only after a fresh action", async () => {
-  state.resolveEvent.mockRejectedValueOnce(new ApiError(409, "spent")).mockResolvedValue({ id: "reviewed-event" });
+  state.resolveEvent.mockRejectedValueOnce(new ApiError(409, "spent", undefined, true)).mockResolvedValue({ id: "reviewed-event" });
   renderBody(event({ id: "reviewed-event" }));
   fireEvent.click(screen.getByRole("button", { name: /mark done/i }));
   await screen.findByRole("alert");

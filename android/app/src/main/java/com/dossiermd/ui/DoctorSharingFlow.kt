@@ -50,6 +50,7 @@ import com.dossiermd.data.Session
 import com.dossiermd.data.offline.OfflinePolicy
 import com.dossiermd.ui.design.FormDialog
 import com.dossiermd.ui.design.SectionReadError
+import com.dossiermd.ui.design.sectionReadError
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
@@ -221,6 +222,7 @@ private fun DoctorSharingFlowBody(
     // --- Person -------------------------------------------------------------------------------
     var membersRetry by remember { mutableStateOf(0) }
     val membersState by load(listOf(fid, membersRetry)) { documentsOwnedRequest(onReadFailure) { repo.api.members(fid) } }
+    // Read-safe: who is on screen; the screen shows its own error when people fail to load.
     val roster = membersState?.getOrNull().orEmpty().filter { it.linked_unit_name == null }
     // The preset's person is preselected only while it is in the current roster; Sharing passes
     // no preset, so nothing is chosen until the person picks.
@@ -247,10 +249,12 @@ private fun DoctorSharingFlowBody(
     }
     var expiryDays by remember { mutableStateOf("14") }
     val expiry = expiryDays.toIntOrNull()?.coerceIn(1, 365) ?: 14
-    val records by featureLoad(session, emptyList(), listOf(memberId, hubOnly)) {
+    var recordsRetry by remember { mutableStateOf(0) }
+    val records by featureLoad(session, emptyList(), listOf(memberId, hubOnly, recordsRetry)) {
         if (memberId == null || hubOnly) emptyList()
         else documentsOwnedRequest(onReadFailure) { repo.api.records(fid, memberId) }
     }
+    // Read-safe: a failed read shows an error where the condition filter would be.
     val conditions = records?.getOrNull().orEmpty().filter { it.record_type == "condition" }
     // Effective scope: a preset condition that is not this person's condition is never sent.
     val effectiveConditions = if (records?.isSuccess == true) conditionIds.filter { id -> conditions.any { it.id == id } }.toSet()
@@ -580,6 +584,10 @@ private fun DoctorSharingFlowBody(
                                 }
                             }
                             if (cycleIncluded) CycleShareAcknowledgment(cycleAck) { cycleAck = it }
+                            // Without the list there is no way to share less, so its absence is said.
+                            if (records?.isFailure == true) {
+                                SectionReadError(sectionReadError("this person's conditions"), onRetry = { recordsRetry++ })
+                            }
                             if (conditions.isNotEmpty()) {
                                 MutedText("Limit to conditions (optional)")
                                 MutedText(
@@ -685,6 +693,7 @@ private fun DoctorSharingFlowBody(
                 if (memberId != null) {
                     // Existing links stay manageable on every step, whatever the hold.
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    // Read-safe: the header claims active links only when some were read.
                     MutedText(activeLinksHeader(links?.getOrNull().orEmpty().any { it.revoked_at == null && it.can_revoke != false }))
                     ListState(links, empty = "No active links.") { list ->
                         list.filter { it.revoked_at == null }.forEach { link ->

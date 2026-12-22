@@ -54,6 +54,7 @@ private fun PeopleDirectory(
     val notifications by load(fid to refresh) { vm.repo.api.notifications(fid) }
     var selected by rememberSaveable(fid) { mutableStateOf<String?>(null) }
     val twoPane = isTwoPane()
+    // Read-safe: the list shows its own read state.
     val people = members?.getOrNull().orEmpty()
     val unread = notifications?.getOrNull()?.filter { !it.read }
     val rosterResolved = members?.isSuccess == true
