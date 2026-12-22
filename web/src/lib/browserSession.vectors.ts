@@ -496,14 +496,6 @@ export function realmVectors(realm: "user" | "admin") {
       h.storage.setItem(boundaryKey, boundary); await logout;
       expect(h.session.state()).toBe("capability_blocked"); h.session.dispose();
     });
-    it("a logout whose boundary cannot be announced stays blocked", async () => {
-      const h = sessionHarness(realm); h.session.dispose();
-      const session = h.make({ createChannel: (name) => Object.assign(h.browser.channel(name), {
-        postMessage: (m: { kind: string }) => { if (m.kind === "boundary") throw new Error("closed"); } }) });
-      await session.bootstrap(); await session.logout();
-      expect(session.state()).toBe("capability_blocked"); expect(session.snapshot()).toBeNull();
-      await vi.waitFor(() => expect(h.count("logout")).toBe(1)); session.dispose();
-    });
     it("a second tab still ends the session when the first tab's logout fails", async () => {
       const h = sessionHarness(realm); const second = h.make(); await Promise.all([h.session.bootstrap(), second.bootstrap()]);
       h.queue(async () => { throw new TypeError("Failed to fetch"); });

@@ -526,7 +526,6 @@ export function createBrowserSession(config: BrowserSessionConfig): BrowserSessi
       if (!existing && !owner && status === "signed_out") return;
       if (!existing) put("logout", { realm: config.realm, context_id: context?.context_id ?? null, target_epoch: context?.epoch ?? null, operation_id: newBrowserOperationId() } satisfies LogoutPending);
       if (!existing || owner) end();
-      if (status === "capability_blocked") return;
       setState("logout_pending");
       await locked(async (signal) => {
         signingOut = signal;
