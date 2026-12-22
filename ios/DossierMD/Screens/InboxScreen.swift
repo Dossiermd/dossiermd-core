@@ -416,8 +416,7 @@ private struct InboxListContent: View {
             case .loading:
                 ProgressView().controlSize(.small)
             case .failed:
-                MutedText("Couldn't load — pull again later.")
-                Button("Retry") { retryRead { InboxRefresh.shared.bump() } }
+                SectionReadError("your Inbox") { InboxRefresh.shared.bump() }
             case .loaded(let list):
                 if list.isEmpty {
                     EmptyState(
@@ -528,8 +527,8 @@ private struct InboxItemContent: View {
                 case .loading:
                     ProgressView().controlSize(.small)
                 case .failed:
-                    MutedText(missing ? "This email is no longer in your Inbox." : "Couldn't load — pull again later.")
-                    if !missing { Button("Retry") { retryRead { refresh += 1 } } }
+                    if missing { MutedText("This email is no longer in your Inbox.") }
+                    else { SectionReadError("this email") { refresh += 1 } }
                     if let error { WriteErrorText(message: error) }
                 case .loaded(let d):
                     content(d)
@@ -735,8 +734,7 @@ private struct InboxItemContent: View {
             switch members {
             case .loading: ProgressView().controlSize(.small)
             case .failed:
-                MutedText("Couldn't load — pull again later.")
-                Button("Retry") { retryRead { rosterRefresh += 1 } }
+                SectionReadError("the people in this family") { rosterRefresh += 1 }
             case .loaded:
                 ChipRow(options: people.map { ($0.id, $0.display_name) }, selected: itemState.memberId) {
                     itemState.memberId = $0
@@ -788,8 +786,7 @@ private struct InboxItemContent: View {
         if usage.isLoading {
             ProgressView().controlSize(.small)
         } else if usage.error != nil {
-            MutedText("Couldn't load — pull again later.")
-            Button("Retry") { retryRead { rosterRefresh += 1 } }
+            SectionReadError("this family's privacy setting") { rosterRefresh += 1 }
         }
         if editable {
             Button { file(d) } label: { Text("File").frame(maxWidth: .infinity) }
