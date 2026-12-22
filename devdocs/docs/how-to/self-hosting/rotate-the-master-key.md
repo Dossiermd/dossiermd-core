@@ -115,9 +115,10 @@ the `kms` container only.
    If the command finished but you didn't see the result, run it again with the same
    new key. Everything is already moved, so every count is 0.
 
-4. If the command says that some credentials open under neither key, do not change `.env`. If you
-   ran it earlier with a different new key, run it again with that one. Otherwise they didn't work
-   before either: run it again with `--accept-skipped`. Afterwards, sign in to that connector
+4. If the command says that some credentials open under neither key, it has changed nothing. If you
+   ran it earlier with a different new key, run it again with that one. Otherwise run it again with
+   `--accept-skipped`: they were already unreadable, or are authenticator secrets stored before
+   those were encrypted, which keep working. To replace an unreadable one, sign in to that connector
    again, make a new Email-in address, or set up the authenticator app again.
 
 ## 5. Switch to the new key

@@ -577,6 +577,12 @@ async def test_rewrap_master_refuses_credentials_neither_key_opens(monkeypatch, 
             user = await s.get(User, uid)
             return user.totp_secret, user.totp_pending_secret
 
+    async def family_wraps():
+        async with _db.SessionLocal() as s:
+            return list(await s.scalars(select(FamilyKey.wrapped_dek)))
+
+    families = await family_wraps()
+
     monkeypatch.setattr(cli, "SessionLocal", _db.SessionLocal)
     new_key = os.urandom(32)
     command = ["rewrap-master", "--new-key", base64.b64encode(new_key).decode()]
@@ -585,6 +591,7 @@ async def test_rewrap_master_refuses_credentials_neither_key_opens(monkeypatch, 
     assert stopped.value.code == 1
     assert '{"totp_skipped": 1}' in (err := capsys.readouterr().err) and "Done" not in err
     assert await stored() == (before, lost)
+    assert families and await family_wraps() == families
 
     await cli._rewrap_master(cli.build_parser().parse_args([*command, "--accept-skipped"]))
     assert "Done" in capsys.readouterr().err

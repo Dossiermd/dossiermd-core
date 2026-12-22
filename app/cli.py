@@ -1729,7 +1729,7 @@ async def _rewrap_master(args: argparse.Namespace) -> None:
     Stop ingress and workers first. Run while DM_MASTER_KEY is still the OLD key, then
     swap to the NEW key and restart only after the entire command succeeds."""
     from app.security.kms import LocalKMS, get_kms, master_key_from_string
-    from app.security.rotation import rewrap_all
+    from app.security.rotation import SkippedCredentials, rewrap_all
 
     raw = args.new_key
     if raw.startswith("@"):  # read the key from a file rather than the argv/shell history
@@ -1753,18 +1753,23 @@ async def _rewrap_master(args: argparse.Namespace) -> None:
             raise SystemExit(1)
         # A busy key service is waited out with no transaction or lock held, up to
         # the one-hour preparation deadline; only then does the command fail (exit 1).
-        counts = await rewrap_all(session, old_kms, new_kms, pacer=OperatorPacer())
-        skipped = {k: n for k, n in counts.items() if k.endswith("_skipped") and n}
-        if skipped and not args.accept_skipped:
-            # Nothing but family keys has been saved, so a run with the right key still works.
+        try:
+            counts = await rewrap_all(
+                session,
+                old_kms,
+                new_kms,
+                pacer=OperatorPacer(),
+                accept_skipped=args.accept_skipped,
+            )
+        except SkippedCredentials as refused:
             print(
-                f"error: these open under neither the current key nor the new one: "
-                f"{json.dumps(skipped)}. Do not change DM_MASTER_KEY. If an earlier run used "
-                "another new key, run this again with that key. If they are already unusable, "
-                "run this again with --accept-skipped to leave them as they are.",
+                "error: these open under neither the current key nor the new one: "
+                f"{json.dumps(refused.counts)}. This run changed nothing. If an earlier run used "
+                "another new key, run this again with that key. Otherwise run this again with "
+                "--accept-skipped to leave them as they are.",
                 file=sys.stderr,
             )
-            raise SystemExit(1)
+            raise SystemExit(1) from None
         await session.commit()  # Remaining TOTP/address-token transaction.
     print(json.dumps(counts, indent=2))
     print(
@@ -2223,7 +2228,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_rewrap.add_argument(
         "--accept-skipped",
         action="store_true",
-        help="finish although some credentials open under neither key; they stay unusable",
+        help="finish although some credentials open under neither key; they are left as they are",
     )
 
     p_rotate = sub.add_parser(

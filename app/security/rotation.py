@@ -1392,8 +1392,6 @@ async def _unwrap_or_none(
         return None
     try:
         return bytes(await _call(pacer, partial(kms.unwrap_async, wrapped, **context)))
-    except UnicodeDecodeError:
-        return None  # a binary wrap offered to Vault, whose own are ASCII
     except Exception as exc:
         if not is_integrity_failure(exc):
             raise
@@ -1629,25 +1627,47 @@ async def _apply_integrations(
         await session.flush()
 
 
+class SkippedCredentials(Exception):
+    """Some credentials open under neither key. Raised before anything is saved."""
+
+    def __init__(self, counts: dict[str, int]) -> None:
+        super().__init__(f"credentials open under neither key: {counts}")
+        self.counts = counts
+
+
 async def rewrap_all(
-    session: AsyncSession, old_kms: KMS, new_kms: KMS, *, pacer: OperatorPacer | None = None
+    session: AsyncSession,
+    old_kms: KMS,
+    new_kms: KMS,
+    *,
+    pacer: OperatorPacer | None = None,
+    accept_skipped: bool = True,
 ) -> dict[str, int]:
     """Rotate the KMS master key: re-wrap EVERYTHING the master key protects — family DEKs
     AND stored TOTP secrets AND Email-in address tokens AND the keys of TNO v3 connector
     credentials — from ``old_kms`` to ``new_kms``. Keys DERIVED from the KHS seed are not
     here: ``rewrap-master`` refuses unless ``DM_KHS_SEED`` pins them.
-    Family DEKs commit individually and resume on retry. TOTP and address tokens are BOTH
-    prepared outside any transaction first (a paced wait never holds a lock), then
-    applied in the one remaining transaction with zero KMS calls; the caller commits it,
-    then swaps ``DM_MASTER_KEY`` and restarts. Keep ingress and workers stopped and retain
+    TOTP secrets, address tokens and connector keys are prepared first, outside any
+    transaction (a paced wait never holds a lock), so a key service that fails on one, or a
+    credential that opens under neither key without ``accept_skipped``, stops the change
+    before anything is saved. Family DEKs then commit individually and resume on retry. The
+    prepared values are applied in the one remaining transaction with zero KMS calls; the
+    caller commits it, then swaps ``DM_MASTER_KEY`` and restarts. Keep ingress and workers stopped and retain
     both keys until completion. Returns per-kind counts: ``skipped`` opens under neither key and
     is left as it is; what an earlier run moved is not counted."""
-    families = await rewrap_all_families(session, old_kms, new_kms, pacer=pacer)
     totp = await _prepare_totp(session, old_kms, new_kms, pacer)
     inbound = await _prepare_inbound(session, old_kms, new_kms, pacer)
     integ_snapshot, integ_values, integ_skipped = await _prepare_integrations(
         session, old_kms, new_kms, pacer
     )
+    skipped = {
+        "totp_skipped": totp.skipped,
+        "inbound_skipped": inbound.skipped,
+        "integrations_skipped": integ_skipped,
+    }
+    if any(skipped.values()) and not accept_skipped:
+        raise SkippedCredentials({kind: count for kind, count in skipped.items() if count})
+    families = await rewrap_all_families(session, old_kms, new_kms, pacer=pacer)
     await _apply_totp(session, totp)
     await _apply_inbound(session, inbound)
     await _apply_integrations(session, integ_snapshot, integ_values)
