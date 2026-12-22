@@ -1392,6 +1392,8 @@ async def _unwrap_or_none(
         return None
     try:
         return bytes(await _call(pacer, partial(kms.unwrap_async, wrapped, **context)))
+    except UnicodeDecodeError:
+        return None  # a binary wrap offered to Vault, whose own are ASCII
     except Exception as exc:
         if not is_integrity_failure(exc):
             raise

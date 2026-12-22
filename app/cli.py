@@ -1754,15 +1754,19 @@ async def _rewrap_master(args: argparse.Namespace) -> None:
         # A busy key service is waited out with no transaction or lock held, up to
         # the one-hour preparation deadline; only then does the command fail (exit 1).
         counts = await rewrap_all(session, old_kms, new_kms, pacer=OperatorPacer())
+        skipped = {k: n for k, n in counts.items() if k.endswith("_skipped") and n}
+        if skipped and not args.accept_skipped:
+            # Nothing but family keys has been saved, so a run with the right key still works.
+            print(
+                f"error: these open under neither the current key nor the new one: "
+                f"{json.dumps(skipped)}. Do not change DM_MASTER_KEY. If an earlier run used "
+                "another new key, run this again with that key. If they are already unusable, "
+                "run this again with --accept-skipped to leave them as they are.",
+                file=sys.stderr,
+            )
+            raise SystemExit(1)
         await session.commit()  # Remaining TOTP/address-token transaction.
     print(json.dumps(counts, indent=2))
-    if any(counts[kind] for kind in ("totp_skipped", "inbound_skipped", "integrations_skipped")):
-        print(
-            "Warning: the skipped credentials open under neither the current key nor this new "
-            "one. If an earlier run used another new key, run this again with that key before "
-            "you change DM_MASTER_KEY.",
-            file=sys.stderr,
-        )
     print(
         "Done. Now set DM_MASTER_KEY to the new key and restart the app/worker.",
         file=sys.stderr,
@@ -2215,6 +2219,11 @@ def build_parser() -> argparse.ArgumentParser:
         required=True,
         dest="new_key",
         help="the NEW 32-byte master key (base64 or hex), or @path to read it from a file",
+    )
+    p_rewrap.add_argument(
+        "--accept-skipped",
+        action="store_true",
+        help="finish although some credentials open under neither key; they stay unusable",
     )
 
     p_rotate = sub.add_parser(

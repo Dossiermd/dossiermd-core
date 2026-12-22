@@ -113,13 +113,12 @@ the `kms` container only.
    same new key. If it says `DM_KHS_SEED` is not set, go back to step 1. Families that are already re-wrapped are checked and skipped.
 
    If the command finished but you didn't see the result, run it again with the same
-   new key. Everything is already moved, so every count is 0 unless a credential opens under
-   neither key.
+   new key. Everything is already moved, so every count is 0.
 
-4. If the command warns about skipped credentials, they open under neither key and were left as they
-   are. If you ran it earlier with a different new key, run it again with that one. Otherwise they
-   didn't work before the change either: sign in to that connector again, or make a new Email-in
-   address.
+4. If the command says that some credentials open under neither key, do not change `.env`. If you
+   ran it earlier with a different new key, run it again with that one. Otherwise they didn't work
+   before either: run it again with `--accept-skipped`. Afterwards, sign in to that connector
+   again, make a new Email-in address, or set up the authenticator app again.
 
 ## 5. Switch to the new key
 
