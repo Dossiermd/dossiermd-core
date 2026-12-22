@@ -4,6 +4,7 @@
 // (src/test/opaqueServer.ts) and each asserts that no password appears in any request sent.
 import { vi } from "vitest";
 vi.unmock("@/lib/api");
+vi.mock("@noble/hashes/argon2.js", () => import("@/test/fastArgon2"));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() } }));
 const unit = vi.hoisted(() => ({ active: { id: "", role: "owner" as string } }));
 vi.mock("@/providers/UnitProvider", () => ({ useUnit: () => ({ activeUnit: unit.active, units: [unit.active] }) }));
