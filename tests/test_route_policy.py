@@ -1496,7 +1496,7 @@ def test_generator_inventory_needs_no_database_or_redis(monkeypatch, capsys):
 
     monkeypatch.setattr(db, "SessionLocal", no_database)
     monkeypatch.setattr(main, "SessionLocal", no_database)
-    monkeypatch.setattr(main, "_open_redis", AsyncMock(side_effect=AssertionError("Redis access")))
+    monkeypatch.setattr(main, "open_redis", AsyncMock(side_effect=AssertionError("Redis access")))
     monkeypatch.setattr(sys, "argv", ["generate_route_policy.py", "--inventory"])
     assert generator.main() == 0
     observed = json.loads(capsys.readouterr().out)["operations"]
@@ -1532,7 +1532,7 @@ async def test_strict_policy_startup_after_sqlite_fixture_keeps_erasure_guard(
     monkeypatch.setattr(ledger, "get_settings", lambda: settings)
     monkeypatch.setattr(db, "SessionLocal", async_sessionmaker(db_session.bind))
     monkeypatch.setattr(main, "engine", SimpleNamespace(dispose=AsyncMock()))
-    monkeypatch.setattr(main, "_open_redis", AsyncMock(return_value=AsyncMock()))
+    monkeypatch.setattr(main, "open_redis", AsyncMock(return_value=AsyncMock()))
     monkeypatch.setattr(main, "_snapshot_loop", AsyncMock())
     # db_session creates tables without running the migrations' startup repairs.
     # Supply their completion metadata while leaving both startup guards real.

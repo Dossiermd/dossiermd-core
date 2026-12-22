@@ -283,7 +283,7 @@ explains this.
    curl -fsS https://app.example.com/api/readyz
    ```
 
-   You see `{"status":"ready"}`. This answer means the API can reach the database and the key
+   You see `{"status":"ready","redis":"ok"}`. This answer means the API can reach the database and the key
    service. With Caddy's own certificate authority, `curl` needs the root certificate: see [Keep
    your installation
    private](keep-your-installation-private.md#3-get-a-certificate-without-opening-a-port).

@@ -23,8 +23,13 @@ the proxy from [Install DossierMD on a server](install-on-a-server.md), they are
 
 When it is not ready, `/readyz` answers `503` with a reason: `database busy`, `restore replay
 incomplete` or `kms unavailable`. [Troubleshooting](troubleshooting.md#checking-health) explains
-each one. The key-service answer is cached for 10 seconds, so a check every minute adds almost no
-load.
+each one. The key-service and Redis answers are cached for 10 seconds, so a check every minute adds
+almost no load.
+
+A `200` answer also carries `redis`, which is `ok` or `degraded`. `degraded` means Redis did not
+answer within a second. The API keeps serving without it, so the status code stays `200`, but live
+updates stop, background jobs wait or run inside requests, and most rate limits are not enforced.
+Alert on the word `degraded` as well if your checker can match text.
 
 To be alerted when the installation is down, point an uptime checker that runs somewhere other than
 your server at:

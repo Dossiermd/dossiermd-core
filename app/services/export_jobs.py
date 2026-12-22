@@ -24,7 +24,7 @@ from typing import IO, Any
 
 from cryptography.exceptions import InvalidTag
 from fastapi import HTTPException
-from sqlalchemy import and_, or_, select
+from sqlalchemy import and_, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import undefer
 
@@ -595,39 +595,42 @@ async def run_export_job(
     redis: Any = None,
     authority_sessions: async_sessionmaker[AsyncSession] | None = None,
     worker_ticket: str | None = None,
+    resume: bool = False,
 ) -> None:
     """Build (archive/backup) or import, off the request. Sets status + stores/loads the artifact.
+    A lost Redis answer can leave one job queued AND running inline, so a run first claims the
+    pending job; only a worker retry (``resume``) may take over one that is already running.
     A failure lands as ``status='failed'`` + ``error`` so the client can see it. The one raise
     is :class:`ExportBuildBusy`, after the job is committed back to ``pending``."""
     from app.security.worker_ticket import with_worker_vault_ticket
 
-    row = (
+    claimed = (
         await session.execute(
-            select(ExportJob.kind, ExportJob.family_id).where(ExportJob.id == job_id)
+            update(ExportJob)
+            .where(
+                ExportJob.id == job_id,
+                ExportJob.status.in_(("pending", "running") if resume else ("pending",)),
+            )
+            .values(status="running")
+            .returning(ExportJob.kind, ExportJob.family_id, ExportJob.requested_by)
         )
     ).one_or_none()
-    if row is None:
+    await session.commit()
+    if claimed is None:
         return
-    kind, job_family_id = row
+    kind, family_id, requested_by = claimed
     with with_worker_vault_ticket(
         worker_ticket,
         purpose="export",
-        family_id=job_family_id,
+        family_id=family_id,
         resource_id=job_id,
     ):
         if kind in {"archive", "backup"}:
-            await session.commit()
             await _run_download_job(
                 session, job_id, redis=redis, authority_sessions=authority_sessions
             )
             return
-        job = await session.get(ExportJob, job_id)
-        if job is None or job.status not in ("pending", "running"):
-            return
-        family_id, kind, requested_by = job.family_id, job.kind, job.requested_by
-        job.status = "running"
-        await commit_and_run_followups(session)
-
+        job: ExportJob | None = None
         try:
             if kind == "import":
                 await acquire_family_crypto_lock(session, family_id, blocking=True)
@@ -910,7 +913,6 @@ async def _run_download_job(
                 job.request_device_id,
                 job.recent_auth_audit_id,
             )
-            job.status = "running"
             await authority.commit()
         # ONE ZIP build slot (family lease, then a process slot) around the build,
         # the bounded read of the finished spool and the artifact store, so finished jobs

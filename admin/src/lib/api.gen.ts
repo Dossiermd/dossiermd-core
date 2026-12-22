@@ -8275,6 +8275,9 @@ export interface paths {
          *
          *     A KMS outage answers 503 here but leaves ``/healthz`` green: the platform should stop
          *     routing to an instance that cannot open the crypto boundary, never restart it.
+         *
+         *     A Redis outage stays 200 with ``"redis": "degraded"``: the app is built to run through one
+         *     (no live updates, background work inline, most rate limits open), so it only shows here.
          */
         get: operations["readyz_health_ready_get"];
         put?: never;
@@ -8894,6 +8897,9 @@ export interface paths {
          *
          *     A KMS outage answers 503 here but leaves ``/healthz`` green: the platform should stop
          *     routing to an instance that cannot open the crypto boundary, never restart it.
+         *
+         *     A Redis outage stays 200 with ``"redis": "degraded"``: the app is built to run through one
+         *     (no live updates, background work inline, most rate limits open), so it only shows here.
          */
         get: operations["readyz_readyz_get"];
         put?: never;

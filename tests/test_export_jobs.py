@@ -1023,6 +1023,44 @@ async def test_an_import_over_the_person_limit_stores_the_quota_code(client):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("kind", "step"),
+    [("import", "prepare_portable_import"), ("backup", "create_backup_archive")],
+)
+async def test_a_job_queued_twice_runs_once(client, monkeypatch, kind, step):
+    """A lost Redis answer can leave a job queued AND running inline. The second run leaves
+    the live one alone; only a worker retry takes over a job that is already running."""
+    token, family_id, _ = await _ctx(client, f"twice-{kind}@example.com")
+    if kind == "import":
+        await _allow_archive_import(family_id)
+    steps: list[str] = []
+
+    async def another_run_starts(*_args, **_kwargs):
+        steps.append("work")
+        if len(steps) == 1:
+            async with db.SessionLocal() as other:
+                job_id = await other.scalar(select(ExportJob.id))
+                await export_jobs.run_export_job(other, job_id)
+                steps.append(await other.scalar(select(ExportJob.status)))
+                if kind == "import":
+                    await export_jobs.run_export_job(other, job_id, resume=True)
+        raise RuntimeError("stop here")
+
+    monkeypatch.setattr(export_jobs, step, another_run_starts)
+    if kind == "import":
+        await _queue_import(client, token, family_id, b"synthetic-source")
+        assert steps == ["work", "running", "work"]
+    else:
+        posted = await client.post(
+            f"/families/{family_id}/exports",
+            json={"kind": kind},
+            headers=await proof_headers(client, _auth(token), family_id),
+        )
+        assert posted.status_code == 202, posted.text
+        assert steps == ["work", "running"]
+
+
+@pytest.mark.asyncio
 async def test_a_key_service_refusal_during_an_import_stores_kms_busy(client, monkeypatch):
     # The seam in run_export_job, not the import-failure helper, turns a
     # KMSBusy into the fixed ``kms_busy`` (tests/test_kms_callers.py guards where it lives).

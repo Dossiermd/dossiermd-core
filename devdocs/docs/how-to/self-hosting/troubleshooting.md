@@ -244,8 +244,9 @@ A word of the recovery phrase is mistyped, missing or out of order. Check it aga
 
 ## Checking health
 
-`/readyz` answers `{"status":"ready"}` when the API can serve. Otherwise it answers 503 with one
-of these reasons:
+`/readyz` answers `{"status":"ready","redis":"ok"}` when the API can serve. `"redis":"degraded"`
+means the API is serving but Redis does not answer. When the API cannot serve, it answers 503 with
+one of these reasons:
 
 | Reason | Meaning |
 | --- | --- |
@@ -254,7 +255,7 @@ of these reasons:
 | `kms unavailable` | The key service cannot be reached or refused the readiness wrap. |
 
 On your own computer, check it with `curl http://localhost:7400/readyz`. The code is in
-[`app/api/health.py`](gh:app/api/health.py#L92).
+[`app/api/health.py`](gh:app/api/health.py#L108).
 
 ## Related
 
