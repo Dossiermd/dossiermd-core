@@ -85,7 +85,11 @@ final class OnboardingWriteSitesTests: XCTestCase {
             XCTAssertTrue(form.contains("@ObservedObject var draft: \(draftName)"), "\(name) must use the retained draft")
             XCTAssertTrue(form.contains("runFormWrite("), "\(name)'s save is not bounded")
             XCTAssertTrue(form.contains("FormActionMessage("), "\(name) no longer shows why a save failed")
-            XCTAssertTrue(form.contains("if failure == nil { onSaved() }"), "\(name) advances on a failed save")
+            // The person step also needs the created id for its recap, so it checks that too.
+            let advance = name == "OnboardMemberForm"
+                ? "if result.outcome != nil && result.error == nil, let id = createdId {"
+                : "if failure == nil { onSaved() }"
+            XCTAssertTrue(form.contains(advance), "\(name) advances on a failed save")
         }
         guard let member = Self.form("OnboardMemberForm", in: source) else { return }
         XCTAssertTrue(member.contains("relationship: memberRelationship("), "the person's create lost its relationship")

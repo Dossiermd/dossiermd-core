@@ -177,7 +177,7 @@ enum CreateRetryFixtures {
             var chain: [String] = []
             var controller = window.rootViewController
             while let next = controller?.presentedViewController { chain.append(String(describing: type(of: next))); controller = next }
-            throw Failure.missingControl("\(id): \(description). Presented: \(chain). \(menuNote) Menus: \(menuInventory(in: window)). Reads: \(RepoStubURLProtocol.requests(pathSuffix: "", method: "GET").suffix(12).compactMap { $0.request.url?.path }). Fields: \(held). On screen: \(shown.prefix(60))")
+            throw Failure.missingControl("\(id): \(description). Presented: \(chain). \(menuNote) Menus: \(menuInventory(in: window)). Reads: \(RepoStubURLProtocol.requests(pathSuffix: "", method: "GET").suffix(12).compactMap { $0.request.url?.path }). Writes: \(RepoStubURLProtocol.requests.filter { $0.request.httpMethod != "GET" }.suffix(8).compactMap { "\($0.request.httpMethod ?? "") \($0.request.url?.path ?? "")" }). Offline: \(OfflineState.shared.shortCircuit). Fields: \(held). On screen: \(shown.prefix(60))")
         }
 
         /// Whether a button named [name] on screen carries a menu (a SwiftUI Menu's opener).
