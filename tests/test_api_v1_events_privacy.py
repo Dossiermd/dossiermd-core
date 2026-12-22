@@ -6,6 +6,7 @@ import uuid
 import pytest
 
 from app.api import schedule as schedule_api
+from tests.event_helpers import resolve_body
 from tests.test_api_v1 import _auth, _ctx, _mint
 from tests.test_schedule import _enable_treatments_for_family
 
@@ -359,7 +360,7 @@ async def _assert_recurring_private_link(client, link, outcome):
 
     resolved = await client.post(
         f"/families/{family}/events/{event['id']}/resolve",
-        json={"status": outcome},
+        json=await resolve_body(event["id"], outcome),
         headers=_auth(token),
     )
     assert resolved.status_code == 200, resolved.text

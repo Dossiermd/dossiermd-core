@@ -152,7 +152,7 @@ Workflow: [android.yml](gh:.github/workflows/android.yml).
 - **Runs:** [scripts/check_kotlin_sources.py](gh:scripts/check_kotlin_sources.py) (package matches folder,
   no binary bytes, no logcat in shipped code),
   [scripts/check_android_dtos.py](gh:scripts/check_android_dtos.py) (no hand-written DTO field the
-  contract dropped), then parallel Gradle jobs on JDK 17: `lintDebug`, `assembleDebug` (the
+  contract dropped), then parallel Gradle jobs on JDK 21: `lintDebug`, `assembleDebug` (the
   debug build of the phone and watch apps), and the JVM unit tests (including `TwinLogicTest`)
   with the screenshot tests against the committed goldens (`verifyRoborazziDebug`), split by test
   class into six jobs with `-Pdm.testShard=N/6`. A last job merges the shards' coverage data into
@@ -302,9 +302,9 @@ Workflow: [docs-gate.yml](gh:.github/workflows/docs-gate.yml).
 | Workflow | Trigger | Runs |
 | --- | --- | --- |
 | [security.yml](gh:.github/workflows/security.yml) | Mondays 05:00 UTC, manual | `pip-audit --strict --require-hashes` over the Python locks (the app, the AI and key-service sidecars, and the build, SAST, audit and catalogue tools); `npm audit --omit=dev --audit-level=high` in `web`, `admin`, `viewer` and `shared`; a Trivy filesystem scan for vulnerabilities, misconfigurations and secrets (HIGH and CRITICAL fail); a TruffleHog secret scan |
-| [image-scan.yml](gh:.github/workflows/image-scan.yml) | Mondays 05:30 UTC, manual | a Trivy scan, by digest, of every image the newest recorded release lists and of every image `docker-compose.yml` pins, and of each image the repository's own Dockerfiles build, built fresh on its own runner; a CRITICAL finding that has a fix, or a base system past its end of support, fails |
+| [image-scan.yml](gh:.github/workflows/image-scan.yml) | Mondays 05:30 UTC, manual | a Trivy scan, by digest, of every image the newest recorded release lists and of every image `docker-compose.yml` pins, and of each image the repository's own Dockerfiles build, built fresh on its own runner; a CRITICAL finding that has a fix, or a base system past its end of support, fails, except for the reviewed findings in [scripts/trivy/image-exceptions.yaml](gh:scripts/trivy/image-exceptions.yaml) |
 | [sast.yml](gh:.github/workflows/sast.yml) | manual | Semgrep (`semgrep ci`) with the `p/default` and `p/secrets` rulesets; it uploads nothing |
-| [ios-build.yml](gh:.github/workflows/ios-build.yml) | manual, on macOS | `xcodegen generate`, then `xcodebuild build` for the iOS Simulator with signing off; optionally a named subset of XCTests |
+| [ios-build.yml](gh:.github/workflows/ios-build.yml) | manual, on macOS | `xcodegen generate`, then `xcodebuild build` for the iOS Simulator with signing off; optionally a named subset of XCTests, ad-hoc signed so the tests can use the keychain |
 | [clinical-browser-gate.yml](gh:.github/workflows/clinical-browser-gate.yml) | manual | the clinical correctness fixture through the built web app against a real stack, and the viewer over archives the server produced |
 | [catalog-releases.yml](gh:.github/workflows/catalog-releases.yml) | the 3rd of each month, manual | checks that the default catalogue download URLs in `app/config.py` are the newest releases, and opens or updates an issue if not |
 

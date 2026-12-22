@@ -4417,26 +4417,6 @@ export interface paths {
         patch: operations["update_calendar_event_families__family_id__events__event_id__patch"];
         trace?: never;
     };
-    "/families/{family_id}/events/{event_id}/complete": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Complete Calendar Event
-         * @description Mark an event done (attended). If it recurs, the next occurrence is returned.
-         */
-        post: operations["complete_calendar_event_families__family_id__events__event_id__complete_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/families/{family_id}/events/{event_id}/resolve": {
         parameters: {
             query?: never;
@@ -4448,8 +4428,9 @@ export interface paths {
         put?: never;
         /**
          * Resolve Calendar Event
-         * @description Resolve a past/scheduled event as attended, cancelled, or missed. If it
-         *     recurs, the next occurrence is returned (the series rolls forward either way).
+         * @description Resolve the occurrence dated ``scheduled_for`` as attended, cancelled, or missed. If it
+         *     recurs, the next occurrence is returned (the series rolls forward either way). An
+         *     occurrence is resolved once; 409 when the event is no longer on, or past, that date.
          */
         post: operations["resolve_calendar_event_families__family_id__events__event_id__resolve_post"];
         delete?: never;
@@ -12899,6 +12880,8 @@ export interface components {
              * @default false
              */
             exclude_from_processing: boolean;
+            /** Expected Updated At */
+            expected_updated_at?: string | null;
             /** Flow */
             flow?: ("spotting" | "light" | "medium" | "heavy") | null;
             /** Lh Test */
@@ -12963,6 +12946,8 @@ export interface components {
              * @default []
              */
             symptoms: string[];
+            /** Updated At */
+            updated_at: string | null;
         };
         /**
          * CycleLogPatch
@@ -12977,6 +12962,8 @@ export interface components {
             cervical_mucus?: ("dry" | "sticky" | "creamy" | "eggwhite" | "watery") | null;
             /** Exclude From Processing */
             exclude_from_processing?: boolean | null;
+            /** Expected Updated At */
+            expected_updated_at?: string | null;
             /** Flow */
             flow?: ("spotting" | "light" | "medium" | "heavy") | null;
             /** Lh Test */
@@ -13954,6 +13941,11 @@ export interface components {
          * @description Resolve a scheduled event to a final outcome (attended/cancelled/missed).
          */
         EventResolve: {
+            /**
+             * Scheduled For
+             * Format: date
+             */
+            scheduled_for: string;
             status: components["schemas"]["EventStatus"];
         };
         /**
@@ -19384,6 +19376,8 @@ export interface components {
             member_id: string;
             /** Missing Demographics */
             missing_demographics: string[];
+            /** Problems */
+            problems: string[];
         };
         /**
          * MemberDeleteRequest
@@ -43121,42 +43115,6 @@ export interface operations {
         };
         responses: {
             /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["EventOut"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    complete_calendar_event_families__family_id__events__event_id__complete_post: {
-        parameters: {
-            query?: never;
-            header?: {
-                /** @description Optional opaque create key; the same key replays the original acknowledgement within the supported retry horizon. */
-                "Idempotency-Key"?: string | null;
-                authorization?: string;
-            };
-            path: {
-                family_id: string;
-                event_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Original create result or previously committed acknowledgement */
             200: {
                 headers: {
                     [name: string]: unknown;

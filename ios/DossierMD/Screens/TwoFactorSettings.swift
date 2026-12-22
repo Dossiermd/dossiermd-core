@@ -157,7 +157,6 @@ struct TwoFactorSettings: View {
                     .disabled(busy)
                 Button {
                     guard !busy, ownerCode.canSubmit(retries, "disable"), !password.isEmpty else { return }
-                    if let refusal = zeroKnowledgePasswordRefusal() { messageFailure = true; msg = refusal; return }
                     busy = true
                     msg = nil
                     messageFailure = false
@@ -195,7 +194,6 @@ struct TwoFactorSettings: View {
                     .disabled(busy)
                 Button {
                     guard !busy, ownerCode.canSubmit(retries, "reissue"), !password.isEmpty else { return }
-                    if let refusal = zeroKnowledgePasswordRefusal() { messageFailure = true; msg = refusal; return }
                     busy = true
                     msg = nil
                     messageFailure = false
@@ -255,7 +253,6 @@ struct TwoFactorSettings: View {
                 HStack(spacing: 8) {
                     Button {
                         guard !busy, ownerCode.canSubmit(retries, "enable") else { return }
-                        if let refusal = zeroKnowledgePasswordRefusal() { messageFailure = true; msg = refusal; return }
                         busy = true
                         msg = nil
                         messageFailure = false
@@ -304,7 +301,6 @@ struct TwoFactorSettings: View {
                 SecureInput("Current password", text: $password).disabled(busy)
                 Button {
                     guard !busy, !password.isEmpty, retries.canRetry("setup") else { return }
-                    if let refusal = zeroKnowledgePasswordRefusal() { messageFailure = true; msg = refusal; return }
                     busy = true
                     msg = nil
                     messageFailure = false

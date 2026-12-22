@@ -33,6 +33,7 @@ from collections import defaultdict, deque
 from collections.abc import Iterable
 from dataclasses import dataclass
 from itertools import combinations
+from typing import Any, cast
 
 from app.models.relationship import MemberRelationship, RelationType
 
@@ -208,43 +209,153 @@ def shared_parent_edges(
     return out
 
 
-def creates_ancestry_cycle(
-    relationships: Iterable[MemberRelationship],
-    new_parent_edges: Iterable[tuple[uuid.UUID, uuid.UUID]],
-) -> bool:
-    """True when adding these ``(parent_id, child_id)`` edges would make someone their own
-    ancestor.
+ANCESTRY_LOOP = (
+    "That would make someone their own ancestor — check which person is the parent "
+    "and which is the child."
+)
+SIBLING_IS_ANCESTOR = (
+    "One of these people is already recorded as the other's ancestor, so they can't also be "
+    "siblings. Remove the wrong relationship first."
+)
+PARENT_IS_SIBLING = (
+    "That would make two people who are recorded as siblings ancestor and descendant. "
+    "Remove the wrong relationship first."
+)
 
-    Counts EVERY parent edge, biological or not: generations (``_generation_adjacency``)
-    span adoptive/step edges too, so a cycle through one is as impossible as a blood one.
-    Only cycles running THROUGH a new edge are reported, so a unit already carrying a
-    legacy cycle can still be edited. Pedigree collapse (two paths to one ancestor) is a
-    DAG, not a cycle. Pure; the caller passes the unit's edges before the new ones."""
-    new_edges = list(new_parent_edges)
-    children_of: dict[uuid.UUID, set[uuid.UUID]] = defaultdict(set)
-    for r in relationships:
+
+def _reachable(start: uuid.UUID, step: dict[uuid.UUID, set[uuid.UUID]]) -> set[uuid.UUID]:
+    """Everyone reached from ``start`` by one or more steps (``start`` only on a loop)."""
+    seen: set[uuid.UUID] = set()
+    stack = [start]
+    while stack:
+        for nxt in step.get(stack.pop(), ()):
+            if nxt not in seen:
+                seen.add(nxt)
+                stack.append(nxt)
+    return seen
+
+
+class EdgeGuard:
+    """One family's relationships, refusing additions that contradict them. Every path that
+    writes edges asks it: the API, the importers, shared parentage and disconnect-keep.
+
+    Refused:
+
+    * a parent edge that makes someone their own ancestor. EVERY parent edge counts,
+      biological or not: generations span adoptive/step edges too, so a cycle through one is
+      as impossible as a blood one. Pedigree collapse (two paths to one ancestor) is fine;
+    * blood siblings who are also blood ancestor and descendant, whichever edge comes
+      second. Adoption makes both true at once (a grandparent adopts, a sister adopts), so a
+      non-biological edge on either side is allowed.
+
+    Only a contradiction running THROUGH a new edge is reported, so a family already carrying
+    a legacy one can still be edited. Per family only: checking across connected families
+    would reveal another family's edges. Pure."""
+
+    def __init__(self, relationships: Iterable[Any] = ()) -> None:
+        self._parents: dict[uuid.UUID, set[uuid.UUID]] = defaultdict(set)
+        self._blood_parents: dict[uuid.UUID, set[uuid.UUID]] = defaultdict(set)
+        self._blood_children: dict[uuid.UUID, set[uuid.UUID]] = defaultdict(set)
+        self._blood_siblings: dict[uuid.UUID, set[uuid.UUID]] = defaultdict(set)
+        for r in relationships:
+            for step, node, other in self._steps(r):
+                step[node].add(other)
+
+    def _steps(self, r: Any) -> list[tuple[dict[uuid.UUID, set[uuid.UUID]], uuid.UUID, uuid.UUID]]:
+        a, b = r.from_member_id, r.to_member_id
         if r.relation_type == RelationType.parent:
-            children_of[r.from_member_id].add(r.to_member_id)
-    for parent_id, child_id in new_edges:
-        children_of[parent_id].add(child_id)
+            blood = [(self._blood_parents, b, a), (self._blood_children, a, b)]
+            return [(self._parents, b, a), *(blood if _bio(r) else [])]
+        if r.relation_type == RelationType.sibling and _bio(r):
+            return [(self._blood_siblings, a, b), (self._blood_siblings, b, a)]
+        return []
 
-    for parent_id, child_id in new_edges:
-        # Is the parent a descendant of the child? Then the new edge closes a loop.
-        stack, seen = [child_id], {child_id}
-        while stack:
-            node = stack.pop()
-            if node == parent_id:
-                return True
-            for nxt in children_of.get(node, ()):
-                if nxt not in seen:
-                    seen.add(nxt)
-                    stack.append(nxt)
-    return False
+    def add(self, *edges: Any) -> str | None:
+        """Add relationship-shaped ``edges`` together. None when they fit; otherwise nothing
+        is added and the user-facing reason is returned."""
+        added = [
+            (step, node, other)
+            for r in edges
+            for step, node, other in self._steps(r)
+            if other not in step.get(node, ())
+        ]
+        for step, node, other in added:
+            step[node].add(other)
+        refusal = next((why for r in edges if (why := self._contradiction(r))), None)
+        if refusal is not None:
+            for step, node, other in added:
+                step[node].discard(other)
+        return refusal
+
+    def _contradiction(self, r: Any) -> str | None:
+        a, b = r.from_member_id, r.to_member_id
+        if r.relation_type == RelationType.parent:
+            if a == b or b in _reachable(a, self._parents):
+                return ANCESTRY_LOOP
+            if _bio(r):
+                below = _reachable(b, self._blood_children) | {b}
+                above = _reachable(a, self._blood_parents) | {a}
+                if any(below & self._blood_siblings.get(x, set()) for x in above):
+                    return PARENT_IS_SIBLING
+        elif (
+            r.relation_type == RelationType.sibling
+            and _bio(r)
+            and (a in _reachable(b, self._blood_parents) or b in _reachable(a, self._blood_parents))
+        ):
+            return SIBLING_IS_ANCESTOR
+        return None
+
+    def people_in_loops(self) -> set[uuid.UUID]:
+        """Everyone stored as their own ancestor."""
+        return {p for p in list(self._parents) if p in _reachable(p, self._parents)}
+
+
+def edge_key(r: Any) -> tuple[RelationType, Any]:
+    """Two edges with one key say the same thing: A-B and B-A for sibling/partner."""
+    ends = (r.from_member_id, r.to_member_id)
+    return r.relation_type, frozenset(ends) if r.relation_type.is_symmetric else ends
+
+
+def edge_strength(r: Any) -> tuple[bool, bool]:
+    """Which of two edges with one ``edge_key`` relatedness goes by: blood over adoptive, then
+    full over half. Compare whole edges: mixing the flags of two would invent a third."""
+    return _bio(r), not r.half
+
+
+def edges_that_fit[E](
+    relationships: Iterable[E], guard: EdgeGuard | None = None
+) -> tuple[list[E], int]:
+    """The edges from elsewhere (an import, another household) that make sense together and
+    with the ``guard``'s family, and how many contradicted the rest.
+
+    Parent edges are judged first, so a sibling edge that disagrees with them is the one left
+    out; then the strongest, then the given order. Repeats of an edge count as one: the
+    strongest version that fits. An exact repeat is dropped before the ancestry walk, so a
+    file can't buy one walk per repeat."""
+    guard = guard or EdgeGuard()
+    tried: set[Any] = set()
+    kept: dict[Any, E] = {}
+    refused: set[Any] = set()
+
+    def rank(r: Any) -> tuple[bool, bool, bool]:
+        blood, full = edge_strength(r)
+        return r.relation_type != RelationType.parent, not blood, not full
+
+    for r in sorted(relationships, key=rank):
+        key = edge_key(r)
+        if key in kept or (key, rank(r)) in tried:
+            continue
+        tried.add((key, rank(r)))
+        if cast(Any, r).from_member_id == cast(Any, r).to_member_id or guard.add(r):
+            refused.add(key)
+        else:
+            kept[key] = r
+    return list(kept.values()), len(refused - kept.keys())
 
 
 @dataclass
-class _ParentEdge:
-    """Minimal relationship-shaped record for fixed-point computation."""
+class ParentEdge:
+    """Minimal relationship-shaped record for an edge that isn't a row (yet)."""
 
     from_member_id: uuid.UUID
     to_member_id: uuid.UUID
@@ -287,7 +398,7 @@ def closure_parent_edges(
                 if (parent_id, child_id) not in existing:
                     existing.add((parent_id, child_id))
                     added.append((parent_id, child_id))
-                    rels.append(_ParentEdge(parent_id, child_id))
+                    rels.append(ParentEdge(parent_id, child_id))
                     changed = True
     return added
 

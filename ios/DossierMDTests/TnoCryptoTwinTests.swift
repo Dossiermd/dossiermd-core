@@ -800,6 +800,7 @@ final class TnoCryptoTwinTests: XCTestCase {
                     "server_public_key": TnoCrypto.b64uEncode(try! TnoCrypto.hexToBytes(serverStaticPubHex)),
                     "recovery_escrow_enabled": true,
                     "pub_recovery": TnoCrypto.b64uEncode(recPub),
+                    "verification_required": true,
                 ]
                 return (200, "application/json", try! JSONSerialization.data(withJSONObject: startJson))
             }
@@ -820,15 +821,19 @@ final class TnoCryptoTwinTests: XCTestCase {
             terms_version: "2026-01",
             timezone: "UTC"
         )
+        // The start asks for the emailed code: the finish waits for it and carries it.
+        let pending = try await repo.startSignup(
+            email: email,
+            password: secretPassword,
+            displayName: "Patient",
+            familyName: "Family",
+            country: "US",
+            acceptance: acceptance
+        )
+        XCTAssertTrue(pending.needsCode)
+        XCTAssertEqual(TnoStubURLProtocol.captured.map(\.path), ["/auth/opaque/register/start"])
         do {
-            _ = try await repo.opaqueRegister(
-                email: email,
-                password: secretPassword,
-                displayName: "Patient",
-                familyName: "Family",
-                country: "US",
-                acceptance: acceptance
-            )
+            _ = try await repo.finishSignup(pending, emailCode: "123 456")
             XCTFail("Expected stubbed 409 after finish capture")
         } catch let err as ApiError {
             XCTAssertEqual(err.status, 409)
@@ -845,6 +850,7 @@ final class TnoCryptoTwinTests: XCTestCase {
         }
         let finData = try XCTUnwrap(capturedFinishBody)
         let finObj = try JSONDecoder().decode(OpaqueRegisterFinishIn.self, from: finData)
+        XCTAssertEqual(finObj.email_code, "123456")
         let opaqueRecordBytes = try TnoCrypto.b64uDecode(finObj.opaque_record)
         XCTAssertEqual(opaqueRecordBytes.count, TnoCrypto.opaqueRecordLen)
         XCTAssertEqual(opaqueRecordBytes.first, TnoCrypto.opaqueRecordVersion)
@@ -1237,8 +1243,10 @@ final class TnoCryptoTwinTests: XCTestCase {
     }
 
     /// Once a session was opened by the OPAQUE protocol the app never sends the account
-    /// password — not to change-password, not to any re-auth body. A legacy session still does, and
-    /// a passkey-only proof (no password in it) is still sent.
+    /// password: a re-auth body's password becomes the proof on this device
+    /// (`OpaqueAccount`), a wrong one is the server's own 400 and nothing protected is sent, and the
+    /// legacy password and email changes are never sent. A legacy session still sends its form.
+    /// TWIN: Android OpaquePasswordProofTest.kt (which also runs the exchange end to end).
     func testAZeroKnowledgeSessionNeverSendsTheAccountPassword() async throws {
         defer {
             VaultCustody.clearAll()
@@ -1261,79 +1269,104 @@ final class TnoCryptoTwinTests: XCTestCase {
         TnoStubURLProtocol.handler = { _ in (409, "application/json", Data(#"{"detail":{"code":"opaque_required","message":"x"}}"#.utf8)) }
 
         // Legacy session: today's behaviour, the form's request goes out.
-        XCTAssertNil(zeroKnowledgePasswordRefusal())
         _ = try? await api.changePassword(ChangePasswordRequest(current_password: secret, new_password: "next-password-123"))
         XCTAssertEqual(TnoStubURLProtocol.captured.map(\.path), ["/auth/change-password"])
 
-        // Zero-knowledge session: nothing carrying the password is sent, and the copy is exact.
-        TnoStubURLProtocol.reset()
-        TnoStubURLProtocol.handler = { _ in (200, "application/json", Data("{}".utf8)) }
+        // Zero-knowledge session.
+        func server(secretKey: Bool) {
+            TnoStubURLProtocol.reset()
+            TnoStubURLProtocol.handler = { request in
+                switch request.url?.path ?? "" {
+                case "/auth/vault-keys":
+                    return (200, "application/json", Data(#"{"user_id":"u-1","has_secret_key":\#(secretKey),"vault_epoch":{}}"#.utf8))
+                case "/me":
+                    return (200, "application/json", Data(#"{"id":"u-1","email":"robert@example.test","display_name":"Robert"}"#.utf8))
+                case "/auth/opaque/reauth/start":
+                    // Not a KE2 this password can finish: the device reads it as a wrong password.
+                    let ke2 = TnoCrypto.b64uEncode(Data(repeating: 7, count: TnoCrypto.opaqueKe2Len))
+                    return (200, "application/json", Data(#"{"ceremony_id":"reauth-1","ke2":"\#(ke2)"}"#.utf8))
+                default:
+                    return (200, "application/json", Data("{}".utf8))
+                }
+            }
+        }
         VaultCustody.markZeroKnowledgeSession()
-        XCTAssertEqual(zeroKnowledgePasswordRefusal(), "This isn't available in the app yet. Use the DossierMD web app to do this.")
-        func assertRefused(_ name: String, _ send: () async throws -> Void) async {
+        func assertWrongPassword(_ name: String, _ send: () async throws -> Void) async {
+            server(secretKey: false)
             do {
                 try await send()
-                XCTFail("\(name) was sent from a zero-knowledge session")
-            } catch let refusal as ReauthPasskeyRefusal {
-                XCTAssertEqual(refusal.message, ZERO_KNOWLEDGE_UNAVAILABLE, name)
+                XCTFail("\(name) was sent without a proof")
+            } catch let error as ApiError {
+                XCTAssertEqual(error.status, 400, name)
+                XCTAssertTrue(error.localizedDescription.contains(OpaqueAccount.wrongCurrentPassword) ||
+                              String(describing: error).contains(OpaqueAccount.wrongCurrentPassword), name)
             } catch {
                 XCTFail("\(name): unexpected \(error)")
             }
+            XCTAssertEqual(TnoStubURLProtocol.captured.map(\.path), ["/auth/vault-keys", "/me", "/auth/opaque/reauth/start"], name)
+            for request in TnoStubURLProtocol.captured { XCTAssertFalse(request.bodyText.contains(secret), name) }
         }
-        await assertRefused("change password") {
+        await assertWrongPassword("2FA setup") { _ = try await api.twofaSetup(TwoFASetupRequest(current_password: secret)) }
+        await assertWrongPassword("2FA disable") { _ = try await api.twofaDisable(TwoFACodeRequest(code: "123456", current_password: secret)) }
+        await assertWrongPassword("password step-up") { _ = try await api.stepUp(StepUpRequest(family_id: fid, current_password: secret)) }
+        await assertWrongPassword("reset-hold cancel") { try await api.cancelResetHold(ResetHoldCancelRequest(current_password: secret)) }
+        await assertWrongPassword("recovery phrase reissue") { _ = try await api.reissueRecoveryPhrase(fid, RecoveryReissueRequest(password: secret)) }
+        await assertWrongPassword("erase family") { _ = try await api.eraseFamily(fid, FamilyEraseRequest(password: secret, totp_code: nil, confirm: "DELETE")) }
+        await assertWrongPassword("delete person") { _ = try await api.deleteMember(fid, "member-1", MemberDeleteRequest(password: secret)) }
+
+        func assertRefused(_ name: String, _ copy: String, secretKey: Bool = false, _ send: () async throws -> Void) async {
+            server(secretKey: secretKey)
+            do {
+                try await send()
+                XCTFail("\(name) was sent")
+            } catch let refusal as OpaqueAccount.Refusal {
+                XCTAssertEqual(refusal.message, copy, name)
+            } catch {
+                XCTFail("\(name): unexpected \(error)")
+            }
+            XCTAssertTrue(TnoStubURLProtocol.captured.allSatisfy { !$0.bodyText.contains(secret) }, name)
+        }
+        await assertRefused("change password", OpaqueAccount.passwordChangeNotPrepared) {
             _ = try await api.changePassword(ChangePasswordRequest(current_password: secret, new_password: "next-password-123"))
         }
-        await assertRefused("change email") {
+        XCTAssertTrue(TnoStubURLProtocol.captured.isEmpty)
+        await assertRefused("change email", OpaqueAccount.emailChangeNotPrepared) {
             _ = try await api.changeEmail(ChangeEmailRequest(new_email: "new@example.test", current_password: secret))
         }
-        await assertRefused("2FA setup") { _ = try await api.twofaSetup(TwoFASetupRequest(current_password: secret)) }
-        await assertRefused("2FA enable") { _ = try await api.twofaEnable(TwoFAEnableRequest(code: "123456", current_password: secret)) }
-        await assertRefused("2FA disable") { _ = try await api.twofaDisable(TwoFACodeRequest(code: "123456", current_password: secret)) }
-        await assertRefused("password step-up") { _ = try await api.stepUp(StepUpRequest(family_id: fid, current_password: secret)) }
-        await assertRefused("reset-hold cancel") { try await api.cancelResetHold(ResetHoldCancelRequest(current_password: secret)) }
-        await assertRefused("recovery phrase reissue") { _ = try await api.reissueRecoveryPhrase(fid, RecoveryReissueRequest(password: secret)) }
-        await assertRefused("erase family") { _ = try await api.eraseFamily(fid, FamilyEraseRequest(password: secret, totp_code: nil, confirm: "DELETE")) }
-        await assertRefused("delete person") { _ = try await api.deleteMember(fid, "member-1", MemberDeleteRequest(password: secret)) }
-        XCTAssertTrue(TnoStubURLProtocol.captured.isEmpty, "a zero-knowledge session sent: \(TnoStubURLProtocol.captured.map(\.path))")
+        XCTAssertTrue(TnoStubURLProtocol.captured.isEmpty)
+        await assertRefused("Secret Key account", OpaqueAccount.secretKeyUnavailable, secretKey: true) {
+            _ = try await api.reissueRecoveryPhrase(fid, RecoveryReissueRequest(password: secret))
+        }
+        XCTAssertEqual(TnoStubURLProtocol.captured.map(\.path), ["/auth/vault-keys"])
 
-        // A passkey proof carries no password and is still sent.
+        // A passkey proof carries no password and is sent as it is.
+        server(secretKey: false)
         _ = try? await api.stepUp(StepUpRequest(family_id: fid, passkey_handle: "handle-1", credential: [:]))
         XCTAssertEqual(TnoStubURLProtocol.captured.map(\.path), ["/auth/step-up"])
-        for request in TnoStubURLProtocol.captured {
-            XCTAssertFalse(request.bodyText.contains(secret))
-        }
 
         // Signing out ends it: the marker is per session.
         VaultCustody.clearAll()
         XCTAssertFalse(VaultCustody.isZeroKnowledgeSession())
     }
 
-    /// The one helper behind the eight password-confirmed forms refuses before the
-    /// passkey prompt and before the form's request is built.
-    @MainActor func testThePasswordConfirmedFormsRefuseForAZeroKnowledgeSession() async throws {
-        defer { VaultCustody.clearAll() }
-        VaultCustody.clearAll()
-        let tokens = TokenStore(apiBase: { "http://tno-zk-forms.localhost/" })
-        tokens.clear()
-        defer { tokens.clear() }
-        let api = ApiService(tokens: tokens, baseURL: { URL(string: "http://tno-zk-forms.localhost/")! })
-        let reauth = ReauthPasskeyState()
-        var sent = 0
-
-        // Legacy: the form's call runs.
-        let legacy = try await reauth.send(api, familyId: nil) { _ in sent += 1; return "sent" }
-        XCTAssertEqual(legacy, "sent")
-        XCTAssertEqual(sent, 1)
-
-        VaultCustody.markZeroKnowledgeSession()
-        do {
-            _ = try await reauth.send(api, familyId: nil) { _ in sent += 1; return "sent" }
-            XCTFail("a zero-knowledge session ran a password-confirmed form")
-        } catch let refusal as ReauthPasskeyRefusal {
-            XCTAssertEqual(refusal.message, ZERO_KNOWLEDGE_UNAVAILABLE)
-        }
-        XCTAssertEqual(sent, 1, "the form's request was built after the refusal")
-        XCTAssertEqual(reauthRefusalMessage(ReauthPasskeyRefusal(message: ZERO_KNOWLEDGE_UNAVAILABLE)), ZERO_KNOWLEDGE_UNAVAILABLE)
+    /// The proof takes the password's place: sent empty, or left out where the schema refuses an
+    /// empty one (step-up, cancelling a held reset). TWIN: Android OpaquePasswordProofTest.kt.
+    func testTheProofReplacesThePasswordField() throws {
+        let proof = OpaqueAccount.Proof(ceremonyId: "reauth-1", ke3: "a2Uz")
+        let leave = try OpaqueAccount.provenBody(Data(#"{"password":"secret","retention":"keep"}"#.utf8), proof: proof, omit: false)
+        let left = try XCTUnwrap(try JSONSerialization.jsonObject(with: leave) as? [String: Any])
+        XCTAssertEqual(left["password"] as? String, "")
+        XCTAssertEqual(left["retention"] as? String, "keep")
+        XCTAssertEqual(left["opaque_ceremony_id"] as? String, "reauth-1")
+        XCTAssertEqual(left["opaque_ke3"] as? String, "a2Uz")
+        let stepUp = try OpaqueAccount.provenBody(Data(#"{"current_password":"secret","family_id":"f"}"#.utf8), proof: proof, omit: true)
+        let up = try XCTUnwrap(try JSONSerialization.jsonObject(with: stepUp) as? [String: Any])
+        XCTAssertNil(up["current_password"])
+        XCTAssertEqual(up["opaque_ke3"] as? String, "a2Uz")
+        XCTAssertTrue(StepUpRequest(family_id: "f", current_password: "x").omitsPasswordBesideProof)
+        XCTAssertTrue(ResetHoldCancelRequest(current_password: "x").omitsPasswordBesideProof)
+        XCTAssertFalse(MemberDeleteRequest(password: "x").omitsPasswordBesideProof)
+        XCTAssertEqual(OpaqueAccount.storedEmail("  Ro\u{0301}bert@Example.TEST "), "r\u{00F3}bert@example.test")
     }
 
     /// A key bundle that cannot be fetched or unlocked after sign-in is an error the
@@ -2127,14 +2160,13 @@ final class TnoCryptoTwinTests: XCTestCase {
         )
     }
 
-    /// The app cannot do sign-up's emailed-code step, so Create account is
-    /// refused on the first tap with the exact copy (Android `SIGNUP_UNAVAILABLE`): no form, no
-    /// account-policy read, nothing at all sent.
+    /// "Create account" opens the sign-up form; nothing is sent until the person submits it.
+    /// TWIN: Android AuthRedesignTest `createAccountOpensTheFormWithTheLiveTerms`.
     @MainActor
-    func testSignUpIsRefusedUpFrontAndSendsNothing() async throws {
+    func testCreateAccountOpensTheSignUpForm() async throws {
         defer { TnoStubURLProtocol.reset() }
         TnoStubURLProtocol.reset()
-        let baseUrl = URL(string: "http://tno-signup-refused.localhost/")!
+        let baseUrl = URL(string: "http://tno-signup-open.localhost/")!
         let tokens = TokenStore(apiBase: { baseUrl.absoluteString })
         tokens.clear()
         defer { tokens.clear() }
@@ -2144,18 +2176,28 @@ final class TnoCryptoTwinTests: XCTestCase {
         let repo = DossierMDRepository(api: api, tokens: tokens)
         TnoStubURLProtocol.handler = { _ in (500, "application/json", Data(#"{"detail":"unexpected"}"#.utf8)) }
         let vm = MainViewModel(repo: repo, startBackgroundWork: false)
-        // The login screen's "Create account" calls exactly this, and opens no form (TWIN: Android
-        // AuthRedesignTest `createAccountRefusesUpFrontAndSendsNothing`).
-        vm.refuseSignup()
-        XCTAssertEqual(vm.loginError, "Creating an account isn't available in the app yet. Use the DossierMD web app to create one, or ask someone who uses this server to invite you.")
-        XCTAssertEqual(MainViewModel.signUpUnavailable, vm.loginError)
-        XCTAssertFalse(vm.loggingIn)
+        vm.openSignup()
+        XCTAssertTrue(vm.signupOpen)
+        XCTAssertNil(vm.loginError)
         try await Task.sleep(nanoseconds: 300_000_000)
-        // Nothing of the sign-up reached the wire: no policy read, no key check, no ceremony start.
-        let sent = TnoStubURLProtocol.captured.map(\.path)
-        XCTAssertFalse(sent.contains {
-            $0.hasPrefix("/auth/opaque/register") || $0.hasSuffix("/auth/vault-epoch") || $0.hasSuffix("/auth/account-policy")
-        }, "sign-up sent \(sent)")
+        XCTAssertFalse(TnoStubURLProtocol.captured.contains { $0.path.hasPrefix("/auth/opaque/register") })
+    }
+
+    /// Each sign-up refusal reads by `detail.code`. TWIN: Android AuthRedesignTest `signUpRefusalsMapByCode`.
+    func testSignUpRefusalsMapByCode() {
+        func refusal(_ status: Int, _ body: String) -> ApiError { .http(status: status, body: body, contentType: "application/json") }
+        let wrongCode = signUpFailure(refusal(400, #"{"detail":{"code":"code_invalid","message":"x"}}"#), atCodeStep: true)
+        XCTAssertFalse(wrongCode.restart)
+        XCTAssertNotNil(wrongCode.message)
+        let replaced = signUpFailure(refusal(400, #"{"detail":{"code":"password_mismatch","message":"x"}}"#), atCodeStep: true)
+        XCTAssertEqual(replaced.message, SIGNUP_REPLACED)
+        XCTAssertTrue(replaced.restart)
+        let spent = signUpFailure(refusal(400, #"{"detail":{"code":"signup_unavailable","message":"Start again."}}"#), atCodeStep: true)
+        XCTAssertEqual(spent.message, "Start again.")
+        XCTAssertTrue(spent.restart)
+        let changed = signUpFailure(refusal(400, #"{"detail":{"code":"account_policy_changed","message":"Terms changed."}}"#), atCodeStep: false)
+        XCTAssertTrue(changed.reloadPolicy)
+        XCTAssertEqual(signUpFailure(refusal(409, "{}"), atCodeStep: false).message, SIGNUP_FAILED)
     }
 }
 

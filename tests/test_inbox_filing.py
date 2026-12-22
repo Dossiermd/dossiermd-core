@@ -345,6 +345,86 @@ async def test_a_non_private_filing_cannot_change_a_private_event(client, monkey
     assert docs == []
 
 
+async def _course_or_reminder(client, ctx, kind: str) -> str:
+    """The event of an armed treatment course, a medication or a repeating reading."""
+    from tests.test_schedule import _enable_treatments_for_family, _supplement_reminder
+    from tests.test_treatment import _make
+
+    if kind == "medication":
+        return (await _supplement_reminder(client, ctx.token, ctx.unit_id, ctx.self_id))[1]
+    if kind == "treatment":
+        await _enable_treatments_for_family(ctx.unit_id)
+        cycle = await _make(client, ctx.token, ctx.unit_id, ctx.self_id)
+        r = await client.post(
+            f"/families/{ctx.unit_id}/treatment-cycles/{cycle['id']}/reminders",
+            headers=auth(ctx.token),
+        )
+        assert r.status_code == 201, r.text
+        return r.json()["reminders_event_id"]
+    r = await client.post(
+        f"/families/{ctx.unit_id}/events",
+        json={
+            "member_id": ctx.self_id,
+            "event_type": "measurement",
+            "metric_type": "weight",
+            "title": "Weigh in",
+            "scheduled_for": "2026-10-01",
+            "recurrence_interval": 1,
+            "recurrence_unit": "week",
+        },
+        headers=auth(ctx.token),
+    )
+    assert r.status_code == 201, r.text
+    return r.json()["id"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("action", ["update", "cancel"])
+@pytest.mark.parametrize(
+    ("kind", "detail"),
+    [
+        ("treatment", "Change this treatment day in Treatment cycles, not from the Inbox."),
+        (
+            "medication",
+            "This is a repeating reminder. Change it in the calendar, not from the Inbox.",
+        ),
+        (
+            "reading",
+            "This is a repeating reminder. Change it in the calendar, not from the Inbox.",
+        ),
+    ],
+)
+async def test_filing_cannot_change_a_treatment_day_or_a_repeating_reminder(
+    client, monkeypatch, kind, detail, action
+):
+    """One row stands for the whole course or reminder, so an email about a single
+    appointment may not move or cancel it. The filing is refused whole."""
+    ctx, msg = await _ready(
+        client, monkeypatch, f"file-{kind}-{action}@example.com", ics_request(sender=SENDER)
+    )
+    target = await _course_or_reminder(client, ctx, kind)
+
+    async def stored():
+        async with _db.SessionLocal() as session:
+            event = await session.get(CalendarEvent, uuid.UUID(target))
+            docs = (await session.execute(select(Document))).scalars().all()
+            return event.scheduled_for, event.scheduled_time, event.status, len(docs)
+
+    before = await stored()
+    pid = (await _detail(client, ctx, msg))["proposals"][0]["proposal_id"]
+    resp = await _file(
+        client,
+        ctx,
+        msg,
+        appointments=[{"proposal_id": pid, "action": action, "event_id": target}],
+    )
+    assert resp.status_code == 409, resp.text
+    assert resp.json()["detail"] == detail
+    assert await stored() == before
+    assert before[3] == 0
+    assert (await only_item(ctx.user_id)).status == InboundStatus.ready
+
+
 @pytest.mark.asyncio
 async def test_updating_an_event_that_is_gone_is_409_and_files_nothing(client, monkeypatch):
     ctx, msg = await _ready(

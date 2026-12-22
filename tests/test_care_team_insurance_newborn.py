@@ -303,6 +303,44 @@ async def test_newborn_log_round_trip(client):
 
 
 @pytest.mark.asyncio
+async def test_data_quality_lists_stored_impossible_dates_and_loops(client):
+    """Rows stored before every write path checked for them (or restored from a backup)."""
+    import datetime
+    import uuid
+
+    import app.db as db
+    from app.models.family import FamilyMember
+    from app.models.relationship import MemberRelationship, RelationType
+
+    token, unit_id, self_id = await _ctx(client, "quality-problems@example.com")
+    fid = uuid.UUID(unit_id)
+    async with db.SessionLocal() as session:
+        a, b = (FamilyMember(family_id=fid, display_name=n, is_self=False) for n in "AB")
+        a.birth_year, a.is_deceased, a.deceased_on = 1950, True, datetime.date(1940, 1, 1)
+        session.add_all([a, b])
+        await session.flush()
+        for frm, to in ((a, b), (b, a)):
+            session.add(
+                MemberRelationship(
+                    family_id=fid,
+                    from_member_id=frm.id,
+                    to_member_id=to.id,
+                    relation_type=RelationType.parent,
+                )
+            )
+        ids = str(a.id), str(b.id)
+        await session.commit()
+    r = await client.get(f"/families/{unit_id}/data-quality", headers=_auth(token))
+    assert r.status_code == 200, r.text
+    problems = {m["member_id"]: m["problems"] for m in r.json()["members"]}
+    assert problems == {
+        ids[0]: ["impossible_dates", "ancestry_loop"],
+        ids[1]: ["ancestry_loop"],
+        self_id: [],
+    }
+
+
+@pytest.mark.asyncio
 async def test_data_quality_is_tier0_only(client):
     """The console must be buildable WITHOUT a boundary open — no key_unwrap may
     be audited by the call — and must report freshness + gaps from Tier-0 columns."""
