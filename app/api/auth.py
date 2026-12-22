@@ -549,6 +549,8 @@ async def _issue_session(
     user: User,
     context: BrowserAuthContext | None,
     device: UserDevice | None,
+    replaces: uuid.UUID | None = None,
+    change_id: str | None = None,
 ) -> tuple[NativeSessionOut | BrowserSessionOut, uuid.UUID]:
     """Enforce tail of every patient issuer. The caller holds its family → context →
     account locks and has staged its own writes (account, audit, device, proof). Create
@@ -564,6 +566,10 @@ async def _issue_session(
         policy=core.session_policy(get_settings(), "user"),
         now=now,
     )
+    if replaces is not None and change_id is not None:
+        await core.record_change_locked(
+            session, replaced_id=replaces, change_id=change_id, result=result
+        )
     try:
         await session.commit()
     except (OperationalError, InterfaceError, PoolTimeoutError, OSError, TimeoutError):
@@ -3082,6 +3088,7 @@ async def refresh(
                 policy=policy,
                 now=now,
                 write_reuse_notice=security_alerts.notify_refresh_reuse,
+                change_id=req.change_id if isinstance(req, NativeRefreshRequest) else None,
             )
         else:
             outcome = await legacy_sessions.exchange_legacy(
@@ -3848,6 +3855,9 @@ async def _enforced_password_replacement(
             session, current.user_id, token_version=current.token_version
         )
         await recheck_current_session(session, current)
+        await core.refuse_abandoned_change(
+            session, session_id=current.session_id, change_id=req.change_id
+        )
         link_epoch = auth_links.auth_credential_epoch(user)
         await recheck_owner_session(session, current, proof)
         await recheck_reauth(session, user, proof)
@@ -3883,7 +3893,14 @@ async def _enforced_password_replacement(
             else None
         )
         out, _ = await _issue_session(
-            session, request, response, user=user, context=context, device=device
+            session,
+            request,
+            response,
+            user=user,
+            context=context,
+            device=device,
+            replaces=current.session_id,
+            change_id=req.change_id,
         )
     await auth_links.invalidate_auth_links(redis, email=email, credential_epoch=link_epoch)
     return out

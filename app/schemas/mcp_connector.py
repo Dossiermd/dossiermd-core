@@ -16,9 +16,9 @@ McpScope = Literal["read", "write"]
 
 
 class McpGrantOut(BaseModel):
-    """One live connection: a connector token the patient minted, or a hosted assistant they
-    approved. ``client_name`` is what the client declared about itself, so the clients show
-    ``redirect_host`` beside it."""
+    """One live connection: a connector token the patient minted, or one sign-in of a hosted
+    assistant they approved (signing in again adds another). ``client_name`` is what the client
+    declared about itself, so the clients show ``redirect_host`` beside it."""
 
     id: uuid.UUID
     family_id: uuid.UUID
@@ -63,6 +63,9 @@ class McpAuthorizeFamilyOut(BaseModel):
     name: str
     # False for a viewer: they can grant read only.
     can_write: bool
+    # This login's live connections whose data already goes to ``redirect_host`` for this family.
+    # Counted by host, because a client may register again for every sign-in. Approving adds one.
+    existing_connections: int
 
 
 class McpAuthorizeRequestOut(BaseModel):

@@ -109,3 +109,26 @@ describe("ScreeningPage over a failed family-history read", () => {
     await waitFor(() => expect(screen.getAllByText(FIRST_DEGREE).length).toBeGreaterThan(0));
   });
 });
+
+describe("ScreeningPage for someone who has died", () => {
+  it("shows only past screenings, whatever the family-history read did", async () => {
+    vi.mocked(api.listMembers).mockResolvedValue([{ ...jane, is_deceased: true, deceased_on: "2020-01-01" }] as never);
+    vi.mocked(api.hereditaryRisk).mockRejectedValue(new Error("network unavailable"));
+    vi.mocked(api.listEvents).mockResolvedValue([
+      { id: "e1", event_type: "screening", title: "Mammogram", status: "completed", scheduled_for: "2015-04-02", completed_on: "2015-04-02" },
+      { id: "e2", event_type: "screening", title: "Dental check-up", status: "scheduled", scheduled_for: "2999-01-01", completed_on: null },
+      { id: "e3", event_type: "screening", title: "Diabetic eye screening", status: "completed", scheduled_for: "2016-04-02", completed_on: "2016-04-02" },
+    ] as never);
+    page();
+    expect(await screen.findByText("Jane Doe has died.")).toBeTruthy();
+    expect(screen.getByText("Breast screening (mammogram)")).toBeTruthy();
+    // A check tied to a condition is a past result too, though the general plan never lists it.
+    expect(screen.getByText(/^Diabetic eye screening/)).toBeTruthy();
+    expect(screen.getAllByText("Done")).toHaveLength(2);
+    expect(screen.queryByText("Dental check-up")).toBeNull();
+    expect(screen.queryByText(/Suggested for|Not currently suggested|next suggested|booked for/)).toBeNull();
+    expect(screen.queryByRole("button", { name: /Schedule/ })).toBeNull();
+    // The server's default window is the last year; an older screening is still a past one.
+    expect(api.listEvents).toHaveBeenCalledWith("f1", { member_id: "m1", start: "1900-01-01" });
+  });
+});

@@ -46,6 +46,10 @@ interface Msg {
   failed?: boolean;
 }
 
+/** Shown in the grounding banner and at the end of the exported transcript. */
+const ASSISTANT_DISCLAIMER =
+  "Answers come only from your records and cite their sources. Not a doctor — confirm anything important with your clinician.";
+
 /**
  * The "what you can ask" panel shown on an empty conversation — grouped by the kind of record
  * it draws on, so the first screen teaches the feature's reach instead of showing four flat
@@ -466,7 +470,7 @@ function AssistantConversation({ userId }: { userId?: string }) {
       })
       .join("\n\n");
     const disclosure = showsAiDisclosure(status.data) ? `_${AI_ANSWER_DISCLOSURE}_\n\n` : "";
-    const md = `# DossierMD assistant conversation\n\n${disclosure}${body}\n`;
+    const md = `# DossierMD assistant conversation\n\n${disclosure}${body}\n\n_${ASSISTANT_DISCLAIMER}_\n`;
     downloadGeneratedFile(newFileId(), "md", new Blob([md]));
   }
 
@@ -520,8 +524,7 @@ function AssistantConversation({ userId }: { userId?: string }) {
           )}
         </div>
         <p className="mt-2.5 text-[12px] leading-relaxed text-muted-foreground">
-          Answers come only from your records and cite their sources. Not a doctor — confirm
-          anything important with your clinician.
+          {ASSISTANT_DISCLAIMER}
         </p>
         {showsAiDisclosure(s) && (
           <p className="mt-1.5 text-[12px] font-medium leading-relaxed text-foreground">{AI_ANSWER_DISCLOSURE}</p>

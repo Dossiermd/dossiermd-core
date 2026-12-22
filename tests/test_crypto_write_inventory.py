@@ -110,7 +110,7 @@ CONSTRUCTORS = {
         "binds current key to the owning root transaction"
     ),
     "app.security.rotation.rotate_family_dek": "new DEK bound to the locked root transaction",
-    # Client-supplied next-epoch keys for a tno_v3 family. Not wired to any endpoint, CLI or job.
+    # Client-supplied next-epoch keys for a tno_v3 family. Not wired to any endpoint, CLI or job yet.
     "app.security.rotation.rotate_tno_family_keys": (
         "new client-supplied vault keys bound to the locked root transaction"
     ),

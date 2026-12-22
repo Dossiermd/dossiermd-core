@@ -1,10 +1,15 @@
 package com.dossiermd.ui
 
 import com.dossiermd.data.ImmunizationOut
+import com.google.gson.JsonElement
+import com.google.gson.JsonObject
+import com.google.gson.JsonParser
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
+import java.time.LocalDate
 
 /**
  * The immunisation schedule stops inventing clinical claims:
@@ -14,7 +19,8 @@ import org.junit.Test
  *   - a 34-year-old with no date of birth saw the whole infant schedule stamped UPCOMING.
  *
  * TWIN: web `src/lib/immunizations.ts`, iOS `Screens/ImmunizationsScreen.swift`, and the offline
- * viewer via `viewer/src/sections/Immunizations.tsx`. Keep the rules identical.
+ * viewer via `viewer/src/sections/Immunizations.tsx`. Keep the rules identical; the shared
+ * vectors are `tests/fixtures/immunization_schedule_v1.json`.
  *
  * These tests assert BEHAVIOUR, never the `maxMonths` numbers themselves: the ceilings are
  * clinical reference data pending clinical review and a clinical review must be able to move
@@ -29,6 +35,75 @@ class ImmunizationScheduleTest {
         )
 
     private fun yr(n: Int) = n * 12
+
+    private val fixture: JsonObject by lazy {
+        val file = sequenceOf(
+            File("../tests/fixtures/immunization_schedule_v1.json"),
+            File("../../tests/fixtures/immunization_schedule_v1.json"),
+        ).first { it.exists() }
+        JsonParser.parseString(file.readText()).asJsonObject
+    }
+
+    private fun JsonElement.stringOrNull() = if (isJsonNull) null else asString
+
+    @Test
+    fun `ages in months match the shared vectors`() {
+        for (row in fixture.getAsJsonArray("ages").map { it.asJsonObject }) {
+            assertEquals(
+                row["name"].asString,
+                if (row["months"].isJsonNull) null else row["months"].asInt,
+                ageInMonths(
+                    row["birth_date"].stringOrNull(), row["is_deceased"].asBoolean,
+                    row["deceased_on"].stringOrNull(), LocalDate.parse(row["today"].asString),
+                ),
+            )
+        }
+    }
+
+    @Test
+    fun `schedules match the shared vectors`() {
+        for (row in fixture.getAsJsonArray("schedules").map { it.asJsonObject }) {
+            val name = row["name"].asString
+            val records = row.getAsJsonArray("records").mapIndexed { i, r ->
+                val o = r.asJsonObject
+                ImmunizationOut(
+                    id = "r$i", member_id = "m1", vaccine_code = o["code"].asString,
+                    dose_number = o["dose"].asInt, given_on = o["given_on"].stringOrNull(),
+                )
+            }
+            val schedule = scheduleStatus(records, row["age_months"].asInt)
+            val summary = row.getAsJsonObject("summary")
+            assertEquals(
+                name,
+                ImmunizationSummary(
+                    summary["recorded"].asInt, summary["given"].asInt, summary["due"].asInt, summary["overdue"].asInt,
+                ),
+                summarize(schedule, records),
+            )
+            for (want in row.getAsJsonArray("expect").map { it.asJsonObject }) {
+                val s = schedule.first {
+                    it.vaccine.code == want["code"].asString && it.dose.dose == want["dose"].asInt
+                }
+                assertEquals(
+                    "$name: ${want["code"].asString} ${want["dose"].asInt}",
+                    listOf(want["status"].asString, want["given_on"].stringOrNull(), want["label"].asString),
+                    listOf(s.status.name.lowercase(), s.givenOn, doseStatusLabel(s)),
+                )
+            }
+        }
+    }
+
+    @Test
+    fun `the adult age and the copy match the shared fixture`() {
+        assertEquals(fixture["adult_age_months"].asInt, ADULT_AGE_MONTHS)
+        assertEquals(
+            fixture.getAsJsonObject("labels").entrySet().associate { it.key to it.value.asString },
+            STATUS_LABEL.mapKeys { it.key.name.lowercase() },
+        )
+        assertEquals(fixture["had_it_date_unknown"].asString, HAD_IT_DATE_UNKNOWN)
+        val died = fixture.getAsJsonObject("has_died")
+        assertEquals(died["line"].asString, hasDiedLine(died["name"].asString))
+    }
 
     @Test
     fun `a 47-year-old is not overdue for rotavirus`() {

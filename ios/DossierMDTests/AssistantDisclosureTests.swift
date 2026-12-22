@@ -21,4 +21,31 @@ final class AssistantDisclosureTests: XCTestCase {
         XCTAssertFalse(showsAiDisclosure(try status(#"{"configured":true,"reachable":true,"chat_provider":""}"#)))
         XCTAssertFalse(showsAiDisclosure(nil))
     }
+
+    // Same format as Android `assistantShareText`.
+    func testTheSharedTextKeepsEverySourceAndTheDisclaimer() {
+        let turns = [
+            ChatTurn(role: "user", content: "What was my last HbA1c?"),
+            ChatTurn(role: "assistant", content: "Your last HbA1c was 6.4%.", citations: [
+                AssistantCitation(source: "Lab report", kind: "document", source_id: "doc-1"),
+                AssistantCitation(source: "Blood panel", kind: "lab_panel", source_id: "lab-1"),
+            ]),
+            ChatTurn(role: "assistant", content: "I couldn't find that in your records."),
+        ]
+        let expected = """
+        DossierMD assistant conversation
+
+        You: What was my last HbA1c?
+
+        Assistant: Your last HbA1c was 6.4%.
+        Source: Lab report
+        Source: Blood panel
+
+        Assistant: I couldn't find that in your records.
+
+        Answers come only from your records and cite their sources. Not medical advice.
+        """
+        XCTAssertEqual(assistantShareText(turns), expected)
+        XCTAssertEqual(assistantShareText(turns, generative: true), expected + "\n" + AI_ANSWER_DISCLOSURE)
+    }
 }
