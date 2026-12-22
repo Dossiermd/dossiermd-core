@@ -873,21 +873,20 @@ async def batch_log_measurements(
     # Only the matched rows are deleted (overwrite_chunk_readings), and each is checked here:
     # another writer's untouched mirror must not prevent this write.
     matches: dict[int, list[Measurement]] = {}
-    # Two spellings sent for one instant are two series: each then matches only its own name.
+
+    # A name sent in two spellings for one instant is not folded any further: which stored series
+    # each spelling meant is a guess, so both match only the name they resolved to.
+    def instant(d: MeasurementDraft, name: str) -> tuple[uuid.UUID, str, int]:
+        return d.member_id, _custom_key(name), _utc_us(d.measured_at)
+
     sent_spellings: dict[tuple[uuid.UUID, str, int], set[str]] = {}
     for draft in raw_overwrites:
-        if draft.custom_metric and id(draft) in sent_names:
-            at = (draft.member_id, _custom_key(draft.custom_metric), _utc_us(draft.measured_at))
-            sent_spellings.setdefault(at, set()).add(draft.custom_metric)
-    # A superseded draft is not stored, so it matches no other spelling than the one it shares with
-    # the draft that is: that reading's replacement would land in another series.
-    stored_drafts = {id(d) for d in drafts}
+        if sent := sent_names.get(id(draft)):
+            sent_spellings.setdefault(instant(draft, sent), set()).add(sent.strip())
     for draft in raw_overwrites:
-        typed_name = sent_names.get(id(draft)) if id(draft) in stored_drafts else None
-        if typed_name and draft.custom_metric:
-            at = (draft.member_id, _custom_key(draft.custom_metric), _utc_us(draft.measured_at))
-            if len(sent_spellings[at]) > 1:
-                typed_name = None
+        typed_name = sent_names.get(id(draft))
+        if typed_name and len(sent_spellings[instant(draft, typed_name)]) > 1:
+            typed_name = None
         replacing = await find_overwrite_measurements(
             session,
             family_id=family_id,

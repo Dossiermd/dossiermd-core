@@ -497,10 +497,11 @@ async def test_a_folded_name_replaces_the_typed_reading_never_a_devices(client, 
 
 
 @pytest.mark.asyncio
-async def test_a_superseded_variant_never_removes_a_reading_of_another_series(client):
-    """The name "ketones" resolves to "KETONES" and the next item replaces it in the batch. Only what that
-    item names may go: the "Ketones" reading would otherwise vanish with nothing in its place."""
-    token, unit_id, self_id = await _ctx(client, "superseded@example.com")
+@pytest.mark.parametrize("names", [("ketones", "KETONES"), ("KETONES", "ketones")])
+async def test_two_spellings_of_one_name_never_touch_a_third(client, names):
+    """Both resolve to "KETONES", so the later item is the reading there. The "Ketones" reading at
+    that instant was named by neither."""
+    token, unit_id, self_id = await _ctx(client, f"third-{names[0].isupper()}@example.com")
     at = "2026-06-01T10:00:00Z"
     await _fork(client, token, unit_id, self_id, at, ("Ketones", "manual"))
     await _fork(client, token, unit_id, self_id, "2026-06-02T10:00:00Z", ("KETONES", "manual"))
@@ -509,8 +510,8 @@ async def test_a_superseded_variant_never_removes_a_reading_of_another_series(cl
         json={
             "source": "manual",
             "measurements": [
-                _ketones(self_id, "ketones", 0.4, at),
-                _ketones(self_id, "KETONES", 0.9, at),
+                _ketones(self_id, name, value, at)
+                for name, value in zip(names, (0.4, 0.9), strict=True)
             ],
         },
         headers=_auth(token),
