@@ -10,9 +10,10 @@ The flow:
 2. ``decide`` (the signed-in patient, under the ``sharing`` proof on approve) consumes the
    handle, creates or refreshes the grant and parks a single-use code (60 s, stored by digest).
 3. ``exchange_code`` checks the code, the client, the redirect URI, the resource and the PKCE
-   verifier, and issues an access token (60 min) and a refresh token (30 days).
-4. ``refresh`` rotates: the presented refresh token is spent; presenting a spent one again
-   revokes the whole grant and is audited as ``mcp_refresh_reuse``.
+   verifier, and starts a chain: an access token (60 min) and a refresh token (30 days).
+4. ``refresh`` rotates within that chain: the presented refresh token is spent and the chain's
+   earlier access token ends; presenting a spent one again revokes the whole grant and is
+   audited as ``mcp_refresh_reuse``.
 
 Redis holds the handles and codes; without it these answer 503 ``security_store_unavailable``.
 Nothing here writes a client-supplied name or URI into the audit trail.
@@ -498,7 +499,12 @@ async def exchange_code(
             ) from None
     try:
         access, _, refresh_raw = await tokens.issue_pair(
-            session, grant, now=now, dk_standard=dk_std, priv_vault_seed=pv_seed
+            session,
+            grant,
+            chain_id=uuid.uuid4(),
+            now=now,
+            dk_standard=dk_std,
+            priv_vault_seed=pv_seed,
         )
     finally:
         if dk_std is not None:
@@ -590,12 +596,18 @@ async def refresh(
             )
         except Exception:
             raise invalid from None
-    # A grant holds one live access token at a time: the rotation ends every
-    # earlier one under the grant lock taken above, so refreshing cannot pile up live tokens.
-    await tokens.end_access_tokens(session, grant, now=now)
+    # A chain holds one live access token at a time: the rotation ends its earlier
+    # ones under the grant lock taken above, so refreshing cannot pile up live tokens. The
+    # grant's other chains keep theirs.
+    await tokens.end_access_tokens(session, grant, chain_id=row.chain_id, now=now)
     try:
         access, replacement, refresh_raw = await tokens.issue_pair(
-            session, grant, now=now, dk_standard=dk_std, priv_vault_seed=pv_seed
+            session,
+            grant,
+            chain_id=row.chain_id,
+            now=now,
+            dk_standard=dk_std,
+            priv_vault_seed=pv_seed,
         )
     finally:
         if dk_std is not None:

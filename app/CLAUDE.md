@@ -4823,7 +4823,7 @@ always keeps its 401), `mcp.patient.token` (120, keyed on the GRANT so every tok
 connection shares it), `mcp.patient.family` (250 across every assistant into the family),
 commit `last_used_at`. `search` and each prompt render also charge
 `mcp.patient.family.heavy` (15 across every grant of the family): ≈ 250 + 15×16 = 490
-unwraps/min worst case, under the 600/min family KMS pool. A refresh rotation ends the grant's earlier access tokens.
+unwraps/min worst case, under the 600/min family KMS pool. A code exchange starts a refresh chain (`McpToken.chain_id`; null on `dmc_`), and a refresh rotation ends only its own chain's earlier access tokens.
 OAuth: separate closed per-network buckets `mcp.oauth.token.network` (token, revoke; 600),
 `mcp.oauth.authorize.network` (authorize, register; 60), `mcp.oauth.discovery.network` (120),
 and `mcp.oauth.global` (600) charged only when a client, code or refresh token matches

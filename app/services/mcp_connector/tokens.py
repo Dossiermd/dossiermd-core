@@ -139,7 +139,12 @@ def _new(prefix: str) -> tuple[str, str, str]:
 
 
 def add_token(
-    session: AsyncSession, grant: McpGrant, *, kind: str, expires_at: datetime
+    session: AsyncSession,
+    grant: McpGrant,
+    *,
+    kind: str,
+    expires_at: datetime,
+    chain_id: uuid.UUID | None = None,
 ) -> tuple[McpToken, str]:
     prefix = {"connector": CONNECTOR_PREFIX, "access": ACCESS_PREFIX, "refresh": REFRESH_PREFIX}
     raw, digest, last_four = _new(prefix[kind])
@@ -151,6 +156,7 @@ def add_token(
         token_hash=digest,
         last_four=last_four,
         expires_at=expires_at,
+        chain_id=chain_id,
     )
     session.add(row)
     return row, raw
@@ -285,16 +291,21 @@ async def issue_pair(
     session: AsyncSession,
     grant: McpGrant,
     *,
+    chain_id: uuid.UUID | None,
     now: datetime,
     dk_standard: bytes | bytearray | None = None,
     priv_vault_seed: bytes | bytearray | None = None,
 ) -> tuple[str, McpToken, str]:
-    """A fresh access + refresh pair for an OAuth grant: ``(access_raw, refresh_row,
+    """A fresh access + refresh pair on one chain of an OAuth grant: ``(access_raw, refresh_row,
     refresh_raw)``. Rotation is not audited row by row; reuse is (``mcp_refresh_reuse``)."""
     from app.security.capability_wrap import wrap_dk_for_mcp
 
-    access_row, access_raw = add_token(session, grant, kind="access", expires_at=now + ACCESS_TTL)
-    refresh, refresh_raw = add_token(session, grant, kind="refresh", expires_at=now + REFRESH_TTL)
+    access_row, access_raw = add_token(
+        session, grant, kind="access", expires_at=now + ACCESS_TTL, chain_id=chain_id
+    )
+    refresh, refresh_raw = add_token(
+        session, grant, kind="refresh", expires_at=now + REFRESH_TTL, chain_id=chain_id
+    )
     if dk_standard is not None:
         access_row.wrapped_dk_standard = wrap_dk_for_mcp(
             access_raw,
@@ -312,13 +323,17 @@ async def issue_pair(
     return access_raw, refresh, refresh_raw
 
 
-async def end_access_tokens(session: AsyncSession, grant: McpGrant, *, now: datetime) -> None:
-    """End every live access token of one grant: a refresh rotation's step, so a
-    grant holds at most one live access token. The caller holds the grant row lock."""
+async def end_access_tokens(
+    session: AsyncSession, grant: McpGrant, *, chain_id: uuid.UUID | None, now: datetime
+) -> None:
+    """End every live access token of one chain: a refresh rotation's step, so a chain holds at
+    most one live access token and the grant's other chains (another account of the same
+    assistant) keep theirs. The caller holds the grant row lock."""
     await session.execute(
         update(McpToken)
         .where(
             McpToken.grant_id == grant.id,
+            McpToken.chain_id == chain_id,
             McpToken.kind == "access",
             McpToken.revoked_at.is_(None),
         )
