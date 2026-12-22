@@ -328,38 +328,19 @@ jobs:
             exit 1
           fi
           xcrun xcresulttool get test-results summary --path UnitTests.xcresult > unit-test-summary.json
+          xcrun xcresulttool get test-results tests --path UnitTests.xcresult > unit-test-results.json
           xcrun xccov view --report --only-targets UnitTests.xcresult > coverage.txt || true
-          python3 - <<'PY'
-          import json
-          import os
-          from pathlib import Path
-
-          summary = json.loads(Path("unit-test-summary.json").read_text())
-          passed, failed, skipped, total = (
-              summary[key] for key in ("passedTests", "failedTests", "skippedTests", "totalTestCount")
-          )
-          if not all(type(value) is int and value >= 0 for value in (passed, failed, skipped, total)):
-              raise SystemExit("Invalid XCTest result counts")
-          lines = [
-              "### iOS unit tests",
-              f"{passed} passed, {failed} failed, {skipped} skipped; {total} total",
-          ]
-          failures = summary.get("testFailures") or []
-          if failures:
-              lines += ["", "| Test | Failure |", "| --- | --- |"]
-              for item in failures[:100]:
-                  name = str(item.get("testIdentifierString") or item.get("testName") or "?")
-                  text = str(item.get("failureText") or "").replace("|", "\\|").replace("\n", " ")[:300]
-                  lines.append(f"| `{name}` | {text} |")
-          coverage = Path("coverage.txt")
-          if coverage.exists() and coverage.read_text().strip():
-              lines += ["", "```", coverage.read_text().strip(), "```"]
-          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as out:
-              out.write("\n".join(lines) + "\n")
-          print("\n".join(lines))
-          if passed == 0 or failed != 0 or total <= skipped:
-              raise SystemExit("The iOS unit tests failed, or none ran")
-          PY
+          # New failures are named apart from the ones listed in known-test-failures.txt; any failure
+          # still fails this step, and a listed test that now passes must come off the list.
+          status=0
+          python3 -I ../scripts/ios_test_report.py unit-test-summary.json unit-test-results.json \
+            known-test-failures.txt > unit-test-report.md || status=$?
+          {
+            cat unit-test-report.md
+            if [ -s coverage.txt ]; then printf '\n```\n'; cat coverage.txt; printf '```\n'; fi
+          } >> "$GITHUB_STEP_SUMMARY"
+          cat unit-test-report.md
+          exit "$status"
 
       - name: Surface the compile errors (on failure)
         if: ${{ failure() && steps.scope.outputs.run == 'true' }}
@@ -383,6 +364,8 @@ jobs:
             ios/unit-tests.log
             ios/available-simulators.json
             ios/unit-test-summary.json
+            ios/unit-test-results.json
+            ios/unit-test-report.md
             ios/coverage.txt
             ios/UnitTests.xcresult
           if-no-files-found: ignore
