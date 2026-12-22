@@ -39,15 +39,15 @@ SLACK = {"queries": 2, "decrypts": 10, "lines": 2000}
 # read: (queries, decrypts, lines)
 COST = {
     "me": (7, 0, 910),
-    "members": (5, 0, 872),
+    "members": (5, 0, 907),
     "events": (6, 20, 3276),
     "supplements": (9, 20, 32614),
     "lab panels": (9, 80, 6494),
     "audit log": (5, 0, 1207),
-    "latest readings": (18, 4, 2485),
-    "daily readings": (16, 28, 5507),
-    "this fortnight's summary": (15, 2716, 465798),
-    "last fortnight's summary": (15, 2716, 465905),
+    "latest readings": (26, 8, 3439),
+    "daily readings": (16, 266, 39067),
+    "this fortnight's summary": (20, 3192, 534959),
+    "last fortnight's summary": (20, 3192, 535066),
     "one person's readings": (12, 2688, 384084),
 }
 
@@ -93,36 +93,52 @@ def _counting(monkeypatch):
 
 
 async def _fill(client, token, unit_id, member_id, today):
-    """A month of a person with a glucose sensor, and a few of everything else Home lists."""
+    """A family of six: one person with a glucose sensor, and a few of everything for everybody."""
+
+    async def create(path, body):
+        r = await client.post(f"/families/{unit_id}/{path}", json=body, headers=_auth(token))
+        assert r.status_code == 201, r.text
+        return r.json()["id"]
+
+    people = [member_id]
+    for i in range(5):
+        people.append(await create("members", {"display_name": f"Relative {i}"}))
+
     await _seed(client, token, unit_id, member_id, _cgm_series(2 * DAYS))
     noon = datetime.datetime.combine(today, datetime.time(12), datetime.UTC)
-    weights = [(noon - datetime.timedelta(days=d), 80 + d / 10) for d in range(1, 2 * DAYS + 1)]
-    await _seed(client, token, unit_id, member_id, weights, metric="weight", unit="kg")
+    for person in people:
+        for metric, unit, value in (
+            ("weight", "kg", 80),
+            ("heart_rate", "bpm", 60),
+            ("temperature", "°C", 36.6),
+        ):
+            series = [(noon - datetime.timedelta(days=d), value) for d in range(1, 2 * DAYS + 1)]
+            await _seed(client, token, unit_id, person, series, metric=metric, unit=unit)
     for i in range(ROWS):
         day = (today - datetime.timedelta(days=i)).isoformat()
-        for path, body in {
-            "events": {
-                "event_type": "appointment",
-                "scheduled_for": day,
-                "title": f"Check-up {i}",
-            },
-            "supplements": {"name": f"Vitamin {i}", "frequency": "daily", "started_on": day},
-            "lab-panels": {
+        person = {"member_id": people[i % len(people)]}
+        await create(
+            "events",
+            {**person, "event_type": "appointment", "scheduled_for": day, "title": f"Check-up {i}"},
+        )
+        await create(
+            "supplements",
+            {**person, "name": f"Vitamin {i}", "frequency": "daily", "started_on": day},
+        )
+        results = [
+            {"analyte": "ldl", "value": 2.0, "unit": "mmol/L", "ref_high": 3.0},
+            {"analyte": "hdl", "value": 1.5, "unit": "mmol/L", "ref_low": 1.0},
+        ]
+        await create(
+            "lab-panels",
+            {
+                **person,
                 "panel_type": "lipid",
                 "panel_name": f"Lipid panel {i}",
                 "collected_on": day,
-                "results": [
-                    {"analyte": "ldl", "value": 2.0, "unit": "mmol/L", "ref_high": 3.0},
-                    {"analyte": "hdl", "value": 1.5, "unit": "mmol/L", "ref_low": 1.0},
-                ],
+                "results": results,
             },
-        }.items():
-            r = await client.post(
-                f"/families/{unit_id}/{path}",
-                json={"member_id": member_id, **body},
-                headers=_auth(token),
-            )
-            assert r.status_code == 201, r.text
+        )
 
 
 @pytest.mark.asyncio

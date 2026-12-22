@@ -578,32 +578,45 @@ it.each([401, 403])("Home private display routes current JSON %s to denial", asy
 
 it("opens with exactly these requests", async () => {
   // Every request here is a wait on a slow connection and work for the server. If you add one, or
-  // ask for more, say in the pull request what it buys.
-  vi.mocked(api.getMeasurementsDaily).mockResolvedValue(dailyOf([6, 7].map((mean, i) => ({
-    member_id: SELF.id, metric_type: "blood_glucose", custom_metric: null, unit: "mmol/L",
-    day: addDaysIso(today(), i - 2), n: 96, mean, min: mean, max: mean,
-  }))));
-  renderHome();
-  const requests = () => [
-    ...Object.entries(api).flatMap(([name, read]) => vi.isMockFunction(read) ? read.mock.calls.map(() => name) : []),
-    ...vi.mocked(fetch).mock.calls.map(([url]) => String(url).split("?")[0]),
-  ].sort();
-  const expected = [
-    "/api/families/fam_demo/measurements/latest",
-    "auditLog",
-    "getMeasurementsDaily", "getMeasurementsDaily",
-    "getMeasurementsSummary", "getMeasurementsSummary",
-    "listDocuments",
-    "listEvents",
-    "listLabPanels",
-    "listMembers", "listMembers",
-    "listMetricRanges",
-    "listRecords",
-    "listSupplements", "listSupplements",
-    "unitUsage",
-  ];
-  await waitFor(() => expect(requests()).toEqual(expected));
-  // Nothing more may follow once they have answered.
-  await new Promise((resolve) => setTimeout(resolve, 100));
-  expect(requests()).toEqual(expected);
+  // ask for more, say in the pull request what it buys. Dates read as days from today.
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-09-07T12:00:00Z"));
+  setUserTimeZone("UTC");
+  try {
+    vi.mocked(api.getMeasurementsDaily).mockResolvedValue(dailyOf([6, 7].map((mean, i) => ({
+      member_id: SELF.id, metric_type: "blood_glucose", custom_metric: null, unit: "mmol/L",
+      day: addDaysIso(today(), i - 2), n: 96, mean, min: mean, max: mean,
+    }))));
+    renderHome();
+    const requests = () => [
+      ...Object.entries(api).flatMap(([name, read]) =>
+        vi.isMockFunction(read) ? read.mock.calls.map((args) => `${name} ${JSON.stringify(args)}`) : []),
+      ...vi.mocked(fetch).mock.calls.map(([url]) => String(url)),
+    ].map((request) => request.replace(/\d{4}-\d\d-\d\d(?:T[\d:.]+Z)?/g, (date) =>
+      `${(Date.parse(date.slice(0, 10)) - Date.parse(today())) / 86_400_000}d`)).sort();
+    const expected = [
+      "/api/families/fam_demo/measurements/latest?member_id=mem_self&active_days=90",
+      'auditLog ["fam_demo",{"view":"recent_changes","limit":6}]',
+      'getMeasurementsDaily ["fam_demo",{"grain":"day","start":"-14d","end":"1d"}]',
+      'getMeasurementsDaily ["fam_demo",{"member_id":"mem_self","grain":"day","start":"-90d","end":"0d"}]',
+      'getMeasurementsSummary ["fam_demo",{"start":"-13d","end":"1d","tz":"UTC","hist_bins":12,"agp_slots":0}]',
+      'getMeasurementsSummary ["fam_demo",{"start":"-27d","end":"-13d","tz":"UTC","hist_bins":12,"agp_slots":0}]',
+      'listDocuments ["fam_demo",null,{}]',
+      'listEvents ["fam_demo"]',
+      'listLabPanels ["fam_demo",null,{"cursor":null,"signal":{}}]',
+      'listMembers ["fam_demo"]',
+      'listMembers ["fam_demo"]',
+      'listMetricRanges ["fam_demo","mem_self"]',
+      'listRecords ["fam_demo",{"member_id":"mem_self"},{}]',
+      'listSupplements ["fam_demo",{"member_id":"mem_self","include_inactive":true},{}]',
+      'listSupplements ["fam_demo",{}]',
+      'unitUsage ["fam_demo"]',
+    ];
+    await waitFor(() => expect(requests()).toEqual(expected));
+    // Nothing more may follow once they have answered.
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(requests()).toEqual(expected);
+  } finally {
+    vi.useRealTimers();
+  }
 });
