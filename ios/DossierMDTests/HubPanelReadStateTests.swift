@@ -23,8 +23,8 @@ final class HubPanelReadStateTests: XCTestCase {
     func testGoingOfflineDisablesDraftGridAndAlreadyOpenEditorSheets() throws {
         let screen = try source("Screens/HubScreen.swift")
         let editor = try source("UI/HubEditor.swift")
-        XCTAssertTrue(screen.contains("draft: saving || offline ? nil : draft"))
-        XCTAssertTrue(screen.contains("guard !saving, !connection.offline else { return }"))
+        XCTAssertTrue(screen.contains("draft: !canCustomize || saving || offline ? nil : draft"))
+        XCTAssertTrue(screen.contains("guard canCustomize, !saving, !connection.offline else { return }"))
         XCTAssertTrue(editor.contains(".disabled(connection.offline)"))
         XCTAssertTrue(editor.contains("guard !connection.offline else { return }"))
     }
