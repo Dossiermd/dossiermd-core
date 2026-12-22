@@ -238,7 +238,7 @@ final class WidgetFreshnessTests: XCTestCase {
         let action = PendingWidgetAction(kind: .water, amountMl: 250, generation: generation)
         XCTAssertTrue(WidgetActionQueue.enqueue(action))
         let first = try XCTUnwrap(WidgetActionQueue.pending().first)
-        let key = try XCTUnwrap(first.idempotencyKey)
+        let key = first.idempotencyKey
         XCTAssertNotNil(UUID(uuidString: key))
         XCTAssertEqual(first.sessionGeneration, generation)
         XCTAssertEqual(key, action.idempotencyKey)
@@ -954,9 +954,101 @@ final class WidgetRefreshTests: XCTestCase {
 
         await WidgetRefresh.refresh(repo: makeRepo(), session: session())
 
-        XCTAssertEqual(WidgetActionQueue.pending(), [tap])
+        XCTAssertEqual(WidgetActionQueue.pending().map(\.idempotencyKey), [tap.idempotencyKey])
         let toast = try await toastSoon()
         XCTAssertNil(toast)
+    }
+
+    /// Held behind pages that are not DossierMD's, a tap used to wait in silence. From the third
+    /// answer on the shell shows it, until it is delivered or the user discards it.
+    @MainActor func testATapStuckBehindAnotherPageIsShownUntilItClears() async throws {
+        for page in [404, 200] {
+            WidgetRefresh.clear()
+            RepoStubURLProtocol.respond(Self.server(write: .init(status: page, contentType: "text/html", body: "<html>Sign in</html>")))
+            let repo = makeRepo()
+            let tap = PendingWidgetAction(kind: .water, amountMl: 250)
+            XCTAssertTrue(WidgetActionQueue.enqueue(tap))
+
+            await WidgetRefresh.refresh(repo: repo, session: session())
+            await WidgetRefresh.refresh(repo: repo, session: session())
+            XCTAssertTrue(StuckWidgetTaps.shared.taps.isEmpty, "\(page): not shown before the bound")
+            await WidgetRefresh.refresh(repo: repo, session: session())
+            XCTAssertEqual(StuckWidgetTaps.shared.taps.map(\.idempotencyKey), [tap.idempotencyKey], "\(page)")
+
+            RepoStubURLProtocol.respond(Self.server())
+            await WidgetRefresh.refresh(repo: repo, session: session())
+            XCTAssertTrue(WidgetActionQueue.pending().isEmpty, "\(page): delivered in the end")
+            XCTAssertTrue(StuckWidgetTaps.shared.taps.isEmpty, "\(page)")
+        }
+        let keys = Set(RepoStubURLProtocol.requests(pathSuffix: "/families/family-1/measurements", method: "POST")
+            .compactMap { $0.request.value(forHTTPHeaderField: "Idempotency-Key") })
+        XCTAssertEqual(keys.count, 2, "every send of one tap carries that tap's key")
+    }
+
+    @MainActor func testDiscardRemovesOnlyTheStuckTaps() {
+        let stuck = PendingWidgetAction(kind: .dose, supplementId: "s-1")
+        let fresh = PendingWidgetAction(kind: .water, amountMl: 250)
+        WidgetActionQueue.enqueue(stuck)
+        WidgetActionQueue.enqueue(fresh)
+        for _ in 0 ..< WidgetActionQueue.STUCK_AFTER { WidgetActionQueue.recordUndelivered(stuck) }
+        StuckWidgetTaps.shared.reload()
+
+        StuckWidgetTaps.shared.discard()
+
+        XCTAssertEqual(WidgetActionQueue.pending(), [fresh])
+        XCTAssertTrue(StuckWidgetTaps.shared.taps.isEmpty)
+    }
+
+    /// A tap that stays queued used to stop every rebuild, so all the widgets froze behind it. The
+    /// rebuild runs, with the tap counted in: shown un-ticked, the dose would be tapped again.
+    func testAHeldTapDoesNotStopTheRebuildAndIsCountedIn() async {
+        RepoStubURLProtocol.respond(Self.server(write: .init(status: 404, contentType: "text/html", body: "<html>Not Found</html>")))
+        WidgetActionQueue.enqueue(PendingWidgetAction(kind: .dose, supplementId: "s-1"))
+        WidgetActionQueue.enqueue(PendingWidgetAction(kind: .water, amountMl: 250))
+        // Yesterday's tap is still owed to DossierMD, but it is not one of today's figures.
+        WidgetActionQueue.enqueue(PendingWidgetAction(kind: .water, amountMl: 500, at: Date().addingTimeInterval(-2 * 86_400)))
+
+        let published = await WidgetRefresh.refresh(repo: makeRepo(), session: session())
+
+        XCTAssertTrue(published)
+        let snap = WidgetSnapshotStore.read()
+        XCTAssertEqual(snap.eventsTotal, 1)
+        XCTAssertEqual(snap.doses, DosesSnap(taken: 1, target: 1))
+        XCTAssertEqual(snap.meds.first?.taken, true)
+        XCTAssertEqual(snap.water?.loggedMl, 250)
+        XCTAssertEqual(snap.water?.display, formatWater(250, false))
+        XCTAssertEqual(WidgetActionQueue.pending().count, 3)
+    }
+
+    /// The fast path keeps the cached doses, which already carry the tap's bump: only water is added.
+    func testAFastRefreshCountsAHeldDoseOnce() async {
+        RepoStubURLProtocol.respond(Self.server(write: .init(status: 404, contentType: "text/html", body: "<html>Not Found</html>")))
+        var cached = cachedSnapshot()
+        cached.doses = DosesSnap(taken: 1, target: 2)
+        cached.meds = [MedSnap(id: "s-1", time: "08:00", name: "Metformin", taken: false, dosesToday: 1, perDay: 2)]
+        WidgetSnapshotStore.write(cached)
+        WidgetActionQueue.enqueue(PendingWidgetAction(kind: .dose, supplementId: "s-1"))
+        WidgetActionQueue.enqueue(PendingWidgetAction(kind: .water, amountMl: 250))
+
+        await WidgetRefresh.refreshMeasurements(repo: makeRepo(), session: session())
+
+        let snap = WidgetSnapshotStore.read()
+        XCTAssertEqual(snap.doses, DosesSnap(taken: 1, target: 2))
+        XCTAssertEqual(snap.water?.loggedMl, 250)
+    }
+
+    /// The extension and the app write one file. Neither side's change may undo the other's.
+    func testConcurrentEnqueueAndRemoveNeitherLoseNorDuplicateATap() async {
+        let old = (0 ..< 12).map { PendingWidgetAction(kind: .water, amountMl: 100 + $0) }
+        let new = (0 ..< 12).map { PendingWidgetAction(kind: .water, amountMl: 200 + $0) }
+        old.forEach { WidgetActionQueue.enqueue($0) }
+
+        await withTaskGroup(of: Void.self) { group in
+            group.addTask { for tap in old { WidgetActionQueue.remove(tap) } }
+            group.addTask { for tap in new { WidgetActionQueue.enqueue(tap) } }
+        }
+
+        XCTAssertEqual(WidgetActionQueue.pending(), new)
     }
 
     /// The repository could not reach DossierMD and could not capture the write either — the vault's
@@ -970,8 +1062,8 @@ final class WidgetRefreshTests: XCTestCase {
 
         await WidgetRefresh.refresh(repo: makeRepo(capture: true, vaultKeyGone: true), session: session())
 
-        XCTAssertTrue(RepoStubURLProtocol.requests.isEmpty, "capture failure must happen before any server request")
-        XCTAssertEqual(WidgetActionQueue.pending(), [tap], "it reached neither DossierMD nor the offline queue")
+        XCTAssertTrue(RepoStubURLProtocol.requests.filter { $0.request.httpMethod == "POST" }.isEmpty, "capture failure must happen before the tap is sent")
+        XCTAssertEqual(WidgetActionQueue.pending().map(\.idempotencyKey), [tap.idempotencyKey], "it reached neither DossierMD nor the offline queue")
         let toast = try await toastSoon()
         XCTAssertNil(toast)
     }
@@ -1035,8 +1127,9 @@ final class WidgetRefreshTests: XCTestCase {
 
     /// The foreground starts two refreshes at once (the reminder poll and the fast path, which
     /// rebuilds on a new day). A tap now leaves the queue only once written, so without the
-    /// single-flight both drains sent it.
-    func testOverlappingDrainsSendEachTapOnce() async {
+    /// single-flight both drains sent it. The second waits for the first and rebuilds too: it used
+    /// to give up, and the widgets kept their old figures.
+    func testOverlappingRefreshesSendEachTapOnceAndBothRebuild() async {
         RepoStubURLProtocol.respond(Self.server(write: .init(
             status: 201, contentType: Self.json,
             body: #"{"id":"m-9","member_id":"member-1","metric_type":"other","measured_at":"2026-09-23T12:00:00Z","value":250}"#,
@@ -1047,7 +1140,9 @@ final class WidgetRefreshTests: XCTestCase {
 
         async let first: Bool = WidgetRefresh.refresh(repo: repo, session: session())
         async let second: Bool = WidgetRefresh.refresh(repo: repo, session: session())
-        _ = await (first, second)
+        let published = await (first, second)
+        XCTAssertTrue(published.0)
+        XCTAssertTrue(published.1)
 
         XCTAssertEqual(RepoStubURLProtocol.requests(pathSuffix: "/families/family-1/measurements", method: "POST").count, 1)
         XCTAssertEqual(WidgetActionQueue.pending(), [])

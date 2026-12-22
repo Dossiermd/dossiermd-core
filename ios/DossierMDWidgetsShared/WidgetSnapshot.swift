@@ -496,11 +496,14 @@ public enum WidgetSnapshotStore {
     }
 
     @discardableResult
-    public static func write(_ snapshot: WidgetSnapshot, ifCurrent: @escaping () -> Bool = { true }) -> Bool {
+    /// [adding] counts the taps still queued into the snapshot, in the same transaction, so a tap made
+    /// while the figures were being read is not lost from the tile.
+    public static func write(_ snapshot: WidgetSnapshot, ifCurrent: @escaping () -> Bool = { true },
+                             adding: @escaping (WidgetSnapshot, [PendingWidgetAction]) -> WidgetSnapshot = { snap, _ in snap }) -> Bool {
         WidgetSessionStore.access { state, dir in
             guard widgetGenerationIsCurrent(snapshot.sessionGeneration, state.generation), ifCurrent() else { return false }
             let current = readFile(dir, generation: state.generation)
-            var out = snapshot
+            var out = adding(snapshot, state.actions.filter { widgetGenerationIsCurrent($0.sessionGeneration, state.generation) })
             out.lockArmed = current.lockArmed
             out.hasSession = current.hasSession
             out.lockDueAtMs = current.lockDueAtMs

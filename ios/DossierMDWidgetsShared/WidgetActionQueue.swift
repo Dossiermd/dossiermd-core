@@ -16,9 +16,14 @@ public struct PendingWidgetAction: Codable, Equatable {
     /// Capture time, stamped in the WIDGET so the reading files under when the user actually
     /// tapped rather than when the app got round to sending it.
     public var at: Date
-    /// Stable through AppGroup handoff, retries and encrypted replay. Optional for legacy blobs.
     public var sessionGeneration: String?
-    public var idempotencyKey: String?
+    /// Made at the tap; stable through AppGroup handoff, retries and encrypted replay.
+    public var idempotencyKey: String
+    /// How many sends of this tap ended without DossierMD's answer or a saved copy
+    /// (`WidgetActionQueue.recordUndelivered`). nil = none.
+    public var undelivered: Int?
+
+    public var isStuck: Bool { (undelivered ?? 0) >= WidgetActionQueue.STUCK_AFTER }
 
     public init(kind: Kind, amountMl: Int = 0, supplementId: String = "", at: Date = Date(), idempotencyKey: String = UUID().uuidString, generation: String? = WidgetSnapshotStore.read().sessionGeneration) {
         self.kind = kind
@@ -63,9 +68,22 @@ public enum WidgetActionQueue {
         } ?? false
     }
 
+    /// A tap is shown to the user as stuck from this many undelivered sends on.
+    public static let STUCK_AFTER = 3
+
+    /// Count one send that something other than DossierMD answered, or that could not be saved on
+    /// this device. The tap stays queued under its own key.
+    public static func recordUndelivered(_ action: PendingWidgetAction) {
+        _ = WidgetSessionStore.access { state, _ in
+            guard widgetGenerationIsCurrent(action.sessionGeneration, state.generation),
+                  let i = state.actions.firstIndex(where: { $0.idempotencyKey == action.idempotencyKey }) else { return }
+            state.actions[i].undelivered = (state.actions[i].undelivered ?? 0) + 1
+        }
+    }
+
     /// Take ONE tap off the queue, once its write is settled: performed (`.SYNCED`), handed to the
-    /// repository's offline queue (`.SAVED_OFFLINE` — its replay owns it from there), refused by
-    /// DossierMD, or answered with a 2xx body that could not be read — the last two said to the user.
+    /// repository's offline queue (`.CAPTURED` / `.SAVED_OFFLINE` — its replay owns it from there),
+    /// refused by DossierMD (said to the user), or discarded by the user.
     /// Everything else leaves it here for the next drain.
     ///
     /// This used to be `drain()`: the whole queue was emptied BEFORE any write was tried, on the
@@ -77,7 +95,7 @@ public enum WidgetActionQueue {
     public static func remove(_ action: PendingWidgetAction) {
         _ = WidgetSessionStore.access { state, _ in
             guard widgetGenerationIsCurrent(action.sessionGeneration, state.generation),
-                  let i = state.actions.firstIndex(of: action) else { return }
+                  let i = state.actions.firstIndex(where: { $0.idempotencyKey == action.idempotencyKey }) else { return }
             state.actions.remove(at: i)
         }
     }

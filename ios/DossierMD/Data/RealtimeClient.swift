@@ -87,13 +87,21 @@ final class RealtimeClient: @unchecked Sendable {
         self.sleep = sleep
     }
 
-    func connect(onResource: @escaping (String) -> Void) {
+    /// The shell is on screen again: reopen a stream that its disappearance closed. A full-screen
+    /// cover makes the shell disappear and reappear with no scene-phase change. Whatever was published
+    /// meanwhile is gone, so the first open re-announces every resource, as after a drop.
+    func resume(active: Bool, onResource: @escaping (String) -> Void) {
+        guard active, task == nil else { return }
+        connect(resync: true, onResource: onResource)
+    }
+
+    func connect(resync: Bool = false, onResource: @escaping (String) -> Void) {
         close()
         task = Task { [api, client, sleep] in
             // Consecutive failed attempts in this connection — the backoff step.
             var failures = 0
             // The stream was down (a drop, or an attempt that failed) since it was last up.
-            var missed = false
+            var missed = resync
             while !Task.isCancelled {
                 // The server's restore/replay floor for the next reconnect, in seconds.
                 var floorSeconds = 0
@@ -163,7 +171,7 @@ final class RealtimeClient: @unchecked Sendable {
                         openedAt = .now
                         // The server keeps no event ids, so whatever it published between the
                         // drop and this reopen is gone: re-announce every resource instead. The
-                        // first open of a connect never resyncs.
+                        // first open of a connect resyncs only when asked to (`resume`).
                         if missed {
                             missed = false
                             RealtimeClient.RESYNC_RESOURCES.forEach(onResource)

@@ -443,6 +443,27 @@ final class RealtimeClientTests: XCTestCase {
         XCTAssertEqual(0, StreamStubURLProtocol.streams.count, "a late ticket must not reopen a backgrounded stream")
     }
 
+    func testAShellThatReappearsReopensItsStreamAndResyncs() async throws {
+        // A full-screen cover (the workout editor) makes the shell disappear, which closes the
+        // stream, and reappear with no scene-phase change, which used to leave it closed.
+        let received = Received()
+        let tickets = TicketStub { "t\($0)" }
+        let client = RealtimeClient(api: tickets, session: stubbedStreams(), sleep: Waits().endAfter(1))
+        client.close()
+
+        client.resume(active: false) { received.append($0) }
+        XCTAssertNil(client.task, "a backgrounded app keeps its stream closed")
+
+        client.resume(active: true) { received.append($0) }
+        let running = try XCTUnwrap(client.task)
+        client.resume(active: true) { _ in XCTFail("a running stream must not be replaced") }
+        XCTAssertEqual(client.task, running)
+        try await settle(client)
+
+        XCTAssertEqual(1, tickets.calls)
+        XCTAssertEqual(RealtimeClient.RESYNC_RESOURCES, received.values, "what was published while it was closed is gone")
+    }
+
     func testAnEventReachesTheCallback() async throws {
         // The reconnect loop must not have lost the stream's one job: a `data:` frame's resource
         // reaches the shell; comments (the heartbeat) and frames without one do not.

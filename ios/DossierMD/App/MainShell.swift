@@ -306,6 +306,7 @@ struct MainShell: View {
                 if vm.repo.offlineQueue()?.cannotOpenNow() == true {
                     FormActionMessage(error: QUEUE_CANNOT_OPEN_MESSAGE)
                 }
+                StuckWidgetTapsNotice()
                 ParkedCaptureNotice(writes: writes, familyId: session.activeFamilyId)
                     .id("\(session.me.id)|\(session.activeFamilyId)")
                 CaptureFeedback(repo: vm.repo, writes: writes, familyId: session.activeFamilyId,
@@ -507,13 +508,7 @@ struct MainShell: View {
             case .active:
                 let client = realtime ?? RealtimeClient(api: vm.repo.api)
                 realtime = client
-                client.connect { resource in
-                    Task { @MainActor in
-                        applyMainShellRealtimeResource(resource,
-                            notifications: { Reminders.pollNow(); notifRefresh += 1 },
-                            reloadSession: vm.reloadSession, measurements: vm.refreshGlanceSurfaces)
-                    }
-                }
+                client.connect(onResource: liveUpdate)
             default:
                 realtime?.close()
             }
@@ -521,6 +516,9 @@ struct MainShell: View {
         // The focus host is NOT cleared here: presenting a `.fullScreenCover` (the workout editor)
         // makes the shell disappear, and its focus flow must survive until that cover's onDismiss.
         // Session boundaries are the session-key onChange below; logout drops this @State.
+        // The stream does close with it — a lock or sign-out removes the shell without a scene-phase
+        // change — and reopens when the shell is back.
+        .onAppear { realtime?.resume(active: scenePhase == .active, onResource: liveUpdate) }
         .onDisappear { realtime?.close() }
         // The visible route: a real navigation focuses its heading unless a presentation or a
         // final close owns focus (the first appearance is not an arrival).
@@ -530,6 +528,15 @@ struct MainShell: View {
         // A new login or family: cancel every pending return and start a fresh host.
         .onChange(of: "\(session.me.id)|\(session.activeFamilyId)") { _, _ in replaceFocusHost() }
         .environment(\.focusHandoff, focusHost)
+    }
+
+    /// One live-update resource from the stream.
+    private func liveUpdate(_ resource: String) {
+        Task { @MainActor in
+            applyMainShellRealtimeResource(resource,
+                notifications: { Reminders.pollNow(); notifRefresh += 1 },
+                reloadSession: vm.reloadSession, measurements: vm.refreshGlanceSurfaces)
+        }
     }
 
     // MARK: iPhone (compact) — Android chrome: top bar + bottom bar + menu sheet.
