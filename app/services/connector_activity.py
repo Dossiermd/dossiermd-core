@@ -293,8 +293,11 @@ async def upsert_pulled_workout(
     return "updated"
 
 
+_NIGHT_PREFIX = "night:"
+
+
 def _night_key(day: date) -> str:
-    return f"night:{day.isoformat()}"
+    return _NIGHT_PREFIX + day.isoformat()
 
 
 def connector_identity(row: SleepEntry | WorkoutSession) -> dict[str, Any] | None:
@@ -323,11 +326,27 @@ def connector_identity(row: SleepEntry | WorkoutSession) -> dict[str, Any] | Non
 
 async def remember_deleted(session: AsyncSession, identity: dict[str, Any] | None) -> None:
     """The person removed this item (``connector_identity``), so no later sync writes it again.
-    Called under the family crypto lock a sync also writes under."""
-    if identity is None:
+    Called under the family crypto lock a sync also writes under, once the row itself is gone,
+    moved or relabelled: a vendor night still on that date (an import or a claim can bring in a
+    record beside one) is not deleted, and corrections must keep reaching it."""
+    if identity is None or await _is_live_night(session, identity):
         return
     if await session.scalar(select(ConnectorDeletion.id).filter_by(**identity)) is None:
         session.add(ConnectorDeletion(**identity))
+
+
+async def _is_live_night(session: AsyncSession, identity: dict[str, Any]) -> bool:
+    if not identity["item_key"].startswith(_NIGHT_PREFIX):
+        return False
+    row = select(SleepEntry.id).where(
+        SleepEntry.family_id == identity["family_id"],
+        SleepEntry.member_id == identity["member_id"],
+        SleepEntry.night_of == date.fromisoformat(identity["item_key"][len(_NIGHT_PREFIX) :]),
+        SleepEntry.source == ObservationSource.device,
+        SleepEntry.source_app == _provider_label(identity["provider"]),
+        SleepEntry.synced_night_of.is_(None),
+    )
+    return await session.scalar(row.limit(1)) is not None
 
 
 async def deleted_night(
@@ -355,29 +374,12 @@ async def deleted_night(
     )
 
 
-async def vendor_night_is_live(session: AsyncSession, entry: SleepEntry) -> bool:
-    """Whether a sync wrote the vendor's own row beside this moved night (an archive import can
-    bring in a moved one). Its date is then not deleted, and corrections must keep reaching it."""
-    if entry.synced_night_of is None:
-        return False
-    other = await find_night(
-        session, entry.family_id, entry.member_id, entry.synced_night_of, exclude_id=entry.id
-    )
-    return (
-        other is not None
-        and other.source == entry.source
-        and other.source_app == entry.source_app
-        and other.synced_night_of is None
-    )
-
-
 async def settle_live_night(session: AsyncSession, entry: SleepEntry) -> None:
     """Called when a night is written by hand (Undo recreates one under its original source). On
     the vendor's date, syncs own it again; moved to another, the vendor's date stays empty."""
     identity = connector_identity(entry)
     if entry.synced_night_of is not None:
-        if not await vendor_night_is_live(session, entry):
-            await remember_deleted(session, identity)
+        await remember_deleted(session, identity)
     elif identity is not None:
         await session.execute(delete(ConnectorDeletion).filter_by(**identity))
 

@@ -247,33 +247,34 @@ async def test_the_phone_does_not_bring_a_deleted_night_back(client, monkeypatch
     assert (await upload("Garmin", stored.night_of)).status_code == 201
 
 
-async def test_deleting_an_imported_moved_night_spares_the_live_one(client, monkeypatch):
+@pytest.mark.parametrize("relabel", [False, True])
+async def test_removing_an_imported_moved_night_spares_the_live_one(client, monkeypatch, relabel):
     """An import can bring in a moved night beside the vendor's own row: deleting the moved one
     must not stop corrections to the other."""
     token, unit, member = await _ctx(client, "moved-beside-live@example.com")
     row_id = await connection(unit, member, "oura")
     await sync(monkeypatch, row_id, nights=[recent_night()])
     day = night_of(recent_night())
-    async with db.SessionLocal() as session:
-        moved = SleepEntry(
-            family_id=uuid.UUID(unit),
-            member_id=uuid.UUID(member),
-            night_of=day - dt.timedelta(days=1),
-            synced_night_of=day,
-            source="device",
-            source_app="Oura",
-            payload_ciphertext=b"",
-        )
-        session.add(moved)
-        await session.commit()
-        moved_id = moved.id
+    before = day - dt.timedelta(days=1)
     path = f"/families/{unit}/sleep-entries"
-    gone = await client.delete(f"{path}/{moved_id}", headers=_auth(token))
-    assert gone.status_code == 204, gone.text
+    body = {"member_id": member, "night_of": before.isoformat(), "duration_min": 420}
+    body |= {"source": "device", "source_app": "Oura", "tz_offset_min": 0}
+    body |= {"sleep_start": f"{before}T23:00:00Z", "sleep_end": f"{day}T07:00:00Z"}
+    moved = await client.post(path, headers=_auth(token), json=body)
+    assert moved.status_code == 201, moved.text
+    moved_id = moved.json()["id"]
+    if relabel:
+        gone = await client.patch(
+            f"{path}/{moved_id}", headers=_auth(token), json={"source": "manual"}
+        )
+        assert gone.status_code == 200, gone.text
+    else:
+        gone = await client.delete(f"{path}/{moved_id}", headers=_auth(token))
+        assert gone.status_code == 204, gone.text
     assert await rows(ConnectorDeletion) == []
     await sync(monkeypatch, row_id, nights=[replace(recent_night(), duration_min=450)])
     listed = await client.get(path, headers=_auth(token))
-    assert [n["duration_min"] for n in listed.json()] == [450]
+    assert 450 in [n["duration_min"] for n in listed.json()]
 
 
 async def test_two_connections_keep_both_withheld_periods(client):
@@ -391,34 +392,33 @@ async def test_undoing_a_moved_night_keeps_it_from_the_vendors_night_of_that_dat
 
 
 @pytest.mark.parametrize(
-    "start,end,offset,moved",
+    "start,end,offset,night,vendors",
     [
-        # The web editor writes a corrected wake time in UTC beside the vendor's own start.
-        ("2026-10-09T23:00:00+10:00", "2026-10-09T21:30:00+00:00", 600, False),
         # Bed in New York, awake in London: the wake clock's date, not the bedtime offset's.
-        ("2026-10-09T18:00:00-04:00", "2026-10-10T04:00:00+01:00", -240, False),
-        ("2026-10-09T20:00:00-05:00", "2026-10-10T04:30:00+00:00", -300, False),
-        (
-            "2026-10-09T13:00:00+00:00",
-            "2026-10-09T21:00:00+00:00",
-            600,
-            False,
-        ),  # 07:00 on the 10th in Sydney
-        ("2026-10-08T23:00:00+00:00", "2026-10-09T07:00:00+00:00", 0, True),
-        (None, None, None, False),
+        ("2026-10-09T18:00-04:00", "2026-10-10T04:00+01:00", -240, "2026-10-10", None),
+        ("2026-10-09T20:00-05:00", "2026-10-10T04:30Z", -300, "2026-10-10", None),
+        ("2026-10-09T20:00-05:00", "2026-10-10T04:30Z", -300, "2026-10-11", "2026-10-10"),
+        # The web editor writes a corrected wake time in UTC beside the vendor's own start.
+        ("2026-10-09T23:00+10:00", "2026-10-09T21:30Z", 600, "2026-10-10", None),
+        # Both in UTC: 07:00 on the 10th in Sydney.
+        ("2026-10-09T13:00Z", "2026-10-09T21:00Z", 600, "2026-10-10", None),
+        ("2026-10-09T13:00Z", "2026-10-09T21:00Z", 600, "2026-10-09", "2026-10-10"),
+        ("2026-10-08T23:00Z", "2026-10-09T07:00Z", 0, "2026-10-10", "2026-10-09"),
+        (None, None, None, "2026-10-10", None),
     ],
 )
 async def test_a_recreated_night_is_moved_only_when_its_wake_date_says_so(
-    client, start, end, offset, moved
+    client, start, end, offset, night, vendors
 ):
     token, unit, member = await _ctx(client, "recreated@example.com")
-    body = {"member_id": member, "night_of": "2026-10-10", "duration_min": 200}
+    body = {"member_id": member, "night_of": night, "duration_min": 200}
     body |= {"source": "device", "source_app": "Polar", "tz_offset_min": offset}
     body |= {"sleep_start": start, "sleep_end": end}
     created = await client.post(f"/families/{unit}/sleep-entries", headers=_auth(token), json=body)
     assert created.status_code == 201, created.text
     (entry,) = await rows(SleepEntry)
-    assert (entry.synced_night_of is not None) is moved
+    moved_from = entry.synced_night_of and entry.synced_night_of.isoformat()
+    assert moved_from == vendors
 
 
 async def test_a_deleted_workout_costs_no_route_request(client, monkeypatch):

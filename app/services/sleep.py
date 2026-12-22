@@ -426,16 +426,19 @@ async def create_sleep_entry(
 
 def _moved_from(payload: dict, night_of: datetime.date) -> datetime.date | None:
     """The wake date of a night filed under another date, by its own times; None when they fit
-    ``night_of``. A wake time in UTC is either a real UTC wake-up or a normalised local one
-    (``tz_offset_min``), so a night counts as moved only when neither reading fits."""
-    end = _coerce_dt(payload.get("sleep_end"))
+    ``night_of``. A wake time in UTC beside a UTC bedtime was normalised (``tz_offset_min`` is
+    the local clock). Beside a local bedtime it is a real UTC wake-up, or one corrected in the
+    web editor: either reading may fit."""
+    start, end = _coerce_dt(payload.get("sleep_start")), _coerce_dt(payload.get("sleep_end"))
     if end is None:
         return None
     readings = [end.date()]
     offset = payload.get("tz_offset_min")
     if offset is not None and end.tzinfo is not None and not end.utcoffset():
-        local = end.astimezone(datetime.timezone(datetime.timedelta(minutes=offset)))
-        readings.insert(0, local.date())
+        zone = datetime.timezone(datetime.timedelta(minutes=offset))
+        readings.append(end.astimezone(zone).date())
+        if start is None or not start.utcoffset():
+            readings = readings[1:]
     return None if night_of in readings else readings[0]
 
 
