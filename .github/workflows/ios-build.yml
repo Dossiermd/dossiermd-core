@@ -140,10 +140,28 @@ jobs:
             -destination "platform=iOS Simulator,id=$SIMULATOR_UDID" \
             -destination-timeout 90 \
             -parallel-testing-enabled NO \
-            -only-testing:DossierMDTests/TnoCryptoTwinTests \
+            -only-testing:DossierMDTests/ApiKeysCreateTests \
+            -only-testing:DossierMDTests/AuditClientTests \
+            -only-testing:DossierMDTests/ConnectionCodeTests \
+            -only-testing:DossierMDTests/ErasureChoicesTests \
+            -only-testing:DossierMDTests/FamilyAccessInventoryTests \
+            -only-testing:DossierMDTests/GlucoseObserverTests \
+            -only-testing:DossierMDTests/HubPrivacyTests \
+            -only-testing:DossierMDTests/LocalPHITests \
+            -only-testing:DossierMDTests/PrivacyCoverTests \
+            -only-testing:DossierMDTests/PrivateDocumentProcessingTests \
+            -only-testing:DossierMDTests/PrivateEgressTests \
+            -only-testing:DossierMDTests/RecentAuthTests \
+            -only-testing:DossierMDTests/ReportScheduleSessionTests \
+            -only-testing:DossierMDTests/RoleAuthorityTests \
+            -only-testing:DossierMDTests/SignOutCopyTests \
+            -only-testing:DossierMDTests/SigninLinkApiTests \
+            -only-testing:DossierMDTests/TwoFAEnableRequestTests \
+            -only-testing:DossierMDTests/WidgetPolicyRetirementTests \
+            -only-testing:DossierMDTests/WidgetRefreshTests \
             -resultBundlePath TnoCryptoTwinTests.xcresult \
             CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER= \
-            2>&1 | tee tno-crypto-twin-tests.log | tail -60
+            2>&1 | tee tno-crypto-twin-tests.log | tail -60 || true
           xcrun xcresulttool get test-results summary \
             --path TnoCryptoTwinTests.xcresult > tno-crypto-twin-test-summary.json
           python3 - <<'PY'
