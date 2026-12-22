@@ -11,6 +11,12 @@ Work through this list once your server runs and before anyone enters real healt
 item is a check, with a link to the guide that sets it up. If you followed [Install DossierMD on a
 server](install-on-a-server.md), most items are already done; this list confirms them.
 
+## It is not on the internet
+
+- [ ] Only your home network or your VPN can reach the server. You did [the check from
+      outside](keep-your-installation-private.md#check-it-from-outside), with a phone on mobile
+      data. We strongly advise you never to put DossierMD on the public internet.
+
 ## The API runs in production mode
 
 - [ ] `.env` sets `DM_ENVIRONMENT=production`.

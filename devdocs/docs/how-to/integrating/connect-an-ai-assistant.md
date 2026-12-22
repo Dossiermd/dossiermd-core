@@ -36,7 +36,9 @@ Skip this part if your operator has already done it.
    `/api/v1/mcp` on the same server.
 2. If people will use a hosted assistant, check that the proxy also sends the
    `/.well-known/oauth-...` paths to the API, as in the same guide. The server must also be
-   reachable from the internet, because the assistant's provider connects to it.
+   reachable from the internet, because the assistant's provider connects to it. We strongly advise
+   against that for a self-hosted server: use an assistant on your own computer instead, such as
+   Claude Code or Claude Desktop.
 3. Check that `DM_WEB_BASE_URL` is the address people sign in at. The connection address and the
    sign-in links are built from it.
 4. In the operator console, open **Feature flags**.

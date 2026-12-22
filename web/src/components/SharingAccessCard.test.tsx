@@ -5,8 +5,8 @@ import { vi } from "vitest";
 vi.unmock("@/lib/api");
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { onlineManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -56,10 +56,10 @@ const schedule = (
 });
 
 /** The Connections list's row for the overview's connection item "c1". */
-const connection = (status: Connection["status"]): Connection => ({
+const connection = (status: Connection["status"], direction = "outgoing"): Connection => ({
   id: "c1",
   status,
-  direction: "outgoing",
+  direction,
   other_family_id: "f2",
   other_family_name: "Smith family",
   relationship_label: null,
@@ -101,6 +101,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  onlineManager.setOnline(true);
   vi.restoreAllMocks();
   vi.mocked(toast.success).mockClear();
 });
@@ -132,7 +133,7 @@ describe("SharingAccessCard", () => {
 
     await user.click(inDialog.getByRole("button", { name: "Keep & disconnect" }));
     await waitFor(() =>
-      expect(api.revokeConnection).toHaveBeenCalledWith("c1", "preserve", false),
+      expect(api.revokeConnection).toHaveBeenCalledWith("c1", "accepted", "preserve", false),
     );
   });
 
@@ -155,21 +156,62 @@ describe("SharingAccessCard", () => {
     expect(inDialog.queryByRole("switch")).toBeNull();
 
     await user.click(inDialog.getByRole("button", { name: "Cancel request" }));
-    await waitFor(() => expect(api.revokeConnection).toHaveBeenCalledWith("c1", "remove", false));
+    await waitFor(() => expect(api.revokeConnection).toHaveBeenCalledWith("c1", "pending"));
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Request cancelled"));
     expect(vi.mocked(toast.success).mock.calls.flat().join(" ")).not.toMatch(/kept/);
   });
 
-  /** Guard: when the request's status can't be read, the full dialog stays — the plain cancel
-   *  sends "remove", which must never reach an accepted connection unchosen. */
-  it("keeps the full disconnect dialog when the connection's status is unknown", async () => {
-    vi.mocked(api.listConnections).mockRejectedValue(new Error("offline"));
+  it("declines a request the other family sent instead of revoking it", async () => {
+    vi.mocked(api.listConnections).mockResolvedValue([connection("pending", "incoming")]);
+    vi.spyOn(api, "rejectConnection").mockResolvedValue({ id: "c1", status: "rejected" } as Connection);
+    const user = userEvent.setup();
+    mount([item({ subtitle: "Connection pending" })]);
+    await user.click(await screen.findByRole("button", { name: "Decline" }));
+    const dialog = await screen.findByRole("dialog", { name: "Decline this connection request?" });
+    await user.click(within(dialog).getByRole("button", { name: "Decline" }));
+    await waitFor(() => expect(api.rejectConnection).toHaveBeenCalledWith("c1"));
+    expect(api.revokeConnection).not.toHaveBeenCalled();
+  });
+
+  it("says an accepted connection changed when the other side disconnects meanwhile", async () => {
+    const user = userEvent.setup();
+    const qc = mount([item({})]);
+    await clickRevoke(user);
+    await screen.findByRole("dialog", { name: "Disconnect from Smith family?" });
+    vi.mocked(api.listConnections).mockResolvedValue([connection("revoked")]);
+    await act(() => qc.invalidateQueries({ queryKey: ["connections", "f1"] }));
+    const dialog = await screen.findByRole("dialog", { name: "This connection changed" });
+    expect(dialog.textContent).not.toMatch(/haven't connected yet/);
+    expect(api.revokeConnection).not.toHaveBeenCalled();
+  });
+
+  /** A cached overview can still list a connection that is over. The notice alone left the row
+   *  there, so every Revoke led straight back to it. */
+  it("drops a row whose connection had already ended", async () => {
+    vi.mocked(api.listConnections).mockResolvedValue([connection("revoked")]);
     const user = userEvent.setup();
     mount([item({})]);
+    const button = await screen.findByRole("button", { name: "Revoke" });
+    await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(false));
+    vi.mocked(api.sharesOverview).mockResolvedValue({ items: [] });
+    await user.click(button);
+    expect(await screen.findByRole("dialog", { name: "This connection changed" })).toBeTruthy();
+    await waitFor(() => expect(screen.queryByText("Smith family")).toBeNull());
+    expect(api.revokeConnection).not.toHaveBeenCalled();
+  });
+
+  /** Without the Connections list a request and a connection look alike, so neither can be ended
+   *  until the list is read. */
+  it("holds Revoke and offers a retry when the connection's status can't be read", async () => {
+    vi.mocked(api.listConnections).mockRejectedValueOnce(new Error("offline"));
+    const user = userEvent.setup();
+    mount([item({})]);
+    expect(await screen.findByText(/Couldn't check your connections/)).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Revoke" }) as HTMLButtonElement).disabled).toBe(true);
+    await user.click(screen.getByRole("button", { name: "Try again" }));
     await clickRevoke(user);
-    expect(api.listConnections).toHaveBeenCalledWith("f1");
-    const dialog = await screen.findByRole("dialog", { name: "Disconnect from Smith family?" });
-    expect(within(dialog).getByRole("button", { name: /Keep their people in my tree/ })).toBeTruthy();
+    expect(await screen.findByRole("dialog", { name: "Disconnect from Smith family?" })).toBeTruthy();
+    expect(screen.queryByText(/Couldn't check your connections/)).toBeNull();
   });
 
   /** Guard: Revoke on a connection waits for the Connections list — clicked before it lands,
@@ -207,18 +249,17 @@ describe("SharingAccessCard", () => {
     expect(screen.queryByRole("dialog", { name: "Cancel this connection request?" })).toBeNull();
   });
 
-  /** A re-read that fails leaves the old cached list in place; that stale "pending" must not
-   *  choose the plain cancel, so the full dialog stays. */
-  it("keeps the full dialog when re-reading a cached status fails", async () => {
+  /** A re-read that fails, or that never starts because the browser is offline, leaves the old
+   *  cached list in place; that stale "pending" must not end anything. */
+  it.each([true, false])("holds Revoke on a status that is only cached (online: %s)", async (online) => {
+    onlineManager.setOnline(online);
     vi.mocked(api.listConnections).mockRejectedValue(new Error("offline"));
     const qc = createQueryClient();
     qc.setQueryData(["connections", "f1"], [connection("pending")]);
-    const user = userEvent.setup();
+    qc.setQueryData(["shares-overview", "f1"], { items: [item({ subtitle: "Connection pending" })] });
     mount([item({ subtitle: "Connection pending" })], qc);
-    await waitFor(() => expect(api.listConnections).toHaveBeenCalledWith("f1"));
-    await clickRevoke(user);
-    const dialog = await screen.findByRole("dialog", { name: "Disconnect from Smith family?" });
-    expect(within(dialog).getByRole("button", { name: /Keep their people in my tree/ })).toBeTruthy();
+    expect(await screen.findByText(/Couldn't check your connections/)).toBeTruthy();
+    expect((screen.getByRole("button", { name: "Revoke" }) as HTMLButtonElement).disabled).toBe(true);
   });
 
   /** Revoking a record share must refresh every view built from shares, not just the

@@ -46,6 +46,7 @@ class ConfirmDialogTest {
         error: String? = null,
         typeToConfirm: String? = "DELETE",
         scale: Float = 1f,
+        body: String = this.body,
     ) {
         compose.renderScreen(theme = theme, fontScale = scale) {
             DossierMDTheme(mode = theme, highContrast = contrast) {
@@ -111,5 +112,10 @@ class ConfirmDialogTest {
         compose.shows("HTTP 503")
         compose.shows("Delete the Ellison family record?")
         compose.onNodeWithText("Delete everything", substring = false).assertIsEnabled()
+    }
+
+    @Test fun aFailureUnderALongBodyIsStillInView() {
+        dialog(typeToConfirm = null, error = "HTTP 503", body = body.repeat(20), scale = 2f)
+        compose.onNodeWithText("HTTP 503").assertIsDisplayed()
     }
 }

@@ -270,6 +270,26 @@ async def test_each_upload_route_uses_its_own_stream_cap(path, cap, content_type
     assert delivered == cap and not handled
 
 
+async def test_a_background_import_over_the_database_limit_is_refused_before_it_is_read(
+    monkeypatch,
+):
+    settings = get_settings().model_copy(
+        update={"max_archive_mb": 1024, "archive_import_enabled": True}
+    )
+    monkeypatch.setattr(main, "get_settings", lambda: settings)
+    headers = [
+        (b"content-type", b"multipart/form-data; boundary=x"),
+        (b"content-length", str(1536 * _MIB).encode()),
+        _BEARER,
+    ]
+    sent, reads, _, handled = await _probe("/families/unit/exports/import", [100], headers=headers)
+    assert sent[0]["status"] == 413
+    assert reads == [] and not handled
+    # A direct import is never stored whole, so its cap stays as it was.
+    sent, _, _, handled = await _probe("/families/unit/archive/import", [100], headers=headers)
+    assert sent[0]["status"] == 204 and handled
+
+
 @pytest.mark.parametrize("path", ["/families/unit/archive/import", "/families/unit/exports/import"])
 @pytest.mark.parametrize(
     "enabled, authorization",

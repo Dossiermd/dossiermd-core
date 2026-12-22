@@ -198,3 +198,89 @@ async def test_reconnect_has_no_orphan_links_and_allows_fresh_link(client):
     assert link2["status"] == "pending"
     confirmed = await _confirm(client, b_token, link2["id"], b_self)
     assert confirmed.status_code == 200 and confirmed.json()["status"] == "confirmed"
+
+
+async def _request(client, a_token, a_unit, b_unit) -> str:
+    resp = await client.post(
+        f"/units/{a_unit}/connections", json={"target_family_id": b_unit}, headers=_auth(a_token)
+    )
+    assert resp.status_code == 201, resp.text
+    return resp.json()["id"]
+
+
+async def _status(client, token, unit_id, conn_id) -> str:
+    rows = (await client.get(f"/units/{unit_id}/connections", headers=_auth(token))).json()
+    return next(r["status"] for r in rows if r["id"] == conn_id)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("action,status", [("reject", "rejected"), ("revoke", "revoked")])
+async def test_reject_and_revoke_remove_the_connection_request_notification(client, action, status):
+    a_token, a_unit, _ = await _ctx(client, "bell-a@example.com")
+    b_token, b_unit, _ = await _ctx(client, "bell-b@example.com")
+    c_token, c_unit, _ = await _ctx(client, "bell-c@example.com")
+    conn_id = await _request(client, a_token, a_unit, b_unit)
+    await _request(client, c_token, c_unit, b_unit)
+    assert (await _notif_kinds(client, b_token, b_unit)).count("connection_request") == 2
+
+    token = b_token if action == "reject" else a_token
+    resp = await client.post(f"/connections/{conn_id}/{action}", headers=_auth(token))
+    assert resp.status_code == 200, resp.text
+    assert await _status(client, a_token, a_unit, conn_id) == status
+    # Only the answered request leaves the bell.
+    assert (await _notif_kinds(client, b_token, b_unit)).count("connection_request") == 1
+
+
+@pytest.mark.asyncio
+async def test_revoke_with_a_stale_expected_status_changes_nothing(client):
+    a_token, a_unit, _ = await _ctx(client, "stale-a@example.com")
+    b_token, b_unit, b_self = await _ctx(client, "stale-b@example.com")
+    conn_id = await _connect(client, a_token, a_unit, b_token, b_unit)
+    link = await _propose(client, a_token, conn_id, await _member(client, a_token, a_unit, "Bro"))
+    assert (await _confirm(client, b_token, link["id"], b_self)).status_code == 200
+
+    # A cancels the request it still sees as pending, after B accepted it.
+    changed = {
+        "detail": {
+            "code": "connection_changed",
+            "message": "This connection changed. Review it again.",
+        }
+    }
+    for mode in ("remove", "preserve"):
+        stale = await client.post(
+            f"/connections/{conn_id}/revoke?expected_status=pending&mode={mode}&revoke_shares=true",
+            headers=_auth(a_token),
+        )
+        assert (stale.status_code, stale.json()) == (409, changed)
+    assert await _status(client, a_token, a_unit, conn_id) == "accepted"
+    links = (await client.get(f"/connections/{conn_id}/links", headers=_auth(a_token))).json()
+    assert [row["status"] for row in links] == ["confirmed"]
+
+    # Someone in neither family still can't tell that the connection exists.
+    c_token, _, _ = await _ctx(client, "stale-c@example.com")
+    url = f"/connections/{conn_id}/revoke?expected_status=pending"
+    assert (await client.post(url, headers=_auth(c_token))).status_code == 404
+
+    done = await client.post(
+        f"/connections/{conn_id}/revoke?expected_status=accepted", headers=_auth(a_token)
+    )
+    assert (done.status_code, done.json()["status"]) == (200, "revoked")
+    # Ended connections and answered requests refuse with the same code.
+    again = await client.post(
+        f"/connections/{conn_id}/revoke?expected_status=accepted", headers=_auth(b_token)
+    )
+    late = await client.post(f"/connections/{conn_id}/reject", headers=_auth(b_token))
+    for resp in (again, late):
+        assert (resp.status_code, resp.json()) == (409, changed)
+
+
+@pytest.mark.asyncio
+async def test_revoke_with_expected_status_cancels_a_pending_request(client):
+    a_token, a_unit, _ = await _ctx(client, "cancel-a@example.com")
+    _, b_unit, _ = await _ctx(client, "cancel-b@example.com")
+    conn_id = await _request(client, a_token, a_unit, b_unit)
+    url = f"/connections/{conn_id}/revoke?expected_status="
+    assert (await client.post(url + "accepted", headers=_auth(a_token))).status_code == 409
+    assert await _status(client, a_token, a_unit, conn_id) == "pending"
+    assert (await client.post(url + "pending", headers=_auth(a_token))).status_code == 200
+    assert (await client.post(url + "rejected", headers=_auth(a_token))).status_code == 422

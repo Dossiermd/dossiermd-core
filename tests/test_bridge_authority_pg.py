@@ -97,6 +97,7 @@ async def test_revoke_serializes_with_independent_consent(
                             pair.connection_id,
                             mode="remove",
                             revoke_shares=True,
+                            expected_status=None,
                             current=current,
                             session=session,
                             redis=None,
