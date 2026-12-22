@@ -7,8 +7,9 @@
 
 import { Timer } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { LOCAL_PHI_CLEARED_EVENT, WORKOUT_DRAFT_KEY as DRAFT_KEY } from "@/lib/api";
+import { LOCAL_PHI_CLEARED_EVENT, SESSION_ENDED_EVENT, WORKOUT_DRAFT_KEY as DRAFT_KEY } from "@/lib/api";
 import type { WorkoutExercise, WorkoutSet } from "@/lib/types";
 import { useFormatPreferences } from "@/lib/formatPreferences";
 import { formatTime } from "@/lib/utils";
@@ -30,6 +31,17 @@ if (typeof window !== "undefined") {
   window.addEventListener(LOCAL_PHI_CLEARED_EVENT, () => {
     draftVoided = true;
     window.dispatchEvent(new Event(DRAFT_EVENT)); // banner/pill re-read the now-empty key
+  });
+  // Signing out also takes the whole app to the sign-in page, so the live dialog is gone before it
+  // could say anything itself. This notice outlives it (the Toaster is a polite live region) and
+  // stays until dismissed: someone mid-set may not look at the screen for minutes.
+  window.addEventListener(SESSION_ENDED_EVENT, () => {
+    if (liveOpenCount === 0) return;
+    toast.warning("Your workout in progress was closed", {
+      id: "workout-not-kept",
+      description: "You've been signed out, so it wasn't kept. Sign in again to log it.",
+      duration: Infinity,
+    });
   });
 }
 

@@ -622,6 +622,29 @@ describe("a session the server ends mid-use", () => {
     await screen.findByText("login page");
     expect(storedSession()).toBeNull();
     expect(toast.warning).toHaveBeenCalledWith("You've been signed out", expect.anything());
+    expect(toast.warning).toHaveBeenCalledTimes(1); // no workout was open, so none is mentioned
+  });
+
+  // The sign-in page replaces the live workout dialog, so the notice has to outlive it.
+  it("says the workout in progress was not kept, until dismissed", async () => {
+    vi.mocked(api.me).mockResolvedValue({ id: "u1" } as Me);
+    renderApp();
+    await screen.findByText("the app");
+    setLiveWorkoutOpen(true);
+    vi.stubGlobal("fetch", vi.fn(async () => jsonResp(401, { detail: "Not authenticated" })));
+    try {
+      await act(async () => {
+        await api.listMembers("fam-1").catch(() => {});
+      });
+      await screen.findByText("login page");
+      expect(toast.warning).toHaveBeenCalledWith("Your workout in progress was closed", {
+        id: "workout-not-kept",
+        description: "You've been signed out, so it wasn't kept. Sign in again to log it.",
+        duration: Infinity,
+      });
+    } finally {
+      setLiveWorkoutOpen(false);
+    }
   });
 
   it("a voluntary sign-out is not announced as one", async () => {

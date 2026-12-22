@@ -254,3 +254,74 @@ it("collapsing set options retains invalid effort text and blocks stale saves", 
   fireEvent.click(screen.getAllByRole("button",{name:"More set options"})[0]);
   expect((screen.getByLabelText("RPE") as HTMLInputElement).value).toBe("1e3");
 });
+
+const button = (name: string) => screen.getByRole("button", { name }) as HTMLButtonElement;
+const editor = (props: Partial<Parameters<typeof AddWorkoutDialog>[0]> = {}) =>
+  mount(<AddWorkoutDialog familyId="f" memberId="m" loggedOn="2026-10-01" open {...props} />);
+
+it("logs a workout that has a duration and no sets, and says what is missing until then", async () => {
+  const save = vi.spyOn(api, "logWorkout").mockResolvedValue({} as never);
+  editor({ initialActivity: "yoga", initialTitle: "Flow" });
+  const missing = screen.getByText("Enter a duration greater than zero or add an exercise with a set.");
+  expect(button("Log workout").getAttribute("aria-describedby")).toBe(missing.id);
+  expect(button("Log workout").disabled).toBe(true);
+  replace("Duration (mm:ss or minutes, optional)", "1e3");
+  expect(screen.getByText("Correct the highlighted numbers before saving.")).toBeTruthy();
+  replace("Duration (mm:ss or minutes, optional)", "40");
+  expect(button("Save as routine").disabled).toBe(true); // a routine is its exercises
+  fireEvent.click(button("Log workout"));
+  fireEvent.click(button("Done"));
+  await waitFor(() => expect(save).toHaveBeenCalledOnce());
+  expect(save.mock.calls[0][1]).toMatchObject({ activity_type: "yoga", duration_min: 40, exercises: [] });
+});
+
+it("a strength workout or a routine still needs an exercise with a set", () => {
+  editor({ initialActivity: "strength_training" });
+  replace("Duration (mm:ss or minutes, optional)", "40");
+  expect(button("Log workout").disabled).toBe(true);
+  expect(screen.getByText("Add an exercise with at least one set.")).toBeTruthy();
+  cleanup();
+  editor({ routineEdit: { id: "r", name: "Flow", activity_type: "yoga", exercises: [] } as never });
+  expect(button("Update routine").disabled).toBe(true);
+  expect(screen.getByText("Add an exercise with at least one set.")).toBeTruthy();
+});
+
+it("edits a workout whose only duration is its recorded start and end", async () => {
+  const update = vi.spyOn(api, "updateWorkout").mockResolvedValue({} as never);
+  const span = { started_at: "2026-10-01T08:00:00Z", ended_at: "2026-10-01T08:40:00Z" };
+  editor({ session: { id: "s", performed_on: "2026-10-01", activity_type: "yoga", exercises: [], ...span } as never });
+  fireEvent.click(button("Save changes"));
+  await waitFor(() => expect(update).toHaveBeenCalledOnce());
+  expect(update.mock.calls[0][2]).toMatchObject(span);
+});
+
+it("protects a live workout that only has its clock, and resumes it", () => {
+  editor({ live: true, initialActivity: "yoga" });
+  const draft = loadWorkoutDraft()!;
+  expect(draft).toMatchObject({ activity: "yoga", exercises: [] });
+  fireEvent.click(button("Cancel"));
+  expect(screen.getByText("Discard this workout?")).toBeTruthy();
+  cleanup();
+  vi.setSystemTime(Date.now() + 40 * 60_000);
+  const onOpenChange = vi.fn();
+  editor({ live: true, draft, onOpenChange });
+  expect(button("Finish workout").disabled).toBe(false);
+  fireEvent.change(screen.getByLabelText("Type"), { target: { value: "strength_training" } });
+  expect(loadWorkoutDraft()).toMatchObject({ activity: "strength_training", startedAtMs: draft.startedAtMs });
+  fireEvent.click(button("Cancel"));
+  fireEvent.click(button("Discard workout"));
+  expect(loadWorkoutDraft()).toBeNull();
+  expect(onOpenChange).toHaveBeenCalledWith(false);
+});
+
+it("a live workout with nothing logged leaves another workout's draft alone", () => {
+  workout(true);
+  const crashed = loadWorkoutDraft();
+  expect(crashed?.exercises).toHaveLength(2);
+  cleanup();
+  editor({ live: true, initialActivity: "yoga", onOpenChange: vi.fn() });
+  expect(loadWorkoutDraft()).toEqual(crashed);
+  fireEvent.click(button("Cancel"));
+  fireEvent.click(button("Discard workout"));
+  expect(loadWorkoutDraft()).toEqual(crashed);
+});
