@@ -252,6 +252,7 @@ struct AddEventDialog: View {
     @State private var customMetric: String
     @State private var date: String
     @State private var time: String
+    @State private var adoptZone = false
     @State private var title: String
     @State private var notes: String
     @State private var location: String
@@ -392,7 +393,7 @@ struct AddEventDialog: View {
             event_type: type,
             scheduled_for: date.trimmed,
             scheduled_time: time.blankToNil,
-            timezone: eventTimezone(time, existing: existing),
+            timezone: eventTimezone(time, existing: existing, adopt: adoptZone),
             title: finalTitle,
             notes: notes.blankToNil,
             location: location.blankToNil,
@@ -582,6 +583,9 @@ struct AddEventDialog: View {
             if let zoneNote = existing != nil
                 ? proposalZoneNote(existing?.timezone, displayZone().identifier) : draftTimeZoneNote {
                 MutedText(zoneNote)
+            }
+            if let existing, time.trimmed == existing.scheduled_time, reminderZoneMissing(existing) {
+                Toggle(adoptZoneLabel(displayZone().identifier), isOn: $adoptZone)
             }
             Field("Location (optional)", text: $location)
             ClinicalTextError(value: location)

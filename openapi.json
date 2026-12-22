@@ -10439,6 +10439,32 @@
             "title": "Reminder Days Before",
             "type": "integer"
           },
+          "reminder_due_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "readOnly": true,
+            "title": "Reminder Due At"
+          },
+          "reminder_due_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "readOnly": true,
+            "title": "Reminder Due On"
+          },
           "scheduled_for": {
             "format": "date",
             "title": "Scheduled For",
@@ -74156,6 +74182,25 @@
             }
           },
           {
+            "description": "The device's IANA timezone, used for `reminder_due_at` when neither the event nor the account has one.",
+            "in": "query",
+            "name": "viewer_tz",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The device's IANA timezone, used for `reminder_due_at` when neither the event nor the account has one.",
+              "maxLength": 64,
+              "title": "Viewer Tz"
+            }
+          },
+          {
             "in": "header",
             "name": "authorization",
             "required": false,
@@ -101084,6 +101129,32 @@
               "reminder_days_before": {
                 "title": "Reminder Days Before",
                 "type": "integer"
+              },
+              "reminder_due_at": {
+                "anyOf": [
+                  {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "readOnly": true,
+                "title": "Reminder Due At"
+              },
+              "reminder_due_on": {
+                "anyOf": [
+                  {
+                    "format": "date",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "readOnly": true,
+                "title": "Reminder Due On"
               },
               "scheduled_for": {
                 "format": "date",

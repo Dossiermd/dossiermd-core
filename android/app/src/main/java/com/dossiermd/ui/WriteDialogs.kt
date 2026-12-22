@@ -334,6 +334,7 @@ internal fun AddEventDialog(
     var customMetric by rememberSaveable { mutableStateOf(existing?.custom_metric ?: "") }
     var date by rememberSaveable { mutableStateOf(existing?.scheduled_for ?: draft?.scheduled_for ?: defaultDate) }
     var time by rememberSaveable { mutableStateOf(existing?.scheduled_time ?: draft?.scheduled_time ?: "") }
+    var adoptZone by rememberSaveable { mutableStateOf(false) }
     var title by rememberSaveable { mutableStateOf(existing?.title ?: draft?.title ?: "") }
     var notes by rememberSaveable { mutableStateOf(existing?.notes ?: draft?.notes ?: "") }
     var location by rememberSaveable { mutableStateOf(existing?.location ?: draft?.location ?: "") }
@@ -408,7 +409,7 @@ internal fun AddEventDialog(
                             event_type = type,
                             scheduled_for = date.trim(),
                             scheduled_time = time.trim().ifBlank { null },
-                            timezone = eventTimezone(time.trim(), existing),
+                            timezone = eventTimezone(time.trim(), existing, adoptZone),
                             title = finalTitle,
                             notes = notes.trim().ifBlank { null },
                             location = location.trim().ifBlank { null },
@@ -506,6 +507,9 @@ internal fun AddEventDialog(
                 if (isMeasurement) MutedText("Without a time, it shows all day.")
                 (if (existing != null) proposalZoneNote(existing.timezone, displayZone().id) else draftTimeZoneNote)
                     ?.let { MutedText(it) }
+                if (existing != null && time.trim() == existing.scheduled_time && reminderZoneMissing(existing)) {
+                    ToggleRow(adoptZoneLabel(displayZone().id), adoptZone, enabled = !locked) { adoptZone = it }
+                }
                 field(location, "Location (optional)", enabled = !locked) { if (!locked) location = it }
                 ClinicalTextError(location)
                 if (!draftMode) field(notes, "Notes (optional)", enabled = !locked) { if (!locked) notes = it }

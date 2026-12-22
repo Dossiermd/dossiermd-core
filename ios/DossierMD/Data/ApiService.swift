@@ -1953,6 +1953,8 @@ class ApiService: @unchecked Sendable {
     ) async throws -> [EventOut] {
         try await request("GET", "families/\(p(familyId))/events", query: [
             ("member_id", memberId), ("start", start), ("end", end), ("limit", q(limit)),
+            // The zone a reminder's time is read in when neither it nor the account names one.
+            ("viewer_tz", displayZone().identifier),
         ])
     }
 

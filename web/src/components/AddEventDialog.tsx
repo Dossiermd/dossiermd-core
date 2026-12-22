@@ -25,8 +25,8 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { useAuth } from "@/providers/AuthProvider";
 import type { Schemas } from "@/lib/schema";
 import { eventTimezone } from "@/lib/eventActions";
-import { proposalZoneNote } from "@/lib/zoneNote";
-import { EVENT_TYPES, METRICS, metricLabel } from "@/lib/schedule";
+import { adoptZoneLabel, proposalZoneNote } from "@/lib/zoneNote";
+import { EVENT_TYPES, METRICS, metricLabel, reminderZoneMissing } from "@/lib/schedule";
 import { cn, effectiveTimeZone } from "@/lib/utils";
 import type { CalendarEvent, EventDraft, EventType, Member, MetricType, RecurrenceUnit } from "@/lib/types";
 
@@ -149,6 +149,7 @@ export function AddEventDialog({
   const [title, setTitle] = useState(event?.title ?? initialDraft?.title ?? "");
   const [date, setDate] = useState(event?.scheduled_for ?? initialDraft?.scheduled_for ?? "");
   const [time, setTime] = useState(event?.scheduled_time ?? initialDraft?.scheduled_time ?? "");
+  const [adoptZone, setAdoptZone] = useState(false);
   const [reminderDays, setReminderDays] = useState(String(event?.reminder_days_before ?? 7));
   const [repeats, setRepeats] = useState(!!event?.recurrence_interval);
   const [interval, setInterval] = useState(String(event?.recurrence_interval ?? 1));
@@ -235,7 +236,7 @@ export function AddEventDialog({
         : title),
     scheduled_for: date,
     scheduled_time: time || null,
-    timezone: eventTimezone(time, event),
+    timezone: eventTimezone(time, event, adoptZone),
     // A measurement reminder fires on the day itself — no appointment-style advance notice.
     reminder_days_before: type === "measurement" ? 0 : Number(reminderDays),
     recurrence_interval: repeats ? Number(interval) : null,
@@ -512,6 +513,12 @@ export function AddEventDialog({
               <Field label="Time" htmlFor="ev-time" hint={reading ? "Optional. Without one, it shows all day." : "Optional."}>
                 <Input id="ev-time" type="time" value={time} onChange={(e) => setTime(e.target.value)} aria-describedby={zoneNote ? "ev-time-note" : undefined} />
                 {zoneNote && <p id="ev-time-note" className="text-xs text-muted-foreground">{zoneNote}</p>}
+                {event && time === event.scheduled_time && reminderZoneMissing(event) && (
+                  <div className="mt-2 flex items-center justify-between gap-2">
+                    <label htmlFor="ev-zone" className="text-xs text-muted-foreground">{adoptZoneLabel(effectiveTimeZone())}</label>
+                    <Switch id="ev-zone" checked={adoptZone} onCheckedChange={setAdoptZone} />
+                  </div>
+                )}
               </Field>
             </div>
 

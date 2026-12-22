@@ -3917,6 +3917,14 @@ class EventOut(BaseModel):
     # Email-in document link and opaque ICS UID hash (Tier-0).
     document_id: uuid.UUID | None = None
     external_uid_hash: str | None = None
+    # When this event's reminder is due; null once the event is resolved. The day is civil, in the
+    # event's zone, else the account's, else ``viewer_tz``, else UTC.
+    reminder_due_at: datetime.datetime | None = Field(
+        default=None, json_schema_extra={"readOnly": True}
+    )
+    reminder_due_on: datetime.date | None = Field(
+        default=None, json_schema_extra={"readOnly": True}
+    )
     created_at: datetime.datetime
 
 

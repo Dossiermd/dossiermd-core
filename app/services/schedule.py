@@ -211,16 +211,27 @@ def event_local_day(tz: str | None, today: datetime.date, now: datetime.datetime
     return local_today(tz, now) if _known_zone(tz) else today
 
 
+def reminder_due(
+    event: CalendarEvent, fallback_zone: str | None
+) -> tuple[datetime.datetime, datetime.date]:
+    """When ``event``'s reminder is due, as an instant and its civil day: its clock time on the
+    day itself, else local midnight (an untimed reminder, or one given days before). Read in the
+    event's own zone, else ``fallback_zone``, else UTC. A malformed stored time counts as none."""
+    day = event.scheduled_for - datetime.timedelta(days=event.reminder_days_before)
+    zone = event.timezone or fallback_zone
+    clock = event.scheduled_time if event.reminder_days_before == 0 else None
+    try:
+        return due_at(day, clock or "00:00", zone), day
+    except ValueError:
+        return due_at(day, "00:00", zone), day
+
+
 def _due_instant(event: CalendarEvent, zone: str | None) -> datetime.datetime | None:
     """When a reminder for ``event`` becomes visible: its slot's wall-clock time in its zone,
-    for a same-day timed reminder; None (visible from its day) otherwise. A malformed stored
-    time degrades to None rather than stopping the tick."""
+    for a same-day timed reminder; None (visible from its day) otherwise."""
     if zone is None or not event.scheduled_time or event.reminder_days_before != 0:
         return None
-    try:
-        return due_at(event.scheduled_for, event.scheduled_time, zone)
-    except ValueError:
-        return None
+    return reminder_due(event, zone)[0]
 
 
 def reminder_local_day_sql(

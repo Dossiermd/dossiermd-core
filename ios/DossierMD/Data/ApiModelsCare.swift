@@ -17,6 +17,10 @@ struct EventOut: Codable, Hashable, Identifiable {
     var scheduled_time: String?
     // IANA zone scheduled_time is a wall time in; nil on a row that never named one.
     var timezone: String?
+    // When its reminder is due, resolved by the server: a UTC instant and its civil day; nil once
+    // the event is resolved.
+    var reminder_due_at: String?
+    var reminder_due_on: String?
     var status: String
     var completed_on: String?
     var recurrence_interval: Int?

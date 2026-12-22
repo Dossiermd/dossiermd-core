@@ -2532,8 +2532,9 @@ export const api = {
     if (params?.start) q.set("start", params.start);
     if (params?.end) q.set("end", params.end);
     if (params?.limit != null) q.set("limit", String(params.limit));
-    const qs = q.toString();
-    return request<CalendarEvent[]>(`/families/${seg(familyId)}/events${qs ? `?${qs}` : ""}`);
+    // The zone a reminder's time is read in when neither it nor the account names one.
+    q.set("viewer_tz", effectiveTimeZone());
+    return request<CalendarEvent[]>(`/families/${seg(familyId)}/events?${q}`);
   },
   createEvent: (familyId: string, body: Record<string, unknown>, opts?: CreateOptions) =>
     request<CalendarEvent>(`/families/${seg(familyId)}/events`, {

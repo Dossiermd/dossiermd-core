@@ -42,13 +42,18 @@ import {
   eventStatusBadge,
   eventTypeLabel,
   isOverdue,
+  eventChronologicalOrder,
+  isReminderDue,
   isReminderEvent,
+  reminderDueOrder,
+  reminderTimeNote,
   recurrenceLabel,
   relativeDay,
 } from "@/lib/schedule";
 import type { CalendarEvent, EventType } from "@/lib/types";
 import { formatDate, today } from "@/lib/utils";
 import { eventTimeLabel } from "@/lib/eventActions";
+import { useMinuteClock } from "@/lib/useMinuteClock";
 import { useUnit } from "@/providers/UnitProvider";
 
 // Per-type accent tone for the row's icon tile (overdue rows override to destructive).
@@ -146,6 +151,7 @@ function EventRow({
     memberName,
     event.status === "scheduled" ? relativeDay(event.scheduled_for) : null,
     event.location || null,
+    reminderTimeNote(event, today()),
   ]
     .filter(Boolean)
     .join(" · ");
@@ -401,6 +407,7 @@ function ScheduleContent({ variant = "calendar" }: { variant?: "calendar" | "rem
     enabled: !!familyId,
   });
   const [selected, setSelected] = useState<CalendarEvent | null>(null);
+  const now = useMinuteClock();
 
   if (!activeUnit) return <LoadingScreen />;
   const nameOf = (id: string) =>
@@ -424,20 +431,20 @@ function ScheduleContent({ variant = "calendar" }: { variant?: "calendar" | "rem
   const todayIso = today();
   const all = (events.data ?? [])
     .filter((e) => !reminders || isReminderEvent(e.event_type))
-    .filter((e) => !memberFilter || e.member_id === memberFilter);
+    .filter((e) => !memberFilter || e.member_id === memberFilter)
+    .sort(eventChronologicalOrder);
   const scheduled = all.filter((e) => e.status === "scheduled");
   const overdue = scheduled.filter((e) => isOverdue(e.scheduled_for));
   // Today's still-scheduled items get their own agenda bucket (the design's
   // "Today · <date>" card) and so leave the forward-looking "Upcoming" list.
   const todayEvents = scheduled.filter((e) => e.scheduled_for === todayIso);
-  const upcoming = scheduled.filter(
-    (e) => !isOverdue(e.scheduled_for) && e.scheduled_for !== todayIso,
-  );
-  // On the Reminders page "Due now" means due-today-or-earlier (an 08:00-today
-  // reminder is due now, not "upcoming"), so it folds overdue + today together.
-  const dueNow = [...overdue, ...todayEvents];
+  // On the Reminders page the server's due instant decides: a 20:00 reminder is upcoming at 09:00.
+  const dueNow = scheduled.filter((e) => isReminderDue(e, now)).sort(reminderDueOrder);
+  const upcoming = reminders
+    ? scheduled.filter((e) => !isReminderDue(e, now)).sort(reminderDueOrder)
+    : scheduled.filter((e) => !isOverdue(e.scheduled_for) && e.scheduled_for !== todayIso);
   // Past = anything resolved (attended / cancelled / missed).
-  const past = all.filter((e) => e.status !== "scheduled");
+  const past = all.filter((e) => e.status !== "scheduled").reverse();
 
   const emptyState = (
     <EmptyState

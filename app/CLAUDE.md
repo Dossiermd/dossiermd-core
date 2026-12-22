@@ -1400,6 +1400,10 @@ reads the distinct zones in play and bounds each at its own local date), and aft
 (`families_with_newly_due_reminders`), so a hidden 08:00 dose appears at ~08:00 on open clients.
 The same publish covers `supply_low`/`supply_out` refill alerts (also `due_at`-gated, see "supplements"),
 so an overnight alert appears at 09:00 on open clients.
+**`EventOut.reminder_due_at` / `reminder_due_on`** come from the same resolver (`reminder_due`): the
+clock time on the day itself, else local midnight (untimed, or days before), in the event's zone,
+else the account's, else the client's `viewer_tz`, else UTC; null once the event is resolved. The
+clients' Reminders pages bucket and sort by it and never work a due time out themselves.
 **`GET /families/{id}/notifications/next-due`** → `NextDueOut {next_due_at}`: the earliest
 `due_at > now` among reminders the bell would show once due (same user scoping, snooze and
 inactive/satisfied/deceased and non-null unknown/unavailable questionnaire filters — both

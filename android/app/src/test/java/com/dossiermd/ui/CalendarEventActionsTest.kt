@@ -88,6 +88,9 @@ class CalendarEventActionsTest {
             assertEquals("Asia/Tokyo", eventTimezone("", event.copy(timezone = "Asia/Tokyo")))
             assertNull(eventTimezone("09:30", event))
             assertEquals("Europe/London", eventTimezone("10:00", event))
+            assertEquals("Europe/London", eventTimezone("09:30", event, adopt = true))
+            assertEquals("Asia/Tokyo", eventTimezone("09:30", event.copy(timezone = "Asia/Tokyo"), adopt = true))
+            assertNull(eventTimezone("", event, adopt = true))
             assertNull(eventTimezone(""))
             assertNull(eventTimezone(null))
         } finally {

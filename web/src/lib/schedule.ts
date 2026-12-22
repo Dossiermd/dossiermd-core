@@ -1,5 +1,6 @@
 import { SOURCE_LABEL } from "./labs";
 import type {
+  CalendarEvent,
   EventStatus,
   EventType,
   Measurement,
@@ -614,6 +615,54 @@ export function relativeDay(iso: string): string {
 
 export function isOverdue(iso: string): boolean {
   return new Date(iso + "T00:00:00").getTime() < startOfToday().getTime();
+}
+
+// --- Event order and due reminders. TWIN: Android ui/CalendarOrdering.kt ↔ iOS UI/CalendarOrdering.swift
+// (and the server's list order). Shared vectors: tests/fixtures/reminder_due_v1.json.
+type Ordered = Pick<CalendarEvent, "id" | "scheduled_for" | "scheduled_time">;
+type Due = Pick<CalendarEvent, "id" | "status" | "reminder_due_at">;
+const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+
+/** One day's events: by clock time, untimed last, then id. */
+export function eventTimeOrder(a: Ordered, b: Ordered): number {
+  return compare(a.scheduled_time?.trim() || "99:99", b.scheduled_time?.trim() || "99:99") || compare(a.id, b.id);
+}
+
+/** Events over several days: by day, then [eventTimeOrder]. */
+export function eventChronologicalOrder(a: Ordered, b: Ordered): number {
+  return compare(a.scheduled_for, b.scheduled_for) || eventTimeOrder(a, b);
+}
+
+// The server resolved the instant (`reminder_due_at`); null on a resolved event.
+const dueMs = (e: Due) => (e.reminder_due_at ? Date.parse(e.reminder_due_at) : Number.POSITIVE_INFINITY);
+
+/** Reminders by the instant they are due, then id. */
+export function reminderDueOrder(a: Due, b: Due): number {
+  const x = dueMs(a), y = dueMs(b);
+  return x === y ? compare(a.id, b.id) : x - y;
+}
+
+/** Due now: its instant has come and nobody has resolved it. */
+export function isReminderDue(event: Due, nowMs: number): boolean {
+  return event.status === "scheduled" && dueMs(event) <= nowMs;
+}
+
+export const ANY_TIME_TODAY = "Any time today";
+export const REMINDER_ZONE_MISSING = "Time zone not set — review reminder";
+
+/** A timed reminder that never named its zone, so its time is a guess. A regimen's reminder takes
+ *  its zone from the regimen's own schedule and is not reviewed here. */
+export function reminderZoneMissing(
+  event: Pick<CalendarEvent, "event_type" | "scheduled_time" | "timezone" | "supplement_id">,
+): boolean {
+  return isReminderEvent(event.event_type) && !!event.scheduled_time?.trim() && !event.timezone && !event.supplement_id;
+}
+
+/** What a reminder's row adds about its time; null when the clock time says it all. */
+export function reminderTimeNote(event: CalendarEvent, todayIso: string): string | null {
+  if (event.status !== "scheduled" || !isReminderEvent(event.event_type)) return null;
+  if (reminderZoneMissing(event)) return REMINDER_ZONE_MISSING;
+  return !event.scheduled_time?.trim() && event.scheduled_for === todayIso ? ANY_TIME_TODAY : null;
 }
 
 // ISO civil dates stay at UTC midnight through every step, including skipped local midnights.

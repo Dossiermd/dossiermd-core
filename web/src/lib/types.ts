@@ -1073,6 +1073,8 @@ export interface CalendarEvent {
   scheduled_for: string; // YYYY-MM-DD
   scheduled_time: string | null;
   timezone?: string | null; // IANA zone scheduled_time is in
+  readonly reminder_due_at?: string | null; // UTC instant, resolved by the server
+  readonly reminder_due_on?: string | null; // YYYY-MM-DD
   status: EventStatus;
   completed_on: string | null;
   recurrence_interval: number | null;

@@ -1919,6 +1919,10 @@ data class EventOut(
     val scheduled_time: String? = null,
     // IANA zone scheduled_time is a wall time in; null on a row that never named one.
     val timezone: String? = null,
+    // When its reminder is due, resolved by the server: a UTC instant and its civil day; null once
+    // the event is resolved.
+    val reminder_due_at: String? = null,
+    val reminder_due_on: String? = null,
     val status: String,
     val completed_on: String? = null,
     val recurrence_interval: Int? = null,

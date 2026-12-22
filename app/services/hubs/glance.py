@@ -794,10 +794,18 @@ async def resolve_appointments(ctx: ResolveContext, tile: Any, win: Win) -> Tile
                 permitted.append(event_id)
         stmt = stmt.where(CalendarEvent.id.in_(permitted))
     rows = list(
-        (await ctx.session.execute(stmt.order_by(CalendarEvent.scheduled_for).limit(20))).scalars()
+        (
+            await ctx.session.execute(
+                stmt.order_by(
+                    CalendarEvent.scheduled_for,
+                    CalendarEvent.scheduled_time.asc().nulls_last(),
+                    CalendarEvent.id,
+                ).limit(20)
+            )
+        ).scalars()
     )
     ctx.budget.charge(len(rows))
-    events = [event_out(e, decrypt_event(ctx.cipher, e)) for e in rows]
+    events = [event_out(e, decrypt_event(ctx.cipher, e), zone=ctx.tz) for e in rows]
     if ctx.mode == "egress":
         events = [egress_event(e) for e in events]
     return envelope(tile, fwd, "ok" if events else "empty", events=events)

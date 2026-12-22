@@ -19,10 +19,11 @@ export function eventTimeLabel(event: Clocked): string | null {
 }
 
 /** The zone to send with an event: the one it has, else the account's for a time just entered.
- *  A stored time without a zone stays without one: the editor's own zone would be a guess.
+ *  A stored time without a zone stays without one, unless the person adopts the account's: the
+ *  editor's own zone would be a guess.
  *  TWIN: Android ui/CalendarScreen.kt ↔ iOS Screens/CalendarScreen.swift. */
-export function eventTimezone(time: string | null | undefined, existing?: Clocked | null): string | null {
-  return existing?.timezone ?? (time && time !== existing?.scheduled_time ? effectiveTimeZone() : null);
+export function eventTimezone(time: string | null | undefined, existing?: Clocked | null, adopt = false): string | null {
+  return existing?.timezone ?? (time && (adopt || time !== existing?.scheduled_time) ? effectiveTimeZone() : null);
 }
 
 // TWIN: Android ui/CalendarScreen.kt ↔ iOS Screens/CalendarScreen.swift.

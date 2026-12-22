@@ -25,12 +25,13 @@ func eventTimeLabel(_ event: EventOut, context: FormatContext = DateFormatPrefs.
 }
 
 /// The zone to send with an event: the one it has, else the account's for a time just entered. A
-/// stored time without a zone stays without one: the editor's own zone would be a guess.
+/// stored time without a zone stays without one, unless the person adopts the account's: the
+/// editor's own zone would be a guess.
 /// TWIN: web/src/lib/eventActions.ts ↔ Android ui/CalendarScreen.kt.
-func eventTimezone(_ time: String?, existing: EventOut? = nil) -> String? {
+func eventTimezone(_ time: String?, existing: EventOut? = nil, adopt: Bool = false) -> String? {
     if let stored = existing?.timezone { return stored }
     guard let time = time?.trimmingCharacters(in: .whitespacesAndNewlines), !time.isEmpty,
-          time != existing?.scheduled_time else { return nil }
+          adopt || time != existing?.scheduled_time else { return nil }
     return displayZone().identifier
 }
 
@@ -310,6 +311,8 @@ struct EventAgenda<HeaderAction: View, TopContent: View>: View {
     @State private var usage: LoadState<UsageOut> = .loading
     private let today: String // ISO; sorts as string
     private let unlocked: Bool
+    // Due now / Upcoming by the reminder's own instant rather than its day.
+    private let dueBuckets: Bool
 
     init(
         repo: DossierMDRepository,
@@ -349,6 +352,7 @@ struct EventAgenda<HeaderAction: View, TopContent: View>: View {
         self.onChanged = onChanged
         self.today = todayDate
         self.unlocked = unlocked
+        self.dueBuckets = false
     }
 
     // Reload this screen's events AND notify the caller (bell).
@@ -419,6 +423,26 @@ struct EventAgenda<HeaderAction: View, TopContent: View>: View {
     var body: some View {
         RegimenDisplayOwner(repo: repo, session: session, unlocked: unlocked) { _ in agenda }
     }
+    @ViewBuilder private func groups(_ list: [EventOut], hidePast: Bool, now: Date) -> some View {
+        let scheduled = list.filter { $0.status == "scheduled" }
+            .sorted(by: dueBuckets ? reminderDueOrder : eventChronologicalOrder)
+        // On Reminders the server's due instant decides: a 20:00 reminder is upcoming at 09:00.
+        let isDue: (EventOut) -> Bool = { dueBuckets ? isReminderDue($0, now) : $0.scheduled_for < today }
+        // Hide past reminder occurrences (measurement/supplement/sleep) when the
+        // unit's setting is on — mirrors the web CalendarWidget filter.
+        let overdue = scheduled.filter(isDue)
+            .filter { !(hidePast && $0.scheduled_for < today && REMINDER_EVENT_TYPES.contains($0.event_type)) }
+        let upcoming = scheduled.filter { !isDue($0) }
+        let past = list
+            .filter { $0.status != "scheduled" }
+            .sorted { eventChronologicalOrder($1, $0) }
+        VStack(alignment: .leading, spacing: 12) {
+            RegimenDisplayFeedback(hasLinkedRegimen: (overdue + upcoming + past).contains { $0.supplement_id != nil })
+            EventGroup(title: overdueLabel, events: overdue) { openDetail($0) }
+            EventGroup(title: "Upcoming", events: upcoming) { openDetail($0) }
+            EventGroup(title: "Past", events: past) { openDetail($0) }
+        }
+    }
     @ViewBuilder private var agenda: some View {
         let fid = session.activeFamilyId
         let monthIdentity = "\(session.me.id)|\(fid)"
@@ -448,22 +472,10 @@ struct EventAgenda<HeaderAction: View, TopContent: View>: View {
                 if list.isEmpty {
                     MutedText(emptyText)
                 } else {
-                    let overdue = list
-                        .filter { $0.status == "scheduled" && $0.scheduled_for < today }
-                        // Hide past reminder occurrences (measurement/supplement/sleep) when the
-                        // unit's setting is on — mirrors the web CalendarWidget filter.
-                        .filter { !(hidePast && REMINDER_EVENT_TYPES.contains($0.event_type)) }
-                        .sorted(by: eventChronologicalOrder)
-                    let upcoming = list
-                        .filter { $0.status == "scheduled" && $0.scheduled_for >= today }
-                        .sorted(by: eventChronologicalOrder)
-                    let past = list
-                        .filter { $0.status != "scheduled" }
-                        .sorted { eventChronologicalOrder($1, $0) }
-                    RegimenDisplayFeedback(hasLinkedRegimen: (overdue + upcoming + past).contains { $0.supplement_id != nil })
-                    EventGroup(title: overdueLabel, events: overdue) { openDetail($0) }
-                    EventGroup(title: "Upcoming", events: upcoming) { openDetail($0) }
-                    EventGroup(title: "Past", events: past) { openDetail($0) }
+                    // Event times are whole minutes, so a reminder moves to Due now on its own.
+                    TimelineView(.everyMinute) { timeline in
+                        groups(list, hidePast: hidePast, now: timeline.date)
+                    }
                 }
             }
         }
@@ -630,6 +642,7 @@ extension EventAgenda where HeaderAction == EmptyView, TopContent == EmptyView {
         self.onChanged = onChanged
         self.today = todayDate
         self.unlocked = unlocked
+        self.dueBuckets = true
     }
 }
 
@@ -648,7 +661,8 @@ private struct EventGroup: View {
                             eventStatusLabel(e.status),
                             e.event_type.replaceFirstCharUppercase(),
                             fmtDate(e.scheduled_for) + (eventTimeLabel(e).map { " \($0)" } ?? ""),
-                        ].joined(separator: " · "),
+                            reminderTimeNote(e, isoDate(in: displayZone())),
+                        ].compactMap { $0 }.joined(separator: " · "),
                         onClick: { onOpen(e) }
                     )
                 }

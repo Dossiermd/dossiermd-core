@@ -13926,6 +13926,10 @@ export interface components {
             recurrence_weekdays?: string | null;
             /** Reminder Days Before */
             reminder_days_before: number;
+            /** Reminder Due At */
+            readonly reminder_due_at?: string | null;
+            /** Reminder Due On */
+            readonly reminder_due_on?: string | null;
             /**
              * Scheduled For
              * Format: date
@@ -43003,6 +43007,8 @@ export interface operations {
                 end?: string | null;
                 /** @description Most recent N events. */
                 limit?: number | null;
+                /** @description The device's IANA timezone, used for `reminder_due_at` when neither the event nor the account has one. */
+                viewer_tz?: string | null;
             };
             header?: {
                 authorization?: string;

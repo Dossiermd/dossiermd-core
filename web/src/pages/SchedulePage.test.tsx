@@ -71,6 +71,34 @@ function Location() {
   return <span data-testid="location">{`${location.pathname}${location.search}`}</span>;
 }
 
+describe("SchedulePage reminder buckets", () => {
+  afterEach(() => { cleanup(); clearUserFormatPreferences(); vi.useRealTimers(); });
+
+  it("moves a 20:00 reminder from Upcoming to Due now at 20:00, and orders both by the instant", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-06-22T09:00:20Z"));
+    setUserFormatPreferences({ country: "GB", timezone: "UTC" }, { locale: "en-GB", timezone: "UTC" });
+    const reminder = (id: string, time: string | null, due: string) => ({
+      ...event(id, "person-1", `Reminder ${id}`), event_type: "measurement", scheduled_for: "2026-06-22",
+      scheduled_time: time, timezone: "UTC", reminder_due_at: due,
+    });
+    const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
+    client.setQueryData(["members", "family-1"], members);
+    client.setQueryData(["events", "family-1"], [
+      reminder("D", "21:00", "2026-06-22T21:00:00Z"), reminder("C", "20:00", "2026-06-22T20:00:00Z"),
+      reminder("B", "08:00", "2026-06-22T08:00:00Z"), reminder("A", null, "2026-06-22T00:00:00Z"),
+    ]);
+    render(<QueryClientProvider client={client}><MemoryRouter><SchedulePage variant="reminders" /></MemoryRouter></QueryClientProvider>);
+    const order = () => screen.getAllByText(/^(Due now|Upcoming|Reminder \w)$/).map((n) => n.textContent);
+    expect(order()).toEqual(["Due now", "Reminder A", "Reminder B", "Upcoming", "Reminder C", "Reminder D"]);
+    expect(screen.getByText(/Any time today/)).toBeTruthy();
+    act(() => { vi.advanceTimersByTime(11 * 3_600_000 - 21_000); });
+    expect(order().indexOf("Upcoming")).toBe(3);
+    act(() => { vi.advanceTimersByTime(1_000); });
+    expect(order()).toEqual(["Due now", "Reminder A", "Reminder B", "Reminder C", "Upcoming", "Reminder D"]);
+  });
+});
+
 describe("SchedulePage person context", () => {
   it("keeps the contextual medication route behind its feature gate", () => {
     state.medications = false;

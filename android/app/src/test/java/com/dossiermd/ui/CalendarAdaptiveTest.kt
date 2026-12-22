@@ -1082,6 +1082,7 @@ class CalendarAdaptiveTest {
                 start: String?,
                 end: String?,
                 limit: Int?,
+                viewerTz: String?,
             ): List<EventOut> {
                 return if (gate.calls.incrementAndGet() == 1) {
                     gate.hold()
@@ -1100,7 +1101,7 @@ class CalendarAdaptiveTest {
                         ),
                     )
                 } else {
-                    raw.events(familyId, memberId, start, end, limit)
+                    raw.events(familyId, memberId, start, end, limit, viewerTz)
                 }
             }
         })

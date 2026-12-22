@@ -1699,6 +1699,8 @@ data class EventOut(
     val recurrence_until: String? = null,
     val recurrence_weekdays: String? = null,
     val reminder_days_before: Int,
+    val reminder_due_at: String? = null,
+    val reminder_due_on: String? = null,
     val scheduled_for: String,
     val scheduled_time: String? = null,
     val status: EventStatus,

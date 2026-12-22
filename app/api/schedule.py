@@ -11,7 +11,7 @@ from __future__ import annotations
 import contextlib
 import datetime
 import uuid
-from typing import Any
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, status
 from sqlalchemy import ColumnElement, and_, not_, or_, select
@@ -35,6 +35,7 @@ from app.schemas import (
     EventCreate,
     EventOut,
     EventResolve,
+    EventTimezone,
     EventUpdate,
     NextDueOut,
     NotificationOut,
@@ -66,6 +67,7 @@ from app.services.schedule import (
     lock_event,
     public_event_filters,
     recurs_from,
+    reminder_due,
     resolve_event,
     roll_reminder_forward,
     update_reminder_timing,
@@ -117,7 +119,17 @@ async def _effective_private(session: AsyncSession, event: CalendarEvent) -> boo
     )
 
 
-def _out(event: CalendarEvent, content: EventContent, effective_private: bool = False) -> EventOut:
+def _out(
+    event: CalendarEvent,
+    content: EventContent,
+    effective_private: bool = False,
+    *,
+    zone: str | None,
+) -> EventOut:
+    """``zone`` reads the clock time of an event that has none of its own."""
+    due_at, due_on = (
+        reminder_due(event, zone) if event.status == EventStatus.scheduled else (None, None)
+    )
     return EventOut(
         id=event.id,
         member_id=event.member_id,
@@ -146,6 +158,8 @@ def _out(event: CalendarEvent, content: EventContent, effective_private: bool = 
         questionnaire_key=event.questionnaire_key,
         document_id=event.document_id,
         external_uid_hash=event.external_uid_hash,
+        reminder_due_at=due_at,
+        reminder_due_on=due_on,
         created_at=event.created_at,
     )
 
@@ -166,6 +180,7 @@ async def _read_event(
     principal: Principal,
     *,
     exclude_private: bool = False,
+    zone: str | None,
 ) -> EventOut:
     """One event as it stands now, decrypted through the boundary and audited as a read —
     what a create or resolve retry answers with."""
@@ -197,7 +212,7 @@ async def _read_event(
         family_id=family_id,
         resource=str(event.id),
     )
-    return _out(event, content, await _effective_private(session, event))
+    return _out(event, content, await _effective_private(session, event), zone=zone)
 
 
 # User-scoped security bell rows: the alert kinds plus the projected account notices
@@ -268,6 +283,7 @@ async def _create_calendar_event(
             reservation.resource_id,
             current.principal,
             exclude_private=exclude_private,
+            zone=current.user.timezone,
         )
 
     await validate_record_link(session, family_id, req.record_id, exclude_private=exclude_private)
@@ -306,7 +322,9 @@ async def _create_calendar_event(
         reservation.resource_id = event.id
     await session.commit()
     await publish_change(redis, family_id, "events")
-    return _out(event, content, await _effective_private(session, event))
+    return _out(
+        event, content, await _effective_private(session, event), zone=current.user.timezone
+    )
 
 
 @router.get("/events", response_model=list[EventOut])
@@ -317,6 +335,15 @@ async def list_calendar_events(
     start: datetime.date | None = Query(default=None, description="Events on/after this date."),
     end: datetime.date | None = Query(default=None, description="Events on/before this date."),
     limit: int | None = Query(default=None, ge=1, le=2000, description="Most recent N events."),
+    # Annotated: as a default value, Query would drop the type's own zone check.
+    viewer_tz: Annotated[
+        EventTimezone,
+        Query(
+            max_length=64,
+            description="The device's IANA timezone, used for `reminder_due_at` when neither the "
+            "event nor the account has one.",
+        ),
+    ] = None,
     current: CurrentUser = Depends(require_family_access),
     session: AsyncSession = Depends(get_session),
 ) -> list[EventOut]:
@@ -329,6 +356,7 @@ async def list_calendar_events(
         limit=limit,
         current=current,
         session=session,
+        viewer_tz=viewer_tz,
     )
 
 
@@ -343,6 +371,7 @@ async def _list_calendar_events(
     current: CurrentUser,
     session: AsyncSession,
     exclude_private: bool = False,
+    viewer_tz: str | None = None,
 ) -> list[EventOut]:
     if member_id is not None:
         await get_member(session, family_id, member_id, allow_missing=True)
@@ -369,14 +398,23 @@ async def _list_calendar_events(
         stmt = stmt.where(CalendarEvent.scheduled_for <= end)
     if limit is not None:
         # Most recent N: take them descending in SQL, then restore ascending order.
-        stmt = stmt.order_by(CalendarEvent.scheduled_for.desc()).limit(limit)
+        stmt = stmt.order_by(
+            CalendarEvent.scheduled_for.desc(),
+            CalendarEvent.scheduled_time.desc().nulls_first(),
+            CalendarEvent.id.desc(),
+        ).limit(limit)
     else:
-        stmt = stmt.order_by(CalendarEvent.scheduled_for.asc())
+        stmt = stmt.order_by(
+            CalendarEvent.scheduled_for,
+            CalendarEvent.scheduled_time.asc().nulls_last(),
+            CalendarEvent.id,
+        )
     rows = list((await session.execute(stmt)).tuples())
     private = {event.id: bool(flag) for event, flag in rows}
     events = [event for event, _ in rows]
     if limit is not None:
-        events.sort(key=lambda e: e.scheduled_for)  # response stays ascending
+        events.reverse()  # response stays ascending
+    zone = current.user.timezone or viewer_tz
 
     out: list[EventOut] = []
     if events:
@@ -385,7 +423,7 @@ async def _list_calendar_events(
         ) as cipher:
             for e in events:
                 try:
-                    out.append(_out(e, decrypt_event(cipher, e), private[e.id]))
+                    out.append(_out(e, decrypt_event(cipher, e), private[e.id], zone=zone))
                 except PrivateSlotUnavailableError:
                     if cipher._dk_private is None:
                         continue
@@ -622,7 +660,9 @@ async def update_calendar_event(
     await publish_change(redis, family_id, "events")
     if notifications_changed:
         await publish_change(redis, family_id, "notifications")
-    return _out(event, new_content, await _effective_private(session, event))
+    return _out(
+        event, new_content, await _effective_private(session, event), zone=current.user.timezone
+    )
 
 
 #: How far back a living reminder's passed occurrence can still be resolved (a late "taken").
@@ -709,7 +749,13 @@ async def _resolve(
                 raise HTTPException(
                     status.HTTP_409_CONFLICT, "Idempotency-Key reused for another event"
                 )
-        return await _read_event(session, family_id, reservation.resource_id, current.principal)
+        return await _read_event(
+            session,
+            family_id,
+            reservation.resource_id,
+            current.principal,
+            zone=current.user.timezone,
+        )
     is_open = event.status == EventStatus.scheduled and event.scheduled_for == occurrence_day
     # A day this reminder already logged a dose for is a repeat, even if the row has moved in a
     # way its recurrence no longer explains.
@@ -830,7 +876,9 @@ async def _resolve(
         await publish_change(redis, family_id, "notifications")
     if is_supplement:
         await publish_change(redis, family_id, "supplements")
-    return _out(result, content, await _effective_private(session, result))
+    return _out(
+        result, content, await _effective_private(session, result), zone=current.user.timezone
+    )
 
 
 @router.post(
