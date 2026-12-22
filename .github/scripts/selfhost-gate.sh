@@ -7,8 +7,9 @@
 # from this checkout, starts the stack the way the
 # install guide does (production settings from scripts/make_env.py, then the host names and
 # SMTP), with a local mail catcher and the edge's local certificate authority, and runs
-# web/e2e/selfhost/signin.spec.ts: register, verify the email, sign out, sign in. Fictional
-# data only. The EXIT trap removes the project WITH its volumes and the generated .env.
+# web/e2e/selfhost: register, verify the email, sign out, sign in; and the first operator adds
+# a passkey and signs in to the console on its own port. Fictional data only.
+# The EXIT trap removes the project WITH its volumes and the generated .env.
 # Never point this at a real installation or a developer .env.
 set -euo pipefail
 
@@ -21,8 +22,10 @@ if [ -e .env ]; then
 fi
 setup="${1:-full}"
 case "$setup" in
-  full) file=compose.selfhost.yml; make_env_flags=(); logged=(migrate api worker parser-runner edge) ;;
-  quickstart) file=compose.quickstart.yml; make_env_flags=(--quick-start); logged=(server) ;;
+  full) file=compose.selfhost.yml; make_env_flags=(); logged=(migrate api worker parser-runner edge)
+    edge=edge; operator=(worker python -m app.cli); as_app=(worker) ;;
+  quickstart) file=compose.quickstart.yml; make_env_flags=(--quick-start); logged=(server)
+    edge=server; operator=(server dossiermd-server); as_app=(server dossiermd-server exec) ;;
   *) echo "usage: $0 [full|quickstart]" >&2; exit 2 ;;
 esac
 project="selfhost-gate-$setup-${GITHUB_RUN_ID:-local}-${GITHUB_RUN_ATTEMPT:-0}"
@@ -60,6 +63,26 @@ SETTINGS
 curl --silent --fail --insecure --max-time 10 \
   --resolve app.dossier.test:443:127.0.0.1 https://app.dossier.test/api/health > /dev/null
 
+# The operator console: by default only this server can open its port, and the web app's port
+# serves neither the console nor its API, whatever name is asked for.
+test "$("${compose[@]}" port "$edge" 7402)" = 127.0.0.1:7402
+for request in "admin.dossier.test /" "admin.dossier.test /api/health" "app.dossier.test /api/admin/auth/me"; do
+  read -r host path <<< "$request"
+  answer="$(curl --silent --insecure --max-time 10 --resolve "$host:443:127.0.0.1" "https://$host$path")"
+  if [ -n "$answer" ]; then echo "https://$host$path answered on the web app's port" >&2; exit 1; fi
+done
+curl --silent --fail --insecure --max-time 10 \
+  --resolve admin.dossier.test:7402:127.0.0.1 https://admin.dossier.test:7402/api/health > /dev/null
+
 npm --prefix web/e2e ci --ignore-scripts
 (cd web/e2e && npx playwright install --with-deps chromium)
+
+# The first operator, as the guide "Create an operator account" makes one.
+E2E_OPERATOR_PASSWORD="Gate-$(openssl rand -hex 16)"
+"${compose[@]}" exec -T "${as_app[@]}" sh -c \
+  'mkdir -p -m 700 /tmp/operator && umask 077 && cat > /tmp/operator/password' <<< "$E2E_OPERATOR_PASSWORD"
+"${compose[@]}" exec -T "${operator[@]}" create-admin --email operator@example.com \
+  --password-file /tmp/operator/password --enrollment-file /tmp/operator/enroll.txt
+E2E_OPERATOR_CODE="$("${compose[@]}" exec -T "${as_app[@]}" cat /tmp/operator/enroll.txt)"
+export E2E_OPERATOR_PASSWORD E2E_OPERATOR_CODE
 (cd web/e2e && npx playwright test -c selfhost.playwright.config.ts)

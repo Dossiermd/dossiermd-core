@@ -3036,6 +3036,8 @@
           "app.realtime.publish_change",
           "app.services.documents.delete_document",
           "app.services.measurement.require_keys_to_replace",
+          "app.services.outward.retire_sealed_for_sources",
+          "app.services.private_egress.SourceRef",
           "app.services.private_egress.lock_source_egress_families"
         ],
         "endpoint": "app.api.documents.delete_collection",
@@ -58545,14 +58547,13 @@
         "direct_calls": [
           "app.api.schedule._now",
           "app.api.schedule._surfacing_reminders",
+          "app.api.schedule._surfacing_supply_alerts",
           "app.api.schedule._today",
           "app.schemas.NotificationOut",
           "app.security.boundary.open_family_cipher",
           "app.security.tno_metadata.hydrate_member_display_names",
           "app.services.schedule.decrypt_event",
           "app.services.schedule.is_stale_handover_nudge",
-          "app.services.supplement.account_day",
-          "app.services.supplement.course_complete",
           "app.services.supplement.decrypt_payload"
         ],
         "endpoint": "app.api.schedule.list_notifications",
@@ -58787,6 +58788,7 @@
         "direct_calls": [
           "app.api.schedule._now",
           "app.api.schedule._surfacing_reminders",
+          "app.api.schedule._surfacing_supply_alerts",
           "app.api.schedule._today",
           "app.schemas.NextDueOut"
         ],
@@ -123096,6 +123098,7 @@
           "app.api.documents._read_review_snapshot",
           "app.api.documents._recheck_review_snapshot",
           "app.deps.require_flag",
+          "app.models.lab.ResultFlag",
           "app.schemas.DocumentLabExtractOut",
           "app.schemas.ExtractedLabResult",
           "app.services.feature_flags.PolicyAction",
@@ -134459,6 +134462,7 @@
               "app.services.integrations.sync_integration",
               "app.services.oauth_health.sync_oauth_integration",
               "app.services.oauth_health._persist_pulled_activities",
+              "app.services.oauth_health._persist_one",
               "app.services.connector_activity.upsert_pulled_night",
               "app.security.boundary.family_cipher_scope"
             ]
@@ -134470,6 +134474,7 @@
               "app.services.integrations.sync_integration",
               "app.services.oauth_health.sync_oauth_integration",
               "app.services.oauth_health._persist_pulled_activities",
+              "app.services.oauth_health._persist_one",
               "app.services.connector_activity.upsert_pulled_night",
               "app.services.sleep.create_sleep_entry",
               "app.security.boundary.family_cipher_scope"
@@ -134482,6 +134487,7 @@
               "app.services.integrations.sync_integration",
               "app.services.oauth_health.sync_oauth_integration",
               "app.services.oauth_health._persist_pulled_activities",
+              "app.services.oauth_health._persist_one",
               "app.services.connector_activity.upsert_pulled_night",
               "app.services.sleep.update_sleep_entry",
               "app.security.boundary.family_cipher_scope"
@@ -134494,6 +134500,7 @@
               "app.services.integrations.sync_integration",
               "app.services.oauth_health.sync_oauth_integration",
               "app.services.oauth_health._persist_pulled_activities",
+              "app.services.oauth_health._persist_one",
               "app.services.connector_activity.upsert_pulled_workout",
               "app.services.exercise.create_workout_session",
               "app.security.boundary.family_cipher_scope"
@@ -134506,6 +134513,7 @@
               "app.services.integrations.sync_integration",
               "app.services.oauth_health.sync_oauth_integration",
               "app.services.oauth_health._persist_pulled_activities",
+              "app.services.oauth_health._persist_one",
               "app.services.connector_activity.upsert_pulled_workout",
               "app.services.exercise.create_workout_session",
               "app.services.exercise._decrypt_session",
@@ -134519,6 +134527,7 @@
               "app.services.integrations.sync_integration",
               "app.services.oauth_health.sync_oauth_integration",
               "app.services.oauth_health._persist_pulled_activities",
+              "app.services.oauth_health._persist_one",
               "app.services.connector_activity.upsert_pulled_workout",
               "app.services.exercise.pulled_replay_state",
               "app.security.boundary.family_cipher_scope"
@@ -134531,6 +134540,7 @@
               "app.services.integrations.sync_integration",
               "app.services.oauth_health.sync_oauth_integration",
               "app.services.oauth_health._persist_pulled_activities",
+              "app.services.oauth_health._persist_one",
               "app.services.connector_activity.upsert_pulled_workout",
               "app.services.exercise.replace_workout_session",
               "app.security.boundary.family_cipher_scope"
@@ -134901,6 +134911,7 @@
               "app.api.integrations.oauth_complete",
               "app.services.oauth_health.sync_oauth_integration",
               "app.services.oauth_health._persist_pulled_activities",
+              "app.services.oauth_health._persist_one",
               "app.services.connector_activity.upsert_pulled_night",
               "app.security.boundary.family_cipher_scope"
             ]
@@ -134911,6 +134922,7 @@
               "app.api.integrations.oauth_complete",
               "app.services.oauth_health.sync_oauth_integration",
               "app.services.oauth_health._persist_pulled_activities",
+              "app.services.oauth_health._persist_one",
               "app.services.connector_activity.upsert_pulled_night",
               "app.services.sleep.create_sleep_entry",
               "app.security.boundary.family_cipher_scope"
@@ -134922,6 +134934,7 @@
               "app.api.integrations.oauth_complete",
               "app.services.oauth_health.sync_oauth_integration",
               "app.services.oauth_health._persist_pulled_activities",
+              "app.services.oauth_health._persist_one",
               "app.services.connector_activity.upsert_pulled_night",
               "app.services.sleep.update_sleep_entry",
               "app.security.boundary.family_cipher_scope"
@@ -134933,6 +134946,7 @@
               "app.api.integrations.oauth_complete",
               "app.services.oauth_health.sync_oauth_integration",
               "app.services.oauth_health._persist_pulled_activities",
+              "app.services.oauth_health._persist_one",
               "app.services.connector_activity.upsert_pulled_workout",
               "app.services.exercise.create_workout_session",
               "app.security.boundary.family_cipher_scope"
@@ -134944,6 +134958,7 @@
               "app.api.integrations.oauth_complete",
               "app.services.oauth_health.sync_oauth_integration",
               "app.services.oauth_health._persist_pulled_activities",
+              "app.services.oauth_health._persist_one",
               "app.services.connector_activity.upsert_pulled_workout",
               "app.services.exercise.create_workout_session",
               "app.services.exercise._decrypt_session",
@@ -134956,6 +134971,7 @@
               "app.api.integrations.oauth_complete",
               "app.services.oauth_health.sync_oauth_integration",
               "app.services.oauth_health._persist_pulled_activities",
+              "app.services.oauth_health._persist_one",
               "app.services.connector_activity.upsert_pulled_workout",
               "app.services.exercise.pulled_replay_state",
               "app.security.boundary.family_cipher_scope"
@@ -134967,6 +134983,7 @@
               "app.api.integrations.oauth_complete",
               "app.services.oauth_health.sync_oauth_integration",
               "app.services.oauth_health._persist_pulled_activities",
+              "app.services.oauth_health._persist_one",
               "app.services.connector_activity.upsert_pulled_workout",
               "app.services.exercise.replace_workout_session",
               "app.security.boundary.family_cipher_scope"
@@ -135370,6 +135387,7 @@
               "app.services.integrations.sync_integration",
               "app.services.oauth_health.sync_oauth_integration",
               "app.services.oauth_health._persist_pulled_activities",
+              "app.services.oauth_health._persist_one",
               "app.services.connector_activity.upsert_pulled_night",
               "app.security.boundary.family_cipher_scope"
             ]
@@ -135381,6 +135399,7 @@
               "app.services.integrations.sync_integration",
               "app.services.oauth_health.sync_oauth_integration",
               "app.services.oauth_health._persist_pulled_activities",
+              "app.services.oauth_health._persist_one",
               "app.services.connector_activity.upsert_pulled_night",
               "app.services.sleep.create_sleep_entry",
               "app.security.boundary.family_cipher_scope"
@@ -135393,6 +135412,7 @@
               "app.services.integrations.sync_integration",
               "app.services.oauth_health.sync_oauth_integration",
               "app.services.oauth_health._persist_pulled_activities",
+              "app.services.oauth_health._persist_one",
               "app.services.connector_activity.upsert_pulled_night",
               "app.services.sleep.update_sleep_entry",
               "app.security.boundary.family_cipher_scope"
@@ -135405,6 +135425,7 @@
               "app.services.integrations.sync_integration",
               "app.services.oauth_health.sync_oauth_integration",
               "app.services.oauth_health._persist_pulled_activities",
+              "app.services.oauth_health._persist_one",
               "app.services.connector_activity.upsert_pulled_workout",
               "app.services.exercise.create_workout_session",
               "app.security.boundary.family_cipher_scope"
@@ -135417,6 +135438,7 @@
               "app.services.integrations.sync_integration",
               "app.services.oauth_health.sync_oauth_integration",
               "app.services.oauth_health._persist_pulled_activities",
+              "app.services.oauth_health._persist_one",
               "app.services.connector_activity.upsert_pulled_workout",
               "app.services.exercise.create_workout_session",
               "app.services.exercise._decrypt_session",
@@ -135430,6 +135452,7 @@
               "app.services.integrations.sync_integration",
               "app.services.oauth_health.sync_oauth_integration",
               "app.services.oauth_health._persist_pulled_activities",
+              "app.services.oauth_health._persist_one",
               "app.services.connector_activity.upsert_pulled_workout",
               "app.services.exercise.pulled_replay_state",
               "app.security.boundary.family_cipher_scope"
@@ -135442,6 +135465,7 @@
               "app.services.integrations.sync_integration",
               "app.services.oauth_health.sync_oauth_integration",
               "app.services.oauth_health._persist_pulled_activities",
+              "app.services.oauth_health._persist_one",
               "app.services.connector_activity.upsert_pulled_workout",
               "app.services.exercise.replace_workout_session",
               "app.security.boundary.family_cipher_scope"
@@ -168939,7 +168963,7 @@
     "sources": [
       {
         "path": "deploy/edge/Caddyfile",
-        "sha256": "74e7016ee77978324df85559435c9b6ce5ef166eb0e24c34ebd1bfcdc3e67dfe"
+        "sha256": "59f5c7f3939c5f70aaf6d79efce35d1b33d0c7bcd4b49c13895ea9f5757d6e48"
       }
     ]
   },

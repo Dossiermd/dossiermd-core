@@ -184,7 +184,7 @@ class RegimenSaveFlowTest {
         assertEquals(expected, slots(retry))
         assertEquals("Europe/London", retry.getAsJsonObject("schedule")["tz"].asString)
         assertEquals("Test medicine", retry["name"].asString)
-        assertEquals(2.5, retry["dose"].asDouble, 0.0)
+        assertTrue("an untouched dose is not sent", !retry.has("dose") && !retry.has("dose_unit"))
         assertEquals("Keep this draft", retry["notes"].asString)
         assertTrue(retry["exclude_from_processing"].asBoolean)
         compose.waitUntil(10_000) { compose.onAllNodes(inDialog("Edit medication")).fetchSemanticsNodes().isEmpty() }
@@ -231,6 +231,7 @@ class RegimenSaveFlowTest {
         compose.awaitText("Custom")
         click("Custom")
         compose.onNode(field("Name")).performTextInput("Test medicine")
+        compose.toggleDoseNotKnown()
         click("Add a time")
         val save = inDialog("Add medication") and hasClickAction() and isEnabled()
         compose.waitUntil(10_000) { compose.onAllNodes(save).fetchSemanticsNodes().isNotEmpty() }

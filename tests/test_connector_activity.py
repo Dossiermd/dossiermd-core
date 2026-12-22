@@ -634,6 +634,92 @@ async def test_activity_persistence_counts_and_isolates_a_database_failure(clien
         await session.commit()
 
 
+async def test_an_unreadable_stored_workout_fails_only_its_own_item(client, monkeypatch):
+    """The sync still stores its readings, its night and the other workout."""
+    from app.models.measurement import Measurement, MetricType
+    from app.services import oauth_health as oh
+    from app.services.health_import import ImportedSample
+
+    _, family, member = await _ctx(client, "activity-unreadable@example.com")
+    monkeypatch.setattr(oh, "_now", lambda: dt.datetime(2024, 2, 1, tzinfo=dt.UTC))
+    bad = replace(workout(), external_id="oura:bad")
+
+    async def load(*args):
+        return {"access_token": "test", "expires_at": "2030-01-01T00:00:00Z"}
+
+    async def fresh(client, provider, bundle):
+        return bundle
+
+    async def fetch(client, provider, token, since, until, *, scopes=None):
+        at = dt.datetime(2024, 1, 20, 8, tzinfo=dt.UTC)
+        return oh.FetchResult(
+            samples=[ImportedSample(MetricType.heart_rate, 60, None, "bpm", at, None, None)],
+            failures=[],
+            nights=[night()],
+            workouts=[bad, workout()],
+        )
+
+    monkeypatch.setattr(oh, "_load_bundle", load)
+    monkeypatch.setattr(oh, "ensure_fresh", fresh)
+    monkeypatch.setattr(oh, "fetch_readings", fetch)
+    async with db.SessionLocal() as session:
+        await upsert_pulled_workout(session, workout=bad, **ids(family, member))
+        stored = (await session.execute(select(WorkoutSession))).scalar_one()
+        blob = stored.payload_ciphertext
+        stored.payload_ciphertext = damaged = blob[:-1] + bytes([blob[-1] ^ 1])
+        await session.commit()
+    async with db.SessionLocal() as session:
+        integration = oura_integration(
+            family,
+            member,
+            reading_count=0,
+            connected_by_user_id=await _creator_user_id(family, session=session),
+        )
+        await lock_profile_families(
+            session,
+            source_family_ids={integration.family_id},
+            acting_user_id=integration.connected_by_user_id,
+        )
+        session.add(integration)
+        await session.flush()
+        await oh.sync_oauth_integration(session, integration, WORKER)
+        assert integration.last_error == "partial: workouts:persist"
+        await session.commit()
+        assert len((await session.scalars(select(Measurement))).all()) == 1
+        assert len((await session.scalars(select(SleepEntry))).all()) == 1
+        payloads = {
+            row.external_id: row.payload_ciphertext
+            for row in await session.scalars(select(WorkoutSession))
+        }
+        assert len(payloads) == 2 and payloads["oura:bad"] == damaged
+
+
+@pytest.mark.filterwarnings("error::RuntimeWarning")
+async def test_a_savepoint_that_cannot_open_never_starts_the_write(monkeypatch):
+    from sqlalchemy.exc import OperationalError
+
+    from app.services import oauth_health as oh
+    from app.services.connector_ingest import PulledCounts
+
+    class Broken:
+        def begin_nested(self):
+            raise OperationalError("SAVEPOINT", {}, Exception("gone"))
+
+    started = []
+
+    async def write(*args, **kwargs):
+        started.append(True)
+        return "created"
+
+    monkeypatch.setattr(oh, "upsert_pulled_night", write)
+    result, counts = oh.FetchResult([], []), PulledCounts()
+    identity = {"family_id": uuid.uuid4(), "member_id": uuid.uuid4(), "provider": "oura"}
+    await oh._persist_one(
+        Broken(), result, counts, night(), **identity, principal=WORKER, cipher=None
+    )
+    assert result.failures == ["nights:persist"] and not started and counts.created == 0
+
+
 async def test_canonical_value_errors_are_skipped_and_never_hold_the_cursor(client):
     _, family, member = await _ctx(client, "activity-skipped@example.com")
     from app.services import oauth_health as oh

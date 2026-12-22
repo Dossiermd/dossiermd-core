@@ -32,6 +32,7 @@ import com.dossiermd.ui.design.RecordListBody
 import com.dossiermd.ui.design.RecordRow
 import com.dossiermd.ui.design.RecordSection
 import com.dossiermd.ui.design.RowTrail
+import com.dossiermd.ui.doseDraft
 import com.dossiermd.ui.field
 import com.dossiermd.ui.networkFormBlockReason
 import com.dossiermd.ui.normalizeForSave
@@ -74,12 +75,14 @@ internal fun medicationBody(
     keepPrivate: Boolean,
 ): SupplementCreate {
     val schedule = normalizeForSave(applyPreset(defaultSchedule(tz), presetKey), tz)
+    // Only a whole suggestion: half a dose would be refused.
+    val dose = doseDraft(picked?.default_dose, picked?.default_unit).parsed()
     return SupplementCreate(
         member_id = memberId,
         kind = "medication",
         name = typed.trim(),
-        dose = picked?.default_dose,
-        dose_unit = picked?.default_unit,
+        dose = dose?.dose,
+        dose_unit = dose?.dose_unit,
         form = picked?.form,
         supplement_class = picked?.category ?: "other",
         unii_code = picked?.unii,

@@ -114,17 +114,6 @@ export function reportNeedsHereditaryAcknowledgment(report: { hereditary?: reado
   return (report.hereditary ?? []).length > 0;
 }
 
-/**
- * Staged renderer boundary: true only when `ReportView` visibly renders everything the
- * report carries. `ReportView` has no documents block yet, so ANY nonempty `documents` array is
- * an incomplete preview — whatever sections were ticked. A selected-but-empty documents section
- * is complete. Shared by the web review and the offline viewer's Print hold; row 3 changes it
- * only together with a documents renderer and its tests.
- */
-export function reportRendererComplete(report: { documents?: readonly unknown[] | null }): boolean {
-  return (report.documents ?? []).length === 0;
-}
-
 /** True when the assembled report carries nothing in any section (review copy "No data in these
  *  sections"). Field names follow `ReportOut`. */
 export function reportIsEmpty(report: object): boolean {

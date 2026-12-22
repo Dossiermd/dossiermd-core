@@ -6,18 +6,23 @@ import SwiftUI
 /// What a list says when its read failed. Twin of Android `ListState`'s default error.
 let LIST_READ_ERROR = "Couldn't load this list. Nothing has been lost — this only reads what is already saved."
 
-/// One section's failed read, in the sentence web and Android use (`sectionReadError`).
+/// One section's failed read, in the sentence web and Android use (`sectionReadError`), or in the
+/// section's own sentence where Android has one.
 struct SectionReadError: View {
-    let subject: String
+    let message: String
     let onRetry: () -> Void
 
     init(_ subject: String, onRetry: @escaping () -> Void) {
-        self.subject = subject
+        self.init(message: emergencySectionError(subject), onRetry: onRetry)
+    }
+
+    init(message: String, onRetry: @escaping () -> Void) {
+        self.message = message
         self.onRetry = onRetry
     }
 
     var body: some View {
-        PollReadError(message: emergencySectionError(subject), checking: false, retryLabel: "Try again", onRetry: onRetry)
+        PollReadError(message: message, checking: false, retryLabel: "Try again", onRetry: onRetry)
     }
 }
 

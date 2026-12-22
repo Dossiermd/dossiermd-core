@@ -5418,7 +5418,8 @@ export interface paths {
         /**
          * Oauth Complete
          * @description Finish an OAuth connect: exchange the authorization code for tokens, store them
-         *     encrypted, and run an initial sync. The signed state must match this request.
+         *     encrypted, and run an initial sync. The signed state must match this request. Answers 201
+         *     both for a new connection and for a reconnect that replaces an existing one.
          */
         post: operations["oauth_complete_families__family_id__integrations_oauth__provider__complete_post"];
         delete?: never;
@@ -6819,11 +6820,12 @@ export interface paths {
         };
         /**
          * Next Due Notification
-         * @description The earliest instant a timed reminder the bell would show falls due (null when none) —
-         *     the Android poller arms a one-shot wake for it. Same scoping as the bell and the same
-         *     suppression (inactive supplement, satisfied day, deceased member, non-null
-         *     unknown/unavailable questionnaire key); key-less assessment reminders keep their legacy
-         *     behaviour. Tier-0 only, so the cipher stays shut.
+         * @description The earliest instant a timed reminder or held refill alert the bell would show falls due
+         *     (null when none) — the Android poller arms a one-shot wake for it. Same scoping as the bell
+         *     and the same suppression (inactive supplement, satisfied day, deceased member, non-null
+         *     unknown/unavailable questionnaire key, a refill alert whose item no longer has a supply to
+         *     alert on); key-less assessment reminders keep their legacy behaviour. Tier-0 only, so the
+         *     cipher stays shut.
          */
         get: operations["next_due_notification_families__family_id__notifications_next_due_get"];
         put?: never;
@@ -14258,10 +14260,16 @@ export interface components {
              * @default
              */
             label: string;
+            /**
+             * Range Unread
+             * @default false
+             */
+            range_unread: boolean;
             /** Ref High */
             ref_high?: number | null;
             /** Ref Low */
             ref_low?: number | null;
+            report_flag?: components["schemas"]["ResultFlag"] | null;
             /**
              * Source
              * @default regex
@@ -20244,8 +20252,8 @@ export interface components {
         };
         /**
          * NextDueOut
-         * @description Earliest upcoming timed reminder the bell would show once due — the Android
-         *     poller arms a one-shot wake for it.
+         * @description Earliest upcoming timed reminder or held refill alert the bell would show once due —
+         *     the Android poller arms a one-shot wake for it.
          */
         NextDueOut: {
             /** Next Due At */

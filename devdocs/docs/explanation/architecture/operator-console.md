@@ -15,7 +15,7 @@ who operate an install and for reviewers checking what operator access means.
 ## A separate app and a separate realm
 
 [`admin/`](gh:admin/) is its own Vite, React, TypeScript and Tailwind app, served on its own
-origin (port 7402 in the compose file). It shares only the API, the generated API types and the
+origin (port 7402 in every Compose file, published on the server's own `127.0.0.1` by default). It shares only the API, the generated API types and the
 `@dossiermd/shared` package (UI primitives, the brand mark and the browser-session code) with the
 patient web app.
 
