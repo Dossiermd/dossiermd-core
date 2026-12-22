@@ -145,22 +145,26 @@ def test_an_iphone_style_grid_keeps_its_tiles_and_drops_everything_else():
 
 
 def test_free_text_units_and_unknown_properties_are_dropped():
-    enhancement = nal(1, SECRET, layer=1)
     config = hvcc((32, b"vps"), (33, b"sps"), (34, b"pps"), (39, SECRET))
     description = box(b"udes", bytes(4), SECRET)
-    data = build({1: (b"hvc1", SEI + SLICE + enhancement, [config, ispe(64, 32), description])})
+    data = build({1: (b"hvc1", SEI + SLICE + nal(48, SECRET), [config, ispe(64, 32), description])})
     output, _, _ = stripped(data)
     assert output.endswith(b"mdat" + SLICE)
     assert HVCC in output
 
 
 def test_colour_and_ten_bit_brand_are_kept():
-    icc = box(b"colr", b"prof", b"a colour profile")
+    icc = box(b"colr", b"prof", u32(140), bytes(32), b"acsp", bytes(100))
     config = hvcc((33, b"sps"), profile=2)
     output, _, _ = stripped(
         build({1: (b"hvc1", SLICE, [config, ispe(64, 32), icc])}, brand=b"heix")
     )
-    assert icc in output and output[8:12] == b"heix"
+    assert icc[8:] in output and output[8:12] == b"heix"
+
+
+def test_text_in_place_of_a_colour_profile_is_dropped():
+    for text in (SECRET, u32(200) + bytes(32) + b"acsp" + bytes(160) + SECRET):
+        stripped(build({1: (b"hvc1", SLICE, [*BASE, box(b"colr", b"prof", text)])}))
 
 
 def test_a_small_encoder_crop_is_kept():
@@ -185,6 +189,10 @@ REFUSED = {
     "two metas": build({1: (b"hvc1", SLICE, BASE)}, extra=[box(b"meta", bytes(4))]),
     "real crop": build({1: (b"hvc1", SLICE, [*WIDE, CROP])}, essential=(b"clap",)),
     "alpha": aux(b"urn:mpeg:hevc:2015:auxid:1\0"),
+    "alpha on the picture itself": build(
+        {1: (b"hvc1", SLICE, [*BASE, box(b"auxC", bytes(4), b"urn:mpeg:hevc:2015:auxid:1")])}
+    ),
+    "second layer": build({1: (b"hvc1", SLICE + nal(1, FIRST + SECRET, layer=1), BASE)}),
     "alpha without a terminator": aux(b"urn:mpeg:hevc:2015:auxid:1"),
     "alpha by its other name": aux(b"urn:mpeg:mpegB:cicp:systems:auxiliary:alpha\0data"),
     "oversized auxiliary type": aux(bytes(300)),
@@ -247,6 +255,8 @@ REASONS = {
     "two metas": "sequence",
     "real crop": "crop",
     "alpha": "transparency",
+    "alpha on the picture itself": "transparency",
+    "second layer": "layered",
     "alpha without a terminator": "transparency",
     "alpha by its other name": "transparency",
     "oversized auxiliary type": "auxiliary",

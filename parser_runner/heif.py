@@ -249,7 +249,7 @@ def _decoder_config(body: bytes) -> bytes:
 
 def _coded_picture(data: bytes, length_size: int, limit: int) -> tuple[bytes, int]:
     """The coded slices and parameter sets of the base layer, and how many units were read.
-    Every other unit is dropped; a second picture after the first is refused."""
+    Every other unit is dropped; a second picture, or a second layer, is refused."""
     kept, at, units, slices = [], 0, 0, 0
     while at < len(data):
         size = _uint(data, at, length_size)
@@ -262,6 +262,8 @@ def _coded_picture(data: bytes, length_size: int, limit: int) -> tuple[bytes, in
         kind, layer = first >> 1 & 63, (first & 1) << 5 | second >> 3
         if first & 0x80:
             raise ValueError("heif coded data")
+        if layer and kind < 32:  # a second layer can be transparency
+            raise ValueError("heif layered picture")
         if layer == 0 and (kind <= 9 or 16 <= kind <= 21 or 32 <= kind <= 34):
             kept.append(unit)
             if kind < 32:
@@ -292,10 +294,15 @@ def _kept_properties(
             body = bytes(4) + body[4:]
         elif kind == b"colr" and len(body) > _MAX_PROFILE_BYTES:
             raise ValueError("heif property size")
-        elif kind == b"colr" and (
-            (body[:4] == b"nclx" and len(body) == 11) or body[:4] in (b"prof", b"rICC")
-        ):
+        elif kind == b"colr" and body[:4] in (b"prof", b"rICC"):
+            profile = _uint(body, 4, 4)
+            if body[40:44] != b"acsp" or not 128 <= profile <= len(body) - 4:
+                continue  # not an ICC profile: viewers ignore it, and it could be any text
+            body = body[: 4 + profile]
+        elif kind == b"colr" and body[:4] == b"nclx" and len(body) == 11:
             pass
+        elif kind == b"auxC":
+            raise ValueError("heif transparency")
         elif _PROPERTY_SIZES.get(kind) == len(body):
             if kind in (b"irot", b"imir"):
                 body = bytes([body[0] & (3 if kind == b"irot" else 1)])
