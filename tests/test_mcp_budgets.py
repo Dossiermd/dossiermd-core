@@ -76,7 +76,7 @@ def _exhaust(store, key: str) -> None:
 
 
 async def test_refresh_leaves_one_live_access_token(client, store, connector_on):
-    """Each rotation ends the grant's earlier access tokens: after several refreshes only the
+    """Each rotation ends its chain's earlier access tokens: after several refreshes only the
     newest access token works, so refreshing can no longer pile up live tokens."""
     reg, fid = await _account(client, "budget-rotate@example.com")
     pair = await _oauth_grant(client, reg["access_token"], fid)
@@ -106,7 +106,7 @@ async def test_tokens_of_one_grant_share_one_budget(client, store, connector_on,
     async with db.SessionLocal() as session:
         grant = (await session.execute(select(McpGrant))).scalar_one()
         second, _, _ = await tokens.issue_pair(
-            session, grant, now=datetime.datetime.now(datetime.UTC)
+            session, grant, chain_id=uuid.uuid4(), now=datetime.datetime.now(datetime.UTC)
         )
         await session.commit()
     assert await _live(first) and await _live(second)
