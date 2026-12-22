@@ -28,6 +28,7 @@ async def test_no_request_builds_a_route_after_startup(monkeypatch):
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
         assert (await client.get("/healthz")).status_code == 200
         assert (await client.get("/no-such-route")).status_code == 404
+        assert (await client.get("/api/v1/no-such-route")).status_code == 404
     assert built == []
 
 

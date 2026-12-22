@@ -47,8 +47,10 @@ def build_routes(application: Any) -> None:
     FastAPI builds an included router's parameters and validators at the first request that
     looks for a route in it. Over this app's routes that is seconds of CPU, during which the
     worker answers nobody: the first visitor after a start waited for it. A path that matches
-    no route makes each router look through all of its own.
+    no route makes each router look through all of its own. A mounted app is built the same way.
     """
     scope = {"type": "http", "method": "GET", "path": "/-", "root_path": "", "headers": []}
     for route in application.router.routes:
         route.matches(dict(scope))
+        if hasattr(getattr(route, "app", None), "router"):
+            build_routes(route.app)
