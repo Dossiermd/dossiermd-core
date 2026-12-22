@@ -1,7 +1,9 @@
 package com.dossiermd.notify
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.app.NotificationChannel
+import android.app.NotificationChannelGroup
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
@@ -29,6 +31,7 @@ import com.dossiermd.data.BackgroundJob
 import com.dossiermd.data.DossierMDRepository
 import com.dossiermd.data.BackgroundSettings
 import com.dossiermd.data.NotificationOut
+import com.dossiermd.data.Session
 import com.dossiermd.data.TokenStore
 import com.dossiermd.data.intervalMinutesFor
 import com.dossiermd.data.offline.OfflinePolicy
@@ -39,25 +42,54 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.job
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import com.dossiermd.ui.fmtTime
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.withTimeoutOrNull
 
+/** One channel per kind of notice, so muting one never mutes medication reminders. `reminders` is
+ *  the original single channel: it keeps its id, and with it the person's settings for it. */
+const val CHANNEL_MEDICATION = "medication_reminders"
 const val CHANNEL_REMINDERS = "reminders"
+const val CHANNEL_HEALTH = "health_alerts"
+const val CHANNEL_ACCOUNT = "account_security"
+const val CHANNEL_STATUS = "app_status"
 
-/** Calendar reminders, readings-due, and family-health alerts → device notifications.
- *  Polls the server's notification feed in the background (no FCM needed); the feed
- *  already includes event reminders and "take this reading" reminders. */
+private const val CHANNEL_GROUP = "dossiermd"
+
+/** id → name and description, as the system settings show them. */
+private val CHANNELS = linkedMapOf(
+    CHANNEL_MEDICATION to ("Medication reminders" to "When a medication or supplement dose is due."),
+    CHANNEL_REMINDERS to ("Reminders" to "Calendar events and readings due."),
+    CHANNEL_HEALTH to ("Health alerts" to "Family health updates, missed doses and low supplies."),
+    CHANNEL_ACCOUNT to
+        ("Account and security" to "Sign-ins, sharing, connections, blocked files, support replies and forwarded emails."),
+    CHANNEL_STATUS to ("Sync and app status" to "Health sync stopping and entries that need your review."),
+)
+
 fun ensureNotificationChannel(context: Context) {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-        val channel = NotificationChannel(
-            CHANNEL_REMINDERS,
-            "Reminders & alerts",
-            NotificationManager.IMPORTANCE_DEFAULT,
-        ).apply { description = "Calendar reminders, readings due, and family-health alerts." }
-        context.getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+        val manager = context.getSystemService(NotificationManager::class.java)
+        manager.createNotificationChannelGroup(NotificationChannelGroup(CHANNEL_GROUP, "DossierMD"))
+        manager.createNotificationChannels(CHANNELS.map { (id, text) ->
+            NotificationChannel(id, text.first, NotificationManager.IMPORTANCE_DEFAULT).apply {
+                description = text.second
+                group = CHANNEL_GROUP
+            }
+        })
     }
+}
+
+/** The channel a feed row is posted on. A kind this build doesn't know goes to [CHANNEL_REMINDERS]. */
+internal fun notificationChannelFor(n: NotificationOut): String = when (n.kind) {
+    "reminder" -> if (n.event_type == "supplement" || n.event_type == "medication") CHANNEL_MEDICATION else CHANNEL_REMINDERS
+    "family_history", "adherence_drop", "supply_low", "supply_out" -> CHANNEL_HEALTH
+    "security", "security_api_token", "session_reuse", "twofa_enable", "twofa_disable", "twofa_reissue",
+    "security_reset_hold", "security_export", "share_used", "sharing_policy", "file_blocked", "support",
+    "inbox", "inbox_held", "link_request", "link_confirmed", "connection_request", "connection_accepted",
+    "break_glass", "teen_handover", "moved_out" -> CHANNEL_ACCOUNT
+    else -> CHANNEL_REMINDERS
 }
 
 object Reminders {
@@ -66,7 +98,7 @@ object Reminders {
      *  TWIN: iOS Reminders.neutralizeExistingReminders (passive, inert stale replacements). */
     fun clearShadeForAppLock(context: Context) {
         val manager = context.getSystemService(NotificationManager::class.java)
-        manager.activeNotifications.filter { it.notification.channelId == CHANNEL_REMINDERS }.forEach {
+        manager.activeNotifications.filter { it.notification.channelId in CHANNELS }.forEach {
             manager.cancel(it.tag, it.id)
         }
     }
@@ -116,8 +148,9 @@ object Reminders {
         )
     }
 
-    /** Cancel only reminder jobs. Operations are awaited by ReminderPublication before adoption. */
+    /** Cancel only reminder jobs and the dose alarms. Operations are awaited by ReminderPublication before adoption. */
     fun cancelPolls(context: Context): List<androidx.work.Operation> {
+        DoseAlarms.cancel(context)
         // A headless TokenStore can retire before WorkManager has ever been initialized.
         val manager = try { WorkManager.getInstance(context) } catch (_: IllegalStateException) { return emptyList() }
         return listOf(PERIODIC, ONESHOT, NEXT_DUE).map { manager.cancelUniqueWork(it) }
@@ -376,7 +409,8 @@ fun postHealthAccessLost(context: Context) {
     )
     val body = "DossierMD lost access to Health Connect, so your vitals aren't syncing. " +
         "Tap to reconnect."
-    val notification = NotificationCompat.Builder(context, CHANNEL_REMINDERS)
+    val notification = NotificationCompat.Builder(context, CHANNEL_STATUS)
+        .setCategory(NotificationCompat.CATEGORY_STATUS)
         .setSmallIcon(R.drawable.ic_stat_notify)
         .setContentTitle("Health sync stopped")
         .setContentText(body)
@@ -401,9 +435,7 @@ class ReminderWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(c
         val app = applicationContext as? DossierMDApp ?: return Result.success()
         val repo = app.repository
         val publication = repo.tokens.reminderPublication
-        val entry = synchronized(repo.tokens.sessionMutationLock) {
-            repo.tokens.reminderIdentity()?.let { Triple(it, publication.generation(), publication.capture()) }
-        }
+        val entry = publication.enter()
         // See HealthSyncWorker: a no-op while the biometric lock is armed (no token in memory).
         if (entry == null) {
             DevLog.i(tag) { "worker: no session (locked or logged out) — nothing to push" }
@@ -415,55 +447,17 @@ class ReminderWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(c
             runCatching { com.dossiermd.widget.updateAllWidgets(applicationContext) }
             return Result.success()
         }
-        val (identity, generation, capturedLease) = entry
         val job = currentCoroutineContext().job
         publication.currentRetirement?.finish()
         currentCoroutineContext().ensureActive()
-        if (!publication.registerPoll(job, identity, generation)) return Result.success()
+        if (!publication.registerPoll(job, entry.identity, entry.generation)) return Result.success()
         try {
-            if (!publication.isCurrentBootstrap(identity, generation)) return Result.success()
-            val session = runCatching {
-                repo.loadSession(callDeadlineMs = OfflinePolicy.READ_DEADLINE_MS,
-                    preferredFamilyId = capturedLease?.scope?.familyId)
-            }.getOrElse {
-                if (it is CancellationException) throw it
-                if (!publication.isCurrentBootstrap(identity, generation)) return Result.success()
-                DevLog.w(tag, it) { "worker: loadSession failed" }
-                return failedRun(it, runAttemptCount, periodic)
+            val (session, lease) = when (val run = publishFeed(applicationContext, repo, entry, wakeClock)) {
+                is FeedRun.Published -> run
+                FeedRun.Superseded -> return Result.success()
+                // Before refreshWidget, never after it — see failedRun.
+                is FeedRun.Failed -> return failedRun(run.cause, runAttemptCount, periodic)
             }
-            currentCoroutineContext().ensureActive()
-            if (!publication.isCurrentBootstrap(identity, generation)) return Result.success()
-            val returnedScope = ReminderScope(session.me.id, session.activeFamilyId)
-            val lease = if (capturedLease != null) {
-                if (!publication.isCurrent(capturedLease) || capturedLease.scope != returnedScope) return Result.success()
-                capturedLease
-            } else publication.bindBootstrap(returnedScope, identity, generation) ?: return Result.success()
-            // The RAW client, never `repo.api`: that one is the screens' offline read-fallback. It
-            // answers a 5xx or a dead link from the vault snapshot AND marks the whole process offline,
-            // so this headless poll could post reminders from a stale list, rebuild the widgets from
-            // it, and raise a flag that — with no screen, so no recovery loop — nothing ever cleared,
-            // leaving every later background write through `repo.api` (the CGM broadcast flush among
-            // them) short-circuited on a network that was fine. The replay worker and the vault
-            // refresher read through `rawApi` for the same reason.
-            //
-            // Bounded at the read deadline, like the session reads above: the main client has no call
-            // timeout, so a trickling proxy held this run until WorkManager stopped it at 10 minutes —
-            // a stop, not a verdict, so it never reached failedRun and the backoff escalated anyway.
-            // The timeout is an InterruptedIOException, never a TimeoutCancellationException, which
-            // failedRun would rethrow as the worker's own cancellation.
-            val notes = runCatching {
-                withTimeoutOrNull(OfflinePolicy.READ_DEADLINE_MS) { repo.rawApi.notifications(session.activeFamilyId) }
-                    ?: throw java.io.InterruptedIOException("notifications timed out")
-            }
-                .getOrElse {
-                    if (it is CancellationException) throw it
-                    if (!publication.isCurrent(lease)) return Result.success()
-                    DevLog.w(tag, it) { "worker: notifications fetch failed" }
-                    // Before refreshWidget, never after it — see failedRun.
-                    return failedRun(it, runAttemptCount, periodic)
-                }
-            currentCoroutineContext().ensureActive()
-            if (!publication.isCurrent(lease)) return Result.success()
             // Keep the home-screen widget's snapshot fresh (upcoming events / reminders).
             // Log the failure: this used to swallow silently, which made the whole phone→watch hop
             // undiagnosable — a thrown mapper looked identical to "no watch paired". That diagnostic is
@@ -475,27 +469,6 @@ class ReminderWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(c
                 .onFailure { DevLog.w(tag, it) { "worker: refreshWidget threw" } }
             currentCoroutineContext().ensureActive()
             if (!publication.isCurrent(lease)) return Result.success()
-            val shown = repo.tokens.shownNotificationIds()
-            if (!publication.isCurrent(lease)) return Result.success()
-            val fresh = notes.filter { !it.read && it.id !in shown }
-            if (fresh.isNotEmpty()) {
-                // Resolved here, once, through the SUSPEND accessors — never the `lockMode` /
-                // `biometricMode` volatiles, which are primed only by MainViewModel.restore() and are
-                // therefore always false in this headless worker process (the `widgetMode` rule).
-                val lockArmed = repo.tokens.lockArmed()
-                if (!publication.isCurrent(lease)) return Result.success()
-                val pinEnabled = repo.tokens.pinLockEnabled()
-                if (!publication.isCurrent(lease)) return Result.success()
-                val detail = repo.tokens.lockScreenDetailEnabled()
-                if (!publication.isCurrent(lease)) return Result.success()
-                val disclosure = reminderDisclosure(lockArmed || pinEnabled, detail)
-                for (note in fresh) {
-                    if (!publication.isCurrent(lease)) return Result.success()
-                    publication.publish(note.id, lease) {
-                        post(applicationContext, note, session.activeFamilyId, disclosure, lease.requestOwnerStamp)
-                    }
-                }
-            }
             prepareOutwardPending(applicationContext, repo, session.activeFamilyId,
                 com.dossiermd.data.OutwardShares.GrantOwner(session.me.id, session.me.email))
             if (!publication.isCurrent(lease)) return Result.success()
@@ -506,6 +479,91 @@ class ReminderWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(c
         } finally { publication.unregisterPoll(job) }
     }
 }
+
+/** What reading and posting the feed came to. [Superseded]: the owner that started it has gone. */
+internal sealed interface FeedRun {
+    data class Published(val session: Session, val lease: ReminderLease) : FeedRun
+    data object Superseded : FeedRun
+    data class Failed(val cause: Throwable) : FeedRun
+}
+
+/** The one fetch-and-post path, shared by [ReminderWorker] and a dose alarm ([runDoseAlarm]): read
+ *  the feed for [entry]'s owner, post what is new, and re-arm the dose alarms. The caller has
+ *  registered its job, so a retirement cancels it here too. */
+internal suspend fun publishFeed(
+    context: Context, repo: DossierMDRepository, entry: PollEntry, clock: Clock,
+): FeedRun = repo.tokens.reminderPublication.feedMutex.withLock {
+    val tag = com.dossiermd.widget.WEAR_LOG_TAG
+    val publication = repo.tokens.reminderPublication
+    val capturedLease = entry.lease
+    if (!publication.isCurrentBootstrap(entry.identity, entry.generation)) return FeedRun.Superseded
+    val session = runCatching {
+        repo.loadSession(callDeadlineMs = OfflinePolicy.READ_DEADLINE_MS,
+            preferredFamilyId = capturedLease?.scope?.familyId)
+    }.getOrElse {
+        if (it is CancellationException) throw it
+        if (!publication.isCurrentBootstrap(entry.identity, entry.generation)) return FeedRun.Superseded
+        DevLog.w(tag, it) { "worker: loadSession failed" }
+        return FeedRun.Failed(it)
+    }
+    currentCoroutineContext().ensureActive()
+    if (!publication.isCurrentBootstrap(entry.identity, entry.generation)) return FeedRun.Superseded
+    val returnedScope = ReminderScope(session.me.id, session.activeFamilyId)
+    val lease = if (capturedLease != null) {
+        if (!publication.isCurrent(capturedLease) || capturedLease.scope != returnedScope) return FeedRun.Superseded
+        capturedLease
+    } else publication.bindBootstrap(returnedScope, entry.identity, entry.generation) ?: return FeedRun.Superseded
+    // The RAW client, never `repo.api`: that one is the screens' offline read-fallback. It
+    // answers a 5xx or a dead link from the vault snapshot AND marks the whole process offline,
+    // so this headless poll could post reminders from a stale list, rebuild the widgets from
+    // it, and raise a flag that — with no screen, so no recovery loop — nothing ever cleared,
+    // leaving every later background write through `repo.api` (the CGM broadcast flush among
+    // them) short-circuited on a network that was fine. The replay worker and the vault
+    // refresher read through `rawApi` for the same reason.
+    //
+    // Bounded at the read deadline, like the session reads above: the main client has no call
+    // timeout, so a trickling proxy held this run until WorkManager stopped it at 10 minutes —
+    // a stop, not a verdict, so it never reached failedRun and the backoff escalated anyway.
+    // The timeout is an InterruptedIOException, never a TimeoutCancellationException, which
+    // failedRun would rethrow as the worker's own cancellation.
+    val readAt = clock.millis()
+    val notes = runCatching {
+        withTimeoutOrNull(OfflinePolicy.READ_DEADLINE_MS) { repo.rawApi.notifications(session.activeFamilyId) }
+            ?: throw java.io.InterruptedIOException("notifications timed out")
+    }
+        .getOrElse {
+            if (it is CancellationException) throw it
+            if (!publication.isCurrent(lease)) return FeedRun.Superseded
+            DevLog.w(tag, it) { "worker: notifications fetch failed" }
+            return FeedRun.Failed(it)
+        }
+    currentCoroutineContext().ensureActive()
+    // The feed answers for itself now, so an earlier alarm's stand-in goes.
+    if (!publication.withLease(lease) {
+            publication.feedReadAtMs = readAt
+            NotificationManagerCompat.from(context).cancel(DOSE_FALLBACK_NOTIF_ID)
+        }) return FeedRun.Superseded
+    val shown = repo.tokens.shownNotificationIds()
+    val fresh = notes.filter { !it.read && it.id !in shown }
+    if (fresh.isNotEmpty()) {
+        val disclosure = currentDisclosure(repo.tokens)
+        for (note in fresh) {
+            if (!publication.isCurrent(lease)) return FeedRun.Superseded
+            publication.publish(note.id, lease) {
+                post(context, note, session.activeFamilyId, disclosure, lease.requestOwnerStamp)
+            }
+        }
+    }
+    refreshDoseAlarms(context, repo, lease, java.time.Instant.ofEpochMilli(readAt))
+    currentCoroutineContext().ensureActive()
+    if (publication.isCurrent(lease)) FeedRun.Published(session, lease) else FeedRun.Superseded
+}
+
+/** Resolved through the SUSPEND accessors — never the `lockMode` / `biometricMode` volatiles, which
+ *  are primed only by MainViewModel.restore() and are therefore always false in a headless process
+ *  (the `widgetMode` rule). */
+internal suspend fun currentDisclosure(tokens: TokenStore): LockScreenDisclosure =
+    reminderDisclosure(tokens.lockArmed() || tokens.pinLockEnabled(), tokens.lockScreenDetailEnabled())
 
 /** The background bound on one run's outward-sharing work (ADR-0061). */
 internal const val OUTWARD_PENDING_BUDGET_MS = 60_000L
@@ -601,13 +659,9 @@ fun notificationDeliveryText(n: NotificationOut): Pair<String, String> {
         // Never the "Alex · date" line: a supply alert is a standing state, not a dated event.
         "supply_low", "supply_out" -> com.dossiermd.ui.SUPPLY_COPY.os_body
         // The SLOT the reminder is for, when the server sent one.
-        // Delivery is still date-based — the feed is posted at whatever `ReminderWorker` tick
-        // comes next, 180 minutes apart by default and a floor rather than a bound under Doze —
-        // so a twice-daily medication produced TWO notifications at, say, 03:40 with identical
-        // titles and identical bodies, and logging one did not clear the other. Naming the slot
-        // does not fix delivery, but it makes the two distinguishable, which is the half of this
-        // the user actually needs. Real per-slot delivery is an `AlarmManager.setWindow` per slot
-        // per day re-armed from a boot receiver, tracked as an issue.
+        // Timed doses arrive by alarm (DoseAlarms.kt), but one poll after a long time without a
+        // connection can still post two doses of a twice-daily medication together, and only the
+        // slot tells them apart.
         else -> listOfNotNull(
             n.member_name,
             n.scheduled_for ?: n.due_on,
@@ -639,6 +693,11 @@ internal fun reminderDeliveryText(lockArmed: Boolean, kind: String?, title: Stri
     }
 }
 
+private fun mayPost(context: Context): Boolean = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+    ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
+    PackageManager.PERMISSION_GRANTED
+
+@SuppressLint("MissingPermission") // mayPost
 private fun post(
     context: Context,
     n: NotificationOut,
@@ -646,16 +705,41 @@ private fun post(
     disclosure: LockScreenDisclosure,
     ownerStamp: String,
 ): Boolean {
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-        ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
-        PackageManager.PERMISSION_GRANTED
-    ) {
-        return false
-    }
+    if (!mayPost(context)) return false
     NotificationManagerCompat.from(context).notify(
         n.id.hashCode(), buildReminderNotification(context, n, familyId, disclosure, ownerStamp),
     )
     return true
+}
+
+private fun neutralReminder(context: Context, channel: String, pending: PendingIntent) =
+    NotificationCompat.Builder(context, channel)
+        .setSmallIcon(R.drawable.ic_stat_notify)
+        .setContentTitle("DossierMD")
+        .setContentText("1 reminder due")
+        .setAutoCancel(true)
+        .setContentIntent(pending)
+
+internal const val DOSE_FALLBACK_NOTIF_ID = 48_0044
+
+/** A dose alarm fired and the server can't be reached. The saved slot can't say whether the dose was
+ *  logged elsewhere, so this names nothing and offers no "✓ Taken"; the next feed read removes it. */
+@SuppressLint("MissingPermission") // mayPost
+internal fun postDoseFallback(context: Context, disclosure: LockScreenDisclosure) {
+    if (!mayPost(context)) return
+    val intent = Intent(context, MainActivity::class.java).addFlags(
+        Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP,
+    )
+    val pending = PendingIntent.getActivity(context, DOSE_FALLBACK_NOTIF_ID, intent,
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+    NotificationManagerCompat.from(context).notify(DOSE_FALLBACK_NOTIF_ID,
+        neutralReminder(context, CHANNEL_MEDICATION, pending)
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setVisibility(
+                if (disclosure == LockScreenDisclosure.HIDDEN) NotificationCompat.VISIBILITY_SECRET
+                else NotificationCompat.VISIBILITY_PUBLIC,
+            )
+            .build())
 }
 
 /** The notification [post] delivers; internal so `ReminderDisclosureTest` can pin what each
@@ -676,7 +760,8 @@ internal fun buildReminderNotification(
         intent,
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
-    val builder = NotificationCompat.Builder(context, CHANNEL_REMINDERS)
+    val channel = notificationChannelFor(n)
+    val builder = NotificationCompat.Builder(context, channel)
         .setSmallIcon(R.drawable.ic_stat_notify)
         .setContentTitle(title)
         .setContentText(body)
@@ -690,15 +775,11 @@ internal fun buildReminderNotification(
         // What the lock screen shows in place of the real thing: a count, never a medication
         // name or a person. Same notification id, so the two are one entry, not two.
         .setPublicVersion(
-            NotificationCompat.Builder(context, CHANNEL_REMINDERS)
-                .setSmallIcon(R.drawable.ic_stat_notify)
-                .setContentTitle("DossierMD")
-                .setContentText("1 reminder due")
-                .setAutoCancel(true)
-                .setContentIntent(pending)
-                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-                .build(),
+            neutralReminder(context, channel, pending).setVisibility(NotificationCompat.VISIBILITY_PUBLIC).build(),
         )
+    if (channel == CHANNEL_MEDICATION || channel == CHANNEL_REMINDERS) {
+        builder.setCategory(NotificationCompat.CATEGORY_REMINDER)
+    }
     // Supplement/medication reminder → a "✓ Taken" action that logs one intake in the
     // background (no app open) via SupplementActionReceiver. Gate on event_type so an
     // adherence_drop nudge or a supply alert (both carry supplement_id) doesn't get a bogus ✓ Taken.

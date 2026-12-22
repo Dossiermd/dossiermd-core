@@ -339,6 +339,22 @@ Calendar/Day, Reminders, Latest readings/Vitals, Readiness, **Water**, **Meds**,
   the default Balanced background-activity level) — it is NOT Android's floor for background work.
   See "Fast CGM ingest" below for the two paths that beat it.
 
+## Dose alarms and notification channels
+
+`notify/DoseAlarms.kt`: after every feed read, `publishFeed` saves the next 24 hours of timed doses
+(`upcomingDoseSlots`, pure) and arms system alarms for the earliest only; each firing arms the next.
+
+- **The feed is the authority.** An alarm runs the same `publishFeed` as `ReminderWorker`. Only when
+  that fails does it post `postDoseFallback`, which names nothing and has no "✓ Taken"; the next feed
+  read removes it. Never put a name in the saved slots.
+- **Two alarms per moment.** `setWindow` is held back in Doze and `setAndAllowWhileIdle` can be an hour
+  late outside it, so both are armed. No exact-alarm permission.
+- **Ownership.** Saving slots and arming is one `ReminderPublication.commit`; `Reminders.cancelPolls`
+  cancels the alarms and the retirement drain clears the slots, so sign-out, a family switch and an
+  app lock leave nothing armed.
+- **Channels.** A feed row's channel comes only from `notificationChannelFor`. A new feed kind is added
+  there, and a new channel goes in `CHANNELS`, which is also what the app-lock shade sweep covers.
+
 ## Fast CGM ingest — how glucose actually arrives quickly
 
 A CGM reading every 5 minutes is useless behind a 15-minute poll. Two paths beat it, and the first

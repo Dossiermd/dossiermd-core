@@ -19,7 +19,7 @@ import androidx.work.WorkerParameters
 import com.dossiermd.DossierMDApp
 import com.dossiermd.MainActivity
 import com.dossiermd.R
-import com.dossiermd.notify.CHANNEL_REMINDERS
+import com.dossiermd.notify.CHANNEL_STATUS
 import com.dossiermd.notify.ensureNotificationChannel
 import java.io.IOException
 
@@ -325,7 +325,7 @@ internal fun refusedSyncNotificationBody(count: Int): String = if (count == 1) {
 }
 
 /** ONE collapsed notification for entries the server rejected during replay (fixed id, so
- *  repeated failures update rather than stack). Reuses the reminders channel. */
+ *  repeated failures update rather than stack). */
 private fun notifySyncFailed(context: Context, count: Int) {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
         ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
@@ -347,7 +347,8 @@ private fun notifySyncFailed(context: Context, count: Int) {
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
     val body = refusedSyncNotificationBody(count)
-    val notification = NotificationCompat.Builder(context, CHANNEL_REMINDERS)
+    val notification = NotificationCompat.Builder(context, CHANNEL_STATUS)
+        .setCategory(NotificationCompat.CATEGORY_ERROR)
         .setSmallIcon(R.drawable.ic_stat_notify)
         .setContentTitle(refusedSyncNotificationTitle(count))
         .setContentText(body)

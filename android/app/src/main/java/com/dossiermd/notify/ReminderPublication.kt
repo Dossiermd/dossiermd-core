@@ -14,6 +14,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 
 // TWIN: iOS Notify/ReminderPublication.swift. Identity is store-local generation + adopted scope,
@@ -36,6 +37,9 @@ sealed interface ReminderActionOwner {
     ) : ReminderActionOwner
     data object Rejected : ReminderActionOwner
 }
+
+/** The owner a reminder run started with, taken in one step before it awaits anything. */
+internal class PollEntry(val identity: TokenStore.ReminderIdentity, val generation: Long, val lease: ReminderLease?)
 
 class ReminderRetirement internal constructor() {
     private val completion = CompletableDeferred<Unit>()
@@ -71,6 +75,12 @@ class ReminderPublication internal constructor(
     private val polls = mutableSetOf<Job>()
     // One retained operation, independent of the initiating caller's cancellation.
     private val drainScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    /** One feed read at a time: two session reads at once cancel each other. Each owner has its own,
+     *  so a retired read that is slow to stop never holds up the next owner's. */
+    @Volatile internal var feedMutex = Mutex()
+        private set
+    /** When this process last started a feed read that succeeded; 0 for a new owner. */
+    @Volatile internal var feedReadAtMs = 0L
     val currentRetirement: ReminderRetirement? get() = synchronized(sessionLock) { retirement }
 
     fun bind(scope: ReminderScope, identity: TokenStore.ReminderIdentity): Boolean = synchronized(sessionLock) {
@@ -107,6 +117,8 @@ class ReminderPublication internal constructor(
         invalidateIdentity()
         scope = null
         ownerStamp = null
+        feedReadAtMs = 0L
+        feedMutex = Mutex()
         val handle = ReminderRetirement()
         retirement = handle
         polls.forEach { it.cancel() }
@@ -120,11 +132,17 @@ class ReminderPublication internal constructor(
                 tokens.lockedSession {
                     delivery.clear()
                     tokens.clearShownNotificationIds()
+                    tokens.clearDoseSlots()
                     handle.complete()
                 }
             }
         }
         handle
+    }
+
+    /** Null while the session is sealed or signed out. */
+    internal fun enter(): PollEntry? = synchronized(sessionLock) {
+        tokens.reminderIdentity()?.let { PollEntry(it, generation(), capture()) }
     }
 
     internal fun registerPoll(job: Job, identity: TokenStore.ReminderIdentity, generation: Long): Boolean = synchronized(sessionLock) {
@@ -145,7 +163,19 @@ class ReminderPublication internal constructor(
 
     /** Bootstrap may bind only the unchanged unbound owner captured before /me, atomically. */
     internal fun bindBootstrap(scope: ReminderScope, identity: TokenStore.ReminderIdentity, generation: Long): ReminderLease? = synchronized(sessionLock) {
-        if (!bootstrapEligible || !isCurrentBootstrap(identity, generation) || this.scope != null || !bind(scope, identity)) null else capture()
+        if (!isCurrentBootstrap(identity, generation)) return@synchronized null
+        // Another headless run (the poll and an alarm start together) bound this same owner first.
+        if (this.scope == scope) return@synchronized capture()
+        if (!bootstrapEligible || this.scope != null || !bind(scope, identity)) null else capture()
+    }
+
+    /** Preferences and an OS effect as one step that a retirement can't fall between. */
+    internal suspend fun commit(owned: () -> Boolean, effect: suspend () -> Unit): Boolean = withContext(Dispatchers.IO) {
+        val caller = currentCoroutineContext()
+        tokens.lockedSession {
+            caller.ensureActive()
+            if (!owned()) false else { effect(); true }
+        }
     }
 
     fun withLease(lease: ReminderLease, effect: () -> Unit): Boolean {

@@ -88,6 +88,8 @@ class SupplementActionReceiver : BroadcastReceiver() {
             } finally {
                 if (recorded) publication.withActionOwner(owner) {
                     NotificationManagerCompat.from(context).cancel(notifId)
+                    // The day's later alarms were saved before this dose.
+                    runCatching { Reminders.pollNow(context) }
                 }
                 // Released on EVERY path, served or not — an id held forever is a tap that one
                 // day does nothing at all (see [TakenActionGuard]).
