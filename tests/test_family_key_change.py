@@ -9,7 +9,7 @@ from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
-from sqlalchemy import select, update
+from sqlalchemy import delete, select, update
 
 from app import db
 from app.models.family import Membership, Role
@@ -18,6 +18,7 @@ from app.models.family_key_change import FamilyKeyChange
 from app.models.feature_flag import FeatureFlag
 from app.models.schedule import Notification
 from app.models.user import User
+from app.security import rotation
 from app.security.grant_context import EPOCH_STORE
 from app.security.locks import (
     FamilyKeyChangeRunning,
@@ -26,8 +27,16 @@ from app.security.locks import (
 )
 from app.security.opaque import b64u_encode
 from app.security.vault_grant import VaultKeyBundle, seal_vault_grant
-from app.security.worker_ticket import KEY_CHANGE_NEW, KEY_CHANGE_OLD, seal_vault_ticket
+from app.security.worker_ticket import (
+    KEY_CHANGE_NEW,
+    KEY_CHANGE_OLD,
+    open_vault_ticket,
+    seal_vault_ticket,
+)
 from app.services import key_change
+from app.services.blobstore import get_blob_store
+from app.services.erasure import sweep
+from app.worker import main as worker
 from tests.key_change_helpers import ChangedDevice, bundle_of, new_keys
 from tests.outward_helpers import Device, device_member
 from tests.report_review_cases import enforced_mode  # noqa: F401
@@ -85,10 +94,11 @@ async def _body(dev: Device, args: dict, *, password: str = PASSWORD) -> dict[st
         "member_copies": [
             {
                 "user_id": str(user_id),
+                "sealed_to": b64u_encode(sealed_to),
                 "wrapped_vk": b64u_encode(wrapped),
                 "signature": b64u_encode(signature),
             }
-            for user_id, (wrapped, signature) in args["member_wraps"].items()
+            for user_id, (sealed_to, wrapped, signature) in args["member_wraps"].items()
         ],
         "recovery_wrapped": b64u_encode(args["recovery_wrapped"]),
         **await reauth_proof(dev.client, account),
@@ -171,6 +181,8 @@ async def test_an_owner_changes_the_keys_and_every_record_is_still_there(client)
             select(Notification.kind).where(Notification.family_id == dev.fid)
         )
         assert "key_change" in list(kinds)
+    bell = await changed.get(f"/families/{dev.fid}/notifications")
+    assert "key_change" in [n["kind"] for n in bell.json()]
 
     # A device that lost the answer sends the same attempt again.
     again = await dev.post(_path(dev), body)
@@ -239,7 +251,9 @@ async def test_the_new_keys_must_be_whole_new_and_the_familys(client):
     response = await dev.post(_path(dev), await _body(dev, skipped))
     assert response.status_code == 409, response.text
     assert response.json()["detail"]["code"] == "key_change_keys_changed"
-    no_copy = await _body(dev, args | {"member_wraps": {uuid.uuid4(): (b"x", bytes(64))}})
+    no_copy = await _body(
+        dev, args | {"member_wraps": {uuid.uuid4(): (bytes(32), b"x", bytes(64))}}
+    )
     response = await dev.post(_path(dev), no_copy)
     assert response.status_code == 409, response.text
     assert response.json()["detail"]["code"] == "key_change_members_changed"
@@ -387,8 +401,117 @@ async def test_an_unfinished_clean_up_is_done_by_the_sweep(client, monkeypatch):
     row = await _row(dev)
     assert row.status == "done" and row.stale_refs is not None
     assert await _epoch(dev) == 2
-    deleted = AsyncMock()
+    deleted = AsyncMock(return_value=["still-there"])
     monkeypatch.setattr(key_change, "delete_blob_refs", deleted)
     await key_change.sweep_key_changes()
     deleted.assert_awaited_once_with(row.stale_refs)
+    assert (await _row(dev)).stale_refs == ["still-there"]
+    deleted.return_value = []
+    await key_change.sweep_key_changes()
     assert (await _row(dev)).stale_refs is None
+
+
+async def test_no_new_change_while_old_files_are_still_to_be_deleted(client, monkeypatch):
+    dev = await _owner(client)
+    await _waiting(dev, monkeypatch)
+    await _set(dev, status="done", stale_refs=["old"])
+    response = await dev.post(_path(dev), await _body(dev, new_keys(dev.reg)[1]))
+    assert response.status_code == 409, response.text
+    assert response.json()["detail"]["code"] == "key_change_in_progress"
+    assert (await _row(dev)).stale_refs == ["old"]
+
+
+async def test_a_copy_for_a_key_the_member_has_replaced_is_refused(client, monkeypatch):
+    dev = await _owner(client)
+    _, job = await _waiting(dev, monkeypatch)
+    # What a password reset does while the job waits: a new public key, the same person.
+    async with db.SessionLocal() as session:
+        await session.execute(
+            update(User).where(User.id == dev.reg["user_id"]).values(pub_user_kem=b"k" * 1216)
+        )
+        await session.commit()
+    await key_change.run_key_change(**job)
+    assert ((await _row(dev)).status, (await _row(dev)).error) == ("failed", "members_changed")
+    assert await _epoch(dev) == 1
+
+
+async def test_files_written_for_a_change_that_failed_late_are_deleted(client, monkeypatch):
+    dev = await _owner(client)
+    _, job = await _waiting(dev, monkeypatch)
+    deleted = AsyncMock(return_value=[])
+    monkeypatch.setattr(key_change, "take_new_blob_refs", lambda _session: ["new-file"])
+    monkeypatch.setattr(key_change, "delete_blob_refs", deleted)
+    monkeypatch.setattr(key_change, "_notify", AsyncMock(side_effect=RuntimeError("no")))
+    await key_change.run_key_change(**job)
+    deleted.assert_awaited_once_with(["new-file"])
+
+    # A commit that worked although its answer was lost keeps its files.
+    await _set(dev, status="done")
+    await key_change._discard_files(dev.fid, job["attempt_id"], ["new-file"])
+    deleted.assert_awaited_once()
+
+
+async def test_the_search_index_is_rebuilt_with_the_new_standard_key_only(client):
+    dev = await _owner(client)
+    bundle = bundle_of(new_keys(dev.reg)[0], 2)
+    ticket = await key_change._reindex_ticket(bundle)
+    assert ticket is not None
+    _, _, opened = open_vault_ticket(
+        ticket, expected_purpose="reindex", expected_family_id=dev.fid, admit=True
+    )
+    assert opened.dk_standard == bundle.dk_standard
+    assert (opened.dk_private, opened.priv_vault_private_seed) == (None, None)
+    redis = AsyncMock()
+    await key_change._queue_reindex(redis, dev.fid, ticket)
+    redis.enqueue_job.assert_awaited_once()
+    assert redis.enqueue_job.await_args.args == ("reindex_family_job", str(dev.fid))
+
+
+async def test_erasing_the_family_also_deletes_files_still_to_be_cleaned_up(client, monkeypatch):
+    dev = await _owner(client)
+    await _waiting(dev, monkeypatch)
+    await _set(dev, status="done", stale_refs=["old-1", "old-2"])
+    queued = AsyncMock()
+    monkeypatch.setattr(sweep, "enqueue_side_effect", queued)
+    async with db.SessionLocal() as session:
+        gone = delete(FamilyKeyChange.__table__).where(FamilyKeyChange.family_id == dev.fid)
+        assert await sweep.delete_rows(session, gone, request_id=uuid.uuid4()) == 1
+    assert [call.args[2:] for call in queued.await_args_list] == [
+        ("blob_delete", {"backend": get_blob_store().backend, "ref": ref})
+        for ref in ("old-1", "old-2")
+    ]
+
+
+async def test_one_familys_change_does_not_stop_the_others_reminders(client, monkeypatch):
+    changing, other = uuid.uuid4(), uuid.uuid4()
+
+    async def batches(*_args, **_kwargs):  # type: ignore[no-untyped-def]
+        yield [changing, other]
+
+    async def tick(_ctx, family_id, *_args):  # type: ignore[no-untyped-def]
+        if family_id == changing:
+            raise FamilyKeyChangeRunning()
+        return 1
+
+    monkeypatch.setattr(worker, "iter_reminder_family_batches", batches)
+    monkeypatch.setattr(worker, "_reminder_family_tick", tick)
+    assert await worker.tick_reminders({}) == 1
+
+
+async def test_a_request_that_cannot_be_queued_says_so_at_once(client, monkeypatch):
+    dev = await _owner(client)
+    _, job = await _waiting(dev, monkeypatch)
+    monkeypatch.setattr(key_change, "stash_job_ticket", AsyncMock(side_effect=OSError("redis")))
+    pool = AsyncMock()
+    await key_change.start_key_change(
+        pool, dev.fid, job["attempt_id"], job["old_ticket"], job["new_ticket"]
+    )
+    pool.enqueue_job.assert_not_awaited()
+    assert ((await _row(dev)).status, (await _row(dev)).error) == ("failed", "busy")
+
+
+async def test_files_that_could_not_be_deleted_are_returned(monkeypatch):
+    store = AsyncMock()
+    store.delete.side_effect = [None, OSError("disk"), None]
+    monkeypatch.setattr(rotation, "get_blob_store", lambda: store)
+    assert await rotation.delete_blob_refs(["a", "b", "c"]) == ["b"]

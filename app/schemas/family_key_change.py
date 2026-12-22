@@ -13,6 +13,9 @@ from app.schemas import PasskeyReauthRequest
 
 class KeyChangeMemberCopy(BaseModel):
     user_id: uuid.UUID
+    sealed_to: str = Field(
+        max_length=64, description="SHA-256 of the member's public key that the copy is sealed to."
+    )
     wrapped_vk: str = Field(max_length=2048, repr=False)
     signature: str = Field(max_length=128, repr=False)
 

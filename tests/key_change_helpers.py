@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import os
 import uuid
 
@@ -42,12 +43,13 @@ def new_keys(reg: dict, *others: dict, epoch: int = 2) -> tuple[dict, dict]:
         pub = xwing_keygen_derand(seed).public_key
         return signer.sign(f"dm-pv-sig-v3|{fid}|{epoch}|{slot}|".encode() + pub)
 
-    wraps: dict[uuid.UUID, tuple[bytes, bytes]] = {}
+    wraps: dict[uuid.UUID, tuple[bytes, bytes, bytes]] = {}
     for holder in (reg, *others):
         aad = f"fmk:v3:{fid}:{holder['user_id']}:{epoch}".encode()
         pub = xwing_keygen_derand(holder["user_xwing_seed"]).public_key
         wrapped = wrap_key_to_xwing(pub, raw, aad=aad)
         wraps[holder["user_id"]] = (
+            hashlib.sha256(pub).digest(),
             wrapped,
             signer.sign(b"dm-fmk-sig-v3|" + aad + b"|" + wrapped),
         )
@@ -69,7 +71,7 @@ async def change_keys(reg: dict, args: dict) -> int:
                 epoch = await rotate_tno_family_keys(session, reg["family_id"], **args)
                 await session.commit()
             except BaseException:
-                await session.rollback()  # also what deletes the files it had written
+                await session.rollback()
                 raise
         await purge_rotation_blobs(session)
     return epoch

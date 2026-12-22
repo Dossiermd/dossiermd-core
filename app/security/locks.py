@@ -48,16 +48,18 @@ BACKUP_CAPTURE_LOCK_KEY: Final[tuple[int, int]] = (7400, 5)
 
 
 @asynccontextmanager
-async def backup_capture_lock(bind: AsyncEngine) -> AsyncIterator[bool]:
+async def backup_capture_lock(bind: AsyncEngine, *, shared: bool = False) -> AsyncIterator[bool]:
     """Try :data:`BACKUP_CAPTURE_LOCK_KEY` on a dedicated connection, never waiting: yields
-    True while held, False when another holder has it. SQLite (tests, one writer) has no
+    True while held, False when another holder has it. ``shared`` holders exclude a capture but
+    not each other. SQLite (tests, one writer) has no
     advisory locks: True without a connection."""
     if bind.dialect.name != "postgresql":
         yield True
         return
     params = {"a": BACKUP_CAPTURE_LOCK_KEY[0], "b": BACKUP_CAPTURE_LOCK_KEY[1]}
+    mode = "_shared" if shared else ""
     async with bind.connect() as conn:
-        held = bool(await conn.scalar(text("SELECT pg_try_advisory_lock(:a, :b)"), params))
+        held = bool(await conn.scalar(text(f"SELECT pg_try_advisory_lock{mode}(:a, :b)"), params))
         await conn.commit()
         if not held:
             yield False
@@ -66,7 +68,7 @@ async def backup_capture_lock(bind: AsyncEngine) -> AsyncIterator[bool]:
             yield True
         finally:
             try:
-                await conn.execute(text("SELECT pg_advisory_unlock(:a, :b)"), params)
+                await conn.execute(text(f"SELECT pg_advisory_unlock{mode}(:a, :b)"), params)
                 await conn.commit()
             except BaseException:
                 # Dropping the connection releases the lock too.

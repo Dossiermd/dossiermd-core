@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import hashlib
 import json
 import os
 import secrets
@@ -145,6 +146,7 @@ _REENCRYPT_BATCH = 200
 # so deleting old ciphertext before commit would lose data on a rollback). Drain with
 # purge_rotation_blobs(session).
 _STALE_BLOB_REFS_KEY = "rotation_stale_blob_refs"
+_NEW_BLOB_REFS_KEY = "rotation_new_blob_refs"
 
 
 # The 128-byte key bundle sealed to one member's public key (capsule, nonce, tag), and the same
@@ -995,24 +997,33 @@ async def rotate_family_dek(
             leases[:] = [cipher for cipher in leases if cipher is not new_cipher]
 
 
-async def delete_blob_refs(refs: list[str]) -> None:
-    """Best-effort delete a list of blob-store refs. Failures are swallowed: a lingering
-    old blob is ciphertext under a retired key — no worse than the pre-rotation state, and
-    never a reason to fail the surrounding operation."""
+async def delete_blob_refs(refs: list[str]) -> list[str]:
+    """Delete a list of blob-store refs and return the ones that could not be deleted. Never
+    raises: a lingering old blob is ciphertext under a retired key — no worse than the
+    pre-rotation state, and never a reason to fail the surrounding operation."""
     if not refs:
-        return
+        return []
     store = get_blob_store()
+    kept = []
     for ref in refs:
         try:
             await store.delete(ref)
-        except Exception:  # noqa: BLE001, S110 - best-effort cleanup, must not raise
-            pass
+        except Exception:  # noqa: BLE001 - best-effort cleanup, must not raise
+            kept.append(ref)
+    return kept
 
 
 def take_stale_blob_refs(session: AsyncSession) -> list[str]:
     """The files a rotation in this session superseded, for the caller to delete once it has
     committed."""
     refs: list[str] = session.info.pop(_STALE_BLOB_REFS_KEY, [])
+    return refs
+
+
+def take_new_blob_refs(session: AsyncSession) -> list[str]:
+    """The files a key change in this session wrote, for the caller to delete if it does not
+    commit."""
+    refs: list[str] = session.info.pop(_NEW_BLOB_REFS_KEY, [])
     return refs
 
 
@@ -1321,7 +1332,7 @@ async def check_tno_key_change(
     new_keys: VaultKeyBundle,
     new_pub_vault_sig: bytes,
     new_pub_vault_private_sig: bytes,
-    member_wraps: Mapping[uuid.UUID, tuple[bytes, bytes]],
+    member_wraps: Mapping[uuid.UUID, tuple[bytes, bytes, bytes]],
     recovery_wrapped: bytes,
     actor_id: uuid.UUID,
     recovery_escrow: bytes | None = None,
@@ -1368,7 +1379,15 @@ async def check_tno_key_change(
             "members_changed",
             "member_wraps must cover exactly the members who hold the family's keys",
         )
-    for user_id, (wrapped_vk, signature) in member_wraps.items():
+    # A member who reset their password since has a new key: a copy sealed to the old one would
+    # lock them out.
+    kems = await session.execute(
+        select(User.id, User.pub_user_kem).where(User.id.in_(member_wraps))
+    )
+    for user_id, kem in kems:
+        if member_wraps[user_id][0] != hashlib.sha256(kem).digest():
+            raise KeyChangeRefused("members_changed", "a member's public key has changed")
+    for user_id, (_, wrapped_vk, signature) in member_wraps.items():
         if len(wrapped_vk) != _MEMBER_WRAP_LEN:
             raise KeyChangeRefused("invalid", "member_wraps holds a malformed key copy")
         aad = f"fmk:v3:{family_id}:{user_id}:{new_epoch}".encode("ascii")
@@ -1383,7 +1402,7 @@ async def rotate_tno_family_keys(
     new_keys: VaultKeyBundle,
     new_pub_vault_sig: bytes,
     new_pub_vault_private_sig: bytes,
-    member_wraps: Mapping[uuid.UUID, tuple[bytes, bytes]],
+    member_wraps: Mapping[uuid.UUID, tuple[bytes, bytes, bytes]],
     recovery_wrapped: bytes,
     actor_id: uuid.UUID,
     recovery_escrow: bytes | None = None,
@@ -1400,12 +1419,14 @@ async def rotate_tno_family_keys(
     family keys, an older copy of the database and the file store itself could still open it.
 
     ``member_wraps`` maps each member who can open the family's keys now, and nobody else, to
-    ``(wrapped bundle, signature)``. ``recovery_wrapped`` is the new recovery phrase's wrap;
-    ``recovery_escrow`` the new 72-hour copy, without which the family has none.
+    ``(SHA-256 of the public key it is sealed to, wrapped bundle, signature)``.
+    ``recovery_wrapped`` is the new recovery phrase's wrap; ``recovery_escrow`` the new 72-hour
+    copy, without which the family has none.
 
     ``app/services/key_change.py`` is the one caller. It owns the transaction, checks that the
     actor is an owner, and after the commit deletes the files left under the old keys
-    (:func:`take_stale_blob_refs`) and purges the family's recovery holds.
+    (:func:`take_stale_blob_refs`) and purges the family's recovery holds. If it does not commit,
+    it deletes the files written here (:func:`take_new_blob_refs`).
     """
     try:
         await acquire_family_crypto_lock(session, family_id, blocking=True)
@@ -1536,7 +1557,7 @@ async def rotate_tno_family_keys(
                     signer_user_id=actor_id,
                     signature=signature,
                 )
-                for user_id, (wrapped_vk, signature) in member_wraps.items()
+                for user_id, (_, wrapped_vk, signature) in member_wraps.items()
             )
 
             key_row.key_epoch = new_epoch
@@ -1577,6 +1598,7 @@ async def rotate_tno_family_keys(
             await delete_blob_refs(new_refs)
             raise
         session.info.setdefault(_STALE_BLOB_REFS_KEY, []).extend(stale_refs)
+        session.info.setdefault(_NEW_BLOB_REFS_KEY, []).extend(new_refs)
         return new_epoch
     finally:
         new_cipher.close()

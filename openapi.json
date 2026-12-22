@@ -21668,6 +21668,12 @@
       },
       "KeyChangeMemberCopy": {
         "properties": {
+          "sealed_to": {
+            "description": "SHA-256 of the member's public key that the copy is sealed to.",
+            "maxLength": 64,
+            "title": "Sealed To",
+            "type": "string"
+          },
           "signature": {
             "maxLength": 128,
             "title": "Signature",
@@ -21686,6 +21692,7 @@
         },
         "required": [
           "user_id",
+          "sealed_to",
           "wrapped_vk",
           "signature"
         ],

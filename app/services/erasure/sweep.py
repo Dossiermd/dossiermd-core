@@ -19,10 +19,11 @@ from app.extensions import erasure_participants
 from app.models import Base
 from app.models.connection import UnitConnection
 from app.models.family import Family, FamilyMember
+from app.models.family_key_change import FamilyKeyChange
 from app.models.member_link import MemberLink
 from app.models.share import SharedRecord
 from app.security.locks import acquire_family_crypto_lock
-from app.services.blobstore import BACKEND_DB
+from app.services.blobstore import BACKEND_DB, get_blob_store
 from app.services.erasure.outbox import enqueue_side_effect
 from app.services.event_privacy import preserve_linked_event_privacy
 
@@ -263,6 +264,15 @@ async def delete_rows(
             .values(origin_id=None)
         )
     if request_id is not None:
+        if stmt.table.name == FamilyKeyChange.__tablename__:
+            # Files a key change had still to delete: nothing else names them.
+            lists = (await session.scalars(stmt.returning(stmt.table.c.stale_refs))).all()
+            backend = get_blob_store().backend
+            for ref in (ref for refs in lists for ref in refs or ()):
+                await enqueue_side_effect(
+                    session, request_id, "blob_delete", {"backend": backend, "ref": ref}
+                )
+            return len(lists)
         for table_name, backend_col, ref_col in BLOB_COLUMNS:
             if stmt.table.name != table_name:
                 continue

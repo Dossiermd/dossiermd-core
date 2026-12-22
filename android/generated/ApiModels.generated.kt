@@ -3349,6 +3349,7 @@ data class JournalVisibilityUpdate(
 )
 
 data class KeyChangeMemberCopy(
+    val sealed_to: String,
     val signature: String,
     val user_id: String,
     val wrapped_vk: String,

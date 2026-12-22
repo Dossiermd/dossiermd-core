@@ -6,7 +6,8 @@ import asyncio
 
 import pytest
 
-from app.security.locks import acquire_family_crypto_lock
+from app import db
+from app.security.locks import acquire_family_crypto_lock, backup_capture_lock
 from app.services import key_change
 from tests.key_change_helpers import ChangedDevice, new_keys
 from tests.report_review_cases import enforced_mode  # noqa: F401
@@ -57,3 +58,16 @@ async def test_requests_are_refused_at_once_while_the_job_holds_the_family(
     assert (await _row(dev)).status == "done"
     async with pg_race.participant("writer") as writer:
         assert await acquire_family_crypto_lock(writer.session, dev.fid, blocking=True)
+
+
+async def test_two_families_can_change_at_once_but_not_during_a_backup(pg_client):
+    engine = db.SessionLocal.kw["bind"]
+    async with backup_capture_lock(engine, shared=True) as one:
+        async with backup_capture_lock(engine, shared=True) as two:
+            assert one and two
+            async with backup_capture_lock(engine) as capture:
+                assert not capture
+    async with backup_capture_lock(engine) as capture:
+        assert capture
+        async with backup_capture_lock(engine, shared=True) as change:
+            assert not change

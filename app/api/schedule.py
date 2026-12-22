@@ -970,6 +970,7 @@ async def list_notifications(
     adherence_drops = [n for n in notifications if n.kind == "adherence_drop"]
     supply_alerts = [n for n in notifications if n.kind in SUPPLY_ALERT_KINDS]
     security_alerts = [n for n in notifications if n.kind in _SECURITY_KINDS]
+    key_changes = [n for n in notifications if n.kind in ("key_change", "emergency_key_change")]
     file_blocked = [n for n in notifications if n.kind == "file_blocked"]
     inbox_items = [n for n in notifications if n.kind in ("inbox", "inbox_held")]
 
@@ -1114,6 +1115,20 @@ async def list_notifications(
                 due_on=n.due_on,
                 read=n.read_at is not None,
                 ticket_id=n.source_record_id,
+            )
+        )
+
+    # "The family's keys were changed", here or in a family that has emergency access to this
+    # one (whose new safety code must be confirmed). The client composes the copy.
+    for n in key_changes:
+        out.append(
+            NotificationOut(
+                id=n.id,
+                kind=n.kind,
+                member_id=n.member_id,
+                member_name=name(n.member_id),
+                due_on=n.due_on,
+                read=n.read_at is not None,
             )
         )
 

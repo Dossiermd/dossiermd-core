@@ -49,7 +49,7 @@ from app.rag.indexer import families_with_index_work, reindex_family
 from app.realtime import publish_change
 from app.security import exec_guard
 from app.security.kms import KMSBusy
-from app.security.locks import acquire_family_crypto_lock
+from app.security.locks import FamilyKeyChangeRunning, acquire_family_crypto_lock
 from app.security.principal import Principal
 from app.services import audit_repair, oauth_health
 from app.services.api_key import rollup_usage_for_day
@@ -637,11 +637,13 @@ async def tick_reminders(ctx: dict[str, Any]) -> int:
             for fid in pending:
                 try:
                     outcome = await _reminder_family_tick(ctx, fid, today, now, fid in deferred)
-                except KMSBusy:
+                except (KMSBusy, FamilyKeyChangeRunning) as exc:
                     # This family's phase rolled back (its session closed); the next
                     # tick retries it from its committed cursor. Keep serving the others.
                     logging.getLogger("mm.worker").warning(
-                        "Reminder tick deferred family=%s: kms_busy", fid
+                        "Reminder tick deferred family=%s: %s",
+                        fid,
+                        "kms_busy" if isinstance(exc, KMSBusy) else "key_change",
                     )
                     continue
                 if outcome is None:
@@ -1265,9 +1267,12 @@ async def retire_switched_off_integrations(ctx: dict[str, Any]) -> int:
     retired = 0
     for iid, family_id in ids:
         async with SessionLocal() as session:
-            if await _retire_switched_off_integration(session, iid, family_id, providers):
-                await session.commit()
-                retired += 1
+            try:
+                if await _retire_switched_off_integration(session, iid, family_id, providers):
+                    await session.commit()
+                    retired += 1
+            except FamilyKeyChangeRunning:
+                continue  # the next run retires it
     return retired
 
 

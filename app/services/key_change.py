@@ -38,16 +38,21 @@ from app.security.rotation import (
     KeyChangeRefused,
     delete_blob_refs,
     rotate_tno_family_keys,
+    take_new_blob_refs,
     take_stale_blob_refs,
 )
+from app.security.vault_grant import VaultKeyBundle
 from app.security.worker_ticket import (
     KEY_CHANGE_NEW,
     KEY_CHANGE_OLD,
     VAULT_TICKET_TTL_SECONDS,
     WorkerTicketError,
     clear_job_ticket,
+    ensure_sealing_key,
     fetch_job_ticket,
+    seal_vault_ticket,
     stash_job_ticket,
+    stash_reindex_ticket,
     take_vault_ticket,
 )
 
@@ -83,7 +88,7 @@ def _now() -> datetime.datetime:
 
 def pack_payload(
     *,
-    member_wraps: dict[uuid.UUID, tuple[bytes, bytes]],
+    member_wraps: dict[uuid.UUID, tuple[bytes, bytes, bytes]],
     new_pub_vault_sig: bytes,
     new_pub_vault_private_sig: bytes,
     recovery_wrapped: bytes,
@@ -91,8 +96,8 @@ def pack_payload(
 ) -> dict[str, Any]:
     return {
         "member_wraps": {
-            str(user_id): [b64u_encode(wrapped), b64u_encode(signature)]
-            for user_id, (wrapped, signature) in member_wraps.items()
+            str(user_id): [b64u_encode(part) for part in copy]
+            for user_id, copy in member_wraps.items()
         },
         "new_pub_vault_sig": b64u_encode(new_pub_vault_sig),
         "new_pub_vault_private_sig": b64u_encode(new_pub_vault_private_sig),
@@ -105,8 +110,8 @@ def _unpack_payload(payload: dict[str, Any]) -> dict[str, Any]:
     escrow = payload["recovery_escrow"]
     return {
         "member_wraps": {
-            uuid.UUID(user_id): (b64u_decode(wrapped), b64u_decode(signature))
-            for user_id, (wrapped, signature) in payload["member_wraps"].items()
+            uuid.UUID(user_id): tuple(b64u_decode(part) for part in copy)
+            for user_id, copy in payload["member_wraps"].items()
         },
         "new_pub_vault_sig": b64u_decode(payload["new_pub_vault_sig"]),
         "new_pub_vault_private_sig": b64u_decode(payload["new_pub_vault_private_sig"]),
@@ -120,9 +125,9 @@ async def start_key_change(
 ) -> None:
     """Hand a committed request to the worker, or run it here when there is none."""
     if pool is not None:
-        await stash_job_ticket(pool, KEY_CHANGE_OLD, attempt_id, old_ticket)
-        await stash_job_ticket(pool, KEY_CHANGE_NEW, attempt_id, new_ticket)
         try:
+            await stash_job_ticket(pool, KEY_CHANGE_OLD, attempt_id, old_ticket)
+            await stash_job_ticket(pool, KEY_CHANGE_NEW, attempt_id, new_ticket)
             await pool.enqueue_job("change_family_keys", str(family_id), str(attempt_id))
         except Exception:  # noqa: BLE001 — the owner is told; nothing has changed
             logger.warning("key change could not be queued family=%s", family_id)
@@ -167,7 +172,7 @@ async def run_key_change(
 ) -> None:
     """Claim a pending attempt and carry it out. Every failure but a running backup ends it."""
     # A capture lists the files this deletes afterwards, so the lock covers the clean-up too.
-    async with backup_capture_lock(db.SessionLocal.kw["bind"]) as held:
+    async with backup_capture_lock(db.SessionLocal.kw["bind"], shared=True) as held:
         if not held:
             raise KeyChangeBusy()
         if not await _claim(family_id, attempt_id):
@@ -176,7 +181,7 @@ async def run_key_change(
         try:
             if old_ticket is None or new_ticket is None:
                 raise WorkerTicketError("the keys are no longer available")
-            other_families = await _change(
+            other_families, reindex_ticket = await _change(
                 family_id, attempt_id, old_ticket=old_ticket, new_ticket=new_ticket, redis=redis
             )
             error = None
@@ -195,6 +200,8 @@ async def run_key_change(
             if error is not None:
                 await _fail(family_id, attempt_id, error)
         if error is None:
+            if reindex_ticket is not None:
+                await _queue_reindex(redis, family_id, reindex_ticket)
             await _clean_up(family_id, attempt_id)
             for fid in (family_id, *other_families):
                 await publish_change(redis, fid, "notifications")
@@ -223,8 +230,9 @@ async def _change(
     old_ticket: str,
     new_ticket: str,
     redis: Any | None,
-) -> list[uuid.UUID]:
-    """The one transaction. Returns the other families it notified."""
+) -> tuple[list[uuid.UUID], str | None]:
+    """The one transaction. Returns the other families it notified, and a ticket with the new
+    standard key for a reindex: the change dropped the family's search chunks."""
 
     async def take(ticket: str, purpose: str) -> Any:
         return await take_vault_ticket(
@@ -240,6 +248,7 @@ async def _change(
     try:
         with with_vault_bundle(await take(old_ticket, KEY_CHANGE_OLD)):
             async with db.SessionLocal() as session:
+                written: list[str] = []
                 try:
                     await acquire_family_crypto_lock(
                         session, family_id, blocking=True, for_key_change=True
@@ -261,18 +270,58 @@ async def _change(
                         actor_id=actor_id,
                         **_unpack_payload(row.payload),
                     )
+                    written = take_new_blob_refs(session)
                     others = await _notify(session, family_id, attempt_id)
                     row.status, row.status_at, row.payload = "done", _now(), None
                     # With the change itself: a crash after this commit still leaves the list.
                     row.stale_refs = take_stale_blob_refs(session)
                     await session.commit()
-                    return others
                 except BaseException:
-                    # Explicit: this is also what deletes the files the rotation had written.
                     await session.rollback()
+                    await _discard_files(family_id, attempt_id, written)
                     raise
+        return others, await _reindex_ticket(new_keys) if redis is not None else None
     finally:
         new_keys.zeroize()
+
+
+async def _discard_files(family_id: uuid.UUID, attempt_id: uuid.UUID, written: list[str]) -> None:
+    """Delete the files of a change that did not commit. A commit whose answer was lost may still
+    have worked, so its row decides, read under the lock the commit released. Any doubt keeps
+    the files."""
+    if not written:
+        return
+    try:
+        async with db.SessionLocal() as session:
+            await acquire_family_crypto_lock(session, family_id, blocking=True, for_key_change=True)
+            row = await session.get(FamilyKeyChange, family_id)
+        if row is not None and row.attempt_id == attempt_id and row.status == "running":
+            await delete_blob_refs(written)
+    except Exception as exc:  # noqa: BLE001 — unused ciphertext is harmless, a lost file is not
+        logger.warning(
+            "key change left unused files family=%s error=%s", family_id, type(exc).__name__
+        )
+
+
+async def _reindex_ticket(new_keys: VaultKeyBundle) -> str | None:
+    try:
+        await ensure_sealing_key()
+        return seal_vault_ticket(new_keys, purpose="reindex", allow_private=False)
+    except Exception as exc:  # noqa: BLE001 — the change stands; search fills up with later edits
+        logger.warning("key change reindex not queued error=%s", type(exc).__name__)
+        return None
+
+
+async def _queue_reindex(redis: Any, family_id: uuid.UUID, ticket: str) -> None:
+    try:
+        await stash_reindex_ticket(redis, family_id, ticket)
+        await redis.enqueue_job(
+            "reindex_family_job", str(family_id), _job_id=f"reindex:{family_id}"
+        )
+    except Exception as exc:  # noqa: BLE001 — as above
+        logger.warning(
+            "key change reindex not queued family=%s error=%s", family_id, type(exc).__name__
+        )
 
 
 async def _require_same_owner(session: AsyncSession, row: FamilyKeyChange) -> uuid.UUID:
@@ -367,7 +416,7 @@ async def _clean_up(family_id: uuid.UUID, attempt_id: uuid.UUID) -> None:
             return
         await session.commit()
         try:
-            await delete_blob_refs(refs)
+            left = await delete_blob_refs(refs)
             # A 72-hour hold started before the change carries the old keys.
             await get_recovery_hsm_client().purge_family_holds(family_id)
         except Exception as exc:  # noqa: BLE001 — the change itself stands; the sweep retries
@@ -378,7 +427,7 @@ async def _clean_up(family_id: uuid.UUID, attempt_id: uuid.UUID) -> None:
         await session.execute(
             update(FamilyKeyChange)
             .where(FamilyKeyChange.family_id == family_id, FamilyKeyChange.attempt_id == attempt_id)
-            .values(stale_refs=None)
+            .values(stale_refs=left or None)
         )
         await session.commit()
 
@@ -410,7 +459,7 @@ async def sweep_key_changes() -> int:
         ).all()
     for family_id, attempt_id, status in rows:
         if status == "done":
-            async with backup_capture_lock(db.SessionLocal.kw["bind"]) as held:
+            async with backup_capture_lock(db.SessionLocal.kw["bind"], shared=True) as held:
                 if held:
                     await _clean_up(family_id, attempt_id)
             continue

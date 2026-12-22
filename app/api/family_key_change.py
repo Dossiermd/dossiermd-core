@@ -122,7 +122,11 @@ async def request_family_key_change(
         "new_pub_vault_sig": _decode(req.new_pub_vault_sig),
         "new_pub_vault_private_sig": _decode(req.new_pub_vault_private_sig),
         "member_wraps": {
-            copy.user_id: (_decode(copy.wrapped_vk), _decode(copy.signature))
+            copy.user_id: (
+                _decode(copy.sealed_to),
+                _decode(copy.wrapped_vk),
+                _decode(copy.signature),
+            )
             for copy in req.member_copies
         },
         "recovery_wrapped": _decode(req.recovery_wrapped),
@@ -183,7 +187,8 @@ async def request_family_key_change(
             if row is None:
                 row = FamilyKeyChange(family_id=family_id)
                 session.add(row)
-            elif row.status in ("pending", "running"):
+            elif row.status in ("pending", "running") or row.stale_refs is not None:
+                # Also while the last change's old files are still being deleted.
                 raise HTTPException(status.HTTP_409_CONFLICT, _IN_PROGRESS)
             row.attempt_id = req.attempt_id
             row.requested_by = current.user_id
@@ -203,10 +208,11 @@ async def request_family_key_change(
             new_keys.zeroize()
     finally:
         old_keys.zeroize()
-    await auth_links.invalidate_changed_auth_links(redis, current.user, link_epoch)
+    # Straight after the commit: these tickets are the only copies.
     await start_key_change(
         getattr(dispatcher, "_pool", None), family_id, req.attempt_id, old_ticket, new_ticket
     )
+    await auth_links.invalidate_changed_auth_links(redis, current.user, link_epoch)
     return await _status(session, family_id)
 
 

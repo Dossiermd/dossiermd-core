@@ -14,11 +14,11 @@ recovery phrase, or when you suspect the key was exposed.
 The `rotate-dek` command makes a new data key, re-encrypts every encrypted field of the family
 under it, wraps the new key with the master key and with a new recovery phrase, and voids the old
 phrase for this family. It is all or nothing: if anything fails, the family stays readable under
-its old key. The code is [`rotate_family_dek`](gh:app/security/rotation.py#L830).
+its old key. The code is [`rotate_family_dek`](gh:app/security/rotation.py#L832).
 
 This works only for a family in the legacy custody mode. A family created under
 `DM_TNO_MODE=enforce` has no key on the server to rotate, and the command refuses it
-([`app/security/rotation.py`](gh:app/security/rotation.py#L893-L896)). There is no rotation for
+([`app/security/rotation.py`](gh:app/security/rotation.py#L895-L898)). There is no rotation for
 such a family yet: a member removed from it keeps the keys their devices already hold.
 
 To replace the master key that protects every family, see [Rotate the master

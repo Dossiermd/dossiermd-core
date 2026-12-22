@@ -18107,6 +18107,11 @@ export interface components {
         };
         /** KeyChangeMemberCopy */
         KeyChangeMemberCopy: {
+            /**
+             * Sealed To
+             * @description SHA-256 of the member's public key that the copy is sealed to.
+             */
+            sealed_to: string;
             /** Signature */
             signature: string;
             /**
