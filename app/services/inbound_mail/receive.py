@@ -57,7 +57,6 @@ logger = logging.getLogger("mm.inbound_mail")
 
 # Match ratelimit/realtime: durable work must not wait forever for a Redis wake.
 _REDIS_TIMEOUT_S = 1
-_COMMIT_CHECK_TIMEOUT_S = 4
 
 
 @dataclass(frozen=True)
@@ -247,7 +246,7 @@ async def _store(
         try:
             await asyncio.shield(commit)
         except asyncio.CancelledError:
-            # Resolve the in-flight commit before checking for persisted references.
+            # Let the commit end before the rollback below uses the same connection.
             await commit
             raise
     except BaseException as exc:

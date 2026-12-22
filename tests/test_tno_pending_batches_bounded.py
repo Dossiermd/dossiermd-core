@@ -150,7 +150,7 @@ async def test_folding_a_forwarded_email_keeps_exactly_one_file(
         await s.flush()
         async with open_public_family_cipher(s, fid) as pub:
             sealed = pub.encrypt(compress_blob(b"mail"), context=msg.aad_context("raw_ciphertext"))
-        await storage.put_raw(msg, sealed)
+        await storage.put_raw(s, msg, sealed)
         await s.commit()
         msg_id, old_ref = msg.id, msg.raw_storage_ref
 
@@ -171,7 +171,6 @@ async def test_folding_a_forwarded_email_keeps_exactly_one_file(
                 row = await s.get(InboundMessage, msg_id)
                 raw = await storage.decrypt_raw(s, row, reason="read")
             await getattr(s, end)()
-        await blob_mutation.drain_scheduled_settlements()
         await blob_mutation.run_due_blob_deletes()
         return raw
 
@@ -184,5 +183,8 @@ async def test_folding_a_forwarded_email_keeps_exactly_one_file(
     folded = outcome == "commit"
     assert (ref != old_ref) is folded
     assert await _batch_count(fid) == (0 if folded else 1)
-    assert [p.stem for p in tmp_path.rglob("*.bin")] == [ref.rsplit("/", 1)[-1].split(".")[0]]
+    files = [p.stem for p in tmp_path.rglob("*.bin")]
+    assert ref.rsplit("/", 1)[-1].split(".")[0] in files
+    # After a rollback the new file is the worker's to delete (test_blob_commit_outcome.py).
+    assert len(files) == (2 if outcome == "rollback" else 1)
     assert await read_raw() == b"mail"

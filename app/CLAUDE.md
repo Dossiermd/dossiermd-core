@@ -2435,10 +2435,11 @@ is LOGICAL accepted bytes, admitted at the canonical writer before any row/blob 
 `_apply_route` (exact UTF-8 of the canonical `{"points": …}`; replacement minus the old
 route; create/PUT/file import/connectors all converge). The four size columns carry `>= 0`
 checks. External blobs go through `app/services/blob_mutation.py`: a
-new ref is `stage_blob`-ed (deleted again on rollback; a commit that raised may still have
-landed, so then a background check under the family lock deletes it only when its row is not
-there, and keeps it when that can't be read); `get_session` (and the test override) call
-`settle_blob_writes`. The old ref of a replaced or deleted row is `defer_blob_delete`-d: a
+new ref is `stage_blob`-ed: a `blob_deletes` row due in an hour is committed apart before the
+write and removed in the caller's transaction, so only a commit keeps the file; after a rollback,
+a crash or a commit that never landed the worker deletes it (PostgreSQL only: on SQLite, in
+tests, an abandoned file stays). Never call `store.put` yourself
+(`tests/test_blob_commit_outcome.py` lists the exceptions). The old ref of a replaced or deleted row is `defer_blob_delete`-d: a
 `blob_deletes` row in the caller's transaction, which the minute cron `blob_delete_sweep`
 works off (`run_due_blob_deletes`: file first, then the row, retried up to hourly without end).
 Never call `store.delete` for a committed ref yourself: a store outage would leave the file. The
@@ -2811,8 +2812,10 @@ workout diary mirroring nutrition, unified across **strength and cardio** by a s
 `weighted_bodyweight` / `assisted_bodyweight` / `duration` / `distance_duration` /
 `reps_only`, stored `native_enum=False`) — it decides which set fields are meaningful and
 how volume/e1RM/pace compute. The **catalog** (seeded common exercises + a family's custom
-ones; `family_id IS NULL` = global) is Tier-0 reference data, searched server-side like the
-food catalog. The **diary** is a session hierarchy: `WorkoutSession` (Tier-0: member,
+ones; `family_id IS NULL` = global) is Tier-0 reference data, searched server-side with
+accents folded and the best name match first (whole name → whole words → start of a word →
+letters inside a word, then custom, verified, name). The **diary** is a session hierarchy:
+`WorkoutSession` (Tier-0: member,
 `performed_on`, `activity_type`, `status`, `source`, ordering) → `WorkoutExercise` (Tier-0:
 `catalog_item_id`, `measurement_type` snapshot, `position`, `superset_group`, `rest_seconds`)
 → `WorkoutSet` (Tier-0: `position`, `set_type` warmup/working/drop/failure/amrap,

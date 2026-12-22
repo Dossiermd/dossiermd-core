@@ -8,7 +8,9 @@ one test connection cannot commit apart."""
 from __future__ import annotations
 
 import ast
+import asyncio
 import datetime
+import threading
 import uuid
 from pathlib import Path
 
@@ -20,6 +22,7 @@ from sqlalchemy.exc import OperationalError
 from app import db
 from app.config import get_settings
 from app.models.blob_delete import BlobDelete
+from app.services import blobstore
 from app.services.blob_mutation import run_due_blob_deletes, stage_blob
 from app.services.blobstore import FsBlobStore
 from tests.test_idempotency import _auth, _ctx
@@ -129,6 +132,38 @@ async def test_a_failed_write_is_cleaned_up_too(pg_client, blob_root, monkeypatc
 
 
 @pytest.mark.pg
+async def test_a_write_that_ends_after_its_request_was_cancelled(pg_client, blob_root, monkeypatch):
+    """Cancelling the request does not stop the thread that writes the file."""
+    ref = f"{uuid.uuid4().hex}.bin"
+    started, release, finished = threading.Event(), threading.Event(), threading.Event()
+    replace = blobstore.os.replace
+
+    def blocked_replace(src, dst):
+        started.set()
+        assert release.wait(10)
+        replace(src, dst)
+        finished.set()
+
+    async def upload():
+        async with db.SessionLocal() as session:
+            await _stage(session, blob_root, ref)
+
+    monkeypatch.setattr(blobstore.os, "replace", blocked_replace)
+    request = asyncio.create_task(upload())
+    try:
+        assert await asyncio.to_thread(started.wait, 10)
+        request.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await request
+    finally:
+        release.set()
+    assert await asyncio.to_thread(finished.wait, 10)
+    assert _files(blob_root) == {ref}
+    await run_due_blob_deletes(now=_later(hours=2))
+    assert _files(blob_root) == set() and await _queued(ref) == 0
+
+
+@pytest.mark.pg
 async def test_the_worker_leaves_a_file_whose_transaction_is_open(pg_client, blob_root):
     ref = f"{uuid.uuid4().hex}.bin"
     async with db.SessionLocal() as session:
@@ -174,6 +209,7 @@ def test_every_new_file_is_staged():
     reviewed = {
         "app/services/blob_mutation.py",  # stage_blob
         "app/services/outward.py",  # its own lease and sweep, on fixed names
+        "app/services/erasure/ledger.py",  # the erasure ledger, committed before its request
         "app/backup/regional_restore.py",  # restores into an empty store
         "app/selfhost_cli.py",  # writes and deletes one probe
     }

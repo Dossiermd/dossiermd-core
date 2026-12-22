@@ -79327,6 +79327,7 @@
           "app.realtime.publish_change",
           "app.security.boundary.open_family_cipher",
           "app.security.locks.acquire_family_crypto_lock",
+          "app.security.tno_metadata.blind_if_strict",
           "app.security.tno_metadata.is_blinded",
           "app.services.questionnaire_catalog.get",
           "app.services.schedule.EventContent",

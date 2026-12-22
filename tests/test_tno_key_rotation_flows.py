@@ -14,7 +14,7 @@ import pytest
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
 import app.db as _appdb
 from app.cli import _parse_utc_timestamp
@@ -49,20 +49,20 @@ from app.security.opaque import (
     opaque_client_finish_registration,
     opaque_client_start_login,
     oprf_blind,
+    unwrap_recovery_v4,
     wrap_user_private_bundle,
     wrap_vk_journal,
 )
 from app.security.principal import Principal
 from app.security.rotation import (
     flag_active_tno_window_for_rotation,
-    purge_rotation_blobs,
-    rotate_tno_family_keys,
 )
 from app.security.vault_grant import VaultKeyBundle, seal_vault_grant
 from app.security.xwing import xwing_keygen_derand
 from app.services.erasure.cut import cut_family
 from app.services.moveout import scope_graduation_bundle
 from tests.account_acceptance import valid_acceptance
+from tests.key_change_helpers import PHRASE, bundle_of, change_keys, new_keys
 from tests.test_tno_opaque_auth import _opaque_login_helper, _opaque_register_helper
 
 pytestmark = pytest.mark.asyncio
@@ -234,13 +234,10 @@ async def test_rotate_tno_family_keys_epoch_reencrypt_invalidates_wraps_and_excl
         pat_kept = PersonalAccessToken(
             user_id=alice_uid,
             family_id=fid,
-            name="Rewrapped PAT",
+            name="Write-only PAT",
             token_hash=secrets.token_hex(32),
             last_four="2222",
-            scopes=["records:read"],
-            wrapped_dk_standard=wrap_dk_for_pat(
-                "dmk_keep_pat", family_id=fid, dk_standard=alice["dk_std"]
-            ),
+            scopes=["measurements:write"],
         )
         db.add_all([pat_revoked, pat_kept])
 
@@ -288,64 +285,22 @@ async def test_rotate_tno_family_keys_epoch_reencrypt_invalidates_wraps_and_excl
             bg.id,
         )
 
-    # Rotate keys to epoch 2 (Bob is excluded from member_wraps).
-    new_dk_std = os.urandom(32)
-    new_dk_priv = os.urandom(32)
-    new_pv_seed = os.urandom(32)
-    new_pvp_seed = os.urandom(32)
-    new_pv_kp = xwing_keygen_derand(new_pv_seed)
-    new_pvp_kp = xwing_keygen_derand(new_pvp_seed)
-    new_pv_sig = alice_ed_sk.sign(f"dm-pv-sig-v3|{fid}|2|1|".encode("ascii") + new_pv_kp.public_key)
-    new_pvp_sig = alice_ed_sk.sign(
-        f"dm-pv-sig-v3|{fid}|2|2|".encode("ascii") + new_pvp_kp.public_key
-    )
-    alice_kp = xwing_keygen_derand(alice["user_xwing_seed"])
-    vk_aad_alice_2 = f"fmk:v3:{fid}:{alice_uid}:2".encode("ascii")
-    new_wrapped_vk_alice = wrap_key_to_xwing(
-        alice_kp.public_key,
-        new_dk_std + new_pv_seed + new_dk_priv + new_pvp_seed,
-        aad=vk_aad_alice_2,
-    )
-    new_wrapped_vk_alice_sig = alice_ed_sk.sign(
-        b"dm-fmk-sig-v3|" + vk_aad_alice_2 + b"|" + new_wrapped_vk_alice
-    )
-    new_pat_wrap = wrap_dk_for_pat("dmk_keep_pat", family_id=fid, dk_standard=new_dk_std)
+    # A key change while Bob is still a member must give him a copy too.
+    fresh, args = new_keys(alice)
+    with pytest.raises(ValueError, match="exactly the members"):
+        await change_keys(alice, args)
 
+    # Bob leaves; Alice changes the keys.
     async with _appdb.SessionLocal() as db:
-        with with_vault_bundle(_bundle(alice, key_epoch=1)):
-            new_epoch = await rotate_tno_family_keys(
-                db,
-                fid,
-                new_dk_standard=new_dk_std,
-                new_dk_private=new_dk_priv,
-                new_pub_vault=new_pv_kp.public_key,
-                new_pub_vault_sig=new_pv_sig,
-                new_pub_vault_private=new_pvp_kp.public_key,
-                new_pub_vault_private_sig=new_pvp_sig,
-                member_wraps=[
-                    {
-                        "user_id": alice_uid,
-                        "wrapped_vk": new_wrapped_vk_alice,
-                        "signer_user_id": alice_uid,
-                        "signature": new_wrapped_vk_alice_sig,
-                    }
-                ],
-                actor_id=str(alice_uid),
-                pat_rewraps={pat_kept_id: new_pat_wrap},
-            )
-            await db.commit()
-            await purge_rotation_blobs(db)
-    assert new_epoch == 2
+        await db.execute(
+            delete(Membership).where(Membership.user_id == bob_uid, Membership.family_id == fid)
+        )
+        await db.commit()
+    assert await change_keys(alice, args) == 2
+    new_dk_std, new_dk_priv = fresh["dk_std"], fresh["dk_priv"]
+    new_bundle = bundle_of(fresh, 2)
 
     # Verify DB state after rotation.
-    new_bundle = VaultKeyBundle(
-        family_id=fid,
-        key_epoch=2,
-        dk_standard=bytearray(new_dk_std),
-        dk_private=bytearray(new_dk_priv),
-        priv_vault_seed=bytearray(new_pv_seed),
-        priv_vault_private_seed=bytearray(new_pvp_seed),
-    )
     async with _appdb.SessionLocal() as db:
         fk = await db.scalar(select(FamilyKey).where(FamilyKey.family_id == fid))
         assert fk is not None
@@ -354,10 +309,15 @@ async def test_rotate_tno_family_keys_epoch_reencrypt_invalidates_wraps_and_excl
         # The rotation holds the new keys, so it records their commitments.
         assert fk.kc_std == commit_standard(new_dk_std, fid, 2)
         assert fk.kc_priv == commit_private(new_dk_priv, fid, 2)
+        # The new phrase opens the new keys, and the owner who made it holds it.
+        assert fk.recovery_wrapped_dek is not None
+        assert unwrap_recovery_v4(fid, PHRASE, fk.recovery_wrapped_dek)[:32] == new_dk_std
+        assert fk.recovery_holder_user_id == alice_uid
+        assert fk.recovery_phrase_disclosed is False
 
         bg_row = await db.get(BreakGlassGrant, bg_id)
         assert bg_row is not None
-        assert bg_row.active is False
+        assert bg_row.active is True  # it asks for new emergency keys instead
         assert bg_row.wrapped_share_a is None
         assert bg_row.wrapped_share_b is None
         assert bg_row.wrapped_vault_bundle is None
@@ -367,10 +327,10 @@ async def test_rotate_tno_family_keys_epoch_reencrypt_invalidates_wraps_and_excl
         assert pat_rev_row.revoked_at is not None
         assert pat_rev_row.wrapped_dk_standard is None
 
+        # A write-only token holds no key: nothing about it is out of date.
         pat_kept_row = await db.get(PersonalAccessToken, pat_kept_id)
         assert pat_kept_row is not None
         assert pat_kept_row.revoked_at is None
-        assert pat_kept_row.wrapped_dk_standard == new_pat_wrap
 
         mcp_row = await db.get(McpToken, mcp_tok_id)
         assert mcp_row is not None
