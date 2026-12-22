@@ -130,6 +130,7 @@ from app.security.tno_metadata import (
     custom_metric_lookup_values,
     hydrate_custom_metric_with_cipher,
     hydrate_custom_metrics,
+    is_tno_v3_family,
     seal_custom_metric,
     show_custom_metric,
 )
@@ -168,6 +169,7 @@ from app.services.measurement import (
     create_dose,
     create_measurement,
     create_measurements_bulk,
+    custom_metric_names,
     delete_chunk_reading,
     delete_source_chunks,
     find_chunk_for_reading,
@@ -192,6 +194,7 @@ from app.services.measurement import (
     rollup_key,
     rollup_stats,
     stored_custom_name,
+    stored_spelling,
     update_measurement_value,
 )
 from app.services.measurement_export import build_measurements_csv
@@ -547,11 +550,10 @@ async def log_measurement(
     # A typed series name takes its stored spelling before the overwrite looks for the reading
     # it replaces, as create_measurement does before storing it.
     custom_metric = req.custom_metric
-    typed_name = bool(custom_metric) and _folds_custom_name(req.metric_type, req.source, None)
-    if custom_metric and typed_name:
-        custom_metric = await canonical_custom_metric(
-            session, family_id, req.member_id, custom_metric
-        )
+    typed_name: str | None = None
+    if custom_metric and _folds_custom_name(req.metric_type, req.source, None):
+        typed_name = custom_metric
+        custom_metric = await canonical_custom_metric(session, family_id, req.member_id, typed_name)
     draft = MeasurementDraft(
         member_id=req.member_id,
         metric_type=req.metric_type,
@@ -734,7 +736,11 @@ async def batch_log_measurements(
     draft_by_key: dict[
         tuple[uuid.UUID, MetricType, str | None, int, ObservationSource, str | None], int
     ] = {}
-    typed_names: dict[tuple[uuid.UUID, str], str] = {}
+    # Typed series names: each member's spellings on file (plus the new ones in this batch), and
+    # the name an overwrite sent before it took one of them.
+    spellings: dict[uuid.UUID, set[str]] = {}
+    sent_names: dict[int, str] = {}
+    sealed_names = await is_tno_v3_family(session, family_id)
     skipped = 0
     skipped_cloud = 0
     coverage_by_member: dict[uuid.UUID, dict[str, CloudCoverage]] = {}
@@ -789,14 +795,19 @@ async def batch_log_measurements(
                 continue
         # A typed series name takes its stored spelling (or the first one in this batch) before
         # it is matched against other readings; a device's name is matched exactly as sent.
+        # Sealed names cannot be compared yet, so there an overwrite keeps its own until then.
         custom_metric = item.custom_metric
-        if custom_metric and _folds_custom_name(item.metric_type, effective_source, None):
-            name_key = (item.member_id, _custom_key(custom_metric))
-            if name_key not in typed_names:
-                typed_names[name_key] = await canonical_custom_metric(
-                    session, family_id, item.member_id, custom_metric
+        typed = bool(custom_metric) and _folds_custom_name(item.metric_type, effective_source, None)
+        if custom_metric and typed:
+            if item.member_id not in spellings:
+                spellings[item.member_id] = set(
+                    await custom_metric_names(session, family_id, item.member_id)
                 )
-            custom_metric = typed_names[name_key]
+            if sealed_names and item.overwrite:
+                custom_metric = custom_metric.strip()
+            else:
+                custom_metric = stored_spelling(spellings[item.member_id], custom_metric)
+                spellings[item.member_id].add(custom_metric)
         draft = MeasurementDraft(
             member_id=item.member_id,
             metric_type=item.metric_type,
@@ -810,6 +821,8 @@ async def batch_log_measurements(
         )
         if item.overwrite:
             raw_overwrites.append(draft)
+            if typed and item.custom_metric:
+                sent_names[id(draft)] = item.custom_metric
         key = (
             item.member_id,
             item.metric_type,
@@ -863,8 +876,18 @@ async def batch_log_measurements(
     # Match overwrite_chunk_readings' raw delete: another writer's untouched
     # mirror must not prevent this write.
     matches: dict[int, list[Measurement]] = {}
+    # Two spellings sent for one instant are two series: each then matches only its own name.
+    sent_spellings: dict[tuple[uuid.UUID, str, int], set[str]] = {}
     for draft in raw_overwrites:
-        typed_name = _folds_custom_name(draft.metric_type, draft.source, None)
+        if draft.custom_metric and id(draft) in sent_names:
+            at = (draft.member_id, _custom_key(draft.custom_metric), _utc_us(draft.measured_at))
+            sent_spellings.setdefault(at, set()).add(draft.custom_metric)
+    for draft in raw_overwrites:
+        typed_name = sent_names.get(id(draft))
+        if typed_name and draft.custom_metric:
+            at = (draft.member_id, _custom_key(draft.custom_metric), _utc_us(draft.measured_at))
+            if len(sent_spellings[at]) > 1:
+                typed_name = None
         replacing = await find_overwrite_measurements(
             session,
             family_id=family_id,
@@ -878,7 +901,7 @@ async def batch_log_measurements(
             typed_name=typed_name,
             principal=current.principal,
         )
-        if draft.custom_metric and typed_name and replacing:
+        if typed_name and replacing:
             draft.custom_metric = stored_custom_name(replacing[0])
         matches[id(draft)] = replacing
         await require_replaceable_mirrors(

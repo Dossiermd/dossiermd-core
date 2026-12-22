@@ -165,6 +165,26 @@ async def test_a_mirror_unit_without_keys_is_marked_stale(rclient, monkeypatch, 
         assert (await svc.rollup_coverage(session, uuid.UUID(fid)))["complete"] is True
 
 
+@pytest.mark.parametrize("bulk", [False, True])
+async def test_a_damaged_reading_in_the_mirror_unit_does_not_stop_the_delete(rclient, bulk):
+    token, fid, mid, dst = await _two_units(rclient, f"mirror-damaged-{bulk}@example.com")
+    gone = await _log(rclient, token, fid, _reading(mid, 8, 61))
+    kept = await _log(rclient, token, fid, _reading(mid, 9, 90, source="device"))
+    async with db.SessionLocal() as session:
+        copy = await session.scalar(
+            select(Measurement).where(Measurement.origin_id == uuid.UUID(kept))
+        )
+        blob = bytearray(copy.value_ciphertext)
+        blob[-1] ^= 1
+        copy.value_ciphertext = copy.canonical_value_ciphertext = bytes(blob)
+        await session.commit()
+    await _delete(rclient, token, fid, mid, gone, bulk)
+    assert await _days(rclient, token, fid) == {DAY: (1, 90)}
+    async with db.SessionLocal() as session:
+        assert await session.get(Measurement, uuid.UUID(gone)) is None
+        assert (await svc.rollup_coverage(session, uuid.UUID(dst)))["complete"] is False
+
+
 async def test_mirror_keys_use_the_stored_name(rclient):
     """A row in memory can carry its series name where the column holds a blind index; a key
     built from it would match no bucket."""

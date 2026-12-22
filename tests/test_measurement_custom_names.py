@@ -437,3 +437,60 @@ async def test_spelling_variants_in_one_overwrite_batch_leave_one_reading(client
     assert resp.status_code == 201, resp.text
     assert [(m["custom_metric"], m["value"]) for m in resp.json()] == [("ketones", 0.9)]
     assert await _other_rows(self_id) == [("ketones", None)]
+
+
+async def _fork(client, token, unit_id, self_id, at: str, *names_and_sources) -> None:
+    """Series that differ only in case, as devices or older versions stored them."""
+    from app import db
+    from app.models.measurement import Measurement
+
+    for i, (_, source) in enumerate(names_and_sources):
+        await _overwrite(
+            client, token, unit_id, _ketones(self_id, f"fork {i}", 0.1, at), "single", source
+        )
+    async with db.SessionLocal() as session:
+        for i, (name, _) in enumerate(names_and_sources):
+            row = await session.scalar(
+                select(Measurement).where(Measurement.custom_metric == f"fork {i}")
+            )
+            row.custom_metric = name
+        await session.commit()
+
+
+async def _values(client, token, unit_id) -> list[tuple[str, float]]:
+    resp = await client.get(
+        f"/families/{unit_id}/measurements", headers=_auth(token), params={"start": "2026-05-01"}
+    )
+    assert resp.status_code == 200, resp.text
+    return sorted((m["custom_metric"], m["value"]) for m in resp.json())
+
+
+@pytest.mark.asyncio
+async def test_a_batch_keeps_each_forked_series_own_reading(client):
+    token, unit_id, self_id = await _ctx(client, "forked-pair@example.com")
+    at = "2026-06-01T10:00:00Z"
+    await _fork(client, token, unit_id, self_id, at, ("Ketones", "manual"), ("ketones", "manual"))
+    resp = await client.post(
+        f"/families/{unit_id}/measurements/batch",
+        json={
+            "source": "manual",
+            "measurements": [
+                _ketones(self_id, "Ketones", 0.4, at),
+                _ketones(self_id, "ketones", 0.9, at),
+            ],
+        },
+        headers=_auth(token),
+    )
+    assert resp.status_code == 201, resp.text
+    assert await _values(client, token, unit_id) == [("Ketones", 0.4), ("ketones", 0.9)]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("via", ["batch", "single"])
+async def test_a_folded_name_replaces_the_typed_reading_never_a_devices(client, via):
+    token, unit_id, self_id = await _ctx(client, f"fold-device-{via}@example.com")
+    at = "2026-06-01T10:00:00Z"
+    await _fork(client, token, unit_id, self_id, at, ("Ketones", "manual"), ("KETONES", "device"))
+    stored = await _overwrite(client, token, unit_id, _ketones(self_id, "ketones", 0.9, at), via)
+    assert stored["custom_metric"] == "Ketones"
+    assert await _values(client, token, unit_id) == [("KETONES", 0.1), ("Ketones", 0.9)]

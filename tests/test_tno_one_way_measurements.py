@@ -416,3 +416,47 @@ async def test_an_overwrite_with_a_spelling_variant_replaces_a_sealed_reading(cl
     assert len(await _rows(fid)) == 1
     await send("KETONES", 0.7, "device")
     assert len(await _rows(fid)) == 2
+
+
+@pytest.mark.asyncio
+async def test_two_sealed_spellings_in_one_overwrite_batch_are_both_kept(client):
+    """The stored names cannot be read before matching, so neither item may stand in for the
+    other: the one on file is replaced and the other is added."""
+    uid, fid, mid, tv, dk_std, _dkp, vault_kp, _vpkp = await _seed_tno_family(
+        email="sealed-pair@example.com"
+    )
+    token = create_token(str(uid), "access", token_version=tv)
+    path = f"/families/{fid}/measurements/batch"
+
+    async def send(*pairs: tuple[str, float]) -> list[tuple[str, float]]:
+        r = await client.post(
+            path,
+            headers={
+                "Authorization": f"Bearer {token}",
+                "X-Vault-Grant": _grant(fid, dk_std, token, "POST", path, seed=vault_kp.seed),
+            },
+            json={
+                "source": "manual",
+                "measurements": [
+                    _reading(
+                        mid,
+                        "2026-06-01T10:00:00Z",
+                        metric_type="other",
+                        custom_metric=name,
+                        unit="mmol/L",
+                        value=value,
+                        overwrite=True,
+                        source="manual",
+                    )
+                    for name, value in pairs
+                ],
+            },
+        )
+        assert r.status_code == 201, r.text
+        return [(m["custom_metric"], m["value"]) for m in r.json()]
+
+    await send(("Ketones", 0.1))
+    assert await send(("ketones", 0.9), ("Ketones", 0.4)) == [("ketones", 0.9), ("Ketones", 0.4)]
+    assert len(await _rows(fid)) == 2
+    assert await send(("ketones", 0.8), ("Ketones", 0.3)) == [("ketones", 0.8), ("Ketones", 0.3)]
+    assert len(await _rows(fid)) == 2

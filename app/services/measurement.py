@@ -448,12 +448,13 @@ async def canonical_custom_metric(
     When several stored spellings match (series that forked before this existed), a name
     that IS one of them keeps it; any other variant gets the lowest one, so the choice
     never depends on the order the database returned the rows in."""
+    return stored_spelling(await custom_metric_names(session, family_id, member_id), name)
+
+
+def stored_spelling(names: Iterable[str], name: str) -> str:
+    """``canonical_custom_metric``'s rule over names already read."""
     key = _custom_key(name)
-    matches = {
-        existing
-        for existing in await custom_metric_names(session, family_id, member_id)
-        if _custom_key(existing) == key
-    }
+    matches = {existing for existing in names if _custom_key(existing) == key}
     trimmed = name.strip()
     if not matches or trimmed in matches:
         return trimmed
@@ -1382,6 +1383,20 @@ def stored_custom_name(m: Measurement) -> str:
     return getattr(m, "_raw_custom_metric", None) or m.custom_metric or ""
 
 
+def _one_spelling(rows: list[Measurement], sent: str, resolved: str) -> list[Measurement]:
+    """The rows a typed name replaces (see ``find_overwrite_measurements``)."""
+    exact = [m for m in rows if stored_custom_name(m) == sent]
+    if exact:
+        return exact
+    key = _custom_key(sent)
+    variants = [
+        m for m in rows if m.source in _TYPED_SOURCES and _custom_key(stored_custom_name(m)) == key
+    ]
+    names = {stored_custom_name(m) for m in variants}
+    name = resolved if resolved in names else min(names, default=resolved)
+    return [m for m in variants if stored_custom_name(m) == name]
+
+
 async def find_overwrite_measurements(
     session: AsyncSession,
     *,
@@ -1393,7 +1408,7 @@ async def find_overwrite_measurements(
     writer_source: ObservationSource | None = None,
     source_app: str | None = None,
     filter_source: bool = False,
-    typed_name: bool = False,
+    typed_name: str | None = None,
     principal: Principal | None = None,
 ) -> list[Measurement]:
     """Locate existing raw ``Measurement`` rows matching an ``overwrite=True`` write,
@@ -1403,9 +1418,12 @@ async def find_overwrite_measurements(
     needs the family's keys: without them this raises the 428 the boundary raises (it never
     answers "nothing to replace", which would file a duplicate beside the old reading).
 
-    ``typed_name`` (``_folds_custom_name``): on such a family ``canonical_custom_metric`` sees
-    no stored spelling, so a variant sharing the blind index is matched here instead. The
-    rows returned all carry ONE spelling (``stored_custom_name``), chosen by the same rule."""
+    ``typed_name`` is a typed name (``_folds_custom_name``) as sent, when ``custom_metric`` is the
+    spelling it resolved to. A reading under the exact name sent wins. Otherwise another spelling
+    matches too, but only a reading that was itself typed: folding a name must never delete a
+    device's reading. A name that kept its own spelling matches only itself, except on a
+    ``tno_v3`` family, whose stored names ``canonical_custom_metric`` cannot read. The rows
+    returned all carry ONE spelling (``stored_custom_name``)."""
     from app.security.tno_metadata import (
         is_blinded,
         is_tno_v3_family,
@@ -1435,22 +1453,20 @@ async def find_overwrite_measurements(
         if eff_cm is None:
             stmt = stmt.where(Measurement.custom_metric.is_(None))
             return list(await session.scalars(stmt))
+        sent = typed_name.strip() if typed_name else eff_cm
         if tc is None:
-            stmt = stmt.where(Measurement.custom_metric == eff_cm)
-            return list(await session.scalars(stmt))
+            if sent == eff_cm:
+                stmt = stmt.where(Measurement.custom_metric == eff_cm)
+                return list(await session.scalars(stmt))
+            rows = list(await session.scalars(stmt.where(Measurement.custom_metric.is_not(None))))
+            return _one_spelling(rows, sent, eff_cm)
         tokens = _custom_metric_tokens(tc, eff_cm, include_blind_placeholder=True)
         candidates = list(await session.scalars(stmt.where(Measurement.custom_metric.in_(tokens))))
-        matched: list[Measurement] = []
         for cand in candidates:
             decrypt_measurement(tc, cand)
-            cand_cm = stored_custom_name(cand)
-            if cand_cm == eff_cm or (typed_name and _custom_key(cand_cm) == _custom_key(eff_cm)):
-                matched.append(cand)
-        names = {stored_custom_name(m) for m in matched}
-        if len(names) > 1:
-            name = eff_cm if eff_cm in names else min(names)
-            matched = [m for m in matched if stored_custom_name(m) == name]
-        return matched
+        if typed_name is None:
+            return [c for c in candidates if stored_custom_name(c) == eff_cm]
+        return _one_spelling(candidates, sent, eff_cm)
     finally:
         if tc is not None:
             tc.close()
@@ -2900,16 +2916,22 @@ async def refresh_mirror_rollups(
 ) -> None:
     """Recompute the ``mirror_rollup_keys`` buckets after their mirrors were deleted. The caller
     holds every family's rollup lock. A family whose keys this request lacks cannot be
-    recomputed; its cache is marked stale, as when a mirror is written there without keys."""
+    recomputed; its cache is marked stale, as when a mirror is written there without keys. So is
+    one holding a damaged reading, which must not stop a delete made in another unit."""
     for family_id in sorted(keys):
         if not keys[family_id]:
             continue
         if await lacks_keys_to_replace(session, family_id):
             await mark_rollups_stale(session, family_id)
-        else:
-            await recompute_rollups(
-                session, family_id=family_id, keys=keys[family_id], principal=principal
-            )
+            continue
+        try:
+            async with session.begin_nested():
+                await recompute_rollups(
+                    session, family_id=family_id, keys=keys[family_id], principal=principal
+                )
+        except (InvalidTag, ValueError, KeyError, TypeError, MeasurementDataUnreadable):
+            logging.getLogger(__name__).warning("mirror_rollups_unreadable marked stale")
+            await mark_rollups_stale(session, family_id)
 
 
 async def affected_rollup_keys(
