@@ -436,7 +436,8 @@ export function createBrowserSession(config: BrowserSessionConfig): BrowserSessi
         end(signal); mine = boundary; localIdentity = identity;
       }
       await drainLogout(signal); check(mine, localIdentity);
-      const ctx = await readContext(signal); check(mine, localIdentity);
+      // The demo's own check has just read it, under this same lock.
+      const ctx = onlyWhenSignedOut && context ? context : await readContext(signal); check(mine, localIdentity);
       const verified = await readContext(signal); check(mine, localIdentity);
       if (ctx.context_id !== verified.context_id || ctx.epoch !== verified.epoch) { setState("cookies_blocked"); throw new Error(BROWSER_RECOVERY_COPY.cookies_blocked); }
       const previous = refreshPending(); if (previous) remove("refresh", previous.request_id);
