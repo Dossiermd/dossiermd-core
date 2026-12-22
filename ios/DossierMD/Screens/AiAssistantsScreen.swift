@@ -120,7 +120,7 @@ private struct AiAssistantsContent: View {
         .confirmDialog(
             disconnectFor.map { disconnectTitle(grantLabel($0)) } ?? DISCONNECT,
             isPresented: Binding(get: { disconnectFor != nil }, set: { if !$0 { disconnectFor = nil } }),
-            message: DISCONNECT_DESCRIPTION,
+            message: disconnectDescription(disconnectFor.flatMap { signedInAt($0) }),
             confirmLabel: DISCONNECT,
             onConfirm: { if let grant = disconnectFor { revoke(grant) } }
         )
@@ -153,6 +153,11 @@ private struct AiAssistantsContent: View {
     }
 }
 
+/// When a hosted connection signed in, in the account's format; nil for a token.
+private func signedInAt(_ grant: McpGrantOut) -> String? {
+    grant.kind == "oauth" ? fmtDateTime(grant.created_at) : nil
+}
+
 private struct GrantRow: View {
     let grant: McpGrantOut
     let busy: Bool
@@ -160,8 +165,9 @@ private struct GrantRow: View {
 
     var body: some View {
         let label = grantLabel(grant)
+        let signedIn = signedInAt(grant)
         let details = [
-            grant.kind == "oauth" ? SIGNED_IN_KIND_LABEL : TOKEN_KIND_LABEL,
+            signedIn.map { signedInLabel($0) } ?? TOKEN_KIND_LABEL,
             scopeLabel(grant.scope),
             grant.family_name,
             lastUsedLabel(grant.last_used_at.map { fmtDateTime($0) }),
@@ -178,7 +184,7 @@ private struct GrantRow: View {
                 .buttonStyle(.bordered)
                 .foregroundStyle(Color.brandDestructive)
                 .disabled(busy)
-                .accessibilityLabel(disconnectLabel(label))
+                .accessibilityLabel(disconnectLabel(label, signedIn))
         }
         .padding(.vertical, 6)
     }

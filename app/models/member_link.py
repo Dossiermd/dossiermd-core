@@ -19,7 +19,7 @@ from __future__ import annotations
 import enum
 import uuid
 
-from sqlalchemy import Enum, ForeignKey, LargeBinary
+from sqlalchemy import Enum, ForeignKey, Index, LargeBinary, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base, Timestamps, UUIDPrimaryKey
@@ -32,10 +32,32 @@ class LinkStatus(str, enum.Enum):
 
 
 ACTIVE_LINK_STATUSES = (LinkStatus.pending, LinkStatus.confirmed)
+_ACTIVE_SQL = text("status IN ('pending', 'confirmed')")
 
 
 class MemberLink(UUIDPrimaryKey, Timestamps, Base):
     __tablename__ = "member_links"
+    # One active link per person per connection, on each side. A person proposed from their own
+    # unit in one link and confirmed into another sits in both columns, which no unique index
+    # can compare: that case is refused by propose/confirm under the connection's row lock.
+    __table_args__ = (
+        Index(
+            "uq_member_links_active_a_member",
+            "connection_id",
+            "a_member_id",
+            unique=True,
+            postgresql_where=_ACTIVE_SQL,
+            sqlite_where=_ACTIVE_SQL,
+        ),
+        Index(
+            "uq_member_links_active_b_member",
+            "connection_id",
+            "b_member_id",
+            unique=True,
+            postgresql_where=_ACTIVE_SQL,
+            sqlite_where=_ACTIVE_SQL,
+        ),
+    )
 
     connection_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("unit_connections.id", ondelete="CASCADE"), index=True
