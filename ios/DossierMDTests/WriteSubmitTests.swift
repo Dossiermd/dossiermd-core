@@ -143,6 +143,19 @@ final class WriteSubmitTests: XCTestCase {
         XCTAssertNotEqual(submit.key, original.key)
     }
 
+    func testAFormsOwnFailureMessageReadsADefiniteRefusalOnly() async throws {
+        let refusal = ApiError.http(status: 422, body: #"{"detail":"Fictional field refusal"}"#,
+            contentType: "application/json", requestId: nil, retryAfterSeconds: nil)
+        for (error, expected) in [(refusal as Error, "Fictional fallback read by the form"), (URLError(.networkConnectionLost), KEYED_WRITE_UNKNOWN)] {
+            var submit = CreateSubmit()
+            let frozen = try XCTUnwrap(submit.begin(snapshot: snapshot(MutableRetryClock()), clock: MutableRetryClock().clock))
+            let result = await runFormWrite(snapshot: frozen, failure: "Fictional fallback",
+                failureMessage: { _, fallback in "\(fallback) read by the form" }) { _ in throw error }
+            XCTAssertTrue(submit.settle(frozen: frozen, attempt: submit.attempt, result: result))
+            XCTAssertEqual(submit.error, expected)
+        }
+    }
+
     func testOnlyPreDispatchOfflineSentinelAllowsCorrection() throws {
         // TWIN: Android FormWriteDeadlineTest; transport errors never prove non-dispatch.
         let failures: [Error] = [KnownOfflineError(), URLError(.notConnectedToInternet)]

@@ -243,7 +243,11 @@ final class StarterNavigationTests: XCTestCase {
             let h = try await SettingsShellHarness.open(usageCase: "family", hidden: [])
             defer { h.close() }
             let steps = try XCTUnwrap(row["ios_steps"] as? [String], "Journey for \(row["id"] ?? "")")
-            for step in steps { try await h.activate(step) }
+            for step in steps {
+                try await h.activate(step)
+                // The menu has its own "Your data": wait until Settings has replaced it.
+                if step == "Settings" { try await h.assertText("Appearance"); try await h.assertAbsent("Help") }
+            }
             try await h.assertText(try XCTUnwrap(row["ios_text"] as? String))
             h.assertSelectedPerson("member-1")
             XCTAssertTrue(h.recordedMethods.allSatisfy { $0 == "GET" }, "Navigation must not write: \(row["id"] ?? "")")

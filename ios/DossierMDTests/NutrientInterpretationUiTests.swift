@@ -68,18 +68,7 @@ final class NutrientInterpretationUiTests: XCTestCase {
     }
 
     private func labels() -> [String] {
-        var visited = Set<ObjectIdentifier>(), out: [String] = []
-        func collect(_ object: NSObject) {
-            guard visited.insert(ObjectIdentifier(object)).inserted else { return }
-            if let label = object.accessibilityLabel { out.append(label) }
-            if let view = object as? UIView { view.subviews.forEach(collect) }
-            let count = object.accessibilityElementCount()
-            if count > 0 && count != NSNotFound {
-                for index in 0..<count { if let child = object.accessibilityElement(at: index) as? NSObject { collect(child) } }
-            }
-        }
-        if let window { collect(window) }
-        return out
+        window.map { AccessibilityTree.labels($0) } ?? []
     }
 
     private func shows(_ text: String) -> Bool { labels().contains { $0.contains(text) } }
@@ -94,20 +83,15 @@ final class NutrientInterpretationUiTests: XCTestCase {
 
     private func tap(_ text: String) async throws {
         try await waitFor(text)
-        var visited = Set<ObjectIdentifier>()
-        func find(_ object: NSObject) -> NSObject? {
-            guard visited.insert(ObjectIdentifier(object)).inserted else { return nil }
-            if object.accessibilityLabel?.contains(text) == true && object.accessibilityTraits.contains(.button) { return object }
-            if let view = object as? UIView { for sub in view.subviews { if let hit = find(sub) { return hit } } }
-            let count = object.accessibilityElementCount()
-            if count > 0 && count != NSNotFound {
-                for index in 0..<count {
-                    if let child = object.accessibilityElement(at: index) as? NSObject, let hit = find(child) { return hit }
-                }
-            }
-            return nil
+        // A choice stays disabled until the person's age has been read.
+        func enabled() -> NSObject? {
+            window.flatMap { AccessibilityTree.nodes($0).first {
+                $0.accessibilityLabel?.contains(text) == true && $0.accessibilityTraits.contains(.button)
+                    && !$0.accessibilityTraits.contains(.notEnabled)
+            } }
         }
-        let control = try XCTUnwrap(window.flatMap { find($0) }, text)
+        for _ in 0..<500 where enabled() == nil { try await Task.sleep(nanoseconds: 20_000_000) }
+        let control = try XCTUnwrap(enabled(), text)
         XCTAssertTrue(control.accessibilityActivate(), text)
         await Task.yield()
     }

@@ -22,6 +22,8 @@ final class ColdVaultSummaryScreensTests: XCTestCase {
         try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
         ColdSweepURLProtocol.summariesDown = false
         ColdSweepURLProtocol.summaryRequests = []
+        // An earlier test may have left the shared state offline.
+        await MainActor.run { OfflineState.shared.markOnline() }
     }
 
     override func tearDown() async throws {

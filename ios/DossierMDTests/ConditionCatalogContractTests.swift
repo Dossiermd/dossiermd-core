@@ -179,7 +179,8 @@ final class ConditionCatalogContractTests: XCTestCase {
     }
     func testCatalogueReadFailureUsesAnnouncedErrorAndKeyboardButtons() throws {
         let source = try dialogSource()
-        XCTAssertTrue(source.contains("WriteErrorText(message: \"Couldn't load coded suggestions. Try again, or save as free text.\")"))
+        XCTAssertTrue(source.contains("WriteErrorText(message: RecordCopy.codingError)"))
+        XCTAssertEqual(RecordCopy.codingError, "Couldn't load coded suggestions. Try again, or save as free text.")
         XCTAssertTrue(source.contains("Button(\"Try again\") { retryRead { catalogRetry += 1 } }"))
         XCTAssertTrue(source.contains("Button(\"Save as free text\") { selection.clear() }"))
         XCTAssertTrue(source.contains("selection.choose(concept, scope: selectionScope)"))

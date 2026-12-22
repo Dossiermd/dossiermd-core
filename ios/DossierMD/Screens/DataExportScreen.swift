@@ -479,15 +479,21 @@ func downloadZip(fileId: String, format: GeneratedFileFormat, tokens:TokenStore,
     }catch{try? FileManager.default.removeItem(at:out);throw error}
 }
 
+/// The scene to present over: the active one, else one still on screen behind a system overlay
+/// (Control Center, a permission prompt), where a finished download would otherwise be dropped.
+@MainActor
+func foregroundScene() -> UIWindowScene? {
+    let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+    return scenes.first { $0.activationState == .foregroundActive }
+        ?? scenes.first { $0.activationState == .foregroundInactive }
+}
+
 /// Present the system share sheet for a file URL (the Intent.createChooser substitution).
 /// Anchored as a centred popover on iPad (UIActivityViewController requires a source there).
 @MainActor
 private func presentShareSheet(url: URL) {
     guard
-        let scene = UIApplication.shared.connectedScenes
-            .compactMap({ $0 as? UIWindowScene })
-            .first(where: { $0.activationState == .foregroundActive }),
-        let root = scene.keyWindow?.rootViewController
+        let root = foregroundScene()?.keyWindow?.rootViewController
     else { try? FileManager.default.removeItem(at: url); return }
     let controller = UIActivityViewController(activityItems: [url], applicationActivities: nil)
     controller.completionWithItemsHandler = { _, _, _, _ in

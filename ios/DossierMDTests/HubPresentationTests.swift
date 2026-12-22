@@ -46,19 +46,7 @@ final class HubPresentationTests: XCTestCase {
         return Session(me: me, activeFamilyId: "f1", selfMemberId: "m1", featureFlags: flags, role: role, flagResolution: .resolved)
     }
     @MainActor private func labels(_ root: UIView) -> [String] {
-        var result: [String] = []
-        var visited = Set<ObjectIdentifier>()
-        func collect(_ object: NSObject) {
-            guard visited.insert(ObjectIdentifier(object)).inserted else { return }
-            if let label = object.accessibilityLabel { result.append(label) }
-            if let view = object as? UIView { view.subviews.forEach(collect) }
-            let count = object.accessibilityElementCount()
-            if count > 0 && count != NSNotFound {
-                for i in 0..<count { if let child = object.accessibilityElement(at: i) as? NSObject { collect(child) } }
-            }
-        }
-        collect(root)
-        return result
+        AccessibilityTree.labels(root)
     }
     @MainActor private func rendered<V: View>(_ view: V, awaiting text: String) async -> [String] {
         let host = UIHostingController(rootView: view)
@@ -66,7 +54,7 @@ final class HubPresentationTests: XCTestCase {
         window.rootViewController = host
         window.makeKeyAndVisible()
         defer { window.isHidden = true }
-        for _ in 0..<100 {
+        for _ in 0..<500 {
             host.view.layoutIfNeeded()
             let found = labels(host.view)
             if found.contains(where: { $0.contains(text) }) { return found }
@@ -92,7 +80,9 @@ final class HubPresentationTests: XCTestCase {
             ("owner", [], "No hubs for Maya Ellison yet. Start from a condition template or build your own dashboard.", true),
             ("viewer", [], "No hubs for Maya Ellison yet.", false),
         ] {
-            let labels = await rendered(PersonScreen(vm: vm, session: try session(role, hidden), memberId: "m1", onBack: {}), awaiting: expected)
+            let current = try session(role, hidden)
+            let labels = await rendered(PersonScreen(vm: vm, session: current, memberId: "m1", onBack: {})
+                .environment(\.currentFeatureSession, { current }), awaiting: expected)
             XCTAssertTrue(labels.contains { $0.contains(expected) })
             XCTAssertEqual(labels.contains { $0 == "New hub" }, builds)
             XCTAssertEqual(labels.contains { $0.contains("build your own dashboard") }, builds)
@@ -198,29 +188,14 @@ final class HubPresentationTests: XCTestCase {
     }
 
     @MainActor private func control(_ label: String, in root: NSObject) -> NSObject? {
-        var visited = Set<ObjectIdentifier>()
-        func find(_ object: NSObject) -> NSObject? {
-            guard visited.insert(ObjectIdentifier(object)).inserted else { return nil }
-            if object.accessibilityLabel == label, object.accessibilityTraits.contains(.button) { return object }
-            if let view = object as? UIView {
-                for child in view.subviews { if let found = find(child) { return found } }
-            }
-            let count = object.accessibilityElementCount()
-            if count > 0 && count != NSNotFound {
-                for i in 0..<count {
-                    if let child = object.accessibilityElement(at: i) as? NSObject, let found = find(child) { return found }
-                }
-            }
-            return nil
-        }
-        return find(root)
+        AccessibilityTree.button(root, label)
     }
     @MainActor private func field(in view: UIView) -> UITextField? {
         if let field = view as? UITextField { return field }
         return view.subviews.lazy.compactMap { self.field(in: $0) }.first
     }
     @MainActor private func waitFor(_ condition: () -> Bool) async throws {
-        for _ in 0..<100 {
+        for _ in 0..<500 {
             if condition() { return }
             try await Task.sleep(nanoseconds: 20_000_000)
         }

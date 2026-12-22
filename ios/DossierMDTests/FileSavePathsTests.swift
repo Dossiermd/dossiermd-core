@@ -37,7 +37,7 @@ final class FileSavePathsTests: XCTestCase {
         XCTAssertThrowsError(try writeDocumentToCache(doc: doc, bytes: Data("%PDF-1.7\n".utf8)))
     }
     @MainActor func testGeneratedDownloadWritesOpaqueShareFileAndPreservesBytes() async throws {
-        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first { $0.activationState == .foregroundActive })
+        let scene = try XCTUnwrap(foregroundScene())
         let window = try XCTUnwrap(scene.keyWindow)
         let previous = window.rootViewController
         let probe = FileShareProbeController()

@@ -1285,7 +1285,8 @@ struct AddLabPanelDialog: View {
               let frozen = submit.begin(snapshot: proposal) else { return }
         let attempt = submit.attempt
         Task { @MainActor in
-            let result = await runFormWrite(snapshot: frozen) { snapshot in
+            let result = await runFormWrite(snapshot: frozen, failure: "Could not save results. Try again.",
+                failureMessage: { labPanelWriteError($0, $1) }) { snapshot in
                 let body = try JSONDecoder().decode(LabPanelCreate.self, from: Data(snapshot.bodyJson.utf8))
                 try await onSave(body, snapshot.key)
                 return .SYNCED

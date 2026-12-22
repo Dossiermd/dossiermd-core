@@ -1301,19 +1301,18 @@ private struct TodayControl: View {
         }()
         VStack(alignment: .leading, spacing: 8) {
             // Progress pill (sage-tint + ✓ when the day's target is met) + today's dose chips.
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 6) {
-                    Text((met ? "✓ " : "") + progress)
-                        .font(.footnote)
-                        .fontWeight(.medium)
-                        .foregroundStyle(met ? toneColor(.SAGE) : Color.brandMutedFg)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 5)
-                        .background(Capsule().fill(met ? toneTint(.SAGE) : Color.brandMuted))
-                    ForEach(todayDoses) { d in
-                        DoseChip(label: (d.id.hasPrefix("pending:") ? "Pending · " : "") + doseChipLabel(doseChipTime(d), d.dose), time: doseChipTime(d)) { onRemoveDose(d.id) }
-                            .disabled(d.id.hasPrefix("pending:"))
-                    }
+            // They wrap: a row that scrolled sideways hid the end of the line at large text sizes.
+            FlowLayout(spacing: 6) {
+                Text((met ? "✓ " : "") + progress)
+                    .font(.footnote)
+                    .fontWeight(.medium)
+                    .foregroundStyle(met ? toneColor(.SAGE) : Color.brandMutedFg)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(Capsule().fill(met ? toneTint(.SAGE) : Color.brandMuted))
+                ForEach(todayDoses) { d in
+                    DoseChip(label: (d.id.hasPrefix("pending:") ? "Pending · " : "") + doseChipLabel(doseChipTime(d), d.dose), time: doseChipTime(d)) { onRemoveDose(d.id) }
+                        .disabled(d.id.hasPrefix("pending:"))
                 }
             }
             // Primary "Log dose" filled (design) + a quiet "Earlier…" backdate.

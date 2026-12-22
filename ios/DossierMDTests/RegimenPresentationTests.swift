@@ -16,27 +16,15 @@ import UIKit
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 1000))
         window.rootViewController = host; window.makeKeyAndVisible(); host.view.layoutIfNeeded()
         defer { window.isHidden = true }
-        var visited = Set<ObjectIdentifier>()
-        let text = labels(host.view, visited: &visited).joined(separator: " · ")
+        let text = labels(host.view, awaiting: "Zinnia private name")
         XCTAssertTrue(text.contains("Zinnia private name")); XCTAssertTrue(text.contains("7.5")); XCTAssertTrue(text.contains("Kept private"))
         XCTAssertEqual(writes, 0)
     }
 
-    private func labels(_ object: NSObject, visited: inout Set<ObjectIdentifier>) -> [String] {
-        guard visited.insert(ObjectIdentifier(object)).inserted else { return [] }
-        var result = object.accessibilityLabel.map { [$0] } ?? []
-        if let view = object as? UIView {
-            for child in view.subviews { result += labels(child, visited: &visited) }
-        }
-        let count = object.accessibilityElementCount()
-        if count > 0 && count != NSNotFound {
-            for index in 0..<count {
-                if let child = object.accessibilityElement(at: index) as? NSObject {
-                    result += labels(child, visited: &visited)
-                }
-            }
-        }
-        return result
+    /// Every label under `view` once `text` is among them.
+    private func labels(_ view: UIView, awaiting text: String) -> String {
+        AccessibilityTree.settle { AccessibilityTree.labels(view).contains { $0.contains(text) } }
+        return AccessibilityTree.labels(view).joined(separator: " · ")
     }
 
     func testEditMountUsesTheKindRegistryAndHumanFallbackWithoutWrites() {
@@ -51,9 +39,7 @@ import UIKit
             window.rootViewController = host
             window.makeKeyAndVisible()
             host.view.layoutIfNeeded()
-            RunLoop.main.run(until: Date().addingTimeInterval(0.1))
-            var visited = Set<ObjectIdentifier>()
-            let text = labels(host.view, visited: &visited).joined(separator: " · ")
+            let text = labels(host.view, awaiting: kind == "medication" ? "Other medicine" : "Other")
             XCTAssertTrue(text.contains(kind == "medication" ? "Other medicine" : "Other"))
             XCTAssertEqual(text.contains("ACE inhibitor"), kind == "medication")
             XCTAssertFalse(text.contains("future_code"))
@@ -81,9 +67,7 @@ import UIKit
             let window = UIWindow(frame: CGRect(x: 0, y: 0, width: width, height: size.height))
             window.rootViewController = host; window.makeKeyAndVisible()
             host.view.layoutIfNeeded()
-            RunLoop.main.run(until: Date().addingTimeInterval(0.1))
-            var visited = Set<ObjectIdentifier>()
-            let text = labels(host.view, visited: &visited).joined(separator: " · ")
+            let text = labels(host.view, awaiting: row.name)
             XCTAssertTrue(text.contains(row.name)); XCTAssertTrue(text.contains(supplementSummary(row)))
             let font = UIFont.preferredFont(forTextStyle: .headline,
                 compatibleWith: UITraitCollection(preferredContentSizeCategory: .accessibilityExtraExtraExtraLarge))
@@ -91,8 +75,10 @@ import UIKit
                 with: CGSize(width: width - 32 - 64, height: 30000),
                 options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: [.font: font], context: nil)
             XCTAssertGreaterThanOrEqual(size.height, expectedName.height, "The whole card must accommodate every name line")
-            var framesVisited = Set<ObjectIdentifier>()
-            assertTextFrames(host.view, width: width, visited: &framesVisited)
+            for node in AccessibilityTree.nodes(host.view) where node.accessibilityLabel != nil && !node.accessibilityFrame.isEmpty {
+                XCTAssertGreaterThanOrEqual(node.accessibilityFrame.minX, -1, node.accessibilityLabel ?? "")
+                XCTAssertLessThanOrEqual(node.accessibilityFrame.maxX, width + 1, node.accessibilityLabel ?? "")
+            }
             for action in ["History", "Edit", "Log dose", "Earlier…"] { XCTAssertTrue(text.contains(action), action) }
             XCTAssertTrue(text.contains("Next due:")); XCTAssertTrue(text.contains("75"))
             XCTAssertEqual(writes, 0)
@@ -119,59 +105,24 @@ import UIKit
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 1800))
         window.rootViewController = host; window.makeKeyAndVisible()
         host.view.layoutIfNeeded()
-        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
-        var visited = Set<ObjectIdentifier>()
-        let text = labels(host.view, visited: &visited).joined(separator: " · ")
+        let text = labels(host.view, awaiting: row.name)
         XCTAssertTrue(text.contains(row.name)); XCTAssertFalse(text.contains("Next due:"))
         XCTAssertEqual(writes, 0)
         window.isHidden = true
     }
 
-    private func assertTextFrames(_ object: NSObject, width: CGFloat, visited: inout Set<ObjectIdentifier>) {
-        guard visited.insert(ObjectIdentifier(object)).inserted else { return }
-        if object.accessibilityLabel != nil {
-            let frame = object.accessibilityFrame
-            if !frame.isEmpty {
-                XCTAssertGreaterThanOrEqual(frame.minX, -1)
-                XCTAssertLessThanOrEqual(frame.maxX, width + 1)
-            }
-        }
-        if let view = object as? UIView {
-            for child in view.subviews { assertTextFrames(child, width: width, visited: &visited) }
-        }
-        let count = object.accessibilityElementCount()
-        if count > 0 && count != NSNotFound {
-            for index in 0..<count {
-                if let child = object.accessibilityElement(at: index) as? NSObject {
-                    assertTextFrames(child, width: width, visited: &visited)
-                }
-            }
-        }
-    }
-
-    private func control(_ object: NSObject, _ label: String, visited: inout Set<ObjectIdentifier>) -> NSObject? {
-        guard visited.insert(ObjectIdentifier(object)).inserted else { return nil }
-        if object.accessibilityLabel == label && object.accessibilityTraits.contains(.button) { return object }
-        if let view = object as? UIView {
-            for child in view.subviews {
-                if let found = control(child, label, visited: &visited) { return found }
-            }
-        }
-        let count = object.accessibilityElementCount()
-        if count > 0 && count != NSNotFound {
-            for index in 0..<count {
-                if let child = object.accessibilityElement(at: index) as? NSObject,
-                    let found = control(child, label, visited: &visited) { return found }
-            }
-        }
-        return nil
-    }
-
     private func activate(_ label: String, in view: UIView) throws {
-        var visited = Set<ObjectIdentifier>()
-        let button = try XCTUnwrap(control(view, label, visited: &visited))
-        if let button = button as? UIButton { button.sendActions(for: .touchUpInside) }
-        else { XCTAssertTrue(button.accessibilityActivate()) }
+        AccessibilityTree.settle { AccessibilityTree.button(view, label) != nil }
+        XCTAssertTrue(try XCTUnwrap(AccessibilityTree.button(view, label)).accessibilityActivate())
+    }
+
+    /// Chooses `title` in the confirmation, once it has come up with its message.
+    private func confirm(_ title: String) {
+        AccessibilityTree.settle { AlertActions.presentedAlert()?.isBeingPresented == false }
+        XCTAssertEqual(AlertActions.presentedAlert()?.message,
+            "Stop taking Example? Reminders will stop. Your dose history will be kept.")
+        XCTAssertTrue(AlertActions.choose(title))
+        AccessibilityTree.settle { AlertActions.presentedAlert() == nil }
         RunLoop.main.run(until: Date().addingTimeInterval(0.2))
     }
 
@@ -187,16 +138,11 @@ import UIKit
             window.rootViewController = host
             window.makeKeyAndVisible()
             host.view.layoutIfNeeded()
-            RunLoop.main.run(until: Date().addingTimeInterval(0.1))
             try activate("Stop taking", in: host.view)
-            var visited = Set<ObjectIdentifier>()
-            XCTAssertTrue(labels(window, visited: &visited).contains {
-                $0.contains("Stop taking Example? Reminders will stop. Your dose history will be kept.")
-            })
-            try activate("Keep taking", in: XCTUnwrap(host.presentedViewController).view)
+            confirm("Keep taking")
             XCTAssertEqual(writes, 0)
             try activate("Stop taking", in: host.view)
-            try activate("Stop taking", in: XCTUnwrap(host.presentedViewController).view)
+            confirm("Stop taking")
             XCTAssertEqual(writes, 1)
             window.isHidden = true
         }

@@ -329,6 +329,8 @@ private struct SharingAccessContent: View {
     private func connectionAction(_ id: String, cancelPending: Bool = false) {
         guard currentOwner, !disconnectBusy, !offlineState.offline else { return }
         disconnectBusy = true; disconnectError = nil
+        // The chosen alert is over: left set, it would hold back the choice sheet below.
+        if cancelPending { cancelRequestFor = nil }
         operation = Task { @MainActor in
             defer { if !Task.isCancelled { disconnectBusy = false; operation = nil } }
             var writeStarted = false
