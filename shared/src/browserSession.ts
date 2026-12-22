@@ -351,7 +351,12 @@ export function createBrowserSession(config: BrowserSessionConfig): BrowserSessi
     await drainLogout(signal); check(mine, localIdentity);
     const ctx = await readContext(signal); check(mine, localIdentity); context = ctx;
     let intent = signinPending();
-    if (intent && (intent.boundary_nonce !== mine || intent.context_id !== ctx.context_id || intent.reason !== "migration" ||
+    // The server replaces a context it no longer knows (a reset or restored database). Work
+    // reserved against the old one can never complete, so it must not hold up this one.
+    if (intent && intent.context_id !== ctx.context_id) { remove("signin", intent.operation_id); intent = null; }
+    const orphan = refreshPending();
+    if (orphan && orphan.context_id !== ctx.context_id) remove("refresh", orphan.request_id);
+    if (intent && (intent.boundary_nonce !== mine || intent.reason !== "migration" ||
       (intent.reserved_epoch !== null ? intent.reserved_epoch !== ctx.epoch : ctx.epoch !== intent.expected_epoch && ctx.epoch !== intent.expected_epoch + 1))) {
       legacy = null; setState("unverified"); return;
     }
@@ -418,8 +423,12 @@ export function createBrowserSession(config: BrowserSessionConfig): BrowserSessi
       if (onlyWhenSignedOut) {
         if (!syncBoundary()) throw new Error(BROWSER_RECOVERY_COPY.capability_blocked);
         mine = boundary; localIdentity = identity;
+        // A sign-in left half done says nothing about the cookie; the refresh below checks that.
+        const abandoned = signinPending();
+        if (abandoned?.reason === "signin") remove("signin", abandoned.operation_id);
         if (!owner) await resumeMigrationLocked(signal, mine, localIdentity);
-        if (owner || status !== "signed_out") throw new Error("You're signed in to your record. Open the demo in a separate browser profile.");
+        if (owner) throw new Error("You're signed in to your record. Open the demo in a separate browser profile.");
+        if (status !== "signed_out") throw new Error(browserRecoveryMessage(status) ?? "We couldn't check whether you're signed in. Try again.");
         end(signal); mine = boundary; localIdentity = identity;
       }
       await drainLogout(signal); check(mine, localIdentity);
