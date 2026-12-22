@@ -4367,6 +4367,11 @@ reached three ways over ONE shared wizard + ONE question set:
 Forward-to-ingest: each login gets a private address; forwarded mail waits in an encrypted
 **Inbox** until that login **files** it. Operator guide: `devdocs/docs/how-to/self-hosting/enable-email-in.md`.
 
+- **Operator health** (`GET /admin/observability/email-in`, `health.py`): the console's Email in
+  page. Counts, times and fixed codes only (`InboundHealthOut`), instance-wide: never an address,
+  a family or content. Drops leave no row, so `note_drops` counts them best-effort in Redis (one
+  hash per UTC hour, a week kept); a new drop reason must join `InboundDropReason` and the page's
+  labels, or it is ignored. Attachments of private mail are never counted.
 - **Processor policy and consent**: `policy.py` resolves explicit deployment residency
   and nonsecret processor/route/retention/wording metadata; `gate.py` is the single metadata
   admission service for setup, address display, receive, enqueue and worker re-entry/finalization.
