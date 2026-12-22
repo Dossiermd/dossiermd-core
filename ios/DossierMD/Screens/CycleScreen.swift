@@ -1534,7 +1534,6 @@ private struct DayEditorCard: View {
             confirmLabel: "Delete day"
         ) {
             guard !offlineState.offline else { return }
-            chosenPrivacy = nil
             onClear()
         }
         .onChange(of: landed) { _, _ in followLandedRead() }
