@@ -2,10 +2,10 @@
 
 Answers "where are the holes in our records?" entirely from plaintext
 operational columns: per-person per-domain counts + most-recent activity dates,
-missing demographics, documents stuck in parse limbo, and overdue calendar
-events. Nothing here decrypts anything — that property is the point (it is safe
-to poll and costs no `key_unwrap` audit rows), so keep any future addition
-Tier-0-only.
+missing demographics, impossible life dates and parent loops, documents stuck in parse
+limbo, and overdue calendar events. Nothing here decrypts anything — that property is
+the point (it is safe to poll and costs no `key_unwrap` audit rows), so keep any future
+addition Tier-0-only.
 """
 
 from __future__ import annotations
@@ -27,9 +27,12 @@ from app.models.lab import LabPanel
 from app.models.measurement import Measurement, MeasurementChunk
 from app.models.nutrition import FoodEntry
 from app.models.record import MedicalRecord
+from app.models.relationship import MemberRelationship
 from app.models.schedule import CalendarEvent, EventStatus
 from app.models.sleep import SleepEntry
 from app.schemas import DataQualityOut, DomainFreshness, MemberDataQuality
+from app.services.life_dates import LIFE_DATE_FIELDS, life_date_errors
+from app.services.tree import EdgeGuard
 
 router = APIRouter(prefix="/families/{family_id}", tags=["data-quality"])
 
@@ -98,6 +101,15 @@ async def data_quality(
                 last=existing.last if existing else None,
             )
 
+    # Problems stored before every write path checked for them. This family's edges only.
+    in_loops = EdgeGuard(
+        (
+            await session.execute(
+                select(MemberRelationship).where(MemberRelationship.family_id == family_id)
+            )
+        ).scalars()
+    ).people_in_loops()
+
     members_out: list[MemberDataQuality] = []
     for m in members:
         missing: list[str] = []
@@ -105,11 +117,24 @@ async def data_quality(
             missing.append("sex")
         if m.birth_year is None:
             missing.append("birth_year")
+        problems: list[str] = []
+        if life_date_errors(
+            birth_year=m.birth_year,
+            birth_date=m.birth_date,
+            is_deceased=m.is_deceased,
+            deceased_on=m.deceased_on,
+            deceased_on_approximate=m.deceased_on_approximate,
+            changed=LIFE_DATE_FIELDS,
+        ):
+            problems.append("impossible_dates")
+        if m.id in in_loops:
+            problems.append("ancestry_loop")
         members_out.append(
             MemberDataQuality(
                 member_id=m.id,
                 is_deceased=m.is_deceased,
                 missing_demographics=missing,
+                problems=problems,
                 domains=per_member[m.id],
             )
         )

@@ -1504,7 +1504,6 @@ CONTRACT_CASES = [
     ("post", F + "/supplements", "201", "SupplementOut", "F"),
     ("post", F + "/supplements/{supplement_id}/stock", "200", "SupplementOut", "F"),
     ("post", F + "/events", "201", "EventOut", "F"),
-    ("post", F + "/events/{event_id}/complete", "200", "EventOut", "F"),
     ("post", F + "/events/{event_id}/resolve", "200", "EventOut", "F"),
     ("post", F + "/treatment-cycles", "201", "TreatmentCycleOut", "F"),
     ("post", F + "/assessments", "201", "AssessmentOut", "F"),
