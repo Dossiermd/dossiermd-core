@@ -798,10 +798,11 @@ def _coerce_optional(data: dict[str, Any], index: SourceContextIndex) -> Candida
         return result
 
     def bound(value: object, comparators: str) -> float | None:
-        # A bound copied as "< 41" is 41. Other text must not cost every reading in the answer.
+        # A bound copied as "< 41 U/L" is 41. Other text must not cost every reading in the answer.
         if value is None or isinstance(value, bool):
             return None
-        return finite_number(str(value).strip().lstrip(comparators).strip())
+        text = str(value).strip().lstrip(comparators)
+        return finite_number(re.sub(r"(?<=\d)\s*[a-zµμ%][\w./µμ%]*$", "", text, flags=re.I).strip())
 
     def marker(value: object) -> str | None:
         flag = lab_marker(value.strip(" ()[]*!")) if isinstance(value, str) else None

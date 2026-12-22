@@ -1019,6 +1019,8 @@ _LAB_TOKEN_RE = re.compile(
     # "F" is a final result, unless it says whose range follows.
     rf"|(?-i:\bF\b)(?!\s?:?[\s(\[]*(?:{_LAB_RANGE_START}))"
     r"|\b(?:mon|tue|tues|wed|wednes|thu|thurs?|fri|sat|satur|sun)(?:day)?\b(?=[,.]?\s?\d)"
+    r"|\b(?:adults?|ok|in range|within (?:normal )?(?:range|limits)|jaffe|enzymatic"
+    r"|calc(?:ulated)?)\b"
     r"|[\s/()\[\],;:=\-–—.])"
     r"|(?P<flag>\b(?:(?:high|low|(?-i:[HL]))\s)?(?:critical(?:ly)?|crit|panic)\b"
     r"(?:\s(?:(?:high|low)\b|(?-i:[HL])\b))?"
@@ -1076,7 +1078,8 @@ def _lab_line(line: str) -> str:
     text = re.sub(
         r"(?<=10)[⁰¹²³⁴⁵⁶⁷⁸⁹]+", lambda m: "^" + unicodedata.normalize("NFKC", m[0]), text
     )
-    return _LAB_SPACED_UNIT_RE.sub(lambda m: f"{m[1] or ''}/", text)
+    text = _LAB_SPACED_UNIT_RE.sub(lambda m: f"{m[1] or ''}/", text)
+    return re.sub(r"(?<=1\.73) ?m(?:²|\^2|2)", "m2", text)
 
 
 @dataclass
@@ -1164,8 +1167,12 @@ def _read_lab_tail(value: float, tail: str) -> _LabTail:
         return unread  # another bare number: a range without its dash, or an earlier result
 
     # "<25 deficient" and "25-50 insufficient" are cut-offs, not what is usual: words after a
-    # range need a marker that confirms it.
-    explained = bool(ranges) and "word" in kinds[ranges[0] :]
+    # range need a marker that confirms it. Two capitals are the code of the lab that ran the
+    # test, except for diabetes and "abnormal".
+    explained = any(
+        kind == "word" and not re.fullmatch(r"(?!DM|AB)[A-Z]{2}", m[0])
+        for kind, m in tokens[ranges[0] if ranges else len(tokens) :]
+    )
 
     markers = set()
     stray = critical = False
@@ -1240,14 +1247,15 @@ def _lab_unit_key(unit: str) -> str:
     return re.sub(r"^(?:x|i(?=u/))", "", unit.lower().translate({0xB5: "u", 0x3BC: "u"}))
 
 
-def _settle_lab(c: LabCandidate, lines: list[tuple[_LabTail, str, str | None]]) -> None:
+def _settle_lab(c: LabCandidate, lines: list[tuple[_LabTail, str, str | None, bool]]) -> None:
     """Fill a candidate from every line that prints this result. A report can print it twice, in
     a summary and in its table: keep what any line says about it, and neither range nor marker
     when two lines disagree. A line with another date (its own, else the document's) is
     another visit's."""
-    date = next((d for _, _, d in lines if d), None)
+    date = next((ln[2] for ln in lines if ln[2]), None)
+    others = [ln[0] for ln in lines if ln[2] not in (None, date)]
     lines = [ln for ln in lines if ln[2] in (None, date)]
-    tails = [t for t, _, _ in lines]
+    tails = [ln[0] for ln in lines]
     units = list(dict.fromkeys(t.unit for t in tails if t.unit))
     ranges = {(t.ref_low, t.ref_high) for t in tails} - {(None, None)}
     flags = {t.report_flag for t in tails} - {None}
@@ -1283,7 +1291,13 @@ def _settle_lab(c: LabCandidate, lines: list[tuple[_LabTail, str, str | None]]) 
         below, above = low is not None and c.value < low, high is not None and c.value > high
         flag = "critical_low" if below else "critical_high" if above else "abnormal"
     c.ref_low, c.ref_high, c.report_flag = low, high, flag
-    c.range_unread = not ranges and any(t.unread for t in tails)
+    # Beside lines without a date of their own, a line dated differently can still be this result:
+    # a report's date is not always the day the sample was taken. Its range isn't ours to use,
+    # but it shows that the report prints one.
+    elsewhere = not any(ln[3] for ln in lines) and any(
+        t.unread or t.report_flag or t.ref_low or t.ref_high for t in others
+    )
+    c.range_unread = not ranges and (any(t.unread for t in tails) or (not flag and elsewhere))
 
 
 def _extract_lab_results(
@@ -1300,7 +1314,7 @@ def _extract_lab_results(
     from app.services import lab_catalog
 
     out: list[LabCandidate] = []
-    seen: dict[tuple[str, float], list[tuple[_LabTail, str, str | None]]] = {}
+    seen: dict[tuple[str, float], list[tuple[_LabTail, str, str | None, bool]]] = {}
     for raw in index.lines():
         line = re.sub(r"\s+", " ", raw).strip()
         if not line or len(line) > 200:
@@ -1394,7 +1408,7 @@ def _extract_lab_results(
         collected = (found_at[:10] if found_at else None) or (
             doc_date.isoformat() if doc_date else None
         )
-        printed_line = (tail, line, collected)
+        printed_line = (tail, line, collected, bool(found_at))
         repeated = seen.get((key, value))
         if repeated is not None:
             repeated.append(printed_line)

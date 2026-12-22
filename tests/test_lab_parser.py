@@ -196,6 +196,12 @@ def test_report_flags_and_one_sided_ranges_are_read():
         ("Potassium 3.0 mmol/L below 3.5", 3.0, None, None, None, True),
         ("Potassium 5.6 mmol/L above 5.1", 5.6, None, None, None, True),
         ("Potassium 5.6 mmol/L below 5.1", 5.6, None, 5.1, None, False),
+        ("Sodium 142 mmol/L 135-145 BN", 142, 135, 145, None, False),
+        ("Sodium 142 mmol/L 135-145 In range", 142, 135, 145, None, False),
+        ("Sodium 142 mmol/L 135-145 not in range", 142, None, None, None, True),
+        ("Creatinine 82 umol/L Jaffe 60-110", 82, 60, 110, None, False),
+        ("HbA1c 6.0 % 5.7-6.4 DM", 6, None, None, None, True),
+        ("eGFR 85 mL/min/1.73 m² >60 mL/min/1.73m2", 85, 60, None, None, False),
         # A marker before the value.
         ("Potassium ↑ 5.0 mmol/L", 5.0, None, None, None, True),
         ("Potassium ↓↓ 5.0 mmol/L 3.5-5.1", 5.0, None, None, None, True),
@@ -331,3 +337,9 @@ def test_a_range_is_not_read_as_a_date():
 def test_every_spelling_of_a_cell_count_gives_one_unit(unit):
     (c,) = extract_lab_results(f"WBC 6.1 {unit} 4-11")
     assert (c.unit, c.ref_high) == ("10^9/L", 11)
+
+
+def test_a_range_on_a_line_with_another_date_is_not_silently_lost():
+    text = "Reported: 06/06/2025\nALT 52 U/L\nALT 52 U/L < 41 H 05/06/2025"
+    (c,) = extract_lab_results(text)
+    assert (c.ref_high, c.report_flag, c.range_unread) == (None, None, True)

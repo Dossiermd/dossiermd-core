@@ -381,6 +381,8 @@ async def test_second_read_compression_and_runner_failure(monkeypatch, compresse
         ({"flag": "Within range"}, None, None, False),
         ({"ref_low": "N/A", "ref_high": "none"}, None, None, False),
         ({"ref_high": "< 41"}, 41, None, False),
+        ({"ref_high": "41 U/L"}, 41, None, False),
+        ({"ref_high": "41 to 50"}, None, None, True),
         ({"ref_high": "> 41"}, None, None, True),
     ],
 )
