@@ -777,6 +777,14 @@ private fun CycleContent(vm: MainViewModel, session: Session, preselectMemberId:
     // Set after a sent save and after a `cycle_day_conflict`: the editor re-seeds from the day
     // once a read brings a newer revision than the one it holds (DayEditorCard).
     var dayReseed by dayMemory.state("reseed") { false }
+    // A save of the shown day captured offline that has now been sent: the open editor adopts
+    // the day's new revision from the next read, or its next save would name the old one and be
+    // refused. TWIN: iOS CycleScreen `.onChange(of: captures.confirmations)`.
+    val shownDayCaptures = remember(pending, fid, memberId, date) {
+        if (memberId == null) emptySet()
+        else queuedCycleLogs(pending, fid, memberId).filter { it.body.logged_on == date }.map { it.idempotencyKey }.toSet()
+    }
+    OnCaptureConfirmed(pending.filter { it.idempotencyKey in shownDayCaptures }, fid, setOf("cycle_log")) { dayReseed = true }
     val reminderWrite = rememberCreateFormWrite(repo, fid, "cycle-reminder/$memberId")
     val settingsWrite = rememberFormWrite("cycle-settings/$memberId")
     // The add sheet's "Cycle day" (and Today's way in) lands here with PendingAdd.target = "cycle":

@@ -659,6 +659,10 @@ struct CycleScreen: View {
             )
         )
         let current = logByDay[date]
+        // The shown day as the last landed read has it: nil while the day is being read (a read
+        // shows no logs until it lands, so `current` is nil then), "" for no saved day, else its
+        // revision. The editor seeds and re-seeds only from a landed read.
+        let dayLanded: String? = logsState.value.map { _ in current?.updated_at ?? "" }
 
         ScreenColumn("Cycle") {
             if let text = savedCapture?.text(captures.current(repo).writes) { MutedText(text) }
@@ -716,6 +720,7 @@ struct CycleScreen: View {
                     DayEditorCard(
                         date: date,
                         current: current,
+                        landed: dayLanded,
                         queuedDay: captures.current(repo).writes.contains { write in
                             write.familyId == fid && write.kind == "cycle_log" && write.willReplay &&
                                 (try? JSONDecoder().decode(CycleLogCreate.self, from: Data(write.bodyJson.utf8)))
@@ -762,8 +767,8 @@ struct CycleScreen: View {
                     // it from that person's retained attempt.
                     .id("editor|\(memberId ?? "")|\(date)|\(reviewDay?.idempotencyKey ?? "")|\(dayReseed)")
                     .onChange(of: memberId) { _, _ in dayReseedOnRead = false }
-                    .onChange(of: current?.updated_at) { _, _ in
-                        guard dayReseedOnRead else { return }
+                    .onChange(of: dayLanded) { _, landed in
+                        guard dayReseedOnRead, landed != nil else { return }
                         dayReseedOnRead = false
                         dayReseed += 1
                     }
@@ -857,6 +862,14 @@ struct CycleScreen: View {
         }
         .onChange(of: captures.confirmations) { _, _ in
             if captures.writes.contains(where: { $0.familyId == fid && ["cycle_log"].contains($0.kind) && $0.confirmedId != nil }) {
+                // A save of the shown day captured offline has been sent: the open editor adopts
+                // the day's new revision from the next read, or its next save would name the old
+                // one and be refused. TWIN: Android CycleScreen `shownDayCaptures`.
+                if captures.writes.contains(where: { write in
+                    write.familyId == fid && write.kind == "cycle_log" && write.confirmedId != nil &&
+                        (try? JSONDecoder().decode(CycleLogCreate.self, from: Data(write.bodyJson.utf8)))
+                            .map { $0.member_id == memberId && $0.logged_on == date } == true
+                }) { dayReseedOnRead = true }
                 refresh += 1
             }
         }
@@ -1186,8 +1199,11 @@ private struct DayEditorCard: View {
     @ObservedObject private var offlineState = OfflineState.shared
     let date: String
     let current: CycleLogOut?
+    // The day as the last landed read has it (nil: not read yet). See CycleScreen `dayLanded`.
+    let landed: String?
     // This device still has a save of the day to send (CYCLE_DAY_SENDING).
     let queuedDay: Bool
+    let draft: CycleLogCreate?
     /// The unit's default_private setting — seeds "Keep private" on a day with no log yet.
     let defaultPrivate: Bool
     let saving: Bool
@@ -1215,6 +1231,10 @@ private struct DayEditorCard: View {
     // The saved day's revision this editor was seeded from (nil: none was saved). It is fixed at
     // seeding, so a newer day read under typed input never lends it its revision.
     @State private var revision: String?
+    // Whether the fields and revision came from a landed read of the day. An editor made while
+    // the day was still being read seeds again, once, when the read lands, so it never saves a
+    // saved day under no revision.
+    @State private var seededFromRead: Bool
     // Clearing a day wipes flow, symptoms, mood, temperature and fertility notes at once, so
     // it asks first (the twin of the web ConfirmDialog).
     @State private var confirmClear = false
@@ -1222,6 +1242,7 @@ private struct DayEditorCard: View {
     init(
         date: String,
         current: CycleLogOut?,
+        landed: String?,
         queuedDay: Bool,
         draft: CycleLogCreate? = nil,
         defaultPrivate: Bool,
@@ -1236,7 +1257,9 @@ private struct DayEditorCard: View {
     ) {
         self.date = date
         self.current = current
+        self.landed = landed
         self.queuedDay = queuedDay
+        self.draft = draft
         self.defaultPrivate = defaultPrivate
         self.saving = saving
         self.error = error
@@ -1260,6 +1283,22 @@ private struct DayEditorCard: View {
         // Always the saved day's revision, a reviewed capture included: the person opened the
         // refusal that says the day changed elsewhere and chose to save their capture over it.
         self._revision = State(initialValue: current?.updated_at)
+        self._seededFromRead = State(initialValue: landed != nil)
+    }
+
+    /// Seed from the day's first landed read (the init's rules, a draft keeping its fields).
+    private func seedFromLandedRead() {
+        revision = current?.updated_at
+        guard draft == nil else { return }
+        flow = current?.flow
+        symptoms = Set(current?.symptoms ?? [])
+        mood = current?.mood
+        notes = current?.notes ?? ""
+        bbt = current?.bbt.map { formatDecimalInput(tidyNumber(metricValueOrNull("temperature", $0, "°C", tempUnitLabel())!)) } ?? ""
+        lhTest = current?.lh_test
+        mucus = current?.cervical_mucus
+        activity = current?.sexual_activity
+        keepPrivate = current?.exclude_from_processing ?? defaultPrivate
     }
 
     var body: some View {
@@ -1371,6 +1410,11 @@ private struct DayEditorCard: View {
         ) {
             guard !offlineState.offline else { return }
             onClear()
+        }
+        .onChange(of: landed) { _, landed in
+            guard landed != nil, !seededFromRead, !submit.editsLocked else { return }
+            seededFromRead = true
+            seedFromLandedRead()
         }
     }
 }
