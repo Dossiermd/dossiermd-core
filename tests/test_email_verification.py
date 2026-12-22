@@ -439,6 +439,70 @@ async def test_second_register_supersedes_the_first(client, mail, memory_auth_po
     assert r.status_code == 200
 
 
+def _refuse_mail(monkeypatch) -> None:
+    """From here on the relay refuses every message."""
+    from app.services.email import EmailSender
+
+    class _Refusing(EmailSender):
+        async def send(self, *, to: str, subject: str, text: str) -> None:
+            raise OSError("relay refused")
+
+    monkeypatch.setattr("app.services.email.get_email_sender", _Refusing)
+
+
+@pytest.mark.parametrize("again", ["resend", "register"])
+async def test_signup_code_survives_a_new_code_that_was_not_sent(
+    client, mail, memory_auth_policy, monkeypatch, again
+) -> None:
+    email = "kept@example.com"
+    await client.post("/auth/register", json=_body(email, password="first password 123"))
+    await mail.flush()
+    code, password = mail.last_code(email), "first password 123"
+    memory_auth_policy.advance(61)
+    _refuse_mail(monkeypatch)
+    if again == "resend":
+        r = await client.post("/auth/register/resend", json={"email": email})
+    else:
+        password = "second password 456"
+        r = await client.post("/auth/register", json=_body(email, password=password))
+    assert r.status_code == 202 and r.json() == {"status": "verification_sent"}
+    await mail.flush()
+
+    if again == "register":
+        # The code proves the inbox only: the newest start's password still decides.
+        r = await client.post(
+            "/auth/register/verify",
+            json={"email": email, "code": code, "password": "first password 123"},
+        )
+        assert r.status_code == 400 and r.json()["detail"]["code"] == "password_mismatch"
+    r = await client.post(
+        "/auth/register/verify", json={"email": email, "code": code, "password": password}
+    )
+    assert r.status_code == 201, r.text
+
+
+async def test_change_code_survives_a_resend_that_was_not_sent(
+    client, mail, memory_auth_policy, monkeypatch
+) -> None:
+    tok = await _signed_in(client, mail, "keep-change@example.com")
+    target = "keep-change-new@example.com"
+    r = await client.post(
+        "/auth/change-email",
+        json={"new_email": target, "current_password": PASSWORD},
+        headers=_auth(tok),
+    )
+    assert r.status_code == 202, r.text
+    await mail.flush()
+    code = mail.last_code(target)
+    memory_auth_policy.advance(61)
+    _refuse_mail(monkeypatch)
+    r = await client.post("/auth/email/resend", headers=_auth(tok))
+    assert r.status_code == 202, r.text
+    await mail.flush()
+    r = await client.post("/auth/email/confirm", json={"code": code}, headers=_auth(tok))
+    assert r.status_code == 204, r.text
+
+
 async def test_double_verify_creates_one_account(client, mail) -> None:
     await client.post("/auth/register", json=_body("dbl@example.com"))
     await mail.flush()
@@ -541,7 +605,7 @@ async def test_concurrent_address_claim_consumes_signup_challenge(
         if after_rollback == "unchanged":
             assert ch is not None and ch.consumed_at is not None
             assert ch.payload is None
-        else:
+        elif after_rollback == "deleted":
             assert ch is None
         for replacement_id in replacements:
             replacement = await s.get(EmailChallenge, replacement_id)
@@ -830,7 +894,7 @@ async def test_concurrent_address_claim_consumes_change_challenge(
         ch = await s.get(EmailChallenge, challenge_id)
         if after_rollback == "unchanged":
             assert ch is not None and ch.consumed_at is not None
-        else:
+        elif after_rollback == "deleted":
             assert ch is None
         for replacement_id in replacements:
             replacement = await s.get(EmailChallenge, replacement_id)

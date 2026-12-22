@@ -40,6 +40,7 @@ from app.models.intake import (
 )
 from app.models.record import InheritancePattern, RecordType
 from app.models.supplement import FREQUENCIES
+from app.models.user import User
 from app.schemas import SupplementCreate
 from app.schemas.intake_admission import (
     INTAKE_ANSWERS_UNPROCESSABLE_MESSAGE,
@@ -65,7 +66,12 @@ from app.services.share_link import (
     link_unavailable,
     prepared_hash,
 )
-from app.services.supplement import RegimenDoseInvalid, create_supplement, validate_regimen_dose
+from app.services.supplement import (
+    RegimenDoseInvalid,
+    account_day,
+    create_supplement,
+    validate_regimen_dose,
+)
 
 # The unauthenticated public write path attributes its crypto-boundary access to THIS
 # worker principal — never a user (the submitter has no account).
@@ -795,6 +801,12 @@ async def apply_intake(
         created["family_history"] += 1
 
     # --- medications → Supplement(kind="medication") ---
+    applier = (
+        await session.get(User, uuid.UUID(principal.actor_id))
+        if principal.actor_type == ActorType.user
+        else None
+    )
+    today = account_day(applier.timezone if applier else None, now)
     for med in answers.get("medications") or []:
         if not isinstance(med, dict):
             continue
@@ -823,7 +835,7 @@ async def apply_intake(
             family_id=family_id,
             req=req,
             principal=principal,
-            today=now.astimezone().date(),
+            today=today,
             now=now,
             disclosure="automated",
         )

@@ -88,8 +88,8 @@ encryption and auditability as essential architecture, not a feature:
   wrapped by the KMS master key.
 - **Pluggable KMS.** Docker Compose keeps the master key in a separate `kms`
   container, so the api and worker never hold it; running the app outside Compose
-  uses the `local` backend, which holds it in process. Vault works too, with zero
-  changes to application code — it's an interface ([Run the key service sidecar](devdocs/docs/how-to/self-hosting/run-the-kms-sidecar.md)).
+  uses the `local` backend, which holds it in process
+  ([Run the key service sidecar](devdocs/docs/how-to/self-hosting/run-the-kms-sidecar.md)).
 - **Tiered data.** Every field is Tier 0 (operational, plaintext, indexable),
   Tier 1 (medical, encrypted, processable by audited workers), or Tier 2
   (private, encrypted, never processed).

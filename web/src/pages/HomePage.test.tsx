@@ -95,6 +95,9 @@ const panel = (flag: string) => ({
   results: [{ id: "a", analyte: "LDL", flag, value: 2, unit: "mmol/L", ref_low: 0, ref_high: 3 }],
 });
 
+const dailyOf = (days: unknown[]) =>
+  ({ days, coverage: { complete: true, rebuilding: false } }) as unknown as Awaited<ReturnType<typeof api.getMeasurementsDaily>>;
+
 let members: Member[];
 
 beforeEach(() => {
@@ -104,6 +107,7 @@ beforeEach(() => {
   vi.spyOn(api, "listMembers").mockImplementation(async () => members);
   vi.spyOn(api, "listEvents").mockResolvedValue([]);
   vi.spyOn(api, "listMeasurements").mockResolvedValue([]);
+  vi.spyOn(api, "getMeasurementsDaily").mockResolvedValue(dailyOf([]));
   vi.spyOn(api, "listMetricRanges").mockResolvedValue([]);
   vi.spyOn(api, "listSupplements").mockResolvedValue([]);
   vi.spyOn(api, "listLabPanels").mockResolvedValue(historyPageOf([]));
@@ -240,19 +244,19 @@ describe("HomePage — a failed read is said where its answer would be", () => {
 
   it("neither shows nor counts a reading judged against a summary that did not load", async () => {
     const daysAgo = (n: number) => addDaysIso(today(), -n);
-    vi.mocked(api.listMeasurements).mockResolvedValue(
-      [12.4, 13.1, 11.8, 14.2].map((value, i) => ({
-        id: `g${i}`,
+    vi.mocked(api.getMeasurementsDaily).mockResolvedValue(dailyOf(
+      [12.4, 13.1, 11.8, 14.2].map((mean, i) => ({
         member_id: "mem_self",
         metric_type: "blood_glucose",
-        unit: "mmol/L",
-        value,
-        value2: null,
-        measured_at: `${daysAgo(4 - i)}T08:00:00Z`,
-        source: "manual",
         custom_metric: null,
-      })) as never,
-    );
+        unit: "mmol/L",
+        day: daysAgo(4 - i),
+        n: 1,
+        mean,
+        min: mean,
+        max: mean,
+      })),
+    ));
     // The verdicts now come from the server's summary (it resolves the person's ranges and the
     // reference policy); when that read fails nothing is judged, counted or called "all clear".
     vi.mocked(api.getMeasurementsSummary).mockRejectedValue(new Error("boom"));

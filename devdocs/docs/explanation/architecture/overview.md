@@ -286,8 +286,8 @@ function behind OPAQUE sign-in, issues the hourly keys that members' apps seal t
 to, gives the worker the keys that open its job tickets, and wraps the secrets that are not
 family keys: authenticator-app secrets, Email in address tokens and connector credentials. Under
 `compat` it also wraps and unwraps legacy families' keys. It has no database, no outbound network
-and no published port. An installation can instead keep the key in the API process (`local`) or
-in HashiCorp Vault (`vault`), and then runs without this container.
+and no published port. An installation can instead keep the key in the API process (`local`),
+and then runs without this container.
 
 <Facts>
 
@@ -565,7 +565,7 @@ flowchart LR
 - **`kms`** holds the master key. In the compose layout the API and worker never do: they ask
   it for the few operations that need it, which under `DM_TNO_MODE=enforce` no longer include
   unwrapping a family's key. A deployment can instead keep the key in the API process
-  (the `local` backend) or in HashiCorp Vault.
+  (the `local` backend).
 - **`ai`** hosts the embedding, speech-to-text and chat models, and **`ollama`** serves the local
   language model. Both sit on a Docker network with no route to the internet.
 - **`clamav`** scans uploaded files. It is behind the `scan` profile and is off by default.
