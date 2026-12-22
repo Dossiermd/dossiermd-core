@@ -113,6 +113,11 @@ containers. On the quick start:
   `docker compose exec -T server cat /tmp/family-backup.zip > family-backup.zip`.
 - **Database backups.** The `db` container is the same as in the full setup, so
   [Back up and restore](back-up-and-restore.md) applies as written for `pg_dump`.
+- **Health and logs.** `docker compose ps` shows one health state for `server`. It reads
+  `(healthy)` while the API answers `/readyz` and the worker keeps writing its key to Redis
+  ([Monitor your installation](monitor-your-install.md#the-worker)), and `(health: starting)` for
+  up to 10 minutes after a start. If any part stops, the server stops and restarts. Every
+  container's log is rotated, as in the full setup.
 - **Upgrades.** The migrations run every time the server starts. Get the new image
   (`docker compose pull` or `docker compose build`) and run `docker compose up -d --wait`.
 - **Restoring a family from an encrypted backup.** Follow

@@ -24,6 +24,14 @@ x-hardened: &hardened
   cap_drop: [ALL]
   security_opt: ["no-new-privileges:true"]
 
+# As compose.selfhost.yml: each service keeps at most five 10 MB log files. db and redis get it
+# from there through `extends`.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
 services:
   db:
     extends:
@@ -52,6 +60,7 @@ services:
     build:
       context: .
       target: server
+    logging: *logging
     restart: unless-stopped
     env_file: .env
     networks: [default, data_internal, parser_internal]
@@ -142,12 +151,16 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+    # The supervisor stops the container when any part exits. This catches a part that hangs: the
+    # API must answer /readyz, and the worker's Redis key (app/worker/main.py, WORKER_HEARTBEAT_*,
+    # rewritten every 20 s, gone 90 s after the last write) must exist. The worker starts after
+    # the API, and its start-up can replay an unfinished restore first, hence the long start.
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/readyz')"]
-      interval: 10s
+      test: ["CMD", "python", "-c", "import os, socket, urllib.request, redis; urllib.request.urlopen('http://127.0.0.1:8000/readyz', timeout=4); raise SystemExit(0 if redis.Redis.from_url(os.environ['DM_REDIS_URL']).exists('dossiermd:worker:heartbeat:' + socket.gethostname()) else 1)"]
+      interval: 30s
       timeout: 5s
-      retries: 12
-      start_period: 120s
+      retries: 3
+      start_period: 10m
 
 networks:
   # The server: outside access for certificates, OAuth and SMTP.
