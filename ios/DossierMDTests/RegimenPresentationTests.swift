@@ -116,9 +116,14 @@ import UIKit
         XCTAssertTrue(try XCTUnwrap(AccessibilityTree.button(view, label)).accessibilityActivate())
     }
 
-    /// Chooses `title` in the confirmation, once it has come up with its message.
-    private func confirm(_ title: String) {
-        AccessibilityTree.settle { AlertActions.presentedAlert()?.isBeingPresented == false }
+    /// Opens the stop confirmation and chooses `title` once it has come up with its message. A tap
+    /// right after the last confirmation closed can come before SwiftUI has seen it close, and then
+    /// opens nothing, so the button is tapped again until the confirmation is up.
+    private func stop(choosing title: String, in view: UIView) throws {
+        for _ in 0..<5 where AlertActions.presentedAlert() == nil {
+            try activate("Stop taking", in: view)
+            AccessibilityTree.settle(timeout: 3) { AlertActions.presentedAlert()?.isBeingPresented == false }
+        }
         XCTAssertEqual(AlertActions.presentedAlert()?.message,
             "Stop taking Example? Reminders will stop. Your dose history will be kept.")
         XCTAssertTrue(AlertActions.choose(title))
@@ -138,11 +143,9 @@ import UIKit
             window.rootViewController = host
             window.makeKeyAndVisible()
             host.view.layoutIfNeeded()
-            try activate("Stop taking", in: host.view)
-            confirm("Keep taking")
+            try stop(choosing: "Keep taking", in: host.view)
             XCTAssertEqual(writes, 0)
-            try activate("Stop taking", in: host.view)
-            confirm("Stop taking")
+            try stop(choosing: "Stop taking", in: host.view)
             XCTAssertEqual(writes, 1)
             window.isHidden = true
         }
