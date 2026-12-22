@@ -1,27 +1,28 @@
-"""A deleted row's stored file goes after the commit, never under the family's lock.
+"""A deleted row's stored file is queued with the deletion and deleted by the worker.
 
-A store that hangs used to hold the lock (and every other write of the family) for as long as
-its client waited, once per document of a collection."""
+The request used to call the store itself: one that hangs held the family's lock (and every other
+write of the family), and one that is down could leave the file behind for good."""
 
 from __future__ import annotations
 
 import asyncio
 import datetime
+import logging
 import uuid
 
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.engine.base import RootTransaction
 from sqlalchemy.exc import OperationalError
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import db
 from app.config import get_settings
+from app.models.blob_delete import BlobDelete
 from app.models.document import Document, DocumentCollection, DocumentType
 from app.models.exercise import WorkoutSession
 from app.models.nutrition import MealPhoto
 from app.services import blob_mutation
-from app.services.blob_mutation import drain_scheduled_settlements
+from app.services.blob_mutation import defer_blob_delete, run_due_blob_deletes
 from app.services.blobstore import FsBlobStore
 from tests.test_idempotency import _auth, _ctx
 
@@ -74,178 +75,164 @@ async def _add_collection(family, member, size):
         return collection.id
 
 
-class _HangingDelete:
-    def __init__(self, monkeypatch):
-        self.entered, self.release = asyncio.Event(), asyncio.Event()
-        real = FsBlobStore.delete
-
-        async def delete(store, ref):
-            self.entered.set()
-            await self.release.wait()
-            await real(store, ref)
-
-        monkeypatch.setattr(FsBlobStore, "delete", delete)
-
-
-async def test_a_hanging_store_does_not_hold_the_delete_or_the_next_write(
-    client, blob_root, monkeypatch
-):
-    token, family, member = await _ctx(client, "blob-hang@example.com")
-    ref = f"{family}/hang.bin"
-    document = await _add_document(family, member, ref)
-    monkeypatch.setattr(blob_mutation, "_SETTLE_WAIT_S", 0.05)
-    store = _HangingDelete(monkeypatch)
-    async with asyncio.timeout(20):
-        gone = await client.delete(f"/families/{family}/documents/{document}", headers=_auth(token))
-        assert gone.status_code == 204, gone.text
-        assert store.entered.is_set()
-        added = await client.post(
-            f"/families/{family}/records",
-            json={"member_id": member, "record_type": "condition", "title": "Asthma"},
-            headers=_auth(token),
-        )
-    assert added.status_code == 201, added.text
-    assert (blob_root / ref).exists()
-    store.release.set()
-    await drain_scheduled_settlements()
-    assert not (blob_root / ref).exists()
-
-
-@pytest.mark.pg
-@pytest.mark.parametrize("kind", ["document", "collection"])
-async def test_the_family_lock_is_free_while_the_store_deletes(
-    pg_client, blob_root, monkeypatch, kind
-):
-    from app.security.locks import acquire_family_crypto_lock
-
-    token, family, member = await _ctx(pg_client, f"blob-lock-{uuid.uuid4().hex}@example.com")
-    if kind == "document":
-        path = f"documents/{await _add_document(family, member, f'{family}/lock.bin')}"
-    else:
-        path = f"collections/{await _add_collection(family, member, 3)}?delete_documents=true"
-    store = _HangingDelete(monkeypatch)
-    deleting = asyncio.create_task(
-        pg_client.delete(f"/families/{family}/{path}", headers=_auth(token))
-    )
-    try:
-        async with asyncio.timeout(20):
-            await store.entered.wait()
-            async with db.SessionLocal() as session:
-                await acquire_family_crypto_lock(session, uuid.UUID(family), blocking=True)
-                assert not await session.scalar(
-                    select(func.count(Document.id)).where(Document.family_id == uuid.UUID(family))
-                )
-    finally:
-        store.release.set()
-        response = await deleting
-        await drain_scheduled_settlements()
-    assert response.status_code == 204, response.text
-
-
-async def test_a_large_collection_leaves_no_file_behind(client, blob_root, monkeypatch):
-    token, family, member = await _ctx(client, "blob-many@example.com")
-    collection = await _add_collection(family, member, 300)
-    deleted = []
-
-    async def delete(_store, ref):
-        deleted.append(ref)
-
-    monkeypatch.setattr(FsBlobStore, "delete", delete)
-    gone = await client.delete(
-        f"/families/{family}/collections/{collection}?delete_documents=true", headers=_auth(token)
-    )
-    assert gone.status_code == 204, gone.text
-    await drain_scheduled_settlements()
-    assert sorted(deleted) == sorted(f"{family}/{n}.bin" for n in range(300))
-
-
-async def test_a_store_that_is_down_never_keeps_the_rows(client, blob_root, monkeypatch, caplog):
-    token, family, member = await _ctx(client, "blob-down@example.com")
-    collection = await _add_collection(family, member, 6)
-    tried = []
-
-    async def delete(_store, ref):
-        tried.append(ref)
-        raise OSError("store is down")
-
-    monkeypatch.setattr(FsBlobStore, "delete", delete)
-    monkeypatch.setattr(blob_mutation, "_RETRY_PAUSES_S", (0.0,))
-    gone = await client.delete(
-        f"/families/{family}/collections/{collection}?delete_documents=true", headers=_auth(token)
-    )
-    assert gone.status_code == 204, gone.text
-    await drain_scheduled_settlements()
+async def _queued():
     async with db.SessionLocal() as session:
-        assert await session.scalar(select(func.count(Document.id))) == 0
-    assert len(tried) == blob_mutation._STORE_DOWN_AFTER * 2
-    # Every file left behind is named, so an operator can find it.
-    for n in range(6):
-        assert f"fs:{family}/{n}.bin" in caplog.text
+        return set(await session.scalars(select(BlobDelete.ref)))
 
 
-async def test_a_short_outage_leaves_no_file_behind(monkeypatch, caplog):
-    monkeypatch.setattr(blob_mutation, "_RETRY_PAUSES_S", (0.0,))
-    tried, deleted = [], []
-
-    class Store:
-        backend = "s3"
-
-        async def delete(self, ref):
-            tried.append(ref)
-            if len(tried) <= blob_mutation._STORE_DOWN_AFTER:
-                raise OSError("store is down")
-            deleted.append(ref)
-
-    store = Store()
-    await blob_mutation._delete_all([(store, str(n)) for n in range(8)])
-    assert sorted(deleted) == [str(n) for n in range(8)]
-    assert "could not delete" not in caplog.text
+async def _queue(*files):
+    async with db.SessionLocal() as session:
+        for backend, ref in files:
+            defer_blob_delete(session, backend=backend, ref=ref)
+        await session.commit()
 
 
-class _RefusingStore:
-    backend = "s3"
+def _later(**by):
+    return datetime.datetime.now(datetime.UTC) + datetime.timedelta(**by)
 
-    def __init__(self, refused):
-        self.refused, self.deleted = refused, []
+
+class _Store:
+    """Every backend's store: refuses the refs it is told to, and records the rest."""
+
+    def __init__(self, monkeypatch, refused=()):
+        self.refused, self.tried, self.deleted = set(refused), [], []
+        monkeypatch.setattr(blob_mutation, "blob_store_for", lambda backend: self)
 
     async def delete(self, ref):
+        self.tried.append(ref)
         if ref in self.refused:
             raise OSError("access denied")
         self.deleted.append(ref)
 
 
-async def test_files_that_never_go_do_not_keep_the_others(monkeypatch, caplog):
-    monkeypatch.setattr(blob_mutation, "_RETRY_PAUSES_S", (0.0,))
-    store = _RefusingStore({"0", "1", "2"})
-    await blob_mutation._delete_all([(store, str(n)) for n in range(8)])
-    assert store.deleted == ["3", "4", "5", "6", "7"]
-    assert caplog.text.count("could not delete") == 3
+@pytest.mark.pg
+@pytest.mark.parametrize("kind", ["document", "collection"])
+async def test_a_delete_never_calls_the_store(pg_client, blob_root, monkeypatch, kind):
+    """The request ends, and the family's lock is free, however slow the store is."""
+    from app.security.locks import acquire_family_crypto_lock
 
-
-async def test_a_refused_delete_does_not_hold_the_request_for_the_retries(caplog):
-    session = AsyncSession(info={blob_mutation._RELEASED: [(_RefusingStore({"0"}), "0")]})
-    async with asyncio.timeout(2):  # the first pause alone is longer
-        await blob_mutation.settle_blob_writes(session)
-    assert "could not delete" not in caplog.text
-    await drain_scheduled_settlements(timeout=0.05)
-    assert "s3:0" in caplog.text
-
-
-async def test_a_stopping_server_names_the_new_files_it_did_not_check(monkeypatch, caplog):
-    async def waiting(*_args, **_kwargs):
+    async def hang(_store, _ref):
         await asyncio.Event().wait()
 
-    monkeypatch.setattr(blob_mutation, "grant_session_rls_family", waiting)
-    store, column = _RefusingStore(set()), Document.storage_ref
-    staged = [((store, str(n)), blob_mutation._Staged((), uuid.uuid4(), column)) for n in range(3)]
-    blob_mutation._spawn(blob_mutation._delete_unreferenced(staged))
-    await drain_scheduled_settlements(timeout=0.05)
-    for n in range(3):
-        assert f"s3:{n} may be unreferenced" in caplog.text
+    monkeypatch.setattr(FsBlobStore, "delete", hang)
+    token, family, member = await _ctx(pg_client, f"blob-lock-{uuid.uuid4().hex}@example.com")
+    if kind == "document":
+        path, files = f"documents/{await _add_document(family, member, f'{family}/0.bin')}", 1
+    else:
+        collection = await _add_collection(family, member, 3)
+        path, files = f"collections/{collection}?delete_documents=true", 3
+    async with asyncio.timeout(20):
+        gone = await pg_client.delete(f"/families/{family}/{path}", headers=_auth(token))
+        assert gone.status_code == 204, gone.text
+        async with db.SessionLocal() as session:
+            await acquire_family_crypto_lock(session, uuid.UUID(family), blocking=True)
+            assert not await session.scalar(
+                select(func.count(Document.id)).where(Document.family_id == uuid.UUID(family))
+            )
+    assert {ref for ref in await _queued() if ref.startswith(family)} == {
+        f"{family}/{n}.bin" for n in range(files)
+    }
+    async with db.SessionLocal() as session:  # this database outlives the test
+        await session.execute(delete(BlobDelete).where(BlobDelete.ref.startswith(family)))
+        await session.commit()
 
 
-async def test_a_delete_with_an_unknown_outcome_names_its_file(
-    client, blob_root, monkeypatch, caplog
+async def test_a_large_collection_leaves_no_file_behind(client, blob_root, monkeypatch):
+    token, family, member = await _ctx(client, "blob-many@example.com")
+    collection = await _add_collection(family, member, 300)
+    store = _Store(monkeypatch)
+    gone = await client.delete(
+        f"/families/{family}/collections/{collection}?delete_documents=true", headers=_auth(token)
+    )
+    assert gone.status_code == 204, gone.text
+    assert await run_due_blob_deletes() == 300
+    assert sorted(store.deleted) == sorted(f"{family}/{n}.bin" for n in range(300))
+    assert await _queued() == set()
+
+
+async def test_an_outage_only_delays_the_deletes(client, monkeypatch):
+    files = [str(n) for n in range(8)]
+    await _queue(*(("s3", ref) for ref in files))
+    store = _Store(monkeypatch, refused=files)
+    assert await run_due_blob_deletes() == 0
+    assert len(store.tried) == blob_mutation._STORE_DOWN_AFTER
+    assert await _queued() == set(files)
+    store.refused.clear()
+    assert await run_due_blob_deletes() == 0  # not due yet
+    assert await run_due_blob_deletes(now=_later(hours=1)) == 8
+    assert sorted(store.deleted) == files
+    assert await _queued() == set()
+
+
+async def test_a_worker_that_stops_during_a_delete_does_it_again(client, monkeypatch):
+    await _queue(("s3", "a"), ("s3", "b"))
+    store = _Store(monkeypatch)
+    real, entered = store.delete, asyncio.Event()
+
+    async def hang(ref):
+        await real(ref)
+        entered.set()
+        await asyncio.Event().wait()
+
+    store.delete = hang
+    stopped = asyncio.create_task(run_due_blob_deletes())
+    await entered.wait()
+    stopped.cancel()
+    await asyncio.gather(stopped, return_exceptions=True)
+    assert await _queued() == {"a", "b"}
+    store.delete = real
+    assert await run_due_blob_deletes() == 0  # still claimed
+    assert await run_due_blob_deletes(now=_later(minutes=6)) == 2
+    assert set(store.deleted) == {"a", "b"}
+
+
+async def test_files_that_never_go_do_not_keep_the_others(client, monkeypatch, caplog):
+    await _queue(*(("s3", f"stuck{n}") for n in range(3)))
+    store = _Store(monkeypatch, refused={"stuck0", "stuck1", "stuck2"})
+    assert await run_due_blob_deletes() == 0
+    assert {r.levelno for r in caplog.records if "could not delete" in r.message} == {
+        logging.WARNING
+    }
+    await _queue(("s3", "a"), ("s3", "b"))
+    async with db.SessionLocal() as session:
+        await session.execute(update(BlobDelete).values(created_at=_later(days=-2)))
+        await session.commit()
+    caplog.clear()
+    assert await run_due_blob_deletes(now=_later(hours=1)) == 2
+    assert store.deleted == ["a", "b"]
+    assert await _queued() == {"stuck0", "stuck1", "stuck2"}
+    # Still there a day after its row went: an error, naming the file.
+    errors = [r.getMessage() for r in caplog.records if r.levelno == logging.ERROR]
+    assert sorted(m.split()[6] for m in errors) == ["s3:stuck0", "s3:stuck1", "s3:stuck2"]
+
+
+async def test_a_backend_no_longer_configured_keeps_its_files_queued(client, blob_root):
+    """Neither the deleted row nor another backend's files wait for it."""
+    from app.services.meal_photo import prune_orphan_meal_photos
+
+    _, family, member = await _ctx(client, "blob-gone-backend@example.com")
+    async with db.SessionLocal() as session:
+        session.add_all(
+            MealPhoto(
+                family_id=uuid.UUID(family),
+                member_id=uuid.UUID(member),
+                logged_on=datetime.date(2026, 10, 4),
+                image_storage_backend=backend,
+                image_storage_ref=f"{family}/{backend}{n}.bin",
+            )
+            for backend in ("s3", "fs")
+            for n in range(4)
+        )
+        await session.commit()
+        assert await prune_orphan_meal_photos(session, older_than_hours=-1) == 8
+        await session.commit()
+        assert not await session.scalar(select(func.count(MealPhoto.id)))
+    assert await run_due_blob_deletes() == 4
+    assert await _queued() == {f"{family}/s3{n}.bin" for n in range(4)}
+
+
+async def test_a_delete_whose_commit_answer_is_lost_still_deletes_the_file(
+    client, blob_root, monkeypatch
 ):
     token, family, member = await _ctx(client, "blob-unknown-delete@example.com")
     ref = f"{family}/unknown.bin"
@@ -266,25 +253,26 @@ async def test_a_delete_with_an_unknown_outcome_names_its_file(
     monkeypatch.setattr(RootTransaction, "_do_commit", losing_commit)
     gone = await client.delete(f"/families/{family}/documents/{document}", headers=_auth(token))
     assert gone.status_code == 500
-    assert f"fs:{ref} may be unreferenced" in caplog.text
+    assert await run_due_blob_deletes() == 1
+    assert not (blob_root / ref).exists()
 
 
-async def test_a_store_that_is_down_does_not_stop_another_stores_deletes(monkeypatch):
-    monkeypatch.setattr(blob_mutation, "_RETRY_PAUSES_S", ())
-    deleted = []
+async def test_erasing_the_family_keeps_a_queued_delete():
+    """The sweep takes every table with a family_id; the queue must not be one of them."""
+    from app.services.erasure.sweep import erase_tables
 
-    class Store:
-        def __init__(self, backend):
-            self.backend = backend
+    assert BlobDelete.__table__ not in erase_tables()
 
-        async def delete(self, ref):
-            if self.backend == "s3":
-                raise OSError("store is down")
-            deleted.append(ref)
 
-    s3, fs = Store("s3"), Store("fs")
-    await blob_mutation._delete_all([*((s3, f"old{n}") for n in range(4)), (fs, "a"), (fs, "b")])
-    assert deleted == ["a", "b"]
+@pytest.mark.pg
+async def test_two_workers_never_take_the_same_file(pg_client, monkeypatch):
+    prefix = uuid.uuid4().hex
+    await _queue(*(("s3", f"{prefix}/{n}") for n in range(250)))
+    store = _Store(monkeypatch)
+    await asyncio.gather(run_due_blob_deletes(), run_due_blob_deletes())
+    mine = [ref for ref in store.tried if ref.startswith(prefix)]
+    assert len(mine) == len(set(mine)) == 250
+    assert not {ref for ref in await _queued() if ref.startswith(prefix)}
 
 
 @pytest.mark.parametrize("kind", ["document", "route", "meal_photo"])
@@ -328,53 +316,8 @@ async def test_the_file_follows_the_transaction_that_deletes_its_row(
         await session.flush()
         assert (blob_root / ref).exists()
         await (session.commit() if commits else session.rollback())
-    await drain_scheduled_settlements()
+    await run_due_blob_deletes()
     assert (blob_root / ref).exists() is not commits
-
-
-async def test_a_stopping_server_names_the_files_it_leaves(client, blob_root, monkeypatch, caplog):
-    token, family, member = await _ctx(client, "blob-stop@example.com")
-    collection = await _add_collection(family, member, 3)
-    monkeypatch.setattr(blob_mutation, "_SETTLE_WAIT_S", 0.05)
-    _HangingDelete(monkeypatch)
-    gone = await client.delete(
-        f"/families/{family}/collections/{collection}?delete_documents=true", headers=_auth(token)
-    )
-    assert gone.status_code == 204, gone.text
-    await drain_scheduled_settlements(timeout=0.05)
-    for n in range(3):
-        assert f"fs:{family}/{n}.bin" in caplog.text
-
-
-async def test_a_backend_no_longer_configured_does_not_keep_the_row(
-    client, blob_root, monkeypatch, caplog
-):
-    from app.services.meal_photo import prune_orphan_meal_photos
-
-    monkeypatch.setattr(blob_mutation, "_RETRY_PAUSES_S", ())
-    _, family, member = await _ctx(client, "blob-gone-backend@example.com")
-    async with db.SessionLocal() as session:
-        session.add_all(
-            MealPhoto(
-                family_id=uuid.UUID(family),
-                member_id=uuid.UUID(member),
-                logged_on=datetime.date(2026, 10, 4),
-                image_storage_backend=backend,
-                image_storage_ref=f"{family}/{backend}.bin",
-            )
-            for backend in ("s3", "fs")
-        )
-        await session.commit()
-        assert await prune_orphan_meal_photos(session, older_than_hours=-1) == 2
-        await session.rollback()
-        await drain_scheduled_settlements()
-        # The rows still name both files: nothing may call them unreferenced.
-        assert "s3.bin" not in caplog.text
-        assert await prune_orphan_meal_photos(session, older_than_hours=-1) == 2
-        await session.commit()
-        assert not await session.scalar(select(func.count(MealPhoto.id)))
-    await drain_scheduled_settlements()
-    assert f"s3:{family}/s3.bin" in caplog.text
 
 
 def _client_config(monkeypatch):

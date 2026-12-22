@@ -112,7 +112,6 @@ from app.services.email import (
 )
 from app.services.extract import CandidateResult
 from app.services.feature_flags import PolicyAction, PolicyActor, require_target_policy
-from app.services.file_scan import commit_and_purge
 from app.services.idempotency import Replayed, form_endpoint, reserve
 from app.services.link_revoke import link_revoke_rights, may_revoke_link, require_link_revoker
 from app.services.malware import MalwareScanner, get_scanner
@@ -416,7 +415,7 @@ async def upload_document(
             documents[0].display_name = custom_name
     await _dispatch_stored(session, dispatcher, scanner, documents, scan_status, private)
     # Commit before announcing, so any client that refetches sees the new rows.
-    await commit_and_purge(session)
+    await commit_and_run_followups(session)
     await publish_change(redis, family_id, "documents")
     return [_to_out(d, []) for d in documents]
 
@@ -625,7 +624,7 @@ async def upload_collection(
     if reservation is not None:
         reservation.resource_id = collection.id
     await _dispatch_stored(session, dispatcher, scanner, documents, scan_status, private)
-    await commit_and_purge(session)
+    await commit_and_run_followups(session)
     await publish_change(redis, family_id, "documents")
     return _collection_out(collection, len(documents), [_to_out(d, []) for d in documents])
 

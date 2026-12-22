@@ -2436,9 +2436,13 @@ route; create/PUT/file import/connectors all converge). The four size columns ca
 checks. External blobs go through `app/services/blob_mutation.py`: a
 new ref is `stage_blob`-ed (deleted again on rollback; a commit that raised may still have
 landed, so then a background check under the family lock deletes it only when its row is not
-there, and keeps it when that can't be read) and a replaced old ref is
-`defer_blob_delete`-d (deleted only after the root commit); `get_session` (and the test
-override) call `settle_blob_writes`. Connector sync turns a storage refusal into the
+there, and keeps it when that can't be read); `get_session` (and the test override) call
+`settle_blob_writes`. The old ref of a replaced or deleted row is `defer_blob_delete`-d: a
+`blob_deletes` row in the caller's transaction, which the minute cron `blob_delete_sweep`
+works off (`run_due_blob_deletes`: file first, then the row, retried up to hourly without end).
+Never call `store.delete` for a committed ref yourself: a store outage would leave the file. The
+table has no `family_id`, so erasing a family keeps its queued deletes; the erasure sweep queues
+its own files as side effects of the request. Connector sync turns a storage refusal into the
 retryable `<kind>:quota` failure (savepoint rolled back, nothing counted, cursor held).
 Aggregate imports are all-or-nothing on what they WRITE: `quota_baseline` freezes the
 family first and `admit_import_growth` admits the created people and stored bytes after the
@@ -4596,8 +4600,8 @@ Forward-to-ingest: each login gets a private address; forwarded mail waits in an
       publishes `insurance-claims`/`medical-expenses`/`supplements` when it wrote them.
   - `dispatcher.parse_document` is called **before** the commit, because the job row rides the
     transaction.
-  - Raw/summary pointers are cleared inside the transaction, then `purge_inbound_blobs` drains
-    external refs best-effort **after commit**, never before. Private `.ics` parts file as opaque
+  - Raw/summary pointers are cleared inside the transaction, which also queues the external file
+    (`defer_blob_delete`). Private `.ics` parts file as opaque
     documents with `exclude_from_processing`; non-private `.ics` parts become proposals.
   - Password-needed parts accept an optional filing password; missing passwords preserve the
     protected file, while an incorrect password returns 422 `password_incorrect`.

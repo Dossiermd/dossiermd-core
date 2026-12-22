@@ -377,9 +377,9 @@ async def load_document_blob(session: AsyncSession, document: Document) -> bytes
 
 def delete_document_blob(session: AsyncSession, document: Document) -> None:
     """Delete a document's external blob once the transaction deleting its row commits."""
-    from app.services.blob_mutation import defer_row_blob_delete
+    from app.services.blob_mutation import defer_blob_delete
 
-    defer_row_blob_delete(session, backend=document.storage_backend, ref=document.storage_ref)
+    defer_blob_delete(session, backend=document.storage_backend, ref=document.storage_ref)
 
 
 async def parse_document_isolated(

@@ -206,9 +206,9 @@ async def read_meal_photo(
 
 def _delete_photo_blob(session: AsyncSession, photo: MealPhoto) -> None:
     """Delete the stored object once the transaction deleting its row commits."""
-    from app.services.blob_mutation import defer_row_blob_delete
+    from app.services.blob_mutation import defer_blob_delete
 
-    defer_row_blob_delete(session, backend=photo.image_storage_backend, ref=photo.image_storage_ref)
+    defer_blob_delete(session, backend=photo.image_storage_backend, ref=photo.image_storage_ref)
 
 
 async def delete_meal_photo(session: AsyncSession, photo: MealPhoto, principal: Principal) -> None:

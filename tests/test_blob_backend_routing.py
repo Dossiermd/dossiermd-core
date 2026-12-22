@@ -7,7 +7,7 @@ import pytest
 
 import app.db as db
 from app.services import blob_mutation, documents, export_jobs, photo
-from app.services.blob_mutation import drain_scheduled_settlements
+from app.services.blob_mutation import run_due_blob_deletes
 
 
 class _Store:
@@ -36,7 +36,7 @@ def calls(monkeypatch):
     return seen
 
 
-async def test_documents_read_and_delete_on_their_recorded_backend(calls):
+async def test_documents_read_and_delete_on_their_recorded_backend(client, calls):
     doc = SimpleNamespace(file_available=True, storage_backend="fs", storage_ref="fam/doc")
     assert await documents.load_document_blob(None, doc) == b"ciphertext"
     async with db.SessionLocal() as session:
@@ -44,7 +44,7 @@ async def test_documents_read_and_delete_on_their_recorded_backend(calls):
         documents.delete_document_blob(session, doc)
         assert calls == [("get", "fs", "fam/doc")]  # never before the commit
         await session.commit()
-    await drain_scheduled_settlements()
+    await run_due_blob_deletes()
     assert calls == [("get", "fs", "fam/doc"), ("delete", "fs", "fam/doc")]
 
 

@@ -266,6 +266,7 @@ _TABLES = [
     "idempotency_keys",
     "erasure_requests",
     "erasure_side_effects",
+    "blob_deletes",
     "erasure_ledger_entries",
     "erasure_ledger_checkpoints",
     "restore_replays",

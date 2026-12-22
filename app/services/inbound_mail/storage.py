@@ -124,11 +124,7 @@ async def decrypt_raw(
 
 
 async def delete_blob_ref(ref: str | None) -> None:
-    """Best-effort cleanup of a new rolled-back ref or an old ref AFTER commit.
-
-    Callers must capture old refs before delete_raw, commit the cleared DB pointers,
-    and only then delete those refs. Physical deletion cannot be rolled back.
-    """
+    """Best-effort cleanup of a new ref whose row never committed."""
     if not ref:
         return
     try:
@@ -138,7 +134,7 @@ async def delete_blob_ref(ref: str | None) -> None:
 
 
 async def delete_raw(msg: InboundMessage) -> None:
-    """Clear raw DB pointers only; caller deletes the captured old ref AFTER commit.
+    """Clear raw DB pointers only; the caller queues the old ref for deletion.
 
     On rollback the existing ciphertext remains readable. This helper never deletes
     blob-store bytes because it cannot know whether the caller will commit.

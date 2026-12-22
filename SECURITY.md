@@ -1359,7 +1359,9 @@ Automatic processing requires the confirmed-sender/DKIM policy below; filing req
   the pending-cap check and commit; finalisation fences item/job changes, and document parsers
   refresh keys under the same lock. An uncertain receive commit deletes a new blob only after
   an independent read proves it unreferenced. Filing/discard/30-day expiry clears raw/summary
-  pointers transactionally; external encrypted blobs are deleted best-effort **after commit**.
+  pointers and queues the external encrypted file (`blob_deletes`) in one transaction; the
+  worker deletes it after the commit and retries until it is gone. This holds for every file whose
+  row is deleted or replaced.
   Dedup tombstones remain 30 more days. Account close disables the address and purges open
   shared-family mail to tombstones; sole-login families are erased after password/TOTP
   re-authentication as applicable. `POST /families/{id}/erase` collects inbound refs before

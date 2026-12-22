@@ -11566,7 +11566,6 @@
             "decrypt",
             [
               "app.api.members.delete_member_photo",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.ai_queue.process_next_ai_job",
@@ -11580,7 +11579,6 @@
             "decrypt",
             [
               "app.api.members.delete_member_photo",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.ai_queue.process_next_ai_job",
@@ -11594,7 +11592,6 @@
             "decrypt",
             [
               "app.api.members.delete_member_photo",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.ai_queue.process_next_ai_job",
@@ -11607,7 +11604,6 @@
             "decrypt",
             [
               "app.api.members.delete_member_photo",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.ai_queue.process_next_ai_job",
@@ -11621,7 +11617,6 @@
             "decrypt",
             [
               "app.api.members.delete_member_photo",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.ai_queue.process_next_ai_job",
@@ -11635,7 +11630,6 @@
             "decrypt",
             [
               "app.api.members.delete_member_photo",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.ai_queue.process_next_ai_job",
@@ -11649,7 +11643,6 @@
             "decrypt",
             [
               "app.api.members.delete_member_photo",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.ai_queue.process_next_ai_job",
@@ -11664,7 +11657,6 @@
             "decrypt",
             [
               "app.api.members.delete_member_photo",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.export_jobs.run_export_job",
@@ -11676,7 +11668,6 @@
             "decrypt",
             [
               "app.api.members.delete_member_photo",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.export_jobs.run_export_job",
@@ -11690,7 +11681,6 @@
             "decrypt",
             [
               "app.api.members.delete_member_photo",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.export_jobs.run_export_job",
@@ -11703,7 +11693,6 @@
             "decrypt",
             [
               "app.api.members.delete_member_photo",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.export_jobs.run_export_job",
@@ -11716,7 +11705,6 @@
             "decrypt",
             [
               "app.api.members.delete_member_photo",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.export_jobs.run_export_job",
@@ -11730,7 +11718,6 @@
             "decrypt",
             [
               "app.api.members.delete_member_photo",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.export_jobs.run_export_job",
@@ -11744,7 +11731,6 @@
             "decrypt",
             [
               "app.api.members.delete_member_photo",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.export_jobs.run_export_job",
@@ -11759,7 +11745,6 @@
             "decrypt",
             [
               "app.api.members.delete_member_photo",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.export_jobs.run_export_job",
@@ -11774,7 +11759,6 @@
             "decrypt",
             [
               "app.api.members.delete_member_photo",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.export_jobs.run_export_job",
@@ -11788,7 +11772,6 @@
             "decrypt",
             [
               "app.api.members.delete_member_photo",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.export_jobs.run_export_job",
@@ -11801,7 +11784,6 @@
             "decrypt",
             [
               "app.api.members.delete_member_photo",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.export_jobs.run_export_job",
@@ -11813,7 +11795,6 @@
             "decrypt",
             [
               "app.api.members.delete_member_photo",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.file_scan.scan_stored_file",
@@ -11826,7 +11807,6 @@
             "decrypt",
             [
               "app.api.members.delete_member_photo",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.file_scan.scan_stored_file",
@@ -11839,7 +11819,6 @@
             "decrypt",
             [
               "app.api.members.delete_member_photo",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.propagation.propagate_record",
@@ -11852,7 +11831,6 @@
             "decrypt",
             [
               "app.api.members.delete_member_photo",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.tasks.run_record_share_refresh",
@@ -11864,7 +11842,6 @@
             "parser",
             [
               "app.api.members.delete_member_photo",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.ai_queue.process_next_ai_job",
@@ -11878,7 +11855,6 @@
             "parser",
             [
               "app.api.members.delete_member_photo",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.ai_queue.process_next_ai_job",
@@ -11893,7 +11869,6 @@
             "parser",
             [
               "app.api.members.delete_member_photo",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.ai_queue.process_next_ai_job",
@@ -11907,7 +11882,6 @@
             "parser",
             [
               "app.api.members.delete_member_photo",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.ai_queue.process_next_ai_job",
@@ -11920,7 +11894,6 @@
             "parser",
             [
               "app.api.members.delete_member_photo",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.ai_queue.process_next_ai_job",
@@ -11934,7 +11907,6 @@
             "parser",
             [
               "app.api.members.delete_member_photo",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.ai_queue.process_next_ai_job",
@@ -12016,9 +11988,9 @@
         "direct_calls": [
           "app.api.members._lock_member_for_photo",
           "app.realtime.publish_change",
-          "app.services.file_scan.commit_and_purge",
           "app.services.measurement.require_keys_to_replace",
-          "app.services.photo.clear_member_photo"
+          "app.services.photo.clear_member_photo",
+          "app.tasks.commit_and_run_followups"
         ],
         "endpoint": "app.api.members.delete_member_photo",
         "key": {
@@ -12190,7 +12162,6 @@
               "arguments": [],
               "call_chain": [
                 "app.api.members.delete_member_photo",
-                "app.services.file_scan.commit_and_purge",
                 "app.tasks.commit_and_run_followups",
                 "app.tasks.run_committed_followups",
                 "app.services.ai_queue.process_next_ai_job",
@@ -12215,7 +12186,6 @@
               "arguments": [],
               "call_chain": [
                 "app.api.members.delete_member_photo",
-                "app.services.file_scan.commit_and_purge",
                 "app.tasks.commit_and_run_followups",
                 "app.tasks.run_committed_followups",
                 "app.services.ai_queue.process_next_ai_job",
@@ -94187,7 +94157,6 @@
             [
               "app.api.v1.documents.upload_document",
               "app.api.documents.upload_document",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.ai_queue.process_next_ai_job",
@@ -94202,7 +94171,6 @@
             [
               "app.api.v1.documents.upload_document",
               "app.api.documents.upload_document",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.ai_queue.process_next_ai_job",
@@ -94217,7 +94185,6 @@
             [
               "app.api.v1.documents.upload_document",
               "app.api.documents.upload_document",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.ai_queue.process_next_ai_job",
@@ -94231,7 +94198,6 @@
             [
               "app.api.v1.documents.upload_document",
               "app.api.documents.upload_document",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.ai_queue.process_next_ai_job",
@@ -94246,7 +94212,6 @@
             [
               "app.api.v1.documents.upload_document",
               "app.api.documents.upload_document",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.ai_queue.process_next_ai_job",
@@ -94261,7 +94226,6 @@
             [
               "app.api.v1.documents.upload_document",
               "app.api.documents.upload_document",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.ai_queue.process_next_ai_job",
@@ -94276,7 +94240,6 @@
             [
               "app.api.v1.documents.upload_document",
               "app.api.documents.upload_document",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.ai_queue.process_next_ai_job",
@@ -94292,7 +94255,6 @@
             [
               "app.api.v1.documents.upload_document",
               "app.api.documents.upload_document",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.export_jobs.run_export_job",
@@ -94305,7 +94267,6 @@
             [
               "app.api.v1.documents.upload_document",
               "app.api.documents.upload_document",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.export_jobs.run_export_job",
@@ -94320,7 +94281,6 @@
             [
               "app.api.v1.documents.upload_document",
               "app.api.documents.upload_document",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.export_jobs.run_export_job",
@@ -94334,7 +94294,6 @@
             [
               "app.api.v1.documents.upload_document",
               "app.api.documents.upload_document",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.export_jobs.run_export_job",
@@ -94348,7 +94307,6 @@
             [
               "app.api.v1.documents.upload_document",
               "app.api.documents.upload_document",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.export_jobs.run_export_job",
@@ -94363,7 +94321,6 @@
             [
               "app.api.v1.documents.upload_document",
               "app.api.documents.upload_document",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.export_jobs.run_export_job",
@@ -94378,7 +94335,6 @@
             [
               "app.api.v1.documents.upload_document",
               "app.api.documents.upload_document",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.export_jobs.run_export_job",
@@ -94394,7 +94350,6 @@
             [
               "app.api.v1.documents.upload_document",
               "app.api.documents.upload_document",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.export_jobs.run_export_job",
@@ -94410,7 +94365,6 @@
             [
               "app.api.v1.documents.upload_document",
               "app.api.documents.upload_document",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.export_jobs.run_export_job",
@@ -94425,7 +94379,6 @@
             [
               "app.api.v1.documents.upload_document",
               "app.api.documents.upload_document",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.export_jobs.run_export_job",
@@ -94439,7 +94392,6 @@
             [
               "app.api.v1.documents.upload_document",
               "app.api.documents.upload_document",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.export_jobs.run_export_job",
@@ -94452,7 +94404,6 @@
             [
               "app.api.v1.documents.upload_document",
               "app.api.documents.upload_document",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.file_scan.scan_stored_file",
@@ -94466,7 +94417,6 @@
             [
               "app.api.v1.documents.upload_document",
               "app.api.documents.upload_document",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.file_scan.scan_stored_file",
@@ -94480,7 +94430,6 @@
             [
               "app.api.v1.documents.upload_document",
               "app.api.documents.upload_document",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.propagation.propagate_record",
@@ -94494,7 +94443,6 @@
             [
               "app.api.v1.documents.upload_document",
               "app.api.documents.upload_document",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.tasks.run_record_share_refresh",
@@ -94515,7 +94463,6 @@
             [
               "app.api.v1.documents.upload_document",
               "app.api.documents.upload_document",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.ai_queue.process_next_ai_job",
@@ -94530,7 +94477,6 @@
             [
               "app.api.v1.documents.upload_document",
               "app.api.documents.upload_document",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.ai_queue.process_next_ai_job",
@@ -94546,7 +94492,6 @@
             [
               "app.api.v1.documents.upload_document",
               "app.api.documents.upload_document",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.ai_queue.process_next_ai_job",
@@ -94561,7 +94506,6 @@
             [
               "app.api.v1.documents.upload_document",
               "app.api.documents.upload_document",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.ai_queue.process_next_ai_job",
@@ -94575,7 +94519,6 @@
             [
               "app.api.v1.documents.upload_document",
               "app.api.documents.upload_document",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.ai_queue.process_next_ai_job",
@@ -94590,7 +94533,6 @@
             [
               "app.api.v1.documents.upload_document",
               "app.api.documents.upload_document",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.ai_queue.process_next_ai_job",
@@ -120259,7 +120201,6 @@
             "decrypt",
             [
               "app.api.documents.upload_collection",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.ai_queue.process_next_ai_job",
@@ -120273,7 +120214,6 @@
             "decrypt",
             [
               "app.api.documents.upload_collection",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.ai_queue.process_next_ai_job",
@@ -120287,7 +120227,6 @@
             "decrypt",
             [
               "app.api.documents.upload_collection",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.ai_queue.process_next_ai_job",
@@ -120300,7 +120239,6 @@
             "decrypt",
             [
               "app.api.documents.upload_collection",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.ai_queue.process_next_ai_job",
@@ -120314,7 +120252,6 @@
             "decrypt",
             [
               "app.api.documents.upload_collection",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.ai_queue.process_next_ai_job",
@@ -120328,7 +120265,6 @@
             "decrypt",
             [
               "app.api.documents.upload_collection",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.ai_queue.process_next_ai_job",
@@ -120342,7 +120278,6 @@
             "decrypt",
             [
               "app.api.documents.upload_collection",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.ai_queue.process_next_ai_job",
@@ -120357,7 +120292,6 @@
             "decrypt",
             [
               "app.api.documents.upload_collection",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.export_jobs.run_export_job",
@@ -120369,7 +120303,6 @@
             "decrypt",
             [
               "app.api.documents.upload_collection",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.export_jobs.run_export_job",
@@ -120383,7 +120316,6 @@
             "decrypt",
             [
               "app.api.documents.upload_collection",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.export_jobs.run_export_job",
@@ -120396,7 +120328,6 @@
             "decrypt",
             [
               "app.api.documents.upload_collection",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.export_jobs.run_export_job",
@@ -120409,7 +120340,6 @@
             "decrypt",
             [
               "app.api.documents.upload_collection",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.export_jobs.run_export_job",
@@ -120423,7 +120353,6 @@
             "decrypt",
             [
               "app.api.documents.upload_collection",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.export_jobs.run_export_job",
@@ -120437,7 +120366,6 @@
             "decrypt",
             [
               "app.api.documents.upload_collection",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.export_jobs.run_export_job",
@@ -120452,7 +120380,6 @@
             "decrypt",
             [
               "app.api.documents.upload_collection",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.export_jobs.run_export_job",
@@ -120467,7 +120394,6 @@
             "decrypt",
             [
               "app.api.documents.upload_collection",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.export_jobs.run_export_job",
@@ -120481,7 +120407,6 @@
             "decrypt",
             [
               "app.api.documents.upload_collection",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.export_jobs.run_export_job",
@@ -120494,7 +120419,6 @@
             "decrypt",
             [
               "app.api.documents.upload_collection",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.export_jobs.run_export_job",
@@ -120506,7 +120430,6 @@
             "decrypt",
             [
               "app.api.documents.upload_collection",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.file_scan.scan_stored_file",
@@ -120519,7 +120442,6 @@
             "decrypt",
             [
               "app.api.documents.upload_collection",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.file_scan.scan_stored_file",
@@ -120532,7 +120454,6 @@
             "decrypt",
             [
               "app.api.documents.upload_collection",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.propagation.propagate_record",
@@ -120545,7 +120466,6 @@
             "decrypt",
             [
               "app.api.documents.upload_collection",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.tasks.run_record_share_refresh",
@@ -120564,7 +120484,6 @@
             "parser",
             [
               "app.api.documents.upload_collection",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.ai_queue.process_next_ai_job",
@@ -120578,7 +120497,6 @@
             "parser",
             [
               "app.api.documents.upload_collection",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.ai_queue.process_next_ai_job",
@@ -120593,7 +120511,6 @@
             "parser",
             [
               "app.api.documents.upload_collection",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.ai_queue.process_next_ai_job",
@@ -120607,7 +120524,6 @@
             "parser",
             [
               "app.api.documents.upload_collection",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.ai_queue.process_next_ai_job",
@@ -120620,7 +120536,6 @@
             "parser",
             [
               "app.api.documents.upload_collection",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.ai_queue.process_next_ai_job",
@@ -120634,7 +120549,6 @@
             "parser",
             [
               "app.api.documents.upload_collection",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.ai_queue.process_next_ai_job",
@@ -120750,7 +120664,6 @@
           "app.services.documents.prepare_upload_isolated",
           "app.services.documents.prepared_upload_files",
           "app.services.documents.store_documents",
-          "app.services.file_scan.commit_and_purge",
           "app.services.idempotency.form_endpoint",
           "app.services.idempotency.reserve",
           "app.services.members.get_member",
@@ -120760,6 +120673,7 @@
           "app.services.scan_state.initial_scan_status",
           "app.services.upload_authority.recheck_upload_authority",
           "app.services.upload_authority.release_upload_authority",
+          "app.tasks.commit_and_run_followups",
           "parser_runner.contract.ParserFailure",
           "parser_runner.contract.UploadPart"
         ],
@@ -122338,7 +122252,6 @@
             "decrypt",
             [
               "app.api.documents.upload_document",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.ai_queue.process_next_ai_job",
@@ -122352,7 +122265,6 @@
             "decrypt",
             [
               "app.api.documents.upload_document",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.ai_queue.process_next_ai_job",
@@ -122366,7 +122278,6 @@
             "decrypt",
             [
               "app.api.documents.upload_document",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.ai_queue.process_next_ai_job",
@@ -122379,7 +122290,6 @@
             "decrypt",
             [
               "app.api.documents.upload_document",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.ai_queue.process_next_ai_job",
@@ -122393,7 +122303,6 @@
             "decrypt",
             [
               "app.api.documents.upload_document",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.ai_queue.process_next_ai_job",
@@ -122407,7 +122316,6 @@
             "decrypt",
             [
               "app.api.documents.upload_document",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.ai_queue.process_next_ai_job",
@@ -122421,7 +122329,6 @@
             "decrypt",
             [
               "app.api.documents.upload_document",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.ai_queue.process_next_ai_job",
@@ -122436,7 +122343,6 @@
             "decrypt",
             [
               "app.api.documents.upload_document",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.export_jobs.run_export_job",
@@ -122448,7 +122354,6 @@
             "decrypt",
             [
               "app.api.documents.upload_document",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.export_jobs.run_export_job",
@@ -122462,7 +122367,6 @@
             "decrypt",
             [
               "app.api.documents.upload_document",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.export_jobs.run_export_job",
@@ -122475,7 +122379,6 @@
             "decrypt",
             [
               "app.api.documents.upload_document",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.export_jobs.run_export_job",
@@ -122488,7 +122391,6 @@
             "decrypt",
             [
               "app.api.documents.upload_document",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.export_jobs.run_export_job",
@@ -122502,7 +122404,6 @@
             "decrypt",
             [
               "app.api.documents.upload_document",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.export_jobs.run_export_job",
@@ -122516,7 +122417,6 @@
             "decrypt",
             [
               "app.api.documents.upload_document",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.export_jobs.run_export_job",
@@ -122531,7 +122431,6 @@
             "decrypt",
             [
               "app.api.documents.upload_document",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.export_jobs.run_export_job",
@@ -122546,7 +122445,6 @@
             "decrypt",
             [
               "app.api.documents.upload_document",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.export_jobs.run_export_job",
@@ -122560,7 +122458,6 @@
             "decrypt",
             [
               "app.api.documents.upload_document",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.export_jobs.run_export_job",
@@ -122573,7 +122470,6 @@
             "decrypt",
             [
               "app.api.documents.upload_document",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.export_jobs.run_export_job",
@@ -122585,7 +122481,6 @@
             "decrypt",
             [
               "app.api.documents.upload_document",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.file_scan.scan_stored_file",
@@ -122598,7 +122493,6 @@
             "decrypt",
             [
               "app.api.documents.upload_document",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.file_scan.scan_stored_file",
@@ -122611,7 +122505,6 @@
             "decrypt",
             [
               "app.api.documents.upload_document",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.propagation.propagate_record",
@@ -122624,7 +122517,6 @@
             "decrypt",
             [
               "app.api.documents.upload_document",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.tasks.run_record_share_refresh",
@@ -122643,7 +122535,6 @@
             "parser",
             [
               "app.api.documents.upload_document",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.ai_queue.process_next_ai_job",
@@ -122657,7 +122548,6 @@
             "parser",
             [
               "app.api.documents.upload_document",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.ai_queue.process_next_ai_job",
@@ -122672,7 +122562,6 @@
             "parser",
             [
               "app.api.documents.upload_document",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.ai_queue.process_next_ai_job",
@@ -122686,7 +122575,6 @@
             "parser",
             [
               "app.api.documents.upload_document",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.ai_queue.process_next_ai_job",
@@ -122699,7 +122587,6 @@
             "parser",
             [
               "app.api.documents.upload_document",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.ai_queue.process_next_ai_job",
@@ -122713,7 +122600,6 @@
             "parser",
             [
               "app.api.documents.upload_document",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.ai_queue.process_next_ai_job",
@@ -122829,7 +122715,6 @@
           "app.services.documents.prepare_upload_isolated",
           "app.services.documents.prepared_upload_files",
           "app.services.documents.store_documents",
-          "app.services.file_scan.commit_and_purge",
           "app.services.idempotency.form_endpoint",
           "app.services.idempotency.reserve",
           "app.services.members.get_member",
@@ -122839,6 +122724,7 @@
           "app.services.scan_state.initial_scan_status",
           "app.services.upload_authority.recheck_upload_authority",
           "app.services.upload_authority.release_upload_authority",
+          "app.tasks.commit_and_run_followups",
           "parser_runner.contract.ParserFailure",
           "parser_runner.contract.UploadPart"
         ],
@@ -132134,8 +132020,7 @@
         ],
         "direct_calls": [
           "app.realtime.publish_change",
-          "app.services.inbound_mail.actions.discard_item",
-          "app.services.inbound_mail.actions.purge_inbound_blobs"
+          "app.services.inbound_mail.actions.discard_item"
         ],
         "endpoint": "app.api.inbox.discard_inbox_item",
         "key": {
@@ -132918,7 +132803,6 @@
         ],
         "direct_calls": [
           "app.realtime.publish_change",
-          "app.services.inbound_mail.actions.purge_inbound_blobs",
           "app.services.inbound_mail.filing.file_item",
           "app.tasks.commit_and_run_followups"
         ],
@@ -166100,7 +165984,14 @@
             "decrypt",
             [
               "app.api.members.upload_member_photo",
-              "app.services.file_scan.commit_and_purge",
+              "app.services.photo.set_member_photo",
+              "app.security.boundary.open_family_cipher"
+            ]
+          ],
+          [
+            "decrypt",
+            [
+              "app.api.members.upload_member_photo",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.ai_queue.process_next_ai_job",
@@ -166114,7 +166005,6 @@
             "decrypt",
             [
               "app.api.members.upload_member_photo",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.ai_queue.process_next_ai_job",
@@ -166128,7 +166018,6 @@
             "decrypt",
             [
               "app.api.members.upload_member_photo",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.ai_queue.process_next_ai_job",
@@ -166141,7 +166030,6 @@
             "decrypt",
             [
               "app.api.members.upload_member_photo",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.ai_queue.process_next_ai_job",
@@ -166155,7 +166043,6 @@
             "decrypt",
             [
               "app.api.members.upload_member_photo",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.ai_queue.process_next_ai_job",
@@ -166169,7 +166056,6 @@
             "decrypt",
             [
               "app.api.members.upload_member_photo",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.ai_queue.process_next_ai_job",
@@ -166183,7 +166069,6 @@
             "decrypt",
             [
               "app.api.members.upload_member_photo",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.ai_queue.process_next_ai_job",
@@ -166198,7 +166083,6 @@
             "decrypt",
             [
               "app.api.members.upload_member_photo",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.export_jobs.run_export_job",
@@ -166210,7 +166094,6 @@
             "decrypt",
             [
               "app.api.members.upload_member_photo",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.export_jobs.run_export_job",
@@ -166224,7 +166107,6 @@
             "decrypt",
             [
               "app.api.members.upload_member_photo",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.export_jobs.run_export_job",
@@ -166237,7 +166119,6 @@
             "decrypt",
             [
               "app.api.members.upload_member_photo",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.export_jobs.run_export_job",
@@ -166250,7 +166131,6 @@
             "decrypt",
             [
               "app.api.members.upload_member_photo",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.export_jobs.run_export_job",
@@ -166264,7 +166144,6 @@
             "decrypt",
             [
               "app.api.members.upload_member_photo",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.export_jobs.run_export_job",
@@ -166278,7 +166157,6 @@
             "decrypt",
             [
               "app.api.members.upload_member_photo",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.export_jobs.run_export_job",
@@ -166293,7 +166171,6 @@
             "decrypt",
             [
               "app.api.members.upload_member_photo",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.export_jobs.run_export_job",
@@ -166308,7 +166185,6 @@
             "decrypt",
             [
               "app.api.members.upload_member_photo",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.export_jobs.run_export_job",
@@ -166322,7 +166198,6 @@
             "decrypt",
             [
               "app.api.members.upload_member_photo",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.export_jobs.run_export_job",
@@ -166335,7 +166210,6 @@
             "decrypt",
             [
               "app.api.members.upload_member_photo",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.export_jobs.run_export_job",
@@ -166347,7 +166221,6 @@
             "decrypt",
             [
               "app.api.members.upload_member_photo",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.file_scan.scan_stored_file",
@@ -166360,7 +166233,6 @@
             "decrypt",
             [
               "app.api.members.upload_member_photo",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.file_scan.scan_stored_file",
@@ -166373,7 +166245,6 @@
             "decrypt",
             [
               "app.api.members.upload_member_photo",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.propagation.propagate_record",
@@ -166386,7 +166257,6 @@
             "decrypt",
             [
               "app.api.members.upload_member_photo",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.tasks.run_record_share_refresh",
@@ -166395,18 +166265,9 @@
             ]
           ],
           [
-            "decrypt",
-            [
-              "app.api.members.upload_member_photo",
-              "app.services.photo.set_member_photo",
-              "app.security.boundary.open_family_cipher"
-            ]
-          ],
-          [
             "parser",
             [
               "app.api.members.upload_member_photo",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.ai_queue.process_next_ai_job",
@@ -166420,7 +166281,6 @@
             "parser",
             [
               "app.api.members.upload_member_photo",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.ai_queue.process_next_ai_job",
@@ -166435,7 +166295,6 @@
             "parser",
             [
               "app.api.members.upload_member_photo",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.ai_queue.process_next_ai_job",
@@ -166449,7 +166308,6 @@
             "parser",
             [
               "app.api.members.upload_member_photo",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.ai_queue.process_next_ai_job",
@@ -166462,7 +166320,6 @@
             "parser",
             [
               "app.api.members.upload_member_photo",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.ai_queue.process_next_ai_job",
@@ -166476,7 +166333,6 @@
             "parser",
             [
               "app.api.members.upload_member_photo",
-              "app.services.file_scan.commit_and_purge",
               "app.tasks.commit_and_run_followups",
               "app.tasks.run_committed_followups",
               "app.services.ai_queue.process_next_ai_job",
@@ -166585,9 +166441,9 @@
           "app.realtime.publish_change",
           "app.schemas.quota.quota_responses",
           "app.services.file_safety.classify_file",
-          "app.services.file_scan.commit_and_purge",
           "app.services.photo.set_member_photo",
-          "app.services.quota.lock_family"
+          "app.services.quota.lock_family",
+          "app.tasks.commit_and_run_followups"
         ],
         "endpoint": "app.api.members.upload_member_photo",
         "key": {
@@ -166758,7 +166614,6 @@
               "arguments": [],
               "call_chain": [
                 "app.api.members.upload_member_photo",
-                "app.services.file_scan.commit_and_purge",
                 "app.tasks.commit_and_run_followups",
                 "app.tasks.run_committed_followups",
                 "app.services.ai_queue.process_next_ai_job",
@@ -166783,7 +166638,6 @@
               "arguments": [],
               "call_chain": [
                 "app.api.members.upload_member_photo",
-                "app.services.file_scan.commit_and_purge",
                 "app.tasks.commit_and_run_followups",
                 "app.tasks.run_committed_followups",
                 "app.services.ai_queue.process_next_ai_job",

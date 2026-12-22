@@ -28,6 +28,7 @@ from app import db
 from app.models.document import Document
 from app.models.exercise import WorkoutSession
 from app.models.family import FamilyMember
+from app.services.blob_mutation import run_due_blob_deletes
 from app.services.blobstore import (
     BACKEND_DB,
     BACKEND_FS,
@@ -185,6 +186,7 @@ async def test_document_fs_backend_roundtrip(client, tmp_path, monkeypatch):
     # Deleting the document removes the fs blob.
     gone = await client.delete(f"/families/{unit_id}/documents/{doc_id}", headers=_auth(token))
     assert gone.status_code == 204
+    await run_due_blob_deletes()
     assert not (tmp_path / ref).exists()
     _ = store  # keep the shared instance referenced
 
@@ -243,6 +245,7 @@ async def test_photo_fs_backend_roundtrip_and_delete(client, tmp_path, monkeypat
     # Delete via the API clears the fs blob (clear_member_photo is in the service we own).
     rm = await client.delete(f"/families/{unit_id}/members/{self_id}/photo", headers=_auth(token))
     assert rm.status_code == 204
+    await run_due_blob_deletes()
     assert not (tmp_path / ref).exists()
 
 
@@ -565,6 +568,7 @@ async def test_fs_delete_removes_files_via_api(client, tmp_path, monkeypatch):
     rm_ws = await client.delete(f"/families/{unit_id}/workout-sessions/{sid}", headers=_auth(token))
     assert rm_ws.status_code == 204
 
+    await run_due_blob_deletes()
     assert not (tmp_path / doc_ref).exists()
     assert not (tmp_path / route_ref).exists()
 
