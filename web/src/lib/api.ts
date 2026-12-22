@@ -1567,6 +1567,8 @@ export const api = {
     keys: { bundle: VaultKeyBundle; epoch: SignedGrantEpochWire },
   ) => {
     const path = `/families/${familyId}/key-change`;
+    // Before the seal, which is bound to the access token.
+    await freshAccessForChange();
     const tokens = browserSession.snapshot();
     if (!tokens) throw new NetworkError(SESSION_CHANGED);
     const newKeys = await sealNewFamilyKeys({ ...keys, bearerToken: tokens.access_token, method: "POST", path });

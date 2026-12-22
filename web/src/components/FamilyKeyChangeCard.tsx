@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { RecoveryReveal } from "@/components/RecoveryReveal";
 import { reauthErrorMessage, SecondFactorFields, useSecondFactor } from "@/components/ReauthFields";
 import { Button } from "@/components/ui/button";
@@ -12,13 +12,14 @@ import { Field } from "@/components/ui/label";
 import { SectionCard } from "@/components/ui/section";
 import { api, sessionIdentity } from "@/lib/api";
 import {
+  endedKeyChange,
   forgetKeyChange,
   KEY_CHANGE_COPY,
   KEY_CHANGE_FLAG,
+  KEY_CHANGE_POLL_MS,
   keyChangeFailure,
   pendingKeyChange,
   requestKeyChange,
-  settleKeyChange,
   subscribeKeyChange,
 } from "@/lib/familyKeyChange";
 import { useOptionalOperatorFlag } from "@/lib/featureFlags";
@@ -26,9 +27,7 @@ import { useUnitRole } from "@/lib/roles";
 import { useAuth } from "@/providers/AuthProvider";
 import { useUnit } from "@/providers/UnitProvider";
 
-const POLL_MS = 3000;
-
-function useKeyChangeState(poll = false) {
+function useKeyChangeState() {
   const { activeUnit } = useUnit();
   const { isOwner } = useUnitRole();
   const operatorFlag = useOptionalOperatorFlag();
@@ -41,7 +40,7 @@ function useKeyChangeState(poll = false) {
     enabled: on,
     refetchInterval: (query) => {
       const status = query.state.data?.attempt?.status;
-      return poll || status === "pending" || status === "running" ? POLL_MS : false;
+      return status === "pending" || status === "running" ? KEY_CHANGE_POLL_MS : false;
     },
   });
   return { on, familyId, queryKey, state };
@@ -59,20 +58,32 @@ export function FamilyKeyChangeOffer() {
   );
 }
 
+/** On every page: the new phrase is ready and exists only here until it is saved. */
+export function FamilyKeyChangeBanner() {
+  const pending = useSyncExternalStore(subscribeKeyChange, pendingKeyChange);
+  const { pathname } = useLocation();
+  if (!pending?.done || pathname === "/security") return null;
+  return (
+    <div role="status" className="border-b border-primary/20 bg-primary/10 px-4 py-1.5 text-center text-[12.5px] font-medium backdrop-blur">
+      {KEY_CHANGE_COPY.phrase_ready}{" "}
+      <Link className="font-semibold text-primary underline" to="/security">{KEY_CHANGE_COPY.offer_action}</Link>
+    </div>
+  );
+}
+
 /** An owner changes the family's keys (`lib/familyKeyChange.ts`), usually after somebody left. */
 export function FamilyKeyChangeCard() {
   const { activeUnit, units } = useUnit();
   const { user } = useAuth();
   const qc = useQueryClient();
   const pending = useSyncExternalStore(subscribeKeyChange, pendingKeyChange);
+  const ended = useSyncExternalStore(subscribeKeyChange, endedKeyChange);
   const mine = pending?.familyId === activeUnit?.id ? pending : null;
-  const { on, familyId, queryKey, state } = useKeyChangeState(!!mine && !mine.done);
+  const { on, familyId, queryKey, state } = useKeyChangeState();
 
   const [open, setOpen] = useState(false);
   const [password, setPassword] = useState("");
   const [secretKey, setSecretKey] = useState("");
-  // Why this page's attempt changed nothing, by the family it ran for.
-  const [ended, setEnded] = useState<{ familyId: string; message: string } | null>(null);
   const factor = useSecondFactor(familyId, open);
   const vaultKeys = useQuery({ queryKey: ["vault-keys", sessionIdentity()], queryFn: api.vaultKeys, enabled: on, retry: false });
   const needsSecretKey = !!vaultKeys.data?.has_secret_key;
@@ -80,21 +91,12 @@ export function FamilyKeyChangeCard() {
   const attempt = state.data?.attempt;
   const working = attempt?.status === "pending" || attempt?.status === "running" || (!!mine && !mine.done);
 
+  // The attempt ended: read its last state, and the family's records under the new keys.
+  const done = !!mine?.done;
   useEffect(() => {
-    if (!familyId || !mine || mine.done || !state.data) return;
-    void settleKeyChange(state.data.attempt).then((message) => {
-      if (message) setEnded({ familyId, message });
-      else if (pendingKeyChange()?.done) void qc.invalidateQueries();
-    });
-  }, [familyId, mine, state.data, state.dataUpdatedAt, qc]);
-
-  // The new phrase exists on this page only.
-  useEffect(() => {
-    if (!pending) return;
-    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
-    window.addEventListener("beforeunload", warn);
-    return () => window.removeEventListener("beforeunload", warn);
-  }, [pending]);
+    if (done) void qc.invalidateQueries();
+    else if (ended) void qc.invalidateQueries({ queryKey: ["family-key-change"] });
+  }, [done, ended, qc]);
 
   const close = () => {
     setOpen(false);
@@ -111,20 +113,19 @@ export function FamilyKeyChangeCard() {
         secretKey,
         secondFactor: factor.fields,
       }),
-    onSuccess: () => {
-      close();
-      setEnded(null);
-    },
+    onSuccess: close,
     onError: (err) => {
       factor.message(err);
     },
     onSettled: () => qc.invalidateQueries({ queryKey }),
   });
 
-  if (!on || !familyId) return null;
+  // Only a family whose keys live on its members' devices can change them here.
+  const holdsKeys = (vaultKeys.data?.family_keys ?? []).some((k) => k.family_id === familyId);
+  if (!on || !(holdsKeys || mine)) return null;
 
   const elsewhere = pending && !mine ? units.find((u) => u.id === pending.familyId)?.name : undefined;
-  const failure = ended?.familyId === familyId
+  const failure = ended && ended.familyId === familyId
     ? ended.message
     : attempt?.status === "failed" ? keyChangeFailure(attempt.error) : null;
   const ready = !!password && factor.complete && (!needsSecretKey || !!secretKey.trim()) && !change.isPending;

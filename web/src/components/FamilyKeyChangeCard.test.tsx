@@ -2,7 +2,7 @@ import { vi } from "vitest";
 vi.unmock("@/lib/api");
 vi.mock("@/lib/familyKeyChange", async (original) => {
   const actual = await original<typeof import("@/lib/familyKeyChange")>();
-  return { ...actual, requestKeyChange: vi.fn(), settleKeyChange: vi.fn(), pendingKeyChange: vi.fn(() => null) };
+  return { ...actual, requestKeyChange: vi.fn(), pendingKeyChange: vi.fn(() => null) };
 });
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -13,7 +13,7 @@ import { api, ApiError } from "@/lib/api";
 import { KEY_CHANGE_COPY, KEY_CHANGE_FAILED, pendingKeyChange, requestKeyChange } from "@/lib/familyKeyChange";
 import type { Role } from "@/lib/types";
 import { ResolvedFlagFixture } from "@/test/ResolvedFlagFixture";
-import { FamilyKeyChangeCard, FamilyKeyChangeOffer } from "./FamilyKeyChangeCard";
+import { FamilyKeyChangeBanner, FamilyKeyChangeCard, FamilyKeyChangeOffer } from "./FamilyKeyChangeCard";
 
 const idle = { recommended: false, attempt: null };
 const attempt = (status: "running" | "done" | "failed", error: string | null = null) =>
@@ -21,7 +21,7 @@ const attempt = (status: "running" | "done" | "failed", error: string | null = n
 
 beforeEach(() => {
   vi.spyOn(api, "familyKeyChange").mockResolvedValue(idle);
-  vi.spyOn(api, "vaultKeys").mockResolvedValue({ user_id: "user-a", has_secret_key: false, family_keys: [] } as never);
+  vi.spyOn(api, "vaultKeys").mockResolvedValue({ user_id: "user-a", has_secret_key: false, family_keys: [{ family_id: "fam-a" }] } as never);
   vi.spyOn(api, "twofaStatus").mockResolvedValue({ enabled: false, recovery_acknowledged: false, recovery_codes_remaining: 0 });
 });
 afterEach(() => {
@@ -93,4 +93,22 @@ it("offers the change where people are removed, once somebody has left", async (
   vi.mocked(api.familyKeyChange).mockResolvedValue({ ...idle, recommended: true });
   mount(<FamilyKeyChangeOffer />);
   expect((await screen.findByRole("link", { name: KEY_CHANGE_COPY.offer_action })).getAttribute("href")).toBe("/security");
+});
+
+it("is not there for a family whose keys the server holds", async () => {
+  vi.mocked(api.vaultKeys).mockResolvedValue({ user_id: "user-a", has_secret_key: false, family_keys: [] } as never);
+  mount();
+  await waitFor(() => expect(api.vaultKeys).toHaveBeenCalled());
+  expect(screen.queryByText(KEY_CHANGE_COPY.title)).toBeNull();
+});
+
+it("points back to the new phrase from every other page", () => {
+  const pending = { familyId: "fam-a", attemptId: "a", recoveryPhrase: "alpha beta gamma", done: false };
+  vi.mocked(pendingKeyChange).mockReturnValue(pending);
+  mount(<FamilyKeyChangeBanner />);
+  expect(screen.queryByRole("status")).toBeNull();
+  cleanup();
+  vi.mocked(pendingKeyChange).mockReturnValue({ ...pending, done: true });
+  mount(<FamilyKeyChangeBanner />);
+  expect(screen.getByRole("link").getAttribute("href")).toBe("/security");
 });

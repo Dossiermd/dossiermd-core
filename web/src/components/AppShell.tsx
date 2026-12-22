@@ -33,6 +33,7 @@ import { Fragment, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { DisclaimerGate } from "@/components/DisclaimerGate";
 import { useSettingsDraftGuard } from "@/components/settings/SettingsDraftGuard";
+import { FamilyKeyChangeBanner } from "@/components/FamilyKeyChangeCard";
 import { OfflineBanner } from "@/components/OfflineBanner";
 import { OnboardingProvider } from "@/components/GettingStartedWizard";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
@@ -967,6 +968,7 @@ function AppShellContent({ children }: { children?: ReactNode }) {
             than overlap — the offline strip rides here with the demo one for that reason. */}
         <div ref={pinnedHeader} className="sticky top-0 z-30">
         <OfflineBanner />
+        <FamilyKeyChangeBanner />
         {isDemo && (
           <div
             role="status"

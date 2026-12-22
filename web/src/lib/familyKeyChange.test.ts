@@ -5,14 +5,15 @@ vi.unmock("@/lib/api");
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { api, clearTokens, type PendingOpaqueSignup } from "@/lib/api";
 import {
+  endedKeyChange,
   forgetKeyChange,
   KEY_CHANGE_COPY,
   KEY_CHANGE_FAILED,
   KEY_CHANGE_NOTICES,
+  KEY_CHANGE_POLL_MS,
   keyChangeFailure,
   pendingKeyChange,
   requestKeyChange,
-  settleKeyChange,
 } from "@/lib/familyKeyChange";
 import { forgetAccountCredentialKind, PasswordProofRefusal } from "@/lib/opaqueAccount";
 import {
@@ -44,9 +45,11 @@ let familyId: string;
 let userId: string;
 let answer: () => Response;
 const changePath = () => `/families/${familyId}/key-change`;
-const sent = () => server.requests.filter((r) => r.path === changePath());
-const attempt = (status: "pending" | "running" | "done" | "failed", error: string | null = null, id = pendingKeyChange()!.attemptId) =>
-  ({ attempt_id: id, status, status_at: "2026-12-22T00:00:00Z", error }) as Parameters<typeof settleKeyChange>[0];
+const sent = () => server.requests.filter((r) => r.path === changePath() && r.method === "POST");
+const attempt = (status: "pending" | "running" | "done" | "failed", error: string | null = null) =>
+  ({ attempt_id: pendingKeyChange()!.attemptId, status, status_at: "2026-12-22T00:00:00Z", error });
+/** What the status read says, until a test changes it. */
+let latest: ReturnType<typeof attempt> | null;
 
 beforeEach(async () => {
   server = new FakeOpaqueServer();
@@ -68,7 +71,8 @@ beforeEach(async () => {
     member(KEYLESS, b64uEncode(otherKeys.publicKey), false),
   ]));
   answer = () => json({ recommended: false, attempt: null }, 202);
-  server.extra.set(changePath(), (body) => server.reauthAccepted(body, "password") ?? answer());
+  latest = null;
+  server.extra.set(changePath(), (body, request) => request.method === "GET" ? json({ recommended: false, attempt: latest }) : server.reauthAccepted(body, "password") ?? answer());
   server.requests.length = 0;
 });
 afterEach(async () => {
@@ -151,36 +155,59 @@ describe("asking for the change", () => {
 });
 
 describe("following the attempt", () => {
-  it("offers the phrase and holds the new keys only once the change is done", async () => {
+  const poll = () => vi.advanceTimersByTimeAsync(KEY_CHANGE_POLL_MS + 50);
+  const begin = async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"], shouldAdvanceTime: true });
     await ask();
-    expect(await settleKeyChange(attempt("running"))).toBeNull();
+  };
+
+  it("offers the phrase and holds the new keys only once the change is done", async () => {
+    await begin();
+    latest = attempt("running");
+    await poll();
     expect(pendingKeyChange()!.done).toBe(false);
     expect(await heldKeyEpoch(familyId)).toBe(1);
-    expect(await settleKeyChange(attempt("done"))).toBeNull();
-    expect(pendingKeyChange()!.done).toBe(true);
+    latest = attempt("done");
+    await poll();
+    await vi.waitFor(() => expect(pendingKeyChange()!.done).toBe(true));
     expect(await heldKeyEpoch(familyId)).toBe(2);
   });
 
   it("a failed attempt keeps the old keys and forgets the phrase", async () => {
-    await ask();
-    expect(await settleKeyChange(attempt("failed", "members_changed"))).toBe(fixture.failed.members_changed);
-    expect(pendingKeyChange()).toBeNull();
+    await begin();
+    latest = attempt("failed", "members_changed");
+    await poll();
+    await vi.waitFor(() => expect(pendingKeyChange()).toBeNull());
+    expect(endedKeyChange()).toEqual({ familyId, message: fixture.failed.members_changed });
     expect(await heldKeyEpoch(familyId)).toBe(1);
   });
 
   it("a lost answer keeps the phrase until the server has had time to know the attempt", async () => {
     answer = () => { throw new TypeError("connection lost"); };
-    await ask();
+    await begin();
+    await poll();
     expect(pendingKeyChange()).not.toBeNull();
-    expect(await settleKeyChange(null)).toBeNull();
-    expect(pendingKeyChange()).not.toBeNull();
-    vi.useFakeTimers({ now: Date.now() + 61_000, toFake: ["Date"] });
-    expect(await settleKeyChange(null)).toBe(KEY_CHANGE_COPY.not_received);
-    expect(pendingKeyChange()).toBeNull();
+    vi.setSystemTime(Date.now() + 61_000);
+    // The status read seals a grant, which takes real time between two polls.
+    await vi.waitFor(async () => { await poll(); expect(pendingKeyChange()).toBeNull(); }, { timeout: 4000 });
+    expect(endedKeyChange()!.message).toBe(KEY_CHANGE_COPY.not_received);
+  });
+
+  it("warns before the page closes for as long as it holds the phrase", async () => {
+    const closing = () => {
+      const event = new Event("beforeunload", { cancelable: true });
+      window.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    expect(closing()).toBe(false);
+    await begin();
+    expect(closing()).toBe(true);
+    forgetKeyChange();
+    expect(closing()).toBe(false);
   });
 
   it("signing out forgets the phrase", async () => {
-    await ask();
+    await begin();
     await clearTokens();
     expect(pendingKeyChange()).toBeNull();
   });

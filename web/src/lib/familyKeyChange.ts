@@ -73,6 +73,7 @@ export const KEY_CHANGE_COPY = {
   not_received: "We couldn't reach the server, so nothing has changed. Please try again.",
   not_prepared:
     "We couldn't make the new keys on this device, so nothing has changed. Please try again.",
+  phrase_ready: "Your family's new recovery phrase is ready. Save it on the Security page.",
   offer_action: "Go to Security",
 } as const;
 
@@ -114,21 +115,32 @@ export interface PendingKeyChange {
   /** Set once the family holds the new keys: from then on the phrase is the family's. */
   done: boolean;
 }
-type Held = PendingKeyChange & {
-  userId: string;
-  bundle: VaultKeyBundle;
-  /** When the server has had long enough to know the attempt; null while the request is out. */
-  knownBy: number | null;
-};
+type Held = PendingKeyChange & { userId: string; bundle: VaultKeyBundle };
+/** This page's last attempt ended without a change, and why. */
+export interface EndedKeyChange {
+  familyId: string;
+  message: string;
+}
+
+export const KEY_CHANGE_POLL_MS = 3000;
 /** A request whose answer was lost may still arrive at the server. */
 const LOST_ANSWER_GRACE_MS = 60_000;
 
 let held: Held | null = null;
+let ended: EndedKeyChange | null = null;
 const listeners = new Set<() => void>();
 
-function publish(next: Held | null): void {
+// The new phrase exists on this page only, whichever route is showing.
+const warnBeforeUnload = (e: BeforeUnloadEvent) => e.preventDefault();
+
+function publish(next: Held | null, why: EndedKeyChange | null = null): void {
   if (held && held.bundle !== next?.bundle) wipe(held.bundle);
   held = next;
+  ended = why;
+  if (typeof window !== "undefined") {
+    if (held) window.addEventListener("beforeunload", warnBeforeUnload);
+    else window.removeEventListener("beforeunload", warnBeforeUnload);
+  }
   for (const listener of listeners) listener();
 }
 
@@ -139,39 +151,46 @@ export function subscribeKeyChange(listener: () => void): () => void {
 export function pendingKeyChange(): PendingKeyChange | null {
   return held;
 }
-/** The phrase was saved, or the attempt ended without a change. */
+export function endedKeyChange(): EndedKeyChange | null {
+  return ended;
+}
+/** The phrase was saved, or the session is over. */
 export function forgetKeyChange(): void {
   publish(null);
 }
 if (typeof window !== "undefined") window.addEventListener(LOCAL_PHI_CLEARED_EVENT, forgetKeyChange);
 
 /**
- * Follow this page's attempt with the server's latest answer. `done`: hold the new keys here, so
- * this page doesn't ask for the password again. Returns the sentence to show when the attempt
- * ended without a change, null otherwise.
+ * Follow the attempt to its end, whichever page is showing. The phrase is dropped only on the
+ * server's word: the attempt failed, or a read that began after `knownBy` doesn't know it.
  */
-export async function settleKeyChange(attempt: Schemas["FamilyKeyChangeAttempt"] | null | undefined): Promise<string | null> {
-  const mine = held;
-  if (!mine || mine.done || mine.knownBy === null) return null;
-  if (attempt?.attempt_id !== mine.attemptId) {
-    if (Date.now() < mine.knownBy) return null;
-    forgetKeyChange();
-    return KEY_CHANGE_COPY.not_received;
-  }
-  if (attempt.status === "failed") {
-    forgetKeyChange();
-    return keyChangeFailure(attempt.error);
-  }
-  if (attempt.status === "done") {
+async function follow(mine: Held, knownBy: number): Promise<void> {
+  while (held === mine) {
+    await new Promise((resolve) => setTimeout(resolve, KEY_CHANGE_POLL_MS));
+    if (held !== mine) return;
+    const readAt = Date.now();
+    let attempt: Schemas["FamilyKeyChangeAttempt"] | null | undefined;
     try {
-      await adoptChangedFamilyKeys(mine.userId, mine.bundle);
+      attempt = (await api.familyKeyChange(mine.familyId)).attempt;
     } catch {
-      /* the unlock prompt opens them */
+      continue;
     }
-    // The family of a page that signed out meanwhile is not brought back.
-    if (held === mine) publish({ ...mine, done: true });
+    if (held !== mine) return;
+    const end = (message: string) => publish(null, { familyId: mine.familyId, message });
+    if (attempt?.attempt_id !== mine.attemptId) {
+      if (readAt >= knownBy) end(KEY_CHANGE_COPY.not_received);
+    } else if (attempt.status === "failed") {
+      end(keyChangeFailure(attempt.error));
+    } else if (attempt.status === "done") {
+      try {
+        // This page then doesn't ask for the password again.
+        await adoptChangedFamilyKeys(mine.userId, mine.bundle);
+      } catch {
+        /* the unlock prompt opens them */
+      }
+      if (held === mine) publish({ ...mine, done: true });
+    }
   }
-  return null;
 }
 
 // --- making the new keys ---------------------------------------------------------------------
@@ -369,18 +388,16 @@ export async function requestKeyChange(params: {
     wipe(made.bundle);
     throw err;
   }
-  publish({
+  const mine: Held = {
     familyId,
     attemptId,
     recoveryPhrase: made.recoveryPhrase,
     done: false,
     userId: vaultKeys.user_id,
     bundle: made.bundle,
-    knownBy: null,
-  });
-  const asked = (graceMs: number) => {
-    if (held?.attemptId === attemptId) publish({ ...held, knownBy: Date.now() + graceMs });
   };
+  publish(mine);
+  let knownBy = 0;
   try {
     await api.requestFamilyKeyChange(
       familyId,
@@ -394,10 +411,12 @@ export async function requestKeyChange(params: {
       },
       { bundle: made.bundle, epoch },
     );
-    asked(0);
   } catch (err) {
-    if (outcomeUnknown(err)) return asked(LOST_ANSWER_GRACE_MS);
-    if (held?.attemptId === attemptId) forgetKeyChange();
-    throw err;
+    if (!outcomeUnknown(err)) {
+      if (held === mine) forgetKeyChange();
+      throw err;
+    }
+    knownBy = Date.now() + LOST_ANSWER_GRACE_MS;
   }
+  void follow(mine, knownBy);
 }
