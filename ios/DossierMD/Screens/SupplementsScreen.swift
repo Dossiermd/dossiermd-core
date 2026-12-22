@@ -1310,6 +1310,8 @@ private struct TodayControl: View {
                     .padding(.horizontal, 10)
                     .padding(.vertical, 5)
                     .background(Capsule().fill(met ? toneTint(.SAGE) : Color.brandMuted))
+                    // As tall as a dose chip, so the two line up in a row.
+                    .frame(minHeight: todayDoses.isEmpty ? nil : ACCESSIBLE_TARGET_PT)
                 ForEach(todayDoses) { d in
                     DoseChip(label: (d.id.hasPrefix("pending:") ? "Pending · " : "") + doseChipLabel(doseChipTime(d), d.dose), time: doseChipTime(d)) { onRemoveDose(d.id) }
                         .disabled(d.id.hasPrefix("pending:"))

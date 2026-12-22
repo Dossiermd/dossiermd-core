@@ -2430,7 +2430,8 @@ private fun DoseChip(label: String, time: String, enabled: Boolean = true, onRem
             Text(
                 label,
                 style = MaterialTheme.typography.labelMedium,
-                modifier = Modifier.padding(start = 10.dp),
+                // A long label wraps and leaves the ✕ its full size.
+                modifier = Modifier.weight(1f, fill = false).padding(start = 10.dp),
             )
             IconButton(
                 enabled = enabled,
