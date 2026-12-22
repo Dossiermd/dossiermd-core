@@ -83,7 +83,8 @@ class PasswordChangeLostAnswerTest {
         val clients = Network.build(tokens, base)
         val service = clients.service
         repo = DossierMDRepository(service, tokens, HealthConnectManager(ctx),
-            vault = OfflineVault(tmp.newFolder()) { SecretKeySpec(ByteArray(32) { 7 }, "AES") },
+            vault = OfflineVault(tmp.newFolder()) { SecretKeySpec(ByteArray(32) { 7 }, "AES") }
+                .apply { setActiveScope("user-1", "fam-1") },
             refreshClients = clients).also { SessionHarnessCleanupRule.own(it) }
         NativeRefreshFixtures.observeRefusal(tokens) { refusals++ }
         runBlocking {

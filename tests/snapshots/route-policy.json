@@ -101585,6 +101585,7 @@
           "app.services.ratelimit.security_store_unavailable",
           "app.services.recovery_hsm_client.cancel_user_holds_or_503",
           "app.services.sessions.SessionRefusal",
+          "app.services.sessions.refuse_abandoned_change",
           "app.services.sessions.revoke_user_sessions_locked"
         ],
         "endpoint": "app.api.opaque_auth.opaque_change_password_finish",
