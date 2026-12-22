@@ -12,10 +12,11 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
- * The one-shot reminder wake. A reminder with a clock time, or a refill alert held until morning, only appears in the feed once its `due_at` has
- * passed, and the periodic [ReminderWorker] runs every 1–6 hours — so on its own a 21:00
- * medication reminder could surface hours late. After each successful poll the worker asks the
- * server when the next one falls due and arms a single poll just after it.
+ * The one-shot reminder wake. A reminder with a clock time, or a refill alert held until morning,
+ * only appears in the feed once its `due_at` has passed, and the periodic [ReminderWorker] runs
+ * every 1–6 hours — so on its own a 09:00 refill alert could surface hours late. After each
+ * successful poll the worker asks the server when the next one falls due and arms a single poll
+ * just after it.
  *
  * Android-only: iOS has no background poll (tracked as an issue). The decision is pure and pinned
  * by ReminderWakeTest; the WorkManager wiring ([Reminders.pollAfter]) is device-only.

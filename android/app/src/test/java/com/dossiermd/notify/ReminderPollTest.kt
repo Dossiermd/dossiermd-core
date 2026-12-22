@@ -145,7 +145,10 @@ class ReminderPollTest {
         ReminderPollFixture().use { f ->
             f.clock = Clock.fixed(Instant.parse("2026-10-19T12:08:00Z"), ZoneOffset.UTC)
             f.serverDate = "Mon, 19 Oct 2026 11:58:00 GMT"
-            f.start(ParkPoint.NEXT_DUE, ignoreCancellation = false).also { f.release.complete(Unit) }.awaitWithTimeout()
+            val work = f.start(ParkPoint.NEXT_DUE, ignoreCancellation = false)
+            f.awaitEntered(work)
+            f.release.complete(Unit)
+            work.awaitWithTimeout()
             assertEquals(listOf(150_000L), f.armedWakeDelays())
         }
     }
