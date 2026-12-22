@@ -72,6 +72,7 @@ class RegimenDeleteRetryTest {
         compose.awaitText("Custom")
         compose.onNode(hasText("Custom") and hasClickAction() and hasAnyAncestor(isDialog())).performClick()
         compose.onNode(hasText("Name") and SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.EditableText) and hasAnyAncestor(isDialog())).performTextInput("Vitamin D")
+        compose.toggleDoseNotKnown()
         compose.onNode(hasText("Add $kind") and hasClickAction() and hasAnyAncestor(isDialog())).performClick()
         compose.waitUntil(5000) { api.requestBodies.any { it.first == "POST" && it.second == "$base/supplements" } }
         val create = api.requestBodies.single { it.first == "POST" && it.second == "$base/supplements" }

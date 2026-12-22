@@ -863,6 +863,8 @@ private data class LabRow(
     val refSource: String? = null,
     /** The "Flag on the report" choice; null = Not marked. Sent as `flag`. */
     val reportFlag: String? = null,
+    /** A review row only: the report prints a range or flag the parser couldn't read. */
+    val rangeUnread: Boolean = false,
 ) {
     /** A number row has a range when either bound parses; a text row when it has an expected text. */
     fun hasRange(parse: (String) -> Double?): Boolean =
@@ -871,7 +873,7 @@ private data class LabRow(
     /** A typed range is the person's own; an edit that changes nothing keeps the source. */
     fun withRange(low: String = refLow, high: String = refHigh, text: String = refText): LabRow =
         if (low == refLow && high == refHigh && text == refText) this
-        else copy(refLow = low, refHigh = high, refText = text, refSource = "user")
+        else copy(refLow = low, refHigh = high, refText = text, refSource = "user", rangeUnread = false)
 
     /** A suggestion holds only in a unit it can be stated in: while the range is still ours, a unit
      *  edit re-derives it from the row's catalogue entry ([suggestedRangeIn]); in a unit it can't be
@@ -974,6 +976,9 @@ const val LAB_DISCLAIMER =
 
 /** The report-flag choices after a leading "Not marked" (= null), labelled by [flagLabel]. */
 val REPORT_FLAG_OPTIONS: List<String> = listOf("low", "high", "critical_low", "critical_high", "abnormal")
+
+/** On a review row whose range or flag the parser couldn't read, until the person edits either. */
+const val RANGE_UNREAD_NOTE = "We couldn't read this line in full. Check the value, unit, range and flag against the report."
 
 /** " (suggested)" after a suggested range; a report's, a typed or an unknown source shows nothing. */
 fun refSourceSuffix(source: String?): String = if (source == "suggested") SUGGESTED_SUFFIX else ""
@@ -1138,7 +1143,8 @@ internal fun AddLabPanelDialog(
                     val a = analyteMap[r.analyte]
                     // Printed bounds win whole; the catalogue (converted) fills only an unprinted range.
                     val reported = r.unit ?: a?.unit
-                    val suggested = a?.let { suggestedRangeIn(r.analyte, it.ref_low, it.ref_high, it.unit, reported) }
+                    // A report range we couldn't read stays blank: ours could call the value normal against it.
+                    val suggested = a?.takeUnless { r.range_unread }?.let { suggestedRangeIn(r.analyte, it.ref_low, it.ref_high, it.unit, reported) }
                     val range = seedRange(r.ref_low, r.ref_high, suggested?.first, suggested?.second)
                     LabRow(
                         key = if (a != null) r.analyte else "",
@@ -1150,6 +1156,8 @@ internal fun AddLabPanelDialog(
                         loinc = a?.loinc,
                         custom = a == null,
                         refSource = range.source,
+                        reportFlag = r.report_flag?.takeIf { it in REPORT_FLAG_OPTIONS },
+                        rangeUnread = r.range_unread,
                     )
                 },
             )
@@ -1467,7 +1475,10 @@ private fun LabRowEditor(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.clearAndSetSemantics {})
         }
-        ReportFlagChoice(row.label, row.reportFlag, enabled) { onChange(row.copy(reportFlag = it)) }
+        if (row.rangeUnread) {
+            Text(RANGE_UNREAD_NOTE, style = MaterialTheme.typography.bodySmall)
+        }
+        ReportFlagChoice(row.label, row.reportFlag, enabled) { onChange(row.copy(reportFlag = it, rangeUnread = false)) }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
     }
 }

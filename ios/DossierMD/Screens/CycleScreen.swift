@@ -2178,21 +2178,12 @@ private struct TagChip: View {
 /// shared [analyzeCycles] so its numbers match the full Cycle screen. [onOpen] navigates there.
 struct PersonCycleCard: View {
     let logs: [CycleLogOut]
+    let options: CycleOptions
     let onOpen: () -> Void
-    var pregnant: Bool = false
-    var pref: CyclePreferenceOut? = nil
 
     var body: some View {
         if !logs.isEmpty { // not a tracker → don't show
-            let stats = analyzeCycles(
-                logs,
-                cycleTodayIso(),
-                CycleOptions(
-                    pregnant: pregnant,
-                    expectedCycleLength: pref?.expected_cycle_length,
-                    expectedPeriodLength: pref?.expected_period_length
-                )
-            )
+            let stats = analyzeCycles(logs, cycleTodayIso(), options)
             let last = logs.first!
             SectionCard {
                 HStack {
@@ -2203,7 +2194,8 @@ struct PersonCycleCard: View {
                     Button("Open", action: onOpen)
                         .font(.subheadline)
                 }
-                if stats.phase == .PREGNANCY {
+                // Postpartum pauses the predictions as a pregnancy does: there is no cycle day to count.
+                if stats.phase == .PREGNANCY || stats.phase == .POSTPARTUM {
                     HStack(spacing: 12) {
                         PhaseBadge(phase: stats.phase)
                         MutedText("predictions paused")

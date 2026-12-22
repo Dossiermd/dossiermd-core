@@ -650,6 +650,7 @@ private struct EventGroup: View {
     let title: String
     let events: [EventOut]
     let onOpen: (EventOut) -> Void
+    @Environment(\.remindersBlocked) private var remindersBlocked
 
     var body: some View {
         if !events.isEmpty {
@@ -658,7 +659,7 @@ private struct EventGroup: View {
                     RegimenEventRow(
                         event: e,
                         subtitle: [
-                            eventStatusLabel(e.status),
+                            remindersBlocked && e.status == "scheduled" ? REMINDER_BLOCKED : eventStatusLabel(e.status),
                             e.event_type.replaceFirstCharUppercase(),
                             fmtDate(e.scheduled_for) + (eventTimeLabel(e).map { " \($0)" } ?? ""),
                             reminderTimeNote(e, isoDate(in: displayZone())),

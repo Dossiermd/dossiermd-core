@@ -15,8 +15,10 @@ import datetime as _dt
 import email
 import email.policy
 import io
+import itertools
 import math
 import re
+import unicodedata
 from array import array
 from bisect import bisect_right
 from collections import deque
@@ -67,6 +69,11 @@ class LabCandidate:
     unit: str
     ref_low: float | None = None  # the range printed ON the report (preferred over the catalog)
     ref_high: float | None = None
+    # The report's OWN marker beside the value ("H", "LL", …) as a ResultFlag value.
+    report_flag: str | None = None
+    # The report prints a range or a marker we could not read safely. The review then leaves
+    # the range blank: a suggested range could call the value normal against the report.
+    range_unread: bool = False
     label: str = ""  # the raw analyte name as printed
     context: str = ""  # the full line, so the reviewer sees where it came from
     collected_on: str | None = None  # ISO date parsed from the line / document
@@ -935,23 +942,464 @@ def _extract_measurements(index: SourceContextIndex, day_first: bool = True) -> 
     return out
 
 
-# A standalone number (space-/line-bounded so digits WITHIN a name — B12, T3, HbA1c — aren't
-# read as the value). Allows a trailing % / bracket so "6.1%" and "142(135-145)" split right.
-# A printed reference range: "(135 - 145)", "[3.5-5.1]", "135-145".
-_LAB_REF_RE = re.compile(r"[(\[]?\s*(\d+(?:\.\d+)?)\s*[-–—]\s*(\d+(?:\.\d+)?)\s*[)\]]?")
 # Common lab units — parsed from the report when present, else the catalog's canonical unit.
 _LAB_UNIT_PATTERN = (
     r"%|mmol/mol|mmol/L|mmol/l|mg/dL|mg/dl|g/L|g/dL|g/l|U/L|IU/L|mIU/L|umol/L|µmol/L|μmol/L|nmol/L"
-    r"|pmol/L|ng/mL|ng/dL|ug/L|µg/L|mg/L|fL|mL/min(?:/1\.73 ?m2)?|x?10\^?\d+/?L?|mm/hr|ratio"
+    r"|pmol/L|ng/mL|ng/dL|ug/L|µg/L|mg/L|fL|mL/min(?:/1\.73 ?m2)?|x?10\^\d+/?L?|x?10\d{1,2}/L"
+    r"|mm/hr|ratio"
 )
 _LAB_UNIT_RE = re.compile(rf"({_LAB_UNIT_PATTERN})", re.I)
-# A standalone result value. The trailing context may be whitespace/end/%/bracket **or a unit
-# run straight onto the digits** — OCR of a scan routinely drops the thin space in "72 nmol/L",
-# and without that alternative the line matches no value at all and the analyte is silently
-# DROPPED rather than mis-read. A missing reading is worse than a wrong one: nothing signals it.
-_LAB_VALUE_RE = re.compile(
-    rf"(?:^|\s)(-?\d+(?:\.\d+)?)(?=$|[\s%(\[]|(?:{_LAB_UNIT_PATTERN}))", re.I
+
+# The report's own markers, matched whole by `lab_marker`. "critical" is a marker with no
+# direction: only the printed range can say which side.
+_LAB_MARKERS = {
+    **dict.fromkeys(("h", "hi", "high", "↑"), "high"),
+    **dict.fromkeys(("l", "lo", "low", "↓"), "low"),
+    **dict.fromkeys(("hh", "↑↑"), "critical_high"),
+    **dict.fromkeys(("ll", "↓↓"), "critical_low"),
+    **dict.fromkeys(("abn", "abnormal"), "abnormal"),
+}
+
+
+# What a report's marker can say, as ResultFlag values: a marker never means "normal".
+REPORT_FLAGS = ("low", "high", "critical_low", "critical_high", "abnormal")
+
+
+def lab_marker(text: str) -> str | None:
+    """A printed marker as a ResultFlag value, "critical" when it names no side, else None."""
+    words = text.lower().split()
+    sides = [w for w in words if w not in ("critical", "critically", "crit", "panic")]
+    side = _LAB_MARKERS.get(" ".join(sides))
+    if len(sides) == len(words):
+        return side
+    return f"critical_{side}" if side in ("high", "low") else "critical"
+
+
+# One whole number: never part of "1,000", "5,4" or a longer decimal.
+_LAB_NUM = r"(?<![\d.,])-?\d+(?:\.\d+)?(?![.,]?\d)"
+# A marker letter counts only on its own; single letters only in capitals.
+_LAB_LETTER_FLAG = r"(?-i:HH|LL|H|L)(?=$|[\s()\[\]*!,;<>≤≥])"
+_LAB_MONTH = (
+    r"(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?"
+    r"|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b\.?"
 )
+_LAB_MONTH_FIRST = rf"{_LAB_MONTH}\s?\d{{1,2}}(?:st|nd|rd|th)?,?\s\d{{4}}\b"
+_LAB_DATE = (
+    r"(?:\b(?:\d{4}(?P<ysep>[/.\-])\d{1,2}(?P=ysep)\d{1,2}"
+    r"|\d{1,4}(?P<sep>[/.\-])\d{1,2}(?P=sep)\d{2,4})"
+    r"(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+\-]\d{2}:?\d{2})?)?\b"
+    # The 42 of "42 Jan 12, 2025" is a result, not a day.
+    rf"|\b(?:0?[1-9]|[12]\d|3[01])(?:st|nd|rd|th)?[\s\-]?(?!{_LAB_MONTH_FIRST}){_LAB_MONTH}"
+    r",?[\s\-]?(?:\d{4}|\d{2})\b"
+    rf"|\b{_LAB_MONTH_FIRST})"
+)
+# Not the start of "2.1 - 0.4 - 4.0" (a dash before the range) or of "42 - 5 Jun 2025".
+_LAB_RANGE = (
+    rf"(?P<low>{_LAB_NUM})\s*(?:[-–—]|to\b)\s*(?P<high>{_LAB_NUM})"
+    rf"(?![-/]\d|\s*(?:[-–—]|to\b)\s*\d|[\s\-]?(?!{_LAB_MONTH_FIRST}){_LAB_MONTH},?[\s\-]?\d)"
+)
+_LAB_RANGE_START = rf"{_LAB_NUM}\s*(?:[-–—]\s*{_LAB_NUM}(?!-)|to\b)|[<>≤≥]"
+_LAB_COMPARATOR = (
+    r"(?:[<>]\s?=|=\s?[<>]|[<>≤≥＜＞]|\b(?:(?:less|greater|more) than(?: or equal to)?"
+    r"|below|under|above|over|up to|at (?:most|least))\b)"
+)
+_LAB_BOUND = rf"(?P<comparator>{_LAB_COMPARATOR})\s*(?P<bound>{_LAB_NUM})(?![-/]\d)"
+# Everything printed after the value, one token at a time. Order matters: a unit is taken
+# before a marker, so the L of "10^9 L" is litres and never "low".
+_LAB_TOKEN_RE = re.compile(
+    rf"(?P<date>{_LAB_DATE}|\b\d{{1,2}}:\d{{2}}(?::\d{{2}})?(?:\s?[ap]m)?\b)"
+    rf"|(?P<unit>(?:x\s?10[\s^*e]?\d{{1,2}}|10[\^*e]\d{{1,2}}"
+    r"|x?\s?10\(\d{1,2}\))(?:\s?/?\s?(?:(?:[uµμ]|mc)?L|mm\^?[3³]|cu?mm))?(?![\w/])"
+    rf"|(?:mL/min/1\.73\s?m(?:2|²|\^2)|{_LAB_UNIT_PATTERN})(?:(?![^\W\d]|/)|(?={_LAB_LETTER_FLAG}))|%"
+    # "g%" is g/dL, and "6100 /uL" counts cells.
+    r"|\bm?gm?s?%|/\s?(?:(?:[uµμ]|mc)L|mm\^?[3³]|cu?mm)(?![\w/])"
+    r"|\bL/L(?![\w/])|(?!(?:h|l|hh|ll|hi|lo|high|low|n|abn\w*|crit\w*|panic|above|below|out|pos\w*|neg\w*)/)"
+    r"[a-zµμ][\wµμ.^*]*(?:/[\wµμ.^*]+)+)"
+    rf"|(?P<range>{_LAB_RANGE})|(?P<one_sided>{_LAB_BOUND})"
+    rf"|(?P<comparison>{_LAB_COMPARATOR})|(?P<number>{_LAB_NUM}(?![^\s()\[\],;:]))"
+    rf"|(?P<ignored>\bn/a\b|\b(?:reference|ref)\b\.?(?:\s?(?:range|interval|limits)\b)?"
+    r"|\bnormal(?:\s(?:range|limits))?\b|\b(?:range|interval|flag)\b|(?-i:\bN\b)"
+    r"|\b(?:serum|plasma|blood|venous|verified|results?|values?|biological|expected|(?:non-?)?fasting|random|final|secs?|seconds)\b"
+    # "F" is a final result, unless it says whose range follows.
+    rf"|(?-i:\bF\b)(?!\s?:?[\s(\[]*(?:{_LAB_RANGE_START}))"
+    r"|\b(?:mon|tue|tues|wed|wednes|thu|thurs?|fri|sat|satur|sun)(?:day)?\b(?=[,.]?\s?\d)"
+    r"|\b(?:adults?|ok|in range|within (?:(?:normal|reference) )?(?:range|limits|interval)"
+    r"|jaffe|enzymatic"
+    r"|calc(?:ulated)?|method|collected|ISE|HPLC|ELISA|E?CLIA|CMIA|immunoassay|photometr\w+"
+    r"|colou?rimetr\w+|turbidimetr\w+|nephelometr\w+)\b"
+    r"|[†‡§\s/()\[\],;:=\-–—.])"
+    r"|(?P<flag>\b(?:(?:high|low|(?-i:[HL]))\s)?(?:critical(?:ly)?|crit|panic)\b"
+    r"(?:\s(?:(?:high|low)\b|(?-i:[HL])\b))?"
+    rf"|{_LAB_LETTER_FLAG}|↑+|↓+"
+    r"|\b(?:high|low|hi|lo|abnormal|abn)\b)"
+    r"|(?P<mark>(?-i:\bAA?\b)|[*!]+)"
+    r"|(?P<word>[^\s()\[\]]+)",
+    re.I,
+)
+# The 12 of "Vitamin B12 - 300" and the 4 of "Free T4 - 15.2" start no range.
+_LAB_PRINTED_RE = re.compile(rf"{_LAB_DATE}|(?<![^\W\d]){_LAB_RANGE}|{_LAB_BOUND}", re.I)
+# A standalone result value (space-/line-bounded so digits WITHIN a name — B12, T3, HbA1c —
+# aren't read as the value). The trailing context may be whitespace/end/%/bracket **or a unit
+# or marker run straight onto the digits** — OCR of a scan routinely drops the thin space in
+# "72 nmol/L", and without that alternative the line matches no value at all and the analyte is
+# silently DROPPED rather than mis-read. A missing reading is worse than a wrong one: nothing
+# signals it.
+_LAB_VALUE_RE = re.compile(
+    rf"(?:^|\s)(?!10[*^]\d|10\(\d{{1,2}}\)\s?/)(-?\d+(?:\.\d+)?)"  # not the 10 of "10*9/L"
+    rf"(?=$|[\s%(\[*<>≤≥↑↓]|(?:{_LAB_UNIT_PATTERN})|{_LAB_LETTER_FLAG})",
+    re.I,
+)
+
+
+# A number that belongs to the analyte's name: "Vitamin D 25(OH)", "Glucose 2 (h)", "24H".
+_LAB_NAME_NUMBER_RE = re.compile(
+    r"\d+[\s(\[\-]*(?:OH|hydroxy\w*|hrs?|hours?)\b|(?:[123]|24)\s?(?-i:\(h\))", re.I
+)
+_LAB_TIMED = {
+    "glucose_random": ("1", "2", "3"),
+    "creatinine": ("24",),
+}  # hours these tests are run over
+_LAB_HOURS_RE = re.compile(r"(?:[123]|24|(?:8|10|12|14)(?=H))( ?)[Hh]\b")
+# "high normal" is a normal result, whichever way round it is printed.
+_LAB_NORMAL_SIDE_RE = re.compile(
+    r"\b(?:high|low|hi|lo)[\s\-]+normal\b(?!\s(?:range|limits))|\bnormal[\s\-]+(?:high|low)\b"
+    r"|(?-i:(?<![\w/])[HL]\s+N\b|\bN\s+[HL]\b)",
+    re.I,
+)
+# A marker printed before the value: "Potassium ↑ 5.0". The star of "eGFR* 85" is a footnote.
+_LAB_LEAD_MARKER_RE = re.compile(r"(?:[↑↓▲▼△▽⬆⬇!]|[\s(\[]\*+)[)\]]*$")
+_LAB_SPACED_PAIR_RE = re.compile(
+    rf"(?<=\s)({_LAB_NUM})(?=\s+(?:(?:[-–—]|to)\s+{_LAB_NUM}|{_LAB_MONTH},?\s\d))", re.I
+)
+_LAB_SPACED_UNIT_RE = re.compile(
+    r"(?<![/\w])([a-zµμ]{1,5}) ?/ ?(?=(?:[duµμ]?L|mol|min|hr)\b)|(?<=min) ?/ ?(?=1\.73)",
+    re.I,
+)
+
+
+_LAB_OTHER_UNIT_RE = re.compile(
+    r"m?gm?s?%|[a-zµμ]{0,12}/(?:(?:[dcmuµμnpf]|mc)?L|m?mol|k?g|hr?|mm3|cu?mm|100mL|[HL]PF)", re.I
+)
+# One name for each unit with several, as `_lab_unit_key` compares them.
+_LAB_UNIT_NAMES = {
+    **dict.fromkeys(("k/ul", "thou/ul", "thousand/ul"), "10^9/l"),
+    **dict.fromkeys(("m/ul", "mil/ul", "million/ul"), "10^12/l"),
+    **dict.fromkeys(("uiu/ml", "mciu/ml", "mu/l"), "miu/l"),
+    **dict.fromkeys(("iu/l", "unit/l", "units/l"), "u/l"),
+    **dict.fromkeys(("mcg/l", "ng/ml"), "ug/l"),
+    "mcg/g": "ug/g",
+    "meq/l": "mmol/l",
+    "mcmol/l": "umol/l",
+    **dict.fromkeys(("mm/h", "mm/hour"), "mm/hr"),
+    "ml/min/1.73": "ml/min/1.73m2",
+}
+# "5.4 % (36 mmol/mol)": the same result again in another unit.
+_LAB_RESTATED_RE = re.compile(rf"\(\s?({_LAB_NUM})\s?((?:{_LAB_UNIT_PATTERN}))\s?\)", re.I)
+
+
+def _lab_line(line: str) -> str:
+    """A report line for the readers below: table pipes separate cells, a scan may space out
+    "g / L", and "×10⁹/L" is "x10^9/L"."""
+    text = re.sub(r"[\s|]+", " ", line).strip().replace("×", "x")
+    text = re.sub(
+        r"(?<=10)[⁰¹²³⁴⁵⁶⁷⁸⁹]+", lambda m: "^" + unicodedata.normalize("NFKC", m[0]), text
+    )
+    text = _LAB_SPACED_UNIT_RE.sub(lambda m: f"{m[1] or ''}/", text)
+    return re.sub(r"(?<=1\.73) ?m(?:²|\^2|2)", "m2", text)
+
+
+@dataclass
+class _LabTail:
+    unit: str | None = None
+    ref_low: float | None = None
+    ref_high: float | None = None
+    report_flag: str | None = None  # as `lab_marker` reads it: "critical" can still lack a side
+    unread: bool = False
+    doubt: bool = False  # unread, and the line says something about the value
+
+
+def _read_lab_tail(key: str, value: float, tail: str) -> _LabTail:
+    """Read the unit, reference range and the report's own marker printed after a value.
+
+    A wrong range or marker misleads someone about their health, so the range and the marker
+    are read only from a tail that can mean one thing: at most one range, straight after the
+    value, its unit or its marker, and a marker that agrees with it. Anything else is
+    `unread`, with neither returned."""
+    restated = _LAB_RESTATED_RE.search(tail)
+    if restated:
+        tail = f"{tail[: restated.start()]} {tail[restated.end() :]}"
+    from app.services import lab_catalog
+
+    tokens = [
+        (str(m.lastgroup), m)  # the outermost group: the token's kind
+        for m in _LAB_TOKEN_RE.finditer(tail)
+        if m["ignored"] is None
+    ]
+    units = [m[0] for kind, m in tokens if kind == "unit"]
+    unit = None
+    unit_read = True
+    if units:
+        same, own = _lab_unit_key(units[0]), _lab_unit_key(lab_catalog.CATALOG[key]["unit"] or "")
+        known = _LAB_UNIT_RE.fullmatch(units[0])
+        if re.fullmatch(r"10\^\d+/l", same):
+            unit = same.replace("l", "L")
+        elif known and not re.match(r"x?\s?10", units[0], re.I):
+            unit = known[0]
+        # "pg/mL" and "cells/uL" are not the catalogue's unit under another name: keep them.
+        elif same != own:
+            unit_read = _LAB_OTHER_UNIT_RE.fullmatch(units[0]) is not None
+            unit = units[0] if len(units[0]) <= 30 else None
+    marked = any(kind == "mark" for kind, _ in tokens)
+    tokens = [t for t in tokens if t[0] != "mark"]
+    kinds = [kind for kind, _ in tokens]
+    doubt = marked or "flag" in kinds or "word" in kinds
+    unread = _LabTail(unit=unit, unread=True, doubt=doubt)
+
+    ranges = [i for i, kind in enumerate(kinds) if kind in ("range", "one_sided")]
+    if (
+        not unit_read
+        or len(ranges) > 1
+        or "comparison" in kinds
+        # "3,5-5,1" or "150,000": numbers we don't read, so not proof of a missing range.
+        or any(kind == "word" and re.search(r"\d", m[0]) for kind, m in tokens)
+    ):
+        return unread
+
+    low = high = None
+    strict = False
+    if ranges:
+        at = ranges[0]
+        if any(kind not in ("unit", "flag") for kind in kinds[:at]):
+            return unread
+        if len({_lab_unit_key(u) for u in units}) > 1:
+            return unread
+        m = tokens[at][1]
+        if kinds[at] == "range":
+            low, high = float(m["low"]), float(m["high"])
+            # A dash printed before "0.4-4.0" is not a minus sign.
+            if low >= high or low < 0:
+                return unread
+        else:
+            comparator, bound = m["comparator"].lower(), float(m["bound"])
+            strict = not re.search(r"=|equal|≤|≥|up to|at ", comparator)
+            if re.search(r">|≥|＞|greater|more|above|over|least", comparator):
+                low = bound
+            else:
+                high = bound
+            # "3.0 below 3.5" can be a remark that the result is low, not the usual range.
+            remark = comparator in ("below", "under", "above", "over")
+            if remark and not _lab_flag_agrees(value, low, high, "abnormal"):
+                return unread
+        if restated:
+            # The range has to be in the result's own unit, not in the restated one.
+            other = float(restated[1])
+            limit = (low if high is None else high) or 0
+            if min(value, other, limit) <= 0:
+                return unread
+            if abs(math.log(limit / other)) < abs(math.log(limit / value)):
+                return unread
+    elif "number" in kinds:
+        return unread  # another bare number: a range without its dash, or an earlier result
+
+    # "<25 deficient" and "25-50 insufficient" are cut-offs, not what is usual: words after a
+    # range need a marker that confirms it. Two capitals are the code of the lab that ran the
+    # test, unless they can be a marker ("CH", "PL", "AB") or diabetes.
+    words = [m[0] for kind, m in tokens[ranges[0] if ranges else len(tokens) :] if kind == "word"]
+    explained = any(not re.fullmatch(r"(?!DM)[BD-GI-KM-OQ-Z]{2}", word) for word in words)
+
+    markers = set()
+    stray = critical = False
+    for i, (kind, m) in enumerate(tokens):
+        if kind != "flag":
+            continue
+        # Markers printed together ("HH CRITICAL") stand in one place.
+        before = next((k for k in reversed(kinds[:i]) if k != "flag"), "unit")
+        after = next((k for k in kinds[i + 1 :] if k != "flag"), "date")
+        # "H Serum" after a range is still the marker; "high risk" is not.
+        letter = ranges and re.fullmatch(r"(?:[HL]{1,2}|[↑↓]+)", m[0])
+        if before in ("unit", "range", "one_sided", "date") and (
+            letter
+            or after in ("unit", "range", "one_sided", "date")
+            or (ranges and after == "number")
+        ):
+            markers.add(lab_marker(m[0]))
+        else:
+            stray = True
+            critical = critical or str(lab_marker(m[0])).startswith("critical")
+    # Two markers that agree say what the stronger one says.
+    for side in ("low", "high"):
+        if f"critical_{side}" in markers:
+            markers -= {side, "critical"}
+    if len(markers) > 1 and ranges:  # "High/Abnormal" alone can be a column's heading
+        markers.discard("abnormal")
+    if len(markers) > 1 or (markers and stray) or critical or _LAB_NORMAL_SIDE_RE.search(tail):
+        return unread
+    flag = markers.pop() if markers else None
+
+    if not ranges:
+        # "elevated" or "out of range" says something about the value that we don't read, and
+        # "2.5L" with nothing to check it against may be litres.
+        litres = flag in ("low", "critical_low") and tail[:1] == "L"
+        if (flag is None and (marked or stray or "word" in kinds)) or litres:
+            return unread
+        return _LabTail(unit, report_flag=flag)
+    if flag is None:
+        # A marker we couldn't read never stands beside a range that calls the value normal.
+        outside = (low is not None and value < low) or (high is not None and value > high)
+        # Words are no cut-off when the usual range puts the value on the same side: "3.5-5.1
+        # Comment: repeat" beside 6.9. Two capitals can still be a marker that says more.
+        plain = low is not None and high is not None and not (marked or stray)
+        coded = any(re.fullmatch(r"[A-Z]{2}", word) for word in words)
+        if explained and outside and plain and not coded:
+            side = "low" if low is not None and value < low else "high"
+            explained = _lab_usual_side(key, value, unit) != side
+        # "41" against "< 41" is outside, but our bounds are inclusive and would call it normal.
+        if explained or ((marked or stray) and not outside) or (strict and value in (low, high)):
+            return unread
+    if not _lab_flag_agrees(value, low, high, flag):
+        return unread
+    return _LabTail(unit, low, high, flag)
+
+
+def _lab_flag_agrees(value: float, low: float | None, high: float | None, flag: str | None) -> bool:
+    """Whether a marker fits its range. On the edge, the marker is the report saying that its
+    bounds are exclusive."""
+    if flag in ("low", "critical_low"):
+        return low is not None and value <= low
+    if flag in ("high", "critical_high"):
+        return high is not None and value >= high
+    if flag in ("abnormal", "critical"):
+        return (low is not None and value < low) or (high is not None and value > high)
+    return True
+
+
+def _lab_in_usual_unit(key: str, value: float, unit: str | None) -> float | None:
+    from app.services import lab_catalog
+    from app.services.lab_units import convert_lab_value
+
+    usual = str(lab_catalog.CATALOG[key].get("unit") or "")
+    if unit is None or _lab_unit_key(unit) == _lab_unit_key(usual):
+        return value
+    return convert_lab_value(key, value, unit, usual)
+
+
+def _lab_usual_side(key: str, value: float, unit: str | None) -> str | None:
+    """The side of the catalogue's range the value is on, None inside it or when unknown."""
+    from app.services import lab_catalog
+
+    low, high = (lab_catalog.CATALOG[key].get(k) for k in ("ref_low", "ref_high"))
+    usual = _lab_in_usual_unit(key, value, unit)
+    if usual is None:
+        return None
+    if low is not None and usual < low:
+        return "low"
+    return "high" if high is not None and usual > high else None
+
+
+def _lab_cut_off(key: str, tail: _LabTail) -> bool:
+    """Whether a one-sided limit is a cut-off for an abnormal result, not the usual range:
+    "HbA1c >6.5", "Glucose >7.0", "Sodium <135". It is one when it sits at the other end of the
+    catalogue's range."""
+    from app.services import lab_catalog
+
+    if (tail.ref_low is None) == (tail.ref_high is None):
+        return False
+    low, high = (lab_catalog.CATALOG[key].get(k) for k in ("ref_low", "ref_high"))
+    if low is None or high is None:
+        return (low is None) != (high is None) and (low is None) == (tail.ref_low is not None)
+    printed = tail.ref_low if tail.ref_high is None else tail.ref_high
+    bound = _lab_in_usual_unit(key, printed or 0, tail.unit)
+    if bound is None:  # which end it is at can't be told
+        return True
+    middle = math.sqrt(low * high) if low > 0 else high / 2
+    return bound > middle if tail.ref_high is None else bound < middle
+
+
+def _lab_line_date(printed: list[re.Match[str]], day_first: bool) -> str | None:
+    """The date printed on a lab line, never read out of a range such as "13.5-17.5"."""
+    for m in printed:
+        if m["low"] or m["comparator"]:
+            continue
+        text = m[0]
+        if month := re.search(r"[a-z]{3,}", text, re.I):
+            day, year = re.findall(r"\d+", text)
+            text = f"{day} {month[0]} {year}"
+        elif parts := re.match(r"(\d{4})[/.\-](\d{1,2})[/.\-](\d{1,2})", text):
+            text = f"{parts[1]}-{parts[2]:0>2}-{parts[3]:0>2}"
+        if found := _find_datetime(text, day_first):
+            return found
+    return None
+
+
+def _lab_unit_key(unit: str) -> str:
+    """One spelling for the ways a report writes the same unit: "µmol/L" and "umol/L",
+    "x10E3/uL" and "10^9/L"."""
+    key = re.sub(r"\s", "", unit.lower().translate({0xB5: "u", 0x3BC: "u"}))
+    key = re.sub(r"/?(?:mm\^?[3³]|cu?mm|mcl)$", "/ul", key).replace("²", "2").replace("^2", "2")
+    key = re.sub(r"10\((\d+)\)", r"10^\1", key)
+    key = re.sub(r"^x1000(?=/)", "10^3", key)
+    if power := re.fullmatch(r"x?10[*^e]?([1-9]\d?)(?:/?(u?)l)?", key):
+        # "x10^3" alone is a count in a microlitre, "x10^9" one in a litre.
+        micro = power[2] or (power[2] is None and power[1] in ("3", "6"))
+        return f"10^{int(power[1]) + (6 if micro else 0)}/l"
+    return _LAB_UNIT_NAMES.get(key, key)
+
+
+def _settle_lab(c: LabCandidate, lines: list[tuple[_LabTail, str, str | None, bool]]) -> None:
+    """Fill a candidate from every line that prints this result. A report can print it twice, in
+    a summary and in its table: keep what any line says about it, and neither range nor marker
+    when two lines disagree. A line with another date (its own, else the document's) is
+    another visit's."""
+    date = next((ln[2] for ln in lines if ln[2]), None)
+    others = [ln[0] for ln in lines if ln[2] not in (None, date)]
+    lines = [ln for ln in lines if ln[2] in (None, date)]
+    tails = [ln[0] for ln in lines]
+    units = list(dict.fromkeys(t.unit for t in tails if t.unit))
+    ranges = {(t.ref_low, t.ref_high) for t in tails} - {(None, None)}
+    flags = {t.report_flag for t in tails} - {None}
+    if flags & {"critical_low", "critical_high"}:
+        flags.discard("critical")
+    low, high = next(iter(ranges), (None, None))
+    flag = next(iter(flags), None)
+    if units:
+        c.unit = units[0]
+    c.context = max(
+        lines,
+        key=lambda ln: (
+            ln[0].ref_low is not None or ln[0].ref_high is not None,
+            bool(ln[0].report_flag or ln[0].unread),
+        ),
+    )[1][:300]
+    if (
+        len(ranges) > 1
+        or len(flags) > 1
+        or len({_lab_unit_key(u) for u in units}) > 1
+        or (ranges and not _lab_flag_agrees(c.value, low, high, flag))
+        # One line marks the value in a way we couldn't read; the range would call it normal.
+        or (
+            ranges
+            and flag is None
+            and any(t.doubt for t in tails)
+            and not _lab_flag_agrees(c.value, low, high, "abnormal")
+        )
+    ):
+        c.range_unread = True
+        return
+    if flag == "critical":
+        below, above = low is not None and c.value < low, high is not None and c.value > high
+        flag = "critical_low" if below else "critical_high" if above else "abnormal"
+    c.ref_low, c.ref_high, c.report_flag = low, high, flag
+    # Beside lines without a date of their own, a line dated differently can still be this result:
+    # a report's date is not always the day the sample was taken. Its range isn't ours to use,
+    # but it shows that the report prints one.
+    elsewhere = not any(ln[3] for ln in lines) and any(
+        t.unread or t.report_flag or t.ref_low or t.ref_high for t in others
+    )
+    # A "CRITICAL" whose side we don't know says more than "abnormal".
+    unsided = "critical" in {t.report_flag for t in tails} and flag == "abnormal"
+    c.range_unread = (
+        unsided or not ranges and (any(t.unread for t in tails) or (not flag and elsewhere))
+    )
 
 
 def _extract_lab_results(
@@ -968,70 +1416,129 @@ def _extract_lab_results(
     from app.services import lab_catalog
 
     out: list[LabCandidate] = []
-    seen: set[tuple[str, float]] = set()
+    seen: dict[tuple[str, float], list[tuple[_LabTail, str, str | None, bool]]] = {}
     for raw in index.lines():
         line = re.sub(r"\s+", " ", raw).strip()
         if not line or len(line) > 200:
             continue
-        nums = list(_LAB_VALUE_RE.finditer(line))
+        text = _lab_line(line)
+        # Dates, ranges and "< 41" bounds hold numbers that are never the result.
+        printed = list(_LAB_PRINTED_RE.finditer(text))
+        nums = [
+            m
+            for m in _LAB_VALUE_RE.finditer(text)
+            if not any(p.start() <= m.start(1) < p.end() for p in printed)
+        ]
+        unsure = False
+        if not nums and (pair := _LAB_SPACED_PAIR_RE.search(text)):
+            # "Sodium 142 - 140": more likely two results than a range with no result. The 20 of
+            # "Ferritin 20 Mar 2025" can be one too.
+            nums = [pair]
+            printed = [p for p in printed if p.start() != pair.start(1)]
+            unsure = True
         if not nums:
             continue
+        first = nums[0].start(1)
+        before = [p for p in printed if p.start() < first]
+        # "CRP < 0.5 mg/L 12": the result is the limit, and 12 is an earlier one. Only a number
+        # straight after the limit, with the line's unit, is the result: "< 5.0 5.4 mmol/L".
+        if any(p["comparator"] for p in before):
+            unit_after = _LAB_TOKEN_RE.match(text[nums[0].end(1) :].lstrip())
+            if before[-1].end() != nums[0].start() or not (unit_after and unit_after["unit"]):
+                continue
+            unsure = True
         # The analyte name is the text before the FIRST standalone number.
-        name = line[: nums[0].start(1)].strip(" :\t-.–")
+        name = text[: min([first, *(p.start() for p in before)])].strip(" :\t-.–")
         key = lab_catalog.match_analyte(name)
         if key is None:
             continue
-        # Choose the VALUE as the first standalone number immediately followed by a unit or a
-        # reference range, so an analyte name that itself contains a number ("Vitamin D 25-OH 45
-        # nmol/L") doesn't mistake the in-name number for the result. Fall back to the first.
-        mval = next(
-            (
-                m
-                for m in nums
-                if _LAB_UNIT_RE.match(line[m.end(1) :].lstrip())
-                or _LAB_REF_RE.match(line[m.end(1) :].lstrip())
-            ),
-            nums[0],
-        )
+        # The VALUE is the first number after the name, and a name can hold a number itself
+        # ("Vitamin D 25-OH 45 nmol/L", "Vitamin D 25 45 nmol/L", "Glucose 75 g 7.4 mmol/L").
+        mval = nums[0]
+        after = [_LAB_TOKEN_RE.match(text[m.end(1) :].lstrip()) for m in nums]
+        for i, (mval, later) in enumerate(itertools.pairwise(nums)):
+            word = after[i]
+            adjacent = later.start() == mval.end()
+            unit_later = any(t and t["unit"] for t in after[i + 1 :])
+            hours = _LAB_HOURS_RE.match(text, mval.start(1))
+            timed = bool(hours and not hours[1]) and mval[1] in _LAB_TIMED.get(key, ())
+            if _LAB_NAME_NUMBER_RE.match(text, mval.start(1)) or (
+                unit_later
+                and (
+                    timed
+                    or (key == "vitamin_d" and mval[1] in ("2", "3", "25") and adjacent)
+                    or (
+                        word
+                        and word["word"]
+                        and not re.match(r"prev|prior|last|was", word[0], re.I)
+                    )
+                )
+            ):
+                mval = later
+                continue
+            between = hours and (hours[1] or hours.end() == later.start())
+            if hours and (timed or (unit_later and between)):
+                # "Glucose 2 H 7.4 mmol/L" is hours; "CRP 24 H 5 mg/L" could be a marker.
+                mval, unsure = later, True
+            elif adjacent:
+                # Two bare numbers. The second is usually the previous result, but a whole number
+                # before the one with the unit can be a footnote, a code or a year. Either way
+                # the review asks the person to check.
+                unsure = True
+                direct = after[i + 1]
+                # With no unit to show which it is, a range says it only for one digit or for a
+                # number of the name: "Glucose 1 95 70-99". 142 before "140 135-145" is a result.
+                small = len(mval[1]) == 1 or (key == "vitamin_d" and mval[1] == "25")
+                shown = direct and (
+                    direct["unit"] or (small and (direct["range"] or direct["one_sided"]))
+                )
+                if shown and "." not in mval[1]:
+                    mval = later
+            break
         value = float(mval.group(1))
         if not math.isfinite(value):
             continue
-        rest = line[mval.end(1) :]
         cat = lab_catalog.CATALOG.get(key, {})
-        munit = _LAB_UNIT_RE.search(rest)
-        unit = munit.group(0) if munit else (cat.get("unit") or "")
-        # A printed reference range wins over the catalog default (labs/assays differ). Search
-        # after the unit so a unit like "10^9/L" isn't mistaken for a range.
-        ref_low = ref_high = None
-        ref_search_from = munit.end() if munit else 0
-        mref = _LAB_REF_RE.search(rest[ref_search_from:])
-        if mref:
-            ref_low, ref_high = float(mref.group(1)), float(mref.group(2))
+        tail = _read_lab_tail(key, value, text[mval.end(1) :])
+        # A range printed before the value is a layout we don't read, and so is a marker, unless
+        # the range shows on its own that the value is outside it.
+        if tail.report_flag is None and _LAB_LEAD_MARKER_RE.search(name):
+            if not _lab_flag_agrees(value, tail.ref_low, tail.ref_high, "abnormal"):
+                tail = _LabTail(tail.unit, unread=True, doubt=True)
+        if (
+            unsure
+            # A limit with the report's own side beside it is no cut-off.
+            or (tail.report_flag in (None, "abnormal", "critical") and _lab_cut_off(key, tail))
+            or any((p["low"] or p["comparator"]) and p.start() < mval.start(1) for p in printed)
+        ):
+            doubt = tail.doubt or tail.report_flag is not None
+            tail = _LabTail(tail.unit, unread=True, doubt=doubt)
         # A lab panel's collected_on is a DATE — slice off any time so it satisfies the
         # date-only LabPanelCreate.collected_on (a datetime string would 422 on save).
-        found_at = _find_datetime(line, day_first)
+        found_at = _lab_line_date(printed, day_first)
         collected = (found_at[:10] if found_at else None) or (
             doc_date.isoformat() if doc_date else None
         )
-        dedup = (key, value)
-        if dedup in seen:
+        printed_line = (tail, line, collected, bool(found_at))
+        repeated = seen.get((key, value))
+        if repeated is not None:
+            repeated.append(printed_line)
             continue
         if len(out) + existing >= CANDIDATE_MAX:
             limit()
-        seen.add(dedup)
+        seen[(key, value)] = [printed_line]
         out.append(
             LabCandidate(
                 analyte=key,
                 analyte_label=str(cat.get("label") or name),
                 value=value,
-                unit=unit,
-                ref_low=ref_low,
-                ref_high=ref_high,
+                unit=cat.get("unit") or "",
                 label=name[:80],
-                context=line[:300],
                 collected_on=collected,
             )
         )
+    for candidate in out:
+        _settle_lab(candidate, seen[(candidate.analyte, candidate.value)])
     return out
 
 

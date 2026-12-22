@@ -212,7 +212,7 @@ With `DM_BLOB_BACKEND=fs`, encrypted files live under `DM_BLOB_FS_ROOT`, which t
 
 [`compose.selfhost.yml`](gh:compose.selfhost.yml) is the file [Install DossierMD on a server](../how-to/self-hosting/install-on-a-server.md) uses. It differs from the development file in these ways:
 
-- **Only `edge` publishes ports**: 80 and 443, on `DM_EDGE_BIND` (every interface by default). It takes its site addresses from `DM_APP_HOST` and `DM_ADMIN_HOST` and gets certificates for them automatically. The API publishes nothing, and there are no `web` or `admin` dev servers.
+- **Only `edge` publishes ports**: 80 and 443 for the web app, on `DM_EDGE_BIND` (every interface by default), and 7402 for the operator console, on `DM_ADMIN_BIND` (`127.0.0.1` by default). It takes its site addresses from `DM_APP_HOST` and `DM_ADMIN_HOST` and gets certificates for them automatically. The API publishes nothing, and there are no `web` or `admin` dev servers.
 - **`parser-runner`** reads uploaded files. It runs the broker with `DM_PARSER_RUNTIME=process` as user 10001, read-only, with no capabilities, no new privileges, a 128-process cap and a 5 GB memory cap. Its only network is `parser_internal`, an internal network it shares with `api` and `worker`, so it can reach neither the database, the key service nor the internet. See [ADR-0068](/adr/0068-single-machine-parser-sidecar).
 - **`migrate`** is a one-shot job that applies the database migrations. `api` and `worker` start only after it succeeds.
 - **Optional services are profiles**: `ai` (`ai` and `ollama`), `scan` (`clamav` and `clamav-update`), `recovery` (`recovery-hsm`) and `setup` (`ollama-pull`). Name the ones you want in `COMPOSE_PROFILES`.

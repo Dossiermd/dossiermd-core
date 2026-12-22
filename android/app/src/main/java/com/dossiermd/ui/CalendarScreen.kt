@@ -335,6 +335,7 @@ fun RemindersScreen(repo: DossierMDRepository, session: Session, onChanged: () -
         title = "Reminders", reminderLayout = true, todayDate = todayDate, clock = clock,
         intro = "Doses, readings and planned care",
         topContent = { events, members, _, selection, authorizationGeneration, onAuthorizationError, _ ->
+            NotificationsOffBanner()
             ReminderSchedules(
                 repo,
                 session,
@@ -1007,11 +1008,13 @@ private fun EventGroup(
 ) {
     if (events.isEmpty()) return
     if (!calendarLayout) {
+        val blocked = rememberBlockedReminders()
         SectionCard(title) {
             events.forEach { e ->
+                val off = if (e.event_type == "supplement") blocked.doses else blocked.others
                 RowItem(
                     title = LocalRegimenEventDisplay.current(e).title,
-                    subtitle = listOfNotNull(if (LocalRegimenEventDisplay.current(e).keptPrivate) "Kept private" else null, eventStatusLabel(e.status), e.event_type.replaceFirstChar { it.uppercase() }, fmtDate(e.scheduled_for), eventTimeLabel(e), reminderTimeNote(e, today()))
+                    subtitle = listOfNotNull(if (LocalRegimenEventDisplay.current(e).keptPrivate) "Kept private" else null, if (off && e.status == "scheduled") REMINDER_BLOCKED else eventStatusLabel(e.status), e.event_type.replaceFirstChar { it.uppercase() }, fmtDate(e.scheduled_for), eventTimeLabel(e), reminderTimeNote(e, today()))
                         .joinToString(" · "),
                     onClick = { onOpen(e) },
                     selected = if (selectionEnabled) e.id == selectedEventId else null,

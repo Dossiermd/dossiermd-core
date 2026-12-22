@@ -147,7 +147,7 @@
       "label": "Operator console address",
       "default": "admin.example.com",
       "kind": "host",
-      "hint": "A second DNS name for the console, used only by the people who run the installation."
+      "hint": "A second DNS name for the console, on port 7402. On the internet, only the server itself can open it, so you reach it through an SSH tunnel."
     },
     {
       "id": "release",
@@ -438,8 +438,10 @@
           },
           "lines": [
             "",
-            "# Private: the proxy listens only on this address, and Caddy signs the certificates itself.",
+            "# Private: the web app and the operator console listen only on this address, and Caddy signs",
+            "# the certificates itself.",
             "DM_EDGE_BIND={{privateAddress}}",
+            "DM_ADMIN_BIND={{privateAddress}}",
             "DM_EDGE_GLOBAL_OPTIONS=local_certs"
           ]
         },
@@ -778,8 +780,8 @@
         {
           "lines": [
             "",
-            "# 6. Create an operator account, close sign-up and set up backups: steps 5 and 6 of the",
-            "#    install guide."
+            "# 6. Create an operator account for the console at https://{{adminHost}}:7402, close",
+            "#    sign-up and set up backups: steps 5 and 6 of the install guide."
           ]
         }
       ]

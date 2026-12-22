@@ -1872,43 +1872,6 @@ fun classifySupplement(name: String?): String {
     return "other"
 }
 
-/** Dose-unit picker: chips of common units (not a free-text field) + an "Other…" chip that
- *  reveals a field for a rare unlisted unit. */
-@Composable
-private fun DoseUnitPicker(
-    value: String,
-    enabled: Boolean = true,
-    onChange: (String) -> Unit,
-) {
-    var custom by remember { mutableStateOf(value.isNotBlank() && value !in DOSE_UNITS) }
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text("Unit", style = MaterialTheme.typography.labelMedium)
-        ChipRow(
-            options = DOSE_UNITS.map { it to it } + ("__custom" to "Other…"),
-            selected = if (custom) "__custom" else value,
-            enabled = enabled,
-        ) { picked ->
-            if (picked == "__custom") {
-                custom = true
-                onChange("")
-            } else {
-                custom = false
-                onChange(picked)
-            }
-        }
-        if (custom) {
-            OutlinedTextField(
-                value = value,
-                onValueChange = onChange,
-                enabled = enabled,
-                label = { Text("Custom unit") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-    }
-}
-
 // --- single-ingredient nutrient recognition --------------------------------
 // Twin of web `web/src/lib/supplements.ts derivedSupplementNutrient` + backend
 // `derive_supplement_nutrients`: recognise a single-nutrient supplement (Vitamin C, Iron, …)
@@ -2007,8 +1970,7 @@ private fun DerivedNutrientHint(
 
 // A course's end = start + (length − 1) inclusive (so "7 days" from today ends on day 7).
 private fun courseEnd(startIso: String, daysStr: String): String? {
-    val days = daysStr.toIntOrNull() ?: return null
-    if (days <= 0) return null
+    val days = parseCourseDays(daysStr) ?: return null
     return runCatching {
         java.time.LocalDate.parse(startIso).plusDays((days - 1).toLong()).toString()
     }.getOrNull()
@@ -2033,8 +1995,8 @@ private fun trimDose(d: Double): String =
         d.toLong().toString()
     } else d.toString()
 
-/** Nonblank invalid amounts block Save before PATCH omission/clear handling. */
-private fun doseParses(dose: String): Boolean = dose.isBlank() || parseAmount(dose) != null
+/** A nonblank malformed nutrient amount blocks Save. */
+private fun amountParses(text: String): Boolean = text.isBlank() || parseAmount(text) != null
 
 /** "5 mg" — the regimen's dose (also the quick-dose sheet's prefill); null when unset. */
 internal fun doseLine(supplement: SupplementOut): String? = doseLine(supplement.dose, supplement.dose_unit)
@@ -2563,19 +2525,19 @@ internal fun parseAmount(text: String): Double? = parseNumber(text)
  *  explicit null too. Every other optional field the user emptied is an explicit null as well.
  *  Follows web's edit body for the schedule, `timing` (`regimenBody`'s `timing: slotsSayWhen ? null
  *  : legacyTiming`) and the trimmed brand/link/storage/route/prescriber; unlike web it keeps the
- *  unit, form, food timing and notes as typed (only a blank one goes to null). The nulls clear the stored
+ *  form, food timing and notes as typed (only a blank one goes to null). The nulls clear the stored
  *  values: the server's `update_supplement` (app/services/supplement.py) reads an explicit null
  *  as a removal.
  *
- *  The dose uses the shared decimal grammar. Only an emptied field clears it. Forms refuse
- *  invalid nonblank drafts before calling this adapter; its defensive omission stays unchanged.
+ *  [dose] is the pair to save, two nulls to clear it. Null leaves both keys out: the dose is as it
+ *  opened, so an old half-filled one stays as stored.
  */
 internal fun supplementEditBody(
     update: SupplementUpdate,
     legacyTiming: String?,
-    doseText: String,
+    dose: RegimenDose?,
     stopSupply: Boolean = false,
-): RequestBody = supplementEditPatch(update, legacyTiming, doseText, stopSupply).toWireBody()
+): RequestBody = supplementEditPatch(update, legacyTiming, dose, stopSupply).toWireBody()
 
 /** [supplementEditBody] as the JSON tree it writes — what the edit dialog hands an Inbox draft
  *  (draft mode). Its JsonNull members are the clears, and only a null-writing writer keeps them:
@@ -2583,7 +2545,7 @@ internal fun supplementEditBody(
 internal fun supplementEditPatch(
     update: SupplementUpdate,
     legacyTiming: String?,
-    doseText: String,
+    dose: RegimenDose?,
     /** The Track supply switch went off on a tracked item: `"supply": null` stops tracking. */
     stopSupply: Boolean = false,
 ): JsonObject {
@@ -2591,12 +2553,11 @@ internal fun supplementEditPatch(
     // unrelated save never re-stamps a zone, re-sends a stored conflict or clears `timing`.
     val scheduleSent = update.schedule != null
     val timing = if (!scheduleSent || update.schedule?.let(::slotsCarryWhen) == true) null else legacyTiming
-    val dose = parseAmount(doseText)
-    var clear = if (dose == null && doseText.isNotBlank()) EDIT_OPTIONAL_FIELDS - "dose" else EDIT_OPTIONAL_FIELDS
+    var clear = if (dose == null) EDIT_OPTIONAL_FIELDS - setOf("dose", "dose_unit") else EDIT_OPTIONAL_FIELDS
     if (!scheduleSent) clear = clear - "timing"
     // Supply: omitted while untouched (unchanged), an object when changed, null only on switch-off.
     if (!stopSupply || update.supply != null) clear = clear - "supply"
-    return update.copy(timing = timing, dose = dose).toPatchJson(clear).apply {
+    return update.copy(timing = timing, dose = dose?.dose, dose_unit = dose?.dose_unit).toPatchJson(clear).apply {
         get("supply")?.takeIf { it.isJsonObject }?.asJsonObject?.let { supply ->
             for (key in SUPPLY_NULLABLE_SETTINGS) if (!supply.has(key)) supply.add(key, JsonNull.INSTANCE)
         }
@@ -2609,8 +2570,8 @@ internal fun supplementEditPatch(
  *  [initialSchedule] (a legacy row's derived schedule, a legacy time of day moved onto its first
  *  dose) and saves it in a zone ([normalizeForSave]). The legacy `timing`: none once a dose says
  *  when ([supplementEditPatch]). The text, as [EditSupplementDialog]'s Save builds it: the name
- *  trimmed; the brand, source link, storage, route and prescriber trimmed, a blank one to null; the
- *  unit, form, food timing and notes as typed, spaces kept, but one that is blank or only
+ *  trimmed; the unit, brand, source link, storage, route and prescriber trimmed, a blank one to null;
+ *  the form, food timing and notes as typed, spaces kept, but one that is blank or only
  *  whitespace to null. Every other field goes back as [s] holds it, bar a zero nutrient, which Save
  *  drops (no editor writes one). Built on [recordJson], never `copy()`: a record Gson read can hold
  *  null in a non-null field (an older server's), which `copy()` refuses.
@@ -2625,8 +2586,8 @@ internal fun supplementAsEdited(s: SupplementOut): JsonObject {
         add("schedule", recordJson(schedule))
         add("timing", (if (slotsCarryWhen(schedule)) null else legacyTiming(s))?.let(::JsonPrimitive) ?: JsonNull.INSTANCE)
         asSaved("name") { it.trim() }
-        for (key in listOf("brand", "source_url", "storage", "route", "prescriber")) asSaved(key) { it.trim().ifBlank { null } }
-        for (key in listOf("dose_unit", "form", "intake_timing", "notes")) asSaved(key) { it.ifBlank { null } }
+        for (key in listOf("dose_unit", "brand", "source_url", "storage", "route", "prescriber")) asSaved(key) { it.trim().ifBlank { null } }
+        for (key in listOf("form", "intake_timing", "notes")) asSaved(key) { it.ifBlank { null } }
     }
 }
 
@@ -2836,8 +2797,8 @@ internal fun AddSupplementDialog(
     // Shared supplement fields (prefilled from catalog or typed for custom, or a reopened draft's).
     var name by remember { mutableStateOf(draft?.name.orEmpty()) }
     var brand by remember { mutableStateOf(draft?.brand.orEmpty()) }
-    var dose by remember { mutableStateOf(draft?.dose?.let { trimDose(it) }.orEmpty()) }
-    var doseUnit by remember { mutableStateOf(draft?.dose_unit.orEmpty()) }
+    // A named draft was saved from these fields, so one without a dose was saved as not known.
+    var dose by remember { mutableStateOf(doseDraft(draft?.dose, draft?.dose_unit, unknown = draft?.name?.isNotBlank() == true)) }
     var form by remember { mutableStateOf(draft?.form.orEmpty()) }
     // When it's taken + optional timed reminders (DoseScheduleEditor).
     var schedule by remember { mutableStateOf(draft?.schedule ?: initialSchedule(null)) }
@@ -2919,13 +2880,14 @@ internal fun AddSupplementDialog(
         val toSave = normalizeForSave(schedule, scheduleZone(schedule, resolvedTimeZone()))
         // A reopened draft keeps the day it started on, and so its course end: never re-dated to today.
         val startedOn = draft?.started_on ?: today()
+        val (amount, unit) = dose.asTyped()
         return SupplementCreate(
             member_id = memberId,
             kind = kind,
             name = name.trim(),
             brand = brand.trim().ifBlank { null },
-            dose = parseAmount(dose),
-            dose_unit = doseUnit.ifBlank { null },
+            dose = amount,
+            dose_unit = unit,
             form = form.ifBlank { null },
             intake_timing = intakeTiming.ifBlank { null },
             source_url = sourceUrl.trim().ifBlank { null },
@@ -2948,7 +2910,8 @@ internal fun AddSupplementDialog(
         )
     }
 
-    val canSave = name.isNotBlank() && privacyReady && !busy && doseParses(dose) && nutrientEdits.values.all { doseParses(it) } &&
+    val canSave = name.isNotBlank() && privacyReady && !busy && dose.parsed() != null && nutrientEdits.values.all { amountParses(it) } &&
+        (!isCourse || parseCourseDays(courseDays) != null) &&
         scheduleProblem(schedule) == null && activeRefusal == null &&
         (draftMode || !supplyBlocksSave(supply, supplyForm, asNeeded))
     // Anything typed makes dismissal ask first (`android/CLAUDE.md` (UI conventions): "if any field has
@@ -2958,7 +2921,7 @@ internal fun AddSupplementDialog(
     val dirty = if (draft != null) {
         buildRequest().copy(member_id = draft.member_id) != draft
     } else {
-        name.isNotBlank() || query.isNotBlank() || dose.isNotBlank() || brand.isNotBlank() ||
+        name.isNotBlank() || query.isNotBlank() || dose != DoseDraft() || brand.isNotBlank() ||
             form.isNotBlank() || sourceUrl.isNotBlank() || storage.isNotBlank() || route.isNotBlank() ||
             prescriber.isNotBlank() || courseDays.isNotBlank() || nutrientEdits.values.any { it.isNotBlank() } ||
             schedule != openedSchedule || supply != supplyDraft(null)
@@ -3149,8 +3112,7 @@ internal fun AddSupplementDialog(
                                 onClick = if (busy) null else {
                                     {
                                         name = item.name
-                                        dose = item.default_dose?.let { formatDecimalInput(it) } ?: ""
-                                        doseUnit = item.default_unit.orEmpty()
+                                        dose = doseDraft(item.default_dose, item.default_unit)
                                         form = item.form.orEmpty()
                                         // Carry the catalog row's structured identity onto the regimen.
                                         classOverride = item.category.orEmpty()
@@ -3166,7 +3128,7 @@ internal fun AddSupplementDialog(
                 } else {
                     if (mode == "search" && picked && !reopened) {
                         TextButton(enabled = !busy, onClick = {
-                            picked = false; name = ""; classOverride = ""; uniiCode = null; uniiDisplay = null
+                            picked = false; name = ""; dose = DoseDraft(); classOverride = ""; uniiCode = null; uniiDisplay = null
                         }) { Text("‹ Back to search") }
                     }
                     OutlinedTextField(
@@ -3178,20 +3140,15 @@ internal fun AddSupplementDialog(
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
-                    DecimalField(
-                        value = dose, label = "Dose", onChange = { raw, _ -> dose = raw }, enabled = !busy,
-                        error = if (!doseParses(dose)) "Enter a number using a dot or comma." else null,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    DoseUnitPicker(doseUnit, enabled = !busy) { doseUnit = it }
+                    RegimenDoseFields(dose, enabled = !busy) { dose = it }
                     // What one dose adds to the day's nutrients — a supplement's concern, never a
                     // medication's (web hides it on the medication form too).
                     if (kind != "medication") {
                         SupplementNutrientFields(
                             nutrientEdits,
                             name,
-                            dose,
-                            doseUnit,
+                            dose.amount,
+                            dose.unit,
                             enabled = !busy,
                         )
                     }
@@ -3219,16 +3176,7 @@ internal fun AddSupplementDialog(
                         onSelect = { isCourse = it == "true" },
                     )
                     if (isCourse) {
-                        OutlinedTextField(
-                            value = courseDays,
-                            onValueChange = { courseDays = it.filter { c -> c.isDigit() } },
-                            enabled = !busy,
-                            label = { Text("Course length (days)") },
-                            singleLine = true,
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        MutedText("Reminders stop at the end of the course.")
+                        CourseDaysField(courseDays, enabled = !busy) { courseDays = it }
                     }
 
                     DoseScheduleEditor(schedule, enabled = !busy, refusal = activeRefusal,
@@ -3449,8 +3397,8 @@ internal fun EditSupplementDialog(
     var confirmDiscard by remember { mutableStateOf(false) }
     var name by remember { mutableStateOf(supplement.name) }
     var brand by remember { mutableStateOf(supplement.brand.orEmpty()) }
-    var dose by remember { mutableStateOf(supplement.dose?.let { formatDecimalInput(it) } ?: "") }
-    var doseUnit by remember { mutableStateOf(supplement.dose_unit.orEmpty()) }
+    val openedDose = remember { doseDraft(supplement.dose, supplement.dose_unit, unknown = true) }
+    var dose by remember { mutableStateOf(openedDose) }
     var form by remember { mutableStateOf(supplement.form.orEmpty()) }
     var schedule by remember { mutableStateOf(initialSchedule(supplement)) }
     // What the editor opened on: a schedule changed from it is an unsaved change (dismissal asks).
@@ -3465,7 +3413,7 @@ internal fun EditSupplementDialog(
     val keptTiming = remember { legacyTiming(supplement) }
     var isCourse by remember { mutableStateOf(supplement.is_course) }
     var courseDays by remember {
-        mutableStateOf(if (supplement.is_course) courseDaysBetween(supplement.started_on, supplement.ended_on) else "")
+        mutableStateOf(if (supplement.is_course) courseDaysBetween(courseStart(supplement.started_on, supplement.spans), supplement.ended_on) else "")
     }
     var intakeTiming by remember { mutableStateOf(supplement.intake_timing.orEmpty()) } // "" = unset
     var sourceUrl by remember { mutableStateOf(supplement.source_url.orEmpty()) }
@@ -3487,9 +3435,11 @@ internal fun EditSupplementDialog(
     val asNeeded = schedule.pattern == "as_needed"
     val supplyForm = form.jsTrim().ifEmpty { null }
     val supplyBlocked = !draftMode && supplyBlocksSave(supply, supplyForm, asNeeded)
+    val fieldsValid = name.isNotBlank() && (dose == openedDose || dose.parsed() != null) &&
+        (!isCourse || parseCourseDays(courseDays) != null) && nutrientEdits.values.all { amountParses(it) }
 
     val dirty = name != supplement.name || brand != supplement.brand.orEmpty() ||
-        dose != (supplement.dose?.let { formatDecimalInput(it) } ?: "") || doseUnit != supplement.dose_unit.orEmpty() ||
+        dose != openedDose ||
         form != supplement.form.orEmpty() || schedule != openedSchedule || isCourse != supplement.is_course ||
         intakeTiming != supplement.intake_timing.orEmpty() ||
         sourceUrl != supplement.source_url.orEmpty() || storage != supplement.storage.orEmpty() ||
@@ -3537,18 +3487,16 @@ internal fun EditSupplementDialog(
             Button(
                 modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp),
                 shape = RoundedCornerShape(12.dp),
-                enabled = name.isNotBlank() && !busy && doseParses(dose) && nutrientEdits.values.all { doseParses(it) } &&
+                enabled = fieldsValid && !busy &&
                     (scheduleUntouched || scheduleProblem(schedule) == null) && activeRefusal == null && !supplyBlocked,
                 onClick = save@{
-                    if (busy || name.isBlank() || !doseParses(dose) || nutrientEdits.values.any { !doseParses(it) }) return@save
+                    if (busy || !fieldsValid) return@save
                     if (activeRefusal != null || (!scheduleUntouched && scheduleProblem(schedule) != null) || supplyBlocked) return@save
                     // An untouched section is omitted, a switch-off is an explicit null.
                     val supplyChange = if (draftMode) SupplyBody.Omit else supplyBody(supply, supplyForm, asNeeded)
                     val update = SupplementUpdate(
                         name = name.trim(),
                         brand = brand.trim().ifBlank { null },
-                        // `dose` is read from the typed text by supplementEditBody.
-                        dose_unit = doseUnit.ifBlank { null },
                         form = form.ifBlank { null },
                         intake_timing = intakeTiming.ifBlank { null },
                         source_url = sourceUrl.trim().ifBlank { null },
@@ -3561,7 +3509,7 @@ internal fun EditSupplementDialog(
                         is_course = isCourse,
                         exclude_from_processing = keepPrivate,
                         ended_on = if (isCourse) {
-                            courseEnd(supplement.started_on ?: today(), courseDays)
+                            courseEnd(courseStart(supplement.started_on, supplement.spans) ?: today(), courseDays)
                         } else {
                             null
                         },
@@ -3577,8 +3525,8 @@ internal fun EditSupplementDialog(
                         supply = (supplyChange as? SupplyBody.Track)?.supply,
                     )
                     // A draft is the Inbox's to file: it gets the same JSON the PATCH would send.
-                    if (onDraft != null) onDraft(supplementEditPatch(update, keptTiming, dose))
-                    else onSave(supplementEditBody(update, keptTiming, dose, stopSupply = supplyChange == SupplyBody.Stop))
+                    if (onDraft != null) onDraft(supplementEditPatch(update, keptTiming, dose.asTyped()))
+                    else onSave(supplementEditBody(update, keptTiming, dose.takeIf { it != openedDose }?.parsed(), stopSupply = supplyChange == SupplyBody.Stop))
                 },
             ) { Text(if (busy) "Saving…" else "Save changes") }
         },
@@ -3595,16 +3543,11 @@ internal fun EditSupplementDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                DecimalField(
-                    value = dose, label = "Dose", onChange = { raw, _ -> dose = raw }, enabled = !busy,
-                    error = if (!doseParses(dose)) "Enter a number using a dot or comma." else null,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                DoseUnitPicker(doseUnit, enabled = !busy) { doseUnit = it }
+                RegimenDoseFields(dose, enabled = !busy) { dose = it }
                 // A supplement's question, not a medication's — as on the add form (web and iOS
                 // hide it too). Hidden, not cleared: the stored values still ride the save.
                 if (supplement.kind != "medication") {
-                    SupplementNutrientFields(nutrientEdits, name, dose, doseUnit, enabled = !busy)
+                    SupplementNutrientFields(nutrientEdits, name, dose.amount, dose.unit, enabled = !busy)
                 }
 
                 Text("Class", style = MaterialTheme.typography.bodyMedium)
@@ -3634,15 +3577,7 @@ internal fun EditSupplementDialog(
                     onSelect = { isCourse = it == "true" },
                 )
                 if (isCourse) {
-                    OutlinedTextField(
-                        value = courseDays,
-                        onValueChange = { courseDays = it.filter { c -> c.isDigit() } },
-                        enabled = !busy,
-                        label = { Text("Course length (days)") },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
+                    CourseDaysField(courseDays, enabled = !busy) { courseDays = it }
                 }
 
                 DoseScheduleEditor(schedule, enabled = !busy, originalSchedule = baseline, refusal = activeRefusal,
@@ -4052,7 +3987,7 @@ private fun SupplementNutrientFields(
                 DecimalField(
                     value = edits[k] ?: "", label = "${NUTRIENT_LABELS[k] ?: k} per dose",
                     onChange = { raw, _ -> edits[k] = raw }, enabled = enabled,
-                    error = if (!doseParses(edits[k] ?: "")) "Enter a number using a dot or comma." else null,
+                    error = if (!amountParses(edits[k] ?: "")) "Enter a number using a dot or comma." else null,
                     modifier = Modifier.weight(1f),
                 )
                 Text(NUTRIENT_UNITS[k] ?: "", style = MaterialTheme.typography.labelSmall)

@@ -218,7 +218,7 @@ final class RegimenSaveFlowTests: XCTestCase {
         defer { host.close() }
         try await host.activate("Custom")
         try await host.paste("Test medicine", into: host.field("Name"))
-        try await host.activate("mg")
+        try await host.toggle(DOSE_NOT_KNOWN)
         try await host.activate("Add a time") // 08:00 + 09:00, locally valid
         try await host.activate("Add medication")
         try await host.waitFor { submit.timingRefusal != nil }

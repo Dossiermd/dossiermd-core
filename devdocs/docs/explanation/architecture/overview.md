@@ -145,14 +145,14 @@ assistant reads goes to that assistant's provider, by the patient's choice.
 
 A Caddy container named `edge` ([`deploy/edge/`](gh:deploy/edge/)) serves the built web app and
 console with their browser security headers, and passes `/api` to the API. In
-`compose.selfhost.yml` it is the only service with a published port, and it ends TLS with
+`compose.selfhost.yml` it is the only service with published ports, and it ends TLS with
 automatic certificates. The development file runs the same image on `127.0.0.1:7401` and `:7402`
 over plain HTTP.
 
 <Facts>
 
 - **Holds:** each request in plaintext between ending TLS and passing it on, and the TLS certificates. No DossierMD key.
-- **Ports:** 80 and 443, published on the host.
+- **Ports:** 80 and 443, published on the host, and 7402 for the operator console, published on the host's `127.0.0.1` unless `DM_ADMIN_BIND` says otherwise.
 - **Talks to:** the API at `api:8000`, over HTTP on the default network. The API trusts its `X-Forwarded-For` header only from this service (`DM_TRUSTED_PROXY_PEERS=service:edge`).
 - **Read more:** [Install DossierMD on a server](../../how-to/self-hosting/install-on-a-server.md), [Serve DossierMD over HTTPS](../../how-to/self-hosting/serve-over-https.md)
 
@@ -413,7 +413,7 @@ server](outbound-connections.mdx).
 
 | Layout | Published ports |
 | --- | --- |
-| Server install, with the guide's override | 80 and 443 (`edge`) only |
+| Server install | 80 and 443 (`edge`) for the web app, and 7402 (`edge`) for the operator console, on `127.0.0.1` by default |
 | Plain `docker compose up`, for development | 7400 (`api`), 7401 (`web`), 7402 (`admin`) |
 
 Every other port on the map is reachable only from containers on the same Docker network. The

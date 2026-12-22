@@ -1248,6 +1248,22 @@ async def test_lab_extract_withholds_llm_only_candidates(client):
 
 
 @pytest.mark.asyncio
+async def test_lab_extract_returns_the_reports_flag_and_one_sided_range(client):
+    token, unit_id, self_id = await _ctx(client, "labflags@example.com")
+    body = b"ALT 52 U/L < 41 H\nSodium 142 mmol/L 135 145\n"
+    up = await _upload_bytes(client, token, unit_id, self_id, "labs.txt", body, "text/plain")
+    res = await client.post(
+        f"/families/{unit_id}/documents/{up.json()[0]['id']}/lab-extract", headers=_auth(token)
+    )
+    assert res.status_code == 200, res.text
+    keys = ("analyte", "value", "ref_low", "ref_high", "report_flag", "range_unread")
+    assert [tuple(c[k] for k in keys) for c in res.json()["candidates"]] == [
+        ("alt", 52, None, 41, "high", False),
+        ("sodium", 142, None, None, None, True),
+    ]
+
+
+@pytest.mark.asyncio
 async def test_extraction_review_marker(client):
     """Regression: a document stayed in Home's "Waiting on you" after its readings were
     confirmed — nothing recorded that the review happened. PATCH extraction_reviewed stamps
