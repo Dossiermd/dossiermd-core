@@ -185,6 +185,7 @@ or address.
 | 0069 | [Public releases publish signed multi-architecture images](/adr/0069-signed-multi-architecture-release-images) | 2026-12-17 |
 | 0070 | [Python dependencies are one uv workspace with one hash lock](/adr/0070-python-dependencies-in-a-uv-workspace) | 2026-12-17 |
 | 0071 | [A three-container quick start beside the full setup](/adr/0071-three-container-quick-start) | 2026-12-21 |
+| 0072 | [A Compose install checks a backup in a locked-down runner on the same server](/adr/0072-compose-restore-runner) | 2026-12-21 |
 
 ### All records in number order
 
@@ -261,3 +262,4 @@ or address.
 | 0069 | [Public releases publish signed multi-architecture images](/adr/0069-signed-multi-architecture-release-images) | 2026-12-17 |
 | 0070 | [Python dependencies are one uv workspace with one hash lock](/adr/0070-python-dependencies-in-a-uv-workspace) | 2026-12-17 |
 | 0071 | [A three-container quick start beside the full setup](/adr/0071-three-container-quick-start) | 2026-12-21 |
+| 0072 | [A Compose install checks a backup in a locked-down runner on the same server](/adr/0072-compose-restore-runner) | 2026-12-21 |

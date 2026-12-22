@@ -11,7 +11,6 @@ import { useFormatPreferences } from "@/lib/formatPreferences";
  * the last feed of that day to the end of it — the number a parent reading back actually
  * wants.
  */
-import { EmptyState } from "@/components/ui/feedback";
 import {
   feedGapLabel,
   minutesSinceLastFeed,
@@ -25,6 +24,7 @@ import { Card } from "@dossiermd/shared/ui/card";
 import { Milk } from "lucide-react";
 import { useMemo } from "react";
 import { PageHeader } from "~/components/PageHeader";
+import { SectionEmpty } from "~/components/SectionEmpty";
 import { useMemberRows } from "~/data/hooks";
 import { useMemberScope } from "~/data/scope";
 
@@ -42,9 +42,11 @@ export function Newborn() {
         subtitle="Feeds, pumping and nappies as they were logged — one card per day, newest first."
       />
       {rows.length === 0 ? (
-        <EmptyState
+        <SectionEmpty
+          status={status}
           icon={<Milk />}
-          title={status === "loading" ? "Loading the log…" : "No newborn log in this archive"}
+          loading="Loading the log…"
+          title="No newborn log in this archive"
           description="Feeds and nappies logged in the app appear here with each day's totals."
         />
       ) : (

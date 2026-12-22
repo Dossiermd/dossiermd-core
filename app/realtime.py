@@ -70,8 +70,8 @@ async def publish_change(redis, family_id: uuid.UUID | str, resource: str) -> No
         return
     try:
         payload = json.dumps({"resource": resource, "family_id": str(family_id)})
-        # Runs after the caller's commit, and the shared pool has no socket timeout: a
-        # half-open Redis must not hold the write's answer.
+        # Runs after the caller's commit: a half-open Redis must not hold the write's answer,
+        # not even for the shared pool's longer timeout.
         async with asyncio.timeout(_PUBLISH_TIMEOUT_S):
             await redis.publish(channel_for(family_id), payload)
     except Exception as exc:  # noqa: BLE001 - realtime is best-effort
@@ -186,10 +186,10 @@ class RealtimeSubscriber:
     async def _pump(self) -> None:
         try:
             async with self.redis.pubsub() as pubsub:
-                # Bounded: the pool sets no socket_timeout, so a Redis that finishes the TCP/TLS
-                # setup and then goes silent would hang the handshake here forever — no error,
-                # so no reconnect would ever be armed. Timing out drops that socket (redis-py
-                # disconnects on cancel) and goes through the backoff below.
+                # Bounded here too, whatever pool this was given: a Redis that finishes the
+                # TCP/TLS setup and then goes silent raises no error, so no reconnect would ever
+                # be armed. Timing out drops that socket (redis-py disconnects on cancel) and
+                # goes through the backoff below.
                 await asyncio.wait_for(pubsub.psubscribe(_EVENT_PATTERN), _PONG_TIMEOUT)
                 loop = asyncio.get_running_loop()
                 heard = loop.time()  # last reply of any kind (a PONG counts)

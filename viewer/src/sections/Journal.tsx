@@ -17,7 +17,6 @@ import { useFormatPreferences } from "@/lib/formatPreferences";
  * on both sides) — the guard is the point: a two-day pattern is not a pattern.
  */
 import { StatCard } from "@/components/StatCard";
-import { EmptyState } from "@/components/ui/feedback";
 import {
   addDaysIso,
   averageMood,
@@ -33,6 +32,7 @@ import { Table, TBody, TD, TH, THead, TR } from "@dossiermd/shared/ui/table";
 import { NotebookPen } from "lucide-react";
 import { useMemo } from "react";
 import { PageHeader } from "~/components/PageHeader";
+import { SectionEmpty } from "~/components/SectionEmpty";
 import type { DatasetRows } from "~/data/datasets";
 import { useMemberRows } from "~/data/hooks";
 import { useMemberScope } from "~/data/scope";
@@ -64,9 +64,11 @@ export function Journal() {
         subtitle="Everything written in the app, newest first. Nothing here has ever been shared, reported or indexed."
       />
       {entries.length === 0 ? (
-        <EmptyState
+        <SectionEmpty
+          status={status}
           icon={<NotebookPen />}
-          title={status === "loading" ? "Loading entries…" : "No journal entries in this archive"}
+          loading="Loading entries…"
+          title="No journal entries in this archive"
           description="Entries written in the app appear here in full, exactly as they were typed."
         />
       ) : (

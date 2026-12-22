@@ -106,7 +106,8 @@ LABEL org.opencontainers.image.licenses="LicenseRef-PolyForm-Shield-1.0.0"
 # Run as non-root.
 RUN useradd --create-home --uid 10001 appuser \
     && mkdir -p /var/lib/dossiermd/erasure-ledger \
-    && chown appuser:appuser /var/lib/dossiermd/erasure-ledger
+    && chown appuser:appuser /var/lib/dossiermd/erasure-ledger \
+    && install -d -o appuser -g appuser -m 0700 /var/lib/dossiermd/restore /run/dossiermd-restore-runner
 USER appuser
 
 EXPOSE 8000

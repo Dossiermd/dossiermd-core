@@ -321,13 +321,25 @@ async def test_profile_photo_replacement_delta(client):
         assert member.has_photo and member.photo_size_bytes == len(_PNG)
 
 
+async def _stage(session, store, ref, data):
+    from app.services.blob_mutation import stage_blob
+
+    await stage_blob(
+        session,
+        store=store,
+        ref=ref,
+        data=data,
+        family_id=uuid.uuid4(),
+        column=FamilyMember.photo_storage_ref,
+    )
+
+
 @pytest.mark.asyncio
 async def test_blob_mutation_savepoint_and_root_semantics(tmp_path):
     from app.services.blob_mutation import (
         defer_blob_delete,
         mark_settle_owner,
         settle_blob_writes,
-        stage_blob,
     )
     from app.services.blobstore import FsBlobStore
 
@@ -339,18 +351,18 @@ async def test_blob_mutation_savepoint_and_root_semantics(tmp_path):
         async with s.begin():
             try:
                 async with s.begin_nested():
-                    await stage_blob(s, store=store, ref="a.bin", data=b"a")
+                    await _stage(s, store, "a.bin", b"a")
                     defer_blob_delete(s, store=store, ref="old.bin")
                     raise RuntimeError("refused")
             except RuntimeError:
                 pass
-            await stage_blob(s, store=store, ref="b.bin", data=b"b")
+            await _stage(s, store, "b.bin", b"b")
         await settle_blob_writes(s)
         names = sorted(p.name for p in tmp_path.iterdir() if p.is_file())
         assert names == ["b.bin", "old.bin"]
         # A root rollback deletes the new ref and keeps the old one.
         await s.begin()
-        await stage_blob(s, store=store, ref="c.bin", data=b"c")
+        await _stage(s, store, "c.bin", b"c")
         defer_blob_delete(s, store=store, ref="old.bin")
         await s.rollback()
         await settle_blob_writes(s)
@@ -809,13 +821,13 @@ async def test_connector_resync_in_a_worker_session_releases_the_replaced_route(
 
 @pytest.mark.asyncio
 async def test_a_rolled_back_worker_session_deletes_its_staged_blob(tmp_path):
-    from app.services.blob_mutation import drain_scheduled_settlements, stage_blob
+    from app.services.blob_mutation import drain_scheduled_settlements
     from app.services.blobstore import FsBlobStore
 
     store = FsBlobStore(str(tmp_path))
     async with db.SessionLocal() as s:
         await s.begin()
-        await stage_blob(s, store=store, ref="new.bin", data=b"n")
+        await _stage(s, store, "new.bin", b"n")
         await s.rollback()
     await drain_scheduled_settlements()
     assert not [p for p in tmp_path.iterdir() if p.is_file()]

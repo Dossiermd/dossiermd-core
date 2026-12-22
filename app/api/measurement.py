@@ -2157,7 +2157,11 @@ async def add_annotation(
     await get_member(session, family_id, req.member_id)
     principal = current.principal
     reservation = await reserve(
-        session, request, current.user_id, form_endpoint("annotation", family_id)
+        session,
+        request,
+        current.user_id,
+        form_endpoint("annotation", family_id),
+        resource=MeasurementAnnotation,
     )
     if isinstance(reservation, Replayed):
         row = await session.get(
