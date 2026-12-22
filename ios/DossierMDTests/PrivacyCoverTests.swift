@@ -100,18 +100,28 @@ final class PrivacyCoverTests: XCTestCase {
         XCTAssertTrue(content.isKeyWindow)
     }
 
+    /// Another scene, as far as object identity goes. UIKit's own observers of these notifications
+    /// message the posted object, so everything else is answered by the real scene.
+    private final class OtherScene: NSObject {
+        private let scene: UIScene
+        init(_ scene: UIScene) { self.scene = scene }
+        override func responds(to selector: Selector!) -> Bool { super.responds(to: selector) || scene.responds(to: selector) }
+        override func forwardingTarget(for selector: Selector!) -> Any? { scene }
+    }
+
     @MainActor
     func testSceneNotificationsAreScopedAndDisconnectionCleansUp() throws {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let privacy = ScenePrivacyCoverController.install(for: scene)
+        let other = OtherScene(scene)
         let center = NotificationCenter.default
         defer { _ = ScenePrivacyCoverController.install(for: scene) }
         center.post(name: UIScene.didActivateNotification, object: scene)
-        center.post(name: UIScene.willDeactivateNotification, object: NSObject())
+        center.post(name: UIScene.willDeactivateNotification, object: other)
         XCTAssertNil(privacy.cover, "Another scene must not cover this scene")
         center.post(name: UIScene.willDeactivateNotification, object: scene)
         let cover = try XCTUnwrap(privacy.cover)
-        center.post(name: UIScene.didActivateNotification, object: NSObject())
+        center.post(name: UIScene.didActivateNotification, object: other)
         XCTAssertTrue(privacy.cover === cover, "Another scene must not uncover this scene")
         center.post(name: UIScene.didDisconnectNotification, object: scene)
         XCTAssertNil(privacy.cover)

@@ -171,6 +171,15 @@ describe("draftProblems", () => {
     expect(draftToApply({ ...w, value: "250,5" }, opts).value).toBe(250.5);
   });
 
+  it("needs a dose amount above zero, or none", () => {
+    const d = draftFromAction(a({ kind: "dose", dose_name: "Ibuprofen", dose_amount: 0 }), 0, blankWhen, "metric");
+    expect(draftProblems(d, NOW, toIso, TODAY)).toEqual(["Enter a positive amount."]);
+    expect(draftProblems({ ...d, doseAmount: "-1" }, NOW, toIso, TODAY)).toEqual(["Enter a positive amount."]);
+    expect(draftProblems({ ...d, doseAmount: "0,5" }, NOW, toIso, TODAY)).toEqual([]);
+    expect(draftProblems({ ...d, doseAmount: " " }, NOW, toIso, TODAY)).toEqual([]);
+    expect(draftToApply({ ...d, doseAmount: " " }, opts).dose_amount).toBeNull();
+  });
+
   it("an unticked row never blocks", () => {
     const d = { ...draftFromAction(a({ kind: "journal" }), 0, blankWhen, "metric"), include: false };
     expect(draftProblems(d, NOW, toIso, TODAY)).toEqual([]);

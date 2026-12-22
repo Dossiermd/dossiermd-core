@@ -9071,6 +9071,7 @@
           "amount": {
             "anyOf": [
               {
+                "exclusiveMinimum": 0.0,
                 "type": "number"
               },
               {
@@ -42422,6 +42423,18 @@
             ],
             "title": "Stages"
           },
+          "synced_night_of": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Synced Night Of"
+          },
           "tz_offset_min": {
             "anyOf": [
               {
@@ -42610,6 +42623,18 @@
               }
             ],
             "title": "Stages"
+          },
+          "synced_night_of": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Synced Night Of"
           },
           "tz_offset_min": {
             "anyOf": [
@@ -49544,6 +49569,7 @@
           "dose_amount": {
             "anyOf": [
               {
+                "exclusiveMinimum": 0.0,
                 "type": "number"
               },
               {

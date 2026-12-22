@@ -29,6 +29,14 @@ describe("SearchableSelect", () => {
     expect(input.value).toBe("Germany");
   });
 
+  // Chromium makes a scrollable box a Tab stop, and this one closes as the field loses focus:
+  // Tab landed on the vanishing list and the keyboard position was lost.
+  it("keeps its scrolling list out of the Tab order", () => {
+    const { input } = setup("DE");
+    fireEvent.focus(input);
+    expect(screen.getByRole("listbox").parentElement!.getAttribute("tabindex")).toBe("-1");
+  });
+
   it("selects all on click-focus and typing replaces the committed label", async () => {
     const { input, onChange } = setup("DE");
     await userEvent.click(input);
