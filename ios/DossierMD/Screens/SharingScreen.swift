@@ -399,24 +399,39 @@ private let SHARE_UP_TO_OPTIONS = [
     ("3", "Up to 3rd-degree"),
 ]
 
-/// Whether new entries start private. Never shown as off while the family's usage is unread.
+/// Whether new entries start private. Read fresh with the card, since another admin may have changed
+/// it, and never shown from a read that failed.
 struct PrivateByDefaultSetting: View {
     @ObservedObject var vm: MainViewModel
     let session: Session
     @ObservedObject private var offlineState = OfflineState.shared
+    @StateObject private var planRead = PlanRead()
     @State private var saving = false
+    @State private var retry = 0
 
     var body: some View {
-        if let usage = session.usage {
+        let owner = planReadOwner(vm.repo, session)
+        Group { content(scopedRead(planRead.usage, readScope: planRead.owner, owner: owner), owner: owner) }
+            .task(id: "\(owner)|\(retry)|\(offlineState.recoveryVersion)") { await planRead.refresh(vm.repo, session) }
+    }
+
+    @ViewBuilder private func content(_ read: LoadState<UsageOut>, owner: String) -> some View {
+        if let usage = read.value, !planRead.usageRefreshFailed {
             SettingsToggle(vm: vm, label: "Private by default", confirmed: usage.default_private, family: true,
                            enabled: canManage(session) && !saving && !offlineState.offline) { value in
                 saving = true
                 defer { saving = false }
-                return try await vm.saveFamilySetting(session.activeFamilyId, patch: UnitUpdate(default_private: value), expected: value) { $0.default_private }
+                let receipt = try await vm.saveFamilySetting(session.activeFamilyId, patch: UnitUpdate(default_private: value), expected: value) { $0.default_private }
+                if case .LoggedIn(let current) = vm.auth, let confirmed = current.usage {
+                    planRead.publishConfirmedUsage(confirmed, owner: planReadOwner(vm.repo, current))
+                }
+                return receipt
             }
             MutedText("New records & documents start as “Keep private” — never processed by tools or auto-shared.")
+        } else if case .loading = read {
+            ProgressView().controlSize(.small)
         } else {
-            ReadFactSectionError(message: emergencySectionError("“Private by default”"), retryLabel: "Try again") { vm.reloadSession() }
+            ReadFactSectionError(message: emergencySectionError("“Private by default”"), retryLabel: "Try again") { retry += 1 }
         }
     }
 }
@@ -446,13 +461,14 @@ struct SharingPolicyCard: View {
                 "When you log a hereditary condition, optionally share it (and send a gentle " +
                 "heads-up) to close relatives in connected families."
             )
+            // Outside the switch: a policy save re-reads the policy, which must not end this one's save.
+            PrivateByDefaultSetting(vm: vm, session: session)
             switch policy {
             case .loading:
                 ProgressView().controlSize(.small)
             case .failed:
                 MutedText("Couldn't load your sharing settings.")
             case .loaded(let p):
-                PrivateByDefaultSetting(vm: vm, session: session)
                 ToggleRow(
                     label: "Auto-share hereditary records",
                     checked: p.enabled,

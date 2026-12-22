@@ -517,7 +517,7 @@ private fun SharingProtectedContent(
                     manageable,
                     policyState,
                     onAuthorizationError,
-                    privateByDefault = { callbacks.vm?.let { PrivateByDefaultSetting(it, session, manageable) } },
+                    privateByDefault = { callbacks.vm?.let { PrivateByDefaultSetting(it, session, manageable, policyRefresh) } },
                 ) { policyRefresh++ }
             }
         }
@@ -1035,16 +1035,22 @@ private val SHARE_UP_TO_OPTIONS = listOf(
     "3" to "Up to 3rd-degree",
 )
 
-/** Whether new entries start private. Never shown as off while the family's usage is unread. */
+/** Whether new entries start private. Read fresh with the card, since another admin may have changed
+ *  it, and never shown from a read that failed. */
 @Composable
-private fun PrivateByDefaultSetting(vm: MainViewModel, session: Session, manageable: Boolean) {
-    val usage = session.usage
-    if (usage == null) {
-        SectionReadError(sectionReadError("“Private by default”"), onRetry = vm::reloadSession)
+private fun PrivateByDefaultSetting(vm: MainViewModel, session: Session, manageable: Boolean, refresh: Int) {
+    var retry by remember { mutableIntStateOf(0) }
+    val planRead = rememberPlanRead(vm.repo, session, refresh + retry)
+    val read = planRead.usage ?: return MutedText("Loading “Private by default”…")
+    val usage = read.getOrNull()
+    if (usage == null || planRead.usageRefreshFailed) {
+        SectionReadError(sectionReadError("“Private by default”"), onRetry = { retry++ })
         return
     }
     val control = rememberSettingsSave(vm, usage.default_private, family = true) { value ->
-        vm.saveFamilySetting(session.activeFamilyId, UnitUpdate(default_private = value), value) { it.default_private }
+        vm.saveFamilySetting(session.activeFamilyId, UnitUpdate(default_private = value), value) { it.default_private }.also {
+            (vm.auth as? AuthState.LoggedIn)?.session?.takeIf { it.activeFamilyId == session.activeFamilyId }?.usage?.let(planRead::publishConfirmedUsage)
+        }
     }
     ToggleRow(
         "Private by default",

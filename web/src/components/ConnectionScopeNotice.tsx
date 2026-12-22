@@ -24,9 +24,11 @@ export function connectionScopeText(
     `${x} sees everyone in yours. From families linked only through them, you see just the ` +
     `close blood relatives of people in your family, and families that ${x} is linked with, ` +
     `now or later, see the people in yours who are their close blood relatives. After linking, ` +
-    `a hereditary condition recorded for someone can be shared automatically with a linked ` +
-    `family that holds their parent, child or sibling, if the recording family's sharing ` +
-    `settings allow it (they do by default). Records marked private are never shared.`
+    `a condition recorded for someone can be shared automatically with a linked family that ` +
+    `holds a blood relative of theirs. By default this covers only hereditary conditions and ` +
+    `only a parent, child or sibling; the recording family's sharing settings can turn it off, ` +
+    `or extend it to more distant relatives and to other records. Records marked private are ` +
+    `never shared.`
   );
 }
 
