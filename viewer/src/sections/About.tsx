@@ -94,7 +94,19 @@ export function About() {
                       : String(BOOT_PROTOCOL)
                   }
                 />
-                {!ctx && <Row label="Date & time" value="Using this device's date and time format" />}
+                {!ctx && (
+                  <Row
+                    label="Date & time"
+                    value={
+                      manifest.display_format
+                        ? "Using the family owner's date and time format"
+                        : "Using this device's date and time format"
+                    }
+                  />
+                )}
+                {!ctx && manifest.display_format?.timezone && (
+                  <Row label="Time zone" value={manifest.display_format.timezone} />
+                )}
                 {ctx && <Row label="Exported by" value={ctx.user.display_name} />}
                 {ctx?.user.timezone && <Row label="Time zone" value={ctx.user.timezone} />}
                 {ctx?.user.unit_system && <Row label="Units" value={ctx.user.unit_system} />}
