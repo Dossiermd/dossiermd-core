@@ -70,6 +70,7 @@ struct InsuranceScreen: View {
     // A claim's or expense's attached file opens in the document detail, as Documents opens one.
     let onOpenDocument: (String) -> Void
 
+    @StateObject private var actions = ActionWrites()
     @State private var refresh = 0
     @State private var tab = "overview"
     @State private var members: LoadState<[MemberDto]> = .loading
@@ -118,7 +119,7 @@ struct InsuranceScreen: View {
             // Retain tab owners while hidden: web forceMount / Android screen-owned memory.
             ZStack(alignment: .top) {
                 PoliciesTab(
-                    repo: repo, session: session, fid: fid, editable: editable,
+                    repo: repo, session: session, fid: fid, actions: actions, editable: editable,
                     policies: policyList, members: memberList, loading: policies.isLoading,
                     memberName: memberName, onChanged: onChanged
                 )
@@ -128,7 +129,7 @@ struct InsuranceScreen: View {
                 .allowsHitTesting(tab == "policies")
                 .accessibilityHidden(tab != "policies")
                 ClaimsTab(
-                    repo: repo, fid: fid, editable: editable, claims: claimList,
+                    repo: repo, fid: fid, actions: actions, editable: editable, claims: claimList,
                     policies: policyList, members: memberList, loading: claims.isLoading,
                     memberName: memberName, onChanged: onChanged, onOpenDocument: onOpenDocument
                 )
@@ -138,7 +139,7 @@ struct InsuranceScreen: View {
                 .allowsHitTesting(tab == "claims")
                 .accessibilityHidden(tab != "claims")
                 ExpensesTab(
-                    repo: repo, fid: fid, editable: editable, expenses: expenseList,
+                    repo: repo, fid: fid, actions: actions, editable: editable, expenses: expenseList,
                     policies: policyList, claims: claimList, members: memberList,
                     loading: expenses.isLoading, memberName: memberName, onChanged: onChanged,
                     onOpenDocument: onOpenDocument
@@ -163,6 +164,7 @@ struct InsuranceScreen: View {
                 .accessibilityHidden(tab != "overview")
             }
         }
+        .actionWriteErrors(actions)
         .loadTask(id: fid, into: $members) { try await repo.api.members(fid) }
         .loadTask(id: "\(fid)-\(refresh)", into: $policies) {
             let window = try await repo.api.insurancePolicyHistory(fid)
@@ -341,6 +343,7 @@ private struct PoliciesTab: View {
     let repo: DossierMDRepository
     let session: Session
     let fid: String
+    @ObservedObject var actions: ActionWrites
     let editable: Bool
     let policies: [InsurancePolicyOut]
     let members: [MemberDto]
@@ -513,11 +516,9 @@ private struct PoliciesTab: View {
             confirmLabel: "Remove"
         ) {
             if let p = confirmDelete {
-                Task {
-                    try? await repo.api.deleteInsurancePolicy(fid, p.id)
-                    confirmDelete = nil
-                    onChanged()
-                }
+                actions.run("delete|\(p.id)", "Could not remove this policy. Try again.", deleting: true) {
+                    try await repo.api.deleteInsurancePolicy(fid, p.id)
+                } onDone: { onChanged() }
             }
         }
     }
@@ -557,6 +558,7 @@ private struct RenewalBadge: View {
 private struct ClaimsTab: View {
     let repo: DossierMDRepository
     let fid: String
+    @ObservedObject var actions: ActionWrites
     let editable: Bool
     let claims: [InsuranceClaimOut]
     let policies: [InsurancePolicyOut]
@@ -682,11 +684,9 @@ private struct ClaimsTab: View {
             confirmLabel: "Remove"
         ) {
             if let c = confirmDelete {
-                Task {
-                    try? await repo.api.deleteInsuranceClaim(fid, c.id)
-                    confirmDelete = nil
-                    onChanged()
-                }
+                actions.run("delete|\(c.id)", "Could not remove this claim. Try again.", deleting: true) {
+                    try await repo.api.deleteInsuranceClaim(fid, c.id)
+                } onDone: { onChanged() }
             }
         }
     }
@@ -697,6 +697,7 @@ private struct ClaimsTab: View {
 private struct ExpensesTab: View {
     let repo: DossierMDRepository
     let fid: String
+    @ObservedObject var actions: ActionWrites
     let editable: Bool
     let expenses: [MedicalExpenseOut]
     let policies: [InsurancePolicyOut]
@@ -824,11 +825,9 @@ private struct ExpensesTab: View {
             confirmLabel: "Remove"
         ) {
             if let e = confirmDelete {
-                Task {
-                    try? await repo.api.deleteMedicalExpense(fid, e.id)
-                    confirmDelete = nil
-                    onChanged()
-                }
+                actions.run("delete|\(e.id)", "Could not remove this expense. Try again.", deleting: true) {
+                    try await repo.api.deleteMedicalExpense(fid, e.id)
+                } onDone: { onChanged() }
             }
         }
     }

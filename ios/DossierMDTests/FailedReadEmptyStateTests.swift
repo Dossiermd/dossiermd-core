@@ -76,9 +76,10 @@ import XCTest
         try await host.waitFor { self.has(host, self.unread("your allergies")) && self.has(host, "No active medications.") }
         RecoveryURLProtocol.route("/records", empty)
         try await host.activate("Try again")
-        try await host.waitFor { self.has(host, "None recorded.") }
-        XCTAssertTrue(has(host, "No active supplements."))
-        XCTAssertTrue(has(host, "Nothing scheduled."))
+        // Every card reads again, and they answer in any order.
+        try await host.waitFor {
+            ["None recorded.", "No active supplements.", "Nothing scheduled."].allSatisfy { self.has(host, $0) }
+        }
         XCTAssertFalse(has(host, unread("your allergies")))
     }
 
@@ -200,7 +201,7 @@ import XCTest
     private func person(birthYear: Int? = nil) throws -> DecimalFormHost<AnyView> {
         let session = try session()
         return DecimalFormHost(AnyView(PersonHealthSections(repo: fixture.repository, session: session,
-            currentSession: { session }, memberId: "member-1", memberName: "Robert Ellison", editable: true,
+            currentSession: { session }, memberId: "member-1", memberName: "Robert Ellison", editable: true, actions: ActionWrites(),
             onOpenCollection: { _ in }, onOpenSleep: {}, onOpenCycle: {}, onOpenNutrition: {}, onOpenExercise: {},
             onOpenMeasurements: {}, onOpenLabs: {}, labsEnabled: false, birthYear: birthYear)))
     }
@@ -265,6 +266,26 @@ import XCTest
         XCTAssertEqual(keptConditionSelection(picked, records: .loading, []), picked)
         // A landed read that no longer offers the condition drops it.
         XCTAssertEqual(keptConditionSelection(picked, records: .loaded([]), []), [])
+    }
+
+    /// The targets editor saves the whole record, so it never opens on defaults over an unread goal.
+    func testTargetsCannotBeEditedUntilTheSavedOnesAreRead() async throws {
+        RecoveryURLProtocol.route("/food-entries", empty)
+        RecoveryURLProtocol.route("/nutrition-goal", refused)
+        let host = DecimalFormHost(ScrollView {
+            NutrientsCard(repo: fixture.repository, familyId: "family-1", memberId: "member-1", country: "GB",
+                          day: today(), zone: "UTC", imperial: false, editable: true)
+        })
+        defer { host.close() }
+        func targetsUsable() -> Bool {
+            host.accessibleObjects.contains { $0.accessibilityLabel == "Targets" && $0.accessibilityTraits.contains(.button)
+                && !$0.accessibilityTraits.contains(.notEnabled) }
+        }
+        try await host.waitFor { host.accessibleObjects.contains { $0.accessibilityLabel?.contains("Couldn't load your targets.") == true } }
+        XCTAssertFalse(targetsUsable())
+        RecoveryURLProtocol.route("/nutrition-goal", .init(body: #"{"member_id":"member-1","calorie_target":1800}"#))
+        try await host.activate("Try again")
+        try await host.waitFor { targetsUsable() }
     }
 
     // MARK: the read helpers

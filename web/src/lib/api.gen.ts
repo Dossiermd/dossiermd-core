@@ -25821,7 +25821,8 @@ export interface components {
          *
          *     `kind` tells the client which revoke endpoint to call with `id`:
          *     document_link → DELETE /document-share-links/{id}; report_link →
-         *     DELETE /report-links/{id}; connection → POST /connections/{id}/revoke;
+         *     DELETE /report-links/{id}; connection → POST /connections/{id}/revoke
+         *     (a pending request the other unit sent → POST /connections/{id}/reject);
          *     record_share → POST /shares/{id}/revoke. All fields are Tier-0 (no decryption).
          */
         ShareOverviewItem: {
@@ -39457,6 +39458,8 @@ export interface operations {
                 mode?: string;
                 /** @description True: also permanently revoke every record YOUR unit shared with the other unit (outgoing only). Records the other unit shared with you are never touched here; only their owner can revoke them. False (default): leave shared copies in place. Works with either mode. */
                 revoke_shares?: boolean;
+                /** @description The status the caller saw when it asked. If the connection has another status by now, the answer is 409 `connection_changed` and nothing changes, so cancelling a request can't end a connection that was just accepted. */
+                expected_status?: ("pending" | "accepted") | null;
             };
             header?: {
                 authorization?: string;
