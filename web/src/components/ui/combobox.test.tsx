@@ -25,6 +25,14 @@ const last = (fn: ReturnType<typeof vi.fn>) => fn.mock.calls[fn.mock.calls.lengt
 describe("Combobox open-state reporting", () => {
   afterEach(cleanup);
 
+  // Chromium makes a scrollable list a Tab stop, and this one closes as the field loses focus:
+  // Tab landed on the vanishing list and the keyboard position was lost.
+  it("keeps its list out of the Tab order", () => {
+    render(<Harness onOpenChange={vi.fn()} initial="ke" />);
+    fireEvent.focus(screen.getByLabelText("Name"));
+    expect(screen.getByRole("listbox").getAttribute("tabindex")).toBe("-1");
+  });
+
   it("focusing a field with nothing to suggest never reports open", () => {
     const onOpenChange = vi.fn();
     render(<Harness onOpenChange={onOpenChange} />);
