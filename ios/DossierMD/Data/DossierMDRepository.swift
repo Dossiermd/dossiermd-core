@@ -2704,7 +2704,10 @@ final class DossierMDRepository: @unchecked Sendable {
         guard let sealed = store.seal(CgmCredentials(email: email, password: password)) else {
             return CgmSyncResult(created: 0, error: "CGM storage unavailable")
         }
-        tokens.saveCgmConnection(sealed, pull.region ?? region, memberId, pull.patientId)
+        //    Throws if the person signed out during the pull: the next login must not hold them.
+        try tokens.withSessionGeneration(generation) {
+            tokens.saveCgmConnection(sealed, pull.region ?? region, memberId, pull.patientId)
+        }
         // 3. Initial ingest. A failure HERE is our own backend/network (not the credentials), so it's
         //    SOFT: the connection stays (error==nil so the caller schedules the background refresh +
         //    shows "Connected"), the error is recorded, and the periodic sync retries — mirroring how
@@ -2748,18 +2751,21 @@ final class DossierMDRepository: @unchecked Sendable {
                 email: creds.email, password: creds.password, region: tokens.cgmRegion(), patientId: pinned
             )
         } catch let e as LibreLinkUpException {
-            tokens.setCgmLastError(e.message)
+            tokens.withDisplayGeneration(generation) { tokens.setCgmLastError(e.message) }
             return CgmSyncResult(created: 0, error: e.message)
         } catch {
-            tokens.setCgmLastError("Sync failed")
+            tokens.withDisplayGeneration(generation) { tokens.setCgmLastError("Sync failed") }
             return CgmSyncResult(created: 0, error: "Sync failed")
         }
-        tokens.setCgmRegion(pull.region)
-        // A connection made before patients were pinned pins on its first unambiguous sync.
-        // Only if this is still the same, unpinned connection: a reconnect during the pull owns the pin.
-        if pinned == nil, tokens.cgmPatientId() == nil, tokens.cgmSealedCreds() == sealed {
-            tokens.setCgmPatientId(pull.patientId)
-        }
+        // Signed out during the pull: nothing here is the next login's to store or send.
+        guard tokens.withDisplayGeneration(generation, {
+            tokens.setCgmRegion(pull.region)
+            // A connection made before patients were pinned pins on its first unambiguous sync.
+            // Only if this is still the same, unpinned connection: a reconnect during the pull owns the pin.
+            if pinned == nil, tokens.cgmPatientId() == nil, tokens.cgmSealedCreds() == sealed {
+                tokens.setCgmPatientId(pull.patientId)
+            }
+        }) else { return CgmSyncResult(created: 0, error: "Sync failed") }
         do {
             let outcome = try await ingestGlucose(familyId, memberId, pull.readings, tokens.cgmWatermark())
             // Only for the login this began under: another's watermark would skip their readings.
