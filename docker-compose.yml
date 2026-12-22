@@ -414,7 +414,6 @@ services:
   # process caps. It serves one connection on a socket in the restore-socket volume, then exits,
   # taking every process in it along, so each restore gets a fresh one.
   restore-runner:
-    image: ${DM_IMAGE_RESTORE_RUNNER:-dossiermd/restore-runner:local}
     build:
       context: .
       dockerfile: restore_runner/Dockerfile
