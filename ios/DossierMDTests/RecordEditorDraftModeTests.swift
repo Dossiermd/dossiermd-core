@@ -109,7 +109,7 @@ final class RecordEditorDraftModeTests: XCTestCase {
         XCTAssertTrue(handOver.contains("return"), "a draft falls through to the writes")
         XCTAssertTrue(beforeWrites.contains("member_id: memberId,"), "the draft lost its person")
         // The one write, keyed and frozen, is only reached past the draft branch above.
-        XCTAssertTrue(add.contains("_ = try await repo.api.addSupplement(snapshot.owner.familyId, idempotencyKey: snapshot.key, bodyJson: snapshot.bodyJson)"))
+        XCTAssertTrue(add.contains("try await repo.api.addSupplement(snapshot.owner.familyId, idempotencyKey: snapshot.key, bodyJson: body)"))
         let catalogue = try slice(add, from: "if mode == \"custom\" && !draftMode {", to: "private func save() {")
         XCTAssertTrue(catalogue.contains("Save to my \\(noun)s for next time"), "the catalogue toggle shows in draft mode")
         XCTAssertEqual(add.components(separatedBy: "Save to my \\(noun)s for next time").count, 2)
