@@ -137,8 +137,7 @@ class ReminderPublication internal constructor(
                 delivery.beforeClear?.invoke()
                 tokens.lockedSession {
                     delivery.clear()
-                    tokens.clearShownNotificationIds()
-                    tokens.clearDoseSlots()
+                    tokens.clearNoticeRecords()
                     handle.complete()
                 }
             }

@@ -170,6 +170,7 @@ struct PersonScreen: View {
                         if response == nil { editMemberOpen = false; onBack() }
                         memberRefresh += 1
                         MembersRefresh.shared.bump() // person removed → refresh switcher/lists
+                        Reminders.pollNow() // their waiting dose notices go too
                     },
                     onDeparture: { message in editMemberOpen = false; deleteError = message },
                     me: session.me

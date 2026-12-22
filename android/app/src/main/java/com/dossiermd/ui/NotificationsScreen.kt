@@ -210,6 +210,7 @@ fun NotificationsScreen(
             }
         },
     ) {
+        NotificationsOffBanner()
         (actionWrite.error ?: actionError)?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         takeReceipt?.text(captures)?.let { MutedText(it) }
         if (actionError?.startsWith("Dose saved.") == true) TextButton(onClick = { refresh++ }) { Text("Retry marking read") }

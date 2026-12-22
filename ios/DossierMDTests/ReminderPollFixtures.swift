@@ -74,6 +74,7 @@ final class ReminderPollDelivery: @unchecked Sendable {
             add: { [self] request, completion in add(request, completion) },
             remove: { [self] ids in remove(ids) },
             clear: { [self] in clear() },
+            clearDelivered: { [self] in lock.lock(); defer { lock.unlock() }; delivered.removeAll() },
             deliveredRequests: { [self] completion in enumerate(completion) },
             pendingRequests: { [self] completion in completion(pendingRequests) },
             waitingForSameId: { [self] _ in
@@ -90,7 +91,11 @@ final class ReminderPollDelivery: @unchecked Sendable {
     var pendingIds: Set<String> { lock.lock(); defer { lock.unlock() }; return Set(pending.keys) }
     var deliveredIds: Set<String> { lock.lock(); defer { lock.unlock() }; return Set(delivered.keys) }
     var deliveredRequests: [UNNotificationRequest] { lock.lock(); defer { lock.unlock() }; return Array(delivered.values) }
-    private var pendingRequests: [UNNotificationRequest] { lock.lock(); defer { lock.unlock() }; return Array(pending.values) }
+    /// The system reached a scheduled request's time.
+    func fire(_ id: String) { lock.lock(); defer { lock.unlock() }; delivered[id] = pending.removeValue(forKey: id) }
+    /// The person swiped it away.
+    func dismiss(_ id: String) { lock.lock(); defer { lock.unlock() }; delivered.removeValue(forKey: id) }
+    var pendingRequests: [UNNotificationRequest] { lock.lock(); defer { lock.unlock() }; return Array(pending.values) }
 
     func reject(_ ids: Set<String>) { lock.lock(); defer { lock.unlock() }; rejected = ids }
     func parkAdd(_ gate: Parked<Void>) { lock.lock(); defer { lock.unlock() }; addGate = gate; ownedGates.append(gate) }
@@ -181,6 +186,11 @@ final class ReminderPollFixture {
     var parked: XCTestExpectation { gate.entered }
     var session: Session
     var notes = [ReminderPollFixture.note("old-1"), ReminderPollFixture.note("old-2")]
+    /// nil: the regimen read fails.
+    var regimen: DoseRegimen?
+    /// Runs while the regimen is being read, after the server answered.
+    var duringRegimen: (() async throws -> Void)?
+    var clock = Date() { didSet { let clock = clock; publication.clock = { clock } } }
     private(set) var feedFamilies: [String] = []
     private(set) var preferredFamilies: [String?] = []
     private var stage: PollStage?
@@ -242,7 +252,8 @@ final class ReminderPollFixture {
             authorize: { await self.pause(.authorization) },
             session: { await self.readSession($0) },
             widgets: { _ in await self.pause(.widgets) },
-            feed: { await self.readFeed($0) }
+            feed: { await self.readFeed($0) },
+            regimen: { _ in try await self.readRegimen() }
         )
     }
 
@@ -264,9 +275,16 @@ final class ReminderPollFixture {
         return notes
     }
 
+    private struct Unreadable: Error {}
+    private func readRegimen() async throws -> DoseRegimen {
+        guard let regimen else { throw Unreadable() }
+        try await duringRegimen?()
+        return regimen
+    }
+
     func start() -> Task<Void, Never> {
-        let reads = reads
-        let work = Task { await Reminders.poll(repo, reads: reads) }
+        let reads = reads, clock = clock
+        let work = Task { await Reminders.poll(repo, reads: reads, now: { clock }) }
         tasks.append(work)
         return work
     }
