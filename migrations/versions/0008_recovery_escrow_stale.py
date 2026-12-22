@@ -4,8 +4,8 @@ The recovery service binds each family's escrow copy to its owner's sign-in addr
 was sealed, and refuses a hold started with any other address. An email change now marks the
 owner's copies out of date until a signed-in device seals them again under the new address.
 
-Revision ID: 0009_recovery_escrow_stale
-Revises: 0006_mcp_token_chains
+Revision ID: 0008_recovery_escrow_stale
+Revises: 0007_operator_passkeys
 Create Date: 2026-12-21
 """
 
@@ -13,8 +13,8 @@ from __future__ import annotations
 
 from alembic import op
 
-revision = "0009_recovery_escrow_stale"
-down_revision = "0006_mcp_token_chains"
+revision = "0008_recovery_escrow_stale"
+down_revision = "0007_operator_passkeys"
 branch_labels = None
 depends_on = None
 
