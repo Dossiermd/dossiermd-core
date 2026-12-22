@@ -204,6 +204,12 @@ def assert_heic_metadata_free(data: bytes) -> None:
     assert metadata_free(data, "heif")
 
 
+def assert_named_heic(response, doc: str) -> None:
+    """A photo the computer opens as one, but never drawn by the browser itself."""
+    assert response.headers["content-type"] == "image/heic"
+    assert response.headers["content-disposition"].startswith(f'attachment; filename="{doc}.heic"')
+
+
 async def test_heic_photo_leaves_without_gps_on_every_third_party_path(client, store):
     """Share link, collection ZIP and public API; the person's own download is the original."""
     case = await _shared(client, "photo.heic", PHONE_HEIC, "image/heic")
@@ -211,16 +217,19 @@ async def test_heic_photo_leaves_without_gps_on_every_third_party_path(client, s
     assert shared.status_code == 200, shared.text
     assert shared.headers["cache-control"] == "no-store"
     assert_heic_metadata_free(shared.content)
+    assert_named_heic(shared, case["doc"])
 
     pat = await _pat(client, case["token"])
     api = await client.get(f"/api/v1/documents/{case['doc']}/content", headers=auth(pat))
     assert api.status_code == 200, api.text
     assert api.content == shared.content
+    assert_named_heic(api, case["doc"])
 
     own = await client.get(
         f"/families/{case['unit']}/documents/{case['doc']}/content", headers=auth(case["token"])
     )
     assert own.status_code == 200 and own.content == PHONE_HEIC
+    assert_named_heic(own, case["doc"])
 
     token, unit, me = await register(client, f"exifc-{uuid.uuid4().hex[:8]}@example.com")
     created = await client.post(
@@ -244,6 +253,7 @@ async def test_heic_photo_leaves_without_gps_on_every_third_party_path(client, s
     archive = zipfile.ZipFile(io.BytesIO(response.content))
     members = [archive.read(name) for name in archive.namelist()]
     assert PDF in members and shared.content in members and len(members) == 2
+    assert sorted(name.rpartition(".")[2] for name in archive.namelist()) == ["heic", "pdf"]
 
 
 async def test_share_link_pdf_is_byte_identical(client, store):
