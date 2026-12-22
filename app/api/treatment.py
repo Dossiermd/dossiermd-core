@@ -214,7 +214,11 @@ async def create_cycle(
     # created. Looked up BEFORE the ceiling below: that attempt may have taken the unit's last
     # slot, and its retry would otherwise be refused for the course it is asking about.
     reservation = await reserve(
-        session, request, current.user.id, form_endpoint("treatment_cycle", family_id)
+        session,
+        request,
+        current.user.id,
+        form_endpoint("treatment_cycle", family_id),
+        resource=TreatmentCycle,
     )
     if isinstance(reservation, Replayed):
         replayed = await _get_cycle(session, family_id, reservation.resource_id)

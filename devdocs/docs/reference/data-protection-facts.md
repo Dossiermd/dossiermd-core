@@ -200,7 +200,7 @@ controlled by its TLS settings, not DossierMD code.
   family chooses. See [Sharing, invitations and capability links](../explanation/security/sharing-and-links.md).
 
 Fonts and the in-browser speech model load from the installation's own origin. There is no push
-service: the Android app polls the server for reminders in the background, and the iOS app has no background check.
+service: the Android app polls the server for reminders in the background and at dose times, and the iOS app has no background check.
 The server, web and Android code include no third-party analytics or error-reporting client.
 
 ## Related pages

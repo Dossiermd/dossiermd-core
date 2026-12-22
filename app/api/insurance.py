@@ -203,7 +203,11 @@ async def create_insurance_policy(
     await _check_member(session, family_id, req.member_id)
     principal = current.principal
     reservation = await reserve(
-        session, request, current.user_id, form_endpoint("insurance_policy", family_id)
+        session,
+        request,
+        current.user_id,
+        form_endpoint("insurance_policy", family_id),
+        resource=InsurancePolicy,
     )
     if isinstance(reservation, Replayed):
         row = await session.get(InsurancePolicy, reservation.resource_id, populate_existing=True)
@@ -411,7 +415,11 @@ async def create_insurance_claim(
     await _check_document(session, family_id, req.document_id)
     principal = current.principal
     reservation = await reserve(
-        session, request, current.user_id, form_endpoint("insurance_claim", family_id)
+        session,
+        request,
+        current.user_id,
+        form_endpoint("insurance_claim", family_id),
+        resource=InsuranceClaim,
     )
     if isinstance(reservation, Replayed):
         row = await session.get(InsuranceClaim, reservation.resource_id, populate_existing=True)
@@ -599,7 +607,11 @@ async def create_medical_expense(
     await _check_document(session, family_id, req.document_id)
     principal = current.principal
     reservation = await reserve(
-        session, request, current.user_id, form_endpoint("medical_expense", family_id)
+        session,
+        request,
+        current.user_id,
+        form_endpoint("medical_expense", family_id),
+        resource=MedicalExpense,
     )
     if isinstance(reservation, Replayed):
         row = await session.get(MedicalExpense, reservation.resource_id, populate_existing=True)

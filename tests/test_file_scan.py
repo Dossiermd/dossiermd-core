@@ -1080,14 +1080,14 @@ async def test_readiness_holds_hosted_legacy_backlog(scanning_pending, app_sessi
     monkeypatch.setattr(get_settings(), "deployment_kind", "hosted")
     monkeypatch.setattr(get_settings(), "clamav_host", "synthetic-clamd")
     with pytest.raises(HTTPException) as caught:
-        await health.readyz()
+        await health.readyz(redis=None)
     assert (caught.value.status_code, caught.value.detail) == (
         503,
         "file safety preparation pending",
     )
     assert await file_scan.queue_rescan(app_session, family_id=uuid.UUID(unit)) == 1
     await app_session.commit()
-    assert await health.readyz() == {"status": "ready"}
+    assert (await health.readyz(redis=None))["status"] == "ready"
 
 
 @pytest.mark.pg_race

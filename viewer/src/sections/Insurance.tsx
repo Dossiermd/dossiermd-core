@@ -16,7 +16,6 @@ import { useFormatPreferences } from "@/lib/formatPreferences";
  * nothing to fetch it from.
  */
 import { AttachedFileLink } from "@/components/insurance/AttachedFileLink";
-import { EmptyState } from "@/components/ui/feedback";
 import {
   claimStatusLabel,
   claimStatusTone,
@@ -38,6 +37,7 @@ import { Table, TBody, TD, TH, THead, TR } from "@dossiermd/shared/ui/table";
 import { Wallet } from "lucide-react";
 import { useMemo } from "react";
 import { PageHeader } from "~/components/PageHeader";
+import { SectionEmpty } from "~/components/SectionEmpty";
 import { useBoot, useDataset, useMemberRows } from "~/data/hooks";
 import { useMemberScope } from "~/data/scope";
 
@@ -53,8 +53,8 @@ export function Insurance() {
   const boot = useBoot();
   const { memberId } = useMemberScope();
   const { rows: policies, status } = useMemberRows("insurance_policies", memberId);
-  const { rows: claims } = useMemberRows("insurance_claims", memberId);
-  const { rows: expenses } = useMemberRows("medical_expenses", memberId);
+  const { rows: claims, status: claimsStatus } = useMemberRows("insurance_claims", memberId);
+  const { rows: expenses, status: expensesStatus } = useMemberRows("medical_expenses", memberId);
   // Not member-scoped: a family-wide claim's file belongs to someone, and the document page
   // opens it whoever the picker is on.
   const { rows: documents } = useDataset("documents");
@@ -78,9 +78,11 @@ export function Insurance() {
         subtitle="Policies, claims and what medical care actually cost, as recorded in this archive."
       />
       {empty ? (
-        <EmptyState
+        <SectionEmpty
+          status={[status, claimsStatus, expensesStatus]}
           icon={<Wallet />}
-          title={status === "loading" ? "Loading policies…" : "No insurance in this archive"}
+          loading="Loading policies…"
+          title="No insurance in this archive"
           description="Policies, claims and expenses recorded in the app appear here with their totals."
         />
       ) : (

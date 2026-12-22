@@ -198,7 +198,14 @@ async def _apply_route(
     )
     old_backend, old_ref = ws.route_storage_backend, ws.route_storage_ref
     if store.backend != BACKEND_DB:
-        ref = await stage_blob(session, store=store, ref=new_ref(ws.family_id), data=ciphertext)
+        ref = await stage_blob(
+            session,
+            store=store,
+            ref=new_ref(ws.family_id),
+            data=ciphertext,
+            family_id=ws.family_id,
+            column=WorkoutSession.route_storage_ref,
+        )
         ws.route_storage_ref = ref
         ws.route_storage_backend = store.backend
         ws.route_ciphertext = None
