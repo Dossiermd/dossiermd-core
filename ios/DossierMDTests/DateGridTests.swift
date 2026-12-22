@@ -156,6 +156,22 @@ final class DateGridTests: XCTestCase {
         window.isHidden = true
     }
 
+    // TWIN: Android RegimenPresentationTest, web supplements.test.ts `inForce`.
+    func testAPauseOrAnOlderScheduleIsNotAMissedDay() {
+        var row = SupplementOut(id: "r", member_id: "m", name: "N")
+        row.frequency = "twice_daily"; row.started_on = "2026-09-01"; row.schedule_from = "2026-09-04"
+        row.spans = [SupplementSpanOut(started_on: "2026-09-01", ended_on: "2026-09-05"),
+                     SupplementSpanOut(started_on: "2026-09-10", ended_on: nil)]
+        let once = SupplementIntakeOut(id: "i", supplement_id: "r", member_id: "m", taken_on: "2026-09-03", taken_at: nil, dose: nil)
+        let level = intakeLevelOf(row, [once], "2026-09-20")
+        // Under the older schedule (neither full nor missed), scored, paused, scored again.
+        XCTAssertEqual(["2026-09-02", "2026-09-03", "2026-09-04", "2026-09-07", "2026-09-10"].map(level), [0, 0, 1, 0, 1])
+        // The day sheet and the spoken label name the same target: none in a pause.
+        let target = { (day: String) in doseTargetLabel(row, scheduleOf(row, day), day) }
+        XCTAssertEqual(["2026-09-03", "2026-09-04", "2026-09-07", "2026-09-10"].map(target),
+                       ["earlier schedule", "2 expected", "not scheduled", "2 expected"])
+    }
+
     // TWIN: web SupplementsPage.test.tsx / Android RegimenInspectionTest — today is still in progress.
     @MainActor func testHostedNeutralTodayExplainsOneOfTwoScheduledDoses() throws {
         var row = SupplementOut(id: "regimen", member_id: "person", name: "Example medicine")
@@ -174,7 +190,7 @@ final class DateGridTests: XCTestCase {
         let elements = Self.accessibleElements(window)
         XCTAssertTrue(elements.contains { ($0.accessibilityLabel ?? "").contains("1 taken · 2 expected · Pat · Example medicine") })
         XCTAssertTrue(elements.contains {
-            $0.accessibilityLabel == "Full · Incomplete · Not yet complete today / not scheduled / outside active period · Unknown"
+            $0.accessibilityLabel == "Full · Incomplete · Not yet complete today / not scheduled / earlier schedule / outside active period · Unknown"
         })
     }
 
