@@ -1,0 +1,149 @@
+---
+title: "Quick start on a server"
+sidebar_label: "Quick start on a server"
+sidebar_position: 0.9
+description: "Run DossierMD on one Linux server in three containers: the app, Postgres and Redis."
+---
+
+# Quick start on a server
+
+This guide runs DossierMD on one Linux server in three containers: `server` (the web app, the
+operator console, the API, the background worker and the key service), `db` (Postgres) and
+`redis`. It uses [`compose.quickstart.yml`](gh:compose.quickstart.yml). With no documents, AI or
+malware scanning, the three use about 1.2 GB of memory.
+
+[Install DossierMD on a server](install-on-a-server.md) is the full setup, one container per
+part. Use it instead if you want AI features, malware scanning or the 72-hour recovery service,
+or if you want the key service in a container of its own. Both setups read the same `.env`, so
+you can move from this one to the full setup later by changing one line.
+
+## Before you start
+
+You need the same things as the full install: a Linux server with Docker Engine and Docker
+Compose 2.24 or later, two DNS names for the server (this guide uses `app.example.com` and
+`admin.example.com`), ports 80 and 443 open for an installation on the internet, and an SMTP
+account if you want email. [Install DossierMD on a
+server](install-on-a-server.md#before-you-start) explains each, and [Keep your installation
+private](keep-your-installation-private.md) explains what changes for a private installation.
+
+## 1. Get the code and write `.env`
+
+```bash
+git clone https://github.com/Dossiermd/dossiermd-core.git /srv/dossiermd
+cd /srv/dossiermd
+git checkout <tag>
+python3 scripts/make_env.py --quick-start
+```
+
+Use the newest release tag (`git tag --sort=-v:refname` lists them) in place of `<tag>`, and
+check its signature as in [step 3 of the upgrade
+guide](upgrade.md#3-check-the-release-before-you-use-it).
+
+The script asks for your two names, who runs the server, your terms links and your SMTP
+server, then writes `.env` with fresh secrets, readable only by you. `--quick-start` adds
+`COMPOSE_FILE=compose.quickstart.yml`, so every `docker compose` command in this directory uses
+the quick start. [Step 2 of the full install](install-on-a-server.md#2-write-the-production-settings)
+describes every answer and line.
+
+:::danger[Keep a copy of the master key away from the server]
+`DM_MASTER_KEY` in `.env` wraps the keys every account signs in with. Store a copy in a
+password manager or on paper, not only on the server.
+:::
+
+## 2. Start DossierMD
+
+To use the release's published image, set it in `.env`, for example
+`DM_IMAGE_SERVER=ghcr.io/dossiermd/dossiermd-server:0.2.0`, and run `docker compose pull`. To
+build it from the checkout instead, run `docker compose build`.
+
+```bash
+docker compose up -d --wait
+docker compose exec server dossiermd-server bootstrap-owner
+```
+
+The first command starts the three containers and waits until the server answers; the database
+migrations run inside it before the API starts. The second makes you the owner of the
+installation, as [step 5 of the full
+install](install-on-a-server.md#5-create-the-first-accounts) describes.
+
+Open `https://app.example.com` and sign up.
+
+## Read uploaded documents
+
+Reading the text of uploaded files (lab reports, letters, health-data exports) runs in the
+parser container of [ADR-0068](/adr/0068-single-machine-parser-sidecar), which has no network at
+all. To turn it on, add these lines to `.env` and run `docker compose up -d --wait` again:
+
+```ini
+COMPOSE_PROFILES=documents
+DM_PARSER_SANDBOX=true
+```
+
+It adds a fourth container and needs memory for two documents at a time.
+
+## What runs inside `server`
+
+One small supervisor starts each part as its own user, and stops the container if any part
+stops, so Docker restarts it:
+
+| Part | User | Gets from `.env` |
+| --- | --- | --- |
+| Key service | `kms` | The master key and the key service's tokens, nothing else |
+| Migrations, API, worker | `appuser` | Everything but the master key; each its own key-service token |
+| Caddy (HTTPS on 80 and 443) | `edge` | The two site names |
+
+The container may only switch users: it has no other capability, and its file system is
+read-only. [ADR-0071](/adr/0071-three-container-quick-start) explains the trade against the full
+setup, where the key service is a container of its own.
+
+## Operator commands, backups and upgrades
+
+The other guides are written for the full setup, with separate `api`, `worker` and `kms`
+containers. On the quick start:
+
+- **Operator commands.** Where a guide runs `docker compose exec worker python -m app.cli …` or
+  `docker compose run --rm worker python -m app.cli …`, run
+  `docker compose exec server dossiermd-server …` instead, for example
+  `docker compose exec server dossiermd-server doctor` or
+  `docker compose exec server dossiermd-server backup --family <family-id> --out /tmp/family-backup.zip`.
+  It runs the command as the API's user, with the API's settings, so it can reach the key
+  service. Don't run plain `docker compose exec server python …`: that runs as root, beside the
+  master key.
+- **Copying files in and out.** Use the server's `/tmp`, for example
+  `docker compose exec -T server cat /tmp/family-backup.zip > family-backup.zip`.
+- **Database backups.** The `db` container is the same as in the full setup, so
+  [Back up and restore](back-up-and-restore.md) applies as written for `pg_dump`.
+- **Health and logs.** `docker compose ps` shows one health state for `server`. It reads
+  `(healthy)` while the API answers `/readyz` and the worker keeps writing its key to Redis
+  ([Monitor your installation](monitor-your-install.md#the-worker)), and `(health: starting)` for
+  up to 10 minutes after a start. If any part stops, the server stops and restarts. Every
+  container's log is rotated, as in the full setup.
+- **Upgrades.** The migrations run every time the server starts. Get the new image
+  (`docker compose pull` or `docker compose build`) and run `docker compose up -d --wait`.
+- **Restoring a family from an encrypted backup.** Follow
+  [Restore a family from an encrypted backup](back-up-and-restore.md#restore-a-family-from-an-encrypted-backup)
+  with two changes. Start the restore runner first with
+  `docker compose --profile restore up -d restore-runner`, and in step 3 run
+  `docker compose exec server dossiermd-server restore --in /restore/family-backup.zip`. The
+  runner checks one backup and then stops, so start it again before the next restore.
+- **Restoring a database dump and rotating the master key.** These guides stop the API and run
+  commands beside a separate key service, which the quick start can't do. Switch to the full
+  setup for them (below). Both setups use the same `.env` and database, so you can switch back
+  afterwards.
+
+## Move to the full setup
+
+Stop the quick start, change `COMPOSE_FILE` in `.env` to `compose.selfhost.yml`, get the full
+setup's images (`docker compose pull` with its `DM_IMAGE_*` settings, or `docker compose build`),
+and start again:
+
+```bash
+docker compose down
+sed -i 's/^COMPOSE_FILE=.*/COMPOSE_FILE=compose.selfhost.yml/' .env
+docker compose build
+docker compose up -d --wait
+```
+
+The database and its volume are the same in both files, so your data stays. Caddy's
+certificates are kept in differently named volumes, so the full setup gets new ones on its first
+start.

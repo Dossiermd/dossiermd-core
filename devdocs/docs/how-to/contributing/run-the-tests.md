@@ -91,9 +91,9 @@ The `pg` tests need a real PostgreSQL, migrated to head, and a Redis. Use the pg
    ```bash
    docker run -d --rm --name dm-test-pg -p 127.0.0.1:5432:5432 \
      -e POSTGRES_USER=dossiermd -e POSTGRES_PASSWORD=dossiermd -e POSTGRES_DB=dossiermd \
-     pgvector/pgvector:pg16@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f
+     pgvector/pgvector:pg16-bookworm@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f
    docker run -d --rm --name dm-test-redis -p 127.0.0.1:6379:6379 \
-     redis:7-alpine@sha256:6ab0b6e7381779332f97b8ca76193e45b0756f38d4c0dcda72dbb3c32061ab99
+     redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
    ```
 
 2. Apply the migrations. The settings come from `.env` in the current folder; the variable on the

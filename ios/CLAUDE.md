@@ -157,16 +157,23 @@ Twin: Android `data/DossierMDRepository.kt` / `security/VaultCustody.kt`, web `l
   key) is handled by `MainViewModel.vaultUnlockFailed`: the saved session is abandoned and the form
   says why. Never `try?` around an unlock.
 - **Accounts opened by OPAQUE never send the account password.** A session opened by OPAQUE sets
-  `VaultCustody.markZeroKnowledgeSession()` (cleared by `clearAll`). `ApiService.encodeBody` refuses
-  any `AccountPasswordBody` carrying a password from such a session, `ReauthPasskeyState.send`
-  refuses the eight password-confirmed forms up front, and the remaining password forms check
-  `zeroKnowledgePasswordRefusal()`; all show `ZERO_KNOWLEDGE_UNAVAILABLE`. A new password-bearing
-  DTO must conform to `AccountPasswordBody`.
-- **No in-app sign-up yet.** The server's sign-up finishes with an emailed code the app cannot
-  enter, so "Create account" refuses on the first tap with `MainViewModel.signUpUnavailable`
-  (`refuseSignup`, twin of Android `SIGNUP_UNAVAILABLE`): no form, no `GET /auth/account-policy`,
-  nothing sent. `repo.opaqueRegister` and `accountAcceptance` (`UI/AccountAcceptance.swift`: the
-  live policy's versions, never constants) stay for when the code step is built.
+  `VaultCustody.markZeroKnowledgeSession()` (cleared by `clearAll`). `ApiService.encodeBody` turns
+  any `AccountPasswordBody` carrying a password into the web's proof
+  (`Security/OpaqueAccount.swift`, `POST /auth/opaque/reauth/start` run on the device;
+  `opaque_ceremony_id` + `opaque_ke3`, the password emptied, or dropped where
+  `omitsPasswordBesideProof`). A wrong password is caught on the device and reads as the server's
+  400. Change password (`repo.changeOpaquePassword`) and change email (`repo.opaqueEmailChange`)
+  have their own flows; an account with a Secret Key is refused (`OpaqueAccount.Refusal`). A new
+  password-bearing DTO must conform to `AccountPasswordBody`. Twin: Android
+  `OpaquePasswordProofInterceptor`.
+- **Sign-up** is `Screens/SignUpScreen.swift` (twin: Android `ui/SignUpScreen.kt`, web
+  `pages/RegisterPage.tsx`), shown by `AppRoot` while `MainViewModel.signupOpen`: the live
+  `GET /auth/account-policy` (`accountAcceptance` sends its versions, never constants; a closed
+  server shows `signup_closed_message`), the server-key check (`signUpKeysVerified`),
+  `repo.startSignup`, the emailed code when the start says `verification_required`
+  (`finishSignup` with `email_code`; `signUpFailure` reads refusals by `detail.code`), then the
+  recovery phrase shown once before `signedUp`. "Sign in with your recovery phrase" opens `/recover`
+  on the chosen server (`ApiEnvironment.recoveryUrl`, twin of Android `loginRecoveryUrl`).
 - **Background writes carry no keys.** Inside `ApiService.$backgroundWrite.withValue(true)` (the
   BGTask syncs in `Notify/Reminders.swift`, HealthKit delivery in `Health/GlucoseObserver.swift`)
   every non-GET request goes out with no `X-Vault-Grant` and no keyed 428 re-send.

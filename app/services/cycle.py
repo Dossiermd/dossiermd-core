@@ -8,6 +8,7 @@ entry per (member, day), so ``log_cycle_day`` upserts.
 from __future__ import annotations
 
 import datetime
+import enum
 import json
 import uuid
 
@@ -50,13 +51,53 @@ def _serialise(payload: dict) -> str:
     return json.dumps({k: payload.get(k) for k in PAYLOAD_FIELDS})
 
 
-async def _get_or_create_day(
+class CycleDayConflictError(Exception):
+    """The day changed since the caller read it: its revision is not the one the write named.
+    The route answers 409 ``cycle_day_conflict`` and writes nothing."""
+
+
+class _Unchecked(enum.Enum):
+    UNCHECKED = enum.auto()
+
+
+# A merge that names no revision (the intimacy quick-log, a PATCH without one) is not checked:
+# it rewrites only the fields it sends, so it cannot wipe what another device saved.
+UNCHECKED = _Unchecked.UNCHECKED
+Revision = datetime.datetime | None | _Unchecked
+
+
+def _same_revision(stored: datetime.datetime, expected: datetime.datetime) -> bool:
+    # SQLite hands back a naive UTC value; PostgreSQL an aware one.
+    if stored.tzinfo is None:
+        stored = stored.replace(tzinfo=datetime.UTC)
+    if expected.tzinfo is None:
+        expected = expected.replace(tzinfo=datetime.UTC)
+    return stored == expected
+
+
+def _check_revision(entry: CycleLog | None, expected: datetime.datetime | None) -> None:
+    """``expected`` None means "I saw no saved day": it may create the day, never replace one."""
+    if entry is None:
+        if expected is not None:
+            raise CycleDayConflictError
+        return
+    if expected is None or not _same_revision(entry.updated_at, expected):
+        raise CycleDayConflictError
+
+
+def _stamp_revision(entry: CycleLog) -> None:
+    """Stamp the new revision here, to the microsecond: SQLite's ``now()`` has whole seconds and
+    PostgreSQL's is the transaction's start, so neither tells two quick writes apart."""
+    entry.updated_at = datetime.datetime.now(tz=datetime.UTC)
+
+
+async def _find_day(
     session: AsyncSession,
     family_id: uuid.UUID,
     member_id: uuid.UUID,
     logged_on: datetime.date,
-) -> CycleLog:
-    entry = (
+) -> CycleLog | None:
+    return (
         await session.execute(
             select(CycleLog)
             .where(
@@ -67,6 +108,20 @@ async def _get_or_create_day(
             .execution_options(populate_existing=True)
         )
     ).scalar_one_or_none()
+
+
+async def _get_or_create_day(
+    session: AsyncSession,
+    family_id: uuid.UUID,
+    member_id: uuid.UUID,
+    logged_on: datetime.date,
+    expected_updated_at: Revision = UNCHECKED,
+) -> CycleLog:
+    """The day's row, created when absent. Call under the family crypto lock, so the revision
+    check and the write that follows it see the same row."""
+    entry = await _find_day(session, family_id, member_id, logged_on)
+    if not isinstance(expected_updated_at, _Unchecked):
+        _check_revision(entry, expected_updated_at)
     if entry is None:
         entry = CycleLog(
             family_id=family_id,
@@ -87,12 +142,19 @@ async def log_cycle_day(
     logged_on: datetime.date,
     payload: dict,
     principal: Principal,
+    expected_updated_at: datetime.datetime | None,
     exclude_from_processing: bool = False,
 ) -> CycleLog:
     """Create or REPLACE the whole entry for one person on one day. Any field absent from
-    ``payload`` is written as null — use ``merge_cycle_day`` for a partial update."""
+    ``payload`` is written as null — use ``merge_cycle_day`` for a partial update.
+
+    A whole-day replace is only safe over the version the caller saw, so ``expected_updated_at``
+    must be the stored day's revision (None: no day was saved). Anything else raises
+    ``CycleDayConflictError`` before a write: an old offline capture or a stale tab can no longer
+    erase a newer day."""
     await acquire_family_crypto_lock(session, family_id, blocking=True)
-    entry = await _get_or_create_day(session, family_id, member_id, logged_on)
+    entry = await _get_or_create_day(session, family_id, member_id, logged_on, expected_updated_at)
+    _stamp_revision(entry)
     entry.exclude_from_processing = exclude_from_processing
     async with open_family_cipher(session, family_id, principal, reason="record cycle") as cipher:
         entry.payload_ciphertext = cipher.encrypt_str(
@@ -131,12 +193,15 @@ async def merge_cycle_day(
     principal: Principal,
     reason: str = "record cycle",
     exclude_from_processing: bool | None = None,
+    expected_updated_at: Revision = UNCHECKED,
 ) -> tuple[CycleLog, dict]:
     """Apply a PARTIAL update to a day: decrypt, merge only the keys in ``patch``, re-encrypt.
     Everything not named survives. This is the ONE merge path — the intimacy quick-log and the
-    PATCH endpoint both route through it, so there is a single place that can wipe a day."""
+    PATCH endpoint both route through it, so there is a single place that can wipe a day.
+    ``expected_updated_at``, when given, is checked like ``log_cycle_day``'s."""
     await acquire_family_crypto_lock(session, family_id, blocking=True)
-    entry = await _get_or_create_day(session, family_id, member_id, logged_on)
+    entry = await _get_or_create_day(session, family_id, member_id, logged_on, expected_updated_at)
+    _stamp_revision(entry)
     if exclude_from_processing is not None:
         entry.exclude_from_processing = exclude_from_processing
     async with open_family_cipher(session, family_id, principal, reason=reason) as cipher:

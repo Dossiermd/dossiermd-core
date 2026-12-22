@@ -48388,102 +48388,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             terminal_refusal=None,
         ),
         OperationKey(
-            method="POST", path="/families/{family_id}/events/{event_id}/complete"
-        ): OperationPolicy(
-            key=OperationKey(
-                method="POST", path="/families/{family_id}/events/{event_id}/complete"
-            ),
-            realm="patient-session",
-            authentication=(
-                EnforcementRef(
-                    callable="app.deps.get_current_user",
-                    arguments=(),
-                    kind="dependency",
-                    phase="handler",
-                    call_chain=(),
-                    regression_node="",
-                ),
-            ),
-            authority=AuthorityPolicy(
-                role="member",
-                scope=None,
-                subject_rule=(
-                    "Current active access-token login must hold member/adm"
-                    "in/owner role in the path family. _resolve loads/famil"
-                    "y-checks and locks one event, reserves idempotency, re"
-                    "solves/advances its recurrence or logs a dose and read"
-                    "s/decrypts the resulting event. Treatment recurrence u"
-                    "ses guarded next-infusion search; no worker batch enum"
-                    "eration. Conditional treatment path: next_unresolved_i"
-                    "nfusion materializes all matching resolved CalendarEve"
-                    "nt dates with no SQL LIMIT, then loops up to MAX_RECUR"
-                    "RENCE_COUNT + len(resolved) + 1. The recurrence step/e"
-                    "nd-date guards do not cap metadata row density; the re"
-                    "ad-bounds work owns this history fan-out."
-                ),
-                enforcement=(
-                    EnforcementRef(
-                        callable="app.deps.require_family_member",
-                        arguments=(),
-                        kind="dependency",
-                        phase="handler",
-                        call_chain=(),
-                        regression_node="",
-                    ),
-                ),
-                reason="",
-            ),
-            family_source="path",
-            capability=None,
-            feature_actions=(),
-            cost=("bounded-db", "decrypt"),
-            limiter_ids=(),
-            exposure="public",
-            absence_reasons=(
-                (
-                    "capability",
-                    (
-                        "Bearer patient access-token session only; no public ca"
-                        "pability token/hash resolver or PAT is accepted on thi"
-                        "s reviewed operation."
-                    ),
-                ),
-                (
-                    "feature",
-                    (
-                        "No require_flag dependency or inline registered featur"
-                        "e check on this operation; catalog/classification enum"
-                        "s, data filters and input validation do not count as f"
-                        "eature gates."
-                    ),
-                ),
-                (
-                    "limiter",
-                    (
-                        "No registered request-admission limiter executes on th"
-                        "is handler/service path; physical body, SQL/page and a"
-                        "lgorithm bounds are recorded in legacy_cost_debt.reaso"
-                        "n."
-                    ),
-                ),
-            ),
-            legacy_cost_debt=LegacyCostDebt(
-                key=OperationKey(
-                    method="POST", path="/families/{family_id}/events/{event_id}/complete"
-                ),
-                endpoint="app.api.schedule.complete_calendar_event",
-                cost=("bounded-db", "decrypt"),
-                missing_controls=("closed-admission",),
-                owner_finding="admission-reads",
-                owner_package="admission-reads",
-                reason="bounded-db, decrypt; missing closed-admission",
-            ),
-            overlap_reasons=(),
-            payload_bounds=(),
-            session_adapter=None,
-            terminal_refusal=None,
-        ),
-        OperationKey(
             method="POST", path="/families/{family_id}/events/{event_id}/resolve"
         ): OperationPolicy(
             key=OperationKey(method="POST", path="/families/{family_id}/events/{event_id}/resolve"),
@@ -57708,6 +57612,149 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
                     ),
                 ),
             ),
+            session_adapter=None,
+            terminal_refusal=None,
+        ),
+        OperationKey(method="POST", path="/family-claims/finish"): OperationPolicy(
+            key=OperationKey(method="POST", path="/family-claims/finish"),
+            realm="patient-session",
+            authentication=(
+                EnforcementRef(
+                    callable="app.deps.get_current_user",
+                    arguments=(),
+                    kind="dependency",
+                    phase="handler",
+                    call_chain=(),
+                    regression_node="",
+                ),
+            ),
+            authority=AuthorityPolicy(
+                role=None,
+                scope=None,
+                subject_rule=(
+                    "Any signed-in login holding the live claim token, the "
+                    "challenge issued to it and proof of the family's vault"
+                    " private key, re-authenticated, whose only family it o"
+                    "wns alone; the restored family must still have no memb"
+                    "erships."
+                ),
+                enforcement=(
+                    EnforcementRef(
+                        callable="app.deps.get_current_user",
+                        arguments=(),
+                        kind="dependency",
+                        phase="handler",
+                        call_chain=(),
+                        regression_node="",
+                    ),
+                ),
+                reason=(
+                    "Validated session, then the family-erase re-auth (pass"
+                    "word or OPAQUE KE3, enrolled second factor, typed DELE"
+                    "TE) precede the claim link check, the possession-proof"
+                    " HMAC against the challenge issued to this login and c"
+                    "anonical Ed25519 signature verification; under both fa"
+                    "milies' crypto locks the replaced family must be this "
+                    "login's only one, owned and held alone. One owner Memb"
+                    "ership and FamilyMemberKey are added, the link is dele"
+                    "ted and the replaced family is cut in the same transac"
+                    "tion."
+                ),
+            ),
+            family_source="none",
+            capability=None,
+            feature_actions=(),
+            cost=("bounded-db", "kdf", "decrypt", "vendor", "email"),
+            limiter_ids=(
+                "kdf.process",
+                "kdf.family",
+                "auth.family_erase.account",
+                "auth.family_erase.user",
+                "auth.family_erase.session",
+            ),
+            exposure="public",
+            absence_reasons=(
+                (
+                    "family",
+                    (
+                        "No patient family authority applies: the restored fami"
+                        "ly has no memberships; the operator-issued one-time cl"
+                        "aim token stands for it."
+                    ),
+                ),
+                ("capability", "No FAMILY capability applies."),
+                ("feature", ("No registered feature evaluator gates vault key custody.")),
+            ),
+            legacy_cost_debt=None,
+            overlap_reasons=(),
+            payload_bounds=(),
+            session_adapter=None,
+            terminal_refusal=None,
+        ),
+        OperationKey(method="POST", path="/family-claims/start"): OperationPolicy(
+            key=OperationKey(method="POST", path="/family-claims/start"),
+            realm="patient-session",
+            authentication=(
+                EnforcementRef(
+                    callable="app.deps.get_current_user",
+                    arguments=(),
+                    kind="dependency",
+                    phase="handler",
+                    call_chain=(),
+                    regression_node="",
+                ),
+            ),
+            authority=AuthorityPolicy(
+                role=None,
+                scope=None,
+                subject_rule=(
+                    "Any signed-in login with enrolled pub_user_kem/pub_use"
+                    "r_sign that holds the live operator-issued claim token"
+                    " for a tno_v3 family with no memberships."
+                ),
+                enforcement=(
+                    EnforcementRef(
+                        callable="app.deps.get_current_user",
+                        arguments=(),
+                        kind="dependency",
+                        phase="handler",
+                        call_chain=(),
+                        regression_node="",
+                    ),
+                ),
+                reason=(
+                    "Validated session and closed credential_change admissi"
+                    "on precede the one-time operator claim link check unde"
+                    "r the family crypto lock and row lock; the link is not"
+                    " spent. Returns the family's phrase-wrapped keys and a"
+                    "n X-Wing possession challenge bound to this login."
+                ),
+            ),
+            family_source="none",
+            capability=None,
+            feature_actions=(),
+            cost=("bounded-db",),
+            limiter_ids=(
+                "auth.credential_change.account",
+                "auth.credential_change.user",
+                "auth.credential_change.session",
+            ),
+            exposure="public",
+            absence_reasons=(
+                (
+                    "family",
+                    (
+                        "No patient family authority applies: the restored fami"
+                        "ly has no memberships; the operator-issued one-time cl"
+                        "aim token stands for it."
+                    ),
+                ),
+                ("capability", "No FAMILY capability applies."),
+                ("feature", ("No registered feature evaluator gates vault key custody.")),
+            ),
+            legacy_cost_debt=None,
+            overlap_reasons=(),
+            payload_bounds=(),
             session_adapter=None,
             terminal_refusal=None,
         ),

@@ -1301,6 +1301,7 @@ data class CycleLogCreate(
     val bbt: Double? = null,
     val cervical_mucus: String? = null,
     val exclude_from_processing: Boolean? = null,
+    val expected_updated_at: String? = null,
     val flow: String? = null,
     val lh_test: String? = null,
     val logged_on: String,
@@ -1324,12 +1325,14 @@ data class CycleLogOut(
     val notes: String? = null,
     val sexual_activity: String? = null,
     val symptoms: List<String>? = null,
+    val updated_at: String? = null,
 )
 
 data class CycleLogPatch(
     val bbt: Double? = null,
     val cervical_mucus: String? = null,
     val exclude_from_processing: Boolean? = null,
+    val expected_updated_at: String? = null,
     val flow: String? = null,
     val lh_test: String? = null,
     val logged_on: String,
@@ -1704,6 +1707,7 @@ data class EventOut(
 )
 
 data class EventResolve(
+    val scheduled_for: String,
     val status: EventStatus,
 )
 
@@ -1867,6 +1871,42 @@ data class ExtractionNotReadyOut(
 
 data class FamilyBusyOut(
     val detail: String? = null,
+)
+
+data class FamilyClaimFinishIn(
+    val attempt_grant: String? = null,
+    val confirm: String,
+    val family_id: String,
+    val key_epoch: Int,
+    val opaque_ceremony_id: String? = null,
+    val opaque_ke3: String? = null,
+    val passkey_assertion: Map<String, Any?>? = null,
+    val passkey_handle: String? = null,
+    val password: String? = null,
+    val possession_proof: String,
+    val preauth_nonce: String? = null,
+    val replace_family_id: String,
+    val signature: String,
+    val token: String,
+    val totp_code: String? = null,
+    val wrapped_vk: String,
+)
+
+data class FamilyClaimFinishOut(
+    val family_id: String,
+)
+
+data class FamilyClaimStartIn(
+    val family_id: String,
+    val token: String,
+)
+
+data class FamilyClaimStartOut(
+    val family_id: String,
+    val key_epoch: Int,
+    val possession_challenge: String,
+    val pub_vault: String,
+    val recovery_wrapped: String,
 )
 
 data class FamilyEraseOut(
@@ -3876,6 +3916,7 @@ data class MemberDataQuality(
     val is_deceased: Boolean? = null,
     val member_id: String,
     val missing_demographics: List<String>,
+    val problems: List<String>,
 )
 
 data class MemberDeleteRequest(

@@ -94,3 +94,13 @@ def test_xcodegen_is_pinned() -> None:
     # Nothing from the download runs before its checksum is checked, and Homebrew is not used.
     assert "brew " not in run
     assert run.index("shasum -a 256 --check") < run.index("unzip") < run.index("bin/xcodegen")
+
+
+def test_ios_tests_are_ad_hoc_signed() -> None:
+    """An unsigned simulator app has no keychain access, so every TokenStore write in a test fails."""
+    jobs = yaml.safe_load((WORKFLOWS / "ios.yml").read_text())["jobs"].values()
+    tests = [s["run"] for job in jobs for s in job.get("steps", []) if "xcodebuild test" in s.get("run", "")]
+    assert tests
+    for run in tests:
+        assert "CODE_SIGNING_ALLOWED=NO" not in run
+        assert "CODE_SIGN_IDENTITY=-" in run

@@ -277,11 +277,13 @@ async def _prepare_private_reminder(session, seed):
 
 
 async def _run_resolve_private_reminder(session, seed):
+    event = await session.get(CalendarEvent, seed.rows["api_target"])
+    day = event.scheduled_for
     if not await _request(
         session,
         seed,
         RESOLVE_REMINDER_SPEC,
-        {"status": "cancelled"},
+        {"status": "cancelled", "scheduled_for": day.isoformat()},
         path=f"/families/{seed.family_id}/events/{seed.rows['api_target']}/resolve",
     ):
         return []

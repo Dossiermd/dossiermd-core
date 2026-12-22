@@ -7536,6 +7536,18 @@
             "title": "Exclude From Processing",
             "type": "boolean"
           },
+          "expected_updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Updated At"
+          },
           "flow": {
             "anyOf": [
               {
@@ -7763,12 +7775,25 @@
             },
             "title": "Symptoms",
             "type": "array"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At"
           }
         },
         "required": [
           "id",
           "member_id",
-          "logged_on"
+          "logged_on",
+          "updated_at"
         ],
         "title": "CycleLogOut",
         "type": "object"
@@ -7817,6 +7842,18 @@
               }
             ],
             "title": "Exclude From Processing"
+          },
+          "expected_updated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Updated At"
           },
           "flow": {
             "anyOf": [
@@ -10463,12 +10500,18 @@
       "EventResolve": {
         "description": "Resolve a scheduled event to a final outcome (attended/cancelled/missed).",
         "properties": {
+          "scheduled_for": {
+            "format": "date",
+            "title": "Scheduled For",
+            "type": "string"
+          },
           "status": {
             "$ref": "#/components/schemas/EventStatus"
           }
         },
         "required": [
-          "status"
+          "status",
+          "scheduled_for"
         ],
         "title": "EventResolve",
         "type": "object"
@@ -11569,6 +11612,233 @@
           }
         },
         "title": "FamilyBusyOut",
+        "type": "object"
+      },
+      "FamilyClaimFinishIn": {
+        "additionalProperties": false,
+        "description": "The claim, plus the erase of the family this login holds now: one account owns one\nfamily, so the restored family replaces it. Re-authenticated like a family erase (the\npassword or an OPAQUE KE3, the enrolled second factor) with a typed ``confirm=\"DELETE\"``.",
+        "properties": {
+          "attempt_grant": {
+            "anyOf": [
+              {
+                "maxLength": 43,
+                "minLength": 43,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attempt Grant"
+          },
+          "confirm": {
+            "title": "Confirm",
+            "type": "string"
+          },
+          "family_id": {
+            "format": "uuid",
+            "title": "Family Id",
+            "type": "string"
+          },
+          "key_epoch": {
+            "minimum": 1.0,
+            "title": "Key Epoch",
+            "type": "integer"
+          },
+          "opaque_ceremony_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 16,
+                "pattern": "^[A-Za-z0-9]+$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Opaque Ceremony Id"
+          },
+          "opaque_ke3": {
+            "anyOf": [
+              {
+                "maxLength": 44,
+                "minLength": 43,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Opaque Ke3"
+          },
+          "passkey_assertion": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Passkey Assertion"
+          },
+          "passkey_handle": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Passkey Handle"
+          },
+          "password": {
+            "default": "",
+            "maxLength": 1024,
+            "title": "Password",
+            "type": "string"
+          },
+          "possession_proof": {
+            "maxLength": 44,
+            "minLength": 43,
+            "title": "Possession Proof",
+            "type": "string"
+          },
+          "preauth_nonce": {
+            "anyOf": [
+              {
+                "maxLength": 43,
+                "minLength": 43,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preauth Nonce"
+          },
+          "replace_family_id": {
+            "format": "uuid",
+            "title": "Replace Family Id",
+            "type": "string"
+          },
+          "signature": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Signature",
+            "type": "string"
+          },
+          "token": {
+            "maxLength": 128,
+            "minLength": 20,
+            "title": "Token",
+            "type": "string"
+          },
+          "totp_code": {
+            "anyOf": [
+              {
+                "maxLength": 32,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Totp Code"
+          },
+          "wrapped_vk": {
+            "maxLength": 4096,
+            "minLength": 1,
+            "title": "Wrapped Vk",
+            "type": "string"
+          }
+        },
+        "required": [
+          "family_id",
+          "token",
+          "key_epoch",
+          "wrapped_vk",
+          "signature",
+          "possession_proof",
+          "replace_family_id",
+          "confirm"
+        ],
+        "title": "FamilyClaimFinishIn",
+        "type": "object"
+      },
+      "FamilyClaimFinishOut": {
+        "properties": {
+          "family_id": {
+            "format": "uuid",
+            "title": "Family Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "family_id"
+        ],
+        "title": "FamilyClaimFinishOut",
+        "type": "object"
+      },
+      "FamilyClaimStartIn": {
+        "additionalProperties": false,
+        "properties": {
+          "family_id": {
+            "format": "uuid",
+            "title": "Family Id",
+            "type": "string"
+          },
+          "token": {
+            "maxLength": 128,
+            "minLength": 20,
+            "title": "Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "family_id",
+          "token"
+        ],
+        "title": "FamilyClaimStartIn",
+        "type": "object"
+      },
+      "FamilyClaimStartOut": {
+        "properties": {
+          "family_id": {
+            "format": "uuid",
+            "title": "Family Id",
+            "type": "string"
+          },
+          "key_epoch": {
+            "title": "Key Epoch",
+            "type": "integer"
+          },
+          "possession_challenge": {
+            "title": "Possession Challenge",
+            "type": "string"
+          },
+          "pub_vault": {
+            "title": "Pub Vault",
+            "type": "string"
+          },
+          "recovery_wrapped": {
+            "title": "Recovery Wrapped",
+            "type": "string"
+          }
+        },
+        "required": [
+          "family_id",
+          "key_epoch",
+          "pub_vault",
+          "recovery_wrapped",
+          "possession_challenge"
+        ],
+        "title": "FamilyClaimStartOut",
         "type": "object"
       },
       "FamilyEraseOut": {
@@ -25259,11 +25529,19 @@
             },
             "title": "Missing Demographics",
             "type": "array"
+          },
+          "problems": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Problems",
+            "type": "array"
           }
         },
         "required": [
           "member_id",
           "missing_demographics",
+          "problems",
           "domains"
         ],
         "title": "MemberDataQuality",
@@ -74088,91 +74366,9 @@
         ]
       }
     },
-    "/families/{family_id}/events/{event_id}/complete": {
-      "post": {
-        "description": "Mark an event done (attended). If it recurs, the next occurrence is returned.",
-        "operationId": "complete_calendar_event_families__family_id__events__event_id__complete_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "family_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Family Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "event_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Event Id",
-              "type": "string"
-            }
-          },
-          {
-            "description": "Optional opaque create key; the same key replays the original acknowledgement within the supported retry horizon.",
-            "in": "header",
-            "name": "Idempotency-Key",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "Optional opaque create key; the same key replays the original acknowledgement within the supported retry horizon.",
-              "title": "Idempotency-Key"
-            }
-          },
-          {
-            "in": "header",
-            "name": "authorization",
-            "required": false,
-            "schema": {
-              "default": "",
-              "title": "Authorization",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/EventOut"
-                }
-              }
-            },
-            "description": "Original create result or previously committed acknowledgement"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Complete Calendar Event",
-        "tags": [
-          "schedule"
-        ]
-      }
-    },
     "/families/{family_id}/events/{event_id}/resolve": {
       "post": {
-        "description": "Resolve a past/scheduled event as attended, cancelled, or missed. If it\nrecurs, the next occurrence is returned (the series rolls forward either way).",
+        "description": "Resolve the occurrence dated ``scheduled_for`` as attended, cancelled, or missed. If it\nrecurs, the next occurrence is returned (the series rolls forward either way). An\noccurrence is resolved once; 409 when the event is no longer on, or past, that date.",
         "operationId": "resolve_calendar_event_families__family_id__events__event_id__resolve_post",
         "parameters": [
           {
@@ -95367,6 +95563,180 @@
         "summary": "Get Workout Session Route",
         "tags": [
           "exercise"
+        ]
+      }
+    },
+    "/family-claims/finish": {
+      "post": {
+        "description": "Spend the link: check the possession proof and the signed key copy, make this login the\nrestored family's owner, and erase the family it held until now in the same transaction.\nRefused unless that family is this login's only one and it is its only login.",
+        "operationId": "finish_family_claim_family_claims_finish_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FamilyClaimFinishIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FamilyClaimFinishOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "description": "The credential or ceremony could not be verified."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PayloadError"
+                }
+              }
+            },
+            "description": "The request or decoded credential exceeds its size limit."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitError"
+                }
+              }
+            },
+            "description": "Wait for Retry-After before retrying."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SecurityStoreError"
+                }
+              }
+            },
+            "description": "Security admission is temporarily unavailable; retry after Retry-After."
+          }
+        },
+        "summary": "Finish Family Claim",
+        "tags": [
+          "units"
+        ]
+      }
+    },
+    "/family-claims/start": {
+      "post": {
+        "description": "Open a family restored from a backup with the operator's one-time link: check the link\n(not spent here) and return the family's phrase-wrapped keys plus a possession challenge\nfor this login. The recovery phrase is used on the device only.",
+        "operationId": "start_family_claim_family_claims_start_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Authorization",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FamilyClaimStartIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FamilyClaimStartOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "description": "The credential or ceremony could not be verified."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PayloadError"
+                }
+              }
+            },
+            "description": "The request or decoded credential exceeds its size limit."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RateLimitError"
+                }
+              }
+            },
+            "description": "Wait for Retry-After before retrying."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SecurityStoreError"
+                }
+              }
+            },
+            "description": "Security admission is temporarily unavailable; retry after Retry-After."
+          }
+        },
+        "summary": "Start Family Claim",
+        "tags": [
+          "units"
         ]
       }
     },
