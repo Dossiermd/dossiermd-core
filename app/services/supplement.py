@@ -1478,6 +1478,8 @@ async def update_supplement(
     # Deactivating (active -> False) removes its reminders so they stop nudging for
     # something no longer in the stack (reactivating re-arms them from the schedule, below).
     if fields.get("active") is False:
+        if was_active and "ended_on" not in fields:
+            supp.ended_on = span_day
         if current_span is not None and (was_active or "ended_on" in fields):
             current_span.ended_on = max(fields.get("ended_on") or span_day, current_span.started_on)
         await clear_reminders(session, supp)

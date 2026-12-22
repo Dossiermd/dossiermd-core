@@ -317,3 +317,28 @@ async def test_a_period_opens_and_closes_on_the_schedules_own_day(client, monkey
         (_ago(20), _ago(9)),
         (_ago(4), None),
     ]
+
+
+@pytest.mark.parametrize(
+    ("account_tz", "hour", "shift"), [("Pacific/Auckland", 20, 1), ("America/Los_Angeles", 5, -1)]
+)
+async def test_an_item_without_a_zone_pauses_on_the_accounts_day(
+    client, monkeypatch, account_tz, hour, shift
+):
+    token, family, sid = await _item(
+        client, "account-day@example.com", _slots(1), monkeypatch, _ago(20).isoformat()
+    )
+    me = await client.patch("/me", headers=_auth(token), json={"timezone": account_tz})
+    assert me.status_code == 200, me.text
+    for ago, active in ((10, False), (5, True)):
+        _clock(monkeypatch, _ago(ago).isoformat())
+        at = datetime.datetime.combine(_ago(ago), datetime.time(hour), tzinfo=datetime.UTC)
+        monkeypatch.setattr("app.api.supplement._now", lambda at=at: at)
+        out = await _patch(client, token, family, sid, active=active)
+        assert out["ended_on"] == (None if active else _ago(10 - shift).isoformat())
+    async with db.SessionLocal() as session:
+        spans = await spans_by_supplement(session, [uuid.UUID(sid)])
+    assert [(s.started_on, s.ended_on) for s in spans[uuid.UUID(sid)]] == [
+        (_ago(20), _ago(10 - shift)),
+        (_ago(5 - shift), None),
+    ]

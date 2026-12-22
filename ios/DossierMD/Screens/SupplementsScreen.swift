@@ -405,8 +405,9 @@ private struct RegimenScreenContent: View {
                 onDeactivate: {
                     Task {
                         do {
+                            // No `ended_on`: the server ends the period on the schedule's own day.
                             _ = try await repo.api.updateSupplement(fid, s.id,
-                                SupplementUpdate(active: !s.active, ended_on: s.active ? today() : nil))
+                                SupplementUpdate(active: !s.active))
                             OfflineState.shared.toast = s.active ? regimenVocabulary(s.kind).stopped : regimenVocabulary(s.kind).start
                             editTarget = nil
                             refresh += 1

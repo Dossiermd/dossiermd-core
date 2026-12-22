@@ -364,7 +364,10 @@ async def test_ambiguous_legacy_creation_order_preserves_every_closed_period(cli
     )
     assert response.status_code == 200, response.text
     _clock(monkeypatch, "2026-06-01")
-    response = await client.patch(url, headers=_auth(token), json={"active": False})
+    # A summary without an end matches no recorded period.
+    response = await client.patch(
+        url, headers=_auth(token), json={"active": False, "ended_on": None}
+    )
     assert response.status_code == 200, response.text
     before = await _stored_spans(sid)
     response = await client.patch(url, headers=_auth(token), json={"started_on": None})

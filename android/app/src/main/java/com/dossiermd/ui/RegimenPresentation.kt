@@ -205,9 +205,9 @@ internal fun regimenDoseRows(
     rows
 }
 
-/** [fraction] is null when no regimen has enough history; [building] tells that from having
- *  nothing scheduled at all. */
-internal data class RegimenAdherence(val fraction: Double?, val points: List<Double>, val building: Boolean = false)
+/** [fraction] is null when no regimen has enough history; [noFigure] then says why, unless
+ *  nothing was scheduled at all. */
+internal data class RegimenAdherence(val fraction: Double?, val points: List<Double>, val noFigure: String? = null)
 
 /** Exact twin of backend compute_adherence's sums ([scoredDoses]), combined by expected dose weight.
  * No mean of regimen percentages; cap each regimen at 100% before combining.
@@ -254,7 +254,13 @@ internal fun regimenAdherence(
         fraction(end, ChronoUnit.DAYS.between(cursor, end).toInt() + 1)?.let { points += it * 100 }
         cursor = end.plusDays(1)
     }
-    return RegimenAdherence(fraction(day, window), points, building = scheduled.isNotEmpty() && counted.isEmpty())
+    // A monthly item never reaches three doses in this window, so it is not "building".
+    val noFigure = when {
+        scheduled.isEmpty() || counted.isNotEmpty() -> null
+        scheduled.all { (regimen, _) -> tooSparse(regimen, day.toString(), now) } -> ADHERENCE_TOO_SPARSE
+        else -> ADHERENCE_BUILDING
+    }
+    return RegimenAdherence(fraction(day, window), points, noFigure)
 }
 
 @Composable
@@ -264,7 +270,7 @@ internal fun RegimenAdherenceCard(value: RegimenAdherence?, loading: Boolean, wi
         when {
             loading -> MutedText("Loading dose history…")
             value == null -> MutedText("Dose history unavailable. Adherence is not calculated from a partial history.")
-            value.building -> MutedText(ADHERENCE_BUILDING)
+            value.noFigure != null -> MutedText(value.noFigure)
             value.fraction == null -> MutedText("No scheduled doses in this period.")
             else -> {
                 Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -639,10 +639,8 @@ function SupplementRow({
 
   const setActive = useMutation({
     mutationFn: (active: boolean) =>
-      api.updateSupplement(familyId, supplement.id, {
-        active,
-        ...(active ? {} : { ended_on: today }),
-      }),
+      // No `ended_on`: the server ends the period on the schedule's own day.
+      api.updateSupplement(familyId, supplement.id, { active }),
     onSuccess: () => {
       invalidate();
       toast.success(supplement.active ? vocabulary.stopped : vocabulary.start);

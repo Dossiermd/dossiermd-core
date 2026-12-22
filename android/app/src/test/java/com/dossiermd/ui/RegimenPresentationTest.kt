@@ -167,12 +167,15 @@ class RegimenPresentationTest {
     @Test fun `too little history is building, not one hundred percent or nothing scheduled`() {
         // The first morning: a dose is due, nothing is scored yet.
         val first = regimenAdherence(listOf(regimen().copy(started_on = day.toString())), emptyList(), day)
-        assertEquals(null to true, first.fraction to first.building)
+        assertEquals(null to ADHERENCE_BUILDING, first.fraction to first.noFigure)
         // Changed yesterday after a month: one day under the new schedule.
         val changed = regimen().copy(started_on = day.minusDays(29).toString(), schedule_from = day.minusDays(1).toString())
         val second = regimenAdherence(listOf(changed), listOf(dose("a", date = day.minusDays(1).toString())), day)
-        assertEquals(null to true, second.fraction to second.building)
-        assertFalse(regimenAdherence(listOf(regimen("prn", "as_needed", null)), emptyList(), day).building)
+        assertEquals(null to ADHERENCE_BUILDING, second.fraction to second.noFigure)
+        assertNull(regimenAdherence(listOf(regimen("prn", "as_needed", null)), emptyList(), day).noFigure)
+        // A monthly item never has three doses in seven weeks, so it does not build either.
+        val monthly = regimen("monthly", "monthly", null).copy(started_on = day.minusDays(300).toString())
+        assertEquals(ADHERENCE_TOO_SPARSE, regimenAdherence(listOf(monthly), emptyList(), day, 49).noFigure)
     }
 
     @Test fun `weekly expectation is its own weekday and private or stopped rows are excluded`() {

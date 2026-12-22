@@ -909,7 +909,8 @@ private fun RegimenContent(
         repo.api.deleteSupplementIntake(fid, intakeId)
     }
     fun stopRegimen(regimen: SupplementOut) = detailWrite("Couldn't stop ${regimen.name}.", regimenVocabulary(regimen.kind).stopped) {
-        repo.api.updateSupplement(fid, regimen.id, SupplementUpdate(active = false, ended_on = day.toString()).toBody())
+        // No `ended_on`: the server ends the period on the schedule's own day.
+        repo.api.updateSupplement(fid, regimen.id, SupplementUpdate(active = false).toBody())
     }
     fun reactivateRegimen(regimen: SupplementOut) = detailWrite("Couldn't reactivate ${regimen.name}.", regimenVocabulary(regimen.kind).start) {
         repo.api.updateSupplement(fid, regimen.id, SupplementUpdate(active = true).toBody())
@@ -2145,8 +2146,10 @@ fun ADHERENCE_NO_HISTORY(availability: AdherenceAvailabilityOut?, archiveWindow:
     if (availability.status == "waiting" && availability.minimum_days != null) {
         return "Not enough history yet — adherence appears after ${availability.minimum_days} days"
     }
-    return "Not enough history yet — fewer than 3 doses are expected in this scoring period."
+    return ADHERENCE_TOO_SPARSE
 }
+
+const val ADHERENCE_TOO_SPARSE = "Not enough history yet — fewer than 3 doses are expected in this scoring period."
 
 /** The short pill a live regimen list shows for a scheduled item with no figure yet; its full
  *  [ADHERENCE_NO_HISTORY] sentence sits once in the list's explanation region and describes it.
@@ -2166,13 +2169,21 @@ fun regimenHistoryMessage(
 ): String? {
     val schedule = scheduleOf(s, todayIso)
     if (schedule.pattern == "as_needed" || s.adherence_30d != null) return null
+    return ADHERENCE_NO_HISTORY(availabilityOf(s, todayIso, now))
+}
+
+private fun availabilityOf(s: SupplementOut, todayIso: String, now: java.time.Instant): AdherenceAvailabilityOut? {
     // The fallback scores on the schedule's OWN day, as the server's `schedule_today` does.
+    val schedule = scheduleOf(s, todayIso)
     val day = schedule.tz?.let { todayIn(it, now) } ?: todayIso
-    val availability = s.adherence_availability ?: adherenceAvailability(
+    return s.adherence_availability ?: adherenceAvailability(
         schedule, s.started_on, s.ended_on, day, java.time.LocalDate.parse(day).minusDays(29).toString(),
     )
-    return ADHERENCE_NO_HISTORY(availability)
 }
+
+/** Whether the item's schedule can never reach enough doses in the scoring window. */
+internal fun tooSparse(s: SupplementOut, todayIso: String, now: java.time.Instant): Boolean =
+    availabilityOf(s, todayIso, now)?.status == "too_sparse"
 
 /** The list pill: "As needed", "NN% (30d)" or [ADHERENCE_BUILDING]. */
 fun supplementAdherencePill(supplement: SupplementOut): String {
