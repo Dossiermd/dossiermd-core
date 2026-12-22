@@ -384,9 +384,13 @@ private struct DataPortabilityCard: View {
             )
             pendingBytes = nil
             onImported()
-            message = "Imported \(c.counts["members"] ?? 0) people, \(c.counts["records"] ?? 0) records, " +
-                "\(c.counts["measurements"] ?? 0) measurements, \(c.counts["documents"] ?? 0) documents." +
-                (importLeftOut(c.counts).map { " \($0)" } ?? "")
+            let imported = "Imported \(c.counts["members"] ?? 0) people, \(c.counts["records"] ?? 0) records, " +
+                "\(c.counts["measurements"] ?? 0) measurements, \(c.counts["documents"] ?? 0) documents."
+            if let leftOut = importLeftOut(c.counts) {
+                message = "\(imported) \(leftOut)"
+            } else {
+                message = imported
+            }
             if let suggested = c.suggested_self_member_id { claimMemberId = suggested }
         } catch let e as ApiError where e.status == 409 && (e.detail?.hasPrefix("archive_already_imported") ?? false) {
             // The exact archive was already imported before — offer to re-import anyway rather
