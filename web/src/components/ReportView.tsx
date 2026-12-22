@@ -97,6 +97,8 @@ export function ReportView({
   // Measurements → one time-series chart + analytics per metric (like the app's charts),
   // so the report has value beyond a single latest number.
   const measurementGroups = has("measurements") ? groupMeasurements(r.measurements) : [];
+  // An offline report speaks for its export date, like every age in `people`.
+  const asOf = r.people ? r.generated_at.slice(0, 10) : undefined;
   const personOf = (id: string | undefined) => (id ? r.people?.[id] : undefined);
   const severalPeople = Object.keys(r.people ?? {}).length > 1;
 
@@ -111,9 +113,9 @@ export function ReportView({
             <h1 className="font-serif text-[28px] font-semibold leading-tight tracking-tight">
               {r.member_name}
             </h1>
-            {demographicLine(r.profile) && (
+            {demographicLine(r.profile, asOf) && (
               <p className="mt-1 text-sm font-medium text-foreground/80">
-                {demographicLine(r.profile)}
+                {demographicLine(r.profile, asOf)}
               </p>
             )}
             <p className="mt-0.5 text-xs text-muted-foreground">{metaLine}</p>
@@ -545,9 +547,9 @@ function windowSuffix(windowDays: number | null): string {
 /** A compact demographic line for the header banner (Sex · Age · Blood type · Deceased).
  *  Exported for tests. The payload carries no birth date (data minimisation), so an age is
  *  always "about"; a deceased person gets their age at death, never a present-day one. */
-export function demographicLine(profile: Report["profile"]): string {
+export function demographicLine(profile: Report["profile"], asOf = today()): string {
   if (!profile) return "";
-  const age = ageInYears(profile, today());
+  const age = ageInYears(profile, asOf);
   return [
     profile.sex ? titleCase(profile.sex) : null,
     profile.birth_year == null

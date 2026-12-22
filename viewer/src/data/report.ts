@@ -590,7 +590,7 @@ function documentsOf(rows: LoadedRows, ids: Set<string>): ReportDocument[] {
   // A study holding anything private keeps its name out; its other files are listed one by one.
   const mixed = new Set((rows.documents ?? []).filter((d) => !isOpen(d)).map((d) => d.collection_id));
   const collections = new Map(
-    [...allCollections].filter(([id, c]) => c.document_type === "imaging" && !mixed.has(id)),
+    [...allCollections].filter(([id, c]) => c.document_type === "imaging" && !c.files_left_out && !mixed.has(id)),
   );
   const studies = new Map<string, ReportDocument>();
   const out: ReportDocument[] = [];
@@ -604,10 +604,10 @@ function documentsOf(rows: LoadedRows, ids: Set<string>): ReportDocument[] {
     .filter((d) => d.scan_status !== "blocked")
     .sort(byDesc((d) => d.document_date ?? ""));
   for (const d of kept) {
-    // One line per scan study, not one per image slice; any other folder keeps its
-    // files apart. TWIN: the server's report
+    // One line per scan study, not one per image slice; a letter filed with the scan,
+    // and every other folder's files, stay apart. TWIN: the server's report
     // (`app/services/report_share.py`).
-    const study = d.collection_id ? collections.get(d.collection_id) : undefined;
+    const study = d.document_type === "imaging" && d.collection_id ? collections.get(d.collection_id) : undefined;
     const listed = study && studies.get(study.id);
     if (listed) {
       listed.size_bytes += d.size_bytes;

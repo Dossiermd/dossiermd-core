@@ -202,12 +202,21 @@ async def _shared_documents(client, token, unit_id, self_id):
 async def test_report_lists_a_scan_study_once_not_per_slice(client):
     token, unit_id, self_id = await _ctx(client, "report-study@example.com")
     slices = await _folder(client, token, unit_id, self_id, "Knee MRI", "imaging")
+    # The radiologist's letter filed with the scan is a document of its own.
+    letter = slices.pop()
+    relabelled = await client.patch(
+        f"/families/{unit_id}/documents/{letter['id']}",
+        json={"document_type": "letter"},
+        headers=_auth(token),
+    )
+    assert relabelled.status_code == 200, relabelled.text
     # Only a scan is one item: the files of any other folder are separate documents.
     await _folder(client, token, unit_id, self_id, "Letters", "letter")
 
     documents = await _shared_documents(client, token, unit_id, self_id)
     assert sorted(d["display_name"] or d["filename"] for d in documents) == [
         "Knee MRI",
+        letter["filename"],
         "Letters-0.pdf",
         "Letters-1.pdf",
         "Letters-2.pdf",

@@ -1671,6 +1671,8 @@ async def _collect(
                 }
             )
 
+        exported = {d["id"] for d in documents_out}
+        partial = {d.collection_id for d in documents if str(d.id) not in exported}
         for c in collections:
             collections_out.append(
                 {
@@ -1681,6 +1683,9 @@ async def _collect(
                     "collection_date": c.collection_date.isoformat() if c.collection_date else None,
                     # Optional: older archives omit it (imports as no links).
                     "linked_record_ids": links_by_collection.get(str(c.id), []),
+                    # A private file this export had no key for is missing above. The viewer's
+                    # doctor report then keeps the study's name out, as the server's does.
+                    "files_left_out": c.id in partial,
                 }
             )
 

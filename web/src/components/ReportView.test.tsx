@@ -343,6 +343,14 @@ describe("documents on the report", () => {
     expect(screen.getByText("Lab report · 512 B")).toBeTruthy();
   });
 
+  it("gives an offline report's header age on the export date", () => {
+    render(<ReportView showPrint={false} metaLine="" report={report({
+      sections: ["profile"], generated_at: "2016-07-01T10:00:00Z", profile: profile({ birth_year: 2000 }),
+      people: { a: { name: "Maya", age: 16, sex: "female" } },
+    })} />);
+    expect(document.body.textContent).toContain("Age about 16 (b. 2000)");
+  });
+
   it("says whose each document is when the report covers several people", () => {
     render(<ReportView showPrint={false} metaLine="" report={report({
       sections: ["documents"],

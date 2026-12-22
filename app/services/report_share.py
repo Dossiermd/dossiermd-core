@@ -1741,10 +1741,14 @@ async def assemble_report(
         }
         studies: dict[uuid.UUID, ReportDocumentItem] = {}
         for d in drows:
-            # One line per scan study, not one per image slice; any other folder keeps
-            # its files apart. TWIN: the offline viewer's
+            # One line per scan study, not one per image slice; a letter filed with the
+            # scan, and every other folder's files, stay apart. TWIN: the offline viewer's
             # `documentsOf` (viewer/src/data/report.ts).
-            study = collections.get(d.collection_id) if d.collection_id else None
+            study = (
+                collections.get(d.collection_id)
+                if d.collection_id and d.document_type == DocumentType.imaging
+                else None
+            )
             if study is not None and study.id in studies:
                 studies[study.id].size_bytes += d.size_bytes
                 continue

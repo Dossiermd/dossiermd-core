@@ -555,6 +555,16 @@ describe("a study or link that touches something private", () => {
       .toEqual([slice.display_name || slice.filename]);
   });
 
+  it("does the same when the export left a private slice out", () => {
+    expect(listed({ documents: [slice], collections: [{ ...study, files_left_out: true }] }))
+      .toEqual([slice.display_name || slice.filename]);
+  });
+
+  it("lists a letter filed with the scan on its own line", () => {
+    expect(listed({ documents: [slice, { ...two, display_name: "Radiologist's letter", document_type: "letter" }], collections: [study] }).sort())
+      .toEqual([study.name, "Radiologist's letter"].sort());
+  });
+
   it("keeps the files of an ordinary folder apart", () => {
     expect(listed({ documents: [slice, two], collections: [{ ...study, document_type: "letter" }] })).toHaveLength(2);
   });
