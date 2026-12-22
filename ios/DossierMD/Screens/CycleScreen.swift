@@ -527,6 +527,9 @@ struct CycleScreen: View {
     // as saved now. A conflict also re-seeds at once, in case that read is already on screen.
     @State private var dayReseedOnRead = false
     @State private var dayReseed = 0
+    // Cycle-day receipts already sent when this screen first read the queue: not news, so they
+    // never re-seed the editor. TWIN: Android `knownSentCycleDays`.
+    @State private var knownSentDays: Set<String>?
     @State private var refresh = 0
     // Reminders reuse the calendar/events infra; bump to refetch after create/clear.
     @State private var reminderRefresh = 0
@@ -861,14 +864,22 @@ struct CycleScreen: View {
                 dayError = nil
             }
         }
-        .onChange(of: captures.confirmations) { before, after in
+        .onChange(of: fid) { _, _ in knownSentDays = nil }
+        .onChange(of: date) { _, _ in dayReseedOnRead = false }
+        .onChange(of: captures.loaded, initial: true) { _, loaded in
+            if loaded && knownSentDays == nil { knownSentDays = captures.confirmations }
+        }
+        .onChange(of: captures.confirmations) { _, after in
+            let known = knownSentDays
+            if captures.loaded { knownSentDays = after }
             if captures.writes.contains(where: { $0.familyId == fid && ["cycle_log"].contains($0.kind) && $0.confirmedId != nil }) {
                 // A save of the shown day captured offline has just been sent: the open editor
                 // adopts the day's new revision from the next read, or its next save would name
                 // the old one and be refused. Only a newly confirmed capture counts, and the
                 // editor re-seeds only when the read shows a revision other than its own.
                 // TWIN: Android CycleScreen `shownDayCaptures`.
-                let sent = Set(after.subtracting(before).compactMap { $0.split(separator: "|").first.map(String.init) })
+                guard captures.loaded, let known else { refresh += 1; return }
+                let sent = Set(after.subtracting(known).compactMap { $0.split(separator: "|").first.map(String.init) })
                 if captures.writes.contains(where: { write in
                     sent.contains(write.idempotencyKey) && write.familyId == fid && write.kind == "cycle_log" &&
                         (try? JSONDecoder().decode(CycleLogCreate.self, from: Data(write.bodyJson.utf8)))
@@ -1326,12 +1337,15 @@ private struct DayEditorCard: View {
     /// DayEditorCard's re-seed (`reseed && current?.updated_at != revision`).
     private func seedOnLanding() {
         guard landed != nil, !submit.editsLocked else { return }
-        if !seededFromRead {
+        if reseed && current?.updated_at != revision {
+            // The flag clears only when it re-seeds: a read from before the save shows the old
+            // revision and must leave it waiting for the next one.
+            seededFromRead = true
+            onReseeded()
+            seedFromLandedRead(overTyping: true)
+        } else if !seededFromRead {
             seededFromRead = true
             seedFromLandedRead()
-        } else if reseed {
-            onReseeded()
-            if current?.updated_at != revision { seedFromLandedRead(overTyping: true) }
         }
     }
 
