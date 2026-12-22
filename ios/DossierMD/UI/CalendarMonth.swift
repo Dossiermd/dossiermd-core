@@ -225,6 +225,29 @@ private struct DayListSelection: Identifiable {
     var id: String { date.description }
 }
 
+/// Dates (inclusive) whose events are read for a month grid.
+struct CalendarGridWindow: Equatable {
+    let start: LocalDate
+    let end: LocalDate
+}
+
+/// The Monday on which `month`'s 42-cell grid starts.
+private func calendarGridStart(_ month: YearMonth) -> LocalDate {
+    let first = month.atDay(1)
+    return first.minusDays(first.dayOfWeek - 1)
+}
+
+/// The window to read for `month`'s grid, or nil when the default event read already holds it:
+/// the server answers that one from 366 days before its UTC today, with every coming event. Two
+/// days are given up because the account's day and the UTC day can differ by one. Web always reads
+/// its visible window (`gridWindow` in components/CalendarWidget.tsx), which shows the same months.
+/// Twin: Android ui/CalendarMonth.kt.
+func calendarGridWindow(_ month: YearMonth, _ today: LocalDate) -> CalendarGridWindow? {
+    let first = calendarGridStart(month)
+    guard first.isBefore(today.minusDays(364)) else { return nil }
+    return CalendarGridWindow(start: first, end: first.plusDays(41))
+}
+
 /// Month calendar grid mirroring the web `CalendarWidget`: 7-col Monday-start weeks,
 /// prev/next/today nav, per-day event dots coloured per member (seeded on the avatar
 /// hue), a "+N more" overflow that opens that day's full list, and tapping any event
@@ -241,7 +264,15 @@ struct MonthGrid: View {
     let today: LocalDate
     let onEventClick: (EventOut) -> Void
 
-    @State private var cursor: YearMonth
+    @State private var ownMonth: YearMonth
+    // Hoisted by a caller that reads the visible month's events.
+    private let month: Binding<YearMonth>?
+    private var cursor: YearMonth {
+        get { month?.wrappedValue ?? ownMonth }
+        nonmutating set {
+            if let month { month.wrappedValue = newValue } else { ownMonth = newValue }
+        }
+    }
     @State private var dayList: DayListSelection?
     @State private var activeDate: String
     @FocusState private var focusedDate: String?
@@ -254,6 +285,7 @@ struct MonthGrid: View {
         members: [MemberDto],
         hidePast: Bool,
         today: LocalDate,
+        month: Binding<YearMonth>? = nil,
         onEventClick: @escaping (EventOut) -> Void
     ) {
         self.events = events
@@ -261,7 +293,8 @@ struct MonthGrid: View {
         self.hidePast = hidePast
         self.today = today
         self.onEventClick = onEventClick
-        _cursor = State(initialValue: YearMonth.from(today))
+        self.month = month
+        _ownMonth = State(initialValue: YearMonth.from(today))
         _activeDate = State(initialValue: today.description)
     }
 
@@ -316,9 +349,7 @@ struct MonthGrid: View {
 
     var body: some View {
         // 42-cell (6-week) Monday-start grid covering the visible month.
-        let first = cursor.atDay(1)
-        let offset = first.dayOfWeek - 1 // Mon=0
-        let gridStart = first.minusDays(offset)
+        let gridStart = calendarGridStart(cursor)
         let cells = (0..<42).map { gridStart.plusDays($0) }
         let byDay = buildByDay(cells.first!, cells.last!)
 
@@ -390,8 +421,7 @@ struct MonthGrid: View {
             }
         }
         .onChange(of: cursor) { _, _ in
-            let first = cursor.atDay(1)
-            let start = first.minusDays(first.dayOfWeek - 1)
+            let start = calendarGridStart(cursor)
             activeDate = dateGridFallback(activeDate, start.description, start.plusDays(41).description)
             if focusedDate != nil { focusedDate = activeDate }
             if accessibleDate != nil { accessibleDate = activeDate }

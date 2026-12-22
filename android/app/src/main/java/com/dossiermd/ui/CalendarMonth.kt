@@ -29,6 +29,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -130,6 +131,26 @@ fun occurrencesInRange(event: EventOut, start: LocalDate, end: LocalDate): List<
     return out
 }
 
+/** Dates (inclusive) whose events are read for a month grid. */
+internal data class CalendarGridWindow(val start: LocalDate, val end: LocalDate)
+
+/** The Monday on which [month]'s 42-cell grid starts. */
+private fun gridStart(month: YearMonth): LocalDate =
+    month.atDay(1).let { it.minusDays((it.dayOfWeek.value - 1).toLong()) }
+
+/**
+ * The window to read for [month]'s grid, or null when the default event read already holds it:
+ * the server answers that one from 366 days before its UTC today, with every coming event. Two
+ * days are given up because the account's day and the UTC day can differ by one. Web always reads
+ * its visible window (`gridWindow` in components/CalendarWidget.tsx), which shows the same months.
+ * Twin: iOS UI/CalendarMonth.swift.
+ */
+internal fun calendarGridWindow(month: YearMonth, today: LocalDate): CalendarGridWindow? {
+    val first = gridStart(month)
+    if (!first.isBefore(today.minusDays(364))) return null
+    return CalendarGridWindow(first, first.plusDays(41))
+}
+
 /**
  * Month calendar grid mirroring the web `CalendarWidget`: 7-col Monday-start weeks,
  * prev/next/today nav, per-day event summaries coloured per member (seeded on the avatar
@@ -153,17 +174,16 @@ fun MonthGrid(
     onDayOpen: () -> Unit = {},
     onWindowChange: () -> Unit = {},
     onFilterChange: () -> Unit = {},
+    // Hoisted by a caller that reads the visible month's events.
+    month: MutableState<YearMonth> = remember { mutableStateOf(YearMonth.from(today)) },
 ) {
-    var cursor by remember { mutableStateOf(YearMonth.from(today)) }
+    var cursor by month
     var dayList by remember { mutableStateOf<Pair<LocalDate, List<EventOut>>?>(null) }
     // The Reminders toggle hides every recurring "do this" nudge (measurement/supplement/sleep).
     var showReminders by remember { mutableStateOf(true) }
 
     // 42-cell (6-week) Monday-start grid covering the visible month.
-    val first = cursor.atDay(1)
-    val offset = (first.dayOfWeek.value - 1) // Mon=0
-    val gridStart = first.minusDays(offset.toLong())
-    val cells = remember(cursor) { (0 until 42).map { gridStart.plusDays(it.toLong()) } }
+    val cells = remember(cursor) { gridStart(cursor).let { first -> (0 until 42).map { first.plusDays(it.toLong()) } } }
     val rangeStart = cells.first()
     val rangeEnd = cells.last()
     val focus = rememberDateGridFocus(rangeStart.toString(), rangeEnd.toString(), today.toString())
