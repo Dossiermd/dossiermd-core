@@ -55,13 +55,13 @@
     },
     {
       "method": "get", "path": "/events", "scope": "events:read", "group": "events",
-      "operation_sha256": "0a228d0d3d84711a7d7ad1d739bc77168a3b0905de006c6a7bf71808cf6229f1",
+      "operation_sha256": "35a67875ee0f53e63f47c8ed5cca11ba1a2bc873c7bd3f4bba902caa8685d60d",
       "notes": ["When start, end and limit are absent, returns future events plus the last 366 days. Linked private reminders are excluded; supplement_id and treatment_cycle_id are cleared."],
       "curl": "curl -H \"Authorization: Bearer dmk_...\" \"https://dossiermd.example.com/api/v1/events?status=scheduled\""
     },
     {
       "method": "post", "path": "/events", "scope": "events:write", "group": "events",
-      "operation_sha256": "45356f438cff727b2bbbd3040044105ae829d3d8a1339433da4e56f9b9d94d69",
+      "operation_sha256": "eb8c06b7a4a68b117feddb4a49f94e4f529cdfb959cbd1a78644e0768d898b2d",
       "notes": ["Returns the created event with supplement_id and treatment_cycle_id cleared."]
     },
     {
