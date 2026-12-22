@@ -41,8 +41,8 @@ from app.security.locks import acquire_family_crypto_lock
 from app.services.connector_activity import (
     connector_identity,
     deleted_night,
-    forget_deleted,
     remember_deleted,
+    settle_live_night,
 )
 from app.services.device_precedence import (
     CLOUD_PRECEDENCE_DETAIL,
@@ -201,7 +201,7 @@ async def log_sleep(
             payload = decrypt_sleep(cipher, entry)
     except ValueError as exc:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc)) from exc
-    await forget_deleted(session, connector_identity(entry))
+    await settle_live_night(session, entry)
     if reservation is not None:
         reservation.resource_id = entry.id
     await session.commit()
@@ -311,11 +311,10 @@ async def update_sleep(
     # next sync must not write the same night there again.
     if synced_as is not None:
         entry.synced_night_of = vendor_night if vendor_night != entry.night_of else None
-    now_as = connector_identity(entry)
-    if now_as is None or entry.synced_night_of is not None:
+    if connector_identity(entry) is None:
         await remember_deleted(session, synced_as)
     else:
-        await forget_deleted(session, now_as)
+        await settle_live_night(session, entry)
 
     await session.commit()
     await publish_change(redis, family_id, "sleep")

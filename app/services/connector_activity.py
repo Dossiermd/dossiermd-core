@@ -79,17 +79,6 @@ def night_of(night: PulledNight) -> date:
     return night.end.replace(tzinfo=timezone(timedelta(minutes=night.tz_offset_min))).date()
 
 
-def _woke_on(payload: dict[str, Any]) -> date | None:
-    """A stored night's wake date by its own times, whatever date it is filed under."""
-    if not payload.get("sleep_end"):
-        return None
-    end = datetime.fromisoformat(str(payload["sleep_end"]))
-    if payload.get("tz_offset_min") is not None:
-        zone = timezone(timedelta(minutes=payload["tz_offset_min"]))
-        end = end.astimezone(zone) if end.tzinfo else end.replace(tzinfo=zone)
-    return end.date()
-
-
 def performed_on(w: PulledWorkout) -> date:
     zone = timezone(timedelta(minutes=w.tz_offset_min))
     return (w.start.astimezone(zone) if w.start.tzinfo else w.start.replace(tzinfo=zone)).date()
@@ -158,12 +147,8 @@ async def upsert_pulled_night(
         async with family_cipher_scope(
             session, family_id, principal, reason="compare pulled night", cipher=cipher
         ) as boundary:
-            stored = decrypt_sleep(boundary, entry)
-        if stored.get("vendor_sha256") == fingerprint:
-            return "unchanged"
-        if not stored.get("vendor_sha256") and _woke_on(stored) not in (None, day):
-            # Undo, an archive import or a move-out recreated a night the person had moved here.
-            return "skipped"
+            if decrypt_sleep(boundary, entry).get("vendor_sha256") == fingerprint:
+                return "unchanged"
     # Raises ValidationError / ValueError for a night the canonical rules reject; the caller
     # counts it skipped.
     req = SleepEntryCreate(
@@ -370,9 +355,13 @@ async def deleted_night(
     )
 
 
-async def forget_deleted(session: AsyncSession, identity: dict[str, Any] | None) -> None:
-    """The item is back (Undo recreates a night under its original source): syncs own it again."""
-    if identity is not None:
+async def settle_live_night(session: AsyncSession, entry: SleepEntry) -> None:
+    """Called when a night is written by hand (Undo recreates one under its original source). On
+    the vendor's date, syncs own it again; moved to another, the vendor's date stays empty."""
+    identity = connector_identity(entry)
+    if entry.synced_night_of is not None:
+        await remember_deleted(session, identity)
+    elif identity is not None:
         await session.execute(delete(ConnectorDeletion).filter_by(**identity))
 
 

@@ -355,6 +355,32 @@ async def test_undoing_a_moved_night_keeps_it_from_the_vendors_night_of_that_dat
     await sync(monkeypatch, row_id, nights=[recent_night(), vendors])
     (kept,) = (await client.get(path, headers=_auth(token))).json()
     assert kept["id"] == restored.json()["id"] and kept["duration_min"] == 420
+    # Deleting it again says nothing about the vendor's own night of that date.
+    await client.delete(f"{path}/{kept['id']}", headers=_auth(token))
+    await sync(monkeypatch, row_id, nights=[recent_night(), vendors])
+    assert [n.night_of.isoformat() for n in await rows(SleepEntry)] == [moved_to]
+
+
+@pytest.mark.parametrize(
+    "end,offset,moved",
+    [
+        # Bed in New York, awake in London: the wake clock's date, not the bedtime offset's.
+        ("2026-10-10T04:00:00+01:00", -240, False),
+        ("2026-10-09T21:00:00+00:00", 600, False),  # 07:00 on the 10th in Sydney
+        ("2026-10-09T07:00:00+00:00", 0, True),
+        (None, None, False),
+    ],
+)
+async def test_a_recreated_night_is_moved_only_when_its_wake_date_says_so(
+    client, end, offset, moved
+):
+    token, unit, member = await _ctx(client, "recreated@example.com")
+    body = {"member_id": member, "night_of": "2026-10-10", "duration_min": 420}
+    body |= {"source": "device", "source_app": "Polar", "sleep_end": end, "tz_offset_min": offset}
+    created = await client.post(f"/families/{unit}/sleep-entries", headers=_auth(token), json=body)
+    assert created.status_code == 201, created.text
+    (entry,) = await rows(SleepEntry)
+    assert (entry.synced_night_of is not None) is moved
 
 
 async def test_a_deleted_workout_costs_no_route_request(client, monkeypatch):
