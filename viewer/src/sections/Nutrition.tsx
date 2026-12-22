@@ -50,6 +50,7 @@ import { Table, TBody, TD, TH, THead, TR } from "@dossiermd/shared/ui/table";
 import { TrendingUp, UtensilsCrossed } from "lucide-react";
 import { useMemo, useState } from "react";
 import { PageHeader } from "~/components/PageHeader";
+import { SectionEmpty } from "~/components/SectionEmpty";
 import type { DatasetRows } from "~/data/datasets";
 import { useBoot, useMemberRows } from "~/data/hooks";
 import { archivedReference, foodInterpretationFor } from "~/data/nutrientReference";
@@ -71,7 +72,7 @@ export function Nutrition() {
   const units = (boot?.viewer_context?.family_settings.nutrition_units ??
     "metric") as NutritionUnits;
   const targets = useMemo(() => effectiveTargets(goal, country), [goal, country]);
-  const showMember = memberId == null && members.length > 1;
+  const showMember = memberId == null && members.length !== 1;
   // Never sum several people's diets into one day, nor read one person's goal for
   // another — "everyone" partitions by person before any total, goal or assessment.
   const days = useMemo(() => groupByDay(entries, showMember), [entries, showMember]);
@@ -95,9 +96,11 @@ export function Nutrition() {
         </p>
       )}
       {entries.length === 0 ? (
-        <EmptyState
+        <SectionEmpty
+          status={status}
           icon={<UtensilsCrossed />}
-          title={status === "loading" ? "Loading the diary…" : "No food diary in this archive"}
+          loading="Loading the diary…"
+          title="No food diary in this archive"
           description="Meals logged in the app appear here with their totals against your targets."
         />
       ) : (
@@ -132,7 +135,7 @@ export function Nutrition() {
             </div>
           </section>
 
-          <GoalsTable goal={goal} targets={targets} />
+          {!showMember && <GoalsTable goal={goal} targets={targets} />}
           <MealPresets presets={presets} />
         </div>
       )}
@@ -165,11 +168,14 @@ const TREND_WINDOWS = [
  */
 export function NutritionTrends() {
   const boot = useBoot();
-  const { memberId } = useMemberScope();
+  const { memberId, members, status: membersStatus } = useMemberScope();
   const { rows: entries, status } = useMemberRows("food_entries", memberId);
   const { rows: goals } = useMemberRows("nutrition_goals", memberId);
   const [windowDays, setWindowDays] = useState(30);
   const [metric, setMetric] = useState<keyof Nutrients>("calories");
+  // Every figure below is one person's diary against that person's own targets, so "Everyone"
+  // asks for a person instead of adding several people's food together.
+  const everyone = memberId == null && members.length > 1;
 
   const goal = goals[0] as NutritionGoal | undefined;
   const country = boot?.viewer_context?.user.country ?? null;
@@ -204,8 +210,8 @@ export function NutritionTrends() {
     [avgValues, targets],
   );
   const chartData = useMemo(
-    () => nutritionChartData(days, metric, memberId ?? "family"),
-    [days, metric, memberId],
+    () => nutritionChartData(days, metric, memberId ?? members[0]?.id ?? ""),
+    [days, metric, memberId, members],
   );
   const cons = useMemo(() => consistency(days, targets, "calories"), [days, targets]);
 
@@ -216,10 +222,26 @@ export function NutritionTrends() {
         subtitle="Calorie and macro patterns over the diary, windowed from its own last entry."
       />
       {entries.length === 0 ? (
+        <SectionEmpty
+          status={status}
+          icon={<TrendingUp />}
+          loading="Loading the diary…"
+          title="No food diary in this archive"
+          description="Log food in the app to see calorie and macro trends here."
+        />
+      ) : members.length === 0 ? (
+        <SectionEmpty
+          status={membersStatus}
+          icon={<TrendingUp />}
+          loading="Loading the diary…"
+          title="No people in this archive"
+          description="Trends belong to one person, and this archive lists nobody."
+        />
+      ) : everyone ? (
         <EmptyState
           icon={<TrendingUp />}
-          title={status === "loading" ? "Loading the diary…" : "No food diary in this archive"}
-          description="Log food in the app to see calorie and macro trends here."
+          title="Choose one person"
+          description="Trends compare one person's food diary with their own targets. Pick a person to see theirs."
         />
       ) : (
         <div className="space-y-6">

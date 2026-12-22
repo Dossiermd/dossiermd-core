@@ -98,6 +98,7 @@ fun UsersScreen(
             open = inviting,
             // Only managed people with NO login can be claimed via an invite. Exclude
             // linked (shared-in) people — they already have their own account.
+            // Read-safe: an optional link to a person in the invite.
             managed = members?.getOrNull().orEmpty()
                 .filter { it.user_id == null && it.linked_unit_name == null },
             roles = grantableRoles(session),

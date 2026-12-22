@@ -144,6 +144,7 @@ struct EpisodesScreen: View {
         formWriteOwner(repo, fid, memberId, "episodes", userId: session.me.id)
     }
     @State private var membersState: LoadState<[MemberDto]> = .loading
+    @State private var membersRetry = 0
     @State private var episodes: LoadState<[EpisodeOut]> = .loading
     /// Where the paged episode history stopped; "Load more" advances it.
     @State private var episodesMore = HistoryContinuationState()
@@ -162,13 +163,13 @@ struct EpisodesScreen: View {
                 content(fid: fid, memberId: memberId)
             } else {
                 ScreenColumn("Episodes") {
-                    ListState(state: membersState, empty: "Add a person first.") { _ in
+                    ListState(state: membersState, empty: "Add a person first.", onRetry: { membersRetry += 1 }) { _ in
                         CenteredLoader()
                     }
                 }
             }
         }
-        .loadTask(id: "members|\(fid)", into: $membersState) { try await repo.api.members(fid) }
+        .loadTask(id: "members|\(fid)|\(membersRetry)", into: $membersState) { try await repo.api.members(fid) }
     }
 
     /// The ONE sender for Save and Retry (a closure, so both resend this exact frozen episode
@@ -239,7 +240,8 @@ struct EpisodesScreen: View {
             ListState(
                 state: displayed,
                 empty: "No episodes logged. Track bounded events — a migraine attack, an " +
-                    "asthma flare, a hypo, a week of flu: when it started, how long, how bad."
+                    "asthma flare, a hypo, a week of flu: when it started, how long, how bad.",
+                onRetry: { refresh += 1 }
             ) { list in
                 let kinds = list.reduce(into: [String]()) { acc, e in
                     if !acc.contains(e.kind) { acc.append(e.kind) }
@@ -305,7 +307,7 @@ struct EpisodesScreen: View {
         }
         // A person switch hides the shown person's attempt (CreateSubmitStore, under its owner); an
         // account or unit switch, like a session boundary, erases every attempt.
-        .retainsCreateSubmit(owner: addOwner) { _ in reviewEpisode = nil; addOpen = false }
+        .retainsCreateSubmit(owner: addOwner, onShow: { _ in reviewEpisode = nil; addOpen = false })
         .onReceive(NotificationCenter.default.publisher(for: TokenStore.sessionBoundaryChanged, object: repo.tokens).receive(on: DispatchQueue.main)) { _ in
             reviewEpisode = nil; addOpen = false
         }
@@ -672,7 +674,6 @@ private func localMonth(_ iso: String) -> String {
 }
 
 private extension String {
-    var trimmed: String { trimmingCharacters(in: .whitespacesAndNewlines) }
     /// Kotlin `.trim().ifBlank { null }`.
     var blankToNil: String? {
         let t = trimmed

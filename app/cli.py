@@ -27,7 +27,7 @@ import sys
 import uuid
 from collections.abc import Callable, Coroutine
 from functools import wraps
-from typing import IO, Any
+from typing import IO, Any, NoReturn
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -54,6 +54,10 @@ ERASURE_DRAIN_MAX_ITERATIONS = 1000
 _RECOVERY_REISSUE_NOTICE = (
     "The recovery phrase still restores backups. Account recovery by phrase needs an owner "
     "to reissue the phrase in Settings → Security."
+)
+_CLAIM_LINK_NOTICE = (
+    "The restored family has no logins. Run `claim-link --family {family_id}` and send the link "
+    "to the person who should own it."
 )
 
 
@@ -93,11 +97,21 @@ def _private_file(out: str, mode: str) -> IO[Any]:
     return os.fdopen(fd, mode, encoding="utf-8" if "b" not in mode else None)
 
 
+def _write_failed(out: str, exc: OSError) -> NoReturn:
+    """One plain line, never a traceback, when the output file cannot be written (inside
+    the containers everything but /tmp is read-only)."""
+    print(f"error: cannot write {out}: {exc.strerror or exc}", file=sys.stderr)
+    raise SystemExit(1) from None
+
+
 def _emit(payload: dict[str, Any], out: str | None) -> None:
     text = json.dumps(payload, indent=2)
     if out:
-        with _private_file(out, "w") as fh:
-            fh.write(text)
+        try:
+            with _private_file(out, "w") as fh:
+                fh.write(text)
+        except OSError as exc:
+            _write_failed(out, exc)
         print(f"wrote {out}", file=sys.stderr)
     else:
         print(text)
@@ -148,6 +162,8 @@ def _write_spool(spool: IO[bytes], out: str) -> int:
         with _private_file(out, "wb") as fh:
             shutil.copyfileobj(spool, fh)
             return fh.tell()
+    except OSError as exc:
+        _write_failed(out, exc)
     finally:
         spool.close()
 
@@ -283,6 +299,7 @@ async def _restore(args: argparse.Namespace) -> None:
     # Success is announced only after the generation is verified complete.
     print(f"restored family {family_id}", file=sys.stderr)
     print(_RECOVERY_REISSUE_NOTICE, file=sys.stderr)
+    print(_CLAIM_LINK_NOTICE.format(family_id=family_id), file=sys.stderr)
     print(json.dumps(dataclasses.asdict(summaries[family_id]), indent=2, default=str))
 
 
@@ -1197,7 +1214,7 @@ async def _backfill_shared_parents(args: argparse.Namespace) -> None:
     """Repair full siblings that lack shared parent edges (data created before the
     maintenance existed, or via raw seeds). Idempotent; safe to re-run."""
     from app.models.relationship import MemberRelationship, RelationType
-    from app.services.tree import closure_parent_edges
+    from app.services.tree import EdgeGuard, ParentEdge, closure_parent_edges
 
     async with SessionLocal() as session:
         stmt = select(MemberRelationship)
@@ -1210,7 +1227,8 @@ async def _backfill_shared_parents(args: argparse.Namespace) -> None:
 
         total = 0
         for fid, frels in by_family.items():
-            added = closure_parent_edges(frels)
+            guard = EdgeGuard(frels)
+            added = [e for e in closure_parent_edges(frels) if guard.add(ParentEdge(*e)) is None]
             for parent_id, child_id in added:
                 session.add(
                     MemberRelationship(

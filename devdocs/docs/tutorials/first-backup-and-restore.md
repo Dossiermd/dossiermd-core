@@ -35,7 +35,7 @@ DossierMD writes two different files, and they do different jobs:
 | Contents | Ciphertext, exactly as stored, plus the family's data keys wrapped by the recovery phrase | Decrypted, readable data, your original files, and an offline viewer |
 | Restores with | The family's recovery phrase | Any DossierMD family (it is imported and re-encrypted) |
 | Keeps record ids | Yes | No, it creates new ones |
-| What a stranger with the file can read | Operational fields kept in plain text, such as people's names, dates and record types | Everything |
+| What a stranger with the file can read | Operational fields kept in plain text, such as the family's name, relationship labels, sex, date of birth, blood group, deceased status, kinds of measurement and dates. In this tutorial's zero-standing-key family people's names are encrypted; in a legacy family they are plain text too | Everything |
 
 [Backup, archive and export formats](../reference/file-formats.md) describes both files in full.
 
@@ -93,7 +93,8 @@ store paper medical records.
 
    You see `wrote /tmp/first-archive.zip (… bytes)`.
 
-   Without `--recovery-code` the command stops with `error: --recovery-code is required`. A
+   Without `--recovery-code` the command stops with `error: --recovery-code is required to build
+   a portable archive for a Zero-Standing-Key (tno_v3) family.` A
    legacy family needs no phrase here. The phrase is now in your shell history; on a real
    installation, download the archive from **Your data** in the web app instead.
 
@@ -217,11 +218,11 @@ You restored from the portable archive. The encrypted backup, `first-backup.zip`
 half of the safety net: it restores a family with its original record ids, using only the
 family's recovery phrase, even onto a server with a different master key.
 
-:::note[Restoring an encrypted backup needs a restore runner]
-The `restore` command checks an untrusted backup file inside a separate, isolated container
-before it writes anything. The Compose file does not provide that runner, so on this stack
-`restore` stops with `error: backup restore failed.` [Back up and
-restore](../how-to/self-hosting/back-up-and-restore.md) lists what the runner needs.
+:::note[Restoring an encrypted backup]
+The `restore` command checks an untrusted backup file in a separate, locked-down container
+before it writes anything. The Compose file runs it with the `restore` profile: [Back up and
+restore](../how-to/self-hosting/back-up-and-restore.md#restore-a-family-from-an-encrypted-backup)
+gives the commands.
 :::
 
 If you want to keep the encrypted backup, keep `first-backup.zip` together with the recovery

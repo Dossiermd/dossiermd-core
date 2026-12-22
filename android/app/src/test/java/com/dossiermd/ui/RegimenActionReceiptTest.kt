@@ -189,17 +189,19 @@ class RegimenActionReceiptTest {
     }
 
     @Test
-    fun latePrivacyDefaultNeverOverwritesExplicitKeepPrivateChoice() {
+    fun keepPrivateIsLockedUntilTheDefaultSettlesThenTheChoiceSticks() {
         val gate = usageGate()
         api.onMethod(createPath, "POST", SUCCESS_RECEIPT, statusCode = 200)
         openCustomDialog(repository(usageGate = gate))
         fillDraft()
         compose.waitUntil(5_000) { gate.entered.isCompleted }
 
-        explicitlySetKeepPrivate(false)
+        // The fail-closed "on" shown while the default loads is a placeholder, not a choice (#38).
+        keepPrivateToggle().assertIsOn().assertIsNotEnabled()
         gate.succeed(UsageOut(default_private = true))
         awaitAddEnabled()
 
+        explicitlySetKeepPrivate(false)
         keepPrivateToggle().assertIsOff()
         compose.onNode(dialogAddButton()).performClick()
         compose.waitUntil(5_000) { creates().size == 1 }

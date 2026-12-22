@@ -36,6 +36,7 @@ import {
   familyIdFromApiPath,
   finishOpaqueLoginClient,
   hasVaultBundle,
+  holdForVaultOpening,
   heldKeyEpoch,
   holdsPasswordNeverSentEvidence,
   journalKeyLockedError,
@@ -45,6 +46,7 @@ import {
   prepareOpaqueRegistration,
   prepareVaultRequestHeaders,
   requireClientJournalCiphertext,
+  resealStaleRecoveryCopies,
   restoreVaultCustodyFromReloadShare,
   startOpaqueLoginClient,
   stashPendingTwofaMuk,
@@ -1378,6 +1380,17 @@ export function signinAbandoned(err: unknown): err is ApiError {
     (err.detail as { code?: unknown } | undefined)?.code === SIGNIN_ABANDONED;
 }
 
+/** After an unlock: seal again any 72-hour recovery copy an email change left out of date.
+ *  It runs on its own; nothing waits for it, and it never fails the unlock. */
+function resealRecoveryCopiesInBackground(vk: Schemas["VaultKeysOut"]): void {
+  void resealStaleRecoveryCopies({
+    vaultKeys: vk,
+    email: async () => (await api.me()).email,
+    pubRecovery: async () => (await api.vaultEpoch()).pub_recovery,
+    send: (body) => api.setStrictTno(body),
+  });
+}
+
 /** Unlock the vault with the key the OPAQUE flow derived in the browser, and mark the session as
  *  one that flow opened. A vault that stays locked fails the sign-in: never a signed-in app that
  *  silently cannot read or seal. Zeroizes `muk`. */
@@ -1386,6 +1399,7 @@ async function unlockAfterOpaqueSignin(muk: Uint8Array): Promise<void> {
     const vk = await api.vaultKeys();
     await unlockFromVaultKeys(vk, muk);
     markOpaqueSession(vk.user_id);
+    resealRecoveryCopiesInBackground(vk);
   } catch (err) {
     throw await abandonSignin(err);
   } finally {
@@ -1444,10 +1458,13 @@ export async function currentPasswordKey(
 export interface PendingOpaqueSignup {
   status: "verification_sent";
   legacy?: undefined;
-  finish(code: string): Promise<RegisterResponse>;
+  finish(code: string): Promise<OpaqueSignupResult>;
   /** Wipe the ceremony: the code step was left. A new start mints a new one. */
   discard(): void;
 }
+/** A finished sign-up. `keys_not_stored`: the account exists but this browser could not keep its
+ *  keys; the recovery phrase is still returned, because it is never shown again. */
+export type OpaqueSignupResult = RegisterResponse & { keys_not_stored?: true };
 /** The password-era code step, offered only by a server that is not in the new mode. */
 export interface LegacySignupPending { status: "verification_sent"; legacy: true }
 
@@ -1580,6 +1597,10 @@ export const api = {
     request<Schemas["MemberPublicKeyOut"][]>(`/units/${seg(familyId)}/member-keys/public`),
   shareMemberKey: (familyId: string, body: Schemas["MemberKeyWrapIn"]) =>
     request<Schemas["MemberKeyWrapOut"]>(`/units/${seg(familyId)}/member-keys`, { method: "POST", body, retry: false }),
+  familyClaimStart: (body: Schemas["FamilyClaimStartIn"]) =>
+    request<Schemas["FamilyClaimStartOut"]>("/family-claims/start", { method: "POST", body, retry: false }),
+  familyClaimFinish: (body: Schemas["FamilyClaimFinishIn"]) =>
+    request<Schemas["FamilyClaimFinishOut"]>("/family-claims/finish", { method: "POST", body, retry: false }),
   opaqueRegister: async (params: {
     email: string;
     password: string;
@@ -1591,7 +1612,7 @@ export const api = {
     strict_tno?: boolean;
     /** A first-owner setup link's token (`bootstrap-owner`): opens a closed sign-up once. */
     setup_token?: string | null;
-  }): Promise<RegisterResponse | PendingOpaqueSignup | LegacySignupPending> => {
+  }): Promise<OpaqueSignupResult | PendingOpaqueSignup | LegacySignupPending> => {
     const { blindScalar, blindedElementB64 } = await prepareOpaqueRegistration(
       params.password,
       params.secretKey,
@@ -1634,14 +1655,19 @@ export const api = {
       vkJournal.fill(0);
       wipeVaultBundle(bundle);
     };
-    const finish = async (emailCode?: string): Promise<RegisterResponse> => {
+    const finish = async (emailCode?: string): Promise<OpaqueSignupResult> => {
       if (wiped) throw new ApiError(0, SIGNUP_NOT_STARTED);
       const res = await api.opaqueRegisterFinish(emailCode ? { ...finishIn, email_code: emailCode } : finishIn, recoveryPhrase);
+      const recovery_code = res.recovery_code || recoveryPhrase;
       try {
         markOpaqueSession(startOut.user_id);
         await storeJournalKey(startOut.user_id, vkJournal, { persistReload: false });
         await storeVaultBundles([bundle], parsedEpoch);
-        return { ...res, recovery_code: res.recovery_code || recoveryPhrase };
+        return { ...res, recovery_code };
+      } catch {
+        // The account exists from here on, so its recovery phrase is returned whatever this
+        // browser could keep: it is shown once, and a thrown error would lose it for good.
+        return { ...res, recovery_code, keys_not_stored: true };
       } finally {
         wipe();
       }
@@ -1688,6 +1714,7 @@ export const api = {
       // A wrong password is detected here, in the browser; it reads as any refused sign-in.
       throw new ApiError(401, "Invalid email, password, or Secret Key", undefined, true);
     }
+    const release = holdForVaultOpening();
     try {
       const res = await api.opaqueLoginFinish({ ceremony_id: startOut.ceremony_id, ke3: ke3B64 });
       if (
@@ -1700,6 +1727,7 @@ export const api = {
       }
       return res;
     } finally {
+      release();
       muk.fill(0);
     }
   },
@@ -1710,11 +1738,25 @@ export const api = {
    * rather than opening a session with a locked vault. A challenge that never had a key (a
    * passkey sign-in asking for a code) is untouched.
    */
-  completeOpaqueFactor: async <T>(challenge: string, round: () => Promise<T>): Promise<T> => {
-    const { result, muk, lapsed } = await withPendingTwofaMuk(challenge, round);
-    if (muk) await unlockAfterOpaqueSignin(muk);
-    else if (lapsed) throw await abandonSignin(null);
-    return result;
+  completeOpaqueFactor: async <T>(
+    challenge: string,
+    round: () => Promise<T>,
+    /** What the person does first (the passkey prompt): keeps the key, never holds the app. */
+    prompt?: () => Promise<void>,
+  ): Promise<T> => {
+    let release = () => {};
+    try {
+      const { result, muk, lapsed } = await withPendingTwofaMuk(challenge, async () => {
+        await prompt?.();
+        release = holdForVaultOpening();
+        return round();
+      });
+      if (muk) await unlockAfterOpaqueSignin(muk);
+      else if (lapsed) throw await abandonSignin(null);
+      return result;
+    } finally {
+      release();
+    }
   },
   unlockVaultInPlace: async (params: {
     email: string;
@@ -1729,6 +1771,7 @@ export const api = {
       const vk = await api.vaultKeys();
       const unlocked = await unlockFromVaultKeys(vk, muk);
       markOpaqueSession(vk.user_id);
+      resealRecoveryCopiesInBackground(vk);
       return { unlocked, settled };
     } catch (err) {
       // The password was right; the keys could not be opened here. Never a raw crypto error.
@@ -2514,17 +2557,18 @@ export const api = {
     }),
   updateEvent: (familyId: string, eventId: string, body: Record<string, unknown>) =>
     request<CalendarEvent>(`/families/${seg(familyId)}/events/${seg(eventId)}`, { method: "PATCH", body }),
-  // Keyed per resolve INTENT: a living reminder's resolve logs an intake and rolls the reminder
-  // forward, so a retry after a lost response used to log a phantom dose for the next day.
+  // `scheduledFor` is the occurrence the person answered for: a living reminder's row rolls
+  // forward, and the server must never log the dose for the day it has moved on to.
   resolveEvent: (
     familyId: string,
     eventId: string,
     status: "completed" | "cancelled" | "missed",
+    scheduledFor: string,
     opts?: CreateOptions,
   ) =>
     request<CalendarEvent>(`/families/${seg(familyId)}/events/${seg(eventId)}/resolve`, {
       method: "POST",
-      body: { status },
+      body: { status, scheduled_for: scheduledFor } satisfies Schemas["EventResolve"],
       headers: idempotencyHeader(opts),
     }),
   deleteEvent: (familyId: string, eventId: string) =>
@@ -4019,11 +4063,15 @@ export const api = {
     const match = /filename="?([^"]+)"?/.exec(disp);
     return { blob: await readBlob(res), filename: match?.[1] ?? "measurements.csv" };
   },
+  /** A legacy family's phrase check; a zero-standing-key family's runs on the device
+   *  (`checkRecoveryPhrase` in `opaqueAccount.ts`). */
   verifyRecoveryPhrase: (familyId: string, phrase: string) =>
     request<{ valid: boolean; well_formed: boolean }>(
       `/units/${seg(familyId)}/recovery-phrase/verify`,
       { method: "POST", body: { phrase } },
     ),
+  recoveryPhraseWrap: (familyId: string) =>
+    request<Schemas["RecoveryWrapOut"]>(`/units/${seg(familyId)}/recovery-phrase/wrap`),
   importArchive: (familyId: string, file: File, passphrase?: string, force = false) => {
     const fd = new FormData();
     fd.append("file", file);

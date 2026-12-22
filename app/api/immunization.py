@@ -79,7 +79,11 @@ async def create_imm(
     # A form's retry after a lost response answers with the dose the first attempt
     # recorded, instead of a second one that reads as an extra dose in the schedule.
     reservation = await reserve(
-        session, request, current.user.id, form_endpoint("immunization", family_id)
+        session,
+        request,
+        current.user.id,
+        form_endpoint("immunization", family_id),
+        resource=Immunization,
     )
     if isinstance(reservation, Replayed):
         replayed = await session.get(Immunization, reservation.resource_id)

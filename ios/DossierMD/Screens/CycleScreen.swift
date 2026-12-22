@@ -522,6 +522,11 @@ struct CycleScreen: View {
     @StateObject private var captures = PendingCaptures()
     @State private var savedCapture: CaptureReceipt?
     @State private var reviewDay: OfflineQueue.PendingWrite?
+    // After a `cycle_day_conflict` or a synced save the editor re-seeds from the next read of
+    // the day (not from the refused attempt), so it shows, and sends the revision of, the day
+    // as saved now. A conflict also re-seeds at once, in case that read is already on screen.
+    @State private var dayReseedOnRead = false
+    @State private var dayReseed = 0
     @State private var refresh = 0
     // Reminders reuse the calendar/events infra; bump to refetch after create/clear.
     @State private var reminderRefresh = 0
@@ -539,6 +544,7 @@ struct CycleScreen: View {
     private func dayOwner(_ memberId: String) -> WriteOwner { formWriteOwner(repo, fid, memberId, "cycle-logs") }
 
     @State private var membersState: LoadState<[MemberDto]> = .loading
+    @State private var membersRetry = 0
     @State private var logsState: LoadState<[CycleLogOut]> = .loading
     @State private var eventsState: LoadState<[EventOut]> = .loading
     @State private var pregnanciesState: LoadState<[PregnancyOut]> = .loading
@@ -575,17 +581,34 @@ struct CycleScreen: View {
         let refused = reviewDay ?? captures.current(repo).writes.first { $0.idempotencyKey == savedCapture?.key && $0.failureStatus != nil }
         Task { @MainActor in
             let result = await runFormWrite(snapshot: frozen) { snapshot in
-                try await replaceReviewed(repo, refused) {
-                    try await repo.logCycleDay(snapshot.owner.familyId, try snapshot.decoded(CycleLogCreate.self), idempotencyKey: snapshot.key)
+                do {
+                    return try await replaceReviewed(repo, refused) {
+                        try await repo.logCycleDay(snapshot.owner.familyId, try snapshot.decoded(CycleLogCreate.self), idempotencyKey: snapshot.key)
+                    }
+                } catch where isCycleDayConflict(error) {
+                    // Nothing was stored: correctable under the same key.
+                    throw LocalWriteRefusal(message: CYCLE_DAY_CONFLICT)
                 }
             }
             // A day hidden by a person switch became UNKNOWN: only its Retry's answer settles it.
             guard formWriteCurrent(frozen, repo: repo),
                   submitStore.settle(frozen, row: Self.dayRow, attempt: attempt, result) else { return }
+            if (result.error as? LocalWriteRefusal)?.message == CYCLE_DAY_CONFLICT {
+                // Show the saved day again for the person to review, not the refused capture or
+                // the refused attempt (nothing was stored, so dropping it loses nothing saved).
+                reviewDay = nil
+                daySubmit.clear()
+                dayError = CYCLE_DAY_CONFLICT
+                dayReseedOnRead = true
+                dayReseed += 1
+                refresh += 1
+            }
             if let outcome = result.outcome {
                 savedCapture = CaptureReceipt(key: frozen.key, outcome: outcome)
                 refresh += 1
                 if outcome == .SYNCED { reviewDay = nil }
+                // Sent (not only queued offline): adopt the day's new revision from the next read.
+                if outcome != .SAVED_OFFLINE { dayReseedOnRead = true }
             }
         }
     } }
@@ -605,36 +628,21 @@ struct CycleScreen: View {
         }
     }
 
+    @ViewBuilder
     private var cycleBody: some View {
         // HealthKit cycle import (the Health Connect substitution): available whenever the
         // device has a health store. iOS keeps read-permission status opaque, so the manager
         // requests authorization lazily during the read — no separate permission launcher.
         let hcAvailable = HKHealthStore.isHealthDataAvailable()
         let logs = logsState.value ?? []
-        let isPregnant = (pregnanciesState.value ?? []).contains { $0.active == true }
-        let pref = prefState.value ?? nil
         let defaultPrivate = usageState.value?.default_private ?? false
-        // The most recent pregnancy that has ENDED. Until a period is logged after it, cycles
-        // have not restarted — predicting from the pre-pregnancy period start would be most of a
-        // year stale. `analyzeCycles` lifts the suspension itself once a later period appears.
-        let endedOn = (pregnanciesState.value ?? [])
-            .filter { $0.active != true }
-            .compactMap { ($0.ended_on ?? "").isEmpty ? nil : $0.ended_on }
-            .sorted()
-            .last
+        // TWIN: Android CycleScreen statsBasis. A failed preference read would tell someone on the
+        // pill about a "Fertile window", a failed pregnancy read predict a period during one. No
+        // answer from all three reads, no phase and no prediction.
+        let statsBasis = zipKnown(logsState, zipKnown(pregnanciesState, prefState).map { cycleOptionsFor($0.0, $0.1) })
         let logByDay = Dictionary(logs.map { ($0.logged_on, $0) }, uniquingKeysWith: { _, b in b })
-        let stats = analyzeCycles(
-            logs,
-            cycleTodayIso(),
-            CycleOptions(
-                pregnant: isPregnant,
-                expectedCycleLength: pref?.expected_cycle_length,
-                expectedPeriodLength: pref?.expected_period_length,
-                postpartum: !isPregnant && endedOn != nil,
-                postpartumSince: endedOn,
-                suppressesOvulation: pref?.suppresses_ovulation ?? false
-            )
-        )
+        let basis = statsBasis.value ?? ([], CycleOptions())
+        let stats = analyzeCycles(basis.0, cycleTodayIso(), basis.1)
         let current = logByDay[date]
 
         ScreenColumn("Cycle") {
@@ -648,7 +656,8 @@ struct CycleScreen: View {
             MutedText("Track periods, symptoms and mood — and predict your next period and fertile window.")
 
             if memberId == nil {
-                MutedText("Add a person to start tracking.")
+                ListState(state: membersState, empty: "Add a person to start tracking.",
+                          onRetry: { membersRetry += 1 }) { _ in CenteredLoader() }
             } else {
                 if hcAvailable && editable {
                     SectionCard("Import from Apple Health") {
@@ -687,12 +696,17 @@ struct CycleScreen: View {
                     }
                 }
 
-                CurrentStatusCard(stats: stats, editable: editable)
+                statusSection(logs: logs, stats: stats, basisKnown: statsBasis.value != nil, basisFailed: statsBasis.error != nil)
 
                 if editable {
                     DayEditorCard(
                         date: date,
                         current: current,
+                        queuedDay: captures.current(repo).writes.contains { write in
+                            write.familyId == fid && write.kind == "cycle_log" && write.willReplay &&
+                                (try? JSONDecoder().decode(CycleLogCreate.self, from: Data(write.bodyJson.utf8)))
+                                    .map { $0.member_id == memberId && $0.logged_on == date } == true
+                        },
                         // A reviewed refusal, else this person's retained attempt for the shown day.
                         draft: reviewDay.flatMap { try? JSONDecoder().decode(CycleLogCreate.self, from: Data($0.bodyJson.utf8)) }
                             ?? (try? daySubmit.snapshot?.decoded(CycleLogCreate.self)).flatMap { $0.logged_on == date ? $0 : nil },
@@ -706,6 +720,7 @@ struct CycleScreen: View {
                             guard !daySubmit.editsLocked else { return }
                             date = selected
                             dayError = nil
+                            dayReseedOnRead = false
                             daySubmit.clear()
                         },
                         onSave: { create in
@@ -731,7 +746,13 @@ struct CycleScreen: View {
                     // default_private lands, so a new day seeds "Keep private" from it.
                     // The person too: another person's day is a fresh editor, and returning reseeds
                     // it from that person's retained attempt.
-                    .id("editor|\(memberId ?? "")|\(date)|\(reviewDay?.idempotencyKey ?? "")")
+                    .id("editor|\(memberId ?? "")|\(date)|\(reviewDay?.idempotencyKey ?? "")|\(dayReseed)")
+                    .onChange(of: memberId) { _, _ in dayReseedOnRead = false }
+                    .onChange(of: current?.updated_at) { _, _ in
+                        guard dayReseedOnRead else { return }
+                        dayReseedOnRead = false
+                        dayReseed += 1
+                    }
                 }
 
                 CycleCalendarCard(
@@ -743,8 +764,10 @@ struct CycleScreen: View {
 
                 if editable, let memberId {
                     CycleReminderCard(
-                        existing: (eventsState.value ?? [])
-                            .filter { $0.event_type == "cycle" && $0.status == "scheduled" },
+                        existing: eventsState.map { list in
+                            list.filter { $0.event_type == "cycle" && $0.status == "scheduled" }
+                        },
+                        onRetryExisting: { reminderRefresh += 1 },
                         write: submitStore.peek(reminderOwner(memberId), row: Self.reminderRow),
                     onRetry: { if let snapshot = submitStore.peek(reminderOwner(memberId), row: Self.reminderRow)?.snapshot { dispatchReminder(snapshot) } },
                     onStartNewAfterReview: { submitStore[reminderOwner(memberId), row: Self.reminderRow].startNewAfterReview() },
@@ -759,7 +782,12 @@ struct CycleScreen: View {
                     )
                 }
 
-                if editable, let memberId {
+                // Saving replaces the stored settings, so the form opens only on the ones that were read.
+                if editable, prefState.value == nil {
+                    SectionCard("Expected cycle length") {
+                        ReadFactSection(prefState, subject: "your cycle settings", onRetry: { refresh += 1 }) { _ in EmptyView() }
+                    }
+                } else if editable, let memberId, let pref = prefState.value {
                     CycleSettingsCard(pref: pref) { cycleLen, periodLen, suppresses in
                         Task {
                             _ = try? await repo.api.setCyclePreference(
@@ -777,13 +805,14 @@ struct CycleScreen: View {
                     .id("cyclepref|\(pref?.hashValue ?? 0)")
                 }
 
-                InsightsCard(stats: stats)
+                if statsBasis.value != nil { InsightsCard(stats: stats) }
 
                 BbtChartCard(logs: logs, stats: stats)
 
                 SymptomPatternsCard(logs: logs, stats: stats)
 
-                RecentEntriesCard(
+                // Its "No entries yet" is about the person; the card at the top says a read failed.
+                if logsState.value != nil { RecentEntriesCard(
                     logs: logs,
                     onSelectDay: { date = $0 },
                     // Deleting an entry is a write — viewers get the read-only list.
@@ -793,7 +822,7 @@ struct CycleScreen: View {
                             refresh += 1
                         }
                     }
-                )
+                ) }
 
                 MutedText(
                     "Predictions are estimates from your logged history, not medical advice or " +
@@ -805,10 +834,10 @@ struct CycleScreen: View {
         // A person switch hides the reminder and day attempts; returning restores them, and the
         // editor moves to the day the retained attempt was for (CreateSubmitStore).
         .retainsCreateSubmit(owner: reminderOwner(memberId ?? ""), row: Self.reminderRow)
-        .retainsCreateSubmit(owner: dayOwner(memberId ?? ""), row: Self.dayRow) { restored in
+        .retainsCreateSubmit(owner: dayOwner(memberId ?? ""), row: Self.dayRow, onShow: { restored in
             if let sent = try? restored?.decoded(CycleLogCreate.self) { date = sent.logged_on }
             dayError = nil
-        }
+        })
         // Quick add → "Cycle day": the day editor is always on screen here, so landing on it means
         // putting it on TODAY (not a day picked earlier) for this person. Twin: Android
         // ConsumeQuickAdd("cycle"), which opens its collapsible editor on today. Inline: no
@@ -825,7 +854,7 @@ struct CycleScreen: View {
                 refresh += 1
             }
         }
-        .loadTask(id: fid, into: $membersState) { try await repo.api.members(fid) }
+        .loadTask(id: "\(fid)|\(membersRetry)", into: $membersState) { try await repo.api.members(fid) }
         .loadTask(id: fid, into: $usageState) { try await repo.api.usage(fid) }
         .loadTask(id: "logs|\(fid)|\(memberId ?? "")|\(refresh)", into: $logsState) {
             guard let memberId else { return [] }
@@ -837,8 +866,8 @@ struct CycleScreen: View {
         }
         // An active pregnancy suspends predictions; the expected lengths (Tier-0) seed predictions
         // before enough cycles are logged to measure the real averages.
-        .loadTask(id: "preg|\(fid)|\(memberId ?? "")", into: $pregnanciesState) {
-            guard let memberId else { return [] }
+        .loadTask(id: "preg|\(fid)|\(memberId ?? "")|\(session.operatorFlag("pregnancy"))|\(refresh)", into: $pregnanciesState) {
+            guard let memberId, session.operatorFlag("pregnancy") else { return [] }
             return try await repo.pregnancies(fid, memberId).completeOrThrow()
         }
         .loadTask(id: "cyclepref|\(fid)|\(memberId ?? "")|\(refresh)", into: $prefState) {
@@ -848,6 +877,34 @@ struct CycleScreen: View {
         // Refresh the cycle list once an import finishes (the import message flips).
         .onChange(of: vm.cycleImportMessage) { _, msg in
             if msg != nil { refresh += 1 }
+        }
+    }
+
+    /// The status card, drawn only from reads that landed: `analyzeCycles` over an empty list says
+    /// "no period logged yet", which is what a person who never tracked sees. Logging stays available.
+    @ViewBuilder private func statusSection(logs: [CycleLogOut], stats: CycleStats, basisKnown: Bool, basisFailed: Bool) -> some View {
+        if logsState.error != nil {
+            SectionCard {
+                SectionReadError(message: "Your cycle history could not be loaded, so the current day, phase and "
+                    + "next-period prediction are not shown.") { refresh += 1 }
+            }
+        } else if basisKnown {
+            CurrentStatusCard(stats: stats, editable: editable)
+        } else if basisFailed && !logsState.isLoading {
+            SectionCard {
+                // The day count needs no settings, which never open offline. It does need the
+                // pregnancies: there is no cycle day during one, or after it until a period.
+                if let pregnancies = pregnanciesState.value {
+                    let dayOnly = analyzeCycles(logs, cycleTodayIso(), cycleOptionsFor(pregnancies, nil))
+                    if let day = dayOnly.currentCycleDay, let start = dayOnly.lastPeriodStart {
+                        MutedText("Day \(day). Your last logged period started \(fmtDate(start)).")
+                    }
+                }
+                SectionReadError(message: "Your pregnancies or cycle settings could not be loaded, so the current phase and "
+                    + "next-period prediction are not shown.") { refresh += 1 }
+            }
+        } else {
+            CenteredLoader()
         }
     }
 
@@ -880,6 +937,26 @@ struct CycleScreen: View {
         }
     }
 
+}
+
+/// TWIN: Android CycleScreen.kt cycleOptionsFor.
+func cycleOptionsFor(_ pregnancies: [PregnancyOut], _ pref: CyclePreferenceOut?) -> CycleOptions {
+    let pregnant = pregnancies.contains { $0.active == true }
+    // The most recent pregnancy that has ENDED. Until a period is logged after it, cycles have not
+    // restarted — predicting from the pre-pregnancy period start would be most of a year stale.
+    // `analyzeCycles` lifts the suspension itself once a later period appears.
+    let endedOn = pregnancies
+        .filter { $0.active != true }
+        .compactMap { ($0.ended_on ?? "").isEmpty ? nil : $0.ended_on }
+        .max()
+    return CycleOptions(
+        pregnant: pregnant,
+        expectedCycleLength: pref?.expected_cycle_length,
+        expectedPeriodLength: pref?.expected_period_length,
+        postpartum: !pregnant && endedOn != nil,
+        postpartumSince: endedOn,
+        suppressesOvulation: pref?.suppresses_ovulation ?? false
+    )
 }
 
 private struct CurrentStatusCard: View {
@@ -1133,10 +1210,26 @@ private struct PhaseBadge: View {
 // Twin: android ui/CycleScreen.kt. New days can queue; existing-day edits need a connection.
 func cycleDaySubmitAllowed(_ existing: Bool, _ offline: Bool) -> Bool { !existing || !offline }
 
+/// A whole-day save names the revision it replaces; DossierMD refuses a stale one with 409
+/// `cycle_day_conflict` and writes nothing. TWIN (copy byte-identical): web `lib/cycle.ts` /
+/// Android `ui/CycleScreen.kt` `CYCLE_DAY_CONFLICT`, and the server's message.
+/// While this device still has a save of the day to send, another save of it waits (online too):
+/// it would name the revision before that save, so on replay the older save would land and the
+/// newer one be refused. A refused capture doesn't count (saving replaces it). TWIN (copy byte-identical): Android `ui/CycleScreen.kt` `CYCLE_DAY_SENDING`.
+let CYCLE_DAY_SENDING = "Your last save of this day hasn't sent yet."
+let CYCLE_DAY_CONFLICT = "This day changed on another device. Review it before saving."
+func isCycleDayConflict(_ error: Error) -> Bool {
+    guard let api = (error as? ApiError)?.httpError,
+          OfflinePolicy.isApiRejection(api, statusCodes: [409]) else { return false }
+    return api.structuredDetail?["code"] as? String == "cycle_day_conflict"
+}
+
 private struct DayEditorCard: View {
     @ObservedObject private var offlineState = OfflineState.shared
     let date: String
     let current: CycleLogOut?
+    // This device still has a save of the day to send (CYCLE_DAY_SENDING).
+    let queuedDay: Bool
     /// The unit's default_private setting — seeds "Keep private" on a day with no log yet.
     let defaultPrivate: Bool
     let saving: Bool
@@ -1161,6 +1254,9 @@ private struct DayEditorCard: View {
     @State private var activity: String?
     // Tier-2 opt-out for this day (the same "Keep private" medications and records have).
     @State private var keepPrivate: Bool
+    // The saved day's revision this editor was seeded from (nil: none was saved). It is fixed at
+    // seeding, so a newer day read under typed input never lends it its revision.
+    @State private var revision: String?
     // Clearing a day wipes flow, symptoms, mood, temperature and fertility notes at once, so
     // it asks first (the twin of the web ConfirmDialog).
     @State private var confirmClear = false
@@ -1168,6 +1264,7 @@ private struct DayEditorCard: View {
     init(
         date: String,
         current: CycleLogOut?,
+        queuedDay: Bool,
         draft: CycleLogCreate? = nil,
         defaultPrivate: Bool,
         saving: Bool,
@@ -1181,6 +1278,7 @@ private struct DayEditorCard: View {
     ) {
         self.date = date
         self.current = current
+        self.queuedDay = queuedDay
         self.defaultPrivate = defaultPrivate
         self.saving = saving
         self.error = error
@@ -1201,6 +1299,9 @@ private struct DayEditorCard: View {
         self._mucus = State(initialValue: (draft == nil ? current?.cervical_mucus : draft?.cervical_mucus))
         self._activity = State(initialValue: (draft == nil ? current?.sexual_activity : draft?.sexual_activity))
         self._keepPrivate = State(initialValue: (draft == nil ? current?.exclude_from_processing : draft?.exclude_from_processing) ?? defaultPrivate)
+        // Always the saved day's revision, a reviewed capture included: the person opened the
+        // refusal that says the day changed elsewhere and chose to save their capture over it.
+        self._revision = State(initialValue: current?.updated_at)
     }
 
     var body: some View {
@@ -1269,7 +1370,7 @@ private struct DayEditorCard: View {
                         .font(.footnote)
                         .foregroundStyle(Color.brandDestructive)
                 }
-                if current != nil && offlineState.offline { MutedText("Connect to update or delete an existing cycle day.") }
+                if queuedDay { MutedText(CYCLE_DAY_SENDING) } else if current != nil && offlineState.offline { MutedText("Connect to update or delete an existing cycle day.") }
                 HStack(spacing: 8) {
                     Button(saving ? "Saving…" : current != nil ? "Update day" : "Save day") {
                         let trimmedNotes = notes.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1287,12 +1388,13 @@ private struct DayEditorCard: View {
                                 lh_test: lhTest,
                                 cervical_mucus: mucus,
                                 sexual_activity: activity,
-                                exclude_from_processing: keepPrivate
+                                exclude_from_processing: keepPrivate,
+                                expected_updated_at: revision
                             )
                         )
                     }
                     .buttonStyle(.borderedProminent)
-                    .disabled(saving || (!bbt.isBlank && parseNumber(bbt) == nil) || !cycleDaySubmitAllowed(current != nil, offlineState.offline))
+                    .disabled(saving || (!bbt.isBlank && parseNumber(bbt) == nil) || queuedDay || !cycleDaySubmitAllowed(current != nil, offlineState.offline))
                     if current != nil {
                         Button("Clear this day") { confirmClear = true }
                             .font(.subheadline)
@@ -1478,14 +1580,18 @@ struct CycleCalendarCard: View {
                 }
             }
         }
-        .onChange(of: anchor) { _, _ in
-            let start = anchor.atDay(1).description
-            let end = anchor.atDay(1).plusMonths(1).minusDays(1).description
-            activeDate = dateGridFallback(activeDate ?? cycleTodayIso(), start, end)
-            if focusedDate != nil { focusedDate = activeDate }
-            // TWIN: Android CycleCalendarCard's polite live region; web/viewer Cycle use MonthGrid.
-            UIAccessibility.post(notification: .announcement, argument: "Visible dates: \(fmtDate(start)) to \(fmtDate(end)). Active date: \(fmtDate(activeDate ?? start)).")
-        }
+        .onChange(of: anchor) { _, _ in monthChanged() }
+    }
+
+    private func monthChanged() {
+        let start: String = anchor.atDay(1).description
+        let end: String = anchor.atDay(1).plusMonths(1).minusDays(1).description
+        let active: String = dateGridFallback(activeDate ?? cycleTodayIso(), start, end)
+        activeDate = active
+        if focusedDate != nil { focusedDate = active }
+        // TWIN: Android CycleCalendarCard's polite live region; web/viewer Cycle use MonthGrid.
+        let announcement: String = "Visible dates: \(fmtDate(start)) to \(fmtDate(end)). Active date: \(fmtDate(active))."
+        UIAccessibility.post(notification: .announcement, argument: announcement)
     }
 
     @ViewBuilder
@@ -1493,7 +1599,12 @@ struct CycleCalendarCard: View {
         let mark = classifyDay(iso, logByDay, stats)
         let isSel = iso == selected
         let isFuture = daysBetween(iso, today) > 0
-        let dayNum = Int(iso.suffix(2)).map(String.init) ?? String(iso.suffix(2))
+        let dayNum: String = Int(iso.suffix(2)).map(String.init) ?? String(iso.suffix(2))
+        let monthStart: String = anchor.atDay(1).description
+        let monthEnd: String = anchor.atDay(1).plusMonths(1).minusDays(1).description
+        let tabStop: String = activeDate ?? dateGridFallback(today, monthStart, monthEnd)
+        let ring: Color = isSel ? Color.brandPrimary : (iso == today ? Color.brandBorder : Color.clear)
+        let label: String = dayCellLabel(iso, mark: mark, selected: isSel)
         Button {
             // A day can't be logged before it happens — the month picker reaches future
             // months, and a future-dated flow entry forges a phantom period start.
@@ -1518,32 +1629,32 @@ struct CycleCalendarCard: View {
         .buttonStyle(.plain)
         .overlay(
             RoundedRectangle(cornerRadius: 8)
-                .stroke(
-                    isSel ? Color.brandPrimary : (iso == today ? Color.brandBorder : Color.clear),
-                    lineWidth: isSel ? 2 : 1
-                )
+                .stroke(ring, lineWidth: isSel ? 2 : 1)
         )
         // TWIN: Android CycleCalendarCard keeps future dates visibly and semantically disabled.
         .disabled(isFuture)
-        .focusable((activeDate ?? dateGridFallback(today, anchor.atDay(1).description, anchor.atDay(1).plusMonths(1).minusDays(1).description)) == iso)
+        .focusable(tabStop == iso)
         .focused($focusedDate, equals: iso)
         .overlay(RoundedRectangle(cornerRadius: 8).stroke(focusedDate == iso ? Color.primary : Color.clear, lineWidth: 2))
         .modifier(DateGridKeys { key in
-            let next = dateGridMove(iso, key, "month", anchor.atDay(1).description, anchor.atDay(1).plusMonths(1).minusDays(1).description, 0)
+            let next = dateGridMove(iso, key, "month", monthStart, monthEnd, 0)
             activeDate = next
             if key.hasPrefix("Page"), let date = LocalDate.parse(next) { anchor = YearMonth.from(date) }
             focusedDate = next
         })
         // Colour is the visual channel; the label carries the same meaning for VoiceOver
         // ("Period, logged", "Fertile window", …).
-        .accessibilityLabel(
-            fmtDate(iso)
-                + (mark.map {
-                    ", \(markStyle($0).label)"
-                        + ($0 != .LOGGED && logByDay[iso] != nil ? ", logged" : "")
-                } ?? "")
-                + (isSel ? ", selected" : "")
-        )
+        .accessibilityLabel(label)
+    }
+
+    private func dayCellLabel(_ iso: String, mark: DayMark?, selected: Bool) -> String {
+        var label = fmtDate(iso)
+        if let mark {
+            label += ", \(markStyle(mark).label)"
+            if mark != .LOGGED && logByDay[iso] != nil { label += ", logged" }
+        }
+        if selected { label += ", selected" }
+        return label
     }
 }
 
@@ -1554,7 +1665,8 @@ struct CycleCalendarCard: View {
 /// reuses the same events repo/API + EventCreate DTO — no new endpoints.
 private struct CycleReminderCard: View {
     @ObservedObject private var offlineState = OfflineState.shared
-    let existing: [EventOut]
+    let existing: LoadState<[EventOut]>
+    let onRetryExisting: () -> Void
     // This person's create in flight or failed (nil when there is neither).
     let write: CreateSubmit?
     var onRetry: (() -> Void)? = nil
@@ -1567,41 +1679,23 @@ private struct CycleReminderCard: View {
 
     var body: some View {
         SectionCard("Daily reminder") {
-            if !existing.isEmpty {
-                ForEach(existing) { e in
-                    HStack {
-                        Text("Daily\(e.scheduled_time.flatMap { $0.isEmpty ? nil : " at \(fmtTime($0))" } ?? "") — “Log your cycle”")
-                            .font(.body)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        Button("Clear") { onClear(e) }
-                            .font(.subheadline)
-                            .disabled(offlineState.offline || write?.editsLocked == true)
+            // Offering "Remind me daily" is saying there is no reminder yet.
+            ReadFactSection(existing, subject: "your cycle reminders", onRetry: onRetryExisting) { reminders in
+                if reminders.isEmpty {
+                    createForm
+                } else {
+                    ForEach(reminders) { e in
+                        HStack {
+                            Text("Daily\(e.scheduled_time.flatMap { $0.isEmpty ? nil : " at \(fmtTime($0))" } ?? "") — “Log your cycle”")
+                                .font(.body)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            Button("Clear") { onClear(e) }
+                                .font(.subheadline)
+                                .disabled(offlineState.offline || write?.editsLocked == true)
+                        }
+                        .padding(.vertical, 6)
                     }
-                    .padding(.vertical, 6)
                 }
-            } else {
-                TimeField("Time", value: time) { time = $0 }.disabled(write?.editsLocked == true)
-                Button {
-                    onCreate(
-                        EventCreate(
-                            member_id: memberId,
-                            event_type: "cycle",
-                            scheduled_for: cycleTodayIso(),
-                            scheduled_time: time.trimmingCharacters(in: .whitespaces),
-                            title: "Log your cycle",
-                            recurrence_interval: 1,
-                            recurrence_unit: "day",
-                            reminder_days_before: 0
-                        )
-                    )
-                } label: {
-                    Text(write?.saving == true ? "Saving…" : "Remind me daily")
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.borderedProminent)
-                .disabled(time.trimmingCharacters(in: .whitespaces).isEmpty || write?.saving == true || write?.editsLocked == true || offlineState.offline)
-                .padding(.top, 8)
-
             }
                 FormActionMessage(error: write?.error,
                     onRetry: write?.canRetry == true ? onRetry : nil,
@@ -1611,6 +1705,30 @@ private struct CycleReminderCard: View {
             if offlineState.offline { MutedText("Connect to create or remove cycle reminders.") }
             MutedText("We'll nudge you to log each day; the reminder clears itself once you've logged that day.")
         }
+    }
+
+    @ViewBuilder private var createForm: some View {
+        TimeField("Time", value: time) { time = $0 }.disabled(write?.editsLocked == true)
+        Button {
+            onCreate(
+                EventCreate(
+                    member_id: memberId,
+                    event_type: "cycle",
+                    scheduled_for: cycleTodayIso(),
+                    scheduled_time: time.trimmingCharacters(in: .whitespaces),
+                    title: "Log your cycle",
+                    recurrence_interval: 1,
+                    recurrence_unit: "day",
+                    reminder_days_before: 0
+                )
+            )
+        } label: {
+            Text(write?.saving == true ? "Saving…" : "Remind me daily")
+                .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(.borderedProminent)
+        .disabled(time.trimmingCharacters(in: .whitespaces).isEmpty || write?.saving == true || write?.editsLocked == true || offlineState.offline)
+        .padding(.top, 8)
     }
 }
 
@@ -1878,6 +1996,15 @@ private struct IntimacyHistory: View {
     @StateObject private var captures = PendingCaptures()
     @State private var logOpen = false
 
+    private var pendingIntimacy: [OfflineQueue.PendingWrite] {
+        let saved: Set<String> = Set((logsState.value ?? []).map(\.id))
+        return captures.current(vm.repo).writes.filter { (write: OfflineQueue.PendingWrite) -> Bool in
+            guard write.familyId == session.activeFamilyId, write.kind == "intimacy" else { return false }
+            guard let confirmed = write.confirmedId else { return true }
+            return !saved.contains(confirmed)
+        }
+    }
+
     var body: some View {
         ScreenColumn("Intimacy") {
             MutedText("Your logged intimacy days.")
@@ -1885,10 +2012,7 @@ private struct IntimacyHistory: View {
             if canEdit(session), memberId != nil {
                 Button("Log intimacy") { logOpen = true }
             }
-            ForEach(captures.current(vm.repo).writes.filter { write in
-                write.familyId == session.activeFamilyId && write.kind == "intimacy" &&
-                    !(logsState.value ?? []).contains(where: { day in day.id == write.confirmedId })
-            }, id: \.idempotencyKey) { write in
+            ForEach(pendingIntimacy, id: \.idempotencyKey) { write in
                 if let day = try? JSONDecoder().decode(IntimacyLogCreate.self, from: Data(write.bodyJson.utf8)),
                    day.member_id == memberId {
                     SectionCard(intimacyCaptureStatus(write)) {
@@ -1899,9 +2023,8 @@ private struct IntimacyHistory: View {
             }
             if logsState.isLoading {
                 ProgressView()
-            } else if let error = logsState.error {
-                ErrorText(error)
-                Button("Try again") { refresh += 1 }
+            } else if logsState.error != nil {
+                SectionReadError(message: LIST_READ_ERROR) { refresh += 1 }
             } else {
                 RecentEntriesCard(logs: intimacyHistory(logsState.value ?? []),
                     onSelectDay: { _ in }, onDelete: nil, intimacyOnly: true)
@@ -2054,21 +2177,12 @@ private struct TagChip: View {
 /// shared [analyzeCycles] so its numbers match the full Cycle screen. [onOpen] navigates there.
 struct PersonCycleCard: View {
     let logs: [CycleLogOut]
+    let options: CycleOptions
     let onOpen: () -> Void
-    var pregnant: Bool = false
-    var pref: CyclePreferenceOut? = nil
 
     var body: some View {
         if !logs.isEmpty { // not a tracker → don't show
-            let stats = analyzeCycles(
-                logs,
-                cycleTodayIso(),
-                CycleOptions(
-                    pregnant: pregnant,
-                    expectedCycleLength: pref?.expected_cycle_length,
-                    expectedPeriodLength: pref?.expected_period_length
-                )
-            )
+            let stats = analyzeCycles(logs, cycleTodayIso(), options)
             let last = logs.first!
             SectionCard {
                 HStack {
@@ -2079,7 +2193,8 @@ struct PersonCycleCard: View {
                     Button("Open", action: onOpen)
                         .font(.subheadline)
                 }
-                if stats.phase == .PREGNANCY {
+                // Postpartum pauses the predictions as a pregnancy does: there is no cycle day to count.
+                if stats.phase == .PREGNANCY || stats.phase == .POSTPARTUM {
                     HStack(spacing: 12) {
                         PhaseBadge(phase: stats.phase)
                         MutedText("predictions paused")

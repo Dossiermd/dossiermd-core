@@ -39,7 +39,7 @@ class AllergyThemeRedesignTest {
             }
         }
         compose.awaitText("Peanuts")
-        compose.onNodeWithText("EMERGENCY — SEVERE ALLERGIES").assertIsDisplayed()
+        compose.onNodeWithText("Emergency — severe allergies").assertIsDisplayed()
         compose.onNodeWithText("Peanuts").assertIsDisplayed()
         compose.capture(name)
         compose.onNodeWithText("Peanuts").performClick()

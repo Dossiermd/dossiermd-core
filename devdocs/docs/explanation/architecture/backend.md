@@ -283,6 +283,8 @@ message or, where a client must branch on it, a closed code: `{"detail": {"code"
   authentication gets its own 428. Neither ends a session.
 - **429 and 503 carry `Retry-After`.** A busy key service answers 503 `kms_busy`, never a 401 or
   403, so a client never mistakes a temporary refusal for a signed-out session.
+  A record explanation request that meets a row another request holds answers 503
+  `record_explanation_busy`. A family whose writes are queued answers a 409 with `Retry-After`.
 - **An unhandled exception is a JSON 500**, so a client can tell "the API failed" from "the
   server is unreachable".
 
@@ -295,7 +297,8 @@ Phones replay writes that were queued offline, and any client can retry a form a
 answer. To make both safe, keyed creates accept an `Idempotency-Key` header (8 to 64 letters,
 digits, `-` or `_`). [`app/services/idempotency.py`](gh:app/services/idempotency.py) reserves the
 key in the same transaction as the write, before anything is written. A replay with the same key
-gets the original result instead of a second row. The same key used against a different endpoint
+gets the original result instead of a second row. For most forms, when that row was deleted in the
+meantime, the same key creates it again. The same key used against a different endpoint
 or family is a client bug and answers 409. The table stores the key, the endpoint and the new
 row's ID, never the request or response content. The worker prunes old keys.
 

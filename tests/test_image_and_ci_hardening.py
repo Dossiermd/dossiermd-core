@@ -84,11 +84,42 @@ def test_npm_installs_run_no_package_scripts() -> None:
 
 
 def test_xcodegen_is_pinned() -> None:
-    steps = yaml.safe_load((WORKFLOWS / "ios-build.yml").read_text())["jobs"]["build"]["steps"]
-    step = next(s for s in steps if 'xcodegen" generate' in s.get("run", ""))
+    jobs = [
+        job
+        for name in ("ios.yml", "ios-tests.yml", "ios-build.yml")
+        for job in yaml.safe_load((WORKFLOWS / name).read_text())["jobs"].values()
+    ]
+    pinned = [
+        next(s for s in job["steps"] if 'xcodegen" generate' in s.get("run", "")) for job in jobs
+    ]
+    # One pinned release and checksum for every iOS workflow.
+    assert len(pinned) == 3 and pinned[0] == pinned[1]
+    assert {(s["env"]["XCODEGEN_VERSION"], s["env"]["XCODEGEN_SHA256"]) for s in pinned} == {
+        (pinned[0]["env"]["XCODEGEN_VERSION"], pinned[0]["env"]["XCODEGEN_SHA256"])
+    }
+    step = pinned[0]
     assert re.fullmatch(r"\d+\.\d+\.\d+", step["env"]["XCODEGEN_VERSION"])
     assert re.fullmatch(r"[0-9a-f]{64}", step["env"]["XCODEGEN_SHA256"])
     run = step["run"]
     # Nothing from the download runs before its checksum is checked, and Homebrew is not used.
     assert "brew " not in run
     assert run.index("shasum -a 256 --check") < run.index("unzip") < run.index("bin/xcodegen")
+
+
+def test_ios_tests_are_ad_hoc_signed() -> None:
+    """An unsigned simulator app has no keychain access, so every TokenStore write in a test fails."""
+    jobs = [
+        job
+        for name in ("ios-tests.yml", "ios-build.yml")
+        for job in yaml.safe_load((WORKFLOWS / name).read_text())["jobs"].values()
+    ]
+    tests = [
+        s["run"]
+        for job in jobs
+        for s in job.get("steps", [])
+        if "xcodebuild test" in s.get("run", "")
+    ]
+    assert tests
+    for run in tests:
+        assert "CODE_SIGNING_ALLOWED=NO" not in run
+        assert "CODE_SIGN_IDENTITY=-" in run

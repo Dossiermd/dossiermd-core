@@ -361,6 +361,7 @@ See [How measurements are stored and charted](../explanation/design/measurements
 | `DM_ARCHIVE_DICOM_PREVIEWS_MAX` | int | `2000` | Most DICOM slices pre-rendered for one archive's offline viewer. |
 | `DM_ERASURE_LEDGER_DIR` | string | `/var/lib/dossiermd/erasure-ledger` | Directory of the erasure ledger mirror when `DM_BLOB_BACKEND=db`. Mount it as its own volume and never roll it back with the database. |
 | `DM_RESTORE_RUNNER_IMAGE` | string | empty | The restore-runner image, as an immutable `repository@sha256:…` digest or a local `sha256:…` image id. Read by `python -m app.cli restore`, not by `Settings`. Tags are refused. |
+| `DM_RESTORE_RUNNER_SOCKET` | string | empty | The Unix socket of the Compose restore runner ([ADR-0072](/adr/0072-compose-restore-runner)). When set, `python -m app.cli restore` checks the backup through the `restore-runner` service on this socket instead of starting a container itself, and `DM_RESTORE_RUNNER_IMAGE` is not read. The `restore` Compose service sets it. Read by the CLI, not by `Settings`. |
 | `DM_RESTORE_SPOOL_DIR` | string | `/var/lib/dossiermd/restore` | Working directory for a restore, owned by the operator with mode 0700. Restore reserves 10 GiB in it before it starts. Read by the CLI, not by `Settings`. |
 
 See [Back up and restore](../how-to/self-hosting/back-up-and-restore.md) and [Backup, archive and export formats](./file-formats.md).
@@ -523,11 +524,12 @@ Read by [`compose.selfhost.yml`](gh:compose.selfhost.yml) itself, from `.env`, n
 
 | Variable | Default | Description |
 | --- | --- | --- |
-| `DM_APP_HOST` | none, required | The web app's host name, such as `app.example.com`. Compose derives the public URL, the allowed origins and the passkey settings from it, and the edge gets a certificate for it. |
-| `DM_ADMIN_HOST` | none, required | The operator console's host name, such as `admin.example.com`. |
+| `DM_APP_HOST` | none, required | The web app's host name, such as `app.example.com`. Compose derives the public URL, the allowed origins and the passkey settings from it, and the edge gets a certificate for it. The edge reads it as `DM_APP_ADDRESS`. |
+| `DM_ADMIN_HOST` | none, required | The operator console's host name, such as `admin.example.com`. The console is at `https://<DM_ADMIN_HOST>:7402`. The edge reads that name and port as `DM_ADMIN_ADDRESS`. |
+| `DM_ADMIN_BIND` | `127.0.0.1` | The host address the edge publishes the operator console's port, 7402, on. By default only the server itself can open it, for example through an SSH tunnel. Set a home network or VPN address to open it there. `0.0.0.0` opens it to the internet on a server with a public address; we advise against that. |
 | `DM_EDGE_BIND` | `0.0.0.0` | The host address the edge publishes ports 80 and 443 on. Set `127.0.0.1` to keep the installation on this machine, or a VPN address. |
 | `DM_EDGE_GLOBAL_OPTIONS` | empty | Text placed in the global options block of the edge's Caddyfile. `local_certs` makes Caddy issue certificates from its own local authority instead of a public one. |
-| `DM_IMAGE_API`, `DM_IMAGE_EDGE`, `DM_IMAGE_KMS`, `DM_IMAGE_AI`, `DM_IMAGE_RECOVERY_HSM`, `DM_IMAGE_PARSER_SIDECAR` | a local build | The image each service runs, such as a published release image. Each one left empty is built from the checkout. `DM_IMAGE_API` also runs the worker and the migration job. |
+| `DM_IMAGE_API`, `DM_IMAGE_EDGE`, `DM_IMAGE_KMS`, `DM_IMAGE_AI`, `DM_IMAGE_RECOVERY_HSM`, `DM_IMAGE_PARSER_SIDECAR`, `DM_IMAGE_RESTORE_RUNNER` | a local build | The image each service runs, such as a published release image. Each one left empty is built from the checkout. `DM_IMAGE_API` also runs the worker, the migration job and the `restore` job. |
 
 ## Not covered
 

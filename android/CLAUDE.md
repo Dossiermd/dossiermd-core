@@ -339,6 +339,32 @@ Calendar/Day, Reminders, Latest readings/Vitals, Readiness, **Water**, **Meds**,
   the default Balanced background-activity level) — it is NOT Android's floor for background work.
   See "Fast CGM ingest" below for the two paths that beat it.
 
+## Dose alarms and notification channels
+
+`notify/DoseAlarms.kt`: after every feed read, `publishFeed` saves the next 24 hours of timed doses
+(`upcomingDoseSlots`, pure) and arms system alarms for the earliest only; each firing arms the next.
+
+- **The feed is the authority.** An alarm runs the same `publishFeed` as `ReminderWorker`. Only when
+  that fails does it post `postDoseFallback`, which names nothing and has no "✓ Taken"; the next feed
+  read removes it. Never put a name in the saved slots.
+- **Never `loadSession` in an alarm.** Session reads cancel each other, so it would break an app that is
+  just opening. The alarm restores the family keys and reads only whose feed to ask for.
+- **Doses not sent yet.** Both paths hold back a reminder that the offline queue already covers, and
+  every dose write outside a screen (notice, widget, queue drain) ends in `pollForSession` or
+  `pollNow`, so the saved counts follow it.
+- **Two alarms per moment.** `setWindow` is held back in Doze and `setAndAllowWhileIdle` can be an hour
+  late outside it, so both are armed. No exact-alarm permission.
+- **Two looks per dose.** The server lists a dose on a five-minute tick, so a dose just added or just
+  after midnight may be missing at its own time; a second slot six minutes later reads the feed again.
+- **Ownership.** Saving slots and arming is one `ReminderPublication.commit`; `Reminders.cancelPolls`
+  cancels the alarms and the retirement drain clears the slots, so sign-out, a family switch and an
+  app lock leave nothing armed.
+- **Notices that are no longer due.** Each feed read takes down dose notices the feed no longer lists. A
+  sign-in cut off before its clean-up leaves `notices_to_clear`, written with the new credentials, and the
+  next start clears the notices before any action on them is accepted.
+- **Channels.** A feed row's channel comes only from `notificationChannelFor`. A new feed kind is added
+  there, and a new channel goes in `CHANNELS`, which is also what the app-lock shade sweep covers.
+
 ## Fast CGM ingest — how glucose actually arrives quickly
 
 A CGM reading every 5 minutes is useless behind a 15-minute poll. Two paths beat it, and the first
@@ -576,18 +602,23 @@ Code: `security/VaultCustody.kt`, `security/TnoCrypto.kt`, the sign-in block of
   unlock. The second step's unlock key lives five minutes (`PENDING_TWOFA_TTL_MS`).
 - **The account password is never sent.** A session opened by the OPAQUE sign-in or sign-up is
   marked (`VaultCustody.markZeroKnowledgeAccount`, cleared by `clearAll`). Then
-  `ReauthPasskeyState.send` refuses the eight password-confirmed forms, the other password forms
-  (change password, change email, two-factor setup/enable/disable/reissue, the step-up prompt's
-  password method, the held-reset cancel) refuse up front, and `ZeroKnowledgePasswordGuard`
-  (`data/Network.kt`) answers any request whose JSON carries `password` / `current_password` /
-  `new_password` with a local 409, so it never reaches the wire. All show
-  `ZERO_KNOWLEDGE_UNAVAILABLE`. A new password-bearing request needs no registration: the guard
-  reads the body.
-- **No in-app sign-up yet.** The server's sign-up finishes with an emailed code (`email_code` on
-  `/auth/opaque/register/finish`), which the app cannot enter, so "Create account" refuses before
-  anything is sent with `SIGNUP_UNAVAILABLE` (`ui/AuthScreens.kt`). `repo.opaqueRegister` and
-  `AccountPolicyOut.acceptance` (the server's consent versions, never constants) stay for when the
-  code step is built (tracked as an issue).
+  `OpaquePasswordProofInterceptor` (`data/Network.kt`, the first interceptor) turns any request
+  whose JSON carries `password` / `current_password` / `new_password` into the web's proof: it
+  runs `POST /auth/opaque/reauth/start` with the typed password on this device
+  (`security/OpaqueAccount.kt` `reauthProof`) and sends `opaque_ceremony_id` + `opaque_ke3` with
+  the password field emptied (dropped for `/auth/step-up` and the held-reset cancel). A wrong
+  password is caught on the device and answers as the server's 400 "current password is
+  incorrect". Change password (`repo.changeOpaquePassword`, `/auth/opaque/change-password/*`)
+  and change email (`repo.opaqueEmailChange`, with `opaque_rebind`) have their own flows; the
+  interceptor refuses their legacy bodies. An account with a Secret Key is refused with
+  `SECRET_KEY_UNAVAILABLE` (the app cannot ask for it yet). A new password-bearing request needs no
+  registration: the interceptor reads the body.
+- **Sign-up** is `ui/SignUpScreen.kt` (twin: web `pages/RegisterPage.tsx`, iOS
+  `Screens/SignUpScreen.swift`): the live `GET /auth/account-policy` (a closed server shows its
+  `signup_closed_message` and nothing else), `repo.startSignup` (keys and recovery phrase made on
+  the device), the emailed code when the start says `verification_required` (`finishSignup` with
+  `email_code`; a wrong code may be tried again, `signUpFailure` reads every refusal by
+  `detail.code`), then the recovery phrase shown once before `MainViewModel.signedUp`.
 - **Device-sync uploads carry no keys, and say so on the wire.** `ApiService.batch` /
   `batchDevice` take the marker `X-DossierMD-Background-Write: 1`
   (`Network.BACKGROUND_WRITE_HEADER`). The auth interceptor seals no `X-Vault-Grant` for a marked
@@ -792,4 +823,4 @@ comes only from the vault seed this device holds (`ownSafetyCode`). Tests: `Outw
 
 ### File safety
 
-File previews/saves use `ui/FileSafety.kt`, paired with TS/Swift goldens. `DocumentDownload.kt` stages one approved version before SAF and copies only that prepared file with its classified MIME/name; owner change, cancellation and picker dismissal clean it. PDFs open in canonical PdfRenderer previews; external ACTION_SEND is explicit. Never restore ACTION_VIEW as a default document/Inbox/reader action or export uploader-only pending bytes.
+File previews/saves use `ui/FileSafety.kt`, paired with TS/Swift goldens. `DocumentDownload.kt` stages one approved version before SAF and copies only that prepared file with its classified MIME/name; owner change, cancellation and picker dismissal clean it. PDFs and images open in the canonical `ui/DocumentPreview.kt` (PdfRenderer pages; an image refused by its header size before a bounded decode), and zoom full screen on `ui/ZoomableImage.kt`, the one zoomable surface, shared with the DICOM viewers; external ACTION_SEND is explicit. Never restore ACTION_VIEW as a default document/Inbox/reader action or export uploader-only pending bytes.

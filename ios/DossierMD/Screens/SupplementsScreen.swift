@@ -78,6 +78,7 @@ private struct RegimenScreenContent: View {
     }
 
     @State private var members: LoadState<[MemberDto]> = .loading
+    @State private var membersRetry = 0
     @State private var supplements: LoadState<[SupplementOut]> = .loading
     @State private var todayIntakes: LoadState<[SupplementIntakeOut]> = .loading
     // The other kind's regimens: the dose sheet logs either kind, so a dose of it logged from here
@@ -126,13 +127,13 @@ private struct RegimenScreenContent: View {
                 }
             } else {
                 ScreenColumn("Supplements") {
-                    ListState(state: members, empty: "Add a person first.") { (_: [MemberDto]) in
+                    ListState(state: members, empty: "Add a person first.", onRetry: { membersRetry += 1 }) { (_: [MemberDto]) in
                         CenteredLoader()
                     }
                 }
             }
         }
-        .loadTask(id: fid, into: $members) { [vm] in
+        .loadTask(id: "\(fid)|\(membersRetry)", into: $members) { [vm] in
             try await vm.repo.api.members(fid)
         }
     }
@@ -223,6 +224,7 @@ private struct RegimenScreenContent: View {
             ListState(
                 state: supplements,
                 empty: "No \(noun)s yet.",
+                onRetry: { refresh += 1 },
                 emptyContent: {
                     // First run: the skippable setup card. Once skipped/done (or for a read-only
                     // viewer) PageSetup shows the compact empty state below instead — never a
@@ -357,6 +359,8 @@ private struct RegimenScreenContent: View {
         .observeCaptures(repo, captures, "\(session.me.id)|\(fid)")
         .onAppear { doseLog.configure(session.me.id, fid) }
         .onChange(of: captures.confirmations) { _, _ in refresh += 1 }
+        // A saved change here (a new "Keep private" above all) must reach the waiting dose notices now.
+        .onChange(of: refresh) { _, _ in Reminders.pollNow() }
         .onChange(of: "\(session.me.id)|\(fid)|\(memberId)|\(todayIso)") { _, _ in projection = PendingProjection<SupplementIntakeOut>() }
         .onReceive(captures.$writes) { writes in doseLog.handoff(writes, Set((todayIntakes.value ?? []).map(\.id))) }
         .onChange(of: Set((todayIntakes.value ?? []).map(\.id))) { _, ids in doseLog.handoff(captureRead.writes, ids) }
@@ -491,10 +495,10 @@ private struct RegimenScreenContent: View {
         // Another person never SEES a retained "Log earlier" attempt: a switch hides every one of the
         // person left behind (any regimen) and returning restores them;
         // another unit or the session boundary erases them (CreateSubmitStore).
-        .retainsCreateSubmit(owner: formWriteOwner(repo, fid, memberId, "supplements/log", userId: session.me.id)) { _ in
+        .retainsCreateSubmit(owner: formWriteOwner(repo, fid, memberId, "supplements/log", userId: session.me.id), onShow: { _ in
             logEarlierTarget = nil
             stockTarget = nil
-        }
+        })
         .onReceive(NotificationCenter.default.publisher(for: TokenStore.sessionBoundaryChanged, object: repo.tokens).receive(on: DispatchQueue.main)) { _ in
             logEarlierTarget = nil
             stockTarget = nil
@@ -1417,11 +1421,14 @@ private struct MedChangeCard: View {
 
     @State private var refresh = 0
     @State private var logOpen = false
-    @State private var logSaving = false
-    @State private var logError: String? = nil
     @State private var analysis: LoadState<TriggerAnalysisOut> = .loading
     @StateObject private var captures = PendingCaptures()
     @ObservedObject private var offline = OfflineState.shared
+    /// ONE retained keyed attempt for the dose-change log PER PERSON, in the session's
+    /// CreateSubmitStore: Retry resends the frozen note and day under the same key, so a lost
+    /// answer can't log the change twice. TWIN: Android SupplementsScreen.kt MedChangeCard changeWrite.
+    @ObservedObject private var submitStore = CreateSubmitStore.shared
+    private var changeOwner: WriteOwner { formWriteOwner(repo, fid, memberId, "dose-change", userId: session.me.id) }
 
     init(repo: DossierMDRepository, session: Session, fid: String, memberId: String) {
         self.repo = repo
@@ -1440,7 +1447,7 @@ private struct MedChangeCard: View {
             CaptureRefusalNotice(writes: changes, familyId: fid, kinds: ["episode"])
             MutedText("Record a dose change to see how your sleep, mood, energy and heart rate followed.")
             if changes.contains(where: { $0.willReplay }) {
-                MutedText("Pending · \(offline.shortCircuit ? "Saved on this device — it will send when you're back online." : CAPTURE_RECEIPT)")
+                MutedText("Pending · \(offline.shortCircuit ? OFFLINE_RECEIPT : CAPTURE_RECEIPT)")
             }
             if canEdit(session) {
                 Button {
@@ -1492,52 +1499,59 @@ private struct MedChangeCard: View {
         // TWIN: Android SupplementsScreen.kt MedChangeCard acknowledgement-driven refresh.
         .observeCaptures(repo, captures, "\(session.me.id)|\(fid)|\(memberId)")
         .onChange(of: confirmations) { _, _ in refresh += 1 }
-        .sheet(isPresented: $logOpen, onDismiss: { logError = nil }) {
+        .sheet(isPresented: $logOpen) {
+            let owner = changeOwner
+            let write = submitStore[owner]
             DoseChangeDialog(
-                saving: logSaving,
-                error: logError,
-                onDismiss: { if !logSaving { logOpen = false } },
+                write: write,
+                onRetry: { if let snapshot = write.snapshot { sendChange(snapshot) } },
+                onStartNewAfterReview: { submitStore[owner].startNewAfterReview() },
+                onDismiss: { if !write.saving { logOpen = false; if write.snapshot == nil { submitStore.clear(owner) } } },
                 onSave: { notes, date in
-                    guard !logSaving else { return }
-                    logSaving = true
-                    logError = nil
-                    // Captured offline like every other episode: a dose
-                    // change is exactly the note made away from a desk. It used to close first and
-                    // `try?` the raw create, so an offline or refused save vanished unsaid. The sheet
-                    // closes only once the log is saved or captured; the repository toasts the offline
-                    // case. TWIN: Android SupplementsScreen.kt MedChangeCard's DoseChangeDialog onSave.
-                    Task {
-                        do {
-                            let outcome = try await repo.logEpisode(
-                                fid,
-                                EpisodeCreate(
-                                    member_id: memberId,
-                                    started_at: "\(date)T09:00:00Z",
-                                    kind: "dose_change",
-                                    notes: notes
-                                )
-                            )
-                            logOpen = false
-                            // Captures refresh when their acknowledgement arrives above.
-                            if outcome == .SYNCED { refresh += 1 }
-                        } catch {
-                            logError = friendlyWriteError(error, "Could not save the dose change.")
-                        }
-                        logSaving = false
-                    }
+                    guard !write.editsLocked else { return }
+                    let body = EpisodeCreate(member_id: memberId, started_at: "\(date)T09:00:00Z", kind: "dose_change", notes: notes)
+                    do { sendChange(try formWriteSnapshot(body, owner: owner, submit: write)) }
+                    catch { submitStore[owner].end(formWriteFailureMessage(error, "Could not save the dose change.")) }
                 }
             )
         }
+        .retainsCreateSubmit(owner: changeOwner)
     }
+
+    /// The ONE sender for Save and Retry. Captured offline like every other episode: a dose change
+    /// is exactly the note made away from a desk. The sheet closes only once the log is saved or
+    /// captured; the repository toasts the offline case. TWIN: Android SupplementsScreen.kt
+    /// MedChangeCard's DoseChangeDialog onSave.
+    private var sendChange: (WriteSnapshot) -> Void { { proposal in
+        guard formWriteCurrent(proposal, repo: repo) else { return }
+        var submit = submitStore[proposal.owner]
+        let begun = submit.begin(snapshot: proposal)
+        submitStore[proposal.owner] = submit
+        guard let frozen = begun else { return }
+        let attempt = submit.attempt
+        Task { @MainActor in
+            let result = await runFormWrite(snapshot: frozen) { snapshot in
+                try await repo.logEpisode(snapshot.owner.familyId, try snapshot.decoded(EpisodeCreate.self), idempotencyKey: snapshot.key)
+            }
+            guard formWriteCurrent(frozen, repo: repo), submitStore.settle(frozen, attempt: attempt, result) else { return }
+            if let outcome = result.outcome {
+                logOpen = false
+                // Captures refresh when their acknowledgement arrives above.
+                if outcome == .SYNCED { refresh += 1 }
+            }
+        }
+    } }
 }
 
 /// Log-a-dose-change form. TWIN: web `DoseChangeDialog` in components/MedChangeCard.tsx.
 private struct DoseChangeDialog: View {
-    let saving: Bool
-    /// Why the last save failed; the sheet stays open with the typed change intact.
-    let error: String?
+    /// The keyed attempt: while it is unresolved the typed change stays locked, and Retry resends it.
+    let write: CreateSubmit
+    let onRetry: () -> Void
+    let onStartNewAfterReview: () -> Void
     let onDismiss: () -> Void
     let onSave: (_ notes: String, _ date: String) -> Void
+    private var saving: Bool { write.saving }
 
     @State private var med = ""
     @State private var from = ""
@@ -1545,13 +1559,15 @@ private struct DoseChangeDialog: View {
     @State private var date = today()
 
     init(
-        saving: Bool,
-        error: String?,
+        write: CreateSubmit,
+        onRetry: @escaping () -> Void,
+        onStartNewAfterReview: @escaping () -> Void,
         onDismiss: @escaping () -> Void,
         onSave: @escaping (_ notes: String, _ date: String) -> Void
     ) {
-        self.saving = saving
-        self.error = error
+        self.write = write
+        self.onRetry = onRetry
+        self.onStartNewAfterReview = onStartNewAfterReview
         self.onDismiss = onDismiss
         self.onSave = onSave
     }
@@ -1561,7 +1577,6 @@ private struct DoseChangeDialog: View {
             ScrollView {
                 ContentColumn {
                     VStack(alignment: .leading, spacing: 12) {
-                        if let error { WriteErrorText(message: error) }
                         Field("Medication", text: $med, placeholder: "e.g. Sertraline")
                         HStack(spacing: 12) {
                             Field("From", text: $from, placeholder: "50 mg")
@@ -1570,6 +1585,7 @@ private struct DoseChangeDialog: View {
                         DateField("Date of change", value: date) { date = $0 }
                     }
                     .padding(16)
+                    .disabled(write.editsLocked)
                 }
             }
             .background(Color.brandBackground)
@@ -1590,11 +1606,23 @@ private struct DoseChangeDialog: View {
                         onSave(notes.isEmpty ? "Dose change" : notes, date)
                     }
                     .fontWeight(.semibold)
-                    .disabled(saving || med.trimmingCharacters(in: .whitespaces).isEmpty)
+                    .disabled(write.editsLocked || med.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
             }
         }
-        .interactiveDismissDisabled(saving)
+        .safeAreaInset(edge: .bottom) {
+            FormActionMessage(error: write.error,
+                onRetry: write.canRetry ? onRetry : nil,
+                retryEnabled: !write.saving, failureRevision: write.failureRevision,
+                onStartNewAfterReview: write.phase == .PARKED ? onStartNewAfterReview : nil)
+        }
+        // A form reopened over an unresolved attempt shows exactly what was sent.
+        .onAppear {
+            if let sent = try? write.snapshot?.decoded(EpisodeCreate.self) {
+                med = sent.notes ?? ""; from = ""; to = ""; date = String(sent.started_at.prefix(10))
+            }
+        }
+        .interactiveDismissDisabled(saving || write.snapshot != nil)
         .presentationDetents([.medium, .large])
     }
 }

@@ -3,6 +3,7 @@ parsing, and the factor services bound every WebAuthn byte field again before ve
 
 from __future__ import annotations
 
+import unicodedata
 from datetime import datetime
 from typing import Annotated, Any, Literal
 from uuid import UUID
@@ -18,7 +19,7 @@ ENROLLMENT_REQUIRED_MESSAGE = (
 
 
 class AdminChallengeOut(BaseModel):
-    """A single-use, 300-second operator WebAuthn challenge (sign-in or enrollment)."""
+    """A single-use operator WebAuthn challenge, 300 seconds at most."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -55,6 +56,36 @@ class AdminFactorCompleteRequest(BaseModel):
     credential: dict[str, Any]
 
 
+class AdminPasswordChangeRequest(BaseModel):
+    """The new password's length and strength are the password policy's (422 with its text)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    current_password: str = Field(min_length=1, max_length=1024)
+    new_password: str = Field(min_length=1, max_length=1024)
+
+
+def _passkey_label(value: str) -> str:
+    value = value.strip()
+    # Not ``isprintable``: that refuses a no-break space and the joiner inside many emoji.
+    if not value or any(unicodedata.category(char) in {"Cc", "Zl", "Zp"} for char in value):
+        raise ValueError("enter a name without line breaks or control characters")
+    return value
+
+
+class AdminPasskeyCompleteRequest(AdminFactorCompleteRequest):
+    label: Annotated[str, Field(max_length=64), AfterValidator(_passkey_label)]
+
+
+class AdminPasskeyOut(BaseModel):
+    """One of the operator's own passkeys; never its credential ID or public key."""
+
+    id: UUID
+    label: str
+    created_at: datetime
+    last_used_at: datetime | None
+
+
 class AdminEnrollmentOptionsRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -68,7 +99,15 @@ class AdminSecurityNoticeOut(BaseModel):
     """One of the operator's own security notices: fixed kind and time, no PHI."""
 
     id: UUID
-    kind: Literal["signin", "refresh_reuse", "factor_reset", "role_change"]
+    kind: Literal[
+        "signin",
+        "refresh_reuse",
+        "factor_reset",
+        "role_change",
+        "password_change",
+        "passkey_added",
+        "passkey_removed",
+    ]
     created_at: datetime
 
 
@@ -80,6 +119,9 @@ _CORE_STEP_UP_PURPOSES = (
     "destructive",
     "security_response",
     "patient_erase",
+    "own_password",
+    "own_passkey_add",
+    "own_passkey_remove",
 )
 ACCEPTED_STEP_UP_PURPOSES = frozenset(
     (

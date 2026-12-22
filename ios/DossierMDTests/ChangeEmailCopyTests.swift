@@ -51,7 +51,7 @@ final class ChangeEmailCopyTests: XCTestCase {
                 "queuedEntryCount()",
                 "queuedCount: queued",
                 ".interactiveDismissDisabled(busy)",
-                "Button(\"Cancel\", action: onDismiss)\n                            .disabled(busy)",
+                "Button(\"Cancel\") { ownerCode.clear(); onDismiss() }\n                            .disabled(busy)",
             ],
         ]
         for (name, needed) in calls {

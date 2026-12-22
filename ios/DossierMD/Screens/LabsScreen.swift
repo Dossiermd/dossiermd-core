@@ -76,7 +76,8 @@ struct LabsScreen: View {
 
             ListState(
                 state: panels,
-                empty: memberId.isEmpty ? "Add a person first." : "No test results yet for this person."
+                empty: memberId.isEmpty ? "Add a person first." : "No test results yet for this person.",
+                onRetry: { refresh += 1 }
             ) { list in
                 let observed: [String] = {
                     var keys: [String] = []
@@ -774,6 +775,8 @@ private struct LabRow {
     var refSource: String? = nil
     /// The "Flag on the report" choice; nil = Not marked. Sent as `flag`.
     var reportFlag: String? = nil
+    /// A review row only: the report prints a range or flag the parser couldn't read.
+    var rangeUnread = false
 
     /// A number row has a range when either bound parses; a text row when it has an expected text.
     var hasRange: Bool {
@@ -789,6 +792,7 @@ private struct LabRow {
         var next = self
         next.refLow = nextLow; next.refHigh = nextHigh; next.refText = nextText
         next.refSource = "user"
+        next.rangeUnread = false
         return next
     }
 
@@ -905,6 +909,9 @@ let LAB_DISCLAIMER =
 
 /// The report-flag choices after a leading "Not marked" (= nil), labelled by `flagLabel`.
 let REPORT_FLAG_OPTIONS: [String] = ["low", "high", "critical_low", "critical_high", "abnormal"]
+
+/// On a review row whose range or flag the parser couldn't read, until the person edits either.
+let RANGE_UNREAD_NOTE = "We couldn't read this line in full. Check the value, unit, range and flag against the report."
 
 /// " (suggested)" after a suggested range; a report's, a typed or an unknown source shows nothing.
 func refSourceSuffix(_ source: String?) -> String {
@@ -1146,7 +1153,9 @@ struct AddLabPanelDialog: View {
                 let a = map[r.analyte]
                 // Printed bounds win whole; the catalogue (converted) fills only an unprinted range.
                 let reported = r.unit ?? a?.unit
-                let suggested = a.flatMap { suggestedRangeIn(r.analyte, $0.ref_low, $0.ref_high, $0.unit, reported) }
+                // A report range we couldn't read stays blank: ours could call the value normal against it.
+                let suggested = r.range_unread == true
+                    ? nil : a.flatMap { suggestedRangeIn(r.analyte, $0.ref_low, $0.ref_high, $0.unit, reported) }
                 let range = seedRange(r.ref_low, r.ref_high, suggested?.low, suggested?.high)
                 return LabRow(
                     key: a != nil ? r.analyte : "",
@@ -1157,7 +1166,9 @@ struct AddLabPanelDialog: View {
                     refHigh: range.high.map { formatDecimalInput($0, keepDecimalZero: true) } ?? "",
                     loinc: a?.loinc,
                     custom: a == nil,
-                    refSource: range.source
+                    refSource: range.source,
+                    reportFlag: r.report_flag.flatMap { REPORT_FLAG_OPTIONS.contains($0) ? $0 : nil },
+                    rangeUnread: r.range_unread == true
                 )
             }
         } else if catalog != nil {
@@ -1365,7 +1376,7 @@ struct AddLabPanelDialog: View {
                             LabRowEditor(
                                 row: r,
                                 catalogEntry: r.key.isEmpty ? nil : analyteMap[r.key],
-                                onChange: { rows[i] = $0 },
+                                onChange: { edit in if rows.indices.contains(i) { rows[i] = edit(rows[i]) } },
                                 onRemove: { rows.remove(at: i) }
                             )
                         }
@@ -1428,8 +1439,12 @@ struct AddLabPanelDialog: View {
         .retainsCreateSubmit(owner: writeOwner, row: submitRow, onShow: { restored in
             if let restored { reseed(from: restored) } else { resetCreateFields() }
         }, onAppearRestored: { reseed(from: $0) })
-        .onReceive(NotificationCenter.default.publisher(for: TokenStore.sessionBoundaryChanged, object: repo?.tokens).receive(on: DispatchQueue.main)) { _ in
-            resetCreateFields(); isPresented?.wrappedValue = false
+        // Handled as posted when on main, not re-queued: the same post clears CreateSubmitStore,
+        // which this form observes, and the re-render that follows resubscribed and dropped a
+        // queued delivery (the form stayed open with the old entries).
+        .onReceive(NotificationCenter.default.publisher(for: TokenStore.sessionBoundaryChanged, object: repo?.tokens)) { _ in
+            let close = { resetCreateFields(); isPresented?.wrappedValue = false }
+            if Thread.isMainThread { close() } else { DispatchQueue.main.async(execute: close) }
         }
         .task(id: familyId) {
             guard !editing, let repo, !familyId.isEmpty else { return }
@@ -1451,31 +1466,38 @@ private struct LabRowEditor: View {
     let row: LabRow
     /// The row's catalogue entry, which a still-suggested range is re-stated from on a unit edit.
     let catalogEntry: AnalyteCatalogEntry?
-    let onChange: (LabRow) -> Void
+    /// Applies an edit to the row as it is NOW: a field's binding can outlive the render it was
+    /// made in, and writing back that render's whole row would undo a quicker edit to another field.
+    let onChange: (@escaping (LabRow) -> LabRow) -> Void
     let onRemove: () -> Void
 
     private func bind(_ get: @escaping (LabRow) -> String, _ set: @escaping (inout LabRow, String) -> Void) -> Binding<String> {
         Binding(
             get: { get(row) },
             set: { text in
-                var r = row
-                set(&r, text)
-                onChange(r)
+                onChange { current in
+                    var r = current
+                    set(&r, text)
+                    return r
+                }
             }
         )
     }
 
     /// The range fields: any change makes the range the person's own (`LabRow.withRange`).
     private func rangeBinding(_ get: @escaping (LabRow) -> String, _ edit: @escaping (LabRow, String) -> LabRow) -> Binding<String> {
-        Binding(get: { get(row) }, set: { onChange(edit(row, $0)) })
+        Binding(get: { get(row) }, set: { text in onChange { edit($0, text) } })
     }
 
     /// "Flag on the report": "" stands for Not marked (nil) so the menu needs no optional tags.
     private var reportFlagBinding: Binding<String> {
         Binding(get: { row.reportFlag ?? "" }, set: { choice in
-            var r = row
-            r.reportFlag = choice.isEmpty ? nil : choice
-            onChange(r)
+            onChange { current in
+                var r = current
+                r.reportFlag = choice.isEmpty ? nil : choice
+                r.rangeUnread = false
+                return r
+            }
         })
     }
 
@@ -1536,7 +1558,7 @@ private struct LabRowEditor: View {
                     DecimalField("Value", text: bind({ $0.value }, { $0.value = $1 }),
                         error: valueError, showHint: false) { _, _ in }
                         .accessibilityHint(valueError.map { "\(DECIMAL_HINT) \($0)" } ?? DECIMAL_HINT)
-                    Field("Unit", text: Binding(get: { row.unit }, set: { onChange(row.withUnit($0, catalogEntry)) }))
+                    Field("Unit", text: Binding(get: { row.unit }, set: { text in onChange { $0.withUnit(text, catalogEntry) } }))
                 }
                 HStack(spacing: 8) {
                     DecimalField("Ref. low", text: rangeBinding({ $0.refLow }, { $0.withRange(low: $1) }),
@@ -1549,6 +1571,9 @@ private struct LabRowEditor: View {
                 // One visible hint per numeric row, associated with each field above.
                 // Twins: web AddLabPanelDialog.tsx ↔ Android ui/LabsScreen.kt.
                 Text(DECIMAL_HINT).font(.caption).foregroundStyle(Color.brandMutedFg).accessibilityHidden(true)
+            }
+            if row.rangeUnread {
+                Text(RANGE_UNREAD_NOTE).font(.caption)
             }
             // TWIN: web AddLabPanelDialog's select ↔ Android ReportFlagChoice. A menu picker outside
             // a Form shows only its value, so the visible label is its own (hidden) text; VoiceOver

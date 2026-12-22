@@ -218,6 +218,7 @@ struct TreatmentScreen: View {
             ListState(
                 state: cycles,
                 empty: "",
+                onRetry: { refresh += 1 },
                 emptyContent: {
                     BlurredPreview(
                         title: "No treatments tracked",
@@ -757,6 +758,3 @@ struct TreatmentsPersonSection: View {
     }
 }
 
-private extension String {
-    var trimmed: String { trimmingCharacters(in: .whitespacesAndNewlines) }
-}

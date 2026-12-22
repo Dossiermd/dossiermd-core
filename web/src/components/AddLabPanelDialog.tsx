@@ -34,6 +34,7 @@ import {
   type RefSource,
   REPORT_FLAG_LABEL,
   REPORT_FLAG_NOT_MARKED,
+  RANGE_UNREAD_NOTE,
   REPORT_FLAG_OPTIONS,
   rowFlag,
   seedRange,
@@ -77,6 +78,9 @@ interface Row {
   /** The flag printed on the report, recorded by the person; null = "Not marked".
    *  Sent as `flag`. TWIN: Android/iOS AddLabPanelDialog row `reportFlag`. */
   reportFlag: ResultFlag | null;
+  /** A review row only: the report prints a range or flag the parser couldn't read. Any edit to
+   *  either clears it. TWIN: Android/iOS row `rangeUnread`. */
+  rangeUnread: boolean;
 }
 
 const emptyRow = (kind: Row["kind"] = "number"): Row => ({
@@ -93,6 +97,7 @@ const emptyRow = (kind: Row["kind"] = "number"): Row => ({
   originalAnalyte: "",
   refSource: null,
   reportFlag: null,
+  rangeUnread: false,
 });
 
 /** A stored report flag outside the dialog's choices (`normal`/`indeterminate`, only a raw API
@@ -262,6 +267,7 @@ export function AddLabPanelDialog({
           originalAnalyte: r.analyte,
           refSource: r.ref_source ?? null,
           reportFlag: reportFlagChoice(r.report_flag),
+          rangeUnread: false,
         };
       }),
     );
@@ -279,7 +285,8 @@ export function AddLabPanelDialog({
       seed.results.length === 0 ? [emptyRow()] : seed.results.map((r) => {
         const known = analyteMap[r.analyte];
         const unit = r.unit ?? known?.unit ?? "";
-        const suggested = known
+        // A report range we couldn't read stays blank: ours could call the value normal against it.
+        const suggested = known && !r.range_unread
           ? suggestedRangeIn(r.analyte, known.ref_low, known.ref_high, known.unit, unit)
           : null;
         // Printed bounds win whole; the catalogue fills only a row with nothing printed.
@@ -295,6 +302,8 @@ export function AddLabPanelDialog({
           refHigh: range.high != null ? formatDecimalInput(range.high) : "",
           custom: !known,
           refSource: range.source,
+          reportFlag: reportFlagChoice(r.report_flag),
+          rangeUnread: r.range_unread,
         };
       }),
     );
@@ -447,7 +456,7 @@ export function AddLabPanelDialog({
       {controlledOpen === undefined && (
         <DialogTrigger asChild>
           {trigger ?? (
-            <Button size="sm" variant="outline">
+            <Button size="sm" className="h-auto flex-wrap whitespace-normal py-1" variant="outline">
               <FlaskConical /> Add results
             </Button>
           )}
@@ -569,7 +578,7 @@ export function AddLabPanelDialog({
                           showHint={false} hintId={`${decimalHintId}-${i}`}
                           placeholder="lo"
                           value={r.refLow}
-                          onChange={(raw) => updateRow(i, { refLow: raw, refSource: "user" })}
+                          onChange={(raw) => updateRow(i, { refLow: raw, refSource: "user", rangeUnread: false })}
                           error={numberError(r.refLow, refLow)}
                         />
                         <DecimalInput
@@ -577,13 +586,16 @@ export function AddLabPanelDialog({
                           showHint={false} hintId={`${decimalHintId}-${i}`}
                           placeholder="hi"
                           value={r.refHigh}
-                          onChange={(raw) => updateRow(i, { refHigh: raw, refSource: "user" })}
+                          onChange={(raw) => updateRow(i, { refHigh: raw, refSource: "user", rangeUnread: false })}
                           error={numberError(r.refHigh, refHigh)}
                         />
                       </div>
                       {/* One hint per numeric row; twins: Android/iOS LabsScreen. */}
                       <p id={`${decimalHintId}-${i}`} className="col-span-2 text-xs text-muted-foreground">{DECIMAL_HINT}</p>
                       </>
+                      )}
+                      {r.rangeUnread && (
+                        <p className="col-span-2 text-xs text-foreground">{RANGE_UNREAD_NOTE}</p>
                       )}
                       {/* The report's own flag: "critical" comes only from
                           here. The visible label is the shared copy; the accessible name adds the
@@ -594,7 +606,7 @@ export function AddLabPanelDialog({
                           id={`lab-report-flag-${i}`}
                           aria-label={`${r.label || "Analyte"}: ${REPORT_FLAG_LABEL}`}
                           value={r.reportFlag ?? ""}
-                          onChange={(e) => updateRow(i, { reportFlag: reportFlagChoice(e.target.value as ResultFlag) })}
+                          onChange={(e) => updateRow(i, { reportFlag: reportFlagChoice(e.target.value as ResultFlag), rangeUnread: false })}
                         >
                           <option value="">{REPORT_FLAG_NOT_MARKED}</option>
                           {REPORT_FLAG_OPTIONS.map((f) => (

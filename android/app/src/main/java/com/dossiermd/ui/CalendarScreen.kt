@@ -268,6 +268,7 @@ fun RemindersScreen(repo: DossierMDRepository, session: Session, onChanged: () -
         title = "Reminders", reminderLayout = true, todayDate = todayDate,
         intro = "Doses, readings and planned care",
         topContent = { events, members, _, selection, authorizationGeneration, onAuthorizationError ->
+            NotificationsOffBanner()
             val person = quickAddPerson(members, ActivePerson.memberId, session.selfMemberId)
             if (canEdit(session) && person != null) {
                 onOpenCalendar?.let { open -> TextButton(onClick = { open(person.id) }) {
@@ -780,7 +781,8 @@ private fun EventAgendaContent(
             // Each target retains its own attempt and draft above the conditional detail pane.
             // Only acknowledgement retires it, so the next occurrence gets a fresh key.
             val resolve: (String) -> Unit = { status ->
-                detailWrite.runKeyed(repo, fid, event.id, "events/${event.id}/resolve", EventResolve(status),
+                draft.event = event
+                detailWrite.runKeyed(repo, fid, event.id, "events/${event.id}/resolve", EventResolve(status, event.scheduled_for),
                     write = { frozen -> repo.api.resolveEvent(frozen.owner.familyId, frozen.owner.subjectId, frozen.requestBody(), frozen.key) },
                     onSuccess = { clearExactSelection(); detailDrafts.remove(event.id); bump() })
             }
@@ -796,6 +798,7 @@ private fun EventAgendaContent(
             }
             val reschedule: (String) -> Unit = { date ->
                 // Clone the same details onto a new date (mirrors the web reschedule).
+                draft.event = event
                 detailWrite.runKeyed(repo, fid, event.member_id, "events", rescheduledEventCreate(event, date),
                     write = { frozen -> repo.api.createEvent(frozen.owner.familyId, frozen.requestBody(), frozen.key) },
                     onSuccess = { clearExactSelection(); detailDrafts.remove(event.id); bump() })
@@ -812,6 +815,7 @@ private fun EventAgendaContent(
                     onEdit = edit,
                     onDelete = delete,
                     onReschedule = reschedule,
+                    onReviewed = { bump() },
                     onDismiss = { if (!mutating) clearExactSelection() },
                 )
             } else {
@@ -827,6 +831,7 @@ private fun EventAgendaContent(
                         onEdit = edit,
                         onDelete = delete,
                         onReschedule = reschedule,
+                        onReviewed = { bump() },
                     )
                 }
             }
@@ -895,11 +900,13 @@ private fun EventGroup(
 ) {
     if (events.isEmpty()) return
     if (!calendarLayout) {
+        val blocked = rememberBlockedReminders()
         SectionCard(title) {
             events.forEach { e ->
+                val off = if (e.event_type == "supplement") blocked.doses else blocked.others
                 RowItem(
                     title = LocalRegimenEventDisplay.current(e).title,
-                    subtitle = listOfNotNull(if (LocalRegimenEventDisplay.current(e).keptPrivate) "Kept private" else null, eventStatusLabel(e.status), e.event_type.replaceFirstChar { it.uppercase() }, fmtDate(e.scheduled_for), e.scheduled_time?.let { raw -> fmtTime(raw) })
+                    subtitle = listOfNotNull(if (LocalRegimenEventDisplay.current(e).keptPrivate) "Kept private" else null, if (off && e.status == "scheduled") REMINDER_BLOCKED else eventStatusLabel(e.status), e.event_type.replaceFirstChar { it.uppercase() }, fmtDate(e.scheduled_for), e.scheduled_time?.let { raw -> fmtTime(raw) })
                         .joinToString(" · "),
                     onClick = { onOpen(e) },
                     selected = if (selectionEnabled) e.id == selectedEventId else null,

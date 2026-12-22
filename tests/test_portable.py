@@ -1779,6 +1779,7 @@ async def test_supplement_schedule_round_trips_and_rearms_reminders(client, priv
     from app.models.schedule import CalendarEvent
     from app.models.supplement import SupplementIntake
     from app.security.principal import Principal
+    from app.security.rotation import _is_private_slot
 
     token, unit_id, self_id = await _ctx(client, "sched-src@example.com")
     h = _auth(token)
@@ -1812,7 +1813,7 @@ async def test_supplement_schedule_round_trips_and_rearms_reminders(client, priv
     logged = await client.post(
         f"/families/{unit_id}/supplements/{sid}/log",
         headers=h,
-        json={"taken_on": "2026-09-07", "taken_at": "2026-09-07T07:00:00Z"},
+        json={"taken_on": "2026-09-07", "taken_at": "2026-09-07T07:00:00Z", "dose": "2.5 mg"},
     )
     assert logged.status_code == 201, logged.text
     stopped = await client.post(
@@ -1857,9 +1858,11 @@ async def test_supplement_schedule_round_trips_and_rearms_reminders(client, priv
     assert exported["dose"] == 7.5 and exported["dose_unit"] == "mg"
     with zipfile.ZipFile(io.BytesIO(archive)) as zipped:
         intakes = json.loads(zipped.read("data/supplement_intakes.json"))
-        assert [(i["id"], i["supplement_id"], i["taken_on"]) for i in intakes] == [
-            (logged.json()["id"], sid, "2026-09-07")
+        assert [(i["id"], i["supplement_id"], i["taken_on"], i["dose"]) for i in intakes] == [
+            (logged.json()["id"], sid, "2026-09-07", "2.5 mg")
         ]
+        # Which reminder a dose answered is internal: an import re-creates its reminders.
+        assert all("reminder_event_id" not in i and "reminder_on" not in i for i in intakes)
         assert all(
             e.get("supplement_id") is None for e in json.loads(zipped.read("data/events.json"))
         )
@@ -1900,6 +1903,16 @@ async def test_supplement_schedule_round_trips_and_rearms_reminders(client, priv
         assert str(intake.id) != logged.json()["id"]
         assert str(intake.member_id) == letrozole["member_id"]
         assert intake.taken_on == datetime.date(2026, 9, 7)
+        # The recorded dose is re-encrypted under the new intake, in its regimen's slot.
+        assert intake.dose_ciphertext is not None
+        assert _is_private_slot(intake.dose_ciphertext) is private
+    listed = await client.get(
+        f"/families/{unit2}/supplement-intakes",
+        params={"supplement_id": letrozole["id"]},
+        headers=h2,
+    )
+    assert listed.status_code == 200, listed.text
+    assert [i["dose"] for i in listed.json()] == ["2.5 mg"]
     live_events = await client.get(f"/families/{unit2}/events", headers=h2)
     assert live_events.status_code == 200, live_events.text
     titles = {e["title"] for e in live_events.json() if e["supplement_id"] == letrozole["id"]}
@@ -3029,3 +3042,27 @@ async def test_family_names_are_bounded_on_every_entry(client):
         headers=_auth(token),
     )
     assert created.status_code == 422, created.text
+
+
+def test_readme_contents_counts_lab_panels():
+    from app.export.portable import _render_readme
+
+    readme = _render_readme(
+        {
+            "family": {"name": "Example"},
+            "created_at": "2026-12-21",
+            "format": "dossiermd.archive.v1",
+            "schema_version": 1,
+            "counts": {
+                "members": 1,
+                "relationships": 0,
+                "records": 0,
+                "measurements": 4,
+                "lab_panels": 3,
+                "events": 0,
+                "documents": 0,
+                "photos": 0,
+            },
+        }
+    )
+    assert "- 4 measurements, 3 lab panels\n" in readme

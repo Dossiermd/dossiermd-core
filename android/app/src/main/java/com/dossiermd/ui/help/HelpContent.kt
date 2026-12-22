@@ -2042,7 +2042,8 @@ private val careAdmin = listOf(
             Block.Para(
                 "Data quality shows gaps in your records: the most recent entry per person per domain, documents " +
                     "stuck or failed in parsing, overdue calendar events, and people missing a sex or birth year (which " +
-                    "screening and growth features rely on).",
+                    "screening and growth features rely on). It also lists dates of birth or passing that can't be right, " +
+                    "and anyone recorded as their own ancestor.",
             ),
             Block.Callout(
                 CalloutKind.NOTE,
@@ -2081,20 +2082,30 @@ private val sharing = listOf(
         slug = "connect-families",
         category = "sharing",
         title = "Connect with another family",
-        summary = "Link two separate families through two-sided consent — without ever sharing keys.",
+        summary = "Link two separate families through two-sided consent so you can build a shared health tree without ever sharing keys.",
         keywords = listOf("connect", "connection", "relative", "family", "request", "consent", "link units"),
         body = listOf(
             Block.Para(
                 "Your family and a relative's family are separate, independently encrypted units. Connecting " +
                     "them lets you build a combined family tree and, optionally, exchange hereditary awareness — but " +
-                    "the two families never share encryption keys. Nobody can read the other family's records just " +
+                    "the two families never share encryption keys. Nobody can read the other family's health records just " +
                     "because you are connected.",
+            ),
+            Block.Heading("What connecting shows"),
+            Block.Para(
+                "Connecting shares no health records. Once the request is accepted, owners and admins in each " +
+                    "family can see the other family's list of people — names, sex, birth year, whether they have " +
+                    "died, and who holds the account — so relatives can be matched. Either family can disconnect " +
+                    "later, but what has already been seen can't be taken back.",
             ),
             // Connection-code lifecycle/share copy: shared/src/help/content/sharing.tsx ↔
             // iOS Help/HelpContentB.swift; frozen share sentence: connection_codes_v1.json.
             Block.Heading("How to connect"),
             Block.Para(
-                "An owner or admin can create a connection code on the Connections page. It expires after 30 days. Replacing it or stopping sharing makes it stop working immediately. Existing connections and requests stay in place. Share this code with a relative. It lets them request a connection. You still choose whether to accept.",
+                "An owner or admin can create a connection code on the Connections page. It expires after 30 days. Replacing it or stopping sharing makes it stop working immediately. Existing connections and requests stay in place.",
+            ),
+            Block.Para(
+                "Share this code with a relative. It lets them request a connection. You still choose whether to accept.",
             ),
             Block.Steps(
                 listOf(
@@ -2110,8 +2121,10 @@ private val sharing = listOf(
                     "link relatives across families so the shared tree can appear.",
             ),
             Block.Para(
-                "Either side can revoke a connection at any time. Revoking is also where you decide what happens " +
-                    "to anything you previously shared.",
+                "Either side can disconnect at any time. You choose, separately, whether their people stay in " +
+                    "your tree and whether to take back the records you shared with them; records they shared with " +
+                    "you stay until they take them back. Any emergency access between the two families ends in both " +
+                    "directions.",
             ),
             Block.Action("Open Connections", HelpRoutes.CONNECTIONS),
         ),
@@ -2120,13 +2133,26 @@ private val sharing = listOf(
         slug = "link-relatives",
         category = "sharing",
         title = "Link relatives across families",
-        summary = "Confirm which person in your tree is the same person in theirs so the combined tree appears.",
+        summary = "Once connected, confirm which person in your tree is the same person in theirs so the combined family tree appears.",
         keywords = listOf("link", "relative", "member link", "tree", "identity", "confirm", "match"),
         body = listOf(
             Block.Para(
                 "After two families are connected, you tell the app which people are the same person across both " +
                     "trees. For example, your \"Brother\" entry and your brother's own \"self\" entry in his family " +
                     "are one and the same. This is what merges the two trees into one shared view.",
+            ),
+            Block.Heading("What linking shows"),
+            Block.Para(
+                "While your families are linked, your family tree shows everyone in their family — names, sex, " +
+                    "birth year, whether they've died and how they're related — and everyone with access to their " +
+                    "family sees everyone in yours. From families linked only through them, you see just the close " +
+                    "blood relatives of people in your family, and families that their family is linked with, now or " +
+                    "later, see the people in yours who are their close blood relatives. After linking, a condition " +
+                    "recorded for someone can be shared automatically with a linked family that holds a blood " +
+                    "relative of theirs. By default this covers only hereditary conditions and only a parent, " +
+                    "child or sibling; the recording family's sharing settings can turn it off, or extend it to " +
+                    "more distant relatives and to other records. Records marked private are never shared. Very " +
+                    "large networks show the closest linked families first.",
             ),
             Block.Heading("Linking is two-sided"),
             Block.Steps(

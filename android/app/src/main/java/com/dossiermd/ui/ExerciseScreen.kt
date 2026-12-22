@@ -6,6 +6,13 @@ import kotlinx.coroutines.ensureActive
 
 import com.dossiermd.ui.design.ConfirmDialog
 import com.dossiermd.ui.design.FormDialog
+import com.dossiermd.ui.design.ReadFact
+import com.dossiermd.ui.design.ReadFactSection
+import com.dossiermd.ui.design.SectionReadError
+import com.dossiermd.ui.design.allKnown
+import com.dossiermd.ui.design.orThrow
+import com.dossiermd.ui.design.readFact
+import com.dossiermd.ui.design.sectionReadError
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -169,6 +176,7 @@ fun ExerciseScreen(
     }
 
     val members by load(fid) { repo.api.members(fid) }
+    // Read-safe: people's names and the picker; a failed roster only drops names.
     val memberList = members?.getOrNull().orEmpty()
     // A person from a LINKED unit carries no exercise data in this unit. The shell's person chip
     // offers them all the same, so falling back to this unit's own person keeps the hub usable
@@ -196,6 +204,7 @@ fun ExerciseScreen(
         return
     }
 
+    val nameOf = { id: String -> localMembers.firstOrNull { it.id == id }?.display_name }
     // Twin: iOS ExerciseScreen.createOnly. Keep mounted reads/drafts across connectivity changes;
     // an offline-first screen promotes explicitly, after its capture has been closed.
     var createOnly by rememberSaveable(session.me.id, fid, memberId) { mutableStateOf(OfflineState.offline) }
@@ -208,7 +217,7 @@ fun ExerciseScreen(
                 ) { Text("Show history") }
                 if (editable && view == "cardio") {
                     ExpandSection("Record a run or ride", open = true) {
-                        GpsRecorderCard(repo, fid, memberId) {}
+                        GpsRecorderCard(repo, fid, memberId, nameOf) {}
                     }
                 }
                 OfflineWorkoutEntry(
@@ -228,6 +237,14 @@ fun ExerciseScreen(
     var gpsOpen by remember(memberId) { mutableStateOf(false) }
     LaunchedEffect(RouteRecorder.recording) {
         if (RouteRecorder.recording) gpsOpen = true
+    }
+    if (editable && view == "cardio") {
+        // A track kept on this phone (the app closed mid-run, or a save failed) is offered at once,
+        // not behind a closed disclosure. One that can't be opened says so there too.
+        val context = androidx.compose.ui.platform.LocalContext.current
+        LaunchedEffect(memberId) {
+            if (runCatching { PendingTrackStore.load(context) != null }.getOrDefault(true)) gpsOpen = true
+        }
     }
 
     // Saveable so a rotation mid-session brings the logger back (its content restores from
@@ -342,7 +359,8 @@ fun ExerciseScreen(
     val plans by load(refresh) { repo.api.workoutPlans(fid) }
     val connections by load(refresh) { repo.api.connections(fid) }
     // Catalog supplies each exercise's muscles for the per-muscle volume breakdown.
-    val catalog by load(fid) { repo.api.exerciseCatalog(fid, "").catalogueAnswer().items }
+    var catalogRefresh by remember { mutableStateOf(0) }
+    val catalog by load(fid to catalogRefresh) { repo.api.exerciseCatalog(fid, "").catalogueAnswer().items }
     // Booked classes live on the shared calendar (event_type="class") — only needed on Classes.
     val classEvents by key(fid, memberId) {
         load(listOf(memberId, refresh, view)) {
@@ -358,9 +376,11 @@ fun ExerciseScreen(
         (it.ownerUserId == null || it.ownerUserId == session.me.id) }
 
     // Scope to this sub-page's activity family (overview = all). Everything below reads `window`.
+    // Read-safe: every card that reads this waits for a landed session read.
     val rawWindow = sessions?.getOrNull().orEmpty().filter { it.member_id == memberId }
     val window = if (isOverview) rawWindow else rawWindow.filter { activityView(it.activity_type) == view }
     val daySessions = window.filter { it.performed_on == day }
+    // Read-safe: the routines card waits for the read.
     val allRoutines = routines?.getOrNull().orEmpty()
     val viewRoutines = if (isOverview) allRoutines else allRoutines.filter { activityView(it.activity_type) == view }
     val g = goal?.getOrNull()
@@ -476,12 +496,10 @@ fun ExerciseScreen(
             }
             "strength" -> {
                 heroActions()
-                when {
-                    catalog == null -> MutedText("Loading muscle information…")
-                    catalog?.isFailure == true -> MutedText("Muscle information unavailable.")
-                    // The richer variant (body map + bars) lives HERE, once; the disclosure copy
-                    // over a different window has gone.
-                    else -> MuscleSetsCard(currentWindow, catalog?.getOrNull().orEmpty(), todayIso = todayDate.toString())
+                // The richer variant (body map + bars) lives HERE, once; the disclosure copy
+                // over a different window has gone.
+                ReadFactSection(catalog.readFact(), "the muscles worked", onRetry = { catalogRefresh++ }) {
+                    MuscleSetsCard(currentWindow, it, todayIso = todayDate.toString())
                 }
                 ExerciseRecordsCard(prWindow) { detailsOpen = true }
                 ExerciseTrendStrip(currentWindow, todayDate, distance = false)
@@ -499,17 +517,19 @@ fun ExerciseScreen(
                         "Record a run or ride",
                         open = gpsOpen || RouteRecorder.recording,
                         onOpenChange = { gpsOpen = it },
-                    ) { GpsRecorderCard(repo, fid, memberId) { refresh++ } }
+                    ) { GpsRecorderCard(repo, fid, memberId, nameOf) { refresh++ } }
                 } else {
                     SectionCard("Record a run or ride") { MutedText("Recorded runs and rides are shown below.") }
                 }
                 ExerciseTrendStrip(currentWindow, todayDate, distance = true)
+                // Read-safe: the failed case is handled before the empty one below.
+                val hrReadings = hrRows?.getOrNull().orEmpty()
                 when {
                     hrRows == null -> SectionCard("Heart-rate zones") { MutedText("Loading heart-rate readings…") }
                     hrRows?.isFailure == true -> SectionCard("Heart-rate zones") { MutedText("Heart-rate history unavailable. Zones need complete readings.") }
                     goal?.isFailure == true -> SectionCard("Heart-rate zones") { MutedText("Heart-rate settings unavailable.") }
-                    hrRows?.getOrNull().orEmpty().isEmpty() -> SectionCard("Heart-rate zones") { MutedText("No heart-rate readings in the last 90 days.") }
-                    else -> HrZonesCard(hrRows?.getOrNull().orEmpty(), prWindow, g, memberList.find { it.id == memberId }?.birth_year, todayDate.year)
+                    hrReadings.isEmpty() -> SectionCard("Heart-rate zones") { MutedText("No heart-rate readings in the last 90 days.") }
+                    else -> HrZonesCard(hrReadings, prWindow, g, memberList.find { it.id == memberId }?.birth_year, todayDate.year)
                 }
                 ExerciseWearableSummary(currentWindow)
             }
@@ -573,7 +593,12 @@ fun ExerciseScreen(
         }
         if (day != todayDate.toString()) TextButton(onClick = { day = todayDate.toString() }) { Text("Jump to today") }
 
-        if (daySessions.isEmpty()) {
+        // "Nothing logged" and every card drawn from `window` wait for the window to be read.
+        val windowRead = sessions.readFact()
+        val windowKnown = windowRead is ReadFact.Known
+        if (!windowKnown) {
+            ReadFactSection(windowRead, "this person's workouts", onRetry = { refresh++ }) {}
+        } else if (daySessions.isEmpty()) {
             if (window.isEmpty() && prAll.isEmpty()) {
                 // True first run — the page-level empty state.
                 BlurredPreview(
@@ -600,7 +625,7 @@ fun ExerciseScreen(
         // (4) Reverse-chron feed over the fetched window; tapping a row jumps the day
         // navigator to that date so the detail cards above render it. PR badges
         // compare against the VIEW-SCOPED all-time history (canonical, both clients).
-        if (prComplete) RecentWorkoutsCard(window, prWindow) { picked -> day = picked }
+        if (prComplete && windowKnown) RecentWorkoutsCard(window, prWindow) { picked -> day = picked }
 
         // (6) Analytics — rendered whenever ANY history exists in the window, never gated on
         // the navigated day (each card self-hides when it has nothing to show). The this-week
@@ -609,8 +634,14 @@ fun ExerciseScreen(
         // consistency, By activity and Upcoming classes used to render a second time here over a
         // different window, so opening the disclosure showed two cards whose numbers disagreed.
         // The view block above owns the strength, overview and sport copies.
-        if (isOverview) {
-            MuscleSetsCard(window, catalog?.getOrNull().orEmpty(), todayIso = todayDate.toString())
+        // Without the catalogue no exercise has a muscle, and both muscle cards would vanish as if
+        // nothing had been trained.
+        val muscles = catalog.readFact()
+        if (windowKnown && showStrengthCards && muscles !is ReadFact.Known) {
+            ReadFactSection(muscles, "the muscles worked", onRetry = { catalogRefresh++ }) {}
+        }
+        if (windowKnown && isOverview && muscles is ReadFact.Known) {
+            MuscleSetsCard(window, muscles.value, todayIso = todayDate.toString())
         }
 
         if (isOverview || view == "cardio") {
@@ -618,7 +649,7 @@ fun ExerciseScreen(
             if (prComplete) CardioPRCard(prWindow)
         }
 
-        if (view == "classes") {
+        if (windowKnown && view == "classes") {
             ClassStatsCard(window)
         }
 
@@ -627,12 +658,13 @@ fun ExerciseScreen(
             if (prComplete) ExerciseProgressCard(prWindow)
         }
 
+        // Kept after a failed read: its range decides how much that read asks for.
         if (showStrengthCards || view == "cardio") {
-            VolumeTrendCard(window, day, trendDays, trendRange, view) { trendRange = it }
+            VolumeTrendCard(window.takeIf { windowKnown }, day, trendDays, trendRange, view) { trendRange = it }
         }
 
-        if (showStrengthCards) {
-            MuscleVolumeCard(window, catalog?.getOrNull().orEmpty(), trendDays)
+        if (windowKnown && showStrengthCards && muscles is ReadFact.Known) {
+            MuscleVolumeCard(window, muscles.value, trendDays)
         }
 
         // (7) Manage — routines, plans, the weekly goal and copy-from-family, collapsed so the
@@ -645,7 +677,12 @@ fun ExerciseScreen(
                 OutlinedButton(onClick = { goalsOpen = true }, modifier = Modifier.fillMaxWidth()) {
                     Text("Weekly goal")
                 }
-                RoutinesCard(
+                // Both cards below hide themselves, or say "none yet", when their list is empty.
+                val manageReads = if (showStrengthCards) allKnown(routines.readFact(), plans.readFact()) else allKnown(routines.readFact())
+                if (manageReads !is ReadFact.Known) {
+                    ReadFactSection(manageReads, "your routines and plans", onRetry = { refresh++ }) {}
+                }
+                if (routines?.isSuccess == true) RoutinesCard(
                     routines = viewRoutines,
                     lastSession = window.maxByOrNull { it.performed_on },
                     onStartRoutine = { r ->
@@ -675,9 +712,9 @@ fun ExerciseScreen(
                 )
 
                 // Multi-day programs are a strength concept — Overview + Strength only.
-                if (showStrengthCards) {
+                if (showStrengthCards && manageReads is ReadFact.Known) {
                     PlansCard(
-                        plans = plans?.getOrNull().orEmpty(),
+                        plans = plans.readFact().orThrow(),
                         routines = allRoutines,
                         lastSession = window.maxByOrNull { it.performed_on },
                         onStartDay = { r ->
@@ -697,6 +734,7 @@ fun ExerciseScreen(
                 // Self-hides unless an accepted connection exists.
                 CopyFromFamilyCard(
                     repo = repo,
+                    // Read-safe: an optional shortcut that hides itself.
                     connections = connections?.getOrNull().orEmpty(),
                     refreshKey = refresh,
                     locked = copyWrite.editsLocked,
@@ -857,7 +895,7 @@ fun ExerciseScreen(
 
     if (createPlanOpen) {
         CreatePlanDialog(
-            routines = routines?.getOrNull().orEmpty(),
+            routines = allRoutines,
             write = planWrite,
             onDismiss = { if (!planWrite.busy) createPlanOpen = false },
             onCreate = { body ->
@@ -947,6 +985,7 @@ private fun CopyFromFamilyCard(
     SectionCard("Copy from family") {
         accepted.forEach { c ->
             val shared by load(c.id to refreshKey) { repo.api.sharedRoutines(c.id) }
+            // Read-safe: an optional shortcut that hides itself.
             val routines = shared?.getOrNull().orEmpty()
             if (routines.isNotEmpty()) {
                 MutedText(c.other_family_name)
@@ -1191,6 +1230,7 @@ private fun GpsRecorderCard(
     repo: DossierMDRepository,
     fid: String,
     memberId: String,
+    nameOf: (String) -> String?,
     onSaved: () -> Unit,
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -1202,20 +1242,26 @@ private fun GpsRecorderCard(
     // the recording, so it survives process death); Retry resends the same bytes and key.
     val saveWrite = rememberCreateFormWrite(repo, fid, "gps-track/$memberId")
     val connected = !OfflineState.offline
-    // A finished-but-unsaved track lives ON DISK (PendingTrackStore): written on Finish
+    // An unsaved track lives ON DISK (PendingTrackStore): written while recording and on Finish
     // BEFORE the upload attempt and cleared only on a 2xx or an explicit discard — a failed
     // save NEVER discards a recording, and the Retry offer survives rotation AND
     // process death (a plain compose state used to lose the track on recreation).
     var stashTick by remember { mutableStateOf(0) }
     val stashState by load(stashTick) { PendingTrackStore.load(context) }
-    val pending = stashState?.getOrNull()
+    // A re-read keeps showing the previous answer ("nothing kept"), so the track just finished is
+    // held here: otherwise the card would offer a new recording until the read lands.
+    var justFinished by remember { mutableStateOf<PendingTrackData?>(null) }
+    val pending = justFinished ?: stashState?.getOrNull()
     fun saveTrack(t: PendingTrackData) {
+        // Never under another person: the one on screen may have changed since recording began.
+        if (t.memberId != memberId) return
         if (OfflineState.offline || saving || saveWrite.busy) return
         if (saveWrite.snapshot != null) { saveWrite.retry(); return }
         saveError = null
         val body = WorkoutSessionCreate(
             member_id = memberId,
-            performed_on = today(),
+            // The day it was recorded: a kept track may be saved days later.
+            performed_on = todayAt(t.startMs, DateFormatPrefs.context),
             activity_type = t.activity,
             status = "completed",
             started_at = java.time.Instant.ofEpochMilli(t.startMs).toString(),
@@ -1234,6 +1280,7 @@ private fun GpsRecorderCard(
         }, onSuccess = {
             scope.launch {
                 PendingTrackStore.clear(context)
+                justFinished = null
                 stashTick++
                 RouteRecorder.discard()
                 onSaved()
@@ -1253,7 +1300,7 @@ private fun GpsRecorderCard(
         ActivityResultContracts.RequestPermission(),
     ) { granted ->
         if (granted && !OfflineState.offline) {
-            RouteRecorder.begin()
+            RouteRecorder.begin(memberId, activity)
             GpsRecorderService.start(context)
         }
     }
@@ -1264,7 +1311,7 @@ private fun GpsRecorderCard(
             android.Manifest.permission.ACCESS_FINE_LOCATION,
         ) == android.content.pm.PackageManager.PERMISSION_GRANTED
         if (granted) {
-            RouteRecorder.begin()
+            RouteRecorder.begin(memberId, activity)
             GpsRecorderService.start(context)
         } else {
             permLauncher.launch(android.Manifest.permission.ACCESS_FINE_LOCATION)
@@ -1277,25 +1324,54 @@ private fun GpsRecorderCard(
         FormActionMessage(saveWrite.error, onRetry = saveWrite.retryAction,
             failureRevision = saveWrite.failureRevision, onStartNewAfterReview = saveWrite.startNewAction)
         val unsaved = pending
-        if (unsaved != null && !recording) {
-            // Finish failed (or is in flight): the track is safe on-device — retry or discard.
+        if (pending == null && stashState?.isFailure == true && !recording) {
+            MutedText("A route is kept on this phone, but it can't be opened right now.")
+            Row(horizontalArrangement = Arrangement.spacedBy(Space.rowCardGap)) {
+                Button(onClick = { stashTick++ }, modifier = Modifier.weight(1f)) { Text("Try again") }
+                OutlinedButton(
+                    enabled = !saveWrite.busy,
+                    onClick = {
+                        saveWrite.clear()
+                        scope.launch {
+                            runCatching { PendingTrackStore.clear(context) }
+                                .onFailure { saveError = "Could not delete the route from this phone. Try again." }
+                                .onSuccess { saveError = null }
+                            justFinished = null
+                            stashTick++
+                        }
+                    },
+                    modifier = Modifier.weight(1f),
+                ) { Text("Discard track") }
+            }
+        } else if (unsaved != null && !recording) {
+            // Finish failed (or is in flight), or the app closed mid-recording: the track is safe
+            // on-device — save or discard.
+            if (unsaved.interrupted) {
+                MutedText("The app closed while recording. Your route was kept up to ${fmtDateTime(unsaved.endedAt)}.")
+            }
             Text(
                 "${formatDistanceW(routeDistanceM(unsaved.points))} · ${unsaved.points.size} pts recorded",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
             )
+            val ownTrack = unsaved.memberId == memberId
+            if (!ownTrack) {
+                val name = nameOf(unsaved.memberId) ?: "someone else"
+                MutedText("This route was recorded for $name. Switch to that person to save it.")
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(Space.rowCardGap)) {
                 Button(
-                    enabled = !saving && !saveWrite.editsLocked && connected,
+                    enabled = ownTrack && !saving && !saveWrite.editsLocked && connected,
                     onClick = { saveTrack(unsaved) },
                     modifier = Modifier.weight(1f),
-                ) { Text(if (saving || saveWrite.busy) "Saving…" else "Retry save") }
+                ) { Text(if (saving || saveWrite.busy) "Saving…" else if (unsaved.interrupted) "Save track" else "Retry save") }
                 OutlinedButton(
                     enabled = !saving && !saveWrite.busy,
                     onClick = {
                         saveWrite.clear()
                         scope.launch {
                             PendingTrackStore.clear(context)
+                            justFinished = null
                             stashTick++
                             RouteRecorder.discard()
                         }
@@ -1308,7 +1384,8 @@ private fun GpsRecorderCard(
                 listOf("running" to "Run", "cycling" to "Ride", "walking" to "Walk"),
                 activity,
             ) { activity = it }
-            Button(enabled = connected, onClick = { startRecording() }, modifier = Modifier.fillMaxWidth()) {
+            // Not before the kept-track read lands: a new recording would replace that track.
+            Button(enabled = connected && stashState != null, onClick = { startRecording() }, modifier = Modifier.fillMaxWidth()) {
                 Text("Start recording")
             }
             MutedText(
@@ -1339,20 +1416,24 @@ private fun GpsRecorderCard(
                             points = RouteRecorder.points.toList(),
                             startMs = RouteRecorder.startedAtMs,
                             endedAt = java.time.Instant.now().toString(),
-                            activity = activity,
+                            activity = RouteRecorder.activity,
+                            memberId = RouteRecorder.memberId,
                         )
                         if (saving) return@Button
                         saving = true
+                        RouteRecorder.closing = true
                         saveError = null
                         scope.launch {
                             try {
                                 PendingTrackStore.save(context, t)
                                 GpsRecorderService.stop(context)
                                 RouteRecorder.finish()
+                                justFinished = t
                                 stashTick++
                                 saving = false
                                 if (!OfflineState.offline) saveTrack(t)
                             } catch (e: Exception) {
+                                RouteRecorder.closing = false
                                 if (e is kotlinx.coroutines.CancellationException) throw e
                                 saving = false
                                 saveError = "Could not keep your track on this device. Keep the recorder open and retry."
@@ -1362,8 +1443,19 @@ private fun GpsRecorderCard(
                 ) { Text(if (saving) "Saving…" else if (connected) "Finish & save" else "Finish & keep on device") }
             }
             TextButton(enabled = !saving, onClick = {
+                saving = true
+                RouteRecorder.closing = true
                 GpsRecorderService.stop(context)
-                RouteRecorder.discard()
+                scope.launch {
+                    // The copy on disk goes first, so it is never offered back.
+                    withContext(kotlinx.coroutines.NonCancellable) {
+                        runCatching { PendingTrackStore.clear(context) }
+                        justFinished = null
+                        stashTick++
+                        RouteRecorder.discard()
+                        saving = false
+                    }
+                }
             }) { Text("Discard recording") }
         }
     }
@@ -1760,7 +1852,9 @@ private fun SessionCard(
  *  `RouteCard` in `components/RouteMap.tsx`. */
 @Composable
 private fun RouteSection(repo: DossierMDRepository, familyId: String, s: WorkoutSessionOut) {
-    val route by load(s.id) { repo.api.workoutRoute(familyId, s.id) }
+    var routeRetry by remember(s.id) { mutableStateOf(0) }
+    val route by load(s.id to routeRetry) { repo.api.workoutRoute(familyId, s.id) }
+    // Read-safe: the failure is shown in place of the map.
     val points = route?.getOrNull()?.points.orEmpty()
     Spacer(Modifier.height(Space.titleToIntro))
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.cardPaddingH)) {
@@ -1778,6 +1872,7 @@ private fun RouteSection(repo: DossierMDRepository, familyId: String, s: Workout
             ElevationCanvas(points)
         }
         route == null -> CenteredLoader()
+        route?.isFailure == true -> SectionReadError(sectionReadError("this route"), onRetry = { routeRetry++ })
     }
 }
 
@@ -1911,7 +2006,8 @@ private fun ElevationCanvas(points: List<RoutePoint>) {
 
 @Composable
 private fun VolumeTrendCard(
-    window: List<WorkoutSessionOut>,
+    /** Null until the workouts have been read: only the range is drawn then. */
+    window: List<WorkoutSessionOut>?,
     day: String,
     trendDays: Int,
     range: TimeRangeSel,
@@ -1926,7 +2022,7 @@ private fun VolumeTrendCard(
     val weekly = trendDays > 60
     val buckets = remember(window, day, trendDays, cardio, system) {
         val byDay = HashMap<String, Double>()
-        for (s in window) {
+        for (s in window.orEmpty()) {
             val v = if (cardio) sessionDistanceM(s) / 1000.0 else kgToDisplayWeight(sessionVolume(s), system)
             byDay[s.performed_on] = (byDay[s.performed_on] ?: 0.0) + v
         }
@@ -1951,6 +2047,7 @@ private fun VolumeTrendCard(
         // not a header control — `ChartTitleRow` owns the largeText-stacked pattern shared with
         // Measurements/Sleep/Nutrition Trends.
         ChartTitleRow(range, onRangeChange = onRangeChange) { SectionLabel(trendTitle) }
+        if (window == null) return@SectionCard
         Spacer(Modifier.height(Space.rowCardGap))
         val values = buckets.map { it.second }
         if (values.none { it > 0.0 }) {
@@ -2110,6 +2207,8 @@ fun PersonExerciseCard(window: List<WorkoutSessionOut>, goal: WorkoutGoalOut?, o
                 fontWeight = FontWeight.SemiBold,
             )
             MutedText("${Math.round(minutes)} / $minTarget active minutes")
+            // Every person has a goal row on the server, so no goal here means it was not read.
+            if (goal == null) MutedText("The weekly goal has not loaded, so these targets are the defaults.")
             window.sortedByDescending { it.performed_on }.take(3).forEach { s ->
                 val dist = sessionDistanceM(s)
                 val vol = sessionVolume(s)
@@ -2861,6 +2960,7 @@ internal fun WorkoutEditorDialog(
                 ) {
                     // Today's readiness — a chip when taken, an invitation when not.
                     if (isDraftable && readinessDef != null) {
+                        // Read-safe: an optional check-in chip; no answer offers taking it.
                         val todays = readinessToday?.getOrNull().orEmpty().firstOrNull()
                         AssistChip(
                             onClick = { takeReadiness = true },
@@ -4947,6 +5047,7 @@ private fun UpcomingClassesCard(
     onChanged: () -> Unit,
 ) {
     val pendingEvents = remember(writeIdentity) { mutableStateMapOf<String, com.dossiermd.data.EventOut>() }
+    // Read-safe: the card shows a failed read before "No classes booked".
     val upcoming = events?.getOrNull().orEmpty().filter {
         it.event_type == "class" && it.status == "scheduled" && it.scheduled_for >= todayIso
     }.sortedBy { it.scheduled_for }.take(6)
@@ -4980,7 +5081,7 @@ private fun UpcomingClassesCard(
                                 TextButton(enabled = !resolution.editsLocked, onClick = {
                                     pendingEvents[event.id] = event
                                     resolution.runKeyed(repo, familyId, event.id, "events/${event.id}/resolve",
-                                        com.dossiermd.data.EventResolve("completed"), write = onResolve,
+                                        com.dossiermd.data.EventResolve("completed", event.scheduled_for), write = onResolve,
                                         onSuccess = { pendingEvents.remove(event.id); onChanged() })
                                 }) { Text(if (resolution.busy) "Saving…" else "Attended") }
                                 TextButton(enabled = !resolution.editsLocked, onClick = { cancelling = true }) { Text("Cancel") }
@@ -4992,7 +5093,10 @@ private fun UpcomingClassesCard(
                     FormActionMessage(resolution.error,
                         onRetry = if (resolution.canRetry) ({ resolution.retry() }) else null,
                         failureRevision = resolution.failureRevision,
-                        onStartNewAfterReview = if (resolution.phase == WritePhase.PARKED) ({ resolution.startNewAfterReview() }) else null)
+                        onStartNewAfterReview = if (resolution.phase == WritePhase.PARKED) ({
+                            // The booking may have moved: drop the captured copy and read it again.
+                            resolution.startNewAfterReview(); pendingEvents.remove(event.id); onChanged()
+                        }) else null)
                     if (cancelling) {
                         com.dossiermd.ui.design.ConfirmDialog(
                             title = "Cancel this class?",
@@ -5006,7 +5110,7 @@ private fun UpcomingClassesCard(
                                 cancelling = false
                                 pendingEvents[event.id] = event
                                 resolution.runKeyed(repo, familyId, event.id, "events/${event.id}/resolve",
-                                    com.dossiermd.data.EventResolve("cancelled"), write = onResolve,
+                                    com.dossiermd.data.EventResolve("cancelled", event.scheduled_for), write = onResolve,
                                     onSuccess = { pendingEvents.remove(event.id); cancelling = false; onChanged() })
                             },
                             onDismiss = { if (!resolution.editsLocked) cancelling = false },

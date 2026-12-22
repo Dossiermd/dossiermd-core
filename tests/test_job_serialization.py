@@ -55,7 +55,7 @@ def _registered_jobs():
 async def test_api_pool_and_worker_share_non_pickle_codec(monkeypatch):
     # Exercise the real pool factory; only the connection probe needs Redis.
     monkeypatch.setattr(ArqRedis, "ping", AsyncMock(return_value=True))
-    pool = await main._open_redis(get_settings(), conn_retries=0)
+    pool = await main.open_redis(get_settings(), conn_retries=0)
     try:
         assert pool.job_serializer is not None
         assert pool.job_deserializer is not None

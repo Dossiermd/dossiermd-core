@@ -60,6 +60,10 @@ interface ApiService {
     @POST("auth/opaque/register/finish")
     suspend fun opaqueRegisterFinish(@Body body: OpaqueRegisterFinishIn): TokenPair
 
+    /** A fresh code for a pending sign-up; always the same answer. TWIN: web api.ts `resendSignup`. */
+    @POST("auth/register/resend")
+    suspend fun resendSignup(@Body body: ResendSignupRequest): VerificationSentOut
+
     @POST("auth/opaque/login/start")
     suspend fun opaqueLoginStart(@Body body: OpaqueLoginStartIn): OpaqueLoginStartOut
 
@@ -68,6 +72,18 @@ interface ApiService {
 
     @GET("auth/vault-keys")
     suspend fun vaultKeys(): VaultKeysOut
+
+    /** One proof of the current password for ONE sensitive request; with `blinded_element` (an
+     *  email change) also the next credential version's evaluation. Signed in. */
+    @POST("auth/opaque/reauth/start")
+    suspend fun opaqueReauthStart(@Body body: OpaqueProofStartIn): OpaqueProofStartOut
+
+    @POST("auth/opaque/change-password/start")
+    suspend fun opaqueChangePasswordStart(@Body body: OpaqueChangePasswordStartIn): OpaqueChangePasswordStartOut
+
+    /** The replacement session; every other session ends. */
+    @POST("auth/opaque/change-password/finish")
+    suspend fun opaqueChangePasswordFinish(@Body body: OpaqueChangePasswordFinishIn): retrofit2.Response<TokenPair>
 
     @POST("auth/strict-tno")
     suspend fun setStrictTno(@Body body: StrictTnoIn): StrictTnoOut
@@ -1116,10 +1132,10 @@ interface ApiService {
     @GET("families/{familyId}/notifications")
     suspend fun notifications(@Path("familyId") familyId: String): List<NotificationOut>
 
-    // When the next timed reminder falls due (null = none) — the reminder poller arms a one-shot
-    // wake for it (notify/ReminderWake.kt).
+    // When the next timed reminder or refill alert falls due (null = none) — the reminder poller arms
+    // a one-shot wake for it, on the answer's `Date` (notify/ReminderWake.kt).
     @GET("families/{familyId}/notifications/next-due")
-    suspend fun nextDue(@Path("familyId") familyId: String): NextDueOut
+    suspend fun nextDue(@Path("familyId") familyId: String): retrofit2.Response<NextDueOut>
 
     @GET("families/{familyId}/caregiver/overview")
     suspend fun caregiverOverview(@Path("familyId") familyId: String): CaregiverOverviewOut
@@ -1661,7 +1677,12 @@ interface ApiService {
         @Header("X-Step-Up-Token") stepUpToken:String?=null,
     ): retrofit2.Response<ResponseBody>
 
-    // Read-only check that a saved recovery phrase unwraps this unit's key (redemption path).
+    // A zero-standing-key family's recovery wrap, opened on the device to check a phrase
+    // (security/RecoveryCheck.kt); null for a legacy family.
+    @GET("units/{familyId}/recovery-phrase/wrap")
+    suspend fun recoveryPhraseWrap(@Path("familyId") familyId: String): RecoveryWrapOut
+
+    // A legacy family's read-only phrase check; a zero-standing-key family's runs on the device.
     @POST("units/{familyId}/recovery-phrase/verify")
     suspend fun verifyRecoveryPhrase(
         @Path("familyId") familyId: String,

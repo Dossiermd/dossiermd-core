@@ -126,6 +126,13 @@ Background work runs as WorkManager workers: reminders and the notification feed
 sync, offline replay (`ReplayWorker`) and widget expiry. The sync workers follow the user's Data
 and background settings, such as Wi-Fi only.
 
+Timed doses do not wait for a worker, which the system may hold back for hours on an idle phone.
+After each poll the app arms a system alarm for the next dose of the coming day
+([`DoseAlarms.kt`](gh:android/app/src/main/java/com/dossiermd/notify/DoseAlarms.kt)). The alarm
+reads the notification feed at once, so a dose that is already logged stays quiet. If the server
+cannot be reached, it shows "1 reminder due" with no name. The alarms are armed again after a
+restart, an app update or a clock change, and signing out or locking the app clears them.
+
 **The offline vault.** The app keeps an encrypted snapshot of the family's core data (people,
 records, medications, recent measurements, events and more) so the main screens open without a
 signal, with a banner saying how old the data is. Quick logs made offline go into a queue and are
@@ -161,6 +168,15 @@ It has the same parts as Android: a repository over the API, the offline vault a
 WidgetKit and read a snapshot the app writes into the shared App Group. WidgetKit's accessory
 families cover the lock screen and Apple Watch complications, so there is no separate watchOS
 app.
+
+iOS decides when a closed app may run, so timed doses are handed to the system ahead of time. After
+each poll the app schedules a local notification for each dose of the next seven days, at most 48
+([`DoseNotices.swift`](gh:ios/DossierMD/Notify/DoseNotices.swift)), and removes the ones already
+logged, paused or changed. A dose logged on another device is removed at the next poll, so until then
+its notification can still arrive. If the app stays closed for seven days, the reminders stop until it
+is opened. Signing out removes them. A notification's text is fixed when it is
+scheduled, so only doses in the next 24 hours name the medication; later ones say "Medication
+reminder" or "Supplement reminder" until a poll brings them within a day. With an app lock on, they name no medication and no person.
 
 :::note
 The iOS port is newer than the other two clients. Its compile check is a manually started

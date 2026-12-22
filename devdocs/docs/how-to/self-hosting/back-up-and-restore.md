@@ -71,14 +71,17 @@ logins, which no per-family backup does.
 
 4. Copy the dump to a second place, such as another machine or an encrypted off-site store.
 
-5. Schedule steps 2 and 4 to run every night. For example, with `crontab -e`:
+5. Schedule steps 2, 3 and 4 to run every night. For example, with `crontab -e`:
 
    ```text
-   15 3 * * * cd /srv/dossiermd && docker compose exec -T db pg_dump -U dossiermd -Fc dossiermd > /var/backups/dossiermd/dossiermd-$(date +\%F).dump
+   15 3 * * * cd /srv/dossiermd && f=/var/backups/dossiermd/dossiermd-$(date +\%F).dump && docker compose exec -T db pg_dump -U dossiermd -Fc dossiermd > "$f" && docker compose exec -T db pg_restore --list < "$f" > /dev/null && date -u +\%FT\%TZ > /var/backups/dossiermd/last-good
    45 3 * * * find /var/backups/dossiermd -name 'dossiermd-*.dump' -mtime +35 -delete
    ```
 
-   The second line deletes dumps older than 35 days.
+   The first line writes the time to `last-good` only when the dump succeeded and reads back, so
+   `cat /var/backups/dossiermd/last-good` shows the last good backup.
+   [Monitor your installation](monitor-your-install.md#backups) shows how to be alerted when it
+   stops changing. The second line deletes dumps older than 35 days.
 
 Delete old dumps on a schedule. When someone deletes a person or closes their account, their data
 stays in every older dump until that dump is deleted.
@@ -223,36 +226,62 @@ zero-standing-key family is restored as one: the server writes only the copy wra
 phrase and the family's public keys. Record ids stay the same, because
 each encrypted field is bound to its record's id.
 
-```bash
-python -m app.cli restore --in family-backup.zip
-```
+Run it with the `restore` job of the Compose file. The job checks the backup in a separate,
+locked-down container before it derives any key or writes anything; see
+[ADR-0072](/adr/0072-compose-restore-runner). On the three-container quick start, see
+[its operator commands](quick-start-on-a-server.md#operator-commands-backups-and-upgrades) for the
+two commands that differ.
 
-The command asks for the phrase without echoing it. In a script, pass `--recovery-code -` and
-the phrase on standard input, or `--recovery-code @phrase.txt`: a phrase typed on the command
-line lands in shell history and in the process list.
+1. If you run published images, add the restore runner's image to `.env` beside the others:
 
-:::note[The restore runner is not part of the Compose stack]
-`restore` treats the backup as untrusted input. It checks the whole file inside a separate,
-isolated container before it derives any key or writes anything. That runner needs:
+   ```bash
+   DM_IMAGE_RESTORE_RUNNER=ghcr.io/dossiermd/dossiermd-restore-runner:<version>
+   ```
 
-- an image built from [`restore_runner/Dockerfile`](gh:restore_runner/Dockerfile), named in
-  `DM_RESTORE_RUNNER_IMAGE` by its digest (`repository@sha256:…` or `sha256:…`);
-- a Docker engine with cgroup v2, user-namespace remapping and seccomp, at
-  `/run/dossiermd-parser-engine/docker.sock`, and the Docker CLI at `/usr/bin/docker`;
-- the directory `/run/dossiermd-restore` and a spool directory in `DM_RESTORE_SPOOL_DIR`, both
-  mode `0700`, with 10 GiB free.
+   If you build from the checkout instead, build the restore runner once:
 
-The API and worker containers have none of these, so `restore` run there stops with
-`error: backup restore failed.` We do not yet provide a supported way to run the restore runner
-with Docker Compose. Until we do, keep database dumps as your disaster-recovery copy, and use
-portable archives to move a family. The design is in
-[`app/backup/runner.py`](gh:app/backup/runner.py).
-:::
+   ```bash
+   docker compose --profile restore build restore-runner
+   ```
+
+2. Put the backup in a folder named `restore` beside the Compose file. The job runs as user id
+   10001 and reads the folder read-only:
+
+   ```bash
+   sudo install -d -o 10001 -m 0700 restore
+   sudo install -o 10001 -m 0600 family-backup.zip restore/
+   ```
+
+   Another folder works too: name it in `DM_RESTORE_DIR` in `.env`.
+
+3. Run the restore:
+
+   ```bash
+   docker compose --profile restore run --rm restore --in /restore/family-backup.zip
+   ```
+
+   The command asks for the family's recovery phrase without echoing it. In a script, add `-T`
+   after `run` and pass `--recovery-code -` with the phrase on standard input: a phrase typed on
+   the command line lands in shell history and in the process list. Restore needs 10 GiB free
+   on the disk that holds Docker's volumes.
+
+4. When it prints `restored family <id>`, delete the backup from the folder:
+
+   ```bash
+   sudo rm restore/family-backup.zip
+   ```
+
+If the restore runner cannot be reached, the command stops with `error: backup restore failed.`
+It never checks a backup anywhere else. Outside Compose, the command starts the runner as a
+container of its own: see `DM_RESTORE_RUNNER_IMAGE` in [Configuration
+settings](../../reference/configuration.md#backup-and-restore).
 
 What the command does, and refuses:
 
-- It checks the phrase's built-in checksum first. A mistyped word exits with code 2 and a message
-  about the phrase, before anything else happens.
+- It checks the file in the restore runner first. For a legacy family's backup it then checks the
+  phrase's built-in checksum, before any key work: a mistyped word exits with code 2 and a
+  message about the phrase. A zero-standing-key family's phrase has no checksum, so a mistyped
+  word there ends with `error: backup restore failed.`, like any other wrong phrase.
 - It refuses a family that was erased on this installation. There is no override.
 - It never merges into an existing family. A family with the same id must not exist.
 - The restored family gets this installation's default limits, and is refused if it does not fit
@@ -261,11 +290,12 @@ What the command does, and refuses:
 
 After a restore:
 
-- The family's logins are not part of the backup, so the family has none, and no command attaches
-  a login to a restored family. To use the data again, make a portable archive of the restored
-  family with `archive` (with `--recovery-code` for a zero-standing-key family), create an account,
-  and import the archive into that account's family as described in
-  [Move a family with a portable archive](#move-a-family-with-a-portable-archive).
+- The family's logins are not part of the backup, so the family has none. To let someone back in,
+  run `python -m app.cli claim-link --family <id>` and send them the link it prints. They sign in
+  to their own account on this installation, open the link and type the family's recovery phrase.
+  The restored family replaces the family their account holds now, which is deleted, so they
+  should use an account with nothing else in it, such as a new one. The link works once and
+  expires after 24 hours. See [`claim-link`](../../reference/cli.md#claim-link).
 - Connected devices and services come back switched off, with no credentials. Reconnect them to
   resume syncing. Earlier readings stay.
 - Account recovery with the phrase stays off until an owner makes a new phrase in **Settings →

@@ -431,9 +431,7 @@ test.describe("the archive over file://", () => {
     await page.emulateMedia({ media: "screen" });
   });
 
-  test("report documents hold print until a complete review", async ({ page }) => {
-    // The shared ReportView does not draw document metadata yet, so a
-    // report carrying documents must not print as if it were complete.
+  test("the report lists documents and prints, and a rebuilt one follows the sections", async ({ page }) => {
     const external: string[] = [];
     await page.route(/^https?:/, async (route) => {
       external.push(route.request().url());
@@ -453,16 +451,14 @@ test.describe("the archive over file://", () => {
 
     const sections = main(page).getByRole("group", { name: "Sections" });
     await expect(sections.getByRole("checkbox", { name: "Documents" })).toBeChecked();
-    await expect(
-      main(page).getByRole("status").filter({ hasText: "A complete preview is not available here yet." }),
-    ).toHaveText(
-      "A complete preview is not available here yet. Edit the sections to print a report without documents.",
-    );
+    const documents = main(page).getByRole("heading", { name: "Documents", exact: true });
+    await expect(documents).toBeVisible();
     const print = main(page).getByRole("button", { name: "Print / Save PDF" });
     await expect(print).toHaveCount(1);
-    await expect(print).toBeDisabled();
-    await print.click({ force: true });
+    await expect(print).toBeEnabled();
     expect(await prints()).toBe(0);
+    await print.click();
+    expect(await prints()).toBe(1);
 
     // The reader changes scope explicitly: records only, then rebuild.
     const keep = sections.getByRole("checkbox", { name: "Conditions & records" });
@@ -477,11 +473,10 @@ test.describe("the archive over file://", () => {
     await expect(print).toHaveCount(0);
     await main(page).getByRole("button", { name: "Build report" }).click();
     await expect(main(page).getByText("Asthma").first()).toBeVisible();
-    await expect(main(page).getByText(/A complete preview is not available here yet/)).toHaveCount(0);
+    await expect(documents).toHaveCount(0);
     await expect(print).toBeEnabled();
-    expect(await prints()).toBe(0);
     await print.click();
-    expect(await prints()).toBe(1);
+    expect(await prints()).toBe(2);
 
     // The archived files stay where they always were.
     await go(page, `/documents/${PDF.id}`);
@@ -1099,6 +1094,37 @@ test("walks record → study → record → file and filters by condition, offli
   await expect(main(page).getByRole("link", { name: new RegExp(study.name) })).toBeVisible();
   await expect(main(page).getByRole("link", { name: new RegExp(pending.filename) })).toHaveCount(0);
   expect(network).toEqual([]);
+});
+
+// A copied archive can lose a file. The page says so; it never says there was nothing in it.
+test("a missing data file is reported as unreadable, not as an empty record", async ({ page, problems }) => {
+  const boot = readFileSync(BOOT_JS, "utf8");
+  const datasets: { key: string; files: string[] }[] = JSON.parse(
+    boot.slice(boot.indexOf("push(") + 5, boot.lastIndexOf(");")),
+  )[2].datasets;
+  const removed = datasets
+    .filter(({ key }) => key === "members" || key === "genetic_variants")
+    .flatMap(({ files }) => files)
+    .map((name) => {
+      const path = fileURLToPath(new URL(`viewer/data/${name}`, ARCHIVE_DIR));
+      return { path, bytes: readFileSync(path) };
+    });
+  expect(removed).toHaveLength(2);
+  try {
+    for (const { path } of removed) unlinkSync(path);
+    await open(page, "/people");
+    await expect(main(page)).toContainText("Couldn’t read part of this archive");
+    await expect(main(page)).not.toContainText("This archive lists no people");
+    await go(page, "/genetics");
+    await expect(main(page).getByRole("heading", { level: 1 })).toContainText("Genetics");
+    await expect(main(page)).toContainText("Couldn’t read part of this archive");
+    await expect(main(page)).not.toContainText("No genetic variants in this archive");
+  } finally {
+    for (const { path, bytes } of removed) writeFileSync(path, bytes);
+  }
+  // The browser itself logs each file it can't find. Anything else is still a problem.
+  const others = problems.filter((problem) => !problem.includes("ERR_FILE_NOT_FOUND"));
+  problems.splice(0, problems.length, ...others);
 });
 
 // Family history pinned to a subject, a relative opened in that context, Back after a

@@ -7,7 +7,7 @@ description: "Every command of the operator CLI (python -m app.cli), with its fl
 
 # Operator command line
 
-The operator CLI is the self-hoster's tool for work the apps do not do: generating keys, backups and restores, rotating keys, creating operator accounts, erasing data, importing catalogues and running maintenance. It calls the same code the API uses. This page lists every command and flag, as defined in [`build_parser`](gh:app/cli.py#L1884), [`app/operator_cli.py`](gh:app/operator_cli.py), [`app/secops_cli.py`](gh:app/secops_cli.py) and [`app/selfhost_cli.py`](gh:app/selfhost_cli.py). For step-by-step procedures, follow the [self-hosting how-to guides](../how-to/self-hosting/configure.md).
+The operator CLI is the self-hoster's tool for work the apps do not do: generating keys, backups and restores, rotating keys, creating operator accounts, erasing data, importing catalogues and running maintenance. It calls the same code the API uses. This page lists every command and flag, as defined in [`build_parser`](gh:app/cli.py#L1961), [`app/operator_cli.py`](gh:app/operator_cli.py), [`app/secops_cli.py`](gh:app/secops_cli.py) and [`app/selfhost_cli.py`](gh:app/selfhost_cli.py). For step-by-step procedures, follow the [self-hosting how-to guides](../how-to/self-hosting/configure.md).
 
 ## Running the CLI
 
@@ -39,7 +39,7 @@ The `api` and `worker` containers have a read-only root filesystem. Write output
 
 | Group | Commands |
 | --- | --- |
-| [Setting up a server](#setting-up-a-server) | `doctor`, `bootstrap-owner`, `server-fingerprint` |
+| [Setting up a server](#setting-up-a-server) | `doctor`, `bootstrap-owner`, `claim-link`, `server-fingerprint` |
 | [Keys](#keys) | `gen-key`, `rewrap-master`, `rotate-dek`, `revoke-active-tno-window`, `create-canary` |
 | [Backup and restore](#backup-and-restore) | `backup`, `restore`, `restore-status`, `reapply-erasures`, `erasure-ledger-index`, `regional-restore` |
 | [Export and archive](#export-and-archive) | `export`, `archive`, `import-archive` |
@@ -73,6 +73,18 @@ python -m app.cli bootstrap-owner
 ```
 
 Prints a link, built from `DM_WEB_BASE_URL`, that opens the sign-up page for the installation's first owner, even while `DM_SIGNUP_MODE=invite` closes sign-up. The link works once and expires after an hour; a new link replaces the previous one. Refuses, and the link stops working, once any account owns a family: that owner invites everyone else. Issuing and using a link are both recorded in the audit log. The token is in the link's fragment, so it never reaches a server or proxy log, and only its digest is stored.
+
+### `claim-link`
+
+```bash
+python -m app.cli claim-link --family <id>
+```
+
+| Flag | Required | Meaning |
+| --- | --- | --- |
+| `--family` | yes | The id of a family restored from an encrypted backup |
+
+Prints a link, built from `DM_WEB_BASE_URL`, that lets one person take over a family restored with `restore`. A restored family has no logins, so this is how anyone gets back in. The person signs in to their own account on this installation, opens the link and types the family's recovery phrase. Their browser checks the phrase, opens the family's keys and writes its own copy, and they become the family's owner. The restored family replaces the family their account holds now, which is deleted in the same step; that is refused when anyone else has a login on the family being replaced. The page asks for the password, second factor and a typed `DELETE`, as deleting a family does. The link works once and expires after 24 hours; a new link replaces the previous one. Refuses a restored family that someone already has a login on. Issuing and using a link are both recorded in the audit log. The token is in the link's fragment, and only its digest is stored. The phrase and password never leave the browser.
 
 ### `server-fingerprint`
 
@@ -196,7 +208,7 @@ Output on success: `restored family <id>` and a recovery-phrase notice on standa
 
 | Exit | Meaning |
 | --- | --- |
-| `2` | The phrase fails its BIP39 checksum (a mistyped, missing or misordered word) |
+| `2` | A legacy family's phrase fails its BIP39 checksum (a mistyped, missing or misordered word). Checked after the restore runner admits the file. A zero-standing-key family's phrase has no checksum: a wrong one exits `1` |
 | `1` | `error: backup restore failed.` for any admission, validation, wrong-phrase or resource failure; `error: <message>` if the family was erased on this installation; `error: restore replay is incomplete; run reapply-erasures before serving`; or `error: restore gate is busy; stop traffic and retry` |
 
 Restore admits the file in a separate, bounded restore-runner container before it touches the database, and it has no in-process fallback. It starts that container through a dedicated container engine socket, so run it on an operator host with the app installed, not inside the `api` or `worker` container. Set `DM_RESTORE_RUNNER_IMAGE` and `DM_RESTORE_SPOOL_DIR` first; see [Configuration settings](./configuration.md#backup-and-restore). On SQLite, restore refuses.

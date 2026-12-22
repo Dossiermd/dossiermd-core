@@ -337,7 +337,7 @@ With `DM_KMS_BACKEND=vault`, the master key lives in Vault's transit engine at `
 - **Sends:** family data keys to wrap, and wrapped keys to unwrap.
 - **Default:** off.
 - **Off switch:** any `DM_KMS_BACKEND` other than `vault`.
-- **Code:** [`VaultKMS`](gh:app/security/kms.py#L147)
+- **Code:** [`VaultKMS`](gh:app/security/kms.py#L151)
 
 </Facts>
 
@@ -537,7 +537,7 @@ In the development Compose file, the `web` and `admin` containers run `npm insta
 | Security operations webhook and heartbeat | worker | new alerts; each detection run | alert counts, severities, titles, a console link; a ping | off | `DM_SECOPS_ENABLED=false` |
 | ClamAV signature mirrors | clamav-update | while the scanner runs | nothing from the installation | off (`scan` profile) | no DossierMD setting |
 | Ollama model library | ollama-pull | when you run it | nothing from the installation | set-up only | not applicable |
-| Image and package registries, Hugging Face | `docker compose build` | when you build or pull | nothing from the installation | set-up only | not applicable |
+| Image and package registries, Hugging Face | `docker compose build`, `docker compose pull` | when you build or pull | nothing from the installation | set-up only | not applicable |
 | Let's Encrypt | edge (Caddy) | certificate issue and renewal | your host names | on with the guide's proxy | Caddy's TLS settings |
 | npm registry | web, admin, site | each start | nothing from the installation | development only | not started by the guide's override |
 

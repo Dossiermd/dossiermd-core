@@ -29,7 +29,6 @@ import { SavedExplanationLinks } from "./RecordExplanations";
  */
 import { RegimenDaySheet } from "@/components/RegimenDaySheet";
 import { AdherenceRing } from "@/components/AdherenceRing";
-import { EmptyState } from "@/components/ui/feedback";
 import {
   adherenceAvailability,
   describeSchedule,
@@ -62,6 +61,7 @@ import { Pill, Tablets } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { PageHeader } from "~/components/PageHeader";
+import { SectionEmpty } from "~/components/SectionEmpty";
 import type { DatasetRows } from "~/data/datasets";
 import { useBoot, useDataset, useMemberRows } from "~/data/hooks";
 import { useMemberScope } from "~/data/scope";
@@ -111,13 +111,11 @@ function Regimen({ kind }: { kind: "medication" | "supplement" }) {
       />
       {missing && <p role="status">This item is no longer available.</p>}
       {rows.length === 0 ? (
-        <EmptyState
+        <SectionEmpty
+          status={status}
           icon={medication ? <Tablets /> : <Pill />}
-          title={
-            status === "loading"
-              ? "Loading the regimen…"
-              : `No ${medication ? "medications" : "supplements"} in this archive`
-          }
+          loading="Loading the regimen…"
+          title={`No ${medication ? "medications" : "supplements"} in this archive`}
           description={`${title} recorded in the app appear here with dose, schedule and what was actually taken.`}
         />
       ) : (
@@ -174,8 +172,8 @@ function RegimenCard({
   const klass = row.supplement_class || (row.kind === "medication" ? "other" : classifySupplement(row.name));
   const schedule = useMemo(() => scheduleOf(row, exportedOn), [row, exportedOn]);
   const adherence = useMemo(
-    () => exportedOn ? adherenceOver(schedule, row.started_on, row.ended_on ?? null, intakes.map((i) => i.taken_on), null, exportedOn) : null,
-    [schedule, row, intakes, exportedOn],
+    () => exportedOn && intakesKnown ? adherenceOver(schedule, row.started_on, row.ended_on ?? null, intakes.map((i) => i.taken_on), null, exportedOn) : null,
+    [schedule, row, intakes, exportedOn, intakesKnown],
   );
   // Why there is no figure, from the archive's OWN window (its start to the export),
   // never the live API field and never a future promise — an insufficient archive states the
@@ -259,10 +257,11 @@ function RegimenCard({
           muted pill rather than a ring that would read 100% for a single dose — and so does a
           SCHEDULED regimen this archive covers for too few days to score. Two different
           statements; saying "As needed" for the second would call a daily medication as-needed,
-          and drawing nothing at all would leave the reader to guess. */}
+          and drawing nothing at all would leave the reader to guess. Doses this page could not
+          read are a third: scoring them would draw a 0% ring. */}
       {schedule.pattern === "as_needed" || !adherence ? (
         <span className="self-start rounded-2xl bg-muted px-2.5 py-1 text-[11px] font-semibold text-muted-foreground sm:max-w-[16rem] [overflow-wrap:anywhere]">
-          {schedule.pattern === "as_needed" ? "As needed" : frozenHistory}
+          {schedule.pattern === "as_needed" ? "As needed" : intakesKnown ? frozenHistory : "Dose history unavailable"}
         </span>
       ) : (
         <AdherenceRing
@@ -357,6 +356,7 @@ function IntakeHistory({ rows, selectedId, intakes, name, known }: { rows: Suppl
             <TR>
               <TH>What</TH>
               <TH>When</TH>
+              <TH>Dose</TH>
               <TH>Logged by</TH>
             </TR>
           </THead>
@@ -371,6 +371,7 @@ function IntakeHistory({ rows, selectedId, intakes, name, known }: { rows: Suppl
                       {intake.taken_at ? formatDateTime(intake.taken_at) : formatDate(intake.taken_on)}
                     </button>
                   </TD>
+                  <TD>{intake.dose ?? "Usual dose"}</TD>
                   <TD>{intake.source}</TD>
                 </TR>
               ))}

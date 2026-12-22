@@ -31,7 +31,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api import documents as documents_api
 from app.api.v1.state import get_v1_dispatcher, get_v1_redis
 from app.db import get_session
-from app.deps import ApiCaller, require_scope
+from app.deps import OFFSET_MAX, ApiCaller, require_scope
 from app.models.document import Document, DocumentType
 from app.schemas import DocumentOut, ParserApiErrorOut
 from app.services.malware import get_scanner
@@ -44,7 +44,7 @@ async def list_documents(
     member_id: uuid.UUID | None = Query(default=None),
     document_type: DocumentType | None = Query(default=None),
     limit: int = Query(default=500, ge=1, le=10000),
-    offset: int | None = Query(default=None, ge=0),
+    offset: int | None = Query(default=None, ge=0, le=OFFSET_MAX),
     caller: ApiCaller = Depends(require_scope("documents:read")),
     session: AsyncSession = Depends(get_session),
 ) -> list[DocumentOut]:

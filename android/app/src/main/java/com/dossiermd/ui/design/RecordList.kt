@@ -144,6 +144,7 @@ private fun RecordSectionCard(section: RecordSection) {
                 } else {
                     MaterialTheme.colorScheme.onSurfaceVariant
                 },
+                modifier = Modifier.announcedAs(section.label),
             )
             section.rows.forEach { row -> RecordRowItem(row, tinted) }
         }
@@ -269,7 +270,7 @@ internal fun androidx.compose.foundation.lazy.LazyListScope.recordSectionItems(
             Text(label.uppercase(), style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.fillMaxWidth().padding(top = Space.cardPaddingV,
-                    bottom = if (count == 0) Space.cardPaddingV else Space.rowGap))
+                    bottom = if (count == 0) Space.cardPaddingV else Space.rowGap).announcedAs(label))
         }
     }
     items(count = count, key = { "$key/row/$it" }) { index ->

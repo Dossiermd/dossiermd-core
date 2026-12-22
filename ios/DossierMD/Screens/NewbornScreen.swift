@@ -139,6 +139,7 @@ struct NewbornScreen: View {
     private func actionWrite(_ action: String) -> CreateSubmit? { submitStore.peek(actionOwner, row: action) }
 
     @State private var members: LoadState<[MemberDto]> = .loading
+    @State private var membersRetry = 0
     @State private var logs: LoadState<[NewbornLogOut]> = .loading
 
     private var fid: String { session.activeFamilyId }
@@ -196,7 +197,7 @@ struct NewbornScreen: View {
                 CaptureFeedback(repo: repo, writes: captures.current(repo).writes, familyId: fid, memberId: memberId, kinds: ["newborn_log"])
                 screenBody(memberId)
             } else {
-                ListState(state: members, empty: "Add a person first.") { (_: [MemberDto]) in
+                ListState(state: members, empty: "Add a person first.", onRetry: { membersRetry += 1 }) { (_: [MemberDto]) in
                     CenteredLoader()
                 }
             }
@@ -207,7 +208,7 @@ struct NewbornScreen: View {
                 refresh += 1
             }
         }
-        .loadTask(id: fid, into: $members) { try await repo.api.members(fid) }
+        .loadTask(id: "\(fid)|\(membersRetry)", into: $members) { try await repo.api.members(fid) }
         .loadTask(id: "newborn|\(memberId ?? "")|\(refresh)", into: $logs) {
             guard let memberId else { return [] }
             // Newest first: the collected window always holds the newest day groups shown.
@@ -234,7 +235,7 @@ struct NewbornScreen: View {
         // and restored with the same key when that baby is shown again); another unit or the session
         // boundary erases every one. TWIN: Android NewbornScreen newbornMemory (rememberCreateFormMemory).
         // (CreateSubmitStore; a family switch erases every one.)
-        .retainsCreateSubmit(owner: actionOwner) { _ in bottleOpen = false }
+        .retainsCreateSubmit(owner: actionOwner, onShow: { _ in bottleOpen = false })
         .onReceive(NotificationCenter.default.publisher(for: TokenStore.sessionBoundaryChanged, object: repo.tokens).receive(on: DispatchQueue.main)) { _ in
             bottleOpen = false
         }
@@ -359,7 +360,7 @@ struct NewbornScreen: View {
         case .loading:
             CenteredLoader()
         case .failed:
-            MutedText("Couldn't load — pull again later.")
+            SectionReadError("this newborn log") { refresh += 1 }
         case .loaded:
             let nowMs = Int64((Date().timeIntervalSince1970 * 1000).rounded(.down))
             let todayKey = today()

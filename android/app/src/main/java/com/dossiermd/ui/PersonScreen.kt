@@ -285,8 +285,10 @@ fun PersonScreen(
             Surface(color = MaterialTheme.colorScheme.surface) {
                 Column {
                     val rail = railPeople(
+                        // Read-safe: people's names and the picker; a failed roster only drops names.
                         members?.getOrNull().orEmpty(),
                         today,
+                        // Read-safe: dots on the household rail; none is drawn without the read.
                         railEvents?.getOrNull().orEmpty(),
                     )
                     if (showHouseholdRail) HouseholdRail(rail, memberId, onSelect = { onSelectPerson(it.id) },
@@ -471,6 +473,7 @@ fun PersonScreen(
                 memberName = m.display_name,
                 onDismiss = { moveOutOpen = false },
                 me = session.me,
+                movingSelf = m.user_id == session.me.id,
                 onMovedOut = {
                     // Their login detached: the person is now managed here + a new family exists.
                     memberRefresh++
@@ -704,6 +707,7 @@ fun PersonScreen(
             AddRelationshipDialog(
                 open = addRelOpen,
                 meId = memberId,
+                // Read-safe: people's names and the picker; a failed roster only drops names.
                 members = members?.getOrNull().orEmpty(),
                 saving = relationshipWrite.busy, error = relationshipWrite.error,
                 write = relationshipWrite, onRetry = { relationshipWrite.retry() },
@@ -974,6 +978,9 @@ private fun PersonHealthSections(
     var medsRefresh by remember { mutableStateOf(0) }
     var riskRefresh by remember { mutableStateOf(0) }
     var cycleRefresh by remember { mutableStateOf(0) }
+    var sleepRefresh by remember { mutableStateOf(0) }
+    var nutritionRefresh by remember { mutableStateOf(0) }
+    var exerciseRefresh by remember { mutableStateOf(0) }
     var addLabOpen by remember(fid, memberId) { mutableStateOf(false) }
     var confirmDeletePanel by remember(fid, memberId) { mutableStateOf<LabPanelOut?>(null) }
     var editLabPanel by remember(fid, memberId) { mutableStateOf<LabPanelOut?>(null) }
@@ -1036,7 +1043,7 @@ private fun PersonHealthSections(
     } else {
         null
     }
-    val sleep = if (vitals) load(memberId) { repo.api.sleepEntries(fid, memberId) }.value else null
+    val sleep = if (vitals) load(memberId to sleepRefresh) { repo.api.sleepEntries(fid, memberId) }.value else null
     val cycle = if (vitals) load(memberId) { repo.cycleLogs(fid, memberId) }.value else null
     // Cycle-card context so its summary matches the full Cycle screen: an active pregnancy
     // suspends predictions; the expected lengths seed them before averages are measurable.
@@ -1050,7 +1057,7 @@ private fun PersonHealthSections(
     val cyclePref = if (vitals) load(memberId to cycleRefresh) { repo.api.cyclePreference(fid, memberId) }.value else null
     // 14-day window covers the person-screen Nutrition card's "today + recent days".
     val foodEntries = if (vitals) {
-        load(memberId) {
+        load(memberId to nutritionRefresh) {
             // Day totals over the whole window, or the card's read failure — never a prefix.
             repo.api.foodEntryHistory(
                 fid,
@@ -1062,9 +1069,9 @@ private fun PersonHealthSections(
     } else {
         null
     }
-    val nutritionGoal = if (vitals) load(memberId) { repo.api.nutritionGoal(fid, memberId) }.value else null
+    val nutritionGoal = if (vitals) load(memberId to nutritionRefresh) { repo.api.nutritionGoal(fid, memberId) }.value else null
     val workouts = if (vitals) {
-        load(memberId) {
+        load(memberId to exerciseRefresh) {
             repo.api.workoutSessionHistory(
                 fid,
                 memberId,
@@ -1078,14 +1085,15 @@ private fun PersonHealthSections(
     val memberHubs = if (profile && hubsEnabled) {
         key(fid, memberId) { load(listOf(fid, memberId, HubsRefresh.layout, "person-hubs")) { repo.api.memberHubs(fid, memberId) }.value }
     } else null
-    val workoutGoal = if (vitals) load(memberId) { repo.api.workoutGoal(fid, memberId) }.value else null
+    val workoutGoal = if (vitals) load(memberId to exerciseRefresh) { repo.api.workoutGoal(fid, memberId) }.value else null
     // The condition/allergy picker queries the catalog server-side (debounced) from
     // inside AddRecordDialog — we only need the unit's preferred taxonomy here.
     val taxonomy = if (profile) load(fid) { repo.api.usage(fid).preferred_taxonomy }.value else null
     val preferred = taxonomy?.getOrNull() ?: "none"
 
     if (vitals) {
-        PersonVitalStories(measurements, if (labsEnabled) panels else Result.success(emptyList()), metricRanges, onOpenMeasurements, onOpenLabs, onOpenMetric, me = me, repo = repo, familyId = fid)
+        PersonVitalStories(measurements, if (labsEnabled) panels else Result.success(emptyList()), metricRanges, onOpenMeasurements, onOpenLabs, onOpenMetric, me = me, repo = repo, familyId = fid,
+            onRetryReadings = { measRefresh++ }, onRetryPanels = { labRefresh++ })
     }
 
     if (profile) {
@@ -1228,6 +1236,8 @@ private fun PersonHealthSections(
             memberId = memberId,
             records = records,
             medications = medications,
+            onRetryRecords = { recRefresh++ },
+            onRetryMedications = { medsRefresh++ },
         )
     }
 
@@ -1311,6 +1321,7 @@ private fun PersonHealthSections(
                 repo = repo,
                 familyId = fid,
                 onPick = { onOpenMeasurements() },
+                // Read-safe: without ranges a reading shows its value and no verdict.
                 overrides = metricRanges?.getOrNull().orEmpty(),
                 onToggleFavorite = if (editable) { mt, cm, fav ->
                     scope.launch {
@@ -1340,6 +1351,7 @@ private fun PersonHealthSections(
             ListState(measurements, empty = "No measurements yet.", onRetry = { measRefresh++ }) {
                 MeasurementsBody(
                     list = it,
+                    // Read-safe: without ranges a reading shows its value and no verdict.
                     overrides = metricRanges?.getOrNull().orEmpty(),
                     editable = editable,
                     repo = repo,
@@ -1540,11 +1552,10 @@ private fun PersonHealthSections(
     // Compact per-person summaries of the two domains that have their own screens.
     // Both reuse the canonical compute (PersonSleepCard / PersonNutritionCard) so the
     // numbers match the full Sleep / Nutrition pages; each handles its own empty state
-    // and opens that page for details.
-    if (sleep == null) {
-        SectionCard("Sleep") { CircularProgressIndicator(Modifier.height(20.dp)) }
-    } else {
-        PersonSleepCard(sleep?.getOrNull().orEmpty(), onOpenSleep = onOpenSleep)
+    // and opens that page for details. That empty state ("No sleep logged…") is a statement about
+    // the person, so a card is drawn only from a read that landed.
+    PersonReadCard("Sleep", sleep.readFact(), "this person's sleep", onRetry = { sleepRefresh++ }) { entries ->
+        PersonSleepCard(entries, onOpenSleep = onOpenSleep)
     }
 
     // Cycle — self-hides when the person has zero logs (mirrors CycleCard.tsx), so nothing
@@ -1572,11 +1583,9 @@ private fun PersonHealthSections(
     val nutritionUsage by load(fid) { repo.api.usage(fid) }
     val nutritionUnits = nutritionUsage?.getOrNull()?.nutrition_units ?: "metric"
 
-    if (foodEntries == null) {
-        SectionCard("Nutrition") { CircularProgressIndicator(Modifier.height(20.dp)) }
-    } else {
+    PersonReadCard("Nutrition", foodEntries.readFact(), "this person's food diary", onRetry = { nutritionRefresh++ }) { entries ->
         PersonNutritionCard(
-            entries = foodEntries?.getOrNull().orEmpty(),
+            entries = entries,
             goal = nutritionGoal?.getOrNull(),
             onOpenNutrition = onOpenNutrition,
             imperial = nutritionUnits == "imperial",
@@ -1586,11 +1595,9 @@ private fun PersonHealthSections(
     // Pin "list": a 15-tile card grid is too dense in the profile layout.
     NutrientsCard(repo, fid, memberId, country, today(), nutritionUnits, view = "list", editable = editable, zone = displayZone().id)
 
-    if (workouts == null) {
-        SectionCard("Exercise") { CircularProgressIndicator(Modifier.height(20.dp)) }
-    } else {
+    PersonReadCard("Exercise", workouts.readFact(), "this person's workouts", onRetry = { exerciseRefresh++ }) { window ->
         PersonExerciseCard(
-            window = workouts?.getOrNull().orEmpty(),
+            window = window,
             goal = workoutGoal?.getOrNull(),
             onOpen = onOpenExercise,
         )
@@ -1606,23 +1613,42 @@ private fun PersonHealthSections(
     // Scoped to family + person: a chip picked for one person never filters another's.
     var docConditionIds by remember(fid, memberId) { mutableStateOf<Set<String>>(emptySet()) }
     var shareDocsOpen by remember { mutableStateOf(false) }
+    // Read-safe: the filter shows its own failure, and a picked condition is kept until a read lands.
+    val recordList = records?.getOrNull().orEmpty()
+    // Twin: web PersonDocumentsCard — the library's own labels, this person only.
+    val conditions = documentConditionOptions(recordList, mapOf(memberId to memberName), memberId)
+    // Only a landed read may drop a pick: this also limits what is shared with a doctor.
+    val effectiveConditions =
+        if (records?.isSuccess == true) validConditionSelection(docConditionIds, conditions) else docConditionIds
     if (docs) {
     SectionCard("Documents") {
-        val recordList = records?.getOrNull().orEmpty()
-        // Twin: web PersonDocumentsCard — the library's own labels, this person only.
-        val conditions = documentConditionOptions(recordList, mapOf(memberId to memberName), memberId)
-        val effectiveConditions = validConditionSelection(docConditionIds, conditions)
+        // Read-safe: the card says which half failed and claims none only from both.
         val cols = collections?.getOrNull().orEmpty()
         val docs = documents?.getOrNull().orEmpty()
         val hasAny = cols.isNotEmpty() || docs.isNotEmpty()
+        // Two reads make this one list: it is whole, and may say "No documents yet", only once
+        // both have landed.
+        val documentsFact = allKnown(documents.readFact(), collections.readFact())
 
         if (hasAny) {
+            if (documentsFact is ReadFact.Unavailable) {
+                SectionReadError(
+                    "Some of this person's documents could not be loaded, so this list is incomplete.",
+                    onRetry = { documentRefresh++ },
+                )
+            }
             MutedText("Type")
             ChipRow(listOf("" to "All types") + DOCUMENT_TYPE_FILTERS, docType) { docType = it }
             MutedText("Sort")
             ChipRow(listOf("newest" to "Newest first", "oldest" to "Oldest first"), docSort) { docSort = it }
-            if (conditions.isNotEmpty()) {
-                MutedText("Conditions")
+            if (records?.isFailure == true) {
+                SectionReadError(sectionReadError("this person's conditions"), onRetry = { recRefresh++ })
+            }
+            if (conditions.isNotEmpty() || effectiveConditions.isNotEmpty()) {
+                MutedText(
+                    if (conditions.isNotEmpty()) "Conditions"
+                    else "Showing only documents for the conditions you picked.",
+                )
                 Row(
                     Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1659,14 +1685,7 @@ private fun PersonHealthSections(
         fun matchesType(t: String) = docType.isEmpty() || t == docType
 
         if (!hasAny) {
-            // Both reads answer an empty list on failure, so "No documents yet" is only true
-            // once at least one of them has actually succeeded.
-            if (documents?.isFailure == true || collections?.isFailure == true) {
-                SectionReadError(
-                    "This person's documents could not be loaded, so none are listed here.",
-                    onRetry = { documentRefresh++ },
-                )
-            } else {
+            ReadFactSection(documentsFact, "this person's documents", onRetry = { documentRefresh++ }) {
                 MutedText("No documents yet.")
             }
         } else {
@@ -1716,13 +1735,7 @@ private fun PersonHealthSections(
         DoctorSharingFlow(
             repo = repo,
             session = session,
-            preset = documentDoctorSharingPreset(
-                memberId,
-                validConditionSelection(
-                    docConditionIds,
-                    documentConditionOptions(records?.getOrNull().orEmpty(), mapOf(memberId to memberName), memberId),
-                ),
-            ),
+            preset = documentDoctorSharingPreset(memberId, effectiveConditions),
             onDismiss = { shareDocsOpen = false },
             onReadFailure = onDocumentReadFailure,
         )
@@ -1744,98 +1757,79 @@ private fun CaregiverSection(
     memberId: String,
     records: Result<List<RecordOut>>?,
     medications: Result<List<SupplementOut>>?,
+    onRetryRecords: () -> Unit,
+    onRetryMedications: () -> Unit,
 ) {
-    val assessments by load(memberId) { repo.api.assessments(fid, memberId) }
-    val events by load(memberId) { repo.api.events(fid, memberId) }
-    val catalog by load(fid to "questionnaire-catalog") { repo.api.questionnaireCatalog(fid) }
+    var screensRefresh by remember { mutableStateOf(0) }
+    var eventsRefresh by remember { mutableStateOf(0) }
+    val assessments by load(memberId to screensRefresh) { repo.api.assessments(fid, memberId) }
+    val events by load(memberId to eventsRefresh) { repo.api.events(fid, memberId) }
+    val catalog by load(Triple(fid, "questionnaire-catalog", screensRefresh)) { repo.api.questionnaireCatalog(fid) }
 
     SectionCard("Caregiver overview") {
         MutedText("A geriatric snapshot — meds, falls, function screens, appointments.")
 
-        val activeMeds = medications?.getOrNull().orEmpty().filter { it.active }
-        val adherences = activeMeds.mapNotNull { it.adherence_30d }
-        val avgAdherence =
-            if (adherences.isEmpty()) null else Math.round(adherences.average() * 100).toInt()
+        // Four independent reads, so four facts: "0 active", "None" and "None scheduled" are said
+        // only from a read that landed, and one failure never hides what the others did answer.
+        ReadFactSection(medications.readFact(), "this person's medications", onRetryMedications) { list ->
+            val activeMeds = list.filter { it.active }
+            CaregiverFactRow(
+                "Medications",
+                "${activeMeds.size} active" + (if (activeMeds.size >= 5) " — polypharmacy" else ""),
+                activeMeds.size >= 5,
+            )
+            val adherences = activeMeds.mapNotNull { it.adherence_30d }
+            if (adherences.isNotEmpty()) {
+                val avgAdherence = Math.round(adherences.average() * 100).toInt()
+                CaregiverFactRow("Adherence (30 d)", "$avgAdherence%", avgAdherence < 80)
+            }
+        }
 
         // Calendar-6-months window (TWIN: web CaregiverCard localMonthsAgo(6)).
         val cutoff = todayDate().minusMonths(6).toString()
-        val recentIncidents = records?.getOrNull().orEmpty()
-            .filter { it.record_type == "incident" && it.occurred_on != null && it.occurred_on >= cutoff }
-        val falls = recentIncidents.count { it.title.contains("fall", ignoreCase = true) }
+        val incidents = records.readFact().map { list ->
+            list.filter { it.record_type == "incident" && it.occurred_on != null && it.occurred_on >= cutoff }
+        }
+        // Only decides the advice below and the count beside a known list, so unknown reads as 0.
+        val falls = (incidents as? ReadFact.Known)?.value?.count { it.title.contains("fall", ignoreCase = true) } ?: 0
+        ReadFactSection(incidents, "this person's falls and incidents", onRetryRecords) { recentIncidents ->
+            CaregiverFactRow(
+                "Falls / incidents (6 mo)",
+                if (recentIncidents.isEmpty()) {
+                    "None"
+                } else {
+                    "${recentIncidents.size}" +
+                        (if (falls > 0) " ($falls fall${if (falls == 1) "" else "s"})" else "")
+                },
+                falls >= 2 || recentIncidents.size >= 2,
+            )
+        }
 
         // Latest function screen per instrument the catalog offers (sorted so the newest
         // taken_on wins). TWIN: web caregiverScreens.
-        val screens = caregiverScreens(catalog?.getOrNull()?.questionnaires.orEmpty())
-        val screenKeys = screens.map { it.first }
-        val latest = assessments?.getOrNull().orEmpty()
-            .filter { it.questionnaire_key in screenKeys }
-            .sortedBy { it.taken_on }
-            .associateBy { it.questionnaire_key }
+        val screens = zipKnown(catalog.readFact(), assessments.readFact()) { offered, taken ->
+            val instruments = caregiverScreens(offered.questionnaires)
+            val screenKeys = instruments.map { it.first }
+            val latest = taken
+                .filter { it.questionnaire_key in screenKeys }
+                .sortedBy { it.taken_on }
+                .associateBy { it.questionnaire_key }
+            instruments.mapNotNull { (key, label) -> latest[key]?.let { label to it } }
+        }
+        ReadFactSection(screens, "this person's function screens", onRetry = { screensRefresh++ }) { rows ->
+            rows.forEach { (label, a) ->
+                CaregiverFactRow(label, "${a.interpretation ?: "Taken"} · ${fmtDate(a.taken_on)}")
+            }
+        }
 
         val today = today()
-        val nextEvent = events?.getOrNull().orEmpty()
-            .filter { it.status == "scheduled" && it.scheduled_for >= today }
-            .minByOrNull { it.scheduled_for }
-
-        val rows = buildList {
-            add(
-                Triple(
-                    "Medications",
-                    "${activeMeds.size} active" + (if (activeMeds.size >= 5) " — polypharmacy" else ""),
-                    activeMeds.size >= 5,
-                ),
-            )
-            if (avgAdherence != null) {
-                add(Triple("Adherence (30 d)", "$avgAdherence%", avgAdherence < 80))
-            }
-            add(
-                Triple(
-                    "Falls / incidents (6 mo)",
-                    if (recentIncidents.isEmpty()) {
-                        "None"
-                    } else {
-                        "${recentIncidents.size}" +
-                            (if (falls > 0) " ($falls fall${if (falls == 1) "" else "s"})" else "")
-                    },
-                    falls >= 2 || recentIncidents.size >= 2,
-                ),
-            )
-            screens.forEach { (key, label) ->
-                latest[key]?.let { a ->
-                    add(
-                        Triple(
-                            label,
-                            "${a.interpretation ?: "Taken"} · ${fmtDate(a.taken_on)}",
-                            false,
-                        ),
-                    )
-                }
-            }
-            add(
-                Triple(
-                    "Next appointment",
-                    nextEvent?.let { fmtDate(it.scheduled_for) } ?: "None scheduled",
-                    false,
-                ),
-            )
+        ReadFactSection(events.readFact(), "this person's appointments", onRetry = { eventsRefresh++ }) { list ->
+            val nextEvent = list
+                .filter { it.status == "scheduled" && it.scheduled_for >= today }
+                .minByOrNull { it.scheduled_for }
+            CaregiverFactRow("Next appointment", nextEvent?.let { fmtDate(it.scheduled_for) } ?: "None scheduled")
         }
 
-        rows.forEach { (label, value, warn) ->
-            Row(
-                Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-            ) {
-                MutedText(label)
-                Text(
-                    value,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Medium,
-                    color = if (warn) toneColor(Tone.OCHRE) else MaterialTheme.colorScheme.onSurface,
-                )
-            }
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-        }
         if (falls >= 2) {
             MutedText(
                 "Two or more falls in six months is the point clinicians recommend a falls " +
@@ -1843,6 +1837,38 @@ private fun CaregiverSection(
             )
         }
     }
+}
+
+@Composable
+private fun CaregiverFactRow(label: String, value: String, warn: Boolean = false) {
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+    ) {
+        MutedText(label)
+        Text(
+            value,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.Medium,
+            color = if (warn) toneColor(Tone.OCHRE) else MaterialTheme.colorScheme.onSurface,
+        )
+    }
+    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+}
+
+/** A summary card that brings its own [SectionCard]: drawn only from a read that landed. Until
+ *  then, and after a failure, the same titled card says which. */
+@Composable
+private fun <T> PersonReadCard(
+    title: String,
+    fact: ReadFact<T>,
+    subject: String,
+    onRetry: () -> Unit,
+    card: @Composable (T) -> Unit,
+) {
+    if (fact is ReadFact.Known) card(fact.value)
+    else SectionCard(title) { ReadFactSection(fact, subject, onRetry) {} }
 }
 
 /** Read-only stack summary for a person's supplements OR medications (one component, two

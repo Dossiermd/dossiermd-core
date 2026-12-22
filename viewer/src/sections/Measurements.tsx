@@ -35,12 +35,14 @@ import { TimeRangeChips } from "@/components/TimeRangeChips";
 import { EmptyState } from "@/components/ui/feedback";
 import { bucketPlan, bucketReadingCount, SPARSE_READINGS, type BucketEdge, type BucketPoint, type Grain } from "@/lib/rollup";
 import { drawableBand, effectiveRange, isCumulativeMetric, measurementSeriesKey, type ResolvedBand } from "@/lib/schedule";
-import { MetricAnalyticsPanel } from "@/components/MetricAnalyticsPanel";
+import { GLUCOSE_AGP_SLOTS, GlucoseAnalyticsBody } from "@/components/GlucoseAnalyticsView";
+import { MetricAnalyticsPanel, UrgentReading } from "@/components/MetricAnalyticsPanel";
+import { summaryForDisplay } from "@/lib/measurementSummary";
 import { metricDefinition } from "@/lib/units";
 import { DEFAULT_RANGE, measurementBucketBounds, measurementFetchBounds, validMeasurementRange, type MeasurementWindow, type TimeRangeSel } from "@/lib/timeRange";
 import type { MeasurementDaily } from "@/lib/types";
 import { ageInYears } from "@/lib/age";
-import { formatDate, formatDateTime, today } from "@/lib/utils";
+import { effectiveTimeZone, formatDate, formatDateTime, isoDateInZone, today } from "@/lib/utils";
 import { Button } from "@dossiermd/shared/ui/button";
 import { Card } from "@dossiermd/shared/ui/card";
 import { Table, TBody, TD, TH, THead, TR } from "@dossiermd/shared/ui/table";
@@ -231,6 +233,9 @@ export function MeasurementDetail() {
       .map(m => Date.parse(m.measured_at)).filter(at => at >= extent.lastMs - 86_400_000 && at < extent.lastMs);
     return times.length ? times.reduce((latest, at) => Math.max(latest, at)) : null;
   }, [needsObservationAnchor, anchorComplete, anchorRead.rows, extent, memberId, id, customUnit]);
+  // A custom range starts on the series' last reading, like the presets: "today" is long after it.
+  // Until that reading is loaded, the end of its UTC day stands in: never earlier than the reading.
+  const anchorDate = extent ? isoDateInZone(observedAtMs ?? extent.lastMs - 1, effectiveTimeZone() || "UTC") ?? undefined : undefined;
   const validSelection = validMeasurementRange(sel);
   const win = useMemo(() => (extent && validSelection && observedAtMs != null ? seriesWindow(sel, extent, observedAtMs) : null), [extent, sel, validSelection, observedAtMs]);
   const measurementWindow = useMemo(() => {
@@ -313,7 +318,7 @@ export function MeasurementDetail() {
               {customUnits.map(u=><Button key={u} variant={u===customUnit ? "default" : "outline"} aria-pressed={u===customUnit} onClick={()=>setParams(previous=>{const next=new URLSearchParams(previous);next.set("unit",u);return next;})}>{u || "No unit"}</Button>)}
             </div>
           )}
-          <TimeRangeChips value={sel} onChange={setSel} />
+          <TimeRangeChips value={sel} onChange={setSel} anchor={anchorDate} />
           {win && domain && measurementWindow ? <SeriesBody
             id={id}
             win={win}
@@ -621,6 +626,7 @@ function ArchiveSummary({ id, win, measurementWindow, memberId, unit, cumulative
   const policy = key ? archivePolicyFor(boot, key) : null;
   const range = { start: new Date(win.startMs).toISOString(), end: new Date(win.endMs).toISOString() };
   const wanted = !unsupported && policy !== null;
+  const glucose = id.metric === "blood_glucose";
   const { rows, status } = useDataset("measurements", range, wanted);
   const complete = wanted && rangeDelivered("measurements", range);
   useEffect(() => {
@@ -629,17 +635,28 @@ function ArchiveSummary({ id, win, measurementWindow, memberId, unit, cumulative
   const state = useMemo(() => {
     if (!complete || !key || !policy) return null;
     return archiveSummaryState(() => reduceMeasurementSummary(rows, {
-      scope: { key, window: { startMs: win.startMs, endExclusiveMs: win.endMs, tz: measurementWindow.tz } },
+      scope: { key, window: { startMs: win.startMs, endExclusiveMs: win.endMs, tz: measurementWindow.tz },
+        agpSlots: glucose ? GLUCOSE_AGP_SLOTS : undefined },
       policy, generatedAt: boot?.manifest.created_at ?? new Date(win.endMs).toISOString(), complete: true,
       archive: archiveMeasurementPolicy(boot),
     }));
-  }, [complete, rows, key, policy, win.startMs, win.endMs, measurementWindow.tz, boot]);
+  }, [complete, rows, key, policy, win.startMs, win.endMs, measurementWindow.tz, boot, glucose]);
   const note = (text: string) => <Card className="p-4"><p role="status" className="text-sm text-muted-foreground">{text}</p></Card>;
   if (unsupported) return note("Unsupported measurement registry — calculations unavailable.");
   if (!policy) return note("Summary unavailable — offline measurement policy is not available for this window.");
   if (!state) return note(status === "error" || status === "missing"
     ? "Summary unavailable — a part of this archive could not be read."
     : "Loading the complete measurement window…");
+  // Glucose has its own view (time in range, estimated A1c, the daily pattern), as in the app. The
+  // app's page says an urgent latest reading elsewhere; the archive has only this card for it.
+  if (glucose) {
+    const shown = state.status === "ready" ? summaryForDisplay(state.summary, unit) : null;
+    return <Card className="space-y-4 p-4">
+      <h2 className="font-semibold">Glucose analytics</h2>
+      {shown && <UrgentReading s={shown} unit={unit} />}
+      <GlucoseAnalyticsBody summaryState={state} displayUnit={unit} />
+    </Card>;
+  }
   return <Card className="p-4">
     <MetricAnalyticsPanel summaryState={state} displayUnit={id.metric === "other" ? null : unit} metric={id.metric}
       unit={unit} cumulative={cumulative} sparseHint={false} ageYears={ageYears}

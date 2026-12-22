@@ -141,6 +141,7 @@ struct MeasurementsScreen: View {
     @ObservedObject private var connection = OfflineState.shared
 
     @State private var members: LoadState<[MemberDto]> = .loading
+    @State private var membersRetry = 0
     @State private var measurements: LoadState<[MeasurementOut]> = .loading
     @State private var ranges: LoadState<[MetricRangeOut]> = .loading
     @State private var annotations: LoadState<[MeasurementAnnotationOut]> = .loading
@@ -263,13 +264,13 @@ struct MeasurementsScreen: View {
                 content(memberId: memberId, memberList: memberList)
             } else {
                 ScreenColumn("Measurements") {
-                    ListState(state: members, empty: "Add a person first.") { (_: [MemberDto]) in
+                    ListState(state: members, empty: "Add a person first.", onRetry: { membersRetry += 1 }) { (_: [MemberDto]) in
                         CenteredLoader()
                     }
                 }
             }
         }
-        .loadTask(id: session.activeFamilyId, into: $members) {
+        .loadTask(id: "\(session.activeFamilyId)|\(membersRetry)", into: $members) {
             try await vm.repo.api.members(session.activeFamilyId)
         }
     }
@@ -532,8 +533,7 @@ struct MeasurementsScreen: View {
         let policyScope = summaryScope(memberId, activeMetric, activeCustom, isOther ? computationUnit : nil, requestedWindow)
         let policyKey = summaryScopeKey(fid, policyScope)
         let policy: SummaryState = policyState.value.flatMap { $0.key == policyKey ? $0.state : nil } ?? .unavailable(SUMMARY_UNAVAILABLE)
-        var policyRange: ResolvedRangeOut? = nil
-        if case .ready(let delivered) = policy { policyRange = delivered.resolved_range }
+        let policyRange: ResolvedRangeOut? = { if case .ready(let delivered) = policy { return delivered.resolved_range }; return nil }()
         // What the server SUGGESTS where no range is set (canonical unit, as received); nil otherwise.
         let policySuggestion: ResolvedRangeOut? = { if case .ready(let delivered) = policy { return delivered.suggested_range }; return nil }()
         // Whether a ready summary arrived at all: only without one does the range editor fall back to the built-in band.
@@ -583,6 +583,7 @@ struct MeasurementsScreen: View {
         let measFirstRun = measurements.value != nil && readings.isEmpty && knownTotal == 0 &&
             onboardingActive(session, "measurements")
 
+        let columnView = AnyView(
         ScreenColumn("Measurements") {
             actionRow(editable: editable)
             if editable {
@@ -788,6 +789,9 @@ struct MeasurementsScreen: View {
             }
         }
         .consumeQuickAdd("measurement") { openReading(from: nil) }
+        )
+        let withReads = AnyView(
+        columnView
         .loadTask(id: measurementsTask, into: $measurements) {
             do {
                 let rows = try await vm.repo.api.measurements(
@@ -983,6 +987,9 @@ struct MeasurementsScreen: View {
                 fid, memberId: memberId, start: workoutStart, end: isoDate()
             ).completeOrThrow()
         }
+        )
+        // Erased in stages: as one expression this page passed the type checker's time limit.
+        withReads
         .onChange(of: "\(session.me.id)|\(fid)|\(memberId)") { _, _ in
             // Kotlin remember(memberId): a member switch resets the window + metric selection.
             windowSel = TimeRangeSel(preset: "90d")
@@ -1001,9 +1008,9 @@ struct MeasurementsScreen: View {
         }
         // A person switch hides that person's notes (CreateSubmitStore); the shown person's held
         // note for this series reseeds the editor, else it starts afresh.
-        .retainsCreateSubmit(owner: noteOwner(fid, memberId), row: activeKey) { _ in
+        .retainsCreateSubmit(owner: noteOwner(fid, memberId), row: activeKey, onShow: { _ in
             if !reseedNote(noteOwner(fid, memberId), activeKey) { noteText = ""; noteDate = today() }
-        }
+        })
         .onChange(of: activeKey) { _, next in
             // Kotlin remember(activeMetric/activeKey): metric switch resets disclosure + notes; each
             // series keeps its own held note.

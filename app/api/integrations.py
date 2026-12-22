@@ -288,7 +288,8 @@ async def oauth_complete(
     redis=Depends(get_redis),
 ) -> IntegrationOut:
     """Finish an OAuth connect: exchange the authorization code for tokens, store them
-    encrypted, and run an initial sync. The signed state must match this request."""
+    encrypted, and run an initial sync. The signed state must match this request. Answers 201
+    both for a new connection and for a reconnect that replaces an existing one."""
     await _refuse_retired_connect(session, provider, current, family_id=family_id)
     _require_oauth_provider(provider)
     if not await integration_enabled_for(session, provider, current.user, family_id=family_id):
@@ -366,6 +367,7 @@ async def oauth_complete(
         integration.status = "active"
         integration.last_error = None
         integration.unavailable = None
+        integration.coverage_withheld = None
         # Re-read the whole backfill window: a newly granted collection has no history yet,
         # and every persisted kind dedups (samples by timestamp, activities by identity).
         integration.last_synced_at = None

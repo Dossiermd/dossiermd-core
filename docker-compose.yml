@@ -32,7 +32,9 @@ services:
     # Pinned by digest (supply-chain: a tag can be re-pointed at a malicious image).
     # Bump them in a reviewed change; re-resolve with
     # `docker buildx imagetools inspect <ref>`.
-    image: pgvector/pgvector:pg16@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f
+    # Stay on Debian bookworm: another Debian release sorts text differently, which breaks the
+    # text indexes of a database that already exists until they are rebuilt.
+    image: pgvector/pgvector:pg16-bookworm@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f
     networks: [data_internal]
     security_opt: ["no-new-privileges:true"]
     environment:
@@ -50,7 +52,7 @@ services:
       retries: 10
 
   redis:
-    image: redis:7-alpine@sha256:6ab0b6e7381779332f97b8ca76193e45b0756f38d4c0dcda72dbb3c32061ab99
+    image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
     networks: [data_internal]
     security_opt: ["no-new-privileges:true"]
     healthcheck:
@@ -406,12 +408,59 @@ services:
       api:
         condition: service_healthy
 
+  # --- Optional: restoring a family from an encrypted backup (profile "restore") ---
+  # One-shot, run by hand (devdocs: "Back up and restore"):
+  #   docker compose --profile restore run --rm restore --in /restore/family-backup.zip
+  # restore-runner checks the untrusted backup file before any key is derived (ADR-0072):
+  # no network, no keys, no database, a read-only root, a non-root user and memory, CPU and
+  # process caps. It serves one connection on a socket in the restore-socket volume, then exits,
+  # taking every process in it along, so each restore gets a fresh one.
+  restore-runner:
+    build:
+      context: .
+      dockerfile: restore_runner/Dockerfile
+    profiles: ["restore"]
+    network_mode: none
+    <<: *hardened
+    entrypoint: ["/usr/local/bin/python", "-I", "/runner/restore_runner/sidecar.py"]
+    # The same caps as the per-restore container: one CPU, no swap, no shared IPC. The worker
+    # holds itself to 2 GiB of address space and 256 MiB of scratch.
+    cpus: 1
+    mem_limit: 2560m
+    memswap_limit: 2560m
+    pids_limit: 32
+    ipc: none
+    tmpfs:
+      - /tmp:size=256m,noexec,nosuid,nodev
+    volumes:
+      - restore-socket:/run/dossiermd-restore-runner
+
+  # The operator side: the worker's settings, with the backup folder (DM_RESTORE_DIR, default
+  # ./restore) read-only at /restore and a disk-backed spool (needs 10 GiB free) in a volume of
+  # its own, which `run --rm` removes with the job.
+  restore:
+    extends: worker
+    profiles: ["restore"]
+    restart: "no"
+    entrypoint: ["python", "-m", "app.cli", "restore"]
+    command: ["--help"]
+    environment:
+      DM_RESTORE_RUNNER_SOCKET: /run/dossiermd-restore-runner/runner.sock
+      DM_RESTORE_SPOOL_DIR: /var/lib/dossiermd/restore
+    volumes:
+      - restore-socket:/run/dossiermd-restore-runner
+      - /var/lib/dossiermd/restore
+      - ${DM_RESTORE_DIR:-./restore}:/restore:ro
+    depends_on:
+      restore-runner:
+        condition: service_started
+
   # The built web app on :7401 and operator console on :7402, served by the edge image with the
   # same browser security headers as a production install, over plain HTTP on this computer.
   edge:
     build:
       context: .
-      dockerfile: deploy/edge/Dockerfile
+      target: edge
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
@@ -546,3 +595,9 @@ volumes:
   edge_config:
   ollama_models:
   clamav_db:
+  # The restore runner's socket only: memory-backed, tiny, owned by the one non-root user.
+  restore-socket:
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: size=64k,uid=10001,gid=10001,mode=0700

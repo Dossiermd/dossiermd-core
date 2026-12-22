@@ -22,6 +22,7 @@ import type { Schemas } from "./schema";
 import {
   b64uDecode,
   b64uEncode,
+  claimPossessionProof,
   constantTimeEqual,
   ed25519PublicKeyFromSeed,
   opaqueClientFinishLogin,
@@ -37,6 +38,7 @@ import {
 import {
   buildOpaqueCredential,
   holdsPasswordNeverSentEvidence,
+  holdForVaultOpening,
   markOpaqueSession,
   notePendingFamilyKeys,
   openFamilyKeyWrap,
@@ -472,23 +474,28 @@ export async function startOpaqueInvitation(params: {
     discard,
     finish: async (code: string) => {
       if (spent) throw new ApiError(400, "Start again to get a new code.", { code: "ceremony_mismatch" }, true);
-      const res = await params.withHandle((handle) => api.opaqueInvitationFinish(handle, {
-        challenge_id: started.challenge_id,
-        code,
-        ceremony_secret: secret,
-        ...credential.body,
-      }, params.graduationKey));
-      // The login exists and this browser holds its session. Open what its keys can open; a
-      // joined family stays in "waiting for a family owner to share access" until one does.
+      const release = holdForVaultOpening();
       try {
-        markOpaqueSession(started.user_id);
-        await unlockFromVaultKeys(await api.vaultKeys(), new Uint8Array(credential.muk));
-      } catch {
-        /* the account is created either way; the unlock prompt covers a vault left locked */
+        const res = await params.withHandle((handle) => api.opaqueInvitationFinish(handle, {
+          challenge_id: started.challenge_id,
+          code,
+          ceremony_secret: secret,
+          ...credential.body,
+        }, params.graduationKey));
+        // The login exists and this browser holds its session. Open what its keys can open; a
+        // joined family stays in "waiting for a family owner to share access" until one does.
+        try {
+          markOpaqueSession(started.user_id);
+          await unlockFromVaultKeys(await api.vaultKeys(), new Uint8Array(credential.muk));
+        } catch {
+          /* the account is created either way; the unlock prompt covers a vault left locked */
+        } finally {
+          discard();
+        }
+        return res;
       } finally {
-        discard();
+        release();
       }
-      return res;
     },
   };
 }
@@ -543,13 +550,45 @@ export async function recoverFamilyBundleFromPhrase(family: ResetFamily, phrase:
   return bundle;
 }
 
+/**
+ * "Check your recovery phrase". A zero-standing-key family's phrase is checked HERE, against the
+ * family's recovery wrap, and never sent; only a legacy family (no wrap served) asks the server,
+ * which already holds that family's key. Twins: Android `security/RecoveryCheck.kt` ↔ iOS
+ * `Security/RecoveryCheck.swift`.
+ */
+export async function checkRecoveryPhrase(
+  familyId: string,
+  phrase: string,
+): Promise<{ valid: boolean; well_formed: boolean }> {
+  const { recovery_wrapped, pub_vault } = await api.recoveryPhraseWrap(familyId);
+  if (recovery_wrapped == null) return api.verifyRecoveryPhrase(familyId, phrase);
+  const wrapped = b64uDecode(recovery_wrapped);
+  if (wrapped.length !== RECOVERY_WRAP_V4_BLOB_LEN || wrapped[0] !== RECOVERY_WRAP_V4_VERSION) {
+    throw new Error(RECOVERY_PHRASE_UNSUPPORTED);
+  }
+  let bundle: Uint8Array;
+  try {
+    bundle = await unwrapVaultFromRecoveryKey({ recoveryKey: phrase, familyId, wrapped });
+  } catch {
+    return { valid: false, well_formed: true };
+  }
+  // A phrase that opens a stale wrap would not restore this family's keys: not "correct".
+  const valid = vaultSeedMatches(bundle, pub_vault ?? null);
+  bundle.fill(0);
+  return { valid, well_formed: true };
+}
+
 /** Whether a recovered bundle's vault seed is the one behind the family's published vault key. */
 export function bundleMatchesVault(bundle: Uint8Array, family: ResetFamily): boolean {
-  if (!family.pub_vault || (bundle.length !== 64 && bundle.length !== 128)) return false;
+  return vaultSeedMatches(bundle, family.pub_vault ?? null);
+}
+
+function vaultSeedMatches(bundle: Uint8Array, pubVault: string | null): boolean {
+  if (!pubVault || (bundle.length !== 64 && bundle.length !== 128)) return false;
   const seed = bundle.slice(32, 64);
   try {
     const kp = xwingKeygenDerand(seed);
-    const ok = constantTimeEqual(kp.publicKey, b64uDecode(family.pub_vault));
+    const ok = constantTimeEqual(kp.publicKey, b64uDecode(pubVault));
     zeroizeBytes(kp.seed);
     zeroizeBytes(kp.dkM);
     zeroizeBytes(kp.skX);
@@ -722,6 +761,141 @@ export async function shareFamilyKeyWithMember(params: {
   } finally {
     muk.fill(0);
     bundle?.fill(0);
+    keys?.xwingSeed.fill(0);
+    keys?.ed25519Seed.fill(0);
+    keys?.vkJournal.fill(0);
+  }
+}
+
+// --- claiming a family restored from a backup -------------------------------------------------
+
+export const CLAIM_NEEDS_KEYS =
+  "This account can't hold a restored family's keys. Sign in with an account created on this server.";
+
+/** The family id and token of an operator's claim link, read from the address's fragment
+ *  (`#family=<id>&claim=<token>`), which never reaches a server or proxy log. Null when either
+ *  is missing or the family id is not a UUID. */
+export function parseClaimFragment(hash: string): { familyId: string; token: string } | null {
+  const params = new URLSearchParams(hash.replace(/^#/, ""));
+  const familyId = params.get("family") ?? "";
+  // `claim`, not `token`: the start-up capability capture clears any `token` fragment on a path
+  // it does not own (lib/capabilityTransport.ts), as it leaves `/register#setup=` alone.
+  const token = params.get("claim") ?? "";
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(familyId)) return null;
+  if (token.length < 20 || token.length > 128) return null;
+  return { familyId: familyId.toLowerCase(), token };
+}
+
+/**
+ * Become the owner of a family restored from a backup, with the operator's one-time link and the
+ * family's recovery phrase. Everything secret stays here: the phrase unwraps the family's keys on
+ * this device (checked against the family's published vault key before anything is sent), this
+ * login's own keys are opened with the password, a key copy sealed to this login and signed by it
+ * is built, and the server's possession challenge is answered. The finish also erases the family
+ * this login holds now (`replaceFamilyId`), re-authenticated like a family erase: the OPAQUE proof
+ * built here, plus `secondFactor()` (the authenticator code or passkey fields).
+ */
+export async function claimRestoredFamily(params: {
+  familyId: string;
+  token: string;
+  replaceFamilyId: string;
+  email: string;
+  password: string;
+  phrase: string;
+  secretKey?: string | null;
+  secondFactor: () => Promise<Partial<Pick<Schemas["FamilyClaimFinishIn"], "totp_code" | "passkey_handle" | "passkey_assertion">>>;
+}): Promise<Schemas["FamilyClaimFinishOut"]> {
+  const kind = await accountCredentialKind();
+  if (!kind.opaque) throw new PasswordProofRefusal(CLAIM_NEEDS_KEYS);
+  const secretKey = await secretKeyFor(kind, params.secretKey);
+  const started = await api.familyClaimStart({ family_id: params.familyId, token: params.token });
+  let bundle: Uint8Array | null = null;
+  let muk: Uint8Array | null = null;
+  let keys: Awaited<ReturnType<typeof openUserKeys>> | null = null;
+  try {
+    bundle = await recoverFamilyBundleFromPhrase(
+      {
+        family_id: started.family_id,
+        key_epoch: started.key_epoch,
+        pub_vault: started.pub_vault,
+        recovery_wrapped: started.recovery_wrapped,
+        role: "owner",
+        sole_key_holder: true,
+        recovery_escrow: false,
+      },
+      params.phrase,
+    );
+    const vaultKeys = await api.vaultKeys();
+    const state = await opaqueClientStartLogin({
+      password: params.password,
+      userIdentity: params.email.trim().toLowerCase(),
+      secretKey,
+    });
+    const reauth = await api.opaqueReauthStart({ ke1: b64uEncode(state.ke1) });
+    let ke3: Uint8Array;
+    try {
+      const out = await opaqueClientFinishLogin(state, b64uDecode(reauth.ke2));
+      out.sessionKey.fill(0);
+      out.exportKey.fill(0);
+      ke3 = out.ke3;
+      muk = out.muk;
+    } catch {
+      throw new ApiError(400, WRONG_PASSWORD, WRONG_PASSWORD, true);
+    }
+    keys = await openUserKeys(vaultKeys, muk);
+    const own = xwingKeygenDerand(keys.xwingSeed);
+    const pubUserKem = new Uint8Array(own.publicKey);
+    zeroizeBytes(own.seed);
+    zeroizeBytes(own.dkM);
+    zeroizeBytes(own.skX);
+    const { wrappedVk, signature } = await sealFamilyKeyToMember({
+      recipientPubKem: pubUserKem,
+      bundle,
+      familyId: started.family_id,
+      userId: vaultKeys.user_id,
+      keyEpoch: started.key_epoch,
+      signerEd25519Seed: keys.ed25519Seed,
+    });
+    const vaultSeed = bundle.slice(32, 64);
+    let proof: Uint8Array;
+    try {
+      proof = await claimPossessionProof({
+        possessionChallenge: b64uDecode(started.possession_challenge),
+        privVaultSeed: vaultSeed,
+        familyId: started.family_id,
+        userId: vaultKeys.user_id,
+        keyEpoch: started.key_epoch,
+        pubUserKem,
+        wrappedVk,
+      });
+    } finally {
+      vaultSeed.fill(0);
+    }
+    const done = await api.familyClaimFinish({
+      family_id: started.family_id,
+      token: params.token,
+      key_epoch: started.key_epoch,
+      wrapped_vk: b64uEncode(wrappedVk),
+      signature: b64uEncode(signature),
+      possession_proof: b64uEncode(proof),
+      replace_family_id: params.replaceFamilyId,
+      confirm: "DELETE",
+      password: "",
+      opaque_ceremony_id: reauth.ceremony_id,
+      opaque_ke3: b64uEncode(ke3),
+      ...(await params.secondFactor()),
+    });
+    // Open the claimed family's keys through this login's new copy now, so the first read after
+    // the claim is not locked. A failure here leaves a claimed family the unlock prompt can open.
+    try {
+      await unlockFromVaultKeys(await api.vaultKeys(), new Uint8Array(muk), { onlyFamily: started.family_id });
+    } catch {
+      /* the unlock prompt opens it */
+    }
+    return done;
+  } finally {
+    bundle?.fill(0);
+    muk?.fill(0);
     keys?.xwingSeed.fill(0);
     keys?.ed25519Seed.fill(0);
     keys?.vkJournal.fill(0);

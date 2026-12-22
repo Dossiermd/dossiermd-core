@@ -168,8 +168,6 @@ internal fun ResetHoldBanner(vm: MainViewModel, releaseAt: String?, passkeys: St
      *  The owner admission is taken after the ceremony, as web's `owner.take()`. */
     fun cancel(password: String?) {
         write.run(RESET_HOLD_CANCEL_FAILED, write = {
-            // A password-never-sent account never sends its password; the passkey proof is unchanged.
-            if (password != null && vm.repo.zeroKnowledgeAccount()) throw IllegalStateException(ZERO_KNOWLEDGE_UNAVAILABLE)
             try {
                 try {
                     val passkey = if (password != null) null else reauthPasskeyProof(vm.repo.api,

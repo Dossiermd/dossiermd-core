@@ -86,7 +86,7 @@ jobs:
       fail-fast: false
       # Every image of BUILT in scripts/scan_images.py (a test keeps the two in step).
       matrix:
-        image: [ai, api, edge, kms, parser-broker, parser-runner, parser-sidecar, recovery-hsm, restore-runner]
+        image: [ai, api, edge, kms, parser-broker, parser-runner, parser-sidecar, recovery-hsm, restore-runner, server]
         arch: [amd64, arm64]
     env:
       IMAGE: ${{ matrix.image }}
@@ -144,7 +144,8 @@ jobs:
         run: |
           jq -n --arg name "$IMAGE" --arg ref "$REGISTRY/dossiermd-$IMAGE@$DIGEST" \
             '{components: {($name): $ref}}' > "$RUNNER_TEMP/one.json"
-          python3 scripts/scan_images.py --release-json "$RUNNER_TEMP/one.json" --cache "$RUNNER_TEMP/trivy-cache"
+          python3 scripts/scan_images.py --release-json "$RUNNER_TEMP/one.json" --cache "$RUNNER_TEMP/trivy-cache" \
+            --platform "linux/$ARCH"
           mkdir -p digests
           echo "$DIGEST" > "digests/$IMAGE-$ARCH"
       # One artifact per leg: a matrix job output would keep only the last leg's value.

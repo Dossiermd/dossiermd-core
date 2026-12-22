@@ -146,6 +146,7 @@ import com.dossiermd.ui.autoFlag
 import com.dossiermd.ui.LAB_DIALOG_INTRO
 import com.dossiermd.ui.LAB_DISCLAIMER
 import com.dossiermd.ui.REPORT_FLAG_LABEL
+import com.dossiermd.ui.RANGE_UNREAD_NOTE
 import com.dossiermd.ui.REPORT_FLAG_NOT_MARKED
 import com.dossiermd.ui.REPORT_FLAG_OPTIONS
 import com.dossiermd.ui.SUGGESTED_SUFFIX
@@ -180,6 +181,7 @@ import com.dossiermd.ui.unitNote
 import com.dossiermd.ui.addDaysIso
 import com.dossiermd.ui.agpProfile
 import com.dossiermd.ui.agpQuantile
+import com.dossiermd.ui.agpRunPoints
 import com.dossiermd.ui.agpRuns
 import com.dossiermd.ui.analyzeCycles
 import com.dossiermd.ui.avatarHue
@@ -4197,6 +4199,7 @@ WORKOUT_SECONDS_VECTORS_V1_END */
         assertEquals(copy["suggested_suffix"].asString, SUGGESTED_SUFFIX)
         assertEquals(copy["report_flag_label"].asString, REPORT_FLAG_LABEL)
         assertEquals(copy["report_flag_not_marked"].asString, REPORT_FLAG_NOT_MARKED)
+        assertEquals(copy["range_unread_note"].asString, RANGE_UNREAD_NOTE)
         assertEquals(copy["lab_dialog_intro"].asString, LAB_DIALOG_INTRO)
         assertEquals(copy["lab_disclaimer"].asString, LAB_DISCLAIMER)
         assertEquals(fixture["report_flag_options"].asJsonArray.map { it.asString }, REPORT_FLAG_OPTIONS)
@@ -5635,6 +5638,15 @@ WORKOUT_SECONDS_VECTORS_V1_END */
         assertEquals(2, runs.size)
         assertEquals(listOf(1, 2, 3), runs[0].map { it.slot })
         assertEquals(listOf(14, 15), runs[1].map { it.slot })
+    }
+
+    @Test
+    fun agpRunPoints_draws_a_slot_with_no_neighbours_across_its_own_width() {
+        // Finger-sticks at fixed times fill slots that never touch: one point per run paints nothing.
+        val rows = listOf(6, 20, 21).map { glucoseAt("2026-03-01T%02d:00:00Z".format(it), 5.0) }
+        val runs = agpRuns(agpProfile(rows, 24, java.time.ZoneOffset.UTC))
+        assertEquals(listOf(360f, 420f), agpRunPoints(runs[0]).map { it.second })
+        assertEquals(listOf(1230f, 1290f), agpRunPoints(runs[1]).map { it.second })
     }
 
     // --- assessments: item-level risk flags ----------
@@ -9245,4 +9257,15 @@ class FileScanTwinTest {
         assertEquals("60 min under your target", com.dossiermd.ui.sleepTile(nights, today, "m")!!.note)
     }
 
+    // TWIN: web archiveImport.test.ts ↔ iOS TwinLogicTests.swift.
+    @Test fun import_left_out_names_what_was_impossible() {
+        fun text(dates: Int, relationships: Int) = com.dossiermd.ui.importLeftOut(
+            mapOf("life_dates_skipped" to dates, "relationships_skipped" to relationships),
+        )
+        assertEquals(null, text(0, 0))
+        assertEquals(null, com.dossiermd.ui.importLeftOut(mapOf("members" to 3)))
+        assertEquals("Left out 1 impossible date.", text(1, 0))
+        assertEquals("Left out 1 relationship that contradicts the family tree.", text(0, 1))
+        assertEquals("Left out 2 impossible dates and 3 relationships that contradict the family tree.", text(2, 3))
+    }
 }

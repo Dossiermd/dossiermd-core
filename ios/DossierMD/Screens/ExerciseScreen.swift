@@ -99,6 +99,7 @@ struct ExerciseScreen: View {
     @StateObject private var planSheet = FocusPresentation()
 
     @State private var members: LoadState<[MemberDto]> = .loading
+    @State private var membersRetry = 0
     @State private var sessions: LoadState<[WorkoutSessionOut]> = .loading
     @State private var prSessions: LoadState<[WorkoutSessionOut]> = .loading
     /// Where the paged all-time history stopped: records and statistics wait for the end.
@@ -131,13 +132,13 @@ struct ExerciseScreen: View {
                 content(fid: fid, memberId: memberId, memberList: memberList)
             } else {
                 ScreenColumn("Exercise") {
-                    ListState(state: members, empty: "Add a person first.") { (_: [MemberDto]) in
+                    ListState(state: members, empty: "Add a person first.", onRetry: { membersRetry += 1 }) { (_: [MemberDto]) in
                         CenteredLoader()
                     }
                 }
             }
         }
-        .loadTask(id: fid, into: $members) { [repo] in try await repo.api.members(fid) }
+        .loadTask(id: "\(fid)|\(membersRetry)", into: $members) { [repo] in try await repo.api.members(fid) }
         .onChange(of: fid) { _, _ in clearClassAttempts() }
         .onReceive(NotificationCenter.default.publisher(for: TokenStore.sessionBoundaryChanged, object: repo.tokens).receive(on: DispatchQueue.main)) { _ in clearClassAttempts() }
     }
@@ -760,7 +761,7 @@ struct ExerciseScreen: View {
                         FormActionMessage(error: write.error,
                             onRetry: write.canRetry ? { if let snapshot = write.snapshot { dispatchAttend(snapshot) } } : nil,
                             retryEnabled: !write.saving, failureRevision: write.failureRevision,
-                    onStartNewAfterReview: write.phase == .PARKED ? { attendWrites[e.id]?.startNewAfterReview() } : nil)
+                    onStartNewAfterReview: write.phase == .PARKED ? { attendWrites[e.id]?.startNewAfterReview(); pendingClassEvents[e.id] = nil; refresh += 1 } : nil)
                     }
                 }
             }
@@ -776,7 +777,7 @@ struct ExerciseScreen: View {
         do {
             pendingClassEvents[e.id] = e
             let owner = formWriteOwner(repo, fid, e.id, "events/\(e.id)/resolve", userId: session.me.id)
-            dispatchAttend(try formWriteSnapshot(EventResolve(status: "completed"), owner: owner, submit: attendWrites[e.id] ?? CreateSubmit()))
+            dispatchAttend(try formWriteSnapshot(EventResolve(status: "completed", scheduled_for: e.scheduled_for), owner: owner, submit: attendWrites[e.id] ?? CreateSubmit()))
         } catch { }
     }
     private func dispatchAttend(_ proposal: WriteSnapshot) {
@@ -1090,7 +1091,9 @@ private struct ConnectionSharedRoutines: View {
 
     var body: some View {
         let routines = shared.value ?? []
-        Group {
+        // A stack, not a Group: a Group with no rows yet holds no view, so its load never ran and
+        // the shared routines never appeared. The card's own spacing keeps the layout unchanged.
+        VStack(alignment: .leading, spacing: 8) {
             if !routines.isEmpty {
                 MutedText(connection.other_family_name)
                 ForEach(routines) { r in

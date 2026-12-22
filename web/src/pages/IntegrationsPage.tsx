@@ -398,10 +398,12 @@ export function IntegrationsPage() {
               title="Sync from your phone"
               subtitle="via Health Connect / HealthKit"
             />
-            {syncedReadings > 0 && (
+            {(syncedReadings > 0 || lastSync) && (
               <div className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-sage-tint px-3 py-1 text-[11.5px] font-semibold text-sage">
-                <CheckCircle2 className="size-3.5" /> Synced {syncedReadings} reading
-                {syncedReadings === 1 ? "" : "s"}
+                <CheckCircle2 className="size-3.5" /> Synced
+                {/* A phone that shares only sleep has no readings, but it has synced. */}
+                {syncedReadings > 0 &&
+                  ` ${syncedReadings} reading${syncedReadings === 1 ? "" : "s"}`}
                 {lastSync ? ` · ${formatDate(lastSync)}` : ""}
               </div>
             )}

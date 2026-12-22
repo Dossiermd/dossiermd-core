@@ -15,7 +15,7 @@ who operate an install and for reviewers checking what operator access means.
 ## A separate app and a separate realm
 
 [`admin/`](gh:admin/) is its own Vite, React, TypeScript and Tailwind app, served on its own
-origin (port 7402 in the compose file). It shares only the API, the generated API types and the
+origin (port 7402 in every Compose file, published on the server's own `127.0.0.1` by default). It shares only the API, the generated API types and the
 `@dossiermd/shared` package (UI primitives, the brand mark and the browser-session code) with the
 patient web app.
 
@@ -77,7 +77,8 @@ read. A `super_admin` adds later operators on the Admins page, after a passkey s
 operator has no passkey until someone on the server runs
 `python -m app.cli issue-admin-enrollment` for them; enrolment codes are never emailed. If no
 operator can sign in, `create-admin --offline-recovery --reason-code operator_recovery` is the
-audited recovery path.
+audited recovery path. An operator who can sign in changes their own password and adds or removes
+passkeys on the Your account page.
 [Create an operator account](../../how-to/self-hosting/create-an-operator-account.md) has the
 full steps.
 
@@ -95,6 +96,7 @@ full steps.
 | Data sources | Food, medical-code and supplement catalogue imports; the AI assistant's provider and model |
 | Audit | The instance-wide audit log |
 | Admins | Operator accounts (`super_admin` only) |
+| Your account | The signed-in operator's own password and passkeys |
 
 Each page calls routes under `/admin` in the same API, defined mostly in
 [`app/api/admin.py`](gh:app/api/admin.py), with sign-in in

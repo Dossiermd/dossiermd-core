@@ -56,6 +56,9 @@ type DialogContentProps = ComponentPropsWithoutRef<typeof DialogPrimitive.Conten
   overlayClassName?: string;
   /** Shown-once secrets require an explicit acknowledgement button. */
   hideClose?: boolean;
+  /** A save is in flight: the built-in Close is disabled, and looks it. Escape still reaches
+   *  `onOpenChange`, so a slow save never traps the keyboard. */
+  busy?: boolean;
 };
 
 export const DialogContent = forwardRef<ElementRef<typeof DialogPrimitive.Content>, DialogContentProps>(
@@ -76,7 +79,7 @@ DialogContent.displayName = "DialogContent";
 // Mount inside the portal, once per opening, before even a React autoFocus child can
 // take focus. Radix does not emit open-autofocus when that child already has focus.
 const DialogSurface = forwardRef<ElementRef<typeof DialogPrimitive.Content>, DialogContentProps>(
-  ({ className, children, hideClose = false, returnFocusRef, fallbackFocusRef,
+  ({ className, children, hideClose = false, busy = false, returnFocusRef, fallbackFocusRef,
     onOpenAutoFocus, onCloseAutoFocus, onInteractOutside, ...props }, ref) => {
     const owner = useContext(DialogFocusContext);
     const [saved] = useState(() => ({
@@ -140,7 +143,8 @@ const DialogSurface = forwardRef<ElementRef<typeof DialogPrimitive.Content>, Dia
         {!hideClose && (
           <DialogPrimitive.Close
             aria-label="Close"
-            className="absolute right-4 top-4 inline-flex size-11 min-h-[44px] min-w-[44px] items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+            disabled={busy}
+            className="absolute right-4 top-4 inline-flex size-11 min-h-[44px] min-w-[44px] items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:opacity-50"
           >
             <X className="size-4" />
           </DialogPrimitive.Close>

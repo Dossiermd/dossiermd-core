@@ -57,6 +57,7 @@ import XCTest
         try await waitFor { self.nameField() != nil }
         let name = try XCTUnwrap(nameField())
         name.becomeFirstResponder(); UIPasteboard.general.string = "Fictional medicine"; name.paste(nil); name.resignFirstResponder()
+        try await activate(DOSE_NOT_KNOWN)
         try await activate("Save to my medications for next time")
     }
     // Built off the main actor: the stub answers on URLProtocol's own thread.
@@ -115,15 +116,30 @@ import XCTest
     private func textFields(_ root: UIView) -> [UITextField] {
         ((root as? UITextField).map { [$0] } ?? []) + root.subviews.flatMap(textFields)
     }
-    private func waitFor(_ condition: () -> Bool) async throws {
-        for _ in 0..<250 { if condition() { return }; try await Task.sleep(nanoseconds: 20_000_000) }
+    private func waitFor(_ condition: () -> Bool, line: UInt = #line) async throws {
+        for _ in 0..<500 { if condition() { return }; try await Task.sleep(nanoseconds: 20_000_000) }
         throw NSError(domain: "SupplementCatalogParentRetryTests", code: 1,
-            userInfo: [NSLocalizedDescriptionKey: "Timed out waiting for the real dialog"])
+            userInfo: [NSLocalizedDescriptionKey: "Timed out waiting for the real dialog (line \(line)). \(screenState())"])
     }
+    /// What the dialog shows when a wait times out: its fields and every named element.
+    private func screenState() -> String {
+        let fields = textFields(window).map { "\($0.accessibilityLabel ?? $0.placeholder ?? "?")=\($0.text ?? "")" }
+        let named = accessible(window).compactMap { o -> String? in
+            guard let label = o.accessibilityLabel, !label.isEmpty else { return nil }
+            return "\(label)[\(o.isAccessibilityElement ? "e" : "-")\(o.accessibilityTraits.contains(.button) ? "b" : "")\(o.accessibilityTraits.contains(.notEnabled) ? "x" : "")]"
+        }
+        return "Fields: \(fields). Named: \(named.filter { !$0.hasSuffix("[eb]") || $0.contains("edication") || $0.contains("Save") }). Posts: catalogue \(requests("/supplement-catalog").count), regimen \(requests("/supplements").count), saved \(saved)."
+    }
+    /// The enabled button (or toggle) so named: the sheet's title shares the Save label ("Add medication") but
+    /// does not activate, and Save stays disabled until the privacy seed has settled.
     private func activate(_ label: String) async throws {
-        try await waitFor { self.accessible(self.window).contains { $0.accessibilityLabel == label && !$0.accessibilityTraits.contains(.notEnabled) } }
-        let control = try XCTUnwrap(accessible(window).first { $0.accessibilityLabel == label && !$0.accessibilityTraits.contains(.notEnabled) })
-        XCTAssertTrue(control.accessibilityActivate(), label)
+        func buttons() -> [NSObject] {
+            accessible(window).filter { $0.accessibilityLabel == label && $0.isAccessibilityElement
+                && !$0.accessibilityTraits.isDisjoint(with: [.button, .toggleButton]) && !$0.accessibilityTraits.contains(.notEnabled) }
+        }
+        try await waitFor { !buttons().isEmpty }
+        let activated = buttons().contains { ($0 as? UIButton).map { $0.sendActions(for: .touchUpInside); return true } ?? $0.accessibilityActivate() }
+        XCTAssertTrue(activated, "\(label): \(screenState())")
     }
     private func accessible(_ root: NSObject) -> [NSObject] {
         var seen = Set<ObjectIdentifier>(), result: [NSObject] = []
@@ -137,5 +153,15 @@ import XCTest
             }
         }
         collect(root); return result
+    }
+
+    /// A Retry resends the parent's first bytes: they are encoded once, with sorted keys.
+    func testTheParentBodyIsEncodedOnceWithSortedKeys() throws {
+        let body = SupplementCatalogCreate(kind: "medication", name: "Fictional medicine", default_dose: 1, default_unit: "tablet", form: "tablet", category: nil, unii: nil)
+        let parent = SupplementCatalogParent(key: "k", body: body)
+        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(parent.bodyJson.utf8)) as? [String: Any])
+        XCTAssertEqual(object["name"] as? String, "Fictional medicine")
+        let sorted = try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
+        XCTAssertEqual(String(decoding: sorted, as: UTF8.self), parent.bodyJson)
     }
 }

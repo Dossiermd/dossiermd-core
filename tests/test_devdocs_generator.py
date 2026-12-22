@@ -471,26 +471,43 @@ def test_override_names_only_what_compose_defines(answers: dict[str, str]) -> No
         assert name not in base["networks"], f"the override redefines the network {name!r}"
 
 
-@pytest.mark.parametrize("answers", VARIANTS, ids=_variant_id)
-def test_published_images_are_the_releases(answers: dict[str, str]) -> None:
-    images = {k: v for k, v in _env(_render(answers)[".env"]).items() if k.startswith("DM_IMAGE_")}
-    if answers["images"] == "build":
-        assert not images, "building from the checkout names no image"
-        return
+# The published images are named in .env by the digests of the release map (release.json), not by
+# a tag: a jq command turns each of the map's components into one DM_IMAGE_* line.
+IMAGES_FROM_MAP = (
+    "jq -r '.components | to_entries[] | "
+    '"DM_IMAGE_\\(.key | ascii_upcase | gsub("-"; "_"))=\\(.value)"\' '
+    "/srv/envelope/release.json >> .env"
+)
+
+
+def _images_from_map() -> dict[str, str]:
+    """What the jq command writes for a release map holding every published image."""
     matrix = re.search(r"image: \[([^\]]+)\]", RELEASE_WORKFLOW)
     assert matrix, "the release workflow's image matrix moved"
-    published = set(matrix.group(1).replace(" ", "").split(","))
-    for key, value in images.items():
-        name = key.removeprefix("DM_IMAGE_").lower().replace("_", "-")
-        assert name in published, f"{key}: the release workflow publishes no {name} image"
-        assert value == f"ghcr.io/dossiermd/dossiermd-{name}:{RELEASE}", value
-    profiles = set(_env(_render(answers)[".env"]).get("COMPOSE_PROFILES", "").split(","))
+    return {
+        f"DM_IMAGE_{name.upper().replace('-', '_')}": (
+            f"ghcr.io/dossiermd/dossiermd-{name}@sha256:{'0' * 64}"
+        )
+        for name in matrix.group(1).replace(" ", "").split(",")
+    }
+
+
+@pytest.mark.parametrize("answers", VARIANTS, ids=_variant_id)
+def test_published_images_are_the_releases(answers: dict[str, str]) -> None:
+    files = _render(answers)
+    images = {k for k in _env(files[".env"]) if k.startswith("DM_IMAGE_")}
+    assert not images, "the builder names no image by tag: published ones come from the map"
+    commands = files["commands.sh"].splitlines()
+    if answers["images"] == "build":
+        assert IMAGES_FROM_MAP not in commands, "building from the checkout names no image"
+        return
+    assert IMAGES_FROM_MAP in commands, "the published images are not taken from the map"
+    written = set(_images_from_map())
     for service, spec in _yaml(COMPOSE)["services"].items():
-        if spec.get("profiles") and not set(spec["profiles"]) & profiles:
-            continue
-        variable = re.match(r"\$\{(DM_IMAGE_\w+)", spec["image"])
+        # A service that `extends` another (the restore job) has no image of its own.
+        variable = re.match(r"\$\{(DM_IMAGE_\w+)", spec.get("image", ""))
         if variable:
-            assert variable.group(1) in images, f"{service} would be built: set {variable.group(1)}"
+            assert variable.group(1) in written, f"{service} would be built: no {variable.group(1)}"
 
 
 @pytest.mark.parametrize("answers", VARIANTS, ids=_variant_id)
@@ -524,6 +541,8 @@ def test_compose_runs_what_the_answers_describe(answers: dict[str, str], tmp_pat
     values = {"aiUrl": MODEL_ADDRESS[answers["ai"]]} if answers["ai"] in MODEL_ADDRESS else {}
     files = _render(answers, aiModel="test-model", privateAddress="192.168.1.20", **values)
     dotenv = _filled(_env(files[".env"]))
+    if answers["images"] == "prebuilt":
+        dotenv |= _images_from_map()
     (tmp_path / ".env").write_text("".join(f"{k}={v}\n" for k, v in dotenv.items()))
     if "compose.override.yml" in files:
         (tmp_path / "compose.override.yml").write_text(files["compose.override.yml"])
@@ -567,9 +586,10 @@ def test_compose_runs_what_the_answers_describe(answers: dict[str, str], tmp_pat
             published = answers["images"] == "prebuilt"
             assert services[name]["image"].startswith("ghcr.io/dossiermd/") == published, name
     edge = services["edge"]
-    hosts = {port.get("host_ip", "") for port in edge["ports"]}
+    hosts = {str(port["published"]): port.get("host_ip", "") for port in edge["ports"]}
     if answers["exposure"] == "private":
-        assert hosts == {"192.168.1.20"}
+        assert hosts == dict.fromkeys(("80", "443", "7402"), "192.168.1.20")
         assert edge["environment"]["DM_EDGE_GLOBAL_OPTIONS"] == "local_certs"
     else:
-        assert hosts == {"0.0.0.0"}  # noqa: S104 - the default publishes on every interface
+        # The web app is published on every interface, the operator console on this server only.
+        assert hosts == {"80": "0.0.0.0", "443": "0.0.0.0", "7402": "127.0.0.1"}  # noqa: S104

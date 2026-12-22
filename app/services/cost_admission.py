@@ -408,14 +408,33 @@ async def admit_operator_notice_read(redis: RedisScriptClient | None, admin_id: 
 
 
 async def admit_operator_step_up(redis: RedisScriptClient | None, admin_id: UUID) -> None:
-    """Closed per-operator budget (30/minute) for step-up options and completion; runs
-    after authentication and before any context, challenge or verifier work."""
+    """Closed per-operator budget (30/minute) for step-up options and completion and for
+    the operator's own passkeys; runs after authentication and before any context, challenge
+    or verifier work."""
     await _admit_closed(
         redis,
         key=f"rl:admin-step-up:admin:{admin_id}",
         limiter_id="admin.step_up.user",
         limit=30,
         unavailable="Passkey confirmation is temporarily unavailable. Try again.",
+    )
+
+
+# Each attempt at the operator's own current password, per 300 s: used by the limiter registry too.
+OPERATOR_PASSWORD_CHANGE_LIMIT = 5
+OPERATOR_PASSWORD_CHANGE_WINDOW_SECONDS = 300
+
+
+async def admit_operator_password_change(redis: RedisScriptClient | None, admin_id: UUID) -> None:
+    """Closed per-operator budget for changing the own password; runs after authentication and
+    before the policy check, the receipt and any KDF work."""
+    await _admit_closed(
+        redis,
+        key=f"rl:admin-password:admin:{admin_id}",
+        limiter_id="admin.password.user",
+        limit=OPERATOR_PASSWORD_CHANGE_LIMIT,
+        window_seconds=OPERATOR_PASSWORD_CHANGE_WINDOW_SECONDS,
+        unavailable="Password changes are temporarily unavailable. Try again.",
     )
 
 

@@ -8,6 +8,8 @@
     "email": "reception@bergpraxis.example",
     "address": "Bergstrasse 4, 8001 Zürich",
     "notes": "Asthma reviews every spring.",
+    "roles": ["care_provider"],
+    "contact_relationship": null,
     "record_ids": [
       "0a0b0101-0000-4000-8000-000000000101"
     ],

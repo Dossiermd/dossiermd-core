@@ -111,8 +111,7 @@ private struct SearchContent: View {
                 case .failed:
                     // Not "No matches.": that told someone offline their record held nothing.
                     // Twin: Android SearchScreen's error branch.
-                    MutedText("Search couldn't load. Your query is still here.")
-                    Button("Retry") { retryRead { retry += 1 } }
+                    PollReadError(message: "Search couldn't load. Your query is still here.", checking: false, onRetry: { retry += 1 })
                 case .noMatches:
                     if !search.truncated { MutedText("No matches.") }
                 case .results:
@@ -136,8 +135,11 @@ private struct SearchContent: View {
             }
 
             if selecting { MutedText("Opening item…") }
-            if let selectionError { MutedText(selectionError) }
-            if let retryHit { Button("Retry") { openHit(retryHit) } }
+            if let selectionError {
+                if let retryHit {
+                    PollReadError(message: selectionError, checking: false, onRetry: { openHit(retryHit) })
+                } else { MutedText(selectionError) }
+            }
             MutedText("Search includes document text and records available for processing. Your own private medications and supplements are included while this app is unlocked. Other private entries are excluded.")
 
             // Go to — the real nav (flag-filtered), narrowed by the query.

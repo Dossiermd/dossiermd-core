@@ -57,7 +57,7 @@ Each row object has one key per mapped column, with these encodings: bytes (ciph
 
 ### Coverage
 
-The `BACKUP_TABLES` list in [`app/backup/archive.py`](gh:app/backup/archive.py#L166) names every table the backup carries, in parent-before-child order. It covers nearly every family-scoped health domain: people, relationships, records, documents and collections, measurements and packed measurement chunks, ranges, labs, calendar events, medications and supplements with their intake and stock history, sleep, nutrition, workouts, journals, assessments, care team, insurance, pregnancy, immunisations, hubs and integration metadata.
+The `BACKUP_TABLES` list in [`app/backup/archive.py`](gh:app/backup/archive.py#L166) names every table the backup carries, in parent-before-child order. It covers nearly every family-scoped health domain: people, relationships, records, documents and collections, measurements and packed measurement chunks, ranges, labs, calendar events, medications and supplements with their intake and stock history, sleep, nutrition, workouts, journals, assessments, care team, insurance, pregnancy, immunisations, hubs, integration metadata and the list of deleted connector nights and workouts.
 
 `BACKUP_EXCLUDED_TABLES` names every table it leaves out, each with a reason. The main exclusions are:
 
@@ -90,11 +90,11 @@ The phrase itself is never stored. The code is in [`app/security/recovery.py`](g
 
 `python -m app.cli restore --in <file> --recovery-code '<phrase>'` reads either format; it tells them apart by the ZIP signature. The file is admitted in a separate restore-runner container (built from [`restore_runner/`](gh:restore_runner/)), with no in-process fallback, so the command needs that image and access to a container engine; [Back up and restore](../how-to/self-hosting/back-up-and-restore.md) has the set-up. Restore:
 
-1. checks the phrase's BIP39 checksum before anything else
-2. admits the file through fixed limits: at most 100,000 ZIP members including the manifest, a 64 MiB manifest, 256 MiB per document member, 10 GiB decoded in total, JSON depth 64, stored or deflate compression only (see [`app/backup/limits.py`](gh:app/backup/limits.py))
+1. admits the file through fixed limits: at most 100,000 ZIP members including the manifest, a 64 MiB manifest, 256 MiB per document member, 10 GiB decoded in total, JSON depth 64, stored or deflate compression only (see [`app/backup/limits.py`](gh:app/backup/limits.py))
+2. for a legacy family's backup, checks the phrase's BIP39 checksum before any key work (a zero-standing-key family's phrase has none)
 3. validates every row against a per-table, per-column policy, and refuses unknown fields, foreign keys that point outside the family and ids that already exist on the target
 4. refuses a family that the target's erasure ledger records as erased
-5. derives the key from the phrase, unwraps the data key and wraps it again under the target installation's master key
+5. derives the key from the phrase and unwraps the data key; for a legacy family it wraps the key again under the target installation's master key, and a zero-standing-key family keeps only its phrase-wrapped copy
 6. writes every row in one transaction with its original id, because each ciphertext's associated data names its row id
 
 The family must not already exist on the target. A restored family has no logins. Integrations come back disconnected with no credentials, and must be reconnected. Files restore into database storage. Restored rollups are marked stale and rebuilt. For the safeguards around restore and erasure, see [Backups, restore and erasure](../explanation/security/backup-and-erasure-safeguards.md).
@@ -109,10 +109,10 @@ A single JSON document. Restore still accepts it; DossierMD no longer writes it 
 | `encrypted`, `created_at`, `family`, `key` | As in version 2 |
 | `members` | People: `id`, `display_name`, `relationship_label` |
 | `records` | Medical records with their ciphertext fields (`title_ciphertext`, `body_ciphertext`, `details_ciphertext`, `concept_ciphertext`) and date fields |
-| `documents` | Document metadata with `content_ciphertext` inlined as base64 |
+| `documents` | Document metadata with `content_ciphertext` inlined as base64, and review state (`extraction_reviewed_at`, `extraction_review_method`, `extracted_count`) |
 | `record_document_links` | `record_id` and `document_id` pairs |
 
-Version 1 covers only people, records, documents and their links. Files written before scan state was recorded restore as `not_scanned`; `python -m app.cli rescan` queues them for a scan. Files written before record coding was carried restore without codes.
+Version 1 covers only people, records, documents and their links. Files written before review state was carried restore with review open. In either version, a review time with no method restores as `legacy_unknown`, never as an explicit review, a method with no review time restores as no review, and an unknown method is refused. Files written before scan state was recorded restore as `not_scanned`; `python -m app.cli rescan` queues them for a scan. Files written before record coding was carried restore without codes.
 
 ## Portable archive
 
@@ -203,6 +203,7 @@ For the viewer's design, see [The offline archive viewer](../explanation/archite
 - It reads `data/*.json` and the original files, and ignores `viewer/`, `fhir/`, `README.md` and any file it does not know.
 - It is additive and remaps ids: every imported person and row gets a new id in the target family, so importing never overwrites existing data.
 - It encrypts everything again under the target family's key.
+- It leaves out dates that can't be right (a future birth or death, a death before birth) and relationships that contradict the rest of the family tree, such as a parent loop. The person is still imported. `counts` reports how many were left out, as `life_dates_skipped` and `relationships_skipped`. The readable import does the same.
 - Each file must be at most `DM_MAX_ARCHIVE_MB` decompressed, and the whole archive at most 12 times that.
 
 Integrations do not come back, because their credentials are not exported. The CLI attributes created people to the login named by `--actor-email`. The in-app import is off unless `DM_ARCHIVE_IMPORT_ENABLED=true`; when on, it refuses an archive the family has already imported (`409 archive_already_imported`) unless the request passes `force=true`.

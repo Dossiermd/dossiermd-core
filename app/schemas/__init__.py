@@ -869,6 +869,15 @@ class RecoveryVerifyResponse(BaseModel):
     well_formed: bool
 
 
+class RecoveryWrapOut(BaseModel):
+    """A zero-standing-key family's recovery wrap (base64url), for checking a phrase on the
+    device, with the family's published vault key (base64url) the opened bundle must match;
+    both null for a legacy family, whose phrase the server checks."""
+
+    recovery_wrapped: str | None
+    pub_vault: str | None = None
+
+
 class UnitCreate(PasskeyReauthRequest):
     name: str = Field(
         min_length=1, max_length=200, description="e.g. 'The Marshalls' or 'Mum & Dad'."
@@ -3857,6 +3866,8 @@ class EventResolve(BaseModel):
     """Resolve a scheduled event to a final outcome (attended/cancelled/missed)."""
 
     status: EventStatus
+    # The date of the occurrence the person saw: a repeating reminder's row moves on.
+    scheduled_for: datetime.date
 
 
 class EventOut(BaseModel):
@@ -4463,6 +4474,8 @@ class MemberDataQuality(BaseModel):
     member_id: uuid.UUID
     is_deceased: bool = False
     missing_demographics: list[str]  # subset of ["sex", "birth_year"]
+    # Stored before today's checks: subset of ["impossible_dates", "ancestry_loop"].
+    problems: list[str]
     domains: dict[str, DomainFreshness]
 
 
@@ -4962,6 +4975,11 @@ class ExtractedLabResult(BaseModel):
     unit: str | None = None
     ref_low: float | None = None
     ref_high: float | None = None
+    # The report's own marker beside the value ("H", "LL", …). Null when none could be read.
+    report_flag: ResultFlag | None = None
+    # The report prints a range or marker the parser could not read safely: leave the range
+    # blank for the reviewer instead of filling in a suggested one.
+    range_unread: bool = False
     label: str = ""  # the raw analyte name as printed
     context: str = ""  # the surrounding line
     # Same two-reader provenance as ExtractedMeasurement.
@@ -4994,7 +5012,9 @@ class MeasurementBatch(BaseModel):
     # Optional registered HealthDataSource this batch came from (the mobile
     # companion passes the source it registered); its sync stats are bumped.
     source_id: uuid.UUID | None = None
-    measurements: list[dict[str, Any]] = Field(min_length=1, max_length=2000)
+    # Empty only with a source: a sync that brought no readings (a phone that shares only
+    # sleep) still records itself against it.
+    measurements: list[dict[str, Any]] = Field(max_length=2000)
 
     @model_validator(mode="before")
     @classmethod
@@ -5002,6 +5022,12 @@ class MeasurementBatch(BaseModel):
         from app.schemas.measurement_reference import reject_measurement_canonical_fields
 
         return reject_measurement_canonical_fields(value)
+
+    @model_validator(mode="after")
+    def _empty_needs_a_source(self) -> MeasurementBatch:
+        if not self.measurements and self.source_id is None:
+            raise ValueError("measurements must not be empty without a source_id")
+        return self
 
 
 class MeasurementBatchOut(BaseModel):
@@ -5237,6 +5263,10 @@ class CycleLogCreate(BaseModel):
     sexual_activity: SexualActivity | None = None
     # Tier-0 "Keep private" — this day is withheld from every egress path.
     exclude_from_processing: bool = False
+    # The `updated_at` of the saved day this whole-day write replaces, as the client read it.
+    # Null (or absent) means no day was saved: the write may create the day but never replace
+    # one. A mismatch is 409 `cycle_day_conflict`, so a stale capture can't erase a newer day.
+    expected_updated_at: datetime.datetime | None = None
 
 
 class IntimacyLogCreate(BaseModel):
@@ -5266,6 +5296,9 @@ class CycleLogPatch(BaseModel):
     cervical_mucus: CervicalMucus | None = None
     sexual_activity: SexualActivity | None = None
     exclude_from_processing: bool | None = None
+    # Optional. When sent, checked like CycleLogCreate's (null: no day was saved); when left
+    # out, the merge rewrites only the fields it sends.
+    expected_updated_at: datetime.datetime | None = None
 
 
 class CyclePreferencePatch(BaseModel):
@@ -5295,6 +5328,9 @@ class CycleLogOut(BaseModel):
     cervical_mucus: CervicalMucus | None = None
     sexual_activity: SexualActivity | None = None
     exclude_from_processing: bool = False
+    # The day's revision: send it back as `expected_updated_at` to replace this day. The live
+    # API always sends one; an archive's copy carries none (the offline viewer only reads).
+    updated_at: datetime.datetime | None
 
 
 class CyclePreferenceUpdate(BaseModel):
@@ -7008,6 +7044,8 @@ class CaregiverMemberRow(BaseModel):
     supplements_unassessed: int = Field(default=0, ge=0)
     supplements_behind: int = 0  # of those, how many are below the adherence target
     supplement_adherence: float | None = None  # worst-case (min) recent adherence, 0..1
+    # The days that figure covers: the overview's window, or 28 for a regimen too sparse for it.
+    supplement_adherence_window_days: int | None = Field(default=None, gt=0)
 
 
 class CaregiverOverviewOut(BaseModel):
@@ -7062,8 +7100,8 @@ class NotificationOut(BaseModel):
 
 
 class NextDueOut(BaseModel):
-    """Earliest upcoming timed reminder the bell would show once due — the Android
-    poller arms a one-shot wake for it."""
+    """Earliest upcoming timed reminder or held refill alert the bell would show once due —
+    the Android poller arms a one-shot wake for it."""
 
     next_due_at: datetime.datetime | None = None
 

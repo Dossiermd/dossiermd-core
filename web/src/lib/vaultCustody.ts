@@ -984,6 +984,32 @@ export function parseSignedEpoch(raw: unknown): SignedGrantEpochWire | null {
   return null;
 }
 
+const openings = new Set<Promise<void>>();
+
+/**
+ * Hold the app back while a sign-in stores its session and then opens the keys. The session is
+ * active before the keys are in place, and a record read in that gap is answered `vault_locked`,
+ * which would ask for the password that was typed a moment ago. Returns the release, to call
+ * whether or not the keys opened, so a vault that really stays locked still asks. Never held
+ * across a step that waits for the person: any session this tab adopts meanwhile waits too. A
+ * sign-up needs no hold: nobody is published until its recovery phrase is acknowledged
+ * (`recovery_pending`).
+ */
+export function holdForVaultOpening(): () => void {
+  let settle!: () => void;
+  const opening = new Promise<void>((resolve) => { settle = resolve; });
+  openings.add(opening);
+  return () => {
+    openings.delete(opening);
+    settle();
+  };
+}
+
+/** Resolves once no sign-in is still opening its keys. Never rejects. */
+export async function vaultOpeningSettled(): Promise<void> {
+  while (openings.size) await Promise.all(openings);
+}
+
 /**
  * Record that the OPAQUE flow opened this login's session. From then on that login's own journal
  * is always sealed in the browser (`mustSealOwnJournal`), whether or not a key happens to be in
@@ -1228,6 +1254,60 @@ export async function getUnlockedTier1ForEscrow(
     dkStandard: new Uint8Array(fromWorker.dkStandard),
     privVaultSeed: new Uint8Array(fromWorker.privVaultSeed),
   };
+}
+
+/**
+ * After an email change the server marks the owner's 72-hour recovery copies out of date
+ * (`recovery_escrow_stale`): the recovery service checks a hold against the address a copy was
+ * sealed with. Seal each one again under the current address from the keys this browser holds,
+ * and send it (`POST /auth/strict-tno` with only `recovery_hsm_wrapped`). A family this browser
+ * has not unlocked, or a recovery key that is not pinned, is skipped: the Security page says the
+ * copy needs updating. Never throws; returns how many copies were sealed again.
+ * Twins: Android `VaultCustody.resealStaleRecoveryCopies`, iOS `VaultCustody.resealStaleRecoveryCopies`.
+ */
+export async function resealStaleRecoveryCopies(params: {
+  vaultKeys: Schemas["VaultKeysOut"];
+  email: () => Promise<string>;
+  pubRecovery: () => Promise<string | null | undefined>;
+  send: (body: { family_id: string; recovery_hsm_wrapped: string }) => Promise<unknown>;
+}): Promise<number> {
+  const stale = (params.vaultKeys.family_keys ?? []).filter((fk) => fk.recovery_escrow_stale);
+  if (stale.length === 0) return 0;
+  let resealed = 0;
+  try {
+    const pubRecoveryB64 = await params.pubRecovery();
+    if (!pubRecoveryB64) return 0;
+    const pubRecovery = b64uDecode(pubRecoveryB64);
+    await verifyPinnedRecoveryKey(pubRecovery);
+    const email = await params.email();
+    for (const fk of stale) {
+      const tier1 = await getUnlockedTier1ForEscrow(fk.family_id);
+      if (!tier1) continue;
+      let sealed: Uint8Array;
+      try {
+        sealed = await sealTier1ToRecovery({
+          pubRecovery,
+          familyId: fk.family_id,
+          ownerUserId: params.vaultKeys.user_id,
+          email,
+          dkStandard: tier1.dkStandard,
+          privVaultSeed: tier1.privVaultSeed,
+        });
+      } finally {
+        tier1.dkStandard.fill(0);
+        tier1.privVaultSeed.fill(0);
+      }
+      try {
+        await params.send({ family_id: fk.family_id, recovery_hsm_wrapped: b64uEncode(sealed) });
+        resealed += 1;
+      } finally {
+        sealed.fill(0);
+      }
+    }
+  } catch {
+    /* left out of date: the next unlock tries again, and the Security page says so */
+  }
+  return resealed;
 }
 
 export function canSealVaultGrantSync(

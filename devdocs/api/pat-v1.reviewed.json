@@ -33,12 +33,12 @@
     },
     {
       "method": "post", "path": "/measurements/batch", "scope": "measurements:write", "group": "measurements",
-      "operation_sha256": "b276db501ebb70ea2377313d2d9acd729c338265d38081fa1b864f043410d927",
-      "notes": ["The measurements array contains raw objects validated individually against MeasurementCreate; invalid rows are skipped. An invalid batch envelope can still return 422.", "A canonical_* field anywhere in the request (envelope, row or nested) refuses the whole batch with 422 server_derived_field; nothing is saved.", "By default, 201 returns an array of saved measurements. Set report_rejections=true or report_skipped_cloud=true for a receipt with measurements, skipped_invalid, skipped_cloud and rejected. Each rejection identifies the zero-based input index and safe validation details; it does not echo the submitted reading.", "Supports Idempotency-Key for retried sync runs.", "source \"assistant\" is reserved for the AI assistant connector: on the envelope it returns 422; on a row, that row is skipped as invalid."]
+      "operation_sha256": "27951de85cb741166eaa39b7cedb2f2dcf06d827e6e3290368775445a8e13d4e",
+      "notes": ["An empty measurements array is accepted only with a source_id: it records that the source synced.", "The measurements array contains raw objects validated individually against MeasurementCreate; invalid rows are skipped. An invalid batch envelope can still return 422.", "A canonical_* field anywhere in the request (envelope, row or nested) refuses the whole batch with 422 server_derived_field; nothing is saved.", "By default, 201 returns an array of saved measurements. Set report_rejections=true or report_skipped_cloud=true for a receipt with measurements, skipped_invalid, skipped_cloud and rejected. Each rejection identifies the zero-based input index and safe validation details; it does not echo the submitted reading.", "Supports Idempotency-Key for retried sync runs.", "source \"assistant\" is reserved for the AI assistant connector: on the envelope it returns 422; on a row, that row is skipped as invalid."]
     },
     {
       "method": "get", "path": "/records", "scope": "records:read", "group": "records",
-      "operation_sha256": "1d505f21608834cf2af6ae6cf9eb14b8c5efe737b2f60866f55dd06a64b65d92",
+      "operation_sha256": "dda6378352848e9c26ea97729b83d2ba4603e6ac0d09424ff45e6cb0d5734cd6",
       "notes": ["Records marked Keep private are filtered before decryption, even for the account owner's key."],
       "curl": "curl -H \"Authorization: Bearer dmk_...\" \"https://dossiermd.example.com/api/v1/records?record_type=condition\""
     },
@@ -66,7 +66,7 @@
     },
     {
       "method": "get", "path": "/documents", "scope": "documents:read", "group": "documents",
-      "operation_sha256": "d77e26c4352aa30123e6b252b931468a07e2421c8e7cd9940425dab055746e60",
+      "operation_sha256": "e6c7d3e85ed6392bdaab5b26ab440920ef6f687fc7be22879631f9fa370786c3",
       "notes": ["Documents marked Keep private are excluded from the list."]
     },
     {

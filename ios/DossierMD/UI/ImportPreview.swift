@@ -5,11 +5,20 @@ import Foundation
 private func importNumber(_ n: Double) -> String {
     if n == 0 { return "0" }
     if n.rounded() == n { return String(format: "%.0f", locale: Locale(identifier: "en_US_POSIX"), n) }
-    // printf rounds the binary value directly. Its ties-to-even differs from JS toFixed only
-    // at exact half-tenths, whose binary-representable fractions are .25 and .75.
-    let exactTie = abs(n).truncatingRemainder(dividingBy: 0.5) == 0.25
-    let value = exactTie ? (n > 0 ? n.nextUp : n.nextDown) : n
-    return String(format: "%.1f", locale: Locale(identifier: "en_US_POSIX"), value)
+    // JS toFixed(1): round the exact binary value to tenths, a tie going away from zero. Not
+    // String(format:), which on Apple platforms can round the shortest decimal form instead
+    // (70.35 became "70.4"). fma gives the exact remainder of |n| × 10 above its floor.
+    let a = abs(n)
+    var k = (a * 10).rounded(.down)
+    var r = a.fma10(minus: k)
+    if r < 0 { k -= 1; r = a.fma10(minus: k) }
+    if r >= 1 { k += 1; r = a.fma10(minus: k) }
+    let tenths = Int64(r >= 0.5 ? k + 1 : k)
+    return "\(n < 0 ? "-" : "")\(tenths / 10).\(tenths % 10)"
+}
+
+private extension Double {
+    func fma10(minus k: Double) -> Double { (-k).addingProduct(self, 10) }
 }
 
 private func importRange(_ low: Double, _ high: Double) -> String {

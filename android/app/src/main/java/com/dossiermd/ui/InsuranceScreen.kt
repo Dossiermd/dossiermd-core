@@ -324,6 +324,7 @@ fun InsuranceScreen(
     val claimHistory = rememberHistoryContinuation(claims?.getOrNull(), { it.id }) { c -> repo.api.insuranceClaimHistory(fid, cursor = c) }
     val expenseHistory = rememberHistoryContinuation(expenses?.getOrNull(), { it.id }) { c -> repo.api.medicalExpenseHistory(fid, cursor = c) }
 
+    // Read-safe: people's names and the picker; a failed roster only drops names.
     val memberList = members?.getOrNull().orEmpty()
     val policyList = policyHistory.items.orEmpty()
     val claimList = claimHistory.items.orEmpty()

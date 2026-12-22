@@ -51,7 +51,8 @@ export interface paths {
          * Update Admin
          * @description Edit an operator (name/role/active/password). Super-admin + fresh step-up. You can't
          *     deactivate or demote your own account (no self-lockout). A role, activation or password
-         *     change revokes every chain, pending proof and capability of that operator.
+         *     change revokes every chain, pending proof and capability of that operator. Your own
+         *     password changes only through ``POST /admin/auth/password``, which asks for the current one.
          */
         patch: operations["update_admin_admin_admins__admin_id__patch"];
         trace?: never;
@@ -337,6 +338,99 @@ export interface paths {
         get: operations["admin_me_admin_auth_me_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/auth/passkeys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Admin Passkeys */
+        get: operations["admin_passkeys_admin_auth_passkeys_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/auth/passkeys/complete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Admin Passkey Complete */
+        post: operations["admin_passkey_complete_admin_auth_passkeys_complete_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/auth/passkeys/options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Admin Passkey Options */
+        post: operations["admin_passkey_options_admin_auth_passkeys_options_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/auth/passkeys/{passkey_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Admin Passkey Remove
+         * @description Remove one of several own passkeys. The confirmation must come from another one, so
+         *     the last passkey can't be removed and the operator can still sign in.
+         */
+        delete: operations["admin_passkey_remove_admin_auth_passkeys__passkey_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/auth/password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Admin Change Password
+         * @description Change the own password: a fresh passkey confirmation AND the current password. A
+         *     refused new password keeps the receipt; a wrong current password spends it.
+         */
+        post: operations["admin_change_password_admin_auth_password_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4323,26 +4417,6 @@ export interface paths {
         patch: operations["update_calendar_event_families__family_id__events__event_id__patch"];
         trace?: never;
     };
-    "/families/{family_id}/events/{event_id}/complete": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Complete Calendar Event
-         * @description Mark an event done (attended). If it recurs, the next occurrence is returned.
-         */
-        post: operations["complete_calendar_event_families__family_id__events__event_id__complete_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/families/{family_id}/events/{event_id}/resolve": {
         parameters: {
             query?: never;
@@ -4354,8 +4428,9 @@ export interface paths {
         put?: never;
         /**
          * Resolve Calendar Event
-         * @description Resolve a past/scheduled event as attended, cancelled, or missed. If it
-         *     recurs, the next occurrence is returned (the series rolls forward either way).
+         * @description Resolve the occurrence dated ``scheduled_for`` as attended, cancelled, or missed. If it
+         *     recurs, the next occurrence is returned (the series rolls forward either way). An
+         *     occurrence is resolved once; 409 when the event is no longer on, or past, that date.
          */
         post: operations["resolve_calendar_event_families__family_id__events__event_id__resolve_post"];
         delete?: never;
@@ -5343,7 +5418,8 @@ export interface paths {
         /**
          * Oauth Complete
          * @description Finish an OAuth connect: exchange the authorization code for tokens, store them
-         *     encrypted, and run an initial sync. The signed state must match this request.
+         *     encrypted, and run an initial sync. The signed state must match this request. Answers 201
+         *     both for a new connection and for a reconnect that replaces an existing one.
          */
         post: operations["oauth_complete_families__family_id__integrations_oauth__provider__complete_post"];
         delete?: never;
@@ -6744,11 +6820,12 @@ export interface paths {
         };
         /**
          * Next Due Notification
-         * @description The earliest instant a timed reminder the bell would show falls due (null when none) —
-         *     the Android poller arms a one-shot wake for it. Same scoping as the bell and the same
-         *     suppression (inactive supplement, satisfied day, deceased member, non-null
-         *     unknown/unavailable questionnaire key); key-less assessment reminders keep their legacy
-         *     behaviour. Tier-0 only, so the cipher stays shut.
+         * @description The earliest instant a timed reminder or held refill alert the bell would show falls due
+         *     (null when none) — the Android poller arms a one-shot wake for it. Same scoping as the bell
+         *     and the same suppression (inactive supplement, satisfied day, deceased member, non-null
+         *     unknown/unavailable questionnaire key, a refill alert whose item no longer has a supply to
+         *     alert on); key-less assessment reminders keep their legacy behaviour. Tier-0 only, so the
+         *     cipher stays shut.
          */
         get: operations["next_due_notification_families__family_id__notifications_next_due_get"];
         put?: never;
@@ -7558,8 +7635,10 @@ export interface paths {
          * Shares Overview
          * @description Every active OUTBOUND grant of access this unit has made, in one place — public
          *     document/collection links, physician report links and schedules, connected units, and shared
-         *     records — so the user can review and revoke from a single screen. Tier-0 metadata
-         *     only (no decryption); revoke via the per-kind endpoints (see ShareOverviewItem).
+         *     records — so the user can review and revoke from a single screen. Tier-0 metadata, plus
+         *     the file and person names a device-held family keeps sealed (opened with the request's
+         *     vault grant, when it carries one); revoke via the per-kind endpoints (see
+         *     ShareOverviewItem).
          */
         get: operations["shares_overview_families__family_id__shares_overview_get"];
         put?: never;
@@ -8220,6 +8299,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/family-claims/finish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Finish Family Claim
+         * @description Spend the link: check the possession proof and the signed key copy, make this login the
+         *     restored family's owner, and erase the family it held until now in the same transaction.
+         *     Refused unless that family is this login's only one and it is its only login.
+         */
+        post: operations["finish_family_claim_family_claims_finish_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/family-claims/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start Family Claim
+         * @description Open a family restored from a backup with the operator's one-time link: check the link
+         *     (not spent here) and return the family's phrase-wrapped keys plus a possession challenge
+         *     for this login. The recovery phrase is used on the device only.
+         */
+        post: operations["start_family_claim_family_claims_start_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/feature-flags": {
         parameters: {
             query?: never;
@@ -8275,6 +8398,9 @@ export interface paths {
          *
          *     A KMS outage answers 503 here but leaves ``/healthz`` green: the platform should stop
          *     routing to an instance that cannot open the crypto boundary, never restart it.
+         *
+         *     A Redis outage stays 200 with ``"redis": "degraded"``: the app is built to run through one
+         *     (no live updates, background work inline, most rate limits open), so it only shows here.
          */
         get: operations["readyz_health_ready_get"];
         put?: never;
@@ -8894,6 +9020,9 @@ export interface paths {
          *
          *     A KMS outage answers 503 here but leaves ``/healthz`` green: the platform should stop
          *     routing to an instance that cannot open the crypto boundary, never restart it.
+         *
+         *     A Redis outage stays 200 with ``"redis": "degraded"``: the app is built to run through one
+         *     (no live updates, background work inline, most rate limits open), so it only shows here.
          */
         get: operations["readyz_readyz_get"];
         put?: never;
@@ -9393,13 +9522,38 @@ export interface paths {
         put?: never;
         /**
          * Verify Unit Recovery Phrase
-         * @description Check that a saved recovery phrase actually unwraps this unit's key — read-only, it
-         *     changes nothing. This is the phrase's redemption path in-app: it lets a user confirm the
-         *     words they wrote down are correct (and current) instead of discovering a typo only during
-         *     a real disaster restore. Rate-limited so it can't be used to grind guesses (moot at 144 or
+         * @description Check that a saved recovery phrase actually unwraps a LEGACY unit's key — read-only, it
+         *     changes nothing. A zero-standing-key family's phrase is checked on the device against
+         *     ``GET …/recovery-phrase/wrap`` instead, so this refuses one (409 ``check_on_device``)
+         *     without touching the phrase. Rate-limited so it can't be used to grind guesses (moot at
          *     256 bits of entropy, but defence in depth).
          */
         post: operations["verify_unit_recovery_phrase_units__family_id__recovery_phrase_verify_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/units/{family_id}/recovery-phrase/wrap": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Unit Recovery Wrap
+         * @description The recovery-phrase wrap of a zero-standing-key family, so "Check your recovery phrase"
+         *     runs on the device and the phrase never reaches the server. The wrap is an Argon2id-sealed
+         *     copy of the family keys: without the phrase it opens nothing. The family's published vault
+         *     key comes with it, so a phrase that opens a stale wrap is not reported as correct. A legacy
+         *     family answers null: its phrase is a BIP39 mnemonic the server checks
+         *     (``POST …/recovery-phrase/verify``), because the server already holds that family's key.
+         */
+        get: operations["get_unit_recovery_wrap_units__family_id__recovery_phrase_wrap_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -9743,7 +9897,7 @@ export interface components {
         };
         /**
          * AdminChallengeOut
-         * @description A single-use, 300-second operator WebAuthn challenge (sign-in or enrollment).
+         * @description A single-use operator WebAuthn challenge, 300 seconds at most.
          */
         AdminChallengeOut: {
             /**
@@ -9882,6 +10036,50 @@ export interface components {
             /** Password */
             password: string;
         };
+        /** AdminPasskeyCompleteRequest */
+        AdminPasskeyCompleteRequest: {
+            /**
+             * Challenge Id
+             * Format: uuid
+             */
+            challenge_id: string;
+            /** Credential */
+            credential: {
+                [key: string]: unknown;
+            };
+            /** Label */
+            label: string;
+        };
+        /**
+         * AdminPasskeyOut
+         * @description One of the operator's own passkeys; never its credential ID or public key.
+         */
+        AdminPasskeyOut: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Label */
+            label: string;
+            /** Last Used At */
+            last_used_at: string | null;
+        };
+        /**
+         * AdminPasswordChangeRequest
+         * @description The new password's length and strength are the password policy's (422 with its text).
+         */
+        AdminPasswordChangeRequest: {
+            /** Current Password */
+            current_password: string;
+            /** New Password */
+            new_password: string;
+        };
         /**
          * AdminRole
          * @description Operator privilege tiers. Rank order: support < admin < super_admin.
@@ -9907,7 +10105,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "signin" | "refresh_reuse" | "factor_reset" | "role_change";
+            kind: "signin" | "refresh_reuse" | "factor_reset" | "role_change" | "password_change" | "passkey_added" | "passkey_removed";
         };
         /** AdminStats */
         AdminStats: {
@@ -11552,6 +11750,8 @@ export interface components {
             overdue_reminders: number;
             /** Supplement Adherence */
             supplement_adherence?: number | null;
+            /** Supplement Adherence Window Days */
+            supplement_adherence_window_days?: number | null;
             /**
              * Supplements Assessed
              * @default 0
@@ -12682,6 +12882,8 @@ export interface components {
              * @default false
              */
             exclude_from_processing: boolean;
+            /** Expected Updated At */
+            expected_updated_at?: string | null;
             /** Flow */
             flow?: ("spotting" | "light" | "medium" | "heavy") | null;
             /** Lh Test */
@@ -12746,6 +12948,8 @@ export interface components {
              * @default []
              */
             symptoms: string[];
+            /** Updated At */
+            updated_at: string | null;
         };
         /**
          * CycleLogPatch
@@ -12760,6 +12964,8 @@ export interface components {
             cervical_mucus?: ("dry" | "sticky" | "creamy" | "eggwhite" | "watery") | null;
             /** Exclude From Processing */
             exclude_from_processing?: boolean | null;
+            /** Expected Updated At */
+            expected_updated_at?: string | null;
             /** Flow */
             flow?: ("spotting" | "light" | "medium" | "heavy") | null;
             /** Lh Test */
@@ -13737,6 +13943,11 @@ export interface components {
          * @description Resolve a scheduled event to a final outcome (attended/cancelled/missed).
          */
         EventResolve: {
+            /**
+             * Scheduled For
+             * Format: date
+             */
+            scheduled_for: string;
             status: components["schemas"]["EventStatus"];
         };
         /**
@@ -14049,10 +14260,16 @@ export interface components {
              * @default
              */
             label: string;
+            /**
+             * Range Unread
+             * @default false
+             */
+            range_unread: boolean;
             /** Ref High */
             ref_high?: number | null;
             /** Ref Low */
             ref_low?: number | null;
+            report_flag?: components["schemas"]["ResultFlag"] | null;
             /**
              * Source
              * @default regex
@@ -14124,6 +14341,91 @@ export interface components {
              * @constant
              */
             detail: "Your family is busy. Please try again.";
+        };
+        /**
+         * FamilyClaimFinishIn
+         * @description The claim, plus the erase of the family this login holds now: one account owns one
+         *     family, so the restored family replaces it. Re-authenticated like a family erase (the
+         *     password or an OPAQUE KE3, the enrolled second factor) with a typed ``confirm="DELETE"``.
+         */
+        FamilyClaimFinishIn: {
+            /** Attempt Grant */
+            attempt_grant?: string | null;
+            /** Confirm */
+            confirm: string;
+            /**
+             * Family Id
+             * Format: uuid
+             */
+            family_id: string;
+            /** Key Epoch */
+            key_epoch: number;
+            /** Opaque Ceremony Id */
+            opaque_ceremony_id?: string | null;
+            /** Opaque Ke3 */
+            opaque_ke3?: string | null;
+            /** Passkey Assertion */
+            passkey_assertion?: {
+                [key: string]: unknown;
+            } | null;
+            /** Passkey Handle */
+            passkey_handle?: string | null;
+            /**
+             * Password
+             * @default
+             */
+            password: string;
+            /** Possession Proof */
+            possession_proof: string;
+            /** Preauth Nonce */
+            preauth_nonce?: string | null;
+            /**
+             * Replace Family Id
+             * Format: uuid
+             */
+            replace_family_id: string;
+            /** Signature */
+            signature: string;
+            /** Token */
+            token: string;
+            /** Totp Code */
+            totp_code?: string | null;
+            /** Wrapped Vk */
+            wrapped_vk: string;
+        };
+        /** FamilyClaimFinishOut */
+        FamilyClaimFinishOut: {
+            /**
+             * Family Id
+             * Format: uuid
+             */
+            family_id: string;
+        };
+        /** FamilyClaimStartIn */
+        FamilyClaimStartIn: {
+            /**
+             * Family Id
+             * Format: uuid
+             */
+            family_id: string;
+            /** Token */
+            token: string;
+        };
+        /** FamilyClaimStartOut */
+        FamilyClaimStartOut: {
+            /**
+             * Family Id
+             * Format: uuid
+             */
+            family_id: string;
+            /** Key Epoch */
+            key_epoch: number;
+            /** Possession Challenge */
+            possession_challenge: string;
+            /** Pub Vault */
+            pub_vault: string;
+            /** Recovery Wrapped */
+            recovery_wrapped: string;
         };
         /** FamilyEraseOut */
         FamilyEraseOut: {
@@ -14302,6 +14604,11 @@ export interface components {
             pub_vault_private_owner_sig?: string | null;
             /** Recovery Escrow Active */
             recovery_escrow_active: boolean;
+            /**
+             * Recovery Escrow Stale
+             * @default false
+             */
+            recovery_escrow_stale: boolean;
             /**
              * Signature
              * @default
@@ -19076,6 +19383,8 @@ export interface components {
             member_id: string;
             /** Missing Demographics */
             missing_demographics: string[];
+            /** Problems */
+            problems: string[];
         };
         /**
          * MemberDeleteRequest
@@ -19943,8 +20252,8 @@ export interface components {
         };
         /**
          * NextDueOut
-         * @description Earliest upcoming timed reminder the bell would show once due — the Android
-         *     poller arms a one-shot wake for it.
+         * @description Earliest upcoming timed reminder or held refill alert the bell would show once due —
+         *     the Android poller arms a one-shot wake for it.
          */
         NextDueOut: {
             /** Next Due At */
@@ -22049,6 +22358,18 @@ export interface components {
             valid: boolean;
             /** Well Formed */
             well_formed: boolean;
+        };
+        /**
+         * RecoveryWrapOut
+         * @description A zero-standing-key family's recovery wrap (base64url), for checking a phrase on the
+         *     device, with the family's published vault key (base64url) the opened bundle must match;
+         *     both null for a legacy family, whose phrase the server checks.
+         */
+        RecoveryWrapOut: {
+            /** Pub Vault */
+            pub_vault?: string | null;
+            /** Recovery Wrapped */
+            recovery_wrapped: string | null;
         };
         /**
          * RecurrenceUnit
@@ -26317,6 +26638,11 @@ export interface components {
             rebind_server_public_key?: string | null;
             /** Recovery Escrow Active */
             recovery_escrow_active: boolean;
+            /**
+             * Recovery Escrow Stale
+             * @default false
+             */
+            recovery_escrow_stale: boolean;
             /** Strict Tno */
             strict_tno: boolean;
             /** Tokens */
@@ -29710,6 +30036,488 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    admin_passkeys_admin_auth_passkeys_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The signed-in operator's own passkeys, oldest first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminPasskeyOut"][];
+                };
+            };
+            /** @description Invalid browser transport, credentials or CSRF barrier. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"] | components["schemas"]["LegacySessionErrorOut"];
+                };
+            };
+            /** @description Refresh authority invalid, revoked, device revoked or expired. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"] | components["schemas"]["LegacySessionErrorOut"];
+                };
+            };
+            /** @description Existing authentication or demo write policy refused the request. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"] | components["schemas"]["LegacySessionErrorOut"];
+                };
+            };
+            /** @description Context or acknowledged refresh operation superseded. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"];
+                };
+            };
+            /** @description Request validation failed. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"] | components["schemas"]["LegacySessionValidationOut"];
+                };
+            };
+            /** @description Reload the browser to use the supported session transport. */
+            426: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"];
+                };
+            };
+            /** @description Admission limit reached; retry after the indicated interval. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"];
+                };
+            };
+            /** @description Session or admission service unavailable; retry after the indicated interval. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"];
+                };
+            };
+        };
+    };
+    admin_passkey_complete_admin_auth_passkeys_complete_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminPasskeyCompleteRequest"];
+            };
+        };
+        responses: {
+            /** @description The added passkey. Existing sessions stay signed in. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminPasskeyOut"];
+                };
+            };
+            /** @description Invalid browser transport, credentials or CSRF barrier. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"] | components["schemas"]["LegacySessionErrorOut"];
+                };
+            };
+            /** @description Refresh authority invalid, revoked, device revoked or expired. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"] | components["schemas"]["LegacySessionErrorOut"];
+                };
+            };
+            /** @description Fresh operator step-up required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuditErrorOut"];
+                };
+            };
+            /** @description Context or acknowledged refresh operation superseded. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"];
+                };
+            };
+            /** @description Request validation failed. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"] | components["schemas"]["LegacySessionValidationOut"];
+                };
+            };
+            /** @description Reload the browser to use the supported session transport. */
+            426: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"];
+                };
+            };
+            /** @description Admission limit reached; retry after the indicated interval. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"];
+                };
+            };
+            /** @description Session or admission service unavailable; retry after the indicated interval. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"];
+                };
+            };
+        };
+    };
+    admin_passkey_options_admin_auth_passkeys_options_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description One-use operator step-up receipt for exactly this action and target. */
+                "X-Operator-Step-Up"?: string | null;
+                authorization?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A single-use registration challenge for one more passkey. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminChallengeOut"];
+                };
+            };
+            /** @description Invalid browser transport, credentials or CSRF barrier. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"] | components["schemas"]["LegacySessionErrorOut"];
+                };
+            };
+            /** @description Refresh authority invalid, revoked, device revoked or expired. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"] | components["schemas"]["LegacySessionErrorOut"];
+                };
+            };
+            /** @description Fresh operator step-up required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuditErrorOut"];
+                };
+            };
+            /** @description Context or acknowledged refresh operation superseded. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"];
+                };
+            };
+            /** @description Request validation failed. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"] | components["schemas"]["LegacySessionValidationOut"];
+                };
+            };
+            /** @description Reload the browser to use the supported session transport. */
+            426: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"];
+                };
+            };
+            /** @description Admission limit reached; retry after the indicated interval. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"];
+                };
+            };
+            /** @description Session or admission service unavailable; retry after the indicated interval. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"];
+                };
+            };
+        };
+    };
+    admin_passkey_remove_admin_auth_passkeys__passkey_id__delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description One-use operator step-up receipt for exactly this action and target. */
+                "X-Operator-Step-Up"?: string | null;
+                authorization?: string;
+            };
+            path: {
+                passkey_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Passkey removed. Every session is signed out, this one included. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid browser transport, credentials or CSRF barrier. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"] | components["schemas"]["LegacySessionErrorOut"];
+                };
+            };
+            /** @description Refresh authority invalid, revoked, device revoked or expired. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"] | components["schemas"]["LegacySessionErrorOut"];
+                };
+            };
+            /** @description Fresh operator step-up required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuditErrorOut"];
+                };
+            };
+            /** @description Context or acknowledged refresh operation superseded. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"];
+                };
+            };
+            /** @description Request validation failed. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"] | components["schemas"]["LegacySessionValidationOut"];
+                };
+            };
+            /** @description Reload the browser to use the supported session transport. */
+            426: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"];
+                };
+            };
+            /** @description Admission limit reached; retry after the indicated interval. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"];
+                };
+            };
+            /** @description Session or admission service unavailable; retry after the indicated interval. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"];
+                };
+            };
+        };
+    };
+    admin_change_password_admin_auth_password_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description One-use operator step-up receipt for exactly this action and target. */
+                "X-Operator-Step-Up"?: string | null;
+                authorization?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminPasswordChangeRequest"];
+            };
+        };
+        responses: {
+            /** @description Password changed. Every session is signed out, this one included. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid browser transport, credentials or CSRF barrier. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"] | components["schemas"]["LegacySessionErrorOut"];
+                };
+            };
+            /** @description Refresh authority invalid, revoked, device revoked or expired. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"] | components["schemas"]["LegacySessionErrorOut"];
+                };
+            };
+            /** @description Fresh operator step-up required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuditErrorOut"];
+                };
+            };
+            /** @description Context or acknowledged refresh operation superseded. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"];
+                };
+            };
+            /** @description Request validation failed. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"] | components["schemas"]["LegacySessionValidationOut"];
+                };
+            };
+            /** @description Reload the browser to use the supported session transport. */
+            426: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"];
+                };
+            };
+            /** @description Admission limit reached; retry after the indicated interval. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"];
+                };
+            };
+            /** @description Session or admission service unavailable; retry after the indicated interval. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionErrorOut"];
                 };
             };
         };
@@ -42338,42 +43146,6 @@ export interface operations {
             };
         };
     };
-    complete_calendar_event_families__family_id__events__event_id__complete_post: {
-        parameters: {
-            query?: never;
-            header?: {
-                /** @description Optional opaque create key; the same key replays the original acknowledgement within the supported retry horizon. */
-                "Idempotency-Key"?: string | null;
-                authorization?: string;
-            };
-            path: {
-                family_id: string;
-                event_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Original create result or previously committed acknowledgement */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["EventOut"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     resolve_calendar_event_families__family_id__events__event_id__resolve_post: {
         parameters: {
             query?: never;
@@ -53407,6 +54179,144 @@ export interface operations {
             };
         };
     };
+    finish_family_claim_family_claims_finish_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FamilyClaimFinishIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FamilyClaimFinishOut"];
+                };
+            };
+            /** @description The credential or ceremony could not be verified. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request or decoded credential exceeds its size limit. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayloadError"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Wait for Retry-After before retrying. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RateLimitError"];
+                };
+            };
+            /** @description Security admission is temporarily unavailable; retry after Retry-After. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecurityStoreError"];
+                };
+            };
+        };
+    };
+    start_family_claim_family_claims_start_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FamilyClaimStartIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FamilyClaimStartOut"];
+                };
+            };
+            /** @description The credential or ceremony could not be verified. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request or decoded credential exceeds its size limit. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayloadError"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Wait for Retry-After before retrying. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RateLimitError"];
+                };
+            };
+            /** @description Security admission is temporarily unavailable; retry after Retry-After. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecurityStoreError"];
+                };
+            };
+        };
+    };
     feature_flags_feature_flags_get: {
         parameters: {
             query?: {
@@ -56632,6 +57542,73 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RecoveryVerifyResponse"];
+                };
+            };
+            /** @description The credential or ceremony could not be verified. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The request or decoded credential exceeds its size limit. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayloadError"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Wait for Retry-After before retrying. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RateLimitError"];
+                };
+            };
+            /** @description Security admission is temporarily unavailable; retry after Retry-After. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecurityStoreError"];
+                };
+            };
+        };
+    };
+    get_unit_recovery_wrap_units__family_id__recovery_phrase_wrap_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string;
+            };
+            path: {
+                family_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecoveryWrapOut"];
                 };
             };
             /** @description The credential or ceremony could not be verified. */

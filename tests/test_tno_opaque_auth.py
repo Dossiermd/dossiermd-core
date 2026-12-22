@@ -659,6 +659,8 @@ _TNO_ADMISSION_OPERATIONS = (
     ("POST", "/auth/opaque/reset/finish"),
     ("GET", "/units/{family_id}/member-keys/public"),
     ("POST", "/units/{family_id}/member-keys"),
+    ("POST", "/family-claims/start"),
+    ("GET", "/units/{family_id}/recovery-phrase/wrap"),
 )
 
 
@@ -750,6 +752,11 @@ async def _tno_admission_flow(
         vk = await client.get("/auth/vault-keys", headers={"Authorization": f"Bearer {access}"})
         assert vk.status_code == 200
 
+        wrap = await client.get(
+            f"/units/{fid}/recovery-phrase/wrap", headers={"Authorization": f"Bearer {access}"}
+        )
+        assert wrap.status_code == 200, wrap.text
+
         rcid, rke3 = await _opaque_rebind_proof_helper(
             client,
             access=access,
@@ -775,6 +782,15 @@ async def _tno_admission_flow(
 
         wrapped, _ = await _wrap(client, signer=reg, fid=fid, target=reg, bundle=os.urandom(96))
         assert wrapped.status_code in (201, 409), wrapped.text
+
+        # The restored-family claim start: no link was issued, so it is refused after its
+        # admission ran.
+        started = await client.post(
+            "/family-claims/start",
+            headers={"Authorization": f"Bearer {access}"},
+            json={"family_id": str(uuid.uuid4()), "token": "x" * 43},
+        )
+        assert started.status_code == 400, started.text
 
         reset_token = await _mint_reset_token(client, mail, tno_email)
         esc_start = await client.post(

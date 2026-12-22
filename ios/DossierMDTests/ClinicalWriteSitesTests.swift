@@ -56,7 +56,7 @@ final class ClinicalWriteSitesTests: XCTestCase {
         let rest = source[start.upperBound...]
         let end = rest.range(of: "\nprivate struct ")?.lowerBound ?? rest.endIndex
         let dialog = String(rest[..<end])
-        XCTAssertTrue(dialog.contains("CreateSubmit()"), "AddLabPanelDialog lost its create key and busy guard")
+        XCTAssertTrue(dialog.contains("CreateSubmitStore.shared"), "AddLabPanelDialog lost its create key and busy guard")
         XCTAssertTrue(dialog.contains("runFormWrite("), "AddLabPanelDialog's save is not bounded")
         XCTAssertTrue(dialog.contains("FormActionMessage("), "AddLabPanelDialog no longer shows why a save failed")
     }
@@ -86,7 +86,9 @@ final class ClinicalWriteSitesTests: XCTestCase {
         XCTAssertFalse(treatment.contains("try? await repo.api.createTreatmentCycle"), "a treatment create swallows its answer")
         XCTAssertFalse(immunisations.contains("try? await repo.createImmunization("), "an immunisation create swallows its answer")
         XCTAssertTrue(treatment.contains("onSave: { snapshot in"))
-        XCTAssertTrue(treatment.contains("onSaved: { addOpen = false; editing = nil; refresh += 1 }"))
+        // The add and edit sheets are separate dialogs now; each closes only on its own save.
+        XCTAssertTrue(treatment.contains("onSaved: { addOpen = false; refresh += 1 }"))
+        XCTAssertTrue(treatment.contains("onSaved: { editing = nil; refresh += 1 }"))
 
     }
 
@@ -110,7 +112,7 @@ final class ClinicalWriteSitesTests: XCTestCase {
         guard let dialog = Self.declaration(treatment, "private struct CycleDialog: View {") else {
             return XCTFail("CycleDialog moved: update this tripwire")
         }
-        XCTAssertTrue(dialog.contains("CreateSubmit()"), "CycleDialog lost its create key and busy guard")
+        XCTAssertTrue(dialog.contains("CreateSubmitStore.shared"), "CycleDialog lost its create key and busy guard")
         XCTAssertTrue(dialog.contains("runFormWrite("), "CycleDialog's save is not bounded")
         XCTAssertTrue(dialog.contains("FormActionMessage("), "CycleDialog no longer shows why a save failed")
 
@@ -121,7 +123,9 @@ final class ClinicalWriteSitesTests: XCTestCase {
         XCTAssertTrue(card.contains("@Binding var submit: CreateSubmit"), "RecordDoseCard lost its create key and busy guard")
         XCTAssertTrue(card.contains("runFormWrite("), "RecordDoseCard's save is not bounded")
         XCTAssertTrue(card.contains("FormActionMessage("), "RecordDoseCard no longer shows why a save failed")
-        XCTAssertTrue(immunisations.contains("[String: CreateSubmit]"), "Mark given no longer keys each dose it targets")
+        // Each Mark given keeps its own attempt in the session store, one row per targeted dose.
+        XCTAssertTrue(immunisations.contains("submitStore[owner, row: row]"), "Mark given no longer keys each dose it targets")
+        XCTAssertTrue(immunisations.contains("$0.key.hasPrefix(\"mark|\")"), "Mark given no longer keys each dose it targets")
     }
 
     /// A read-error Try again arms the offline retry before re-reading, or a known-offline

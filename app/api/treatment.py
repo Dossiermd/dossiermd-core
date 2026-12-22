@@ -22,6 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.audit.log import record_audit
 from app.db import get_session
 from app.deps import (
+    OFFSET_MAX,
     CurrentUser,
     get_redis,
     require_family_access,
@@ -124,7 +125,7 @@ async def list_cycles(
     family_id: uuid.UUID,
     member_id: uuid.UUID | None = Query(default=None),
     limit: int = Query(default=DEFAULT_PAGE_LIMIT, ge=1, le=500),
-    offset: int = Query(default=0, ge=0),
+    offset: int = Query(default=0, ge=0, le=OFFSET_MAX),
     current: CurrentUser = Depends(require_family_access),
     session: AsyncSession = Depends(get_session),
 ) -> list[TreatmentCycleOut]:
@@ -214,7 +215,11 @@ async def create_cycle(
     # created. Looked up BEFORE the ceiling below: that attempt may have taken the unit's last
     # slot, and its retry would otherwise be refused for the course it is asking about.
     reservation = await reserve(
-        session, request, current.user.id, form_endpoint("treatment_cycle", family_id)
+        session,
+        request,
+        current.user.id,
+        form_endpoint("treatment_cycle", family_id),
+        resource=TreatmentCycle,
     )
     if isinstance(reservation, Replayed):
         replayed = await _get_cycle(session, family_id, reservation.resource_id)

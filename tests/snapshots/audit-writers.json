@@ -1281,6 +1281,17 @@
     "classification": "D"
   },
   {
+    "path": "app/services/admin_account.py",
+    "function": "_record_change",
+    "action": "AuditAction.admin_account_update",
+    "arguments": {
+      "reason": "reason",
+      "resource": "str(actor.id)"
+    },
+    "argument_class": "forwarded",
+    "classification": "D"
+  },
+  {
     "path": "app/services/connector_ingest.py",
     "function": "_persist_blind_tno_samples",
     "action": "AuditAction.measurement_create",
@@ -3068,6 +3079,22 @@
     "path": "app/services/owner_setup.py",
     "function": "issue",
     "action": "AuditAction.owner_setup_issue",
+    "arguments": {},
+    "argument_class": "identity",
+    "classification": "I"
+  },
+  {
+    "path": "app/services/family_claim.py",
+    "function": "issue",
+    "action": "AuditAction.family_claim_issue",
+    "arguments": {},
+    "argument_class": "identity",
+    "classification": "I"
+  },
+  {
+    "path": "app/services/family_claim.py",
+    "function": "finish",
+    "action": "AuditAction.family_claim_use",
     "arguments": {},
     "argument_class": "identity",
     "classification": "I"

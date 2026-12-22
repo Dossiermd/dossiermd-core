@@ -36,7 +36,7 @@ No other service publishes a port. The database, Redis, the key service, the rec
 
 | Service | Image or build | Purpose | Published port | Networks | Optional |
 | --- | --- | --- | --- | --- | --- |
-| `db` | `pgvector/pgvector:pg16` | PostgreSQL 16 (the pgvector extension is installed but unused) | none | `data_internal` | no |
+| `db` | `pgvector/pgvector:pg16-bookworm` | PostgreSQL 16 (the pgvector extension is installed but unused) | none | `data_internal` | no |
 | `redis` | `redis:7-alpine` | Job queue, real-time events and rate limits | none | `data_internal` | no |
 | `kms` | built from [`kms/`](gh:kms/) | Key service: holds the master key. It wraps legacy families' keys and the server's own secrets, and issues the short-lived keys that zero-standing-key families' grants and job tickets are sealed to | none | `kms_internal` | yes (see below) |
 | `recovery-hsm` | built from [`recovery_hsm/Dockerfile`](gh:recovery_hsm/Dockerfile) | Recovery service for the 72-hour recovery escrow and emergency release, on port 8003 | none | `recovery_hsm_internal`, `recovery_cancel_internal`, `recovery_hsm_egress` | no |
@@ -44,7 +44,7 @@ No other service publishes a port. The database, Redis, the key service, the rec
 | `ai` | built from [`ai/Dockerfile`](gh:ai/Dockerfile) | Embeddings, grounded chat, speech-to-text and the OCR router, on port 8001 | none | `ai_internal` | yes |
 | `api` | built from the root [`Dockerfile`](gh:Dockerfile) | The FastAPI backend (`uvicorn app.main:app`) | 127.0.0.1:7400 → 8000 | `default`, `ai_internal`, `data_internal`, `kms_internal`, `recovery_hsm_internal`, `scan_internal` | no |
 | `worker` | the same image as `api` | The arq background worker (`arq app.worker.main.WorkerSettings`) | none | `default`, `ai_internal`, `data_internal`, `kms_internal`, `recovery_hsm_internal`, `scan_internal` | no |
-| `edge` | built from [`deploy/edge/Dockerfile`](gh:deploy/edge/Dockerfile) | Caddy serving the built web app and operator console with their browser security headers, and passing `/api` to the API | 127.0.0.1:7401, 127.0.0.1:7402 | `default`, `recovery_cancel_internal` | no |
+| `edge` | built from the root [`Dockerfile`](gh:Dockerfile), target `edge` | Caddy serving the built web app and operator console with their browser security headers, and passing `/api` to the API | 127.0.0.1:7401, 127.0.0.1:7402 | `default`, `recovery_cancel_internal` | no |
 | `web` | `node:24-alpine` | Patient web app, run as a Vite dev server from `./web` | 127.0.0.1:7401 | `default`, `recovery_cancel_internal` | yes, profile `dev` |
 | `admin` | `node:24-alpine` | Operator console, run as a Vite dev server from `./admin` | 127.0.0.1:7402 | `default` | yes, profile `dev` |
 | `clamav` | `clamav/clamav:1.4` | Local ClamAV daemon for upload scanning | none | `scan_internal` | yes, profile `scan` |
@@ -121,10 +121,17 @@ The scanner's signature updater, started with the `scan` profile. It runs `fresh
 
 A one-shot helper, run with `docker compose --profile setup run --rm ollama-pull`. It starts a temporary Ollama server on the `ollama_models` volume and pulls `llama3.2:3b`, plus `DM_AI_VISION_MODEL` when that is set. It is the only model-related container with internet access, and it never sees health data. Run it again when you change the chat or vision model.
 
+### `restore-runner`
+
+Started with the `restore` profile, only when the `restore` job runs. It checks an untrusted backup file before a restore writes any of it ([`restore_runner/`](gh:restore_runner/)). It has no network at all, no environment, no keys and no database, runs read-only as a non-root user with all capabilities dropped, and is capped at one CPU, 2.5 GiB of memory with no swap and 32 processes. It serves one connection on a Unix socket in the `restore-socket` volume, then exits, which ends every process in the container. See [ADR-0072](/adr/0072-compose-restore-runner).
+
+### `restore`
+
+A one-shot job, run with `docker compose --profile restore run --rm restore --in /restore/<file>`. It is the worker's container running `python -m app.cli restore`, with the backup folder (`DM_RESTORE_DIR`, default `./restore`) mounted read-only at `/restore` and a disk-backed spool in an unnamed volume that `run --rm` removes with the job. See [Back up and restore](../how-to/self-hosting/back-up-and-restore.md#restore-a-family-from-an-encrypted-backup).
+
 ### Not in the Compose file
 
 - **Parser runner.** The restricted document parser ([`parser_runner/`](gh:parser_runner/)) is not in `docker-compose.yml`. With `DM_PARSER_RUNNER_URL` empty, the API has no runner to call, so document text extraction is unavailable. `compose.selfhost.yml` runs it as the `parser-runner` sidecar. See [Uploaded files, parsing and malware scanning](../explanation/security/files-and-scanning.md).
-- **Restore runner.** The bounded restore child ([`restore_runner/`](gh:restore_runner/)) is an operator-side image used by `python -m app.cli restore`. See `DM_RESTORE_RUNNER_IMAGE` in [Configuration settings](./configuration.md#backup-and-restore).
 
 ## Networks
 
@@ -179,6 +186,7 @@ flowchart LR
 | `api-tmp` | `api` | Disk-backed `/tmp` for spooled uploads and archives |
 | `worker-tmp` | `worker` | Disk-backed `/tmp` for bulk catalogue imports |
 | `ollama_models` | `ollama`, `ollama-pull` | Downloaded language models |
+| `restore-socket` | `restore-runner`, `restore` | The restore runner's socket, in memory (64 KiB) |
 | `clamav_db` | `clamav` | Virus signature database |
 | `edge_data`, `edge_config` | `edge` | Caddy's state |
 | `web_node_modules`, `admin_node_modules` | the frontend dev servers | Installed npm packages |
@@ -204,11 +212,13 @@ With `DM_BLOB_BACKEND=fs`, encrypted files live under `DM_BLOB_FS_ROOT`, which t
 
 [`compose.selfhost.yml`](gh:compose.selfhost.yml) is the file [Install DossierMD on a server](../how-to/self-hosting/install-on-a-server.md) uses. It differs from the development file in these ways:
 
-- **Only `edge` publishes ports**: 80 and 443, on `DM_EDGE_BIND` (every interface by default). It takes its site addresses from `DM_APP_HOST` and `DM_ADMIN_HOST` and gets certificates for them automatically. The API publishes nothing, and there are no `web` or `admin` dev servers.
+- **Only `edge` publishes ports**: 80 and 443 for the web app, on `DM_EDGE_BIND` (every interface by default), and 7402 for the operator console, on `DM_ADMIN_BIND` (`127.0.0.1` by default). It takes its site addresses from `DM_APP_HOST` and `DM_ADMIN_HOST` and gets certificates for them automatically. The API publishes nothing, and there are no `web` or `admin` dev servers.
 - **`parser-runner`** reads uploaded files. It runs the broker with `DM_PARSER_RUNTIME=process` as user 10001, read-only, with no capabilities, no new privileges, a 128-process cap and a 5 GB memory cap. Its only network is `parser_internal`, an internal network it shares with `api` and `worker`, so it can reach neither the database, the key service nor the internet. See [ADR-0068](/adr/0068-single-machine-parser-sidecar).
 - **`migrate`** is a one-shot job that applies the database migrations. `api` and `worker` start only after it succeeds.
 - **Optional services are profiles**: `ai` (`ai` and `ollama`), `scan` (`clamav` and `clamav-update`), `recovery` (`recovery-hsm`) and `setup` (`ollama-pull`). Name the ones you want in `COMPOSE_PROFILES`.
 - **Every long-running service has `restart: unless-stopped`**, so the stack comes back after a reboot.
+- **Every long-running service has a health check** except `clamav-update`. Besides the checks above, `parser-runner` opens a connection to its port 8004 every 15 s; `worker` checks every 30 s that its Redis key `dossiermd:worker:heartbeat:<container id>` exists, which it rewrites every 20 s once start-up has finished and which lapses after 90 s (start-up may take up to 10 minutes when it replays an unfinished restore); and `edge` asks Caddy's admin endpoint, `http://127.0.0.1:2019/config/` inside the container, every 30 s. Setting `admin off` in `DM_EDGE_GLOBAL_OPTIONS` turns that endpoint off and the edge reads as unhealthy.
+- **Every service's log is rotated**: the `json-file` driver keeps five files of 10 MB.
 - **Images come from `DM_IMAGE_*` settings**, for example `DM_IMAGE_API` and `DM_IMAGE_EDGE`. Each one left empty is built from the checkout.
 - The `edge` volumes are `caddy_data` (certificates) and `caddy_config`.
 

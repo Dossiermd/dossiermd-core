@@ -19,7 +19,7 @@ changes to those apps.
 | Patient web app, operator console | `web/`, `admin/` | Node 24 and npm |
 | Shared UI and Help Center package | `shared/` | Node 24 and npm |
 | Offline archive viewer | `viewer/` | Node 24 and npm (Node 24 exactly; see the warning below) |
-| Android and Wear OS apps | `android/` | Android Studio, Android SDK Platform 37, JDK 17 or newer |
+| Android and Wear OS apps | `android/` | Android Studio, Android SDK Platform 37, JDK 21 |
 | iOS app | `ios/` | A Mac with Xcode 15.4 or newer, and [XcodeGen](https://github.com/yonaskolb/XcodeGen) |
 | This documentation site | `devdocs/` | Node 24 and npm |
 
@@ -230,8 +230,9 @@ The root [package.json](gh:package.json) has shortcuts that build `shared` first
 
 1. Install Android Studio. In its SDK Manager, install Android SDK Platform 37.
 2. Open the `android/` folder as a project. Use the Gradle wrapper (`./gradlew`); it downloads
-   the pinned Gradle version, and the Gradle daemon provisions the JDK named in
-   [android/gradle/gradle-daemon-jvm.properties](gh:android/gradle/gradle-daemon-jvm.properties).
+   the pinned Gradle version. Gradle runs on JDK 21, which you install yourself: it checks no
+   hash on a JDK it downloads, so [android/gradle.properties](gh:android/gradle.properties)
+   turns that download off.
 3. Start the backend (Docker or native).
 4. Build the debug app:
 
@@ -241,6 +242,11 @@ The root [package.json](gh:package.json) has shortcuts that build `shared` first
    ```
 
    The build ends with `BUILD SUCCESSFUL`.
+
+Gradle checks every plugin and library it downloads against the SHA-256 in
+[android/gradle/verification-metadata.xml](gh:android/gradle/verification-metadata.xml). If you
+change a version, the build stops with `Dependency verification failed` until you add the new
+checksums: see "Dependency checksums" in [android/README.md](gh:android/README.md).
 
 Debug builds call `http://10.0.2.2:7400/`, which is your computer as seen from the Android
 emulator. For a physical device, set `mm.apiBaseUrl` in the git-ignored

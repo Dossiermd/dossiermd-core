@@ -148,10 +148,12 @@ fun SharingScreen(
     onOpenPerson: (String) -> Unit = {},
     onOpenHelp: () -> Unit = {},
     onOpenSecurity: () -> Unit = {},
+    // The app always passes it: "Private by default" is a family setting, saved like Settings' own.
+    vm: MainViewModel? = null,
 ) {
     val familyId = session.activeFamilyId
     val manageable = canManage(session)
-    val callbacks = SharingCallbacks(onOpenPerson, onOpenHelp, onOpenSecurity)
+    val callbacks = SharingCallbacks(onOpenPerson, onOpenHelp, onOpenSecurity, vm)
     key(repo, repo.tokens.refreshOwner()?.generation, session.me.id, familyId, session.role, manageable) {
         SharingAuthorizationOwner(repo, session, manageable, onBack, callbacks)
     }
@@ -161,6 +163,7 @@ private class SharingCallbacks(
     val onOpenPerson: (String) -> Unit,
     val onOpenHelp: () -> Unit,
     val onOpenSecurity: () -> Unit,
+    val vm: MainViewModel?,
 )
 
 private suspend fun <T> sharingOwnedRequest(
@@ -514,6 +517,7 @@ private fun SharingProtectedContent(
                     manageable,
                     policyState,
                     onAuthorizationError,
+                    privateByDefault = { callbacks.vm?.let { PrivateByDefaultSetting(it, session, manageable, policyRefresh) } },
                 ) { policyRefresh++ }
             }
         }
@@ -1024,6 +1028,41 @@ private fun ActiveShareLinkCard(
     }
 }
 
+// TWIN: web components/AutoSharingCard.tsx ↔ iOS Screens/SharingScreen.swift.
+private val SHARE_UP_TO_OPTIONS = listOf(
+    "1" to "1st-degree relatives",
+    "2" to "Up to 2nd-degree",
+    "3" to "Up to 3rd-degree",
+)
+
+/** Whether new entries start private. Read fresh with the card, since another admin may have changed
+ *  it. A later read that fails keeps the control, so a save under way is not dropped, but locks it. */
+@Composable
+private fun PrivateByDefaultSetting(vm: MainViewModel, session: Session, manageable: Boolean, refresh: Int) {
+    var retry by remember { mutableIntStateOf(0) }
+    val planRead = rememberPlanRead(vm.repo, session, refresh + retry)
+    val read = planRead.usage ?: return MutedText("Loading “Private by default”…")
+    val usage = read.getOrNull()
+    if (usage == null || planRead.usageRefreshFailed) {
+        SectionReadError(sectionReadError("“Private by default”"), onRetry = { retry++ })
+    }
+    if (usage == null) return
+    val control = rememberSettingsSave(vm, usage.default_private, family = true) { value ->
+        // Also stops the receipt's "Try again" from writing over a value that could not be read.
+        if (planRead.usageRefreshFailed) throw LocalWriteRefusal(sectionReadError("“Private by default”"))
+        vm.saveFamilySetting(session.activeFamilyId, UnitUpdate(default_private = value), value) { it.default_private }.also {
+            (vm.auth as? AuthState.LoggedIn)?.session?.takeIf { it.activeFamilyId == session.activeFamilyId }?.usage?.let(planRead::publishConfirmedUsage)
+        }
+    }
+    ToggleRow(
+        "Private by default",
+        control.value,
+        enabled = manageable && !planRead.usageRefreshFailed && control.phase != SavePhase.saving && !OfflineState.offline,
+        subtitle = "New records & documents start as “Keep private” — never processed by tools or auto-shared.",
+    ) { control.select(it) }
+    SaveReceipt(control, "Private by default") { if (it) "On" else "Off" }
+}
+
 @Composable
 private fun SharingPolicyCard(
     repo: DossierMDRepository,
@@ -1031,6 +1070,7 @@ private fun SharingPolicyCard(
     manageable: Boolean,
     policyState: ScopedReadState<SharingPolicyOut>,
     onAuthorizationError: (Throwable) -> Boolean,
+    privateByDefault: @Composable () -> Unit,
     onReload: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -1090,47 +1130,34 @@ private fun SharingPolicyCard(
                         }
                     }
                 }
+                privateByDefault()
                 ToggleRow(
                     "Auto-share hereditary records",
                     policy.enabled,
                     enabled = manageable && !busy && !OfflineState.offline,
                 ) {
-                    save(
-                        SharingPolicyUpdate(
-                            enabled = it,
-                            max_degree = policy.max_degree,
-                            only_hereditary = policy.only_hereditary,
-                            receive_history_alerts = policy.receive_history_alerts,
-                        ),
-                    )
+                    save(SharingPolicyUpdate(enabled = it))
                 }
                 ToggleRow(
                     "Only hereditary conditions",
                     policy.only_hereditary,
                     enabled = manageable && !busy && !OfflineState.offline,
                 ) {
-                    save(
-                        SharingPolicyUpdate(
-                            enabled = policy.enabled,
-                            max_degree = policy.max_degree,
-                            only_hereditary = it,
-                            receive_history_alerts = policy.receive_history_alerts,
-                        ),
-                    )
+                    save(SharingPolicyUpdate(only_hereditary = it))
                 }
+                Text("Share up to", style = MaterialTheme.typography.bodyMedium)
+                MutedText("How distant a relative can be.")
+                ChipRow(
+                    SHARE_UP_TO_OPTIONS,
+                    policy.max_degree.toString(),
+                    enabled = manageable && !busy && !OfflineState.offline,
+                ) { save(SharingPolicyUpdate(max_degree = it.toInt())) }
                 ToggleRow(
                     "Receive family-history alerts",
                     policy.receive_history_alerts,
                     enabled = manageable && !busy && !OfflineState.offline,
                 ) {
-                    save(
-                        SharingPolicyUpdate(
-                            enabled = policy.enabled,
-                            max_degree = policy.max_degree,
-                            only_hereditary = policy.only_hereditary,
-                            receive_history_alerts = it,
-                        ),
-                    )
+                    save(SharingPolicyUpdate(receive_history_alerts = it))
                 }
             }
         }

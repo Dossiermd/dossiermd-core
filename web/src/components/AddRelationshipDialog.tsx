@@ -16,6 +16,7 @@ import { Select } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { Spinner } from "@/components/ui/feedback";
 import { api, LOCAL_PHI_CLEARED_EVENT, sessionEpoch } from "@/lib/api";
+import { relationshipRefusal } from "@/lib/relationships";
 import { useFormWrite } from "@/lib/useFormWrite";
 import { FormWriteError } from "@/components/FormWriteError";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -51,6 +52,7 @@ export function AddRelationshipDialog({ familyId, members }: { familyId: string;
     send: async (snapshot) => ({ outcome: "confirmed", result: await api.createRelationship(
       snapshot.owner.familyId, snapshot.body, { idempotencyKey: snapshot.key },
     ) }),
+    failureMessage: relationshipRefusal,
     onAcknowledged: () => {
       qc.invalidateQueries({ queryKey: ["tree", familyId] });
       qc.invalidateQueries({ queryKey: ["connected-tree", familyId] });

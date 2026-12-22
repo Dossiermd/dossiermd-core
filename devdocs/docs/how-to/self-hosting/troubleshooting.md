@@ -46,7 +46,7 @@ lines:
 | `DM_AUTO_CREATE_SCHEMA must be false` | Set it to `false` and run migrations yourself. See [Upgrade to a new release](upgrade.md#5-migrate-the-database). |
 | `DM_WEB_BASE_URL must be set` | Set it to the web app's address, such as `https://app.example.com`. |
 | `DM_WEB_BASE_URL must be an https:// address` or `DM_PUBLIC_BASE_URL must be an https:// address` | Use the `https://` address people open. Links in email carry tokens, so they never go over plain HTTP. |
-| `DM_CORS_ORIGINS must list only https:// origins` | List only your HTTPS origins, such as `["https://app.example.com","https://admin.example.com"]`. Remove the `localhost` development defaults. |
+| `DM_CORS_ORIGINS must list only https:// origins` | List only your HTTPS origins, such as `["https://app.example.com","https://admin.example.com:7402"]`. Remove the `localhost` development defaults. |
 | `DM_ADMIN_CONSOLE_ORIGIN is not a usable operator console origin` | Set it to the operator console's own `https://` origin, with a DNS name and no path, different from the patient app's. |
 | `DM_EMAIL_VERIFICATION is on but no mail transport is configured` | Configure SMTP, or set `DM_EMAIL_VERIFICATION=false` with `DM_SIGNUP_MODE=invite`. |
 | `DM_EMAIL_VERIFICATION=false with DM_SIGNUP_MODE=open` | Configure SMTP and keep verification on, or set `DM_SIGNUP_MODE=invite`. |
@@ -235,17 +235,20 @@ The command never overwrites a file. Delete the old file or use a new name.
 
 `restore` needs an isolated restore runner, which the Compose containers do not provide. See
 [Back up and restore](back-up-and-restore.md#restore-a-family-from-an-encrypted-backup). The same
-message also covers a damaged backup, a backup over the size limits, and a wrong recovery phrase
-that passes the checksum.
+message also covers a damaged backup, a backup over the size limits, and a wrong recovery phrase:
+any wrong phrase for a zero-standing-key family, which has no checksum, and one that passes the
+checksum for a legacy family.
 
 ### `that doesn't look like a valid recovery phrase`
 
-A word of the recovery phrase is mistyped, missing or out of order. Check it against your copy.
+A word of a legacy family's recovery phrase is mistyped, missing or out of order. Check it
+against your copy.
 
 ## Checking health
 
-`/readyz` answers `{"status":"ready"}` when the API can serve. Otherwise it answers 503 with one
-of these reasons:
+`/readyz` answers `{"status":"ready","redis":"ok"}` when the API can serve. `"redis":"degraded"`
+means the API is serving but Redis does not answer. When the API cannot serve, it answers 503 with
+one of these reasons:
 
 | Reason | Meaning |
 | --- | --- |
@@ -254,7 +257,7 @@ of these reasons:
 | `kms unavailable` | The key service cannot be reached or refused the readiness wrap. |
 
 On your own computer, check it with `curl http://localhost:7400/readyz`. The code is in
-[`app/api/health.py`](gh:app/api/health.py#L92).
+[`app/api/health.py`](gh:app/api/health.py#L108).
 
 ## Related
 

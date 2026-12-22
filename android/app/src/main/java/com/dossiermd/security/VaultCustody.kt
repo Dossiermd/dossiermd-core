@@ -8,6 +8,7 @@ import android.util.Base64
 import com.dossiermd.data.JournalEntryOut
 import com.dossiermd.data.OpaqueRegisterFinishIn
 import com.dossiermd.data.OpaqueRegisterStartOut
+import com.dossiermd.data.StrictTnoIn
 import com.dossiermd.data.VaultKeysOut
 import com.google.gson.Gson
 import com.google.gson.JsonParser
@@ -71,11 +72,6 @@ object VaultCustody {
      *  invalid epoch). A failed check is a refusal, never a pass.
      *  TWIN: web lib/vaultCustody.ts `SERVER_KEYS_UNVERIFIED_MESSAGE` (identical string). */
     const val PIN_UNVERIFIED_MESSAGE = "Couldn't verify this server's security keys. Try again."
-
-    /** Shown wherever a signed-in password-never-sent account would otherwise have to send its
-     *  password to the server. Exact copy, identical on iOS. */
-    const val ZERO_KNOWLEDGE_UNAVAILABLE =
-        "This isn't available in the app yet. Use the DossierMD web app to do this."
 
     /** Shown when a private journal note cannot be sealed because the journal key is not held.
      *  The note is never sent in plain instead. One sentence for the typed and the dictated note. */
@@ -681,6 +677,62 @@ object VaultCustody {
         val b = bundles[familyId.lowercase(Locale.ROOT)] ?: return null
         val pv = b.privVaultSeed ?: return null
         Pair(b.dkStandard.copyOf(), pv.copyOf())
+    }
+
+    /**
+     * After an email change the server marks the owner's 72-hour recovery copies out of date
+     * (`recovery_escrow_stale`): the recovery service checks a hold against the address a copy
+     * was sealed with. Seal each one again under the current address from the keys this device
+     * holds, and [send] it (`POST /auth/strict-tno` with only `recovery_hsm_wrapped`). A family
+     * this device has not unlocked, or a recovery key that is not pinned, is skipped: the
+     * Security screen says the copy needs updating. Never throws (a cancellation excepted);
+     * returns how many copies were sealed again.
+     * TWIN: web `lib/vaultCustody.ts` `resealStaleRecoveryCopies`, iOS `VaultCustody.resealStaleRecoveryCopies`.
+     */
+    suspend fun resealStaleRecoveryCopies(
+        vaultKeys: VaultKeysOut,
+        originUrl: String?,
+        email: suspend () -> String,
+        pubRecovery: suspend () -> String?,
+        send: suspend (StrictTnoIn) -> Unit,
+        context: Context? = null,
+    ): Int {
+        val stale = vaultKeys.family_keys.orEmpty().filter { it.recovery_escrow_stale }
+        if (stale.isEmpty()) return 0
+        var resealed = 0
+        try {
+            val pubRecB64 = pubRecovery()?.takeIf { it.isNotBlank() } ?: return 0
+            val pubRec = TnoCrypto.b64uDecode(pubRecB64)
+            verifyRecoveryKeyAgainstPin(originUrl ?: return 0, pubRec, context)
+            val address = email()
+            for (fk in stale) {
+                val (dkStd, pvSeed) = getUnlockedTier1ForEscrow(fk.family_id) ?: continue
+                val sealed = try {
+                    TnoCrypto.sealTier1ToRecovery(
+                        pubRecovery = pubRec,
+                        familyId = fk.family_id,
+                        ownerUserId = vaultKeys.user_id,
+                        email = address,
+                        dkStandard = dkStd,
+                        privVaultSeed = pvSeed,
+                    )
+                } finally {
+                    dkStd.fill(0)
+                    pvSeed.fill(0)
+                }
+                try {
+                    send(StrictTnoIn(family_id = fk.family_id, recovery_hsm_wrapped = TnoCrypto.b64uEncode(sealed)))
+                } finally {
+                    sealed.fill(0)
+                }
+                resealed += 1
+            }
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            // Left out of date: the next sign-in tries again, and the Security screen says so.
+        }
+        return resealed
     }
 
     /** Copies of the family keys a device-sealed share uses (ADR-0061): DK_Standard (schedule

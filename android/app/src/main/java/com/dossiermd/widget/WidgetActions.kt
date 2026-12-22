@@ -9,6 +9,8 @@ import androidx.glance.appwidget.action.actionRunCallback
 import androidx.glance.action.Action
 import androidx.glance.appwidget.action.ActionCallback
 import com.dossiermd.DossierMDApp
+import com.dossiermd.data.DossierMDRepository
+import com.dossiermd.data.LoginEndedException
 import com.dossiermd.data.MeasurementCreate
 import com.dossiermd.data.QuickLogOutcome
 import com.dossiermd.data.SupplementIntakeCreate
@@ -147,6 +149,9 @@ class LogDoseAction : ActionCallback {
             refreshAfterWrite(context, outcome) { snap, answeredAt -> snap.withDoseLogged(supplementId, answeredAt) }
         } finally {
             WidgetDoseGuard.finish(supplementId, served)
+            // The day's later alarms were saved before this dose. After the rebuild, not before it:
+            // two session reads at once cancel each other.
+            if (served) com.dossiermd.notify.pollForSession(context, repo)
         }
     }
 }
@@ -214,8 +219,20 @@ private suspend fun refreshAfterWrite(
     outcome: QuickLogOutcome?,
     countLocally: (WidgetSnapshot, Long) -> WidgetSnapshot = { snap, _ -> snap },
 ) {
-    val app = context.applicationContext as? DossierMDApp ?: return
-    val repo = app.repository
+    val repo = (context.applicationContext as? DossierMDApp ?: return).repository
+    try {
+        repo.tokens.duringLogin { refreshAfterWriteNow(context, repo, outcome, countLocally) }
+    } catch (_: LoginEndedException) {
+        // Signed out meanwhile: the sign-out cleared the widgets, and nothing goes back on them.
+    }
+}
+
+private suspend fun refreshAfterWriteNow(
+    context: Context,
+    repo: DossierMDRepository,
+    outcome: QuickLogOutcome?,
+    countLocally: (WidgetSnapshot, Long) -> WidgetSnapshot,
+) {
     // Before the rebuild, after the write: a snapshot stamped from here on was read after it landed.
     val rebuildFrom = System.currentTimeMillis()
     // A local capture has no server verdict yet. Release the broadcast and repaint the cache;

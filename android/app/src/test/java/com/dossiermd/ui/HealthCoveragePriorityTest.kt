@@ -21,6 +21,7 @@ class HealthCoveragePriorityTest {
     @Before fun setup() {
         api = FakeApi().on("families/$FAMILY_ID/health-sources", "{}", statusCode = 503)
             .on("families/$FAMILY_ID/measurements", "[]")
+            .on("families/$FAMILY_ID/sleep-entries", "[]")
     }
     @After fun close() { api.stop() }
     @Test fun displayOrderKeepsEveryGrantAndStableExtraTypes() {

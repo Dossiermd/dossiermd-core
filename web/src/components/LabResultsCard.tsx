@@ -48,9 +48,9 @@ import {
   type LabPointRange,
 } from "@/lib/labs";
 import { readState, sectionReadError } from "@/lib/readState";
-import { inRange, rangeBounds, TIME_RANGE_PRESETS, type TimeRangeSel } from "@/lib/timeRange";
+import { inRange, TIME_RANGE_PRESETS, type TimeRangeSel } from "@/lib/timeRange";
 import type { AnalyteCatalogEntry, LabPanel, Measurement, Member, ResultFlag } from "@/lib/types";
-import { cn, formatDate } from "@/lib/utils";
+import { civilNoonIso, cn, formatDate } from "@/lib/utils";
 
 export function LabResultsCard({ familyId, member }: { familyId: string; member: Member }) {
   const qc = useQueryClient();
@@ -101,11 +101,11 @@ export function LabResultsCard({ familyId, member }: { familyId: string; member:
 
   return (
     <Card>
-      <CardHeader className="flex-row items-center justify-between gap-2 space-y-0">
+      <CardHeader className="flex-row flex-wrap items-center justify-between gap-2 space-y-0">
         <CardTitle className="flex items-center gap-2">
           <FlaskConical className="size-4 text-muted-foreground" /> Test results
         </CardTitle>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {flag("labs") && (
             <Link
               to={`/labs/${member.id}`}
@@ -222,6 +222,7 @@ export function LabTrendBox({
    *  family-unit owner check here would expose another person's private lanes. */
   isSelf?: boolean;
 }) {
+  useFormatPreferences();
   const [analyte, setAnalyte] = useState<string>("");
   const activeAnalyte = present.includes(analyte) ? analyte : (present[0] ?? "");
 
@@ -256,7 +257,7 @@ export function LabTrendBox({
       member_id: memberId,
       metric_type: activeAnalyte as Measurement["metric_type"],
       unit: plotUnit,
-      measured_at: `${p.collected_on}T00:00:00`,
+      measured_at: civilNoonIso(p.collected_on),
       value: v,
       value2: null,
       notes: null,
@@ -310,11 +311,9 @@ export function LabTrendBox({
   useEffect(() => {
     if (controlledRange || userChosenWindow) return;
     if (chartData.length < 2) return; // single-point card handles this case
-    const { start, end } = rangeBounds(range);
-    const inWindow = chartData.filter((p) => {
-      const t = new Date(p.measured_at).getTime();
-      return (start == null || t >= start) && t <= end;
-    }).length;
+    // By the day's start: today's result is plotted at noon, which may still be ahead of now.
+    const inWindow = plot.points.filter(({ point }) =>
+      inRange(Date.parse(`${point.collected_on}T00:00:00`), range)).length;
     if (inWindow >= 2) {
       // Enough to draw a trend already — clear any stale note.
       if (autoWidenNote) setAutoWidenNote(null);
@@ -462,8 +461,8 @@ function UnitNote({
 
 /**
  * Centred value card for one included reading; the server-resolved flag travels with it.
- * The date is the civil `collected_on`: the chart point's `measured_at` is a zoneless
- * `T00:00:00` datetime, which the strict formatter refuses ("Date unavailable").
+ * The date is the civil `collected_on`; the chart point's `measured_at` is an instant (noon in the
+ * display zone).
  */
 function SinglePointCard({
   analyte,

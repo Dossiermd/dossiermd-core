@@ -370,7 +370,7 @@ struct EventAgenda<HeaderAction: View, TopContent: View>: View {
             if let topContent, let ev = events.value, let mem = members.value {
                 topContent(ev, mem, hidePast, { openDetail($0) })
             }
-            ListState(state: events, empty: emptyText) { all in
+            ListState(state: events, empty: emptyText, onRetry: { refresh += 1 }) { all in
                 let list = all.filter(filter)
                 if list.isEmpty {
                     MutedText(emptyText)
@@ -416,13 +416,19 @@ struct EventAgenda<HeaderAction: View, TopContent: View>: View {
                 error: resolveLine?.text,
                 busy: resolvingKey != nil,
                 onRetry: { if let snapshot = actionWrites[e.id]?.snapshot { dispatchAction(snapshot) } },
-                onStartNewAfterReview: { actionWrites[e.id]?.startNewAfterReview() },
+                onStartNewAfterReview: {
+                    // The sheet holds the event as it was opened; close it and read the list again.
+                    actionWrites[e.id]?.startNewAfterReview()
+                    capturedEvents[e.id] = nil
+                    detail = nil
+                    refresh += 1
+                },
                 onResolve: { status in
                     guard !offlineState.offline else { return }
                     do {
                         let write = actionWrites[e.id] ?? CreateSubmit()
                         let owner = formWriteOwner(repo, fid, e.id, "events/\(e.id)/resolve", userId: session.me.id)
-                        dispatchAction(try formWriteSnapshot(EventResolve(status: status), owner: owner, submit: write))
+                        dispatchAction(try formWriteSnapshot(EventResolve(status: status, scheduled_for: e.scheduled_for), owner: owner, submit: write))
                     } catch { resolveError = formWriteFailureMessage(error, "Could not prepare this update.") }
                 },
                 onEdit: {
@@ -547,6 +553,7 @@ private struct EventGroup: View {
     let title: String
     let events: [EventOut]
     let onOpen: (EventOut) -> Void
+    @Environment(\.remindersBlocked) private var remindersBlocked
 
     var body: some View {
         if !events.isEmpty {
@@ -555,7 +562,7 @@ private struct EventGroup: View {
                     RegimenEventRow(
                         event: e,
                         subtitle: [
-                            eventStatusLabel(e.status),
+                            remindersBlocked && e.status == "scheduled" ? REMINDER_BLOCKED : eventStatusLabel(e.status),
                             e.event_type.replaceFirstCharUppercase(),
                             fmtDate(e.scheduled_for) + (e.scheduled_time.flatMap { $0.isEmpty ? nil : " \(fmtTime($0))" } ?? ""),
                         ].joined(separator: " · "),

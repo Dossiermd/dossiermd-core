@@ -24,7 +24,15 @@ publishes no port but Caddy's, restarts every service after a crash or a reboot,
 database migrations before the API starts. You write one file, `.env`, with your secrets and
 your choices.
 
-To get that `.env`, any Compose addition your choices need and the commands to run, for your own names and choices, you can also use the [quick-start builder](generate-configuration.mdx).
+:::tip[Start with the quick-start builder]
+The [quick-start builder](generate-configuration.mdx) asks a few questions in your browser and
+writes your `.env`, any Compose addition your choices need and the commands to run, for your
+own names. This guide explains each of those steps.
+:::
+
+For a smaller start, [Quick start on a server](quick-start-on-a-server.md) runs the same app in
+three containers, from the same `.env`, without AI, malware scanning or the 72-hour recovery
+service.
 
 ## What you will build
 
@@ -46,7 +54,8 @@ flowchart LR
 
 The browser loads the web app from `https://app.example.com` and calls the API under
 `https://app.example.com/api`. The operator console works the same way on
-`https://admin.example.com`. Because each app and its API share an origin, the browser makes no
+`https://admin.example.com:7402`, a port that only the server itself can open until you choose
+otherwise. Because each app and its API share an origin, the browser makes no
 cross-origin calls. The database, Redis, the key service, the parser runner and the AI service
 sit on internal Docker networks that only the API and the worker join. The parser runner, which
 reads uploaded files, can reach nothing else at all.
@@ -55,7 +64,9 @@ reads uploaded files, can reach nothing else at all.
 
 You need:
 
-- A Linux server with Docker Engine and Docker Compose 2.24 or later.
+- A Linux server with Docker Engine 28.3.3 or later and Docker Compose 2.24 or later. Earlier
+  versions of Docker Engine let other computers on the server's network reach a port meant for the
+  server only, such as the operator console's.
 - Two DNS names that point at the server, one for the web app and one for the operator console.
   This guide uses `app.example.com` and `admin.example.com`.
 - For an installation on the internet only: ports 80 and 443 open to the internet, so Caddy can
@@ -92,8 +103,10 @@ You need:
    Use the tag in place of `<tag>`, for example `v0.2.0`. The settings in this guide match the
    current code; an older release can need different ones.
 
-4. Check the release's signature before you build anything, as in [step 3 of the upgrade
-   guide](upgrade.md#3-check-the-release-before-you-build-it).
+4. Check the release's signature before you use it, as in [step 3 of the upgrade
+   guide](upgrade.md#3-check-the-release-before-you-use-it). Download the release envelope in
+   `/srv`, so that the checked map is at `/srv/envelope/release.json`: step 3 takes the images
+   from it.
 
 ## 2. Write the production settings
 
@@ -190,6 +203,12 @@ You need:
    verification off with open sign-up, because anyone who reaches the server could then sign up
    with any address, including yours, without proving it.
 
+   :::warning[The API log then holds working links]
+   Every email goes to the API log in full, with its invitation, sign-in and password-reset
+   links. Anyone who can read the log can use them until they expire. Keep the log on the
+   server, and do not ship it to a log service.
+   :::
+
 4. Check the configuration:
 
    ```bash
@@ -234,28 +253,41 @@ recovery phrase can bring their data back. Store the key in a password manager o
 only in `.env`.
 :::
 
-## 3. Build the images
+## 3. Get the images
 
-Build every image from the release you checked out:
+Each release publishes signed images of DossierMD at `ghcr.io/dossiermd`. Downloading them is
+the quickest way to install, and the server builds nothing.
+
+1. Add the release's images to `.env`, named by the digests in the map you checked in step 1:
+
+   ```bash
+   jq -r '.components | to_entries[] | "DM_IMAGE_\(.key | ascii_upcase | gsub("-"; "_"))=\(.value)"' /srv/envelope/release.json >> .env
+   ```
+
+   This writes one `DM_IMAGE_*` line per image, such as
+   `DM_IMAGE_API=ghcr.io/dossiermd/dossiermd-api@sha256:…`. A digest names exactly the image the
+   release signed; a version tag such as `0.2.0` could be moved. `DM_IMAGE_API` also runs the
+   worker and the migration job.
+
+2. Download them:
+
+   ```bash
+   docker compose pull
+   ```
+
+[Verify a release](../security/verify-a-release.md#4-check-an-image-you-pull) explains how to
+check an image's own signature too.
+
+To build the images yourself instead, leave the `DM_IMAGE_*` settings out of `.env` and build
+every image from the release you checked out:
 
 ```bash
 docker compose build
 ```
 
 This takes several minutes and several gigabytes of memory, most of it for the image that builds
-the web app and the console. Each service takes its image from a `DM_IMAGE_*` setting, such as
-`DM_IMAGE_API`, and builds it from the checkout when the setting is empty.
-
-To use the published images of a release instead, set each `DM_IMAGE_*` setting in `.env` to
-the image the release names, for example
-`DM_IMAGE_API=ghcr.io/dossiermd/dossiermd-api:0.2.0`, and download them:
-
-```bash
-docker compose pull
-```
-
-[Verify a release](../security/verify-a-release.md#4-check-an-image-you-pull) explains how to
-check each image's signature and pin it by its digest.
+the web app and the console. Each service whose `DM_IMAGE_*` setting is empty is built from the
+checkout.
 
 ## 4. Start DossierMD
 
@@ -283,7 +315,7 @@ explains this.
    curl -fsS https://app.example.com/api/readyz
    ```
 
-   You see `{"status":"ready"}`. This answer means the API can reach the database and the key
+   You see `{"status":"ready","redis":"ok"}`. This answer means the API can reach the database and the key
    service. With Caddy's own certificate authority, `curl` needs the root certificate: see [Keep
    your installation
    private](keep-your-installation-private.md#3-get-a-certificate-without-opening-a-port).
@@ -302,8 +334,10 @@ If the API does not become healthy, run `docker compose logs migrate api`. A ref
 listed under `Insecure production configuration:`. [Troubleshooting](troubleshooting.md) explains
 each message.
 
-The console only needs to be reachable by the people who run the installation. If you can,
-limit `admin.example.com` to your own network or a VPN.
+The operator console is not on the internet. It has its own port, 7402, which Docker publishes on
+`127.0.0.1`, and ports 80 and 443 never serve it. [Open the console on a
+server](create-an-operator-account.md#open-the-console-on-a-server) shows how to reach it through an
+SSH tunnel, and how to open it to your home network or VPN with `DM_ADMIN_BIND`.
 
 ## 5. Create the first accounts
 
@@ -334,7 +368,7 @@ limit `admin.example.com` to your own network or a VPN.
    signed in, this phrase is how you get back in.
 
 3. [Create an operator account](create-an-operator-account.md) for the console at
-   `https://admin.example.com`.
+   `https://admin.example.com:7402`. That guide starts with how to open it.
 
 4. Close sign-up, so that only people you invite can create an account: add
    `DM_SIGNUP_MODE=invite` to `.env` and run `docker compose up -d --wait` again. Until then anyone who

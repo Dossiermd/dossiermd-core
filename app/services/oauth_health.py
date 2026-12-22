@@ -25,7 +25,8 @@ import math
 import re
 import uuid
 import weakref
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterator
+from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from email.utils import parsedate_to_datetime
@@ -34,6 +35,7 @@ from urllib.parse import urlencode
 
 import httpx
 import jwt
+from cryptography.exceptions import InvalidTag
 from fastapi import HTTPException
 from pydantic import SecretStr
 from sqlalchemy import select, update
@@ -59,6 +61,7 @@ from app.services.connector_activity import (
     PulledNight,
     PulledWorkout,
     SleepSegment,
+    drop_deleted,
     drop_stored_before,
     upsert_pulled_night,
     upsert_pulled_workout,
@@ -68,6 +71,7 @@ from app.services.health_import import ImportedSample
 from app.services.route_import import MAX_ROUTE_POINTS, valid_route_points
 
 if TYPE_CHECKING:
+    from app.security.envelope import FamilyCipher
     from app.services.connector_ingest import PulledCounts
 
 logger = logging.getLogger("dossiermd.oauth_health")
@@ -93,6 +97,11 @@ class FetchResult:
     unavailable: list[str] = field(default_factory=list)
     nights: list[PulledNight] = field(default_factory=list)
     workouts: list[PulledWorkout] = field(default_factory=list)
+    # Endpoints that listed a row this pull could not map. Never holds the cursor, but the
+    # kinds they supply are not cloud-covered until a clean pull (_withheld_kinds).
+    skipped: list[str] = field(default_factory=list)
+    # Covered kinds (registry names) of a mapped night/workout its canonical service refused.
+    rejected: list[str] = field(default_factory=list)
 
 
 # Cap one sync's requested history; endpoint fetchers split smaller vendor windows.
@@ -620,6 +629,33 @@ async def ensure_fresh(client: httpx.AsyncClient, provider: str, bundle: dict) -
 # --- data mapping (pure) ------------------------------------------------------
 
 
+# Rows the running mappers skipped, counted for the endpoint being read (_watch_skipped).
+_skipped_rows: ContextVar[list[int] | None] = ContextVar("_skipped_rows", default=None)
+
+
+def _note_skipped(count: int, what: str) -> None:
+    """Every mapper reports the malformed rows it left out here, so none is only logged."""
+    if not count:
+        return
+    logger.warning("skipped %d malformed %s row(s)", count, what)
+    counter = _skipped_rows.get()
+    if counter is not None:
+        counter[0] += count
+
+
+@contextmanager
+def _watch_skipped(endpoint: str, skipped: list[str]) -> Iterator[None]:
+    """Add ``endpoint`` to ``skipped`` when a mapper run inside notes a skipped row."""
+    counter = [0]
+    token = _skipped_rows.set(counter)
+    try:
+        yield
+    finally:
+        _skipped_rows.reset(token)
+        if counter[0] and endpoint not in skipped:
+            skipped.append(endpoint)
+
+
 def _iso(s: str | None) -> datetime.datetime | None:
     if not s:
         return None
@@ -687,68 +723,120 @@ _WITHINGS_UNIT = {
 }
 
 
-def map_withings(body: dict) -> list[ImportedSample]:
+# One malformed row is skipped and counted; only a wrong top-level shape fails the endpoint.
+# The same errors a bad field raises while mapping.
+_ROW_ERRORS: tuple[type[Exception], ...] = (
+    ValueError,
+    TypeError,
+    KeyError,
+    AttributeError,
+    OverflowError,
+)
+
+
+def _map_rows(
+    rows: object, what: str, map_row: Callable[[Any], list[ImportedSample]]
+) -> list[ImportedSample]:
+    if not isinstance(rows, list):
+        raise ValueError(f"malformed {what} collection")
     out: list[ImportedSample] = []
-    for grp in (body.get("body") or body).get("measuregrps") or []:
-        ts = datetime.datetime.fromtimestamp(int(grp.get("date", 0)), tz=datetime.UTC)
-        vals: dict[int, float] = {}
-        for m in grp.get("measures") or []:
+    skipped = 0
+    for row in rows:
+        try:
+            out.extend(map_row(row))
+        except _ROW_ERRORS:
+            skipped += 1
+    _note_skipped(skipped, what)
+    return out
+
+
+def _row_number(value: Any) -> float:
+    """A vendor number (or numeric text); anything else raises one of ``_ROW_ERRORS``."""
+    number = float(value)
+    if isinstance(value, bool) or not math.isfinite(number):
+        raise ValueError("not a number")
+    return number
+
+
+def _row_instant(at: datetime.datetime | None) -> datetime.datetime:
+    if at is None:
+        raise ValueError("unreadable time")
+    at.astimezone(datetime.UTC)  # OverflowError when the instant has no UTC form
+    return at
+
+
+_EPOCH = datetime.datetime(1970, 1, 1, tzinfo=datetime.UTC)
+
+
+def _withings_group(grp: dict[str, Any]) -> list[ImportedSample]:
+    # Not ``fromtimestamp``: an oversized value there can raise ``OSError``.
+    ts = _EPOCH + datetime.timedelta(seconds=int(grp["date"]))
+    out: list[ImportedSample] = []
+    skipped = 0
+    vals: dict[int, float] = {}
+    for m in grp.get("measures") or []:
+        try:
             # The exponent is vendor JSON. A bounded plain int only
             # (real units are about -5..0), so ``10 ** unit`` can never build a huge integer.
             unit = m.get("unit", 0)
             if type(unit) is not int or not -10 <= unit <= 10:
-                continue
-            try:
-                vals[int(m["type"])] = float(m["value"]) * 10.0**unit
-            except (KeyError, TypeError, ValueError, OverflowError):
-                continue
-        for mtype, (metric, custom, scale) in _WITHINGS_SINGLE.items():
-            if mtype in vals:
-                unit = _WITHINGS_CUSTOM_UNIT.get(custom) if custom else _WITHINGS_UNIT.get(metric)
-                out.append(
-                    ImportedSample(metric, vals[mtype] * scale, None, unit, ts, custom, None)
-                )
-        if 10 in vals and 9 in vals:  # systolic + diastolic -> one BP reading
-            out.append(
-                ImportedSample(MetricType.blood_pressure, vals[10], vals[9], "mmHg", ts, None, None)
-            )
+                raise ValueError("exponent")
+            vals[int(m["type"])] = _row_number(m["value"]) * 10.0**unit
+        except _ROW_ERRORS:
+            skipped += 1
+    for mtype, (metric, custom, scale) in _WITHINGS_SINGLE.items():
+        if mtype in vals:
+            unit = _WITHINGS_CUSTOM_UNIT.get(custom) if custom else _WITHINGS_UNIT.get(metric)
+            out.append(ImportedSample(metric, vals[mtype] * scale, None, unit, ts, custom, None))
+    if 10 in vals and 9 in vals:  # systolic + diastolic -> one BP reading
+        out.append(
+            ImportedSample(MetricType.blood_pressure, vals[10], vals[9], "mmHg", ts, None, None)
+        )
+    _note_skipped(skipped, "Withings measure")
     return out
+
+
+def map_withings(body: dict) -> list[ImportedSample]:
+    groups = (body.get("body") or body).get("measuregrps") or []
+    return _map_rows(groups, "Withings group", _withings_group)
+
+
+def _oura_heartrate_row(row: dict[str, Any]) -> list[ImportedSample]:
+    value = row.get("bpm")
+    if value is None:
+        return []
+    ts = _row_instant(_iso(row.get("timestamp")))
+    return [ImportedSample(MetricType.heart_rate, _row_number(value), None, "bpm", ts, None, None)]
 
 
 def map_oura_heartrate(body: dict) -> list[ImportedSample]:
-    out: list[ImportedSample] = []
-    for r in body.get("data") or []:
-        ts = _iso(r.get("timestamp"))
-        bpm = r.get("bpm")
-        if ts is not None and bpm is not None:
-            out.append(
-                ImportedSample(MetricType.heart_rate, float(bpm), None, "bpm", ts, None, None)
-            )
-    return out
+    return _map_rows(body.get("data") or [], "Oura heart-rate", _oura_heartrate_row)
+
+
+def _oura_activity_row(row: dict[str, Any]) -> list[ImportedSample]:
+    value = row.get("steps")
+    if value is None:
+        return []
+    ts = _row_instant(_day_noon(row.get("day")))
+    return [ImportedSample(MetricType.steps, _row_number(value), None, "steps", ts, None, None)]
 
 
 def map_oura_activity(body: dict) -> list[ImportedSample]:
-    out: list[ImportedSample] = []
-    for r in body.get("data") or []:
-        ts = _day_noon(r.get("day"))
-        steps = r.get("steps")
-        if ts is not None and steps is not None:
-            out.append(
-                ImportedSample(MetricType.steps, float(steps), None, "steps", ts, None, None)
-            )
-    return out
+    return _map_rows(body.get("data") or [], "Oura activity", _oura_activity_row)
+
+
+def _oura_spo2_row(row: dict[str, Any]) -> list[ImportedSample]:
+    value = (row.get("spo2_percentage") or {}).get("average")
+    if value is None:
+        return []
+    ts = _row_instant(_day_noon(row.get("day")))
+    return [
+        ImportedSample(MetricType.oxygen_saturation, _row_number(value), None, "%", ts, None, None)
+    ]
 
 
 def map_oura_spo2(body: dict) -> list[ImportedSample]:
-    out: list[ImportedSample] = []
-    for r in body.get("data") or []:
-        ts = _day_noon(r.get("day"))
-        avg = (r.get("spo2_percentage") or {}).get("average")
-        if ts is not None and avg is not None:
-            out.append(
-                ImportedSample(MetricType.oxygen_saturation, float(avg), None, "%", ts, None, None)
-            )
-    return out
+    return _map_rows(body.get("data") or [], "Oura SpO2", _oura_spo2_row)
 
 
 # Oura returns naps alongside overnight sleep; nap physiology is not a resting baseline, so
@@ -874,8 +962,7 @@ def map_oura_workouts(body: dict[str, Any]) -> list[PulledWorkout]:
                 route_points=None,
             )
         )
-    if skipped:
-        logger.warning("skipped %d malformed %s row(s)", skipped, "Oura workout")
+    _note_skipped(skipped, "Oura workout")
     return out
 
 
@@ -945,8 +1032,7 @@ def _oura_sleep_rows(body: dict[str, Any], *, require_night: bool = False) -> li
         )
         if day not in chosen or key > chosen[day][0]:
             chosen[day] = (key, row)
-    if skipped:
-        logger.warning("skipped %d malformed %s row(s)", skipped, "Oura sleep")
+    _note_skipped(skipped, "Oura sleep")
     return [chosen[day][1] for day in sorted(chosen)]
 
 
@@ -996,8 +1082,7 @@ def map_oura_nights(body: dict[str, Any]) -> list[PulledNight]:
             skipped += 1
             continue
         out.append(PulledNight(start, end, offset, duration, segments))
-    if skipped:
-        logger.warning("skipped %d malformed %s row(s)", skipped, "Oura sleep")
+    _note_skipped(skipped, "Oura sleep")
     return out
 
 
@@ -1036,29 +1121,30 @@ def map_oura_sleep(body: dict[str, Any]) -> list[ImportedSample]:
             out.extend(samples)
             continue
         skipped += 1
-    if skipped:
-        logger.warning("skipped %d malformed %s row(s)", skipped, "Oura sleep")
+    _note_skipped(skipped, "Oura sleep")
     return out
 
 
-def map_oura_readiness(body: dict) -> list[ImportedSample]:
+def _oura_readiness_row(row: dict[str, Any]) -> list[ImportedSample]:
     """Oura's nightly skin-temperature DEVIATION (°C relative to the wearer's own baseline).
 
     Stays a custom metric on purpose: it is a delta, not an absolute body temperature, so
     filing it under `MetricType.temperature` would put a −0.2 next to a 36.8 in the same
     series and shade it against the fever band.
     """
-    out: list[ImportedSample] = []
-    for r in body.get("data") or []:
-        ts = _day_noon(r.get("day"))
-        dev = r.get("temperature_deviation")
-        if ts is not None and dev is not None:
-            out.append(
-                ImportedSample(
-                    MetricType.other, float(dev), None, "°C", ts, "temperature_deviation", None
-                )
-            )
-    return out
+    value = row.get("temperature_deviation")
+    if value is None:
+        return []
+    ts = _row_instant(_day_noon(row.get("day")))
+    return [
+        ImportedSample(
+            MetricType.other, _row_number(value), None, "°C", ts, "temperature_deviation", None
+        )
+    ]
+
+
+def map_oura_readiness(body: dict) -> list[ImportedSample]:
+    return _map_rows(body.get("data") or [], "Oura readiness", _oura_readiness_row)
 
 
 def map_oura_vo2max(body: dict[str, Any]) -> list[ImportedSample]:
@@ -1069,6 +1155,8 @@ def map_oura_vo2max(body: dict[str, Any]) -> list[ImportedSample]:
             skipped += 1
             continue
         stamp, day, value = r.get("timestamp"), r.get("day"), r.get("vo2_max")
+        if value is None:
+            continue  # no estimate that day: no data, not a malformed row
         ts = (_iso(stamp) if isinstance(stamp, str) else None) or (
             _day_noon(day) if isinstance(day, str) else None
         )
@@ -1086,8 +1174,7 @@ def map_oura_vo2max(body: dict[str, Any]) -> list[ImportedSample]:
             skipped += 1
             continue
         out.append(ImportedSample(MetricType.vo2max, value, None, "mL/kg/min", ts, None, None))
-    if skipped:
-        logger.warning("skipped %d malformed %s row(s)", skipped, "Oura VO2max")
+    _note_skipped(skipped, "Oura VO2max")
     return out
 
 
@@ -1203,46 +1290,19 @@ def map_fitbit_vo2max(body: dict) -> list[ImportedSample]:
     return out
 
 
+def _dexcom_row(row: dict[str, Any]) -> list[ImportedSample]:
+    value = row.get("value")
+    if value is None:
+        return []
+    ts = _row_instant(_iso(row.get("systemTime") or row.get("displayTime")))
+    unit = "mmol/L" if "mmol" in str(row.get("unit", "")).lower() else "mg/dL"
+    return [
+        ImportedSample(MetricType.blood_glucose, _row_number(value), None, unit, ts, None, None)
+    ]
+
+
 def map_dexcom(body: dict) -> list[ImportedSample]:
-    out: list[ImportedSample] = []
-    for r in body.get("records") or body.get("egvs") or []:
-        ts = _iso(r.get("systemTime") or r.get("displayTime"))
-        value = r.get("value")
-        if ts is None or value is None:
-            continue
-        unit = "mmol/L" if "mmol" in str(r.get("unit", "")).lower() else "mg/dL"
-        out.append(
-            ImportedSample(MetricType.blood_glucose, float(value), None, unit, ts, None, None)
-        )
-    return out
-
-
-# One malformed row is skipped and counted; only a wrong top-level shape fails the endpoint.
-# The same errors a bad field raises while mapping.
-_ROW_ERRORS: tuple[type[Exception], ...] = (
-    ValueError,
-    TypeError,
-    KeyError,
-    AttributeError,
-    OverflowError,
-)
-
-
-def _map_rows(
-    rows: object, what: str, map_row: Callable[[Any], list[ImportedSample]]
-) -> list[ImportedSample]:
-    if not isinstance(rows, list):
-        raise ValueError(f"malformed {what} collection")
-    out: list[ImportedSample] = []
-    skipped = 0
-    for row in rows:
-        try:
-            out.extend(map_row(row))
-        except _ROW_ERRORS:
-            skipped += 1
-    if skipped:
-        logger.warning("skipped %d malformed %s row(s)", skipped, what)
-    return out
+    return _map_rows(body.get("records") or body.get("egvs") or [], "Dexcom", _dexcom_row)
 
 
 def _polar_at(value: str) -> datetime.datetime:
@@ -1259,12 +1319,10 @@ def _polar_sample(
 
 
 def _polar_hr_day(row: dict[str, Any]) -> list[ImportedSample]:
-    if not row.get("date"):
-        return []
     day = _polar_at(row["date"]).date()
 
     def point(sample: dict[str, Any]) -> list[ImportedSample]:
-        if sample.get("sample_time") is None or sample.get("heart_rate") is None:
+        if sample.get("heart_rate") is None:
             return []
         clock = datetime.time.fromisoformat(sample["sample_time"])
         at = datetime.datetime.combine(day, clock, tzinfo=datetime.UTC)
@@ -1289,7 +1347,7 @@ def map_polar_continuous_hr(body: object) -> list[ImportedSample]:
 
 
 def _polar_spo2_row(row: dict[str, Any]) -> list[ImportedSample]:
-    if row.get("test_status") != "SPO2_TEST_PASSED" or row.get("test_time") is None:
+    if row.get("test_status") != "SPO2_TEST_PASSED":
         return []
     at = datetime.datetime.fromtimestamp(float(row["test_time"]), tz=datetime.UTC)
     # Not `field`: this module imports dataclasses.field (ruff F402).
@@ -1315,7 +1373,7 @@ _POLAR_BODY_TEMPERATURE = {
 
 def _polar_body_temperature_row(row: dict[str, Any]) -> list[ImportedSample]:
     identity = _POLAR_BODY_TEMPERATURE.get(str(row.get("measurement_type")))
-    if identity is None or not row.get("start_time"):
+    if identity is None:
         return []
     metric, custom = identity
     start = _polar_at(row["start_time"])
@@ -1336,8 +1394,6 @@ def map_polar_body_temperature(body: object) -> list[ImportedSample]:
 
 
 def _polar_skin_temperature_row(row: dict[str, Any]) -> list[ImportedSample]:
-    if not row.get("sleep_date"):
-        return []
     at = _polar_at(row["sleep_date"])
     return [
         _polar_sample(MetricType.other, row[key], "°C", at, custom)
@@ -1826,6 +1882,7 @@ async def _isolate_subfetch(
     max_bytes: int = DATA_MAX_BYTES,
     not_found_empty: bool = False,
     on_complete: Callable[[], list[ImportedSample]] | None = None,
+    skipped: list[str] | None = None,
 ) -> None:
     """Fetch + map ONE provider sub-endpoint (every page of it) into ``out``.
 
@@ -1838,6 +1895,7 @@ async def _isolate_subfetch(
     endpoint = name or url.rsplit("/", 1)[-1]
     query = dict(params or {})
     seen: set[str] = set()
+    skipped = [] if skipped is None else skipped
     try:
         while True:
             body = await _request_json(
@@ -1864,7 +1922,8 @@ async def _isolate_subfetch(
                     )
                 ):
                     raise ValueError("malformed collection")
-            out.extend(mapper(body))
+            with _watch_skipped(endpoint, skipped):
+                out.extend(mapper(body))
             if not cursor_key:
                 break
             cursor = body.get(cursor_key)
@@ -1875,7 +1934,8 @@ async def _isolate_subfetch(
             seen.add(cursor)
             query[cursor_key] = cursor
         if on_complete is not None:
-            out.extend(on_complete())
+            with _watch_skipped(endpoint, skipped):
+                out.extend(on_complete())
     except _SUBFETCH_ERRORS as exc:
         _classify_subfetch_error(
             exc,
@@ -1984,7 +2044,8 @@ async def _fetch_withings(
             page = body.get("body")
             if not isinstance(page, dict) or not isinstance(page.get("measuregrps"), list):
                 raise ValueError("malformed Withings collection")
-            result.samples.extend(map_withings(body))
+            with _watch_skipped("measure", result.skipped):
+                result.samples.extend(map_withings(body))
             if not page.get("more"):
                 break
             next_offset = page.get("offset")
@@ -2019,8 +2080,7 @@ def _collect_pages(
                 rows.append(row)
             else:
                 skipped += 1
-        if skipped:
-            logger.warning("skipped %d malformed %s row(s)", skipped, "Oura sleep collection")
+        _note_skipped(skipped, "Oura sleep collection")
         return []
 
     return mapper, lambda: finish({"data": rows})
@@ -2049,6 +2109,7 @@ async def _fetch_oura(
             params,
             map_oura_heartrate,
             failures=result.failures,
+            skipped=result.skipped,
             name="heartrate",
             cursor_key="next_token",
             bounded=True,
@@ -2073,6 +2134,7 @@ async def _fetch_oura(
             mapper,
             scope_optional=scope is not None,
             failures=result.failures,
+            skipped=result.skipped,
             unavailable=result.unavailable,
             name=name,
             cursor_key="next_token",
@@ -2092,6 +2154,7 @@ async def _fetch_oura(
         params,
         sleep_page,
         failures=result.failures,
+        skipped=result.skipped,
         unavailable=result.unavailable,
         name="sleep",
         cursor_key="next_token",
@@ -2114,6 +2177,7 @@ async def _fetch_oura(
             workout_page,
             scope_optional=True,
             failures=result.failures,
+            skipped=result.skipped,
             unavailable=result.unavailable,
             name="workout",
             cursor_key="next_token",
@@ -2159,6 +2223,7 @@ async def _fetch_fitbit(
                 mapper,
                 scope_optional=scope is not None,
                 failures=result.failures,
+                skipped=result.skipped,
                 unavailable=result.unavailable,
                 name=path,
                 collection_keys=(collection_key,),
@@ -2191,6 +2256,7 @@ async def _fetch_dexcom(
             },
             map_dexcom,
             failures=result.failures,
+            skipped=result.skipped,
             name="egvs",
             collection_keys=("records", "egvs"),
             bounded=True,
@@ -2246,6 +2312,8 @@ async def _fetch_polar_nights(
         if night is not None and night.start <= until:
             result.nights.append(night)
     _note_polar_skipped("polar_sleep", skipped)
+    if skipped:
+        result.skipped.append("polar_sleep")
 
 
 # One route detail must fit MAX_ROUTE_POINTS fixes: ~90 B per compact fix (the reference
@@ -2427,11 +2495,8 @@ async def _fetch_polar_workouts(
             uploaded = _polar_upload_time(row.get("upload_time")) or workout.start
             result.route_hints[workout.external_id] = uploaded
     _note_polar_skipped("polar_exercises", skipped)
-    if skipped and "polar_exercises" not in result.unavailable:
-        # A listed exercise we could not map may be one the phone also has: while the list is
-        # not fully read, workouts must not skip the phone copy (cloud precedence withholds a
-        # kind whose endpoint is unavailable). Never holds the cursor.
-        result.unavailable.append("polar_exercises")
+    if skipped:
+        result.skipped.append("polar_exercises")
 
 
 async def _enrich_polar_routes(
@@ -2567,6 +2632,7 @@ async def _fetch_polar(
                 params,
                 mapper,
                 failures=result.failures,
+                skipped=result.skipped,
                 name=name,
                 bounded=True,
                 max_bytes=DATA_MAX_BYTES,
@@ -2807,6 +2873,7 @@ async def _fetch_strava(
         result.failures.append("activities")
     if skipped:
         logger.info("skipped %d malformed Strava activities", skipped)
+        result.skipped.append("activities")
     return result
 
 
@@ -3196,7 +3263,7 @@ def sync_resources(integration: Integration, created: int) -> tuple[str, ...]:
 
 
 class CredentialsReplaced(Exception):
-    """A reconnect replaced this integration's grant while a sync of it was running."""
+    """This integration's grant was replaced, disabled or removed while a sync was running."""
 
 
 # The one bounded wait before re-sealing refreshed tokens (a test seam).
@@ -3308,21 +3375,49 @@ async def _load_bundle(
 async def _persist_one(
     session: AsyncSession,
     result: FetchResult,
-    kind: str,
     counts: PulledCounts,
-    write: Awaitable[str],
+    item: PulledNight | PulledWorkout,
+    *,
+    family_id: uuid.UUID,
+    member_id: uuid.UUID,
+    provider: str,
+    principal: Principal,
+    cipher: FamilyCipher,
 ) -> None:
     """One pulled night/workout in its own savepoint. A value a canonical service rejects
     (``ValueError`` — pydantic's ``ValidationError`` is one) is skipped and counted and never
-    holds the cursor; a database error marks ``<kind>:persist`` failed and a storage-quota
-    refusal ``<kind>:quota``, so the window is retried. Cancellation (a ``BaseException``)
-    propagates."""
+    holds the cursor; a database error, or a stored row or file that can't be read or opened,
+    marks ``<kind>:persist`` failed and a storage-quota refusal ``<kind>:quota``, so the
+    window is retried. Cancellation (a ``BaseException``) propagates."""
+    kind = "nights" if isinstance(item, PulledNight) else "workouts"
+    outcome: str
     try:
         async with session.begin_nested():
-            outcome = await write
+            if isinstance(item, PulledNight):
+                outcome = await upsert_pulled_night(
+                    session,
+                    family_id=family_id,
+                    member_id=member_id,
+                    provider=provider,
+                    night=item,
+                    principal=principal,
+                    cipher=cipher,
+                )
+            else:
+                outcome = await upsert_pulled_workout(
+                    session,
+                    family_id=family_id,
+                    member_id=member_id,
+                    provider=provider,
+                    workout=item,
+                    principal=principal,
+                    cipher=cipher,
+                )
             await session.flush()
     except ValueError:
         counts.skipped += 1
+        # The cloud can't supply this one, so the phone's copy must not be refused.
+        result.rejected.append("sleep" if kind == "nights" else kind)
         logger.info("pulled %s skipped: rejected by its canonical service", kind)
     except HTTPException as exc:
         # A storage-quota refusal is not a malformed record: the item's savepoint
@@ -3335,11 +3430,13 @@ async def _persist_one(
         if failure not in result.failures:
             result.failures.append(failure)
         logger.info("pulled %s held: family storage limit reached", kind)
-    except SQLAlchemyError:
+    except (SQLAlchemyError, InvalidTag, OSError) as exc:
+        # An unreadable stored row fails only its own item. A failure, not a skip: nothing
+        # else shows that the stored row needs attention.
         failure = f"{kind}:persist"
         if failure not in result.failures:
             result.failures.append(failure)
-        logger.warning("pulled %s failed to persist", kind)
+        logger.warning("pulled %s failed to persist: %s", kind, type(exc).__name__)
     else:
         setattr(counts, outcome, getattr(counts, outcome) + 1)
 
@@ -3365,6 +3462,15 @@ async def _persist_pulled_activities(
     provider = integration.provider
     nights, workouts = PulledCounts(), PulledCounts()
     await acquire_family_crypto_lock(session, family_id, blocking=True)
+    # Under the lock both delete endpoints take: a deletion made during the pull counts too.
+    result.nights, result.workouts = await drop_deleted(
+        session,
+        family_id=family_id,
+        member_id=member_id,
+        provider=provider,
+        nights=result.nights,
+        workouts=result.workouts,
+    )
     pending_nights, pending_workouts = await drop_stored_before(
         session,
         family_id=family_id,
@@ -3385,39 +3491,41 @@ async def _persist_pulled_activities(
             await _persist_one(
                 session,
                 result,
-                "nights",
                 nights,
-                upsert_pulled_night(
-                    session,
-                    family_id=family_id,
-                    member_id=member_id,
-                    provider=provider,
-                    night=pulled_night,
-                    principal=principal,
-                    cipher=cipher,
-                ),
+                pulled_night,
+                family_id=family_id,
+                member_id=member_id,
+                provider=provider,
+                principal=principal,
+                cipher=cipher,
             )
         for pulled_workout in pending_workouts:
             await _persist_one(
                 session,
                 result,
-                "workouts",
                 workouts,
-                upsert_pulled_workout(
-                    session,
-                    family_id=family_id,
-                    member_id=member_id,
-                    provider=provider,
-                    workout=pulled_workout,
-                    principal=principal,
-                    cipher=cipher,
-                ),
+                pulled_workout,
+                family_id=family_id,
+                member_id=member_id,
+                provider=provider,
+                principal=principal,
+                cipher=cipher,
             )
-    if provider == "polar" and workouts.skipped and "polar_exercises" not in result.unavailable:
-        # A mapped exercise rejected by the canonical service is missing too: accept the
-        # phone copy until a clean pull proves that the cloud can supply every workout.
-        result.unavailable.append("polar_exercises")
     return nights, workouts
+
+
+def _withheld_kinds(provider: str, result: FetchResult) -> set[str]:
+    """The covered kinds this pull could not supply in full: a mapper or a canonical service
+    left a row out, and the phone may be the only one to have it."""
+    return set(result.rejected) | _kinds_of_endpoints(provider, result.skipped)
+
+
+def _kinds_of_endpoints(provider: str, endpoints: list[str]) -> set[str]:
+    from app.services.device_precedence import _kinds_of
+    from app.services.integration_registry import get_integration
+
+    definition = get_integration(provider)
+    return _kinds_of(definition, endpoints) if definition else set()
 
 
 def unavailable_column(names: list[str]) -> str | None:
@@ -3451,6 +3559,7 @@ async def sync_oauth_integration(
     last wrote): a reconnect that landed meanwhile (oauth_complete, under FOR UPDATE) wins,
     and this sync stops without overwriting it."""
     from app.services.connector_ingest import persist_pulled_samples
+    from app.services.device_precedence import next_withheld
     from app.services.integrations import lock_sync_grant, read_sync_grant, recheck_sync_grant
 
     if integration.status in {"disabled", "discontinued"}:
@@ -3573,6 +3682,17 @@ async def sync_oauth_integration(
     async def authorize_request(_request: httpx.Request) -> None:
         await before_vendor()
 
+    async def drop_deleted_items() -> None:
+        """Before any route request, so a deleted workout costs no vendor budget."""
+        result.nights, result.workouts = await drop_deleted(
+            session,
+            family_id=integration.family_id,
+            member_id=integration.member_id,
+            provider=provider,
+            nights=result.nights,
+            workouts=result.workouts,
+        )
+
     async def pull(client: httpx.AsyncClient) -> None:
         nonlocal result, legacy
         result = FetchResult([], [])
@@ -3606,6 +3726,7 @@ async def sync_oauth_integration(
                 scopes=_granted_scopes(bundle),
             )
             # Read-only: the identities are written after the post-pull guarded_write (edit (c)).
+            await drop_deleted_items()
             legacy = await _legacy_strava_matches(session, integration, result.workouts)
             await session.commit()
             if isinstance(result, _StravaFetch):
@@ -3634,6 +3755,8 @@ async def sync_oauth_integration(
                 until,
                 scopes=_granted_scopes(bundle),
             )
+            await drop_deleted_items()
+            await session.commit()
             _set_polar_pending(
                 bundle,
                 await _enrich_polar_routes(
@@ -3740,9 +3863,14 @@ async def sync_oauth_integration(
                 if counts.refused:
                     result.failures.append("persist")
     except CredentialsReplaced:
-        # A reconnect replaced the grant before anything was persisted: it owns the row now
-        # (new bundle, cursor reset, nudge cleared) and its own sync re-reads the window.
-        logger.info("oauth sync for %s (%s) superseded by a reconnect", integration.id, provider)
+        # The grant was reconnected, disabled or removed before anything was persisted. A
+        # reconnect owns the row now (new bundle, cursor reset, nudge cleared) and its own
+        # sync re-reads the window.
+        logger.info(
+            "oauth sync for %s (%s) stopped: grant changed or removed during sync",
+            captured.id,
+            provider,
+        )
         return 0
     except Exception as exc:  # noqa: BLE001 — never let a sync crash the caller
         if isinstance(exc, HTTPException) and exc.status_code == 409:
@@ -3794,12 +3922,19 @@ async def sync_oauth_integration(
             "unavailable": unavailable_column(result.unavailable),
         }
     )
-    if result.failures and "polar_exercises" in result.unavailable:
-        # A partial pull keeps the previous snapshot, but a Polar exercise it could not map or
-        # store must still withhold workout coverage now, or the phone copy is refused and
-        # neither copy is kept. Added, never removed: only a complete pull clears it.
-        stored = [n for n in (integration.unavailable or "").split(",") if n]
-        tail["unavailable"] = unavailable_column([*stored, "polar_exercises"])
+    tail["coverage_withheld"] = next_withheld(
+        integration.coverage_withheld,
+        skipped=_withheld_kinds(provider, result),
+        since=since,
+        # Polar lists the last 28 nights and 30 days of exercises whatever `since` is.
+        list_since=(
+            dict.fromkeys(("sleep", "workouts"), until - datetime.timedelta(days=27))
+            if provider == "polar"
+            else {}
+        ),
+        unread=_kinds_of_endpoints(provider, result.unavailable),
+        complete=not result.failures,
+    )
     try:
         await guarded_write(None, tail)
     except CredentialsReplaced:

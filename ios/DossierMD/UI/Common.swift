@@ -53,6 +53,8 @@ struct SectionLabel: View {
             .fontWeight(.semibold)
             .tracking(1.3)
             .foregroundStyle(tone == .TEAL ? Color.brandPrimary : Color.brandMutedFg)
+            // Capitals are styling: VoiceOver reads the title as written, not letter-shouted.
+            .accessibilityLabel(text)
     }
 }
 
@@ -616,6 +618,8 @@ struct ExpandSection<Content: View>: View {
             }
             .buttonStyle(.plain)
             .accessibilityAddTraits(.isButton)
+            // VoiceOver names the section, not the disclosure glyph; the value says open or closed.
+            .accessibilityLabel(label)
             .accessibilityValue(open ? "Expanded" : "Collapsed")
             if open { content() }
         }
@@ -1043,21 +1047,28 @@ private struct ToastModifier: ViewModifier {
 
 /// Loading/error/empty/content switch for a fetched list — the Android `ListState` twin over
 /// `LoadState` (nil-loading `Result` on Android). A caller can supply a richer empty (e.g. a
-/// blurred first-run preview); else the standard centered EmptyState.
+/// blurred first-run preview); else the standard centered EmptyState. `onRetry` is required, so
+/// no list can fail without a way to read it again; it must re-run the read behind `state`.
 struct ListState<T, Content: View, Empty: View>: View {
     let state: LoadState<T>
     let empty: String
+    let failed: String
+    let onRetry: () -> Void
     let emptyContent: Empty?
     @ViewBuilder let content: (T) -> Content
 
     init(
         state: LoadState<T>,
         empty: String,
+        failed: String = LIST_READ_ERROR,
+        onRetry: @escaping () -> Void,
         @ViewBuilder emptyContent: () -> Empty,
         @ViewBuilder content: @escaping (T) -> Content
     ) {
         self.state = state
         self.empty = empty
+        self.failed = failed
+        self.onRetry = onRetry
         self.emptyContent = emptyContent()
         self.content = content
     }
@@ -1068,7 +1079,7 @@ struct ListState<T, Content: View, Empty: View>: View {
             ProgressView()
                 .controlSize(.small)
         case .failed:
-            PollReadError(message: "This information couldn't be loaded. Try again.", checking: false, onRetry: nil)
+            PollReadError(message: failed, checking: false, retryLabel: "Try again", onRetry: onRetry)
         case .loaded(let value):
             if let collection = value as? any Collection, collection.isEmpty {
                 if let emptyContent {
@@ -1084,9 +1095,12 @@ struct ListState<T, Content: View, Empty: View>: View {
 }
 
 extension ListState where Empty == EmptyView {
-    init(state: LoadState<T>, empty: String, @ViewBuilder content: @escaping (T) -> Content) {
+    init(state: LoadState<T>, empty: String, failed: String = LIST_READ_ERROR, onRetry: @escaping () -> Void,
+         @ViewBuilder content: @escaping (T) -> Content) {
         self.state = state
         self.empty = empty
+        self.failed = failed
+        self.onRetry = onRetry
         self.emptyContent = nil
         self.content = content
     }
@@ -1128,13 +1142,23 @@ struct RowItem<Leading: View, Trailing: View>: View {
 
     @ViewBuilder private var rowCore: some View {
         let tappable = onClick != nil || onLongClick != nil
+        let text = VStack(alignment: .leading, spacing: 2) {
+            Text(title).font(.body)
+            MutedText(subtitle)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
         let row = HStack(spacing: 12) {
             if let leading { leading }
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.body)
-                MutedText(subtitle)
+            if tappable {
+                // VoiceOver reaches a tappable row as ONE button that reads its title and subtitle
+                // and runs the row's own action (a tap gesture alone answers no activation).
+                text
+                    .accessibilityElement(children: .combine)
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityAction { if let onClick { onClick() } else { onLongClick?() } }
+            } else {
+                text
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
             if let trailing {
                 // An optional trailing action (e.g. snooze); takes the place of the chevron.
                 trailing
@@ -1153,11 +1177,9 @@ struct RowItem<Leading: View, Trailing: View>: View {
             row
                 .onTapGesture { onClick?() }
                 .onLongPressGesture { onLongClick() }
-                .accessibilityAddTraits(.isButton)
         } else if let onClick {
             row
                 .onTapGesture { onClick() }
-                .accessibilityAddTraits(.isButton)
         } else {
             row
         }

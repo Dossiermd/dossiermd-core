@@ -145,7 +145,7 @@ final class HealthKitManager: HealthSyncing {
 
     func hasCyclePermissions() async -> Bool { defaults.bool(forKey: Self.cycleRequestedKey) }
 
-    // MARK: - readSamples (vitals + daily totals + sleep/exercise custom)
+    // MARK: - readSamples (vitals + daily totals + exercise custom)
 
     /// Read every supported metric in [since, until] and normalise. Each type is isolated (a
     /// missing type / no data can't sink the whole sync), like the Kotlin `read` wrapper.
@@ -176,14 +176,8 @@ final class HealthKitManager: HealthSyncing {
         // --- blood pressure (systolic + diastolic correlation). ---
         out += await bloodPressureSamples(since, until)
 
-        // --- sleep + exercise, sent as custom (`other`) series. ---
-        for session in await mergedSleepSessions(since, until) {
-            let hours = session.end.timeIntervalSince(session.start) / 3600.0
-            // A synthesized session may merge segments from several sources, so no single origin
-            // is stamped (like the aggregated daily totals) — a small parity note vs the Kotlin,
-            // which had one origin per SleepSessionRecord.
-            out.append(HcSample(metricType: "other", value: hours, unit: "h", measuredAt: session.end, customMetric: "sleep"))
-        }
+        // --- exercise, sent as a custom (`other`) series. ---
+        // Sleep is not a reading: a night goes up once, as a sleep entry (`readSleepSessions`).
         for w in await fetchWorkouts(since, until) {
             let minutes = w.duration / 60.0
             let app = w.sourceRevision.source.bundleIdentifier
@@ -275,28 +269,11 @@ final class HealthKitManager: HealthSyncing {
     /// (gap > 60 min starts a new one); only groups containing an asleep stage are returned.
     func readSleepSessions(since: Date, until: Date) async throws -> [HcSleepSession] {
         guard HKHealthStore.isHealthDataAvailable() else { return [] }
-        return await sleepSessions(since, until)
-    }
-
-    /// Sleep-entries sessions: one per writer identity label (cloud precedence).
-    private func sleepSessions(_ since: Date, _ until: Date) async -> [HcSleepSession] {
-        await sleepSamples(since, until) { bundle in
-            String(healthConnectOriginLabel(bundle).prefix(SOURCE_APP_MAX))
-        }
-    }
-
-    /// Every writer merged: the one sleep-hours reading per night, with no single origin.
-    private func mergedSleepSessions(_ since: Date, _ until: Date) async -> [HcSleepSession] {
-        await sleepSamples(since, until) { _ in nil }
-    }
-
-    private func sleepSamples(
-        _ since: Date, _ until: Date, writer: (String) -> String?
-    ) async -> [HcSleepSession] {
         guard let t = HKCategoryType.categoryType(forIdentifier: .sleepAnalysis) else { return [] }
         let samples = await fetchCategorySamples(t, since, until)
         return healthSleepSessions(samples.map {
-            HealthSleepSample(writer: writer($0.sourceRevision.source.bundleIdentifier),
+            // One session per writer identity label (cloud precedence).
+            HealthSleepSample(writer: String(healthConnectOriginLabel($0.sourceRevision.source.bundleIdentifier).prefix(SOURCE_APP_MAX)),
                               start: $0.startDate, end: $0.endDate,
                               stage: Self.sleepStageLabel($0.value))
         })

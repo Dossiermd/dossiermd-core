@@ -74,7 +74,7 @@ is in the zero-standing-key mode (see [Rotate the master key](rotate-the-master-
 ## The master key lives only in the key service
 
 - [ ] `docker compose logs kms` shows no start-up error.
-- [ ] `curl -fsS https://app.example.com/api/readyz` answers `{"status":"ready"}`.
+- [ ] `curl -fsS https://app.example.com/api/readyz` answers `{"status":"ready","redis":"ok"}`.
 
 The ready answer proves that the API reached the key service and that the key service accepted
 the API's readiness token. [Keep the master key in the KMS sidecar](run-the-kms-sidecar.md) explains
@@ -138,7 +138,9 @@ else it does.
 ## An operator account exists
 
 - [ ] You can sign in to the operator console with your operator password and passkey.
-- [ ] The console's address is reachable only from networks you trust, if you can arrange that.
+- [ ] The console's port, 7402, is open only to the server itself or to a network you trust. In
+      `docker compose ps`, its entry starts with `127.0.0.1` or with a private address, never with
+      `0.0.0.0`, and `docker version` shows Docker Engine 28.3.3 or later.
 
 See [Create an operator account](create-an-operator-account.md).
 

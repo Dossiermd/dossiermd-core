@@ -112,6 +112,9 @@ private struct MeScreenContent: View {
     @State private var sleepNights: LoadState<[SleepEntryOut]> = .loading
     @State private var readinessCheckins: LoadState<[AssessmentOut]> = .loading
     @State private var favRefresh = 0
+    // Every "Try again" here: the reads whose emptiness would read as a fact about the person.
+    @State private var readRefresh = 0
+    @State private var membersRetry = 0
     @State private var ranges: LoadState<[MetricRangeOut]> = .loading
 
     /// The person this snapshot is about — my login's member, else the family's "self",
@@ -124,18 +127,20 @@ private struct MeScreenContent: View {
     }
 
     @Environment(\.regimenDisplay) private var display
-    var body: some View {
+    // Split from `body` (the reads): as one expression it passed the type checker's time limit.
+    private var observedContent: some View {
         let repo = vm.repo
         let fid = session.activeFamilyId
         let meId = me?.id ?? ""
-        Group {
+        return Group {
             if membersState.isLoading {
                 CenteredLoader()
             } else if let me {
                 content(me, display: display)
             } else {
                 VStack(alignment: .leading) {
-                    MutedText("Add a person to get started.")
+                    ListState(state: membersState, empty: "Add a person to get started.",
+                              onRetry: { membersRetry += 1 }) { _ in CenteredLoader() }
                 }
                 .padding(16)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -147,6 +152,13 @@ private struct MeScreenContent: View {
         .onChange(of: "\(session.me.id)|\(fid)|\(meId)|\(today())") { _, _ in doseProjection = PendingProjection<SupplementIntakeOut>() }
         .onReceive(captures.$writes) { writes in doseLog.handoff(writes, Set((todayIntakes.value ?? []).map(\.id))) }
         .onChange(of: Set((todayIntakes.value ?? []).map(\.id))) { _, ids in doseLog.handoff(captures.current(repo).writes, ids) }
+    }
+
+    var body: some View {
+        let repo = vm.repo
+        let fid = session.activeFamilyId
+        let meId = me?.id ?? ""
+        return observedContent
         .loadTask(id: "\(fid)|\(meId)|intakes|\(suppRefresh.version)", into: $todayIntakes) {
             guard !meId.isEmpty else { return [] }
             let day = today()
@@ -154,18 +166,18 @@ private struct MeScreenContent: View {
                 try await repo.api.supplementIntakes(fid, memberId: meId, start: addDays(day, -2), end: addDays(day, 2))
             }
         }
-        .loadTask(id: fid, into: $membersState) {
+        .loadTask(id: "\(fid)|\(membersRetry)", into: $membersState) {
             try await repo.api.members(fid)
         }
-        .loadTask(id: "\(meId)|med|\(suppRefresh.version)", into: $meds) {
+        .loadTask(id: "\(meId)|med|\(suppRefresh.version)|\(readRefresh)", into: $meds) {
             guard !meId.isEmpty else { return [] }
             return try await repo.api.supplements(fid, memberId: meId, kind: "medication")
         }
-        .loadTask(id: "\(meId)|sup|\(suppRefresh.version)", into: $supps) {
+        .loadTask(id: "\(meId)|sup|\(suppRefresh.version)|\(readRefresh)", into: $supps) {
             guard !meId.isEmpty else { return [] }
             return try await repo.api.supplements(fid, memberId: meId, kind: "supplement")
         }
-        .loadTask(id: "\(meId)|rec", session: session, flags: [], into: $records) {
+        .loadTask(id: "\(meId)|rec|\(readRefresh)", session: session, flags: [], into: $records) {
             guard !meId.isEmpty else { return [] }
             return try await repo.api.records(fid, memberId: meId)
         }
@@ -178,11 +190,11 @@ private struct MeScreenContent: View {
             await MainActor.run { hubFavorites.rememberAliases(resolved.aliases, session, epoch: epoch) }
             return resolved.hubs
         }
-        .loadTask(id: "\(meId)|evt", into: $events) {
+        .loadTask(id: "\(meId)|evt|\(readRefresh)", into: $events) {
             guard !meId.isEmpty else { return [] }
             return try await repo.api.events(fid, memberId: meId)
         }
-        .loadTask(id: ("\(meId)|meas") + "|\(displayZone().identifier)", into: $measurements) {
+        .loadTask(id: ("\(meId)|meas|\(readRefresh)") + "|\(displayZone().identifier)", into: $measurements) {
             guard !meId.isEmpty else { return [] }
             return try await repo.measurements(fid, meId)
         }
@@ -203,14 +215,22 @@ private struct MeScreenContent: View {
         }
     }
 
+    private func taking(_ read: LoadState<[SupplementOut]>) -> LoadState<[SupplementOut]> {
+        read.map { list in
+            list.filter { $0.active && !$0.course_complete && aggregateRegimenVisible($0, session.selfMemberId, !vm.locked, false) }
+        }
+    }
+
     @ViewBuilder private func content(_ me: MemberDto, display: @escaping (EventOut) -> RegimenEventDisplay) -> some View {
         let repo = vm.repo
         let fid = session.activeFamilyId
         let meId = me.id
 
         let captureRead = captures.current(repo)
-        let activeMeds = (meds.value ?? []).filter { $0.active && !$0.course_complete && aggregateRegimenVisible($0, session.selfMemberId, !vm.locked, false) }
-        let activeSupps = (supps.value ?? []).filter { $0.active && !$0.course_complete && aggregateRegimenVisible($0, session.selfMemberId, !vm.locked, false) }
+        let medsRead = taking(meds)
+        let suppsRead = taking(supps)
+        let activeMeds = medsRead.value ?? []
+        let activeSupps = suppsRead.value ?? []
         // The items running low or out (web TodayDoses' "Running low", Android TodayDueNow's): ONE
         // block over both kinds, so an out supplement sorts above a low medication.
         // From the same visible lists — so a private item only while its card shows it — and
@@ -225,13 +245,15 @@ private struct MeScreenContent: View {
             Dictionary((activeMeds + activeSupps).map { ($0.id, dosesOnScheduleDay($0, intakes, today()).count) }, uniquingKeysWith: { first, _ in first })
         }
         let pendingIds = Set(intakes.filter { $0.id.hasPrefix("pending:") }.map(\.supplement_id))
-        let allergyRecords = (records.value ?? [])
-            .filter { $0.record_type == "allergy" || $0.record_type == "intolerance" }
+        let allergiesRead = records.map { list in
+            list.filter { ($0.record_type == "allergy" || $0.record_type == "intolerance") && $0.ended_on == nil }
+        }
         let todayIso = today()
-        let upcoming = (events.value ?? [])
-            .filter { $0.status == "scheduled" && $0.scheduled_for >= todayIso }
-            .sorted { $0.scheduled_for < $1.scheduled_for }
-        let nextAppt = upcoming.first { $0.event_type == "appointment" || $0.event_type == "test" }
+        let upcomingRead = events.map { list in
+            list.filter { $0.status == "scheduled" && $0.scheduled_for >= todayIso }
+                .sorted { $0.scheduled_for < $1.scheduled_for }
+        }
+        let nextAppt = upcomingRead.value?.first { $0.event_type == "appointment" || $0.event_type == "test" }
         let age = ageYears(me.birth_date)
 
         ScrollView {
@@ -302,14 +324,14 @@ private struct MeScreenContent: View {
                     HStack(alignment: .top, spacing: 8) {
                         StatCard(
                             label: "Medications",
-                            value: "\(activeMeds.count)",
+                            value: countOrDash(medsRead),
                             icon: "pills",
                             onClick: { onOpenMedications(meId) },
                             hint: "active"
                         )
                         StatCard(
                             label: "Supplements",
-                            value: "\(activeSupps.count)",
+                            value: countOrDash(suppsRead),
                             icon: "cross.case",
                             onClick: { onOpenSupplements(meId) },
                             hint: "active"
@@ -318,7 +340,7 @@ private struct MeScreenContent: View {
                     HStack(alignment: .top, spacing: 8) {
                         StatCard(
                             label: "Allergies",
-                            value: "\(allergyRecords.count)",
+                            value: countOrDash(allergiesRead),
                             icon: "exclamationmark.triangle",
                             onClick: { onOpenAllergies(meId) }
                         )
@@ -337,11 +359,9 @@ private struct MeScreenContent: View {
                             Button("View all") { onOpenMeasurements(meId) }
                         }
                     ) {
-                        let readings = measurements.value ?? []
-                        if let note=measurementExclusionNote(readings) { MutedText(note) }
-                        if readings.isEmpty {
-                            MutedText("No readings yet.")
-                        } else {
+                        ListState(state: measurements, empty: "No readings yet.", onRetry: { readRefresh += 1 },
+                                  emptyContent: { MutedText("No readings yet.") }) { readings in
+                            if let note=measurementExclusionNote(readings) { MutedText(note) }
                             MeasurementSparklines(
                                 points: readings,
                                 onPick: { _ in onOpenMeasurements(meId) },
@@ -370,12 +390,14 @@ private struct MeScreenContent: View {
                     Group {
                         DoseUndoBar(state: doseLog, memberId: me.id)
                         TakingCard(
-                            title: "Medications", items: activeMeds, taken: taken, pendingIds: pendingIds,
-                            empty: "No active medications.", onManage: { onOpenMedications(meId) }
+                            title: "Medications", read: medsRead, taken: taken, pendingIds: pendingIds,
+                            empty: "No active medications.", subject: "your medications",
+                            onRetry: { readRefresh += 1 }, onManage: { onOpenMedications(meId) }
                         )
                         TakingCard(
-                            title: "Supplements", items: activeSupps, taken: taken, pendingIds: pendingIds,
-                            empty: "No active supplements.", onManage: { onOpenSupplements(meId) }
+                            title: "Supplements", read: suppsRead, taken: taken, pendingIds: pendingIds,
+                            empty: "No active supplements.", subject: "your supplements",
+                            onRetry: { readRefresh += 1 }, onManage: { onOpenSupplements(meId) }
                         )
                         // Its own card (RunningLowList carries the heading), shown only with a row.
                         if !runningLowItems.isEmpty {
@@ -390,10 +412,9 @@ private struct MeScreenContent: View {
                             Button("Calendar") { onOpenCalendar(meId) }
                         }
                     ) {
-                        RegimenDisplayFeedback(hasLinkedRegimen: upcoming.prefix(5).contains { $0.supplement_id != nil })
-                        if upcoming.isEmpty {
-                            MutedText("Nothing scheduled.")
-                        } else {
+                        ReadFactSection(upcomingRead, subject: "your calendar", onRetry: { readRefresh += 1 }) { upcoming in
+                            RegimenDisplayFeedback(hasLinkedRegimen: upcoming.prefix(5).contains { $0.supplement_id != nil })
+                            if upcoming.isEmpty { MutedText("Nothing scheduled.") }
                             ForEach(Array(upcoming.prefix(5))) { e in
                                 HStack {
                                     Text(display(e).title.trimmingCharacters(in: .whitespaces).isEmpty ? e.event_type : display(e).title)
@@ -414,15 +435,12 @@ private struct MeScreenContent: View {
                             Button("Manage") { onOpenAllergies(meId) }
                         }
                     ) {
-                        let active = allergyRecords
-                            .filter { $0.ended_on == nil }
-                            .sorted {
+                        // "None recorded." about an allergy is said only from a read that landed.
+                        ReadFactSection(allergiesRead, subject: "your allergies", onRetry: { readRefresh += 1 }) { allergies in
+                            if allergies.isEmpty { MutedText("None recorded.") }
+                            ForEach(allergies.sorted {
                                 allergySeverityRank($0.details?["severity"]) > allergySeverityRank($1.details?["severity"])
-                            }
-                        if active.isEmpty {
-                            MutedText("None recorded.")
-                        } else {
-                            ForEach(active) { r in
+                            }) { r in
                                 AllergyRow(r: r)
                             }
                         }
@@ -454,12 +472,17 @@ private struct MeScreenContent: View {
     }
 }
 
+/// TWIN: Android MeScreen.kt countOrDash. A count only from a read that landed.
+private func countOrDash<T>(_ read: LoadState<[T]>) -> String { read.value.map { "\($0.count)" } ?? "—" }
+
 private struct TakingCard: View {
     let title: String
-    let items: [SupplementOut]
+    let read: LoadState<[SupplementOut]>
     let taken: [String: Int]?
     let pendingIds: Set<String>
     let empty: String
+    let subject: String
+    let onRetry: () -> Void
     let onManage: () -> Void
 
     var body: some View {
@@ -469,9 +492,8 @@ private struct TakingCard: View {
                 Button("Manage", action: onManage)
             }
         ) {
-            if items.isEmpty {
-                MutedText(empty)
-            } else {
+            ReadFactSection(read, subject: subject, onRetry: onRetry) { items in
+                if items.isEmpty { MutedText(empty) }
                 ForEach(items) { s in
                     HStack {
                         Text(s.name + (doseText(s.dose, s.dose_unit).map { " · \($0)" } ?? ""))

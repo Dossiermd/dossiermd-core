@@ -35,7 +35,12 @@ its routes from the root, such as `/readyz` and `/auth/login`. So the proxy:
 
 1. serves the built app on `https://app.example.com/`
 2. sends `https://app.example.com/api/…` to the API with the `/api` prefix removed
-3. does the same for the console on `https://admin.example.com/`
+3. does the same for the console on `https://admin.example.com:7402/`, a port of its own
+
+Give the console its own port, as here, or its own private address, and publish it only where
+operators are. If it shared the web app's port, anyone who can reach the web app could reach it by
+sending the console's name, whatever public DNS says
+([ADR-0073](/adr/0073-operator-console-off-the-public-ports)).
 
 Because the cookies are `SameSite=Strict`, keep this one-origin layout. An API on a different
 site from the app would not receive the sign-in cookies.
@@ -78,7 +83,7 @@ well as `default`.
 ## The edge's Caddyfile
 
 [`deploy/edge/Caddyfile`](gh:deploy/edge/Caddyfile) carries every rule above. Its two site
-addresses come from `DM_APP_HOST` and `DM_ADMIN_HOST`, so you do not edit it to use your own
+addresses come from `DM_APP_HOST` and `DM_ADMIN_HOST` (with port 7402), so you do not edit it to use your own
 names. Caddy tries each site's `handle` blocks in order and uses the first that matches.
 
 To change it, for example for a proxy in front of the edge, copy it beside `compose.selfhost.yml`,
@@ -178,19 +183,19 @@ emails and share pages from `DM_WEB_BASE_URL`, never from the request.
 ## Origins that must match your hostnames
 
 Every address a browser uses must appear exactly in the settings. An origin is `https://` and a
-host, with no path and no trailing slash. `compose.selfhost.yml` sets each of these from
+host, with the port when it is not 443, no path and no trailing slash. `compose.selfhost.yml` sets each of these from
 `DM_APP_HOST` and `DM_ADMIN_HOST`; with another Compose file, set them yourself.
 
 | Setting | Value for the example |
 | --- | --- |
 | `DM_WEB_BASE_URL` | `https://app.example.com` |
 | `DM_BROWSER_USER_ORIGINS` | `["https://app.example.com"]` |
-| `DM_BROWSER_ADMIN_ORIGINS` | `["https://admin.example.com"]` |
-| `DM_ADMIN_CONSOLE_ORIGIN` | `https://admin.example.com` |
-| `DM_CORS_ORIGINS` | `["https://app.example.com","https://admin.example.com"]` |
+| `DM_BROWSER_ADMIN_ORIGINS` | `["https://admin.example.com:7402"]` |
+| `DM_ADMIN_CONSOLE_ORIGIN` | `https://admin.example.com:7402` |
+| `DM_CORS_ORIGINS` | `["https://app.example.com","https://admin.example.com:7402"]` |
 | `DM_WEBAUTHN_RP_ID` | `app.example.com` |
 | `DM_WEBAUTHN_ORIGINS` | `https://app.example.com` |
-| `DM_AUTH_USER_ISSUER`, `DM_AUTH_ADMIN_ISSUER` | `https://app.example.com`, `https://admin.example.com` |
+| `DM_AUTH_USER_ISSUER`, `DM_AUTH_ADMIN_ISSUER` | `https://app.example.com`, `https://admin.example.com:7402` |
 
 The API compares the browser's `Origin` header with `DM_BROWSER_USER_ORIGINS` (or the admin list)
 on every browser sign-in and session request, and refuses a request that carries the `Origin`, `Cookie` or

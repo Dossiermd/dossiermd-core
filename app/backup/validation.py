@@ -77,8 +77,8 @@ _POLICY_FIELDS = {
         "content_version id created_at updated_at"
     ),
     "document_collections": (
-        "family_id=families.id member_id=family_members.id name document_type collection_date? id "
-        "created_at updated_at"
+        "family_id=families.id member_id=family_members.id name document_type collection_date? "
+        "files_left_out id created_at updated_at"
     ),
     "documents": (
         "family_id=families.id member_id=family_members.id collection_id?=document_collections.id "
@@ -152,7 +152,7 @@ _POLICY_FIELDS = {
     ),
     "sleep_entries": (
         "family_id=families.id member_id=family_members.id night_of source source_app? "
-        "payload_ciphertext id created_at updated_at"
+        "synced_night_of? payload_ciphertext id created_at updated_at"
     ),
     "supplements": (
         "family_id=families.id member_id=family_members.id kind active frequency schedule? "
@@ -162,7 +162,7 @@ _POLICY_FIELDS = {
     ),
     "supplement_intakes": (
         "family_id=families.id supplement_id=supplements.id member_id=family_members.id taken_on "
-        "taken_at? source dose_ciphertext? id created_at updated_at"
+        "taken_at? source dose_ciphertext? reminder_event_id? reminder_on? id created_at updated_at"
     ),
     "supplement_spans": (
         "family_id=families.id supplement_id=supplements.id member_id=family_members.id started_on "
@@ -336,9 +336,13 @@ _POLICY_FIELDS = {
     ),
     "integrations": (
         "family_id=families.id member_id=family_members.id provider status region? last_synced_at? "
-        "last_error? unavailable? connected_at registration_confirmed_at? reading_count "
-        "last_attempt_at? id created_at updated_at !credentials_ciphertext "
+        "last_error? unavailable? coverage_withheld? connected_at registration_confirmed_at? "
+        "reading_count last_attempt_at? id created_at updated_at !credentials_ciphertext "
         "!connected_by_user_id?=users.id"
+    ),
+    "connector_deletions": (
+        "family_id=families.id member_id=family_members.id provider item_key "
+        "id created_at updated_at"
     ),
 }
 
@@ -770,6 +774,16 @@ def _normalize(manifest: dict[str, Any], member_names: frozenset[str]) -> Valida
                     row = normalise_restored_record_dates(row)
                 except HTTPException:
                     raise BackupValidationError() from None
+            if name == "documents":
+                # A stamp with no method predates the method column: never read it as an
+                # explicit review. A method with no stamp marks nothing.
+                method = row.get("extraction_review_method")
+                if method not in (None, "explicit", "legacy_unknown"):
+                    raise BackupValidationError()
+                if row.get("extraction_reviewed_at") is None:
+                    row["extraction_review_method"] = None
+                elif method is None:
+                    row["extraction_review_method"] = "legacy_unknown"
             if "family_id" in columns and row.get("family_id") != family_id:
                 raise BackupValidationError()
             row_id = row["id"]

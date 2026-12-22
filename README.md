@@ -27,6 +27,13 @@ to a tunnel.
   nothing is reachable.
 - [Install DossierMD on a server](devdocs/docs/how-to/self-hosting/install-on-a-server.md) is the
   full install for a family, with production settings and HTTPS.
+- [Quick start on a server](devdocs/docs/how-to/self-hosting/quick-start-on-a-server.md) is the
+  same install in three containers (DossierMD, Postgres and Redis), for a small home server.
+
+**Quick start:** the [quick-start builder](https://docs.dossiermd.com/quick-start) asks a few
+questions in your browser and writes your server's `.env`, any Compose addition your choices
+need and the commands to run, using the signed release images. Answer its
+question "Who can reach it" with rule 1 in mind.
 
 **2. Install and update only from a release you have checked.** Nothing updates an
 installation by itself. You install and upgrade by hand, from a release tag, after checking its
@@ -240,12 +247,19 @@ For recovery, security checks and version compatibility, follow
 relationships, medical records and document metadata; FHIR includes Patients and mapped
 medical records. Neither includes original files or promises every modern domain.
 
+The operator commands run in the `worker` container. Inside it only `/tmp` is writable.
+
 ```bash
-# Operator readable export (JSON or FHIR) — decrypted, audited. A zero-standing-key (tno_v3)
+# Operator readable export (JSON or FHIR), decrypted and audited. A zero-standing-key (tno_v3)
 # family, the default, also needs its recovery phrase: "-" reads it from standard input.
-python -m app.cli export --family <id> --format fhir --out my-data.fhir.json --recovery-code - < phrase.txt
-# Encrypted, restorable backup
-python -m app.cli backup  --family <id> --out backup.zip
+# With no --out the export is printed, so the shell writes it to your computer;
+# umask 077 keeps that file readable by you only.
+(umask 077; docker compose exec -T worker python -m app.cli export --family <id> --format fhir \
+  --recovery-code - < phrase.txt > my-data.fhir.json)
+# Encrypted, restorable backup: write it under /tmp, copy it out, then delete it there
+docker compose exec -T worker python -m app.cli backup --family <id> --out /tmp/backup.zip
+docker compose exec -T worker cat /tmp/backup.zip > backup.zip
+docker compose exec -T worker rm /tmp/backup.zip
 # Restore: devdocs/docs/how-to/self-hosting/back-up-and-restore.md
 ```
 

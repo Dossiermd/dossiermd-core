@@ -201,6 +201,39 @@
     {
       "platform": "backend",
       "file": "app/api/admin_auth.py",
+      "adapter": "admin_change_password",
+      "method": "POST",
+      "path": "/admin/auth/password",
+      "mode": "protocol",
+      "kind": null,
+      "reason": "operator-only",
+      "receiptScope": null
+    },
+    {
+      "platform": "backend",
+      "file": "app/api/admin_auth.py",
+      "adapter": "admin_passkey_options",
+      "method": "POST",
+      "path": "/admin/auth/passkeys/options",
+      "mode": "protocol",
+      "kind": null,
+      "reason": "operator-only",
+      "receiptScope": null
+    },
+    {
+      "platform": "backend",
+      "file": "app/api/admin_auth.py",
+      "adapter": "admin_passkey_complete",
+      "method": "POST",
+      "path": "/admin/auth/passkeys/complete",
+      "mode": "protocol",
+      "kind": null,
+      "reason": "operator-only",
+      "receiptScope": null
+    },
+    {
+      "platform": "backend",
+      "file": "app/api/admin_auth.py",
       "adapter": "admin_step_up_options",
       "method": "POST",
       "path": "/admin/auth/step-up/options",
@@ -2236,17 +2269,6 @@
     {
       "platform": "backend",
       "file": "app/api/schedule.py",
-      "adapter": "complete_calendar_event",
-      "method": "POST",
-      "path": "/families/{family_id}/events/{event_id}/complete",
-      "mode": "form",
-      "kind": "event_resolve",
-      "reason": "F event_resolve",
-      "receiptScope": "form"
-    },
-    {
-      "platform": "backend",
-      "file": "app/api/schedule.py",
       "adapter": "resolve_calendar_event",
       "method": "POST",
       "path": "/families/{family_id}/events/{event_id}/resolve",
@@ -2572,6 +2594,28 @@
       "mode": "protocol",
       "kind": null,
       "reason": "X-security: signed family-key wrap for one member",
+      "receiptScope": null
+    },
+    {
+      "platform": "backend",
+      "file": "app/api/units.py",
+      "adapter": "start_family_claim",
+      "method": "POST",
+      "path": "/family-claims/start",
+      "mode": "protocol",
+      "kind": null,
+      "reason": "X-security: restored-family claim challenge, nothing written",
+      "receiptScope": null
+    },
+    {
+      "platform": "backend",
+      "file": "app/api/units.py",
+      "adapter": "finish_family_claim",
+      "method": "POST",
+      "path": "/family-claims/finish",
+      "mode": "protocol",
+      "kind": null,
+      "reason": "X-security: restored-family claim with signed key copy and re-authenticated erase",
       "receiptScope": null
     },
     {
@@ -8201,7 +8245,8 @@
       "operation": "HOST NewbornPage",
       "mode": "local-only",
       "editors": [
-        "web:web/src/pages/NewbornPage.tsx:NewbornPage:createNewbornLog:1"
+        "web:web/src/pages/NewbornPage.tsx:NewbornPage:createNewbornLog:1",
+        "web:web/src/pages/NewbornPage.tsx:NewbornPage:createNewbornLog:2"
       ],
       "reason": "Saving host <module> / NewbornPage delegates to the explicitly listed create/protocol senders.",
       "testCaseId": "web:web/src/App.tsx:<module>:NewbornPage:1"
@@ -11115,10 +11160,24 @@
       "testCaseId": "web:web/src/components/SecurityCards.tsx:RecoveryPhraseCard:form:1"
     },
     {
-      "id": "web:web/src/components/SecurityCards.tsx:EncryptionKeysCard:verifyRecoveryPhrase:1",
+      "id": "web:web/src/components/SecurityCards.tsx:EncryptionKeysCard:checkRecoveryPhrase:1",
       "platform": "web",
       "file": "web/src/components/SecurityCards.tsx",
       "scope": "EncryptionKeysCard",
+      "adapter": "checkRecoveryPhrase",
+      "ordinal": 1,
+      "operation": "POST /units/{}/recovery-phrase/verify",
+      "mode": "protocol",
+      "primitive": "useFormWrite",
+      "presenter": "FormWriteError",
+      "testCaseId": "",
+      "reason": "X-security; EncryptionKeysCard -> checkRecoveryPhrase"
+    },
+    {
+      "id": "web:web/src/lib/opaqueAccount.ts:checkRecoveryPhrase:verifyRecoveryPhrase:1",
+      "platform": "web",
+      "file": "web/src/lib/opaqueAccount.ts",
+      "scope": "checkRecoveryPhrase",
       "adapter": "verifyRecoveryPhrase",
       "ordinal": 1,
       "operation": "POST /units/{}/recovery-phrase/verify",
@@ -11126,7 +11185,7 @@
       "primitive": "useFormWrite",
       "presenter": "FormWriteError",
       "testCaseId": "",
-      "reason": "X-security; EncryptionKeysCard -> verifyRecoveryPhrase"
+      "reason": "X-security; checkRecoveryPhrase -> verifyRecoveryPhrase (a legacy family only)"
     },
     {
       "id": "web:web/src/components/SecurityCards.tsx:DevicesCardContent:revokeDevice:1",
@@ -14387,6 +14446,20 @@
       "reason": "Q newborn_log; NewbornPage -> createNewbornLog"
     },
     {
+      "id": "web:web/src/pages/NewbornPage.tsx:NewbornPage:createNewbornLog:2",
+      "platform": "web",
+      "file": "web/src/pages/NewbornPage.tsx",
+      "scope": "NewbornPage",
+      "adapter": "createNewbornLog",
+      "ordinal": 2,
+      "operation": "POST /families/{}/newborn-logs",
+      "mode": "queue",
+      "primitive": "useFormWrite",
+      "presenter": "FormWriteError",
+      "testCaseId": "web:web/src/pages/NewbornPage.tsx:NewbornPage:createNewbornLog:2",
+      "reason": "Q newborn_log; NewbornPage bottle -> createNewbornLog"
+    },
+    {
       "id": "web:web/src/pages/NewbornPage.tsx:BottleDialog:form:1",
       "platform": "web",
       "file": "web/src/pages/NewbornPage.tsx",
@@ -15525,7 +15598,7 @@
       "operation": "HOST EncryptionKeysCard",
       "mode": "local-only",
       "editors": [
-        "web:web/src/components/SecurityCards.tsx:EncryptionKeysCard:verifyRecoveryPhrase:1"
+        "web:web/src/components/SecurityCards.tsx:EncryptionKeysCard:checkRecoveryPhrase:1"
       ],
       "reason": "Saving host SecurityPage / EncryptionKeysCard delegates to the explicitly listed create/protocol senders.",
       "testCaseId": "web:web/src/pages/SecurityPage.tsx:SecurityPage:EncryptionKeysCard:1"
@@ -16830,10 +16903,22 @@
       "reason": "X-capability"
     },
     {
-      "id": "android:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt:importCycleFromHealthConnect:logCycle:1",
+      "id": "android:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt:importCycleFromHealthConnect:importCycleFromHealthConnectNow:1",
       "platform": "android",
       "file": "android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt",
       "scope": "importCycleFromHealthConnect",
+      "adapter": "importCycleFromHealthConnectNow",
+      "ordinal": 1,
+      "operation": "POST /families/{}/cycle-logs",
+      "mode": "headless",
+      "reason": "Headless health-store cycle import (no form, no Retry UI): each imported day's POST carries its own Idempotency-Key minted before the write, so a re-send of that request replays its receipt; a new import is a new attempt (the day is an upsert).",
+      "editor": "decl:android:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt:importCycleFromHealthConnectNow"
+    },
+    {
+      "id": "android:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt:importCycleFromHealthConnectNow:logCycle:1",
+      "platform": "android",
+      "file": "android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt",
+      "scope": "importCycleFromHealthConnectNow",
       "adapter": "logCycle",
       "ordinal": 1,
       "operation": "POST /families/{}/cycle-logs",
@@ -16841,10 +16926,10 @@
       "reason": "Headless health-store cycle import (no form, no Retry UI): each imported day's POST carries its own Idempotency-Key minted before the write, so a re-send of that request replays its receipt; a new import is a new attempt (the day is an upsert)."
     },
     {
-      "id": "android:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt:resyncHealthFromScratch:ensureSource:1",
+      "id": "android:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt:resyncHealthFromScratchNow:ensureSource:1",
       "platform": "android",
       "file": "android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt",
-      "scope": "resyncHealthFromScratch",
+      "scope": "resyncHealthFromScratchNow",
       "adapter": "ensureSource",
       "ordinal": 1,
       "operation": "POST /families/{}/health-sources",
@@ -16855,10 +16940,10 @@
       "reason": "X-ingest"
     },
     {
-      "id": "android:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt:syncHealth:ensureSource:1",
+      "id": "android:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt:syncHealthNow:ensureSource:1",
       "platform": "android",
       "file": "android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt",
-      "scope": "syncHealth",
+      "scope": "syncHealthNow",
       "adapter": "ensureSource",
       "ordinal": 1,
       "operation": "POST /families/{}/health-sources",
@@ -16869,10 +16954,10 @@
       "reason": "X-ingest"
     },
     {
-      "id": "android:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt:syncHealth:batchDevice:1",
+      "id": "android:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt:syncHealthNow:batchDevice:1",
       "platform": "android",
       "file": "android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt",
-      "scope": "syncHealth",
+      "scope": "syncHealthNow",
       "adapter": "batchDevice",
       "ordinal": 1,
       "operation": "POST /families/{}/measurements/batch",
@@ -16883,10 +16968,22 @@
       "reason": "Repository or headless producer using the existing capture/replay flow; no interactive form; syncHealth -> batchDevice"
     },
     {
-      "id": "android:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt:syncHealth:createSleep:1",
+      "id": "android:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt:syncHealth:syncHealthNow:3",
       "platform": "android",
       "file": "android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt",
       "scope": "syncHealth",
+      "adapter": "syncHealthNow",
+      "ordinal": 3,
+      "operation": "POST /families/{}/sleep-entries",
+      "mode": "headless",
+      "reason": "Headless health-store sync (no form, no Retry UI): each night's sleep POST carries its own Idempotency-Key minted before the write; a later sync is a new attempt and skips nights already stored (night_of read).",
+      "editor": "decl:android:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt:syncHealthNow"
+    },
+    {
+      "id": "android:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt:syncHealthNow:createSleep:1",
+      "platform": "android",
+      "file": "android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt",
+      "scope": "syncHealthNow",
       "adapter": "createSleep",
       "ordinal": 1,
       "operation": "POST /families/{}/sleep-entries",
@@ -16894,10 +16991,22 @@
       "reason": "Headless health-store sync (no form, no Retry UI): each night's sleep POST carries its own Idempotency-Key minted before the write; a later sync is a new attempt and skips nights already stored (night_of read)."
     },
     {
-      "id": "android:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt:syncHealth:logWorkout:1",
+      "id": "android:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt:syncHealth:syncHealthNow:4",
       "platform": "android",
       "file": "android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt",
       "scope": "syncHealth",
+      "adapter": "syncHealthNow",
+      "ordinal": 4,
+      "operation": "POST /families/{}/workout-sessions",
+      "mode": "headless",
+      "reason": "Headless health-store sync (no form, no Retry UI): each synced workout's POST carries its own Idempotency-Key minted before the write; a later sync is a new attempt and skips workouts already stored.",
+      "editor": "decl:android:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt:syncHealthNow"
+    },
+    {
+      "id": "android:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt:syncHealthNow:logWorkout:1",
+      "platform": "android",
+      "file": "android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt",
+      "scope": "syncHealthNow",
       "adapter": "logWorkout",
       "ordinal": 1,
       "operation": "POST /families/{}/workout-sessions",
@@ -16975,10 +17084,10 @@
       "reason": "Repository or headless producer using the existing capture/replay flow; no interactive form; ingestGlucose -> batch"
     },
     {
-      "id": "android:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt:connectCgm:ingestGlucose:1",
+      "id": "android:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt:connectCgmNow:ingestGlucose:1",
       "platform": "android",
       "file": "android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt",
-      "scope": "connectCgm",
+      "scope": "connectCgmNow",
       "adapter": "ingestGlucose",
       "ordinal": 1,
       "operation": "POST /families/{}/measurements/batch",
@@ -16989,10 +17098,10 @@
       "reason": "X-ingest"
     },
     {
-      "id": "android:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt:syncCgm:ingestGlucose:1",
+      "id": "android:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt:syncCgmNow:ingestGlucose:1",
       "platform": "android",
       "file": "android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt",
-      "scope": "syncCgm",
+      "scope": "syncCgmNow",
       "adapter": "ingestGlucose",
       "ordinal": 1,
       "operation": "POST /families/{}/measurements/batch",
@@ -17003,10 +17112,10 @@
       "reason": "X-ingest"
     },
     {
-      "id": "android:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt:ingestBroadcastGlucose:ingestGlucose:1",
+      "id": "android:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt:ingestBroadcastGlucoseNow:ingestGlucose:1",
       "platform": "android",
       "file": "android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt",
-      "scope": "ingestBroadcastGlucose",
+      "scope": "ingestBroadcastGlucoseNow",
       "adapter": "ingestGlucose",
       "ordinal": 1,
       "operation": "POST /families/{}/measurements/batch",
@@ -17031,10 +17140,10 @@
       "reason": "Repository or headless producer using the existing capture/replay flow; no interactive form; ensureCgmSource -> registerHealthSource"
     },
     {
-      "id": "android:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt:enableScreenTime:syncScreenTime:1",
+      "id": "android:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt:enableScreenTimeNow:syncScreenTime:1",
       "platform": "android",
       "file": "android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt",
-      "scope": "enableScreenTime",
+      "scope": "enableScreenTimeNow",
       "adapter": "syncScreenTime",
       "ordinal": 1,
       "operation": "POST /families/{}/measurements/batch",
@@ -17045,10 +17154,10 @@
       "reason": "X-ingest"
     },
     {
-      "id": "android:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt:syncScreenTime:batch:1",
+      "id": "android:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt:syncScreenTimeNow:batch:1",
       "platform": "android",
       "file": "android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt",
-      "scope": "syncScreenTime",
+      "scope": "syncScreenTimeNow",
       "adapter": "batch",
       "ordinal": 1,
       "operation": "POST /families/{}/measurements/batch",
@@ -17409,12 +17518,12 @@
       "reason": "X-auth"
     },
     {
-      "id": "android:android/app/src/main/java/com/dossiermd/notify/Reminders.kt:doWork:loadSession:2",
+      "id": "android:android/app/src/main/java/com/dossiermd/notify/Reminders.kt:syncHealthNow:loadSession:1",
       "platform": "android",
       "file": "android/app/src/main/java/com/dossiermd/notify/Reminders.kt",
-      "scope": "doWork",
+      "scope": "syncHealthNow",
       "adapter": "loadSession",
-      "ordinal": 2,
+      "ordinal": 1,
       "operation": "POST /auth/refresh",
       "mode": "protocol",
       "primitive": "runKeyed",
@@ -17423,10 +17532,10 @@
       "reason": "X-auth"
     },
     {
-      "id": "android:android/app/src/main/java/com/dossiermd/notify/Reminders.kt:doWork:syncCgm:1",
+      "id": "android:android/app/src/main/java/com/dossiermd/notify/Reminders.kt:syncGlucoseNow:syncCgm:1",
       "platform": "android",
       "file": "android/app/src/main/java/com/dossiermd/notify/Reminders.kt",
-      "scope": "doWork",
+      "scope": "syncGlucoseNow",
       "adapter": "syncCgm",
       "ordinal": 1,
       "operation": "POST /families/{}/measurements/batch",
@@ -17437,12 +17546,12 @@
       "reason": "X-ingest"
     },
     {
-      "id": "android:android/app/src/main/java/com/dossiermd/notify/Reminders.kt:doWork:loadSession:3",
+      "id": "android:android/app/src/main/java/com/dossiermd/notify/Reminders.kt:syncGlucoseNow:loadSession:1",
       "platform": "android",
       "file": "android/app/src/main/java/com/dossiermd/notify/Reminders.kt",
-      "scope": "doWork",
+      "scope": "syncGlucoseNow",
       "adapter": "loadSession",
-      "ordinal": 3,
+      "ordinal": 1,
       "operation": "POST /auth/refresh",
       "mode": "protocol",
       "primitive": "runKeyed",
@@ -17451,10 +17560,10 @@
       "reason": "X-auth"
     },
     {
-      "id": "android:android/app/src/main/java/com/dossiermd/notify/Reminders.kt:doWork:syncScreenTime:1",
+      "id": "android:android/app/src/main/java/com/dossiermd/notify/Reminders.kt:syncScreenTimeNow:syncScreenTime:1",
       "platform": "android",
       "file": "android/app/src/main/java/com/dossiermd/notify/Reminders.kt",
-      "scope": "doWork",
+      "scope": "syncScreenTimeNow",
       "adapter": "syncScreenTime",
       "ordinal": 1,
       "operation": "POST /families/{}/measurements/batch",
@@ -17465,12 +17574,12 @@
       "reason": "X-ingest"
     },
     {
-      "id": "android:android/app/src/main/java/com/dossiermd/notify/Reminders.kt:doWork:loadSession:4",
+      "id": "android:android/app/src/main/java/com/dossiermd/notify/Reminders.kt:syncScreenTimeNow:loadSession:1",
       "platform": "android",
       "file": "android/app/src/main/java/com/dossiermd/notify/Reminders.kt",
-      "scope": "doWork",
+      "scope": "syncScreenTimeNow",
       "adapter": "loadSession",
-      "ordinal": 4,
+      "ordinal": 1,
       "operation": "POST /auth/refresh",
       "mode": "protocol",
       "primitive": "runKeyed",
@@ -23967,18 +24076,18 @@
       "reason": "X-auth; SecurityScreen -> resendEmailCode"
     },
     {
-      "id": "android:android/app/src/main/java/com/dossiermd/ui/Screens.kt:SecurityScreen:verifyRecoveryPhrase:1",
+      "id": "android:android/app/src/main/java/com/dossiermd/ui/Screens.kt:SecurityScreen:checkRecoveryPhrase:1",
       "platform": "android",
       "file": "android/app/src/main/java/com/dossiermd/ui/Screens.kt",
       "scope": "SecurityScreen",
-      "adapter": "verifyRecoveryPhrase",
+      "adapter": "checkRecoveryPhrase",
       "ordinal": 1,
       "operation": "POST /units/{}/recovery-phrase/verify",
       "mode": "protocol",
       "primitive": "runKeyed",
       "presenter": "FormActionMessage",
       "testCaseId": "",
-      "reason": "X-security; SecurityScreen -> verifyRecoveryPhrase"
+      "reason": "X-security; SecurityScreen -> checkRecoveryPhrase"
     },
     {
       "id": "android:android/app/src/main/java/com/dossiermd/ui/Screens.kt:SecurityScreen:ChangePasswordDialog:1",
@@ -23992,7 +24101,7 @@
       "editors": [
         "android:android/app/src/main/java/com/dossiermd/ui/Screens.kt:SecurityScreen:startEmailVerify:1",
         "android:android/app/src/main/java/com/dossiermd/ui/Screens.kt:SecurityScreen:resendEmailCode:1",
-        "android:android/app/src/main/java/com/dossiermd/ui/Screens.kt:SecurityScreen:verifyRecoveryPhrase:1",
+        "android:android/app/src/main/java/com/dossiermd/ui/Screens.kt:SecurityScreen:checkRecoveryPhrase:1",
         "android:android/app/src/main/java/com/dossiermd/ui/Screens.kt:SecurityScreen:logout:1",
         "android:android/app/src/main/java/com/dossiermd/ui/Screens.kt:ChangePasswordDialog:changePassword:1"
       ],
@@ -24011,7 +24120,7 @@
       "editors": [
         "android:android/app/src/main/java/com/dossiermd/ui/Screens.kt:SecurityScreen:startEmailVerify:1",
         "android:android/app/src/main/java/com/dossiermd/ui/Screens.kt:SecurityScreen:resendEmailCode:1",
-        "android:android/app/src/main/java/com/dossiermd/ui/Screens.kt:SecurityScreen:verifyRecoveryPhrase:1",
+        "android:android/app/src/main/java/com/dossiermd/ui/Screens.kt:SecurityScreen:checkRecoveryPhrase:1",
         "android:android/app/src/main/java/com/dossiermd/ui/Screens.kt:SecurityScreen:logout:1",
         "android:android/app/src/main/java/com/dossiermd/ui/Screens.kt:ChangeEmailDialog:changeEmail:1"
       ],
@@ -24045,7 +24154,7 @@
         "android:android/app/src/main/java/com/dossiermd/ui/RecoveryPhraseScreen.kt:ReissueRecoveryDialog:reissueRecoveryPhrase:1",
         "android:android/app/src/main/java/com/dossiermd/ui/Screens.kt:SecurityScreen:startEmailVerify:1",
         "android:android/app/src/main/java/com/dossiermd/ui/Screens.kt:SecurityScreen:resendEmailCode:1",
-        "android:android/app/src/main/java/com/dossiermd/ui/Screens.kt:SecurityScreen:verifyRecoveryPhrase:1",
+        "android:android/app/src/main/java/com/dossiermd/ui/Screens.kt:SecurityScreen:checkRecoveryPhrase:1",
         "android:android/app/src/main/java/com/dossiermd/ui/Screens.kt:SecurityScreen:logout:1"
       ],
       "reason": "Saving host SecurityScreen / ReissueRecoveryDialog delegates to the explicitly listed create/protocol senders.",
@@ -27409,31 +27518,31 @@
       "reason": "Repository or headless producer using the existing capture/replay flow; no interactive form; refreshMeasurements -> refresh"
     },
     {
-      "id": "ios:ios/DossierMD/Data/WidgetRefresh.swift:drainPendingActions:logMeasurement:2",
+      "id": "ios:ios/DossierMD/Data/WidgetRefresh.swift:sendPendingActions:logMeasurement:2",
       "platform": "ios",
       "file": "ios/DossierMD/Data/WidgetRefresh.swift",
-      "scope": "drainPendingActions",
+      "scope": "sendPendingActions",
       "adapter": "logMeasurement",
       "ordinal": 2,
       "operation": "POST /families/{}/measurements",
       "mode": "headless",
       "primitive": "runFormWrite",
       "presenter": "FormActionMessage",
-      "testCaseId": "ios:ios/DossierMD/Data/WidgetRefresh.swift:drainPendingActions:logMeasurement:2",
+      "testCaseId": "ios:ios/DossierMD/Data/WidgetRefresh.swift:sendPendingActions:logMeasurement:2",
       "reason": "Headless widget water drain -> logMeasurement under the tap's own stored key (explicit idempotencyKey); captures/sends through the existing repository."
     },
     {
-      "id": "ios:ios/DossierMD/Data/WidgetRefresh.swift:drainPendingActions:logSupplementIntake:2",
+      "id": "ios:ios/DossierMD/Data/WidgetRefresh.swift:sendPendingActions:logSupplementIntake:2",
       "platform": "ios",
       "file": "ios/DossierMD/Data/WidgetRefresh.swift",
-      "scope": "drainPendingActions",
+      "scope": "sendPendingActions",
       "adapter": "logSupplementIntake",
       "ordinal": 2,
       "operation": "POST /families/{}/supplements/{}/log",
       "mode": "headless",
       "primitive": "runFormWrite",
       "presenter": "FormActionMessage",
-      "testCaseId": "ios:ios/DossierMD/Data/WidgetRefresh.swift:drainPendingActions:logSupplementIntake:2",
+      "testCaseId": "ios:ios/DossierMD/Data/WidgetRefresh.swift:sendPendingActions:logSupplementIntake:2",
       "reason": "Headless widget dose drain -> logSupplementIntake under the tap's own stored key (explicit idempotencyKey); captures/sends through the existing repository."
     },
     {
@@ -30752,7 +30861,7 @@
       "editors": [
         "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:createRecord:1",
         "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:createRecord:2",
-        "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:repairCatalogRecord:1",
+        "ios:ios/DossierMD/Screens/PersonSections.swift:repairPersonRecord:repairCatalogRecord:1",
         "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:createLabPanel:1"
       ],
       "reason": "Saving host unlinkedContent / PersonHealthSections delegates to the explicitly listed create/protocol senders.",
@@ -30799,7 +30908,7 @@
       "editors": [
         "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:createRecord:1",
         "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:createRecord:2",
-        "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:repairCatalogRecord:1",
+        "ios:ios/DossierMD/Screens/PersonSections.swift:repairPersonRecord:repairCatalogRecord:1",
         "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:createLabPanel:1",
         "ios:ios/DossierMD/Screens/PersonSections.swift:DosesSection:logDose:2"
       ],
@@ -30818,7 +30927,7 @@
       "editors": [
         "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:createRecord:1",
         "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:createRecord:2",
-        "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:repairCatalogRecord:1",
+        "ios:ios/DossierMD/Screens/PersonSections.swift:repairPersonRecord:repairCatalogRecord:1",
         "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:createLabPanel:1"
       ],
       "reason": "Saving host PersonHealthSections / AddRecordDialog delegates to the explicitly listed create/protocol senders.",
@@ -30851,7 +30960,7 @@
       "editors": [
         "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:createRecord:1",
         "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:createRecord:2",
-        "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:repairCatalogRecord:1",
+        "ios:ios/DossierMD/Screens/PersonSections.swift:repairPersonRecord:repairCatalogRecord:1",
         "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:createLabPanel:1"
       ],
       "reason": "Saving host PersonHealthSections / AddRecordDialog delegates to the explicitly listed create/protocol senders.",
@@ -30873,28 +30982,28 @@
       "editor": "decl:ios:ios/DossierMD/Screens/WriteDialogs.swift:AddRecordDialog"
     },
     {
-      "id": "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:AddRecordDialog:3",
+      "id": "ios:ios/DossierMD/Screens/PersonSections.swift:editRecordDialog:AddRecordDialog:1",
       "platform": "ios",
       "file": "ios/DossierMD/Screens/PersonSections.swift",
-      "scope": "PersonHealthSections",
+      "scope": "editRecordDialog",
       "adapter": "AddRecordDialog",
-      "ordinal": 3,
+      "ordinal": 1,
       "operation": "HOST AddRecordDialog",
       "mode": "local-only",
       "editors": [
         "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:createRecord:1",
         "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:createRecord:2",
-        "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:repairCatalogRecord:1",
+        "ios:ios/DossierMD/Screens/PersonSections.swift:repairPersonRecord:repairCatalogRecord:1",
         "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:createLabPanel:1"
       ],
-      "reason": "Saving host PersonHealthSections / AddRecordDialog delegates to the explicitly listed create/protocol senders.",
-      "testCaseId": "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:AddRecordDialog:3"
+      "reason": "Saving host editRecordDialog / AddRecordDialog delegates to the explicitly listed create/protocol senders.",
+      "testCaseId": "ios:ios/DossierMD/Screens/PersonSections.swift:editRecordDialog:AddRecordDialog:1"
     },
     {
-      "id": "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:repairCatalogRecord:1",
+      "id": "ios:ios/DossierMD/Screens/PersonSections.swift:repairPersonRecord:repairCatalogRecord:1",
       "platform": "ios",
       "file": "ios/DossierMD/Screens/PersonSections.swift",
-      "scope": "PersonHealthSections",
+      "scope": "repairPersonRecord",
       "adapter": "repairCatalogRecord",
       "ordinal": 1,
       "operation": "POST /families/{}/records/{}/repair-catalog",
@@ -30902,7 +31011,7 @@
       "primitive": "runFormWrite",
       "presenter": "FormActionMessage",
       "testCaseId": "",
-      "reason": "R-compute: explicit catalogue repair action with status reconciliation; PersonHealthSections -> repairCatalogRecord"
+      "reason": "R-compute: explicit catalogue repair action with status reconciliation; repairPersonRecord -> repairCatalogRecord"
     },
     {
       "id": "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:AddMeasurementDialog:1",
@@ -30917,7 +31026,7 @@
         "ios:ios/DossierMD/Screens/PersonScreen.swift:AddMeasurementDialog:submitMeasurement:2",
         "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:createRecord:1",
         "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:createRecord:2",
-        "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:repairCatalogRecord:1",
+        "ios:ios/DossierMD/Screens/PersonSections.swift:repairPersonRecord:repairCatalogRecord:1",
         "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:createLabPanel:1"
       ],
       "reason": "Saving host PersonHealthSections / AddMeasurementDialog delegates to the explicitly listed create/protocol senders.",
@@ -30935,7 +31044,7 @@
       "editors": [
         "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:createRecord:1",
         "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:createRecord:2",
-        "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:repairCatalogRecord:1",
+        "ios:ios/DossierMD/Screens/PersonSections.swift:repairPersonRecord:repairCatalogRecord:1",
         "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:createLabPanel:1"
       ],
       "reason": "Saving host PersonHealthSections / AddLabPanelDialog delegates to the explicitly listed create/protocol senders.",
@@ -30953,7 +31062,7 @@
       "editors": [
         "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:createRecord:1",
         "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:createRecord:2",
-        "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:repairCatalogRecord:1",
+        "ios:ios/DossierMD/Screens/PersonSections.swift:repairPersonRecord:repairCatalogRecord:1",
         "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:createLabPanel:1"
       ],
       "reason": "Saving host PersonHealthSections / AddLabPanelDialog delegates to the explicitly listed create/protocol senders.",
@@ -30986,7 +31095,7 @@
       "editors": [
         "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:createRecord:1",
         "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:createRecord:2",
-        "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:repairCatalogRecord:1",
+        "ios:ios/DossierMD/Screens/PersonSections.swift:repairPersonRecord:repairCatalogRecord:1",
         "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:createLabPanel:1"
       ],
       "reason": "Saving host PersonHealthSections / NutrientsCard delegates to the explicitly listed create/protocol senders.",
@@ -31305,18 +31414,18 @@
       "reason": "X-auth; SecurityScreen -> resendEmailCode"
     },
     {
-      "id": "ios:ios/DossierMD/Screens/SecurityScreen.swift:SecurityScreen:verifyRecoveryPhrase:1",
+      "id": "ios:ios/DossierMD/Screens/SecurityScreen.swift:SecurityScreen:checkRecoveryPhrase:1",
       "platform": "ios",
       "file": "ios/DossierMD/Screens/SecurityScreen.swift",
       "scope": "SecurityScreen",
-      "adapter": "verifyRecoveryPhrase",
+      "adapter": "checkRecoveryPhrase",
       "ordinal": 1,
       "operation": "POST /units/{}/recovery-phrase/verify",
       "mode": "protocol",
       "primitive": "runFormWrite",
       "presenter": "FormActionMessage",
       "testCaseId": "",
-      "reason": "X-security; SecurityScreen -> verifyRecoveryPhrase"
+      "reason": "X-security; SecurityScreen -> checkRecoveryPhrase"
     },
     {
       "id": "ios:ios/DossierMD/Screens/SecurityScreen.swift:SecurityScreen:logout:1",
@@ -32278,7 +32387,7 @@
         "ios:ios/DossierMD/Screens/MedicalHistoryScreen.swift:MedicalHistoryScreen:AddRecordDialog:1",
         "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:AddRecordDialog:1",
         "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:AddRecordDialog:2",
-        "ios:ios/DossierMD/Screens/PersonSections.swift:PersonHealthSections:AddRecordDialog:3"
+        "ios:ios/DossierMD/Screens/PersonSections.swift:editRecordDialog:AddRecordDialog:1"
       ],
       "testCaseId": "ios:ios/DossierMD/Screens/WriteDialogs.swift:AddRecordDialog:DialogSheet:1"
     },
@@ -32383,6 +32492,35 @@
       "presenter": "FormActionMessage",
       "testCaseId": "ios:ios/DossierMD/UI/HubPanels.swift:TriggersPanel:logEpisode:2",
       "reason": "Q episode; one-tap attack -> one retained keyed send (closure sender). TWIN: Android TriggersPanel episodeWrite."
+    },
+    {
+      "id": "ios:ios/DossierMD/Screens/SupplementsScreen.swift:MedChangeCard:logEpisode:1",
+      "platform": "ios",
+      "file": "ios/DossierMD/Screens/SupplementsScreen.swift",
+      "scope": "MedChangeCard",
+      "adapter": "logEpisode",
+      "ordinal": 1,
+      "operation": "POST /auth/refresh",
+      "mode": "protocol",
+      "primitive": "runFormWrite",
+      "presenter": "FormActionMessage",
+      "testCaseId": "",
+      "reason": "X-auth: the queued send's credential refresh (prepareQueuedSend -> refreshAccess) reached through the keyed quick-log wrapper; not a create"
+    },
+    {
+      "id": "ios:ios/DossierMD/Screens/SupplementsScreen.swift:MedChangeCard:logEpisode:2",
+      "platform": "ios",
+      "file": "ios/DossierMD/Screens/SupplementsScreen.swift",
+      "scope": "MedChangeCard",
+      "adapter": "logEpisode",
+      "ordinal": 2,
+      "operation": "POST /families/{}/episodes",
+      "mode": "queue",
+      "primitive": "runFormWrite",
+      "presenter": "FormActionMessage",
+      "testCaseId": "ios:ios/DossierMD/Screens/SupplementsScreen.swift:MedChangeCard:logEpisode:2",
+      "reason": "Q episode; dose-change dialog -> one retained keyed attempt per person (closure sender). TWIN: Android MedChangeCard changeWrite.",
+      "presentation": "decl:ios:ios/DossierMD/Screens/SupplementsScreen.swift:DoseChangeDialog"
     },
     {
       "id": "ios:ios/DossierMD/UI/HubPanels.swift:TriggersPanel:setReminder:1",
@@ -33587,12 +33725,12 @@
       "scope": "TravelScreen",
       "adapter": "record",
       "ordinal": 1,
-      "operation": "POST /auth/refresh",
+      "operation": "POST /auth/opaque/reauth/start",
       "mode": "protocol",
       "primitive": "runFormWrite",
       "presenter": "FormActionMessage",
       "testCaseId": "",
-      "reason": "X-auth; record -> ApiService.record (same name) -> refresh"
+      "reason": "X-auth; record -> ApiService.record (same name) -> encodeBody -> opaqueReauthStart; not a create"
     },
     {
       "id": "ios:ios/DossierMD/Screens/TravelScreen.swift:TravelScreen:record:2",
@@ -33601,6 +33739,20 @@
       "scope": "TravelScreen",
       "adapter": "record",
       "ordinal": 2,
+      "operation": "POST /auth/refresh",
+      "mode": "protocol",
+      "primitive": "runFormWrite",
+      "presenter": "FormActionMessage",
+      "testCaseId": "",
+      "reason": "X-auth; record -> ApiService.record (same name) -> refresh"
+    },
+    {
+      "id": "ios:ios/DossierMD/Screens/TravelScreen.swift:TravelScreen:record:3",
+      "platform": "ios",
+      "file": "ios/DossierMD/Screens/TravelScreen.swift",
+      "scope": "TravelScreen",
+      "adapter": "record",
+      "ordinal": 3,
       "operation": "POST /families/{}/immunizations",
       "mode": "form",
       "primitive": "runFormWrite",
@@ -33783,10 +33935,10 @@
       "reason": "X-auth: the queued send's credential refresh (prepareQueuedSend -> refreshAccess) reached through the keyed quick-log wrapper; not a create"
     },
     {
-      "id": "ios:ios/DossierMD/Data/WidgetRefresh.swift:drainPendingActions:logMeasurement:1",
+      "id": "ios:ios/DossierMD/Data/WidgetRefresh.swift:sendPendingActions:logMeasurement:1",
       "platform": "ios",
       "file": "ios/DossierMD/Data/WidgetRefresh.swift",
-      "scope": "drainPendingActions",
+      "scope": "sendPendingActions",
       "adapter": "logMeasurement",
       "ordinal": 1,
       "operation": "POST /auth/refresh",
@@ -33797,10 +33949,10 @@
       "reason": "X-auth: the queued send's credential refresh (prepareQueuedSend -> refreshAccess) reached through the keyed quick-log wrapper; not a create"
     },
     {
-      "id": "ios:ios/DossierMD/Data/WidgetRefresh.swift:drainPendingActions:logSupplementIntake:1",
+      "id": "ios:ios/DossierMD/Data/WidgetRefresh.swift:sendPendingActions:logSupplementIntake:1",
       "platform": "ios",
       "file": "ios/DossierMD/Data/WidgetRefresh.swift",
-      "scope": "drainPendingActions",
+      "scope": "sendPendingActions",
       "adapter": "logSupplementIntake",
       "ordinal": 1,
       "operation": "POST /auth/refresh",
@@ -34135,10 +34287,22 @@
       "reason": "X-auth: the queued send's credential refresh (prepareQueuedSend -> refreshAccess) reached through the keyed quick-log wrapper; not a create"
     },
     {
-      "id": "android:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt:resyncHealthFromScratch:syncHealth:3",
+      "id": "android:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt:resyncHealthFromScratch:resyncHealthFromScratchNow:3",
       "platform": "android",
       "file": "android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt",
       "scope": "resyncHealthFromScratch",
+      "adapter": "resyncHealthFromScratchNow",
+      "ordinal": 3,
+      "operation": "POST /families/{}/sleep-entries",
+      "mode": "headless",
+      "reason": "Headless health-store sync (no form, no Retry UI): each night's sleep POST carries its own Idempotency-Key minted before the write; a later sync is a new attempt and skips nights already stored (night_of read).",
+      "editor": "decl:android:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt:resyncHealthFromScratchNow"
+    },
+    {
+      "id": "android:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt:resyncHealthFromScratchNow:syncHealth:3",
+      "platform": "android",
+      "file": "android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt",
+      "scope": "resyncHealthFromScratchNow",
       "adapter": "syncHealth",
       "ordinal": 3,
       "operation": "POST /families/{}/sleep-entries",
@@ -34255,10 +34419,22 @@
       "editor": "decl:ios:ios/DossierMD/Data/DossierMDRepository.swift:resyncHealthFromScratch"
     },
     {
-      "id": "android:android/app/src/main/java/com/dossiermd/notify/Reminders.kt:doWork:syncHealth:3",
+      "id": "android:android/app/src/main/java/com/dossiermd/notify/Reminders.kt:doWork:syncHealthNow:4",
       "platform": "android",
       "file": "android/app/src/main/java/com/dossiermd/notify/Reminders.kt",
       "scope": "doWork",
+      "adapter": "syncHealthNow",
+      "ordinal": 4,
+      "operation": "POST /families/{}/sleep-entries",
+      "mode": "headless",
+      "reason": "Headless health-store sync (no form, no Retry UI): each night's sleep POST carries its own Idempotency-Key minted before the write; a later sync is a new attempt and skips nights already stored (night_of read).",
+      "editor": "decl:android:android/app/src/main/java/com/dossiermd/notify/Reminders.kt:syncHealthNow"
+    },
+    {
+      "id": "android:android/app/src/main/java/com/dossiermd/notify/Reminders.kt:syncHealthNow:syncHealth:3",
+      "platform": "android",
+      "file": "android/app/src/main/java/com/dossiermd/notify/Reminders.kt",
+      "scope": "syncHealthNow",
       "adapter": "syncHealth",
       "ordinal": 3,
       "operation": "POST /families/{}/sleep-entries",
@@ -34363,6 +34539,44 @@
       "editor": "decl:ios:ios/DossierMD/Data/WidgetRefresh.swift:drainPendingActions"
     },
     {
+      "id": "ios:ios/DossierMD/Data/WidgetRefresh.swift:drainPendingActions:sendPendingActions:1",
+      "platform": "ios",
+      "file": "ios/DossierMD/Data/WidgetRefresh.swift",
+      "scope": "drainPendingActions",
+      "adapter": "sendPendingActions",
+      "ordinal": 1,
+      "operation": "POST /auth/refresh",
+      "mode": "protocol",
+      "primitive": "runFormWrite",
+      "presenter": "FormActionMessage",
+      "testCaseId": "",
+      "reason": "X-auth: the queued send's credential refresh (prepareQueuedSend -> refreshAccess) reached through the keyed quick-log wrapper; not a create"
+    },
+    {
+      "id": "ios:ios/DossierMD/Data/WidgetRefresh.swift:drainPendingActions:sendPendingActions:2",
+      "platform": "ios",
+      "file": "ios/DossierMD/Data/WidgetRefresh.swift",
+      "scope": "drainPendingActions",
+      "adapter": "sendPendingActions",
+      "ordinal": 2,
+      "operation": "POST /families/{}/measurements",
+      "mode": "headless",
+      "reason": "Headless widget forwarding edge (no form): the drain sends each queued tap under the tap's own stored key (explicit idempotencyKey), so a re-drain replays that tap.",
+      "editor": "decl:ios:ios/DossierMD/Data/WidgetRefresh.swift:sendPendingActions"
+    },
+    {
+      "id": "ios:ios/DossierMD/Data/WidgetRefresh.swift:drainPendingActions:sendPendingActions:3",
+      "platform": "ios",
+      "file": "ios/DossierMD/Data/WidgetRefresh.swift",
+      "scope": "drainPendingActions",
+      "adapter": "sendPendingActions",
+      "ordinal": 3,
+      "operation": "POST /families/{}/supplements/{}/log",
+      "mode": "headless",
+      "reason": "Headless widget forwarding edge (no form): the drain sends each queued tap under the tap's own stored key (explicit idempotencyKey), so a re-drain replays that tap.",
+      "editor": "decl:ios:ios/DossierMD/Data/WidgetRefresh.swift:sendPendingActions"
+    },
+    {
       "id": "ios:ios/DossierMD/Screens/PersonScreen.swift:AddMeasurementDialog:submitMeasurement:1",
       "platform": "ios",
       "file": "ios/DossierMD/Screens/PersonScreen.swift",
@@ -34403,10 +34617,22 @@
       "editor": "decl:android:android/app/src/main/java/com/dossiermd/ui/RouteImportState.kt:RouteImportState.retry"
     },
     {
-      "id": "android:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt:resyncHealthFromScratch:syncHealth:4",
+      "id": "android:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt:resyncHealthFromScratch:resyncHealthFromScratchNow:4",
       "platform": "android",
       "file": "android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt",
       "scope": "resyncHealthFromScratch",
+      "adapter": "resyncHealthFromScratchNow",
+      "ordinal": 4,
+      "operation": "POST /families/{}/workout-sessions",
+      "mode": "headless",
+      "reason": "Headless health-store sync (no form, no Retry UI): each synced workout's POST carries its own Idempotency-Key minted before the write; a later sync is a new attempt and skips workouts already stored.",
+      "editor": "decl:android:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt:resyncHealthFromScratchNow"
+    },
+    {
+      "id": "android:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt:resyncHealthFromScratchNow:syncHealth:4",
+      "platform": "android",
+      "file": "android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt",
+      "scope": "resyncHealthFromScratchNow",
       "adapter": "syncHealth",
       "ordinal": 4,
       "operation": "POST /families/{}/workout-sessions",
@@ -34463,10 +34689,22 @@
       "editor": "decl:android:android/app/src/main/java/com/dossiermd/data/DossierMDRepository.kt:resyncHealthFromScratch"
     },
     {
-      "id": "android:android/app/src/main/java/com/dossiermd/notify/Reminders.kt:doWork:syncHealth:4",
+      "id": "android:android/app/src/main/java/com/dossiermd/notify/Reminders.kt:doWork:syncHealthNow:5",
       "platform": "android",
       "file": "android/app/src/main/java/com/dossiermd/notify/Reminders.kt",
       "scope": "doWork",
+      "adapter": "syncHealthNow",
+      "ordinal": 5,
+      "operation": "POST /families/{}/workout-sessions",
+      "mode": "headless",
+      "reason": "Headless health-store sync (no form, no Retry UI): each synced workout's POST carries its own Idempotency-Key minted before the write; a later sync is a new attempt and skips workouts already stored.",
+      "editor": "decl:android:android/app/src/main/java/com/dossiermd/notify/Reminders.kt:syncHealthNow"
+    },
+    {
+      "id": "android:android/app/src/main/java/com/dossiermd/notify/Reminders.kt:syncHealthNow:syncHealth:4",
+      "platform": "android",
+      "file": "android/app/src/main/java/com/dossiermd/notify/Reminders.kt",
+      "scope": "syncHealthNow",
       "adapter": "syncHealth",
       "ordinal": 4,
       "operation": "POST /families/{}/workout-sessions",
