@@ -245,11 +245,11 @@ func buildRegimenLanes(
                     }
                     return LaneDay(
                         day: dayCell(day),
-                        level: inASpan
+                        level: inASpan && !underEarlierSchedule(s, day)
                             ? dayLevel(
                                 day: day,
                                 count: dayCounts[day] ?? 0,
-                                target: expectedDoses(sched, day) ?? 0,
+                                target: doseTarget(s, sched, day) ?? 0,
                                 effStart: effStart,
                                 endedOn: lastEnd.map(isoDay),
                                 today: todayIso
