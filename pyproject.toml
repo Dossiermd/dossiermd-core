@@ -128,7 +128,7 @@ s3 = [
 # Build backends for the images: hatchling builds this project and setuptools builds
 # dkimpy's source distribution, both without build isolation so they come from this lock.
 build = [
-    "hatchling==1.32.4",
+    "hatchling==1.33.0",
     "setuptools==84.2.1",
     # Hatchling's editable build hook is used by the documented development install.
     "editables==0.6",
@@ -159,37 +159,7 @@ override-dependencies = ["opencv-python; sys_platform == 'never'"]
 # Only `scripts/lock_python.py --upgrade` advances it (to seven days before the run) and
 # drops the per-package exceptions below that it has caught up with; it rewrites the lines
 # from exclude-newer to the end of [tool.uv.exclude-newer-package].
-exclude-newer = "2026-10-03T13:34:55Z"
-
-# Reviewed 2026-10-10: the RapidOCR >=3.10 floor requires its October 8 release. --upgrade
-# removes this temporary exception once the global seven-day cutoff catches up.
-# Reviewed 2026-11-09: published advisories against locked
-# versions are fixed in releases after the global cutoff — Pillow 13.0.0 (39 advisories),
-# certifi (distrusted emSign root), dnspython, pyasn1, opentelemetry-api, filelock,
-# setuptools and brotli. Each exception stops seven days before the review, like --upgrade.
-# Reviewed 2026-12-16: dnspython 2.9.2 (zone-file WKS parse advisory) and filelock 4.3.0
-# (lock-file race) moved their exceptions just past those releases.
-# Reviewed 2026-12-22: transformers 5.25.1 fixes the `transformers serve` model-loading advisory
-# (GHSA-p9cj-vqc4-6qf6). It needs huggingface-hub 2.4 and kernels 0.19.1; tokenizers
-# 0.23.3 and sentence-transformers 6.2.0 are the first releases that allow that huggingface-hub.
-# Reviewed 2026-11-09: CRITICAL CVE floors that blocked the release image scan (Trivy).
-# certifi 2026.10.23 drops the compromised emSign roots (GHSA-6q48-6c7w-9gw2); Pillow 13.0.0
-# fixes the TIFF/FPX/JPEG heap overflows and the Ghostscript argument injection.
-[tool.uv.exclude-newer-package]
-brotli = "2026-11-02T00:00:00Z"
-certifi = "2026-11-02T00:00:00Z"
-dnspython = "2026-11-04T00:00:00Z"
-filelock = "2026-11-23T00:00:00Z"
-huggingface-hub = "2026-10-30T00:00:00Z"
-kernels = "2026-11-28T00:00:00Z"
-opentelemetry-api = "2026-11-02T00:00:00Z"
-pillow = "2026-11-02T00:00:00Z"
-pyasn1 = "2026-11-02T00:00:00Z"
-rapidocr = "2026-10-08T15:08:00Z"
-sentence-transformers = "2026-10-22T00:00:00Z"
-setuptools = "2026-11-02T00:00:00Z"
-tokenizers = "2026-10-10T00:00:00Z"
-transformers = "2026-12-03T00:00:00Z"
+exclude-newer = "2026-12-15T15:55:13Z"
 
 [tool.uv.workspace]
 members = ["kms", "ai"]
@@ -290,7 +260,7 @@ module = ["dkim", "dkim.*"]
 ignore_missing_imports = true
 
 [build-system]
-requires = ["hatchling==1.32.4"]
+requires = ["hatchling==1.33.0"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
