@@ -279,8 +279,8 @@ final class RegimenSaveFlowTests: XCTestCase {
 
     /// The edit sheet's production Save (`submitEdit`) over the real API client.
     private func saveEdit(_ submit: RegimenSubmitState, _ draft: SupplementUpdate, onSaved: () -> Void = {}) async {
-        await submit.submitEdit(draft, write: { key in
-            _ = try await repo.api.updateSupplement(familyId, itemId, idempotencyKey: key, draft)
+        await submit.submitEdit(draft, write: { body, key in
+            _ = try await repo.api.updateSupplement(familyId, itemId, idempotencyKey: key, body)
         }, onSaved: onSaved)
     }
 

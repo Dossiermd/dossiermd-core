@@ -24,7 +24,7 @@ import type { HubTile as HubTileConfig, TileKind } from "@/lib/hubTypes";
 import { hubWindowToSel } from "@/lib/hubEditor";
 import { inRange, rangeFetchBounds } from "@/lib/timeRange";
 import { accountDisplayUnit } from "@/lib/schedule";
-import { screeningPlan, SCREENINGS } from "@/lib/screening";
+import { SCREENING_EVENTS_START, screeningPlan, SCREENINGS } from "@/lib/screening";
 import type { TimeRangeSel } from "@/lib/timeRange";
 import type { Member } from "@/lib/types";
 import { today } from "@/lib/utils";
@@ -157,8 +157,8 @@ function DocumentsTile({ familyId, member, recordId }: Ctx) {
 
 function ScreeningTile({ familyId, member, tile }: Ctx & { tile: HubTileConfig }) {
   const q = useQuery({
-    queryKey: ["events", familyId, member.id],
-    queryFn: () => api.listEvents(familyId, { member_id: member.id }),
+    queryKey: ["events", familyId, member.id, "screening"],
+    queryFn: () => api.listEvents(familyId, { member_id: member.id, start: SCREENING_EVENTS_START }),
     enabled: !!familyId,
   });
   if (q.isLoading) return loading;
@@ -167,7 +167,7 @@ function ScreeningTile({ familyId, member, tile }: Ctx & { tile: HubTileConfig }
   const defs = SCREENINGS.filter((d) => keys.includes(d.key));
   return (
     <>
-      <ScreeningListView statuses={screeningPlan(member, q.data ?? [], [], today(), defs)} />
+      <ScreeningListView statuses={screeningPlan(member, q.data ?? [], [], today(), defs)} deceased={member.is_deceased} />
       {more(`/screening/${member.id}`, "Open screening")}
     </>
   );

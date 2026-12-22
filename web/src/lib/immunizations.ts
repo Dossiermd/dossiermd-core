@@ -5,9 +5,11 @@
  * here from the member's date of birth + those doses, so the server never needs the schedule.
  *
  * TWIN: Android `ui/ImmunizationsScreen.kt` ports this (catalog + schedule + status math) —
- * keep both in sync. This is a *curated* schedule for tracking convenience, NOT medical advice;
+ * keep both in sync, with iOS `Screens/ImmunizationsScreen.swift`. Ages and statuses are pinned
+ * on all three by `tests/fixtures/immunization_schedule_v1.json`. This is a *curated* schedule for tracking convenience, NOT medical advice;
  * always follow your clinician + national schedule.
  */
+import { ageReferenceDay, type LifeDates } from "@/lib/age";
 import type { Immunization } from "@/lib/types";
 
 export type VaccineCategory = "childhood" | "adolescent" | "adult";
@@ -199,18 +201,27 @@ export function vaccineName(code: string): string {
   return VACCINE_BY_CODE[code]?.name ?? code;
 }
 
-/** Age in whole months on `today` (ISO), or null if no DOB. */
-export function ageInMonths(birthDate: string | null | undefined, todayIso: string): number | null {
-  if (!birthDate) return null;
-  const b = new Date(`${birthDate}T00:00:00`);
-  const t = new Date(`${todayIso}T00:00:00`);
+/** Age in whole months on `todayIso`, by the rules of `lib/age.ts`: measured at death for someone
+ *  who has died, and null without a date of birth, without a date of death for the deceased, or
+ *  for a birth after that day. */
+export function ageInMonths(person: LifeDates, todayIso: string): number | null {
+  const day = ageReferenceDay(person, todayIso);
+  if (!person.birth_date || !day || person.birth_date > day) return null;
+  const b = new Date(`${person.birth_date}T00:00:00`);
+  const t = new Date(`${day}T00:00:00`);
   let months = (t.getFullYear() - b.getFullYear()) * 12 + (t.getMonth() - b.getMonth());
   if (t.getDate() < b.getDate()) months -= 1;
-  return Math.max(0, months);
+  return months;
 }
 
 export type DoseStatus =
   | "given"
+  /** A repeating vaccine (flu, COVID, Td) whose only record has no date: given at some point, but
+   *  nothing says it is up to date. */
+  | "date_unknown"
+  /** An adult with no record of this dose. Many had it before anyone kept a record here, so its
+   *  absence is not a missed dose. */
+  | "no_record"
   | "due"
   | "overdue"
   | "upcoming"
@@ -232,10 +243,14 @@ export interface ScheduleDose {
 
 const OVERDUE_GRACE_MONTHS = 1;
 
+/** From this age a dose that isn't on record reads "No record", never due or overdue. */
+export const ADULT_AGE_MONTHS = Y(18);
+
 /**
  * Resolve every catalog dose to a status for one member, given their age (months) + the doses
- * already recorded. A dose is `given` if a matching record exists, else `due`/`overdue`/
- * `upcoming` by age, `not_applicable` once the vaccine's routine window has closed, and
+ * already recorded. A dose is `given` if a matching record exists (`date_unknown` for a repeating
+ * vaccine recorded without a date), else `due`/`overdue`/`upcoming` by age, with `no_record` in
+ * place of the first two for an adult, `not_applicable` once the vaccine's routine window has closed, and
  * `unknown` when there is no date of birth to reason from.
  *
  * Every catalog dose gets a row, always — an aged-out one carries `not_applicable` and the
@@ -258,27 +273,31 @@ export function scheduleStatus(
     );
     // A dose_number the recorder supplied is EVIDENCE; positional order is a fallback for
     // imported rows that carry none. Matching purely by position credited dose 1 for a record
-    // explicitly labelled dose 3. First writer wins on a duplicated number.
+    // explicitly labelled dose 3. First writer wins on a duplicated number, except that a dated
+    // record replaces an undated one: they sort first, and are the same dose with less known.
     const byNumber = new Map<number, Immunization>();
     const unnumbered: Immunization[] = [];
     for (const r of given) {
-      if (r.dose_number != null && !byNumber.has(r.dose_number)) byNumber.set(r.dose_number, r);
+      const held = r.dose_number != null ? byNumber.get(r.dose_number) : undefined;
+      if (r.dose_number != null && (!held || (!held.given_on && r.given_on))) byNumber.set(r.dose_number, r);
       else unnumbered.push(r);
     }
     let nextUnnumbered = 0;
     const agedOut =
       ageMonths != null && vaccine.maxMonths != null && ageMonths > vaccine.maxMonths;
     vaccine.doses.forEach((dose) => {
-      let rec = byNumber.get(dose.dose);
+      // A repeating vaccine is as current as its latest dose, whatever number that carries.
+      let rec = vaccine.recurring ? given[given.length - 1] : byNumber.get(dose.dose);
       if (!rec && nextUnnumbered < unnumbered.length) rec = unnumbered[nextUnnumbered++];
       let status: DoseStatus;
       // A dose that was actually given is a fact, and it outranks any catalog window.
-      if (rec) status = "given";
+      if (rec) status = vaccine.recurring && !rec.given_on ? "date_unknown" : "given";
       else if (ageMonths == null) status = "unknown";
       else if (agedOut) status = "not_applicable";
+      else if (ageMonths < dose.months) status = "upcoming";
+      else if (ageMonths >= ADULT_AGE_MONTHS) status = "no_record";
       else if (ageMonths >= dose.months + OVERDUE_GRACE_MONTHS) status = "overdue";
-      else if (ageMonths >= dose.months) status = "due";
-      else status = "upcoming";
+      else status = "due";
       out.push({ vaccine, dose, status, givenOn: rec?.given_on ?? null });
     });
   }
@@ -306,7 +325,7 @@ export function summarize(
 ): ImmunizationSummary {
   return {
     recorded: records.length,
-    given: schedule.filter((s) => s.status === "given").length,
+    given: schedule.filter((s) => s.status === "given" || s.status === "date_unknown").length,
     due: schedule.filter((s) => s.status === "due").length,
     overdue: schedule.filter((s) => s.status === "overdue").length,
   };
@@ -314,9 +333,19 @@ export function summarize(
 
 export const STATUS_LABEL: Record<DoseStatus, string> = {
   given: "Given",
+  date_unknown: "Given, date unknown",
+  no_record: "No record",
   due: "Due now",
   overdue: "Overdue",
   upcoming: "Upcoming",
   unknown: "Age not recorded",
   not_applicable: "Not in the routine schedule",
 };
+
+/** A row's status in words: a dose recorded without a date says so, whatever its status. */
+export function doseStatusLabel(s: ScheduleDose): string {
+  return s.status === "given" && !s.givenOn ? STATUS_LABEL.date_unknown : STATUS_LABEL[s.status];
+}
+
+/** The action on a "No record" row: saves the dose with no date. TWIN: Android/iOS. */
+export const HAD_IT_DATE_UNKNOWN = "I've had this, date unknown";

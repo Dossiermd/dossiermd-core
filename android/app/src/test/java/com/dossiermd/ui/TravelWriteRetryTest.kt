@@ -141,4 +141,19 @@ class TravelWriteRetryTest {
         Assert.assertEquals("Atovaquone-proguanil", body["name"].asString)
         Assert.assertFalse("the unasked flag is omitted, as on web", body.has("exclude_from_processing"))
     }
+
+    // TWIN: web TravelPage / iOS TravelScreen: a possible duplicate is reviewed, never added by itself.
+    @Test fun prophylaxisTheyAlreadyTakeIsReviewedFirst() {
+        api.onMethod("$base/supplements", "POST", """{"detail":{"code":"regimen_duplicate_review_required","message":"Review","member_id":"mem-1","kind":"medication",
+            "candidates":[{"id":"s0","member_id":"mem-1","kind":"medication","name":"Atovaquone-proguanil","is_course":false}],"review_version":"v1"}}""", statusCode = 409)
+        render()
+        compose.onNodeWithText("Add", substring = false).performScrollTo().performClick()
+        compose.awaitText("You already have Atovaquone-proguanil. Add another?")
+        api.onMethod("$base/supplements", "POST",
+            """{"id":"s1","member_id":"mem-1","kind":"medication","active":true,"name":"Atovaquone-proguanil","frequency":"daily","target_per_day":1}""", statusCode = 201)
+        compose.onNodeWithText("Add another", substring = false).performClick()
+        compose.awaitText("Added")
+        val bodies = api.requestBodies.filter { it.first == "POST" && it.second == "$base/supplements" }.map { JsonParser.parseString(it.third).asJsonObject }
+        Assert.assertEquals(listOf(false, true), bodies.map { it.has("confirm_duplicate") })
+    }
 }

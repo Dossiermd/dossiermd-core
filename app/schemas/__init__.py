@@ -3743,6 +3743,10 @@ class ReportOut(BaseModel):
     records: list[ReportRecordItem] = Field(default_factory=list)
     measurements: list[ReportMeasurementItem] = Field(default_factory=list)
     measurement_summaries: list[SeriesSummaryOut] = Field(default_factory=list)
+    # False when `measurements` holds BMI readings of someone under 18, whose BMI is never read
+    # against the adult bands. Sent even when the profile section, and so the age, is off; a
+    # report with no BMI reading says nothing about the person's age here.
+    adult_bmi_bands: bool = True
     labs: list[ReportLabPanelItem] = Field(default_factory=list)
     immunizations: list[ReportImmunizationItem] = Field(default_factory=list)
     hereditary: list[HereditaryRiskItem] = Field(default_factory=list)

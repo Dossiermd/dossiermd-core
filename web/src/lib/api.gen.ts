@@ -23070,6 +23070,11 @@ export interface components {
          * @description The decrypted, read-only report a physician sees via a share link.
          */
         ReportOut: {
+            /**
+             * Adult Bmi Bands
+             * @default true
+             */
+            adult_bmi_bands: boolean;
             /** Assessments */
             assessments?: components["schemas"]["ReportAssessmentItem"][];
             cycle?: components["schemas"]["ReportCycleSummary"] | null;
