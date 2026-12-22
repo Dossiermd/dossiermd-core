@@ -2906,7 +2906,8 @@ async def refresh_mirror_rollups(
     """Recompute the ``mirror_rollup_keys`` buckets after their mirrors were deleted. The caller
     holds every family's rollup lock. A family whose keys this request lacks cannot be
     recomputed; its cache is marked stale, as when a mirror is written there without keys. So is
-    one holding a damaged reading, which must not stop a delete made in another unit."""
+    one that cannot be opened, or that holds a damaged reading (``MeasurementDataUnreadable`` is a
+    RuntimeError): neither may stop a delete made in another unit."""
     for family_id in sorted(keys):
         if not keys[family_id]:
             continue
@@ -2915,11 +2916,11 @@ async def refresh_mirror_rollups(
             continue
         if not await _rollups_available(session):
             continue
-        async with open_family_cipher(
-            session, family_id, principal, reason="refresh measurement rollups"
-        ) as cipher:
-            await session.flush()  # the key_unwrap audit row must outlive a rolled-back savepoint
-            try:
+        try:
+            async with open_family_cipher(
+                session, family_id, principal, reason="refresh measurement rollups"
+            ) as cipher:
+                await session.flush()  # the key_unwrap audit row outlives a rolled-back savepoint
                 async with session.begin_nested():
                     await _refresh_rollups(
                         session,
@@ -2928,9 +2929,9 @@ async def refresh_mirror_rollups(
                         keys=keys[family_id],
                         principal=principal,
                     )
-            except (InvalidTag, ValueError, KeyError, TypeError, MeasurementDataUnreadable):
-                logging.getLogger(__name__).warning("mirror_rollups_unreadable marked stale")
-                await mark_rollups_stale(session, family_id)
+        except (InvalidTag, ValueError, KeyError, TypeError, RuntimeError):
+            logging.getLogger(__name__).warning("mirror_rollups_unreadable marked stale")
+            await mark_rollups_stale(session, family_id)
 
 
 async def affected_rollup_keys(

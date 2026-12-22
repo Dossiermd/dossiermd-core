@@ -494,3 +494,30 @@ async def test_a_folded_name_replaces_the_typed_reading_never_a_devices(client, 
     stored = await _overwrite(client, token, unit_id, _ketones(self_id, "ketones", 0.9, at), via)
     assert stored["custom_metric"] == "Ketones"
     assert await _values(client, token, unit_id) == [("KETONES", 0.1), ("Ketones", 0.9)]
+
+
+@pytest.mark.asyncio
+async def test_a_superseded_variant_never_removes_a_reading_of_another_series(client):
+    """The name "ketones" resolves to "KETONES" and the next item replaces it in the batch. Only what that
+    item names may go: the "Ketones" reading would otherwise vanish with nothing in its place."""
+    token, unit_id, self_id = await _ctx(client, "superseded@example.com")
+    at = "2026-06-01T10:00:00Z"
+    await _fork(client, token, unit_id, self_id, at, ("Ketones", "manual"))
+    await _fork(client, token, unit_id, self_id, "2026-06-02T10:00:00Z", ("KETONES", "manual"))
+    resp = await client.post(
+        f"/families/{unit_id}/measurements/batch",
+        json={
+            "source": "manual",
+            "measurements": [
+                _ketones(self_id, "ketones", 0.4, at),
+                _ketones(self_id, "KETONES", 0.9, at),
+            ],
+        },
+        headers=_auth(token),
+    )
+    assert resp.status_code == 201, resp.text
+    assert await _values(client, token, unit_id) == [
+        ("KETONES", 0.1),
+        ("KETONES", 0.9),
+        ("Ketones", 0.1),
+    ]

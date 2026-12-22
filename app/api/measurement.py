@@ -879,8 +879,11 @@ async def batch_log_measurements(
         if draft.custom_metric and id(draft) in sent_names:
             at = (draft.member_id, _custom_key(draft.custom_metric), _utc_us(draft.measured_at))
             sent_spellings.setdefault(at, set()).add(draft.custom_metric)
+    # A superseded draft is not stored, so it matches no other spelling than the one it shares with
+    # the draft that is: that reading's replacement would land in another series.
+    stored_drafts = {id(d) for d in drafts}
     for draft in raw_overwrites:
-        typed_name = sent_names.get(id(draft))
+        typed_name = sent_names.get(id(draft)) if id(draft) in stored_drafts else None
         if typed_name and draft.custom_metric:
             at = (draft.member_id, _custom_key(draft.custom_metric), _utc_us(draft.measured_at))
             if len(sent_spellings[at]) > 1:

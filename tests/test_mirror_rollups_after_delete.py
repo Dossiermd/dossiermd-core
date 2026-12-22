@@ -198,6 +198,22 @@ async def test_a_damaged_reading_in_the_mirror_unit_does_not_stop_the_delete(rcl
         assert (await svc.rollup_coverage(session, uuid.UUID(dst)))["complete"] is False
 
 
+async def test_a_mirror_unit_that_cannot_be_opened_does_not_stop_the_delete(rclient, monkeypatch):
+    token, fid, mid, dst = await _two_units(rclient, "mirror-closed@example.com")
+    gone = await _log(rclient, token, fid, _reading(mid, 8, 61))
+    real = svc.open_family_cipher
+
+    def refuse(session, family_id, *args, **kwargs):
+        if str(family_id) == dst:
+            raise RuntimeError("legacy KMS unwrap refused")
+        return real(session, family_id, *args, **kwargs)
+
+    monkeypatch.setattr(svc, "open_family_cipher", refuse)
+    await _delete(rclient, token, fid, mid, gone, False)
+    async with db.SessionLocal() as session:
+        assert (await svc.rollup_coverage(session, uuid.UUID(dst)))["complete"] is False
+
+
 async def test_mirror_keys_use_the_stored_name(rclient):
     """A row in memory can carry its series name where the column holds a blind index; a key
     built from it would match no bucket."""
