@@ -37,10 +37,15 @@ jobs:
   build:
     name: xcodegen + simulator build (no signing)
     runs-on: macos-15
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [branch, main]
     timeout-minutes: 90 # 10x-billed minutes — never let a hang burn hours
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ matrix.side == 'main' && 'main' || github.ref }}
           persist-credentials: false
       - name: Generate the Xcode project
         working-directory: ios
@@ -190,7 +195,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ios-build-log
+          name: ios-build-log-${{ matrix.side }}
           path: |
             ios/build.log
             ios/available-simulators.json
