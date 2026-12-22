@@ -43,7 +43,9 @@ that the server is off.
 
 Docker Compose runs its own health checks on every long-running service in `compose.selfhost.yml`
 except `clamav-update`, including the `worker` and the `edge`. [Services, ports and
-networks](../../reference/services-and-ports.md#the-production-file) lists them. To see them:
+networks](../../reference/services-and-ports.md#the-production-file) lists them. On the
+[quick start](quick-start-on-a-server.md), `server` has one check that covers the API and the
+worker. To see them:
 
 ```bash
 docker compose ps
