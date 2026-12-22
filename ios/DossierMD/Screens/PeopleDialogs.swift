@@ -309,9 +309,9 @@ struct EditMemberDialog: View {
 
     var body: some View {
         DialogSheet(title: "Edit person", valid: !name.isEmpty && !offline.offline,
-            busy: submit.saving, error: submit.error,
+            edit: submit,
             blockedReason: offline.offline ? "Connect to update this person. Your draft is kept." : nil,
-            onDismiss: onDismiss, onSave: save) {
+            onDismiss: onDismiss, onSaved: onSaved, onSave: save) {
             if !member.is_self, let onDelete {
                 DeleteRow(noun: "person", onDelete: { if !offline.offline { onDelete() } })
                     .disabled(offline.offline || submit.saving)

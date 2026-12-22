@@ -50,4 +50,46 @@ import XCTest
         try await meals.waitFor { self.has(meals, "Couldn't save meal slots.") }
         XCTAssertEqual(0, saved)
     }
+
+    /// No answer: the save may be stored, so the typed fields hold, Save repeats the same edit and
+    /// leaving reads the page again.
+    func testAnUnansweredEditKeepsItsFieldsAsSentAndReadsAgainOnLeaving() async throws {
+        let member = try JSONDecoder().decode(MemberDto.self, from: Data(#"{"id":"m1","display_name":"Robert","journal_visibility":"private"}"#.utf8))
+        var names: [String] = []
+        var dismissed = 0, readAgain = 0
+        let host = DecimalFormHost(EditMemberDialog(member: member, onDismiss: { dismissed += 1 }, onSave: { update in
+            names.append(update.display_name)
+            throw URLError(.timedOut)
+        }, onSaved: { readAgain += 1 }))
+        defer { host.close() }
+        try await host.waitFor { host.fields.contains { $0.accessibilityLabel == "Name" } }
+        try await host.paste("Robert Ellison", into: host.field("Name"))
+        try await host.activate("Save")
+        try await host.waitFor { names.count == 1 && host.accessibleObjects.contains { $0.accessibilityLabel == "Save" } }
+        XCTAssertFalse(try host.field("Name").isEnabled)
+        try await host.activate("Save")
+        try await host.waitFor { names.count == 2 && host.accessibleObjects.contains { $0.accessibilityLabel == "Save" } }
+        XCTAssertEqual(["Robert Ellison", "Robert Ellison"], names)
+        try await host.activate("Cancel")
+        try await host.waitFor { AlertActions.presentedAlert() != nil }
+        XCTAssertTrue(AlertActions.choose("Leave form"))
+        try await host.waitFor { readAgain == 1 }
+        XCTAssertEqual(0, dismissed)
+    }
+
+    func testOnlyALandedSaveSettlesAnUnansweredEdit() {
+        var submit = CreateSubmit()
+        _ = submit.begin()
+        XCTAssertTrue(submit.settle(attempt: submit.attempt, error: "No answer", maybeStored: true))
+        XCTAssertTrue(submit.maybeStored)
+        _ = submit.begin()
+        XCTAssertTrue(submit.settle(attempt: submit.attempt, error: "You're offline"))
+        XCTAssertTrue(submit.maybeStored)
+        _ = submit.begin()
+        XCTAssertTrue(submit.settle(attempt: submit.attempt, error: nil))
+        XCTAssertFalse(submit.maybeStored)
+        _ = submit.begin()
+        XCTAssertTrue(submit.settle(attempt: submit.attempt, error: "Refused"))
+        XCTAssertFalse(submit.maybeStored)
+    }
 }

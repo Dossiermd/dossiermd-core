@@ -498,11 +498,13 @@ private struct NutritionBody: View {
                 defaultTab: "macros",
                 imperial: imperial,
                 onDismiss: { goalsOpen = false },
-                onSave: { update in _ = try await repo.api.setNutritionGoal(fid, memberId: memberId, update) },
+                onSave: { update in
+                    _ = try await repo.api.setNutritionGoal(fid, memberId: memberId, update)
+                    completeNutritionSetup()
+                },
                 onSaved: {
                     goalsOpen = false
                     refresh += 1
-                    completeNutritionSetup()
                 }
             )
             .focusPresented(targetsSheet)

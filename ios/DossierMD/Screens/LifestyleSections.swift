@@ -78,7 +78,7 @@ struct SocialHistorySection: View {
             case .loading:
                 MutedText("Loading…")
             case .failed:
-                MutedText("Couldn't load social history.")
+                SectionReadError(message: "Couldn't load social history.") { refresh += 1 }
             case .loaded(let h):
                 if isEmptySocial(h) {
                     MutedText(
@@ -164,7 +164,7 @@ private struct EditSocialHistoryDialog: View {
 
     var body: some View {
         DialogSheet(title: "Social history", valid: [cigs, years, units].allSatisfy { $0.isBlank || parseNumber($0) != nil },
-            busy: submit.saving, error: submit.error, onDismiss: onDismiss, onSave: save) {
+            edit: submit, onDismiss: onDismiss, onSaved: onSaved, onSave: save) {
             Text("Smoking").fontWeight(.medium)
             ChipRow(
                 options: [
@@ -258,6 +258,10 @@ struct WeightGoalSection: View {
                 if editable {
                     Button("Edit goal") { editOpen = true }
                 }
+            } else if case .failed = goalState {
+                SectionReadError(message: "Couldn't load the weight goal.") { refresh += 1 }
+            } else if goalState.isLoading {
+                MutedText("Loading…")
             } else {
                 MutedText("Set a target weight — progress, a sustainable pace, and a daily calorie hint.")
                 if editable {
@@ -265,11 +269,14 @@ struct WeightGoalSection: View {
                         .disabled(latestKg == nil)
                 }
             }
+            if case .failed = latestState {
+                SectionReadError(message: "Couldn't load the latest weight.") { refresh += 1 }
+            }
         }
         .loadTask(id: "\(memberId)|\(refresh)", into: $goalState) {
             try await repo.api.weightGoal(familyId, memberId)
         }
-        .loadTask(id: ("\(memberId)|wg-latest") + "|\(displayZone().identifier)", into: $latestState) {
+        .loadTask(id: "\(memberId)|\(refresh)|wg-latest|\(displayZone().identifier)", into: $latestState) {
             try await repo.api.measurements(
                 familyId,
                 memberId: memberId,
@@ -397,7 +404,7 @@ private struct EditWeightGoalDialog: View {
     private var valid: Bool { (parseNumber(target) ?? 0) > 0 }
 
     var body: some View {
-        DialogSheet(title: "Weight goal", valid: valid, busy: submit.saving, error: submit.error, onDismiss: onDismiss, onSave: save) {
+        DialogSheet(title: "Weight goal", valid: valid, edit: submit, onDismiss: onDismiss, onSaved: onSaved, onSave: save) {
             DecimalField("Target weight", text: $target, error: !target.isBlank && parseNumber(target) == nil ? "Enter a number." : nil) { _, _ in }
             ChipRow(options: [("kg", "kg"), ("lb", "lb")], selected: unit) { unit = $0 }
             DateField("Target date (optional)", value: targetDate) { targetDate = $0 }
@@ -420,18 +427,23 @@ private struct EditWeightGoalDialog: View {
         sendEdit($submit, failure: "Could not save the weight goal.", {
             _ = try await repo.api.setWeightGoal(familyId, memberId, body)
             // One target concept: the weight chart's reference line is MetricRange.target.
-            _ = try await repo.api.setMetricRange(
-                familyId,
-                MetricRangeUpsert(
-                    member_id: memberId,
-                    metric_type: "weight",
-                    custom_metric: nil,
-                    unit: unit,
-                    low: nil,
-                    high: nil,
-                    target: tgt
+            do {
+                _ = try await repo.api.setMetricRange(
+                    familyId,
+                    MetricRangeUpsert(
+                        member_id: memberId,
+                        metric_type: "weight",
+                        custom_metric: nil,
+                        unit: unit,
+                        low: nil,
+                        high: nil,
+                        target: tgt
+                    )
                 )
-            )
+            } catch {
+                // Name the half that landed. TWIN: Android LifestyleSections.kt.
+                throw PartialWriteRefusal(message: "Goal saved, but the chart target wasn't set. Save again to retry it.")
+            }
         }, onSaved: onSaved)
     }
 }

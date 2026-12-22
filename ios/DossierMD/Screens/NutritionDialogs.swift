@@ -186,7 +186,7 @@ struct NutritionTargetsDialog: View {
     var imperial: Bool = false
     let onDismiss: () -> Void
     let onSave: @MainActor (NutritionGoalUpdate) async throws -> Void
-    /// The save landed: the host closes the sheet and reads again.
+    /// The host closes the sheet and reads again.
     let onSaved: @MainActor () -> Void
 
     @State private var tab: Int
@@ -242,9 +242,9 @@ struct NutritionTargetsDialog: View {
             title: "Daily nutrition targets",
             saveLabel: "Save targets",
             valid: validNumbers,
-            busy: submit.saving,
-            error: submit.error,
+            edit: submit,
             onDismiss: onDismiss,
+            onSaved: onSaved,
             onSave: {
                 guard validNumbers else { return }
                 var targets: [String: Double] = [:]
@@ -305,7 +305,7 @@ struct NutritionTargetsDialog: View {
 struct MealsEditorDialog: View {
     let onDismiss: () -> Void
     let onSave: @MainActor ([String]) async throws -> Void
-    /// The save landed: the host closes the sheet and reads again.
+    /// The host closes the sheet and reads again.
     let onSaved: @MainActor () -> Void
 
     @State private var slots: [String]
@@ -324,9 +324,9 @@ struct MealsEditorDialog: View {
             title: "Meals",
             saveLabel: "Save",
             valid: slots.contains { !$0.isBlank },
-            busy: submit.saving,
-            error: submit.error,
+            edit: submit,
             onDismiss: onDismiss,
+            onSaved: onSaved,
             onSave: {
                 let meals = slots.map { $0.trimmed }.filter { !$0.isEmpty }
                 sendEdit($submit, failure: "Couldn't save meal slots.", { try await onSave(meals) }, onSaved: onSaved)

@@ -28,6 +28,8 @@ struct DialogSheet<Content: View>: View {
     // False disables Cancel without the busy label (an estimate or catalogue write the
     // caller still holds). Swipe dismissal stays the caller's `interactiveDismissDisabled`.
     let dismissEnabled: Bool
+    // Holds the fields as sent while Save stays on offer (an edit sheet, see `init(edit:)`).
+    private var fieldsLocked = false
     let onDismiss: () -> Void
     let onSave: () -> Void
     @ViewBuilder let content: () -> Content
@@ -67,12 +69,24 @@ struct DialogSheet<Content: View>: View {
         self.content = content
     }
 
+    /// An edit sheet sent by `sendEdit`. After a save that may be stored, the fields stay as sent
+    /// (the server acts on some of them once, such as a cause of death), Save sends the same edit
+    /// again, and leaving goes through [onSaved] so the page behind reads again.
+    init(title: String, saveLabel: String = "Save", valid: Bool, edit: CreateSubmit, blockedReason: String? = nil,
+         onDismiss: @escaping () -> Void, onSaved: @escaping () -> Void, onSave: @escaping () -> Void,
+         @ViewBuilder content: @escaping () -> Content) {
+        self.init(title: title, saveLabel: saveLabel, valid: valid, busy: edit.saving, error: edit.error,
+                  blockedReason: blockedReason, unresolved: edit.maybeStored,
+                  onDismiss: edit.maybeStored ? onSaved : onDismiss, onSave: onSave, content: content)
+        fieldsLocked = edit.maybeStored
+    }
+
     var body: some View {
         NavigationStack {
             ScrollView {
                 ContentColumn {
                     VStack(alignment: .leading, spacing: 8) {
-                        content().disabled(editsLocked)
+                        content().disabled(editsLocked || fieldsLocked)
                     }
                     .padding(16)
                 }
@@ -120,7 +134,7 @@ struct DialogSheet<Content: View>: View {
 
 /// One Save of an edit sheet whose write replaces what is stored (sending it twice is the same as
 /// once, so it carries no retry key): a failure leaves the sheet open with its fields and
-/// `submit.error`, and [onSaved] closes it only once the server has answered.
+/// `submit.error`, and [onSaved] (close and read again) runs only once the server has answered.
 /// TWIN: Android ui/FormWriteState.kt `FormWriteState.run`.
 @MainActor func sendEdit(_ submit: Binding<CreateSubmit>, failure: String,
                          _ write: @escaping @MainActor () async throws -> Void,
@@ -128,8 +142,12 @@ struct DialogSheet<Content: View>: View {
     guard submit.wrappedValue.begin() != nil else { return }
     let sent = submit.wrappedValue.attempt
     Task { @MainActor in
-        let refused = await runFormWrite(key: "edit", failure: failure) { _ in try await write() }
-        guard submit.wrappedValue.settle(attempt: sent, error: refused), refused == nil else { return }
+        var maybeStored = false
+        let refused = await runFormWrite(key: "edit", failure: failure,
+            onFailure: { maybeStored = formWriteOutcomeUnknown($0) },
+            failureMessage: { ($0 as? PartialWriteRefusal)?.message ?? formWriteFailureMessage($0, $1) }
+        ) { _ in try await write() }
+        guard submit.wrappedValue.settle(attempt: sent, error: refused, maybeStored: maybeStored), refused == nil else { return }
         onSaved()
     }
 }
