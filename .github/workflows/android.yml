@@ -9,9 +9,9 @@ name: Android
 # second gate, because the pre-merge check would attest something the post-merge alarm no longer
 # runs.
 #
-# `scope_to_changes` keeps the gate affordable. The first job always runs the boundary checks and
-# decides whether the Gradle jobs run at all. Those run in parallel, so the lane takes as long as
-# its slowest job rather than the sum of them (it took ~105 min as one job):
+# ci.yml skips the lane when the pull request touches nothing it reads (scripts/ci_changes.py). The
+# first job checks the sources in seconds. The Gradle jobs then run in parallel, so the lane takes
+# as long as its slowest job rather than the sum of them (it took ~105 min as one job):
 #
 #   * lint      — lintDebug
 #   * assemble  — assembleDebug
@@ -26,14 +26,7 @@ name: Android
 # SHARDS is kept modest: the organisation runs at most 20 jobs at once across every lane.
 
 on:
-  workflow_call:
-    inputs:
-      scope_to_changes:
-        description: >-
-          Do the work only when the pull request touches Android files. Ignored outside
-          pull_request (a push to the default branch always runs in full).
-        type: boolean
-        default: false
+  workflow_call: {}
 
 permissions:
   contents: read
@@ -44,66 +37,10 @@ jobs:
     # This job reads no secrets — keep it that way.
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    outputs:
-      run: ${{ steps.scope.outputs.run }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          # Full history so the scope check can compare against the base.
-          fetch-depth: 0
-      # The extension tree this checkout holds, if any: the public repository runs the core.
-      - name: Load the extension tree
-        run: python3 scripts/load_extension_env.py
-
-      - name: Check decimal input boundary
-        run: python3 scripts/check_decimal_inputs.py
-      - name: Patient date and clock formatting boundary
-        run: python3 scripts/check_patient_formatting.py
-
-      # Always runs: it decides whether the rest of the job does.
-      - name: Decide whether this change can affect Android
-        id: scope
-        env:
-          SCOPED: ${{ inputs.scope_to_changes }}
-          EVENT: ${{ github.event_name }}
-          BASE: ${{ github.base_ref }}
-        run: |
-          set -euo pipefail
-          if [ "$SCOPED" != "true" ] || [ "$EVENT" != "pull_request" ]; then
-            echo "run=true" >> "$GITHUB_OUTPUT"
-            echo "not scoped to changed paths — running in full."
-            exit 0
-          fi
-          # Three-dot: what THIS branch changed, not what the base gained meanwhile. If the base
-          # is somehow unavailable, run in FULL rather than skipping — an unnecessary run costs
-          # minutes, a wrongly-skipped one lets an untested Android change merge.
-          if ! changed=$(git diff --name-only "origin/${BASE}...HEAD" 2>&1); then
-            echo "run=true" >> "$GITHUB_OUTPUT"
-            echo "::warning::could not diff against origin/${BASE} — running in full."
-            exit 0
-          fi
-          # Deliberately generous. `scripts/` is in because check_kotlin_sources.py and
-          # check_android_dtos.py are gates here; `openapi.json` is in because the DTO guard
-          # diffs the hand-written models against it, so a contract change can turn this red
-          # without a single .kt file moving.
-          # A here-string, NOT `printf | grep -q`: under `pipefail` that pipeline reports
-          # FAILURE whenever grep matches early enough to close the pipe while printf is
-          # still writing, so a long file list — the Android pull requests this gate exists
-          # for — took the else branch and skipped. Exactly the inversion the comment above
-          # warns about, and it reported success while testing nothing.
-          if grep -qE '^(android/|scripts/|web/src/|viewer/src/|shared/src/|ios/(DossierMD|DossierMDWidgets|DossierMDWidgetsShared)/|tests/(fixtures/account_format_v1\.json|test_patient_formatting_gate\.py)$|app/data/country_formats\.v1\.json$|openapi\.json|\.github/workflows/android)' <<<"$changed" \
-            || { [ -n "${DM_EXTENSION_DIR:-}" ] && grep -qxF "$DM_EXTENSION_DIR/openapi.json" <<<"$changed"; }; then
-            echo "run=true" >> "$GITHUB_OUTPUT"
-            echo "Android-relevant files changed:"
-            printf '%s\n' "$changed" | grep -E '^(android/|scripts/|web/src/|viewer/src/|shared/src/|ios/(DossierMD|DossierMDWidgets|DossierMDWidgetsShared)/|tests/(fixtures/account_format_v1\.json|test_patient_formatting_gate\.py)$|app/data/country_formats\.v1\.json$|openapi\.json|\.github/workflows/android)'
-          else
-            echo "run=false" >> "$GITHUB_OUTPUT"
-            echo "no Android-relevant files in this pull request — skipping the Gradle jobs."
-            echo "### Android gate: nothing to build" >> "$GITHUB_STEP_SUMMARY"
-            echo "This pull request touches no Android files, so lint/tests/screenshots were skipped." >> "$GITHUB_STEP_SUMMARY"
-          fi
-
       # Fail in seconds (before the ~7-min Gradle build) on a stale package decl, a
       # binary/NUL byte in a .kt file — both compile/grep cleanly but break the build — or
       # platform logging from a tree that SHIPS (src/main, src/release, any flavour; only
@@ -111,18 +48,15 @@ jobs:
       # one: release logcat used to carry a reading value and a readiness score, and it is
       # readable by adb, a shared bug report and a device-management agent.
       - name: Kotlin source sanity (package matches dir, no binary bytes, no shipped logcat)
-        if: steps.scope.outputs.run == 'true'
         run: python3 scripts/check_kotlin_sources.py
       # Guard the shipped hand-written DTOs against silent contract drift: a field the API
       # renamed/removed but the Kotlin DTO still declares would deserialize to null on-device.
       - name: Hand-written Android DTOs match the API contract
-        if: steps.scope.outputs.run == 'true'
         run: python3 scripts/check_android_dtos.py
 
   lint:
     name: Android lint
     needs: android
-    if: needs.android.outputs.run == 'true'
     # This job reads no secrets — keep it that way.
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -163,7 +97,6 @@ jobs:
   assemble:
     name: Android assemble
     needs: android
-    if: needs.android.outputs.run == 'true'
     # This job reads no secrets — keep it that way.
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -191,7 +124,6 @@ jobs:
   test:
     name: Android unit tests (${{ matrix.shard }}/6)
     needs: android
-    if: needs.android.outputs.run == 'true'
     # This job reads no secrets — keep it that way.
     runs-on: ubuntu-latest
     timeout-minutes: 90
