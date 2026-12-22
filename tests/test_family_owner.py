@@ -321,6 +321,7 @@ async def test_operator_demoted_after_the_role_check_is_refused(client, monkeypa
     assert (await _get(Membership, family.ben_membership)).role == Role.member
 
 
+@pytest.mark.security_foundation
 async def test_budget_denies_before_effects(client):
     from tests.test_admin_step_up import _with_store
     from tests.test_cost_admission import ScriptClient

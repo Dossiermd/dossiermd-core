@@ -13,7 +13,7 @@ from app.models.family import Membership, Role
 from app.services import family_owner
 from tests.test_family_owner import _ownerless
 
-pytestmark = [pytest.mark.pg, pytest.mark.asyncio]
+pytestmark = [pytest.mark.pg, pytest.mark.security_foundation, pytest.mark.asyncio]
 
 
 async def test_concurrent_assignments_make_one_owner(pg_client):
