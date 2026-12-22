@@ -208,6 +208,12 @@ REFUSED = {
         {1: PAIR[1], 2: (b"hvc1", SLICE, [*BASE, box(b"auxC", bytes(300))])},
         refs=[(b"auxl", 2, [1])],
     ),
+    "crop of a tiny picture": build(
+        {1: (b"hvc1", SLICE, [*BASE, box(b"clap", *map(u32, (1, 1, 1, 1, 0, 2, 0, 2)))])}
+    ),
+    "text as channel depths": build(
+        {1: (b"hvc1", SLICE, [*BASE, box(b"pixi", bytes(4), bytes([len(SECRET)]), SECRET)])}
+    ),
     "missing primary": build({1: (b"hvc1", SLICE, BASE)}, primary=9),
     "overlay": build(
         {**PAIR, 3: (b"iovl", b"x", BASE[1:])}, primary=3, refs=[(b"dimg", 3, [1, 2])]
@@ -233,6 +239,8 @@ REASONS = {
     "too many pixels": "picture size",
     "no slices": "coded data",
     "truncated unit": "bounds",
+    "crop of a tiny picture": "crop",
+    "text as channel depths": "property",
     "second picture": "coded data",
     "oversized decoder configuration": "decoder configuration",
     "grid of itself": "codec",

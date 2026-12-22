@@ -14,7 +14,7 @@ file passes only when every byte in it is one this module would have written.
 Refused (``ValueError``), never passed on: AVIF and other codecs, image sequences, pictures with
 transparency, crops that keep the hidden pixels in the file, and anything malformed. A crop made
 inside the HEVC stream itself (its conformance window) is not seen: that needs a decoder, and
-photo apps do not crop that way.
+photo apps do not crop that way. The picture size is likewise the one the container declares.
 """
 
 from __future__ import annotations
@@ -275,8 +275,15 @@ def _kept_properties(
     for essential, kind, body in found:
         if kind == b"hvcC":
             body = _decoder_config(body)
-        elif kind == b"pixi" and len(body) == 5 + _uint(body, 4, 1):
-            pass
+        elif kind == b"pixi":
+            channels = body[5:]
+            if (
+                len(channels) != _uint(body, 4, 1)
+                or not 1 <= len(channels) <= 4
+                or max(channels) > 16
+            ):
+                raise ValueError("heif property")
+            body = bytes(4) + body[4:]
         elif kind == b"colr" and len(body) > _MAX_PROFILE_BYTES:
             raise ValueError("heif property size")
         elif kind == b"colr" and (
@@ -286,6 +293,8 @@ def _kept_properties(
         elif _PROPERTY_SIZES.get(kind) == len(body):
             if kind in (b"irot", b"imir"):
                 body = bytes([body[0] & (3 if kind == b"irot" else 1)])
+            elif kind == b"ispe":
+                body = bytes(4) + body[4:]
         elif essential or kind in _PROPERTY_SIZES:
             raise ValueError("heif property")
         else:
@@ -308,12 +317,13 @@ def _size(item: _Item) -> tuple[int, int]:
 
 def _check_crop(item: _Item) -> None:
     """A crop (``clap``) leaves the hidden pixels in the file. Only the few rows and columns an
-    encoder adds to reach its block size may be hidden; a real crop is refused."""
+    encoder adds to reach its block size may be hidden, and less than is shown; a real crop is
+    refused."""
     for _, kind, body in item.properties:
         if kind == b"clap":
             for full, at in zip(_size(item), (0, 8), strict=True):
                 shown, unit = _uint(body, at, 4), _uint(body, at + 4, 4)
-                if not unit or not (full - 64) * unit < shown <= full * unit:
+                if not unit or not max(full - 64, full / 2) * unit < shown <= full * unit:
                     raise ValueError("heif crop")
 
 
