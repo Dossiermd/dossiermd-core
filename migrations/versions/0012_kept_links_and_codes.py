@@ -3,8 +3,8 @@
 ``invitations.previous_*`` and ``email_challenges.previous_*`` hold the hashes of the link and
 code a resend replaced, with their original expiry.
 
-Revision ID: 0013_kept_links_and_codes
-Revises: 0009_recovery_escrow_stale
+Revision ID: 0012_kept_links_and_codes
+Revises: 0010_collection_files_left_out
 Create Date: 2026-12-22
 """
 
@@ -12,8 +12,8 @@ from __future__ import annotations
 
 from alembic import op
 
-revision = "0013_kept_links_and_codes"
-down_revision = "0009_recovery_escrow_stale"
+revision = "0012_kept_links_and_codes"
+down_revision = "0010_collection_files_left_out"
 branch_labels = None
 depends_on = None
 
