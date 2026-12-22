@@ -41,6 +41,8 @@ from app.schemas import (
 )
 from app.services.cycle import (
     DEFAULT_LIST_LIMIT,
+    UNCHECKED,
+    CycleDayConflictError,
     list_cycle_logs,
     log_cycle_day,
     merge_cycle_day,
@@ -70,6 +72,18 @@ def _out(entry: CycleLog, payload: dict) -> CycleLogOut:
         cervical_mucus=payload.get("cervical_mucus"),
         sexual_activity=payload.get("sexual_activity"),
         exclude_from_processing=entry.exclude_from_processing,
+        updated_at=entry.updated_at,
+    )
+
+
+def _conflict() -> HTTPException:
+    # No medical data in the answer: the client re-reads the day it may open.
+    return HTTPException(
+        status.HTTP_409_CONFLICT,
+        detail={
+            "code": "cycle_day_conflict",
+            "message": "This day changed on another device. Review it before saving.",
+        },
     )
 
 
@@ -117,15 +131,21 @@ async def log_cycle(
     notifications_changed = await has_self_log_reminder_notifications(
         session, family_id, req.member_id, EventType.cycle, {req.logged_on}
     ) and not await satisfied_cycle_days(session, {(req.member_id, req.logged_on)})
-    entry = await log_cycle_day(
-        session,
-        family_id=family_id,
-        member_id=req.member_id,
-        logged_on=req.logged_on,
-        payload=payload,
-        principal=current.principal,
-        exclude_from_processing=req.exclude_from_processing,
-    )
+    # The receipt above is read first, so the replay of a write that already committed is
+    # acknowledged rather than refused against the revision it made itself.
+    try:
+        entry = await log_cycle_day(
+            session,
+            family_id=family_id,
+            member_id=req.member_id,
+            logged_on=req.logged_on,
+            payload=payload,
+            principal=current.principal,
+            expected_updated_at=req.expected_updated_at,
+            exclude_from_processing=req.exclude_from_processing,
+        )
+    except CycleDayConflictError:
+        raise _conflict() from None
     if reservation is not None:
         reservation.resource_id = entry.id
     await session.commit()
@@ -154,19 +174,27 @@ async def patch_cycle(
     notifications_changed = await has_self_log_reminder_notifications(
         session, family_id, req.member_id, EventType.cycle, {req.logged_on}
     ) and not await satisfied_cycle_days(session, {(req.member_id, req.logged_on)})
-    entry, payload = await merge_cycle_day(
-        session,
-        family_id=family_id,
-        member_id=req.member_id,
-        logged_on=req.logged_on,
-        patch=patch,
-        principal=current.principal,
-        exclude_from_processing=(
-            req.exclude_from_processing
-            if "exclude_from_processing" in req.model_fields_set
-            else None
-        ),
-    )
+    try:
+        entry, payload = await merge_cycle_day(
+            session,
+            family_id=family_id,
+            member_id=req.member_id,
+            logged_on=req.logged_on,
+            patch=patch,
+            principal=current.principal,
+            exclude_from_processing=(
+                req.exclude_from_processing
+                if "exclude_from_processing" in req.model_fields_set
+                else None
+            ),
+            expected_updated_at=(
+                req.expected_updated_at
+                if "expected_updated_at" in req.model_fields_set
+                else UNCHECKED
+            ),
+        )
+    except CycleDayConflictError:
+        raise _conflict() from None
     await session.commit()
     await publish_change(redis, family_id, "cycle")
     if notifications_changed:

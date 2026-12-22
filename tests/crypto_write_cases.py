@@ -464,7 +464,9 @@ CYCLE_PAYLOAD = {
 async def write_cycle(session, seed):
     from app.services.cycle import log_cycle_day
 
-    row = await log_cycle_day(session, **_base(seed), logged_on=DAY, payload=CYCLE_PAYLOAD)
+    row = await log_cycle_day(
+        session, **_base(seed), logged_on=DAY, payload=CYCLE_PAYLOAD, expected_updated_at=None
+    )
     return [_cell(row, CYCLE_PAYLOAD)]
 
 

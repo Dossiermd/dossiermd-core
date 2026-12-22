@@ -28,8 +28,9 @@ from app.security.envelope import FamilyCipher
 from app.security.locks import acquire_family_crypto_lock
 from app.security.principal import Principal
 from app.security.tno_metadata import persist_and_mask_member_name
+from app.services.life_dates import drop_impossible_life_dates
 from app.services.quota import PersonActorRequired, admit_person_creation, admit_quota
-from app.services.tree import closure_parent_edges
+from app.services.tree import EdgeGuard, ParentEdge, closure_parent_edges, edges_that_fit
 
 EXPORT_FORMAT = "dossiermd.export.v1"
 
@@ -50,6 +51,25 @@ def member_life_date(member: dict[str, Any], key: str) -> datetime.date | None:
         return datetime.date.fromisoformat(raw)
     except (TypeError, ValueError):
         raise ValueError(f"an imported person has an invalid {key} (expected YYYY-MM-DD)") from None
+
+
+def member_life_dates(
+    member: dict[str, Any], *, keep_impossible: bool = False
+) -> tuple[dict[str, Any], int]:
+    """An imported person's life-date columns, and how many impossible dates (a future birth,
+    a death before birth) were left out. ``keep_impossible``: a move-out's copy replaces the
+    original, so it keeps what was stored."""
+    birth_year = member.get("birth_year")
+    if birth_year is not None and type(birth_year) is not int:
+        raise ValueError("an imported person has an invalid birth_year (expected a year)")
+    dates = {
+        "birth_year": birth_year,
+        "birth_date": member_life_date(member, "birth_date"),
+        "is_deceased": member.get("is_deceased", False),
+        "deceased_on": member_life_date(member, "deceased_on"),
+        "deceased_on_approximate": member.get("deceased_on_approximate", False),
+    }
+    return dates, 0 if keep_impossible else drop_impossible_life_dates(dates)
 
 
 def member_sleep_target(member: dict[str, Any]) -> int | None:
@@ -88,8 +108,7 @@ async def import_tree(
     for m in members:  # validate before admission: a bad file is a 422 that spends nothing
         if not isinstance(m, dict) or not isinstance(m.get("display_name"), str) or "id" not in m:
             raise ValueError("an imported person needs an id and a display_name")
-        member_life_date(m, "birth_date")
-        member_life_date(m, "deceased_on")
+        member_life_dates(m)
     for rel in relationships:
         if (
             not isinstance(rel, dict)
@@ -144,7 +163,10 @@ async def _import_rows(
     include_records: bool,
 ) -> dict[str, int]:
     id_map: dict[str, uuid.UUID] = {}
+    dates_skipped = 0
     for m in members:
+        dates, skipped = member_life_dates(m)
+        dates_skipped += skipped
         member = FamilyMember(
             id=uuid.uuid4(),
             family_id=target_family_id,
@@ -153,11 +175,7 @@ async def _import_rows(
             display_name="" if cipher.strict_versioned else m["display_name"],
             relationship_label=m.get("relationship_label"),
             sex=_enum(BiologicalSex, m.get("sex")),
-            birth_year=m.get("birth_year"),
-            birth_date=member_life_date(m, "birth_date"),
-            is_deceased=m.get("is_deceased", False),
-            deceased_on=member_life_date(m, "deceased_on"),
-            deceased_on_approximate=m.get("deceased_on_approximate", False),
+            **dates,
             blood_type=m.get("blood_type"),
             sleep_target_min=member_sleep_target(m),
             # Imported people are never the importing user's "self".
@@ -168,28 +186,32 @@ async def _import_rows(
         await persist_and_mask_member_name(session, cipher, member, m["display_name"])
         id_map[str(m["id"])] = member.id
 
-    rel_count = 0
-    imported_rels: list[MemberRelationship] = []
+    file_rels: list[MemberRelationship] = []
     for rel in relationships:
         frm, to = id_map.get(str(rel["from_member_id"])), id_map.get(str(rel["to_member_id"]))
         if frm is None or to is None:
             continue  # endpoint wasn't imported; skip dangling edge
-        new_rel = MemberRelationship(
-            family_id=target_family_id,
-            from_member_id=frm,
-            to_member_id=to,
-            relation_type=RelationType(rel["relation_type"]),
-            note=rel.get("note"),
-            half=bool(rel.get("half", False)),
-            biological=bool(rel.get("biological", True)),
+        file_rels.append(
+            MemberRelationship(
+                family_id=target_family_id,
+                from_member_id=frm,
+                to_member_id=to,
+                relation_type=RelationType(rel["relation_type"]),
+                note=rel.get("note"),
+                half=bool(rel.get("half", False)),
+                biological=bool(rel.get("biological", True)),
+            )
         )
-        session.add(new_rel)
-        imported_rels.append(new_rel)
-        rel_count += 1
+    imported_rels, rels_skipped = edges_that_fit(file_rels)
+    session.add_all(imported_rels)
+    rel_count = len(imported_rels)
 
     # Maintain shared parentage (raw inserts bypass create_relationship), so full
     # siblings sit under the same parents — matching live edits and the tree view.
+    guard = EdgeGuard(imported_rels)
     for parent_id, child_id in closure_parent_edges(imported_rels):
+        if guard.add(ParentEdge(parent_id, child_id)):
+            continue
         session.add(
             MemberRelationship(
                 family_id=target_family_id,
@@ -231,4 +253,10 @@ async def _import_rows(
         family_id=target_family_id,
         reason=f"imported {len(id_map)} members / {rel_count} rels / {rec_count} records",
     )
-    return {"members": len(id_map), "relationships": rel_count, "records": rec_count}
+    return {
+        "members": len(id_map),
+        "relationships": rel_count,
+        "records": rec_count,
+        "life_dates_skipped": dates_skipped,
+        "relationships_skipped": rels_skipped,
+    }
