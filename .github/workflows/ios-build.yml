@@ -37,7 +37,7 @@ jobs:
   build:
     name: xcodegen + simulator build (no signing)
     runs-on: macos-15
-    timeout-minutes: 120 # 10x-billed minutes — never let a hang burn hours
+    timeout-minutes: 45 # 10x-billed minutes — never let a hang burn hours
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -106,11 +106,8 @@ jobs:
             -destination "platform=iOS Simulator,id=$SIMULATOR_UDID" \
             -destination-timeout 90 \
             -parallel-testing-enabled NO \
-            -only-testing:DossierMDTests/FileSavePathsTests \
-            -only-testing:DossierMDTests/HubPresentationTests \
-            -only-testing:DossierMDTests/LabPanelClearingTests \
-            -only-testing:DossierMDTests/NutrientInterpretationUiTests \
-            -only-testing:DossierMDTests/StarterNavigationTests \
+            -only-testing:DossierMDTests/RecordExplanationTests \
+            -only-testing:DossierMDTests/GuidedRecordExplanationLayoutTests \
             -resultBundlePath RecordExplanationTests.xcresult \
             CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER= \
             2>&1 | tee record-explanation-tests.log | tail -60
