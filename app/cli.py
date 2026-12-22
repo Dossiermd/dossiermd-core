@@ -1504,7 +1504,7 @@ async def _backfill_rollups(args: argparse.Namespace) -> None:
     import datetime as _dt
 
     from app.config import get_settings
-    from app.services.measurement import backfill_rollups, families_needing_rollups
+    from app.services.measurement import backfill_rollups, families_needing_rollups, rollup_coverage
 
     settings = get_settings()
     async with SessionLocal() as session:
@@ -1525,60 +1525,13 @@ async def _backfill_rollups(args: argparse.Namespace) -> None:
                 Principal.worker("rollup-backfill"),
                 since=since,
                 pace_ms=pace,
+                resume_paused=bool(args.family),
             )
             await session.commit()
-        results.append({"family": str(fid), "days": days})
+            complete = (await rollup_coverage(session, fid))["complete"]
+        results.append({"family": str(fid), "days": days, "complete": complete})
     print(json.dumps({"families": len(family_ids), "results": results}, indent=2))
-
-
-def _canonical_batch_size(value: str) -> int:
-    try:
-        size = int(value)
-    except ValueError:
-        raise argparse.ArgumentTypeError("batch size must be between 1 and 500") from None
-    if not 1 <= size <= 500:
-        raise argparse.ArgumentTypeError("batch size must be between 1 and 500")
-    return size
-
-
-async def _backfill_measurement_canonical(args: argparse.Namespace) -> None:
-    from app.services.measurement_canonical_repair import (
-        backfill_measurement_canonical,
-        canonical_repair_candidates,
-    )
-
-    after = None
-    results = []
-    while True:
-        if args.family is not None:
-            family_ids = [args.family]
-        else:
-            async with SessionLocal() as discovery:
-                family_ids = await canonical_repair_candidates(discovery, after=after, limit=50)
-        if not family_ids:
-            break
-        for fid in family_ids:
-            async with SessionLocal() as session:
-                results.append(
-                    await backfill_measurement_canonical(
-                        session,
-                        fid,
-                        _OPERATOR,
-                        batch_size=args.batch_size,
-                        resume_paused=args.family is not None,
-                    )
-                )
-        if args.family is not None:
-            break
-        after = family_ids[-1]
-    print(json.dumps({"families": len(results), "results": results}, indent=2))
-    if any(
-        result["phase"] != "complete"
-        or result["busy"]
-        or result["pending_rows"]
-        or result["pending_chunks"]
-        for result in results
-    ):
+    if not all(r["complete"] for r in results):
         raise SystemExit(1)
 
 
@@ -2210,7 +2163,10 @@ def build_parser() -> argparse.ArgumentParser:
         help="rebuild the measurement rollup cache (after a restore/import, or a payload "
         "version bump). Resumable and paced; safe to re-run.",
     )
-    p_rollups.add_argument("--family", help="limit to one unit (default: all needing a rebuild)")
+    p_rollups.add_argument(
+        "--family",
+        help="limit to one unit, including a paused rebuild (default: all needing a rebuild)",
+    )
     p_rollups.add_argument("--since", help="resume from this date (YYYY-MM-DD)")
     p_rollups.add_argument(
         "--pace-ms", type=int, dest="pace_ms", help="sleep between windows (default from config)"
@@ -2218,15 +2174,6 @@ def build_parser() -> argparse.ArgumentParser:
     p_rollups.add_argument(
         "--max-families", type=int, dest="max_families", help="cap families per run"
     )
-
-    p_canonical = sub.add_parser(
-        "backfill-measurement-canonical",
-        help="repair canonical measurements and rebuild rollups",
-    )
-    p_canonical.add_argument(
-        "--family", type=uuid.UUID, help="retry one unit, including paused repair"
-    )
-    p_canonical.add_argument("--batch-size", type=_canonical_batch_size, default=500)
 
     p_catalog = sub.add_parser(
         "backfill-condition-catalog",
@@ -2450,12 +2397,6 @@ def _dispatch(args: argparse.Namespace) -> None:
         asyncio.run(_backfill_sleep_semantics(args))
     elif args.command == "backfill-rollups":
         asyncio.run(_backfill_rollups(args))
-    elif args.command == "backfill-measurement-canonical":
-        try:
-            asyncio.run(_backfill_measurement_canonical(args))
-        except Exception:  # noqa: BLE001 — SQL parameters and exception text can contain PHI
-            print("error: measurement canonical backfill failed", file=sys.stderr)
-            raise SystemExit(1) from None
     elif args.command == "backfill-condition-catalog":
         try:
             asyncio.run(_backfill_condition_catalog(args))
