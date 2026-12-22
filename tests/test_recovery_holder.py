@@ -496,12 +496,37 @@ async def test_rotate_cli_drains_holder_notices_and_explains_recovery(
     monkeypatch.setattr(cli, "SessionLocal", db.SessionLocal)
     monkeypatch.setattr(cli, "drain_spawned_emails", drain)
     capsys.readouterr()
-    await cli._rotate_dek(cli.build_parser().parse_args(["rotate-dek", "--family", family_id]))
+    shown_first = []
+
+    async def purge(_session):
+        # The clean-up can be slow or be killed: the new phrase is already on the screen.
+        shown_first.append(json.loads(capsys.readouterr().out)["new_recovery_phrase"])
+
+    with monkeypatch.context() as during_purge:
+        during_purge.setattr("app.security.rotation.purge_rotation_blobs", purge)
+        await cli._rotate_dek(cli.build_parser().parse_args(["rotate-dek", "--family", family_id]))
+    assert len(shown_first[0].split()) == 24
     assert {m["to"] for m in sent} == {"holder@example.com", "other@example.com"}
     output = capsys.readouterr()
-    assert json.loads(output.out)["family"] == family_id
+    assert output.out == ""  # nothing after the phrase but the notice
     assert "Settings → Security" in output.err
     assert "still restores backups" in output.err
+
+    # A terminal that closed during the rotation can't show the phrase, but the files under the
+    # old key are still deleted: nothing else knows where they are.
+    cleaned = []
+
+    async def cleaned_up(session):
+        cleaned.append(session)
+
+    def closed(*_args, **_kwargs):
+        raise BrokenPipeError
+
+    monkeypatch.setattr("app.security.rotation.purge_rotation_blobs", cleaned_up)
+    monkeypatch.setattr(cli, "print", closed, raising=False)
+    with pytest.raises(BrokenPipeError):
+        await cli._rotate_dek(cli.build_parser().parse_args(["rotate-dek", "--family", family_id]))
+    assert len(cleaned) == 1
 
 
 @pytest.mark.asyncio
