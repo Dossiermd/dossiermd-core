@@ -47,6 +47,10 @@ const val SIGNUP_REPLACED =
 /** Shown under the password after a code step refused it. Byte-identical to web. */
 const val SIGNUP_RESTART_HINT = "Choose a different password, then restart signup to get a new code."
 
+/** After the recovery phrase of an account this device could not keep signed in. TWIN: iOS
+ *  Screens/SignUpScreen.swift `SIGNUP_SIGN_IN_AFTER`. */
+const val SIGNUP_SIGN_IN_AFTER = "Your account was created. Sign in to continue."
+
 /**
  * What a refused sign-up says, and whether the code step is over. Read from DossierMD's own
  * refusal by `detail.code`, never by its words. TWIN: web pages/RegisterPage.tsx (the code step's
@@ -156,6 +160,18 @@ internal fun SignUpScreen(vm: MainViewModel, onClose: () -> Unit) {
         error = failure.message
     }
 
+    // A refused finish, read from the view model so it is shown after a rotation too.
+    LaunchedEffect(vm.signupFinishFailure) {
+        val failure = vm.signupFinishFailure ?: return@LaunchedEffect
+        vm.signupFinishFailure = null
+        if (failure.step.needsCode) {
+            if (!retries.record("confirm", failure.error)) apply(signUpFailure(failure.error, atCodeStep = true))
+        } else {
+            failure.step.wipe()
+            if (!retries.record("register", failure.error)) apply(signUpFailure(failure.error, atCodeStep = false))
+        }
+    }
+
     vm.signupDone?.let { outcome ->
         RecoveryPhraseResultDialog(phrase = outcome.recoveryPhrase, title = "Save your recovery phrase", onAcknowledged = {
             vm.signedUp(outcome)
@@ -172,26 +188,12 @@ internal fun SignUpScreen(vm: MainViewModel, onClose: () -> Unit) {
                 enabled = !busy, keyboardType = KeyboardType.Number, modifier = Modifier.fillMaxWidth().testTag("signup.code"))
             error?.let { ErrorLine(it) }
             Button(
-                enabled = !busy && isCompleteCode(code) && retries.canRetry("confirm", retryNow),
+                enabled = !busy && !vm.signupFinishing && isCompleteCode(code) && retries.canRetry("confirm", retryNow),
                 onClick = {
-                    busy = true
                     error = null
-                    scope.launch {
-                        try {
-                            // No deadline here: once the finish is accepted the phrase must come
-                            // back, and the request has its own network timeouts.
-                            val outcome = vm.repo.finishSignup(step, code)
-                            retries.clear("confirm")
-                            vm.signupPending = null
-                            vm.signupDone = outcome
-                        } catch (e: kotlinx.coroutines.CancellationException) {
-                            throw e
-                        } catch (e: Exception) {
-                            if (!retries.record("confirm", e)) apply(signUpFailure(e, atCodeStep = true))
-                        } finally {
-                            busy = false
-                        }
-                    }
+                    // No deadline here: once the finish is accepted the phrase must come back, and
+                    // the request has its own network timeouts.
+                    vm.finishSignup(step, code)
                 },
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("signup.confirm"),
                 shape = RoundedCornerShape(12.dp),
@@ -212,7 +214,7 @@ internal fun SignUpScreen(vm: MainViewModel, onClose: () -> Unit) {
                     }
                 }
             }) { Text(if (resent) "Sent." else RESEND_COPY) }
-            TextButton(enabled = !busy, onClick = ::back) { Text("Use a different email") }
+            TextButton(enabled = !busy && !vm.signupFinishing, onClick = ::back) { Text("Use a different email") }
             return@DossierScreen
         }
 
@@ -254,7 +256,7 @@ internal fun SignUpScreen(vm: MainViewModel, onClose: () -> Unit) {
                 val ready = name.isNotBlank() && space.isNotBlank() && country.isNotBlank() && email.isNotBlank() &&
                     password.isNotEmpty() && acceptance != null
                 Button(
-                    enabled = ready && !busy && retries.canRetry("register", retryNow),
+                    enabled = ready && !busy && !vm.signupFinishing && retries.canRetry("register", retryNow),
                     onClick = {
                         val accepted = acceptance ?: return@Button
                         busy = true
@@ -270,11 +272,7 @@ internal fun SignUpScreen(vm: MainViewModel, onClose: () -> Unit) {
                                 if (started.needsCode) {
                                     vm.signupPending = started
                                 } else {
-                                    try {
-                                        vm.signupDone = vm.repo.finishSignup(started, emailCode = null)
-                                    } finally {
-                                        started.wipe()
-                                    }
+                                    vm.finishSignup(started, emailCode = null)
                                 }
                             } catch (e: kotlinx.coroutines.CancellationException) {
                                 throw e
@@ -295,7 +293,7 @@ internal fun SignUpScreen(vm: MainViewModel, onClose: () -> Unit) {
                 ) { Text(retries.label("register", if (restartHint) "Restart signup" else "Create account", retryNow)) }
             }
         }
-        TextButton(enabled = !busy, onClick = onClose, modifier = Modifier.fillMaxWidth()) { Text("Already have an account? Sign in") }
+        TextButton(enabled = !busy && !vm.signupFinishing, onClick = onClose, modifier = Modifier.fillMaxWidth()) { Text("Already have an account? Sign in") }
     }
 }
 

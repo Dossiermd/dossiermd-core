@@ -10,7 +10,7 @@ not in a public issue. What to include and what happens next:
 ## Key hierarchy (envelope encryption)
 
 ```
-KMS master key                 (never in DB; local backend = DM_MASTER_KEY, prod = HSM/Vault/KMS)
+KMS master key                 (never in DB; local backend = DM_MASTER_KEY, prod = the key service)
     │  wraps                                    Recovery code (shown once, user-held)
     ▼                                               │  derives (Argon2id) + wraps
 per-family Data-Encryption Key (DEK) <──────────────┘
@@ -1768,7 +1768,8 @@ GitHub issues, which are the source of truth.
   whether or not the address is taken; an account is created, or its new sign-in address
   applied, only after a 6-digit code or emailed link proves the inbox
   (`app/services/email_verification.py`; codes stored as an HMAC keyed off the JWT secret,
-  links as SHA-256). Taken change targets still get a pending challenge, whose code is
+  links as SHA-256). A resend keeps the replaced code and link until the mail server accepts
+  the new ones, never past their own 30 minutes and on one shared attempt count. Taken change targets still get a pending challenge, whose code is
   never sent, so `/me.pending_email` cannot reveal account existence. Completed address
   changes freeze the complete sorted family set before challenge/user/membership writes,
   revoke PATs, invalidate sessions and clear/audit pending elevations in every family;
