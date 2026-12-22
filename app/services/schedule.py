@@ -577,7 +577,7 @@ async def create_event(
     return event
 
 
-_TNO_EVENT_META_PREFIX = "\x00tno:"
+TNO_EVENT_META_PREFIX = "\x00tno:"
 
 
 def _encrypt_into(
@@ -594,7 +594,7 @@ def _encrypt_into(
     priv = bool(event.exclude_from_processing)
     title_payload = content.title
     if cipher.strict_versioned and (raw_custom_metric or raw_questionnaire_key):
-        title_payload = _TNO_EVENT_META_PREFIX + json.dumps(
+        title_payload = TNO_EVENT_META_PREFIX + json.dumps(
             {"t": content.title, "cm": raw_custom_metric, "qk": raw_questionnaire_key}
         )
     event.title_ciphertext = cipher.encrypt_str(
@@ -620,8 +620,8 @@ def decrypt_event(cipher: FamilyCipher, event: CalendarEvent) -> EventContent:
     raw_title = cipher.decrypt_str(
         event.title_ciphertext, context=event.aad_context("title_ciphertext")
     )
-    if raw_title.startswith(_TNO_EVENT_META_PREFIX):
-        meta = json.loads(raw_title[len(_TNO_EVENT_META_PREFIX) :])
+    if raw_title.startswith(TNO_EVENT_META_PREFIX):
+        meta = json.loads(raw_title[len(TNO_EVENT_META_PREFIX) :])
         title = str(meta.get("t", ""))
         if meta.get("cm") is not None:
             set_committed_value(event, "custom_metric", str(meta["cm"]))
