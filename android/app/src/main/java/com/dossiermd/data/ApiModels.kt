@@ -2956,6 +2956,7 @@ data class SleepEntryOut(
     val duration_basis: String? = null,
     val in_bed_min: Double? = null,
     val legacy_duration_min: Double? = null,
+    val synced_night_of: String? = null, // the vendor's date of a synced night that was moved
 )
 
 data class SleepEntryCreate(
@@ -2974,6 +2975,7 @@ data class SleepEntryCreate(
     val source: String = "manual",
     val source_app: String? = null,
     val duration_basis: String? = null,
+    val synced_night_of: String? = null,
 )
 
 // Edit a logged night in place (PATCH). No member_id — a night can't change person. Gson omits
@@ -4145,6 +4147,9 @@ data class SupplementOut(
     // The server's supply projection; null when the
     // item does not track supply, from an older server, and in snapshots cached before it existed.
     val supply: SupplyOut? = null,
+    // The first day the current schedule set the doses (YYYY-MM-DD); null = since the start.
+    // Adherence leaves earlier days out, because an older schedule set their doses.
+    val schedule_from: String? = null,
 )
 
 /**

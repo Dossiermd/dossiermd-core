@@ -403,6 +403,13 @@ fun VoiceDraft.measurementProblem(): String? =
     if (kind != "measurement" || metricType.isEmpty()) null
     else measurementDraftError(metricType, value, if (isBp) value2 else null, unit)?.message
 
+/** Blank means the usual dose. TWIN: web voiceDraft.doseAmountProblem ↔ iOS VoiceCard.doseAmountProblem. */
+fun VoiceDraft.doseAmountProblem(): String? {
+    if (doseAmount.isBlank()) return null
+    val amount = parseNumber(doseAmount) ?: return DECIMAL_HINT
+    return if (amount <= 0) "Enter a positive amount." else null
+}
+
 /** Whether the row has everything its kind needs. An unknown row is never loggable. */
 fun VoiceDraft.valid(): Boolean = when (kind) {
     "supplement" -> supplementId != null || supplementName.isNotBlank()
@@ -415,7 +422,7 @@ fun VoiceDraft.valid(): Boolean = when (kind) {
     }
     "water" -> (parseNumber(value) ?: 0.0) > 0
     "sleep" -> voiceSleepMinutes(hours, minutes) != null && nightOf.isNotBlank()
-    "dose" -> doseName.isNotBlank() && (doseAmount.isBlank() || parseNumber(doseAmount) != null)
+    "dose" -> doseName.isNotBlank() && doseAmountProblem() == null
     "journal" -> mood != null || journalText.isNotBlank() || tags.isNotEmpty()
     "symptom" -> symptomKind.isNotBlank()
     "food" -> foodItems.isNotEmpty() && foodItems.all { it.nutrients != null && it.name.isNotBlank() && (parseNumber(it.quantity) ?: 0.0) > 0 && (it.kcal.isBlank() || parseNumber(it.kcal) != null) }

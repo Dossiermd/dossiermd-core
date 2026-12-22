@@ -552,9 +552,10 @@ import XCTest
             RecoveryURLProtocol.route("/condition-catalog", .init(body: #"{"concepts":[]}"#))
             shell.go(route)
             try await shell.activate(action)
-            let before = RecoveryURLProtocol.count("/condition-catalog")
             try await shell.edit("Title", value: "asthma")
-            try await waitUntil { RecoveryURLProtocol.count("/condition-catalog") == before + 1 }
+            try await waitUntil {
+                shell.requests.filter { $0.url?.path.hasSuffix("/condition-catalog") == true && $0.url?.query?.contains("asthma") == true }.count == 1
+            }
             XCTAssertFalse(shell.requests.contains { $0.httpMethod == "POST" })
         }
     }
@@ -1055,6 +1056,8 @@ import XCTest
         let shell = try await SettingsShellHarness.open(usageCase: "solo", hidden: ["labs"])
         defer { shell.close() }
         guard case .LoggedIn(let session) = shell.vm.auth else { return XCTFail("No accepted session") }
+        // The shell's own background read would take the first of the two ordered answers below.
+        shell.vm.onAppBackgrounded(); OfflineState.shared.markOnline()
         var restored = session.me; restored.hidden_features = []
         RecoveryURLProtocol.route("/me", .init(body: String(decoding: try JSONEncoder().encode(session.me), as: UTF8.self)),
             .init(body: String(decoding: try JSONEncoder().encode(restored), as: UTF8.self)))

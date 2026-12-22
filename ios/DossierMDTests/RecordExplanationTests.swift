@@ -662,7 +662,9 @@ final class RecordExplanationTests: XCTestCase {
         let api = ApiService(tokens: TokenStore(), session: session, baseURL: { URL(string: "https://fixture.invalid/")! })
         let repo = DossierMDRepository(api: api, tokens: TokenStore())
         let id = UUID().uuidString
-        let document = DocumentOut(id: id, member_id: "member", filename: "synthetic.txt", content_type: "text/plain", document_type: "note")
+        var stored = DocumentOut(id: id, member_id: "member", filename: "synthetic.txt", content_type: "text/plain", document_type: "note")
+        stored.scan_status = "clean" // only a scanned file may be opened
+        let document = stored
         let content = Data("Synthetic original content after recovery".utf8)
         ExplanationURLProtocol.respond = { request in
             if request.url!.path.hasSuffix("/content") { return (503, Data("unavailable".utf8)) }

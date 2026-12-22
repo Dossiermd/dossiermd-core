@@ -620,7 +620,7 @@ private struct VoiceRowEditor: View {
         case "dose":
             Field("Name", text: $row.doseName)
             HStack(alignment: .top, spacing: 8) {
-                DecimalField("Amount", text: $row.doseAmount, error: row.doseAmount.trimmed.isEmpty || parseNumber(row.doseAmount) != nil ? nil : DECIMAL_HINT) { _, _ in }
+                DecimalField("Amount", text: $row.doseAmount, error: row.doseAmountProblem()) { _, _ in }
                 Field("Unit", text: $row.doseUnit)
             }
         case "journal":

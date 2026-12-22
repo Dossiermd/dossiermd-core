@@ -1716,7 +1716,8 @@ class VoiceApplyRequest(BaseModel):
     night_of: datetime.date | None = None
     dose_kind: str | None = Field(default=None, max_length=20)
     dose_name: str | None = Field(default=None, max_length=120)
-    dose_amount: float | None = None
+    # The same rule as ``DoseLogCreate.amount``.
+    dose_amount: float | None = Field(default=None, gt=0, allow_inf_nan=False)
     dose_unit: str | None = Field(default=None, max_length=20)
     taken_on: datetime.date | None = None
     notes: str | None = Field(default=None, max_length=500)
@@ -4764,7 +4765,8 @@ class DoseLogCreate(BaseModel):
 
     member_id: uuid.UUID
     name: str = Field(min_length=1, max_length=120)
-    amount: float | None = None
+    # Blank means the usual dose, never zero.
+    amount: float | None = Field(default=None, gt=0, allow_inf_nan=False)
     unit: str | None = Field(default=None, max_length=20)
     kind: str = Field(default="other", max_length=20)  # insulin | medication | other
     notes: str | None = Field(default=None, max_length=1000)
@@ -5172,6 +5174,8 @@ class SleepNightConflictResponse(BaseModel):
 class SleepEntryCreate(BaseModel):
     member_id: uuid.UUID
     night_of: datetime.date  # the date you woke up
+    # Undo of a synced night that was moved: its ``SleepEntryOut.synced_night_of``.
+    synced_night_of: datetime.date | None = None
     sleep_start: datetime.datetime | None = None
     sleep_end: datetime.datetime | None = None
     duration_min: float | None = Field(default=None, gt=0, le=1440, allow_inf_nan=False)
@@ -5219,6 +5223,8 @@ class SleepEntryOut(BaseModel):
     id: uuid.UUID
     member_id: uuid.UUID
     night_of: datetime.date
+    # The vendor's own date of a synced night the person moved to another one, else null.
+    synced_night_of: datetime.date | None = None
     source: ObservationSource
     source_app: str | None = Field(default=None, max_length=120)
     sleep_start: datetime.datetime | None
@@ -6541,7 +6547,8 @@ class SupplementOutBase(BaseModel):
     # Derived (Tier-0). taken_today = today's target met; doses_today = #logged today;
     # target_per_day = doses per dose day (len(slots)); null for as_needed.
     # due_today = today is a dose day. adherence_30d = doses taken / doses expected over the
-    # days the supplement was active in the last 30 (schedule-aware). Its NULL means TWO
+    # days the supplement was active in the last 30 (schedule-aware; compute_adherence names the
+    # days left out). Its NULL means TWO
     # different things and a client must never collapse them: as_needed (no schedule to be
     # adherent to) OR a scheduled regimen with too little history to score yet
     # (compute_adherence's _MIN_ACTIVE_DAYS / _MIN_EXPECTED_DOSES). A medication added today
@@ -6564,6 +6571,9 @@ class SupplementOutBase(BaseModel):
 class SupplementOut(SupplementOutBase):
     # How much is left and when it runs out; null when supply tracking is off.
     supply: SupplyOut | None = None
+    # The first day the current schedule set the doses; null = since the start. Adherence leaves
+    # earlier days out, because an older schedule set their doses.
+    schedule_from: datetime.date | None = None
 
 
 class SupplementIntakeOut(BaseModel):

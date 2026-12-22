@@ -442,6 +442,8 @@ import SwiftUI
     private static var moreTracking: [Spec] { [
         Spec(ids: ["ios:ios/DossierMD/Screens/CycleScreen.swift:CycleScreen:logCycleDay:2"],
             group: "tracking", endpoint: "/cycle-logs", response: marker, responseStatus: 200,
+            // The day editor holds Save until the family's privacy default is known.
+            reads: ["/families/family-1/usage": #"{"members_used":1,"member_seats":10,"storage_used_bytes":0,"storage_quota_bytes":1000000,"preferred_taxonomy":"none","default_private":false}"#],
             fill: [.text("Notes", "Fixture cycle day")], submit: "Save day",
             view: { AnyView(CycleScreen(vm: $0.vm, session: $0.session, preselectMemberId: "m")) }),
         Spec(ids: ["ios:ios/DossierMD/Screens/CycleScreen.swift:createReminder:createEvent:1"],

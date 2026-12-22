@@ -288,6 +288,14 @@ export function draftToAction(d: VoiceDraft, memberName: string, system: UnitSys
   };
 }
 
+/** Blank means the usual dose. TWIN: Android `VoiceDraft.doseAmountProblem` ↔ iOS VoiceCard.swift. */
+export function doseAmountProblem(d: Pick<VoiceDraft, "doseAmount">): string | undefined {
+  if (!d.doseAmount.trim()) return undefined;
+  const amount = parseNumber(d.doseAmount);
+  if (amount === null) return DECIMAL_HINT;
+  return amount <= 0 ? "Enter a positive amount." : undefined;
+}
+
 /** Everything that stops ONE included row from being saved, as short sentences. */
 export function draftProblems(
   d: VoiceDraft,
@@ -334,10 +342,12 @@ export function draftProblems(
       else if (m > 24 * 60) out.push("Sleep can't be longer than 24 hours.");
       break;
     }
-    case "dose":
-      if (d.doseAmount.trim() && numOrNull(d.doseAmount) === null) out.push(DECIMAL_HINT);
+    case "dose": {
+      const problem = doseAmountProblem(d);
+      if (problem) out.push(problem);
       if (!d.doseName.trim()) out.push("Name the dose.");
       break;
+    }
     case "journal":
       if (d.mood == null && !d.journalText.trim() && d.tags.length === 0)
         out.push("Pick a mood or write a note.");

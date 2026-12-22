@@ -40,7 +40,7 @@ final class ErasureChoicesTests: XCTestCase {
         let path = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("DossierMD/Screens/AccountDialogs.swift")
         let source = try String(contentsOf: path, encoding: .utf8)
         XCTAssertTrue(source.contains("guard active else { return }"))
-        XCTAssertTrue(source.contains(#".onDisappear { active = false; password = ""; totpCode = ""; state = CloseAccountChoices() }"#))
+        XCTAssertTrue(source.contains(#".onDisappear { ownerCode.clear(); active = false; password = ""; totpCode = ""; state = CloseAccountChoices() }"#))
     }
 
     func testExactPasswordRequiredRevealsClosurePassword() {

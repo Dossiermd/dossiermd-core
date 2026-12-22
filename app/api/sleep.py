@@ -79,6 +79,7 @@ def _out(entry: SleepEntry, payload: dict) -> SleepEntryOut:
         night_of=entry.night_of,
         source=entry.source,
         source_app=entry.source_app,
+        synced_night_of=entry.synced_night_of,
         sleep_start=_dt("sleep_start"),
         sleep_end=_dt("sleep_end"),
         duration_min=payload.get("duration_min"),
@@ -177,7 +178,9 @@ async def log_sleep(
             },
         )
 
-    payload = req.model_dump(mode="json", exclude={"member_id", "night_of", "source", "source_app"})
+    payload = req.model_dump(
+        mode="json", exclude={"member_id", "night_of", "synced_night_of", "source", "source_app"}
+    )
     try:
         async with open_family_cipher(
             session, family_id, current.principal, reason="record sleep"
@@ -191,6 +194,7 @@ async def log_sleep(
                 principal=current.principal,
                 source=req.source,
                 source_app=req.source_app,
+                synced_night_of=req.synced_night_of,
                 cipher=cipher,
                 origin=(
                     "sensor"

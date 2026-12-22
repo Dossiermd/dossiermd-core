@@ -18,7 +18,7 @@ import json
 import math
 import unicodedata
 import uuid
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any, Literal
 
 from cryptography.exceptions import InvalidTag
@@ -64,9 +64,7 @@ from app.services.catalogue_budget import (
     suggestion_candidate_ids,
 )
 from app.services.dose_schedule import (
-    ScheduleLabelTimeConflict as ScheduleLabelTimeConflict,
-)
-from app.services.dose_schedule import (
+    AVAILABILITY_HORIZON_DAYS,
     adherence_availability,
     derived_frequency,
     effective_schedule,
@@ -78,6 +76,9 @@ from app.services.dose_schedule import (
     reminder_event_specs,
     require_consistent_timing,
     with_anchor,
+)
+from app.services.dose_schedule import (
+    ScheduleLabelTimeConflict as ScheduleLabelTimeConflict,
 )
 from app.services.schedule import EventContent, create_event
 from app.services.supplement_classify import classify_supplement as classify_supplement
@@ -332,6 +333,31 @@ def _active_days(supp: Supplement, today: datetime.date, window: int = _ADHERENC
     return (eff_end - eff_start).days + 1
 
 
+def _in_force(supp: Supplement, spans: Sequence[SupplementSpan], day: datetime.date) -> bool:
+    """Whether ``day`` is inside a recorded period (a pause between two periods expects nothing;
+    an item without period rows has only its dates) and under the current schedule
+    (``Supplement.schedule_from``). TWIN: web/src/lib/supplements.ts, Android
+    ui/RegimenPresentation.kt and iOS Screens/SupplementDialogs.swift ``inForce``."""
+    if supp.schedule_from is not None and day < supp.schedule_from:
+        return False
+    return not spans or any(
+        s.started_on <= day and (s.ended_on is None or day <= s.ended_on) for s in spans
+    )
+
+
+def scored_days(
+    supp: Supplement,
+    spans: Sequence[SupplementSpan],
+    today: datetime.date,
+    window: int = _ADHERENCE_WINDOW,
+) -> list[datetime.date]:
+    """The days of the last ``window`` that adherence is measured on: active days ``_in_force``.
+    TWIN: web/src/lib/supplements.ts and Android ui/RegimenPresentation.kt ``scoredDays``."""
+    first, last = _active_bounds(supp, today, window)
+    days = (first + datetime.timedelta(days=i) for i in range((last - first).days + 1))
+    return [day for day in days if _in_force(supp, spans, day)]
+
+
 def course_complete(supp: Supplement, today: datetime.date) -> bool:
     """A course whose planned end has passed (``SupplementOut.course_complete``). An ongoing
     item never completes."""
@@ -353,35 +379,97 @@ def compute_adherence(
     daily_counts: Mapping[datetime.date, int],
     today: datetime.date,
     *,
+    spans: Sequence[SupplementSpan],
     window: int = _ADHERENCE_WINDOW,
     schedule: DoseSchedule | None = None,
 ) -> float | None:
     """Schedule-aware adherence over the last ``window`` days: doses logged / the sum of
-    ``expected_doses(schedule, day)`` across the days the supplement was actually active
-    (twice-daily needs 2/day for 100%; Mon/Wed/Fri expects nothing on the other days; a new
-    supplement isn't penalised for days before it started). None for as-needed (nothing to be
+    ``expected_doses(schedule, day)`` across ``scored_days`` (twice-daily needs 2/day for 100%;
+    Mon/Wed/Fri expects nothing on the other days; days before the start, in a pause or under an
+    older schedule count on neither side). A dose still due ``today`` is not missed yet, so today
+    expects no more than was taken. None for as-needed (nothing to be
     adherent to), an unknown start, when no dose was expected, or when the regimen has
     not been active long enough for the ratio to mean anything
     (``_MIN_ACTIVE_DAYS``/``_MIN_EXPECTED_DOSES``). ONE definition — used by
     ``list_supplements`` (30-day, per-supplement Out) and the caregiver adherence-drop cron (a
     shorter recent window). Tier-0: reads only SupplementIntake counts + Tier-0 schedule
-    columns, so it never needs the crypto boundary. Dated counts are bounded to the same
-    effective start, end and today as the denominator. ``schedule`` is the effective schedule
-    when the caller already has it (the list derives a pre-0156 row's from its reminder
-    events); else it's derived.
+    columns, so it never needs the crypto boundary. Doses count only on the days the
+    denominator covers. ``spans``: the item's periods (``spans_for``/``spans_by_supplement``).
+    ``schedule`` is the effective schedule when the caller already has it (the list derives a
+    pre-0156 row's from its reminder events); else it's derived.
     TWIN: web/src/lib/supplements.ts adherenceOver (the caller supplies the window)."""
     schedule = schedule or effective_schedule(supp, today=today)
     if schedule.pattern == "as_needed" or supp.started_on is None:
         return None
-    eff_start, eff_end = _active_bounds(supp, today, window)
-    active = max(0, (eff_end - eff_start).days + 1)
-    expected = sum(
-        expected_doses(schedule, eff_start + datetime.timedelta(days=i)) or 0 for i in range(active)
-    )
-    if active < _MIN_ACTIVE_DAYS or expected < _MIN_EXPECTED_DOSES:
+    days = scored_days(supp, spans, today, window)
+    expected = 0
+    for day in days:
+        due = expected_doses(schedule, day) or 0
+        expected += min(due, daily_counts.get(day, 0)) if day == today else due
+    if len(days) < _MIN_ACTIVE_DAYS or expected < _MIN_EXPECTED_DOSES:
         return None
-    intake_count = sum(n for day, n in daily_counts.items() if eff_start <= day <= eff_end)
-    return min(1.0, intake_count / expected)
+    return min(1.0, sum(daily_counts.get(day, 0) for day in days) / expected)
+
+
+def _availability(
+    supp: Supplement,
+    spans: Sequence[SupplementSpan],
+    schedule: DoseSchedule,
+    day: datetime.date,
+    adherence: float | None,
+) -> dict[str, Any] | None:
+    """``adherence_availability`` for a 30-day figure that ``compute_adherence`` already gave or
+    withheld, so the two never disagree: a withheld one is projected from yesterday, because
+    today's doses count only once taken or once the day is over."""
+    if adherence is not None:
+        return {"status": "available"}
+    return adherence_availability(
+        schedule,
+        supp.started_on,
+        supp.ended_on,
+        day - datetime.timedelta(days=1),
+        day - datetime.timedelta(days=_ADHERENCE_WINDOW - 1),
+        counts=lambda on: _in_force(supp, spans, on),
+    )
+
+
+def _record_schedule_change(
+    supp: Supplement,
+    old: DoseSchedule,
+    new: DoseSchedule,
+    day: datetime.date,
+    *,
+    correction: bool,
+) -> None:
+    """Keep ``Supplement.schedule_from`` right after an edit on ``day``: the next day when the new
+    schedule asks for other doses on a day already scored, else unchanged (a new reminder time or
+    label changes no dose). An edit on the item's first day, or a ``correction`` within
+    a day of adding it, applies from the start: the wrong schedule never set a dose. A second
+    edit on the same day is compared with the schedule before the first, so undoing a mistake
+    gives the history back."""
+    if correction or (supp.started_on is not None and supp.started_on >= day):
+        return
+    tomorrow = day + datetime.timedelta(days=1)
+    since = supp.schedule_from
+    if supp.previous_schedule is not None and since == tomorrow:
+        old = DoseSchedule.model_validate(supp.previous_schedule["schedule"])
+        before = supp.previous_schedule["schedule_from"]
+        since = datetime.date.fromisoformat(before) if before else None
+    first = max(
+        supp.started_on or datetime.date.min,
+        since or datetime.date.min,
+        day - datetime.timedelta(days=AVAILABILITY_HORIZON_DAYS),
+    )
+    past = (first + datetime.timedelta(days=i) for i in range((day - first).days + 1))
+    if any(expected_doses(old, on) != expected_doses(new, on) for on in past):
+        supp.schedule_from = tomorrow
+        supp.previous_schedule = {
+            "schedule": old.model_dump(mode="json"),
+            "schedule_from": since.isoformat() if since else None,
+        }
+    else:
+        supp.schedule_from = since
+        supp.previous_schedule = None
 
 
 # The one clock-time check lives with the schedule model; kept under this name for the event-time
@@ -1302,6 +1390,10 @@ async def update_supplement(
     # Read the PREVIOUS active state before the attribute loop below overwrites it — the
     # span history depends on distinguishing "reactivated" from "saved while already active".
     was_active = supp.active
+    if not was_active and not fields.get("active"):
+        # The edit form sends no end for an ongoing item: that says nothing about the day a
+        # stopped one was stopped.
+        fields = {k: v for k, v in fields.items() if k != "ended_on" or v is not None}
     was_live = _live_on(supp, now, today)
     proposed_course = fields.get("is_course", supp.is_course)
     proposed_end = fields.get("ended_on", None if fields.get("active") is True else supp.ended_on)
@@ -1412,6 +1504,25 @@ async def update_supplement(
     # A new client re-sends an unchanged `schedule` on every save: stored, never rebuilt.
     schedule_changed = new_schedule is not None and new_schedule != current_schedule
     if new_schedule is not None:
+        added = supp.created_at
+        added = added if added.tzinfo else added.replace(tzinfo=datetime.UTC)
+        correction = supp.schedule_from is None and (
+            datetime.timedelta(0) <= now - added < datetime.timedelta(days=1)
+        )
+        if correction:
+            # An imported item is new here, but its schedule set real doses: only one created
+            # in the app carries its creation request.
+            async with family_cipher_scope(
+                session, supp.family_id, principal, reason=AUDIT_FIXED_REASON, cipher=cipher
+            ) as scoped:
+                correction = "_creation_request" in decrypt_payload(scoped, supp)
+        _record_schedule_change(
+            supp,
+            current_schedule,
+            new_schedule,
+            schedule_today(new_schedule, now, today),
+            correction=correction,
+        )
         supp.schedule = new_schedule.model_dump(mode="json")
         supp.frequency = derived_frequency(new_schedule)
     # Coding system tracks whether a UNII is set (Tier-0); the code itself is in the payload.
@@ -1433,15 +1544,18 @@ async def update_supplement(
             current_span.ended_on = None
     # Apply an ongoing-course edit to the new period after reactivation. An inactive
     # form may echo this flag; that must not reopen its already recorded stop.
-    if fields.get("is_course") is False:
+    if fields.get("is_course") is False and supp.active:
         supp.ended_on = None
-        if supp.active and current_span is not None:
+        if current_span is not None:
             current_span.ended_on = None
     # Deactivating (active -> False) removes its reminders so they stop nudging for
     # something no longer in the stack (reactivating re-arms them from the schedule, below).
     if fields.get("active") is False:
+        if was_active and "ended_on" not in fields:
+            # A course that already finished keeps its own end.
+            supp.ended_on = min(supp.ended_on or item_day, item_day)
         if current_span is not None and (was_active or "ended_on" in fields):
-            current_span.ended_on = max(fields.get("ended_on") or item_day, current_span.started_on)
+            current_span.ended_on = max(supp.ended_on or item_day, current_span.started_on)
         await clear_reminders(session, supp)
     # A direct edit of the dates adjusts the CURRENT period, never the history.
     if "started_on" in fields:
@@ -1858,16 +1972,11 @@ async def list_supplements(
             counts = daily_counts.get(s.id, {})
             # Schedule-aware adherence (shared with the caregiver cron — one definition), over
             # the same schedule this Out shows, in the window ending on the row's own day.
-            adherence = compute_adherence(s, counts, day, schedule=schedule)
+            spans = spans_of.get(s.id, [])
+            adherence = compute_adherence(s, counts, day, spans=spans, schedule=schedule)
             # Why there is no figure yet: the same schedule, day and 30-day window — pure, no
             # per-row query.
-            availability = adherence_availability(
-                schedule,
-                s.started_on,
-                s.ended_on,
-                day,
-                day - datetime.timedelta(days=_ADHERENCE_WINDOW - 1),
-            )
+            availability = _availability(s, spans, schedule, day, adherence)
             # Doses per dose day; null for as-needed (no daily target to meet).
             target = None if schedule.pattern == "as_needed" else len(schedule.slots)
             doses_today = doses_today_of[s.id]
@@ -1899,7 +2008,7 @@ async def list_supplements(
                     ended_on=s.ended_on,
                     spans=[
                         SupplementSpanOut(started_on=sp.started_on, ended_on=sp.ended_on)
-                        for sp in spans_of.get(s.id, [])
+                        for sp in spans
                     ],
                     **regimen_fields(s, p),
                     taken_today=doses_today >= (target or 1),
@@ -1915,6 +2024,7 @@ async def list_supplements(
                     reminder_times=reminder_times,
                     reminder_event_id=reminder_of.get(s.id),
                     supply=supply_of.get(s.id),
+                    schedule_from=s.schedule_from,
                 )
             )
     await record_audit(

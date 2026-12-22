@@ -459,6 +459,13 @@ extension VoiceDraft {
         return measurementDraftError(metricType, value, isBp ? value2 : nil, unit)?.message
     }
 
+    /// Blank means the usual dose. TWIN: web voiceDraft.doseAmountProblem ↔ Android VoiceDraft.doseAmountProblem.
+    func doseAmountProblem() -> String? {
+        guard blankToNil(doseAmount) != nil else { return nil }
+        guard let amount = parseNumber(doseAmount) else { return DECIMAL_HINT }
+        return amount <= 0 ? "Enter a positive amount." : nil
+    }
+
     /// Whether the row has everything its kind needs. An unknown row is never loggable.
     func valid() -> Bool {
         switch kind {
@@ -474,7 +481,7 @@ extension VoiceDraft {
         case "sleep":
             return voiceSleepMinutes(hours, minutes) != nil && blankToNil(nightOf) != nil
         case "dose":
-            return blankToNil(doseName) != nil && (blankToNil(doseAmount) == nil || parseNumber(doseAmount) != nil)
+            return blankToNil(doseName) != nil && doseAmountProblem() == nil
         case "journal":
             return mood != nil || blankToNil(journalText) != nil || !tags.isEmpty
         case "symptom":

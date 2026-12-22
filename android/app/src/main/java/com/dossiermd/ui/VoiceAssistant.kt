@@ -768,7 +768,7 @@ private fun VoiceRowEditor(
             "dose" -> {
                 VField("Name", row.doseName, enabled = enabled) { onChange(row.copy(doseName = it)) }
                 ReviewFields(LocalDensity.current.fontScale >= 1.6f) { fieldModifier ->
-                    VField("Amount", row.doseAmount, keyboard = KeyboardType.Decimal, modifier = fieldModifier, enabled = enabled) { onChange(row.copy(doseAmount = it)) }
+                    DecimalField(row.doseAmount, "Amount", { raw, _ -> onChange(row.copy(doseAmount = raw)) }, modifier = fieldModifier, enabled = enabled, error = row.doseAmountProblem())
                     VField("Unit", row.doseUnit, keyboard = KeyboardType.Text, modifier = fieldModifier, enabled = enabled) { onChange(row.copy(doseUnit = it)) }
                 }
             }

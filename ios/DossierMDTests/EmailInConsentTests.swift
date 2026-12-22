@@ -90,20 +90,8 @@ final class EmailInConsentTests: XCTestCase {
         return (host, window)
     }
     @MainActor private func elements(_ root: NSObject, _ label: String) -> [NSObject] {
-        var seen = Set<ObjectIdentifier>()
-        var result: [NSObject] = []
-        func find(_ object: NSObject) {
-            guard seen.insert(ObjectIdentifier(object)).inserted else { return }
-            if object.accessibilityLabel == label { result.append(object) }
-            if let view = object as? UIView { view.layoutIfNeeded(); view.subviews.forEach(find) }
-            if let children = object.accessibilityElements { children.compactMap { $0 as? NSObject }.forEach(find) }
-            let count = object.accessibilityElementCount()
-            if count > 0 && count < 500 {
-                for index in 0..<count { if let child = object.accessibilityElement(at: index) as? NSObject { find(child) } }
-            }
-        }
-        find(root)
-        return result
+        if let view = root as? UIView { view.layoutIfNeeded() }
+        return AccessibilityTree.nodes(root).filter { $0.accessibilityLabel == label }
     }
     @MainActor private func button(_ root: NSObject, _ label: String) -> NSObject? {
         elements(root, label).last { $0.accessibilityTraits.contains(.button) }
@@ -172,15 +160,16 @@ final class EmailInConsentTests: XCTestCase {
         }
         XCTAssertEqual(consentControls().count, 1)
         let unchecked = try XCTUnwrap(consentControls().first)
-        XCTAssertEqual(unchecked.accessibilityValue, "Unchecked")
+        // UIKit's value for a SwiftUI Toggle, which VoiceOver speaks as off or on.
+        XCTAssertEqual(unchecked.accessibilityValue, "0")
         XCTAssertGreaterThanOrEqual(unchecked.accessibilityFrame.height, 48)
         XCTAssertGreaterThan(unchecked.accessibilityFrame.width, 600)
         tap(unchecked)
-        try await waitUntil { consentControls().first?.accessibilityValue == "Checked" }
+        try await waitUntil { consentControls().first?.accessibilityValue == "1" }
         XCTAssertEqual(consentControls().count, 1)
         XCTAssertFalse(try XCTUnwrap(button(window, EMAIL_IN_ENABLE_LABEL)).accessibilityTraits.contains(.notEnabled))
         tap(try XCTUnwrap(consentControls().first))
-        try await waitUntil { consentControls().first?.accessibilityValue == "Unchecked" }
+        try await waitUntil { consentControls().first?.accessibilityValue == "0" }
         XCTAssertTrue(try XCTUnwrap(button(window, EMAIL_IN_ENABLE_LABEL)).accessibilityTraits.contains(.notEnabled))
         XCTAssertTrue(posts().isEmpty)
     }
@@ -242,7 +231,7 @@ final class EmailInConsentTests: XCTestCase {
         try await waitUntil { self.button(window, "Get a new address") != nil }
         tap(try XCTUnwrap(button(window, "Get a new address")))
         try await waitUntil { !self.elements(window, "Get a new address?").isEmpty }
-        tap(try XCTUnwrap(button(window, "Get a new address")))
+        XCTAssertTrue(AlertActions.choose("Get a new address"))
         try await waitUntil { self.button(window, EMAIL_IN_ENABLE_LABEL) != nil }
         XCTAssertTrue(try XCTUnwrap(button(window, EMAIL_IN_ENABLE_LABEL)).accessibilityTraits.contains(.notEnabled))
         XCTAssertNil(button(window, "Copy Your address"))
@@ -315,7 +304,7 @@ final class EmailInConsentTests: XCTestCase {
         try await waitUntil { self.button(window, "Get a new address") != nil }
         tap(try XCTUnwrap(button(window, "Get a new address")))
         try await waitUntil { !self.elements(window, "Get a new address?").isEmpty }
-        tap(try XCTUnwrap(button(window, "Get a new address")))
+        XCTAssertTrue(AlertActions.choose("Get a new address"))
         try await waitUntil { !self.elements(window, EMAIL_IN_FORWARDING_CHANGED_NOTE).isEmpty }
         XCTAssertNotNil(button(window, "Copy Your address"))
         XCTAssertEqual(posts().count, 1)
@@ -350,7 +339,9 @@ final class EmailInConsentTests: XCTestCase {
         RecoveryURLProtocol.route("/families/family-1/usage", .init(status: 503))
         RecoveryURLProtocol.route("/families/family-1/inbox/paused/discard", .init(status: 204))
         var done = false
-        let (_, window) = mount(AnyView(InboxItemScreen(repo: fixture.repository, session: try session(receiving: false), itemId: "paused", onDone: { done = true })))
+        let current = try session(receiving: false)
+        let (_, window) = mount(AnyView(InboxItemScreen(repo: fixture.repository, session: current, itemId: "paused", onDone: { done = true })
+            .environment(\.currentFeatureSession, { current })))
         defer { window.isHidden = true }
         try await waitUntil { !self.elements(window, EMAIL_IN_PROCESSING_PAUSED_NOTE).isEmpty }
         for label in ["Reading this email…", "Accept", "Always accept from this sender", "Try again", "File"] {
@@ -362,7 +353,7 @@ final class EmailInConsentTests: XCTestCase {
         XCTAssertEqual(RecoveryURLProtocol.count("/families/family-1/inbox/paused"), reads)
         tap(try XCTUnwrap(button(window, "Discard")))
         try await waitUntil { !self.elements(window, "Discard this email?").isEmpty }
-        tap(try XCTUnwrap(button(window, "Discard")))
+        XCTAssertTrue(AlertActions.choose("Discard"))
         try await waitUntil { done }
         XCTAssertEqual(posts().count, 1)
         XCTAssertTrue(try XCTUnwrap(posts().first?.url?.path).hasSuffix("/paused/discard"))
