@@ -109,10 +109,10 @@ A single JSON document. Restore still accepts it; DossierMD no longer writes it 
 | `encrypted`, `created_at`, `family`, `key` | As in version 2 |
 | `members` | People: `id`, `display_name`, `relationship_label` |
 | `records` | Medical records with their ciphertext fields (`title_ciphertext`, `body_ciphertext`, `details_ciphertext`, `concept_ciphertext`) and date fields |
-| `documents` | Document metadata with `content_ciphertext` inlined as base64 |
+| `documents` | Document metadata with `content_ciphertext` inlined as base64, and review state (`extraction_reviewed_at`, `extraction_review_method`, `extracted_count`) |
 | `record_document_links` | `record_id` and `document_id` pairs |
 
-Version 1 covers only people, records, documents and their links. Files written before scan state was recorded restore as `not_scanned`; `python -m app.cli rescan` queues them for a scan. Files written before record coding was carried restore without codes.
+Version 1 covers only people, records, documents and their links. Files written before review state was carried restore with review open. In either version, a review time with no method restores as `legacy_unknown`, never as an explicit review, a method with no review time restores as no review, and an unknown method is refused. Files written before scan state was recorded restore as `not_scanned`; `python -m app.cli rescan` queues them for a scan. Files written before record coding was carried restore without codes.
 
 ## Portable archive
 

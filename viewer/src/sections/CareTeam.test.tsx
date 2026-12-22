@@ -34,6 +34,19 @@ describe("the care team", () => {
     expect(screen.getByText("Linked to: Asthma")).toBeTruthy();
   });
 
+  it("marks an emergency contact and shows their relationship", () => {
+    deliverFixtureArchive();
+    const [provider] = FIXTURES.care_providers;
+    ingest(["care_providers", 0, { rows: [
+      provider,
+      { ...provider, id: "prov-2", name: "Maya Lee", specialty: null, roles: ["emergency_contact"], contact_relationship: "Daughter" },
+    ] }]);
+    show();
+    expect(screen.getAllByText("Emergency contact")).toHaveLength(1);
+    expect(screen.getByText("Daughter")).toBeTruthy();
+    expect(screen.getByText("Relationship")).toBeTruthy();
+  });
+
   it("says so plainly when the archive holds none", () => {
     deliverFixtureArchive({}, ["care_providers"]);
     show();

@@ -3,6 +3,7 @@ import "@testing-library/jest-dom/vitest";
 import { afterEach, expect, it, vi } from "vitest";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router-dom";
 import { AdminsPage, RESET_DONE } from "./AdminsPage";
 
 const TARGET = "00000000-0000-4000-8000-000000000002";
@@ -113,4 +114,15 @@ it("shows the server's password-policy sentence when a new password is refused",
   await userEvent.type(screen.getByLabelText(/new password/i), "other other other");
   await userEvent.click(screen.getByRole("button", { name: "Save" }));
   expect(await screen.findByText(sentence)).toBeInTheDocument();
+});
+
+it("your own row has no password field and points to Your account", async () => {
+  mocks.api.listAdmins.mockResolvedValue([
+    { ...OTHER, id: "00000000-0000-4000-8000-000000000001", display_name: "Me" },
+  ]);
+  render(<AdminsPage />, { wrapper: MemoryRouter });
+  expect(await screen.findByText("Me")).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: /edit/i }));
+  expect(screen.getByRole("link", { name: "Your account" })).toHaveAttribute("href", "/account");
+  expect(screen.queryByLabelText(/New password/)).not.toBeInTheDocument();
 });

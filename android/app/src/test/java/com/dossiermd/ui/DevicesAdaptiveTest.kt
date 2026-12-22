@@ -98,7 +98,8 @@ class DevicesAdaptiveTest {
             }
             compose.onNodeWithText("Firefox on Linux", substring = true).assertExists()
             compose.onNodeWithText("IP 2001:db8:1:2::7", substring = true).assertExists()
-            compose.onNodeWithText("THIS DEVICE", substring = false).assertExists()
+            // The section label; the row carries the same words as its tag.
+            compose.onNode(hasText("This device", substring = false) and hasClickAction().not()).assertExists()
             currentRow.assert(hasText("This device", substring = false))
             otherRow.assert(hasText("This device", substring = false).not())
             compose.capture("devices-history-phone")

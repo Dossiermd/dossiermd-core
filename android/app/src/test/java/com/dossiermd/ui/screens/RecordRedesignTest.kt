@@ -35,7 +35,7 @@ class RecordRedesignTest {
         val repo = api.repository()
         compose.renderScreen { AllergiesScreen(repo, testSession()) }
         compose.awaitText("Peanuts")
-        compose.shows("EMERGENCY — SEVERE ALLERGIES")
+        compose.shows("Emergency — severe allergies")
         compose.capture("allergies-redesign")
         // The allergy detail is a pushed pane of labelled rows now,
         // not an AlertDialog of raw "severity: severe" strings.

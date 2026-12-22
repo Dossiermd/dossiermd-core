@@ -12,6 +12,9 @@ export const NOTICE_LABELS: Record<string, string> = {
   refresh_reuse: "A reused session was blocked and signed out",
   factor_reset: "Your operator passkey was reset",
   role_change: "Your operator role changed",
+  password_change: "Your operator password was changed",
+  passkey_added: "A passkey was added to your account",
+  passkey_removed: "A passkey was removed from your account",
 };
 
 export function SecurityNotices() {
