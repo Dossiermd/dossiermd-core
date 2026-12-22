@@ -331,7 +331,9 @@ struct LiveSettingsShell: View {
     let shown = shownMenus()
     if !shown.isEmpty { return shown.lazy.compactMap { find($0.children) }.first }
     func walk(_ view: UIView) -> UIAction? {
-        if let button = view as? UIButton, let menu = button.menu, let found = find(menu.children) { return found }
+        // Only a menu a person could open: its button enabled and shown.
+        if let button = view as? UIButton, button.isEnabled, isShown(button),
+           let menu = button.menu, let found = find(menu.children) { return found }
         for child in view.subviews { if let found = walk(child) { return found } }
         return nil
     }

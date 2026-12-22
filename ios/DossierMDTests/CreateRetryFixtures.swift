@@ -611,7 +611,13 @@ enum CreateRetryFixtures {
                 for _ in 0..<100 where driver.completion(spec, context: context, editor: editor) != nil {
                     try await Task.sleep(nanoseconds: 20_000_000)
                 }
-                let early = driver.completion(spec, context: context, editor: editor)
+                var early = driver.completion(spec, context: context, editor: editor)
+                // Once settled it must STAY unfinished while the answer is held: a control that
+                // comes back mid-flight is the double-submit window this check exists for.
+                for _ in 0..<25 where early == nil {
+                    try await Task.sleep(nanoseconds: 20_000_000)
+                    early = driver.completion(spec, context: context, editor: editor)
+                }
                 XCTAssertNil(early, "\(id): cannot finish before ACK")
                 acknowledgement.release()
                 try await driver.wait("actual editor completion after ACK") { driver.finished(spec, context: context, editor: editor) }
