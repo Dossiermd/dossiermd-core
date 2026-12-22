@@ -140,6 +140,58 @@ def test_each_metric_series_is_capped_independently() -> None:
     assert len(bg) <= 40
 
 
+def _bp_series(pairs: list[tuple[float, float | None]]):
+    series = [
+        (
+            _Point(i),
+            MeasurementValue(
+                value=s,
+                value2=d,
+                notes=None,
+                canonical_value=s,
+                canonical_value2=d,
+                canonical_unit="mmHg",
+                canonical_status="ready",
+                canonical_version=1,
+            ),
+        )
+        for i, (s, d) in enumerate(pairs)
+    ]
+    for p, _ in series:
+        p.metric_type = MetricType.blood_pressure
+    return series
+
+
+@pytest.mark.parametrize("threshold", [10, 11, 50, 1000])
+def test_diastolic_extremes_survive_on_mid_range_systolics(threshold: int) -> None:
+    """The highest and lowest diastolic of every bucket reach the chart, even when that
+    reading's own systolic is unremarkable, and the point budget still holds."""
+    n = 4000
+    pairs = [(110.0 + (i % 21), 70.0 + (i % 11)) for i in range(n)]
+    buckets = (threshold - 2) // 4
+    spikes = set()
+    for b in range(buckets):
+        start = 1 + (b * (n - 2)) // buckets
+        pairs[start + 1] = (120.0, 100.0 + b / 10)
+        pairs[start + 2] = (120.0, 50.0 - b / 10)
+        spikes |= {pairs[start + 1], pairs[start + 2]}
+    out = _downsample_per_series(_bp_series(pairs), threshold)
+    kept = {(v.value, v.value2) for _, v in out}
+    assert spikes <= kept
+    assert {min(pairs)[0], max(pairs)[0]} <= {s for s, _ in kept}
+    assert len(out) <= threshold
+    stamps = [p.measured_at for p, _ in out]
+    assert stamps == sorted(set(stamps))
+
+
+def test_a_reading_without_a_second_value_does_not_break_a_paired_series() -> None:
+    pairs: list[tuple[float, float | None]] = [(120.0, None if i % 2 else 80.0) for i in range(500)]
+    pairs[250] = (120.0, 111.0)
+    out = _downsample_per_series(_bp_series(pairs), 10)
+    assert 111.0 in [v.value2 for _, v in out]
+    assert len(out) <= 10
+
+
 def test_value2_stays_paired_with_its_own_reading() -> None:
     """Blood pressure: a decimated point must keep ITS OWN diastolic, never a neighbour's."""
     pairs = [(120.0 + (i % 17), 80.0 + (i % 17)) for i in range(1000)]

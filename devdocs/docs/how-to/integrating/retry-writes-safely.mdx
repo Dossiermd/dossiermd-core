@@ -33,6 +33,9 @@ How long the server remembers a key:
 - `POST /measurements/batch` remembers it for 24 hours, and only while Redis is available.
 - `POST /events` and `POST /documents` remember it for 7 days, in the database.
 
+If an event or a single uploaded document has been deleted since, the same key creates it again.
+Use a new key for each new write.
+
 The database only records keys of 8 to 64 characters made of letters, digits, `_` and `-`. A
 UUID qualifies. Other keys are ignored there, so use a UUID.
 

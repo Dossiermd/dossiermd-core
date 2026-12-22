@@ -12,9 +12,10 @@ history (the documented fixed-anchor limitation). Tier-0 only: never decrypts.
 from __future__ import annotations
 
 import datetime
+import json
 import uuid
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -40,6 +41,8 @@ CLOUD_PRECEDENCE_DETAIL = {
 @dataclass(frozen=True)
 class CloudCoverage:
     kinds: dict[str, datetime.datetime]  # kind -> coverage start (aware UTC)
+    # kind -> each [from, to) in which a pull skipped a row that no later pull has read since.
+    gaps: dict[str, list[tuple[datetime.datetime, datetime.datetime]]] = field(default_factory=dict)
 
 
 def _now() -> datetime.datetime:
@@ -68,12 +71,66 @@ def _kinds_of(definition: IntegrationDef, endpoints: Iterable[str]) -> set[str]:
     return {kind for name in endpoints for kind in definition.endpoint_kinds.get(name, ())}
 
 
+type _Spans = list[tuple[datetime.datetime, datetime.datetime | None]]
+
+
+def _withheld_spans(column: str | None) -> dict[str, _Spans]:
+    """``Integration.coverage_withheld``: kind -> its [from, to) periods in order. Only the last
+    can still be open (``to`` None)."""
+    parse = datetime.datetime.fromisoformat
+    return {
+        kind: [(parse(first), parse(end) if end else None) for first, end in spans]
+        for kind, spans in json.loads(column or "{}").items()
+    }
+
+
+def next_withheld(
+    column: str | None,
+    *,
+    skipped: set[str],
+    since: datetime.datetime,
+    list_since: dict[str, datetime.datetime],
+    unread: set[str],
+    complete: bool,
+) -> str | None:
+    """The column after a pull that read every row from ``since`` on (from ``list_since`` for a
+    kind whose list reaches back a fixed time instead). A kind it skipped a row of is withheld
+    from there, open-ended. A complete pull that skipped nothing of a kind restores it, but only
+    for what it read: only the phone can supply a row skipped earlier than that. ``unread``: the
+    kinds of an endpoint that refused this grant, so nothing is known about their rows."""
+    withheld = _withheld_spans(column)
+    # Vendors list by the wearer's local date, up to 14 hours from UTC's: a row this close to
+    # the start of the window may or may not have been read.
+    margin = datetime.timedelta(days=1)
+    for kind in skipped:
+        first = list_since.get(kind, since) - margin
+        spans = withheld.setdefault(kind, [])
+        while spans and (spans[-1][1] is None or spans[-1][1] >= first):
+            first = min(first, spans.pop()[0])
+        spans.append((first, None))
+    if complete:
+        for kind in withheld.keys() - skipped - unread:
+            read = list_since.get(kind, since)
+            withheld[kind] = [
+                (first, min(end or read + margin, read + margin))
+                for first, end in withheld[kind]
+                if first < read - margin
+            ]
+    column_value = {
+        kind: [[first.isoformat(), end.isoformat() if end else None] for first, end in spans]
+        for kind, spans in sorted(withheld.items())
+        if spans
+    }
+    return json.dumps(column_value) if column_value else None
+
+
 def _covered_starts(
     definition: IntegrationDef,
     *,
     connected_at: datetime.datetime,
     last_synced_at: datetime.datetime | None,
     unavailable: str | None,
+    coverage_withheld: str | None = None,
     last_error: str | None,
     now: datetime.datetime,
     registration_confirmed_at: datetime.datetime | None = None,
@@ -86,6 +143,10 @@ def _covered_starts(
     last_ok = _utc(last_synced_at)
     # A kind is withheld when ANY endpoint supplying it is unavailable to this grant.
     withheld = _kinds_of(definition, (unavailable or "").split(","))
+    # ... or while the pulls skip a row of it: only the phone may have that one.
+    withheld |= {
+        kind for kind, spans in _withheld_spans(coverage_withheld).items() if spans[-1][1] is None
+    }
     if last_error is not None:
         # Any sync error leaves optional capabilities uncertain until a complete pull clears
         # last_error and replaces the unavailable snapshot (controller U4 / T2-R1).
@@ -125,6 +186,7 @@ async def cloud_coverage(
                 Integration.connected_at,
                 Integration.last_synced_at,
                 Integration.unavailable,
+                Integration.coverage_withheld,
                 Integration.last_error,
                 Integration.registration_confirmed_at,
             ).where(
@@ -136,9 +198,9 @@ async def cloud_coverage(
         )
     ).all()
     now = _now()
-    starts: dict[str, dict[str, datetime.datetime]] = {}
+    found: dict[str, CloudCoverage] = {}
     for row in rows:
-        provider, connected_at, last_synced_at, unavailable, last_error, confirmed = row
+        provider, connected_at, last_synced_at, unavailable, skipped, last_error, confirmed = row
         definition = get_integration(provider)
         if (
             definition is None
@@ -158,17 +220,38 @@ async def cloud_coverage(
             connected_at=connected_at,
             last_synced_at=last_synced_at,
             unavailable=unavailable,
+            coverage_withheld=skipped,
             last_error=last_error,
             now=now,
             registration_confirmed_at=confirmed,
         )
+        gaps = _withheld_spans(skipped)
         for label in definition.device_origins:
             for kind, start in covered.items():
-                kinds = starts.setdefault(label, {})
+                coverage = found.setdefault(label, CloudCoverage(kinds={}))
                 # Two rows for one provider (pre-phase-4 duplicates): the earlier start wins.
-                if kind not in kinds or start < kinds[kind]:
-                    kinds[kind] = start
-    return {label: CloudCoverage(kinds=kinds) for label, kinds in starts.items()}
+                if kind not in coverage.kinds or start < coverage.kinds[kind]:
+                    coverage.kinds[kind] = start
+                if kind in gaps:
+                    coverage.gaps.setdefault(kind, []).extend(
+                        (first, end) for first, end in gaps[kind] if end
+                    )
+    return found
+
+
+def _covers(
+    coverage: dict[str, CloudCoverage],
+    *,
+    source_app: str | None,
+    kind: str,
+    first: datetime.datetime,
+    last: datetime.datetime,
+) -> bool:
+    """Whether the cloud supplies all of [first, last]."""
+    found = coverage.get(source_app) if source_app is not None else None
+    if found is None or kind not in found.kinds or first < found.kinds[kind]:
+        return False
+    return all(last < start or first >= end for start, end in found.gaps.get(kind, []))
 
 
 def cloud_covered(
@@ -178,11 +261,7 @@ def cloud_covered(
     kind: str,
     at: datetime.datetime,
 ) -> bool:
-    if source_app is None:
-        return False
-    found = coverage.get(source_app)
-    start = found.kinds.get(kind) if found is not None else None
-    return start is not None and _utc(at) >= start
+    return _covers(coverage, source_app=source_app, kind=kind, first=_utc(at), last=_utc(at))
 
 
 def cloud_covered_date(
@@ -198,12 +277,12 @@ def cloud_covered_date(
     cannot prove that an activity happened after a same-day Polar registration.
     """
     midnight = datetime.datetime.combine(day, datetime.time(), tzinfo=datetime.UTC)
-    return all(
-        cloud_covered(coverage, source_app=source_app, kind=kind, at=at)
-        for at in (
-            midnight - datetime.timedelta(hours=14),
-            midnight + datetime.timedelta(days=1, hours=12),
-        )
+    return _covers(
+        coverage,
+        source_app=source_app,
+        kind=kind,
+        first=midnight - datetime.timedelta(hours=14),
+        last=midnight + datetime.timedelta(days=1, hours=12),
     )
 
 

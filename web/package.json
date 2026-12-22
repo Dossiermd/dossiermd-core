@@ -89,6 +89,12 @@
     "vitest": "^5.0.0"
   },
   "overrides": {
+    "@cornerstonejs/dicom-image-loader": {
+      "uuid": "^11.1.1"
+    },
+    "@kitware/vtk.js": {
+      "fflate": "^0.7.5"
+    },
     "dcmjs": {
       "adm-zip": "^0.6.1"
     },

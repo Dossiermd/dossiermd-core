@@ -7558,8 +7558,10 @@ export interface paths {
          * Shares Overview
          * @description Every active OUTBOUND grant of access this unit has made, in one place — public
          *     document/collection links, physician report links and schedules, connected units, and shared
-         *     records — so the user can review and revoke from a single screen. Tier-0 metadata
-         *     only (no decryption); revoke via the per-kind endpoints (see ShareOverviewItem).
+         *     records — so the user can review and revoke from a single screen. Tier-0 metadata, plus
+         *     the file and person names a device-held family keeps sealed (opened with the request's
+         *     vault grant, when it carries one); revoke via the per-kind endpoints (see
+         *     ShareOverviewItem).
          */
         get: operations["shares_overview_families__family_id__shares_overview_get"];
         put?: never;

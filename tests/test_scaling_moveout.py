@@ -157,6 +157,25 @@ async def test_member_moves_out_with_their_data_and_a_connection(client, *, mail
     )
     assert m.status_code == 201, m.text
 
+    # A synced workout the teen deleted: reconnecting in the new family must not bring it back.
+    import uuid
+
+    from sqlalchemy import select
+
+    from app import db
+    from app.models.integration import ConnectorDeletion
+
+    async with db.SessionLocal() as session:
+        session.add(
+            ConnectorDeletion(
+                family_id=uuid.UUID(unit_id),
+                member_id=uuid.UUID(teen_member_id),
+                provider="oura",
+                item_key="oura:1",
+            )
+        )
+        await session.commit()
+
     # The teen performs their own departure.
     resp = await client.post(
         f"/families/{unit_id}/members/{teen_member_id}/move-out",
@@ -216,16 +235,18 @@ async def test_member_moves_out_with_their_data_and_a_connection(client, *, mail
     ).json()
     assert any(x["value"] == 60 for x in new_measurements)
 
+    async with db.SessionLocal() as session:
+        moved = await session.scalar(
+            select(ConnectorDeletion).where(ConnectorDeletion.family_id == uuid.UUID(new_family_id))
+        )
+    assert moved is not None and str(moved.member_id) == new_self["id"]
+    assert (moved.provider, moved.item_key) == ("oura", "oura:1")
+
     # Departure proposes from the family the departing login actually administers.
     conns = (await client.get(f"/units/{unit_id}/connections", headers=_auth(owner_token))).json()
     bridge = next(c for c in conns if c["other_family_id"] == new_family_id)
     assert bridge["status"] == "pending"
     assert bridge["direction"] == "incoming"
-    import uuid
-
-    from sqlalchemy import select
-
-    from app import db
     from app.models.audit import AuditAction, AuditLog
     from app.models.connection import UnitConnection
     from app.models.member_link import LinkStatus, MemberLink

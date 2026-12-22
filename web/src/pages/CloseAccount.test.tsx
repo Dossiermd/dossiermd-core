@@ -171,7 +171,8 @@ describe("close preview and shared-family choices", () => {
     await act(async () => client.invalidateQueries({ queryKey: ["close-account-preview"] }));
     expect(await screen.findByRole("group", { name: "New family" })).toBeTruthy();
     expect(screen.queryByRole("group", { name: "Old family" })).toBeNull();
-    expect(screen.queryByText(/account closure may already have completed/)).toBeNull();
+    // An effect clears the notice after the refreshed choices render.
+    await waitFor(() => expect(screen.queryByText(/account closure may already have completed/)).toBeNull());
     expect((screen.getByLabelText("New owner") as HTMLSelectElement).disabled).toBe(false);
     expect((screen.getByLabelText("Your password") as HTMLInputElement).disabled).toBe(false);
     expect((screen.getByRole("button", { name: "Confirm and close account" }) as HTMLButtonElement).disabled).toBe(true);

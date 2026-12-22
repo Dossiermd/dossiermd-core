@@ -54,7 +54,8 @@ export function PedigreePage() {
   // isPending, not isLoading: a read paused while the browser is offline is pending but not
   // fetching, and must not fall through to "Add relatives…" for a tree nobody has read yet.
   if (!activeUnit || tree.isPending) return <LoadingScreen />;
-  if (tree.isError && !tree.data) {
+  // A cached tree of one after a failed refresh is no reason to ask for relatives either.
+  if (tree.isError && (!data || data.nodes.length <= 1)) {
     return (
       <div className="">
         <Link
@@ -96,6 +97,8 @@ export function PedigreePage() {
     (records.data ?? []).filter((r) => r.is_hereditary).map((r) => r.member_id),
   );
 
+  const printable = affectedComplete && !tree.isError;
+
   return (
     <div className="">
       <div className="print:hidden">
@@ -110,11 +113,13 @@ export function PedigreePage() {
           description="Your family tree in standard genetics notation — filled symbols carry a hereditary-flagged condition. Print it for a genetic counsellor."
           actions={
             <>
-              {!affectedComplete && (
+              {!printable && (
                 // Names what Print is waiting for — not "complete", which the completeness
                 // meter below means something else by.
                 <span id="pedigree-print-off" className="text-xs text-muted-foreground">
-                  {records.isSuccess
+                  {tree.isError
+                    ? "Print is off because the family tree may be out of date."
+                    : records.isSuccess
                     ? "Print is off because the chart may be missing some hereditary conditions."
                     : "Print is off until the hereditary conditions have loaded."}
                 </span>
@@ -122,8 +127,8 @@ export function PedigreePage() {
               <Button
                 variant="outline"
                 onClick={() => window.print()}
-                disabled={!affectedComplete}
-                aria-describedby={affectedComplete ? undefined : "pedigree-print-off"}
+                disabled={!printable}
+                aria-describedby={printable ? undefined : "pedigree-print-off"}
               >
                 <Printer /> Print
               </Button>
@@ -135,6 +140,16 @@ export function PedigreePage() {
       <div className="space-y-4">
         <SectionCard label="Pedigree chart">
           {/* Deliberately NOT print:hidden — a Ctrl+P printout must carry the warning. */}
+          {tree.isError && (
+            <LoadError
+              variant="inline"
+              className="mb-2"
+              title="Couldn’t refresh your family tree"
+              description="This chart may be out of date. Don’t print or share it until it loads."
+              onRetry={() => void tree.refetch()}
+              retrying={tree.isFetching}
+            />
+          )}
           {records.isError ? (
             <LoadError
               variant="inline"

@@ -25,6 +25,8 @@ import { Input, Textarea } from "@/components/ui/input";
 import { Field } from "@/components/ui/label";
 import { DividedList, IconTile, SectionCard, SectionLabel, Segmented } from "@/components/ui/section";
 import { measurementForComputation } from "@/lib/units";
+import { FormError } from "@/components/ui/form-error";
+import { deleteFailure, deleteLanded } from "@/lib/deleteFailure";
 import { api, ApiError } from "@/lib/api";
 import { historyWindow } from "@/lib/historyPage";
 import { useMemberRoute } from "@/lib/memberRoute";
@@ -815,11 +817,8 @@ function RecentLogs({
   const [pending, setPending] = useState<PregnancyLog | null>(null);
   const del = useMutation({
     mutationFn: (id: string) => api.deletePregnancyLog(familyId, id),
-    onSuccess: () => {
-      setPending(null);
-      onDeleted();
-    },
-    onError: () => toast.error("Could not delete."),
+    onSuccess: () => setPending(null),
+    onSettled: (_done, error) => { if (deleteLanded(error)) onDeleted(); },
   });
   const logs = read.state === "known" ? read.value : [];
   const ks = kickStats(logs);
@@ -882,7 +881,8 @@ function RecentLogs({
       )}
       <ConfirmDialog
         open={pending !== null}
-        onOpenChange={(o) => !o && setPending(null)}
+        onOpenChange={(o) => { if (!o) { setPending(null); del.reset(); } }}
+        error={deleteFailure(del.error, "Could not delete the log. Try again.")}
         title={pending?.kind === "kick_session" ? "Delete this kick count?" : "Delete this contraction?"}
         description="The timing and count are removed. This can't be undone."
         confirmLabel="Delete"
@@ -916,18 +916,19 @@ function ManageCard({
     mutationFn: (body: Record<string, unknown>) => api.updatePregnancy(familyId, p.id, body),
     onSuccess: () => {
       onChanged();
+      setEndOpen(false);
       toast.success("Updated");
     },
-    onError: (e) => toast.error(e instanceof ApiError ? e.message : "Could not update."),
   });
+  const updateError = update.error &&
+    (update.error instanceof ApiError ? update.error.message : "Could not save this change. Try again.");
   const del = useMutation({
     mutationFn: () => api.deletePregnancy(familyId, p.id),
     onSuccess: () => {
       setConfirmDelete(false);
-      onChanged();
       toast.success("Pregnancy removed");
     },
-    onError: (e) => toast.error(e instanceof ApiError ? e.message : "Could not delete."),
+    onSettled: (_done, error) => { if (deleteLanded(error)) onChanged(); },
   });
 
   return (
@@ -991,8 +992,9 @@ function ManageCard({
           Save
         </Button>
       </div>
+      {!endOpen && <FormError message={updateError} />}
       <div className="flex flex-wrap gap-2">
-        <Button size="sm" variant="outline" onClick={() => setEndOpen(true)}>
+        <Button size="sm" variant="outline" disabled={update.isPending} onClick={() => { update.reset(); setEndOpen(true); }}>
           Mark pregnancy ended
         </Button>
         <Button
@@ -1011,7 +1013,7 @@ function ManageCard({
       {/* Ending a pregnancy used to hard-code today with no way to say otherwise. The date
           matters — it's what postpartum suspension and the newborn hand-off key off. No
           outcome is recorded here by design: if it belongs anywhere it's the encrypted note. */}
-      <Dialog open={endOpen} onOpenChange={setEndOpen}>
+      <Dialog open={endOpen} onOpenChange={(o) => { if (!update.isPending) { setEndOpen(o); update.reset(); } }}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>Mark pregnancy ended</DialogTitle>
@@ -1030,17 +1032,16 @@ function ManageCard({
               Cycle predictions stay paused until you log your first period afterwards. The
               record stays in your history.
             </p>
+            <FormError message={updateError} />
             <div className="flex justify-end gap-2">
-              <Button variant="outline" onClick={() => setEndOpen(false)}>
+              <Button variant="outline" disabled={update.isPending} onClick={() => { setEndOpen(false); update.reset(); }}>
                 Cancel
               </Button>
               <Button
                 disabled={update.isPending}
-                onClick={() => {
-                  update.mutate({ active: false, ended_on: endedOn });
-                  setEndOpen(false);
-                }}
+                onClick={() => update.mutate({ active: false, ended_on: endedOn })}
               >
+                {update.isPending && <Spinner className="size-4 text-primary-foreground" />}
                 Mark ended
               </Button>
             </div>
@@ -1050,7 +1051,8 @@ function ManageCard({
 
       <ConfirmDialog
         open={confirmDelete}
-        onOpenChange={setConfirmDelete}
+        onOpenChange={(o) => { setConfirmDelete(o); if (!o) del.reset(); }}
+        error={deleteFailure(del.error, "Could not delete the pregnancy. Try again.")}
         title="Delete this pregnancy?"
         description="The pregnancy record and every kick count and contraction logged against it are removed. This can't be undone — to keep the record, use “Mark pregnancy ended” instead."
         confirmLabel="Delete pregnancy"

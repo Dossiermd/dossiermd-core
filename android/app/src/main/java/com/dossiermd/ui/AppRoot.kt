@@ -1551,6 +1551,8 @@ private fun MainShellContent(
                     Thread {
                         realtime.connect { resource ->
                             mainHandler.post {
+                                // A changed schedule moves the dose alarms the poll arms.
+                                if (resource == "supplements") Reminders.pollNow(context)
                                 realtimeEffects(resource).forEach { effect ->
                                     applyShellRealtimeEffect(
                                         effect,
