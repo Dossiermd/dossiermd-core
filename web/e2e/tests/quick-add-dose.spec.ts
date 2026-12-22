@@ -32,6 +32,7 @@ test("quick add logs a dose of a tracked medication, adding one first when there
   await expect(launcher).toHaveAttribute("data-focus-returns", "0");
   await add.getByRole("tab", { name: "Custom" }).click();
   await add.getByLabel("Name", { exact: true }).fill("E2E Aspirin");
+  await add.getByRole("checkbox", { name: "Dose not known" }).check();
   // A new item's schedule is every day at one time — the "daily" this journey needs.
   const everyDay = add.getByRole("group", { name: "How often" }).getByRole("button", {
     name: "Every day",
@@ -121,6 +122,7 @@ for (const source of ["Quick add", "Search or jump to"] as const) {
       await expect(editor).toBeVisible(); await expect(launcher).toHaveAttribute("data-focus-returns", "0");
       await editor.getByRole("tab", { name: "Custom" }).click();
       await editor.getByLabel("Name", { exact: true }).fill(`Fictional ${kind}`);
+      await editor.getByRole("checkbox", { name: "Dose not known" }).check();
       await editor.getByRole("button", { name: `Add ${kind}`, exact: true }).click();
       await expect(editor).toBeHidden(); await expect(launcher).toBeFocused();
       await expect(launcher).toHaveAttribute("data-focus-returns", "1");
