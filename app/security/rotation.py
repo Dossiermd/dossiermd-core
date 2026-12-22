@@ -110,7 +110,7 @@ from app.security.envelope import (
 )
 from app.security.field_aad import field_aad
 from app.security.key_commitment import commit_private, commit_standard
-from app.security.kms import KMS, KMSBusy, get_kms
+from app.security.kms import KMS, KMSBusy, get_kms, is_integrity_failure
 from app.security.kms_preparation import OperatorPacer
 from app.security.locks import (
     _LEASES,
@@ -1398,8 +1398,6 @@ async def _totp_snapshot(session: AsyncSession) -> _Snapshot:
 async def _prepare_totp(
     session: AsyncSession, old_kms: KMS, new_kms: KMS, pacer: OperatorPacer | None
 ) -> _Prepared:
-    import httpx
-
     snapshot = await _totp_snapshot(session)
     # The read ends here: every KMS call (and every wait) below runs with no transaction.
     await session.commit()
@@ -1419,14 +1417,9 @@ async def _prepare_totp(
             continue
         try:
             secret = await _call(pacer, partial(old_kms.unwrap_async, wrapped, aad=aad))
-        except InvalidTag:
-            skipped += 1
-            continue
-        except httpx.HTTPStatusError as exc:
-            # The key service answers an undecryptable wrap with 400; anything else
-            # (401, 5xx, …) is an outage or misconfiguration, not a legacy secret.
-            if exc.response.status_code != 400:
-                raise
+        except Exception as exc:
+            if not is_integrity_failure(exc):
+                raise  # an outage or misconfiguration, not a legacy secret
             skipped += 1
             continue
         rewrapped = await _call(pacer, partial(new_kms.wrap_async, secret, aad=aad))
@@ -1517,7 +1510,9 @@ async def _prepare_inbound(
                 partial(old_kms.unwrap_async, wrapped, aad=aad, owner_id=owner),
             )
             token_from_frame(frame)
-        except (InvalidTag, InvalidTokenFrame):
+        except Exception as exc:
+            if not isinstance(exc, InvalidTokenFrame) and not is_integrity_failure(exc):
+                raise
             skipped += 1
             continue
         rewrapped = await _call(pacer, partial(new_kms.wrap_async, frame, aad=aad, owner_id=owner))
@@ -1590,8 +1585,14 @@ async def _prepare_integrations(
         aad = kms_credential_aad(row_id)
         try:
             wrapped, sealed = split_kms_credential(blob)
+        except ValueError:
+            skipped += 1
+            continue
+        try:
             key = await _call(pacer, partial(old_kms.unwrap_async, wrapped, aad=aad))
-        except (ValueError, InvalidTag):
+        except Exception as exc:
+            if not is_integrity_failure(exc):
+                raise
             skipped += 1
             continue
         rewrapped = await _call(pacer, partial(new_kms.wrap_async, bytes(key), aad=aad))

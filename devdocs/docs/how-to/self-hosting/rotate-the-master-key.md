@@ -112,6 +112,9 @@ the `kms` container only.
 3. If the command fails, do not change `.env`. Fix the cause, then run the command again with the
    same new key. If it says `DM_KHS_SEED` is not set, go back to step 1. Families that are already re-wrapped are checked and skipped.
 
+   If the command finished but you didn't see the result, run it again. It counts everything that
+   the old key can't open as skipped, and leaves it as it is.
+
 ## 5. Switch to the new key
 
 1. In `.env`, replace the value of `DM_MASTER_KEY` with the new key.
