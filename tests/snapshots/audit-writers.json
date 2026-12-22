@@ -3445,6 +3445,16 @@
   },
   {
     "path": "app/services/sessions.py",
+    "function": "_recover_change_locked",
+    "action": "AuditAction.session_change_recovered",
+    "arguments": {
+      "resource": "str(chain.id)"
+    },
+    "argument_class": "dynamic",
+    "classification": "I"
+  },
+  {
+    "path": "app/services/sessions.py",
     "function": "record_reuse_locked",
     "action": "AuditAction.session_reuse",
     "arguments": {
