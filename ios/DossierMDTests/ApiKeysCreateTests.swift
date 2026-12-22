@@ -284,7 +284,8 @@ final class ApiKeysCreateTests: XCTestCase {
             for detail in ["current password is incorrect", "invalid two-factor code"] {
                 let form = filled()
                 form.failed(ApiError.http(status: status, body: "{\"detail\":\"\(detail)\"}", contentType: "text/html", requestId: nil, retryAfterSeconds: nil))
-                XCTAssertEqual("Could not create the API key.", form.error)
+                // A 429 is a wait whoever answers it (the auth message rules); its text is still not read.
+                XCTAssertEqual(status == 429 ? "Too many attempts. Try again in 1 minute." : "Could not create the API key.", form.error)
                 XCTAssertFalse(form.factorRequired)
                 XCTAssertEqual(0, form.statusRefresh)
             }
