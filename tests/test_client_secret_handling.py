@@ -57,7 +57,10 @@ def test_ios_support_route_is_flag_gated():
     assert "if let flag = routeGateFlag(route) {" in builder
     navigation = (IOS / "App" / "Navigation.swift").read_text(encoding="utf-8")
     # `routeGateFlag` reads the flag off the nav entry; InboxNavigationTests runs it on every route.
-    assert 'Dest(route: "support", label: "Support", icon: "person.wave.2", flag: "support"' in navigation
+    assert (
+        'Dest(route: "support", label: "Support", icon: "person.wave.2", flag: "support"'
+        in navigation
+    )
 
 
 def test_server_supplied_links_open_only_through_the_https_guard():
