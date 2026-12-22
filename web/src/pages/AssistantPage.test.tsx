@@ -633,15 +633,19 @@ describe("AssistantPage — AI answer disclosure", () => {
     ["openai", true],
     ["extractive", false],
   ])("puts the disclosure in the exported transcript only when generative (%s)", async (provider, shown) => {
+    const citations = [
+      { source: "Iron panel", kind: "lab_panel", source_id: "lab-1" },
+      { source: "Clinic letter", kind: "document", source_id: "doc-1" },
+    ];
     vi.mocked(assistantChatStream).mockImplementationOnce(async (_f, _b, token) => {
       token("Your ferritin was 30.");
-      return { thread_id: "t-1", citations: [] };
+      return { thread_id: "t-1", citations };
     });
     vi.mocked(api.getAssistantThread).mockResolvedValue({
       id: "t-1",
       messages: [
         { role: "user", content: QUESTION },
-        { role: "assistant", content: "Your ferritin was 30." },
+        { role: "assistant", content: "Your ferritin was 30.", citations },
       ],
     } as Awaited<ReturnType<typeof api.getAssistantThread>>);
     // Listed, so the post-completion history read keeps the conversation on screen.
@@ -657,5 +661,11 @@ describe("AssistantPage — AI answer disclosure", () => {
     const text = await blob.text();
     expect(text.startsWith("# DossierMD assistant conversation\n\n")).toBe(true);
     expect(text.includes(AI_ANSWER_DISCLOSURE)).toBe(shown);
+    expect(text).toContain("Your ferritin was 30.\n_Sources: Iron panel; Clinic letter_");
+    expect(
+      text.endsWith(
+        "\n\n_Answers come only from your records and cite their sources. Not a doctor — confirm anything important with your clinician._\n",
+      ),
+    ).toBe(true);
   });
 });
