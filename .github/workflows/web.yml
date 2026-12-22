@@ -80,11 +80,12 @@ jobs:
             exit 0
           fi
           # Deliberately generous: the suite reads the shared twin fixtures (tests/fixtures/),
-          # the phone apps' and the backend's source (the create-form audit, the help copy and
-          # the twin vectors), the console's source, the viewer's Tailwind config and committed
-          # dist, the brand sources, and the boundary scripts. A here-string, not `printf | grep -q`
-          # (under pipefail that pipeline can fail on an early match; android.yml explains).
-          pattern='^(web/|shared/|viewer/|brand/|scripts/|tests/fixtures/|app/|android/|ios/|admin/src/|openapi\.json$|package(-lock)?\.json$|\.github/workflows/(web|ci)\.yml$)'
+          # the phone apps' and the backend's source (the create-form audit, the help copy, the
+          # twin vectors and the registries), the console's source, the viewer's Tailwind config
+          # and committed dist, the brand sources, and the boundary scripts. A here-string, not
+          # `printf | grep -q` (under pipefail that pipeline can fail on an early match;
+          # android.yml explains).
+          pattern='^(web/|shared/|viewer/|brand/|scripts/|tests/fixtures/|app/(api|services|data|export/viewer_assets)/|android/(app|wear)/src/|ios/|admin/src/|openapi\.json$|package(-lock)?\.json$|\.github/workflows/(web|ci)\.yml$)'
           if grep -qE "$pattern" <<<"$changed"; then
             echo "run=true" >> "$GITHUB_OUTPUT"
             echo "web-relevant files changed:"
