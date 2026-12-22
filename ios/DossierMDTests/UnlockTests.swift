@@ -1107,9 +1107,7 @@ final class UnlockTests: XCTestCase {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let vaultKey = key ?? SymmetricKey(size: .bits256)
         let vault = OfflineVault(baseDir: directory) { vaultKey }
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = protocols
-        let session = URLSession(configuration: configuration)
+        let session = RecoveryURLProtocol.session(protocols)
         let repository = DossierMDRepository(
             api: OfflineFallbackApi(tokens: tokens, session: session, vault: vault),
             rawApi: ApiService(tokens: tokens, session: session), tokens: tokens, vault: vault

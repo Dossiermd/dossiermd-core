@@ -594,7 +594,9 @@ final class RecoveryURLProtocol: URLProtocol {
     private static var scripts: [String: [Reply]] = [:]
     private static var seen: [String] = []
     private static var captured: [URLRequest] = []
-    private static var sessions: [URLSession] = []
+    private static var sessions: [String: URLSession] = [:]
+    private static var retired: Set<String> = []
+    private static let sessionHeader = "X-Test-Session"
     private static var inFlight = 0
     private static var peak = 0
     private var completion: DispatchWorkItem?
@@ -606,24 +608,28 @@ final class RecoveryURLProtocol: URLProtocol {
     static let loginRefresh = "login.refresh.token"
     static let mintedRefresh = "new.refresh.token"
 
-    static func session() -> URLSession {
+    static func session(_ protocols: [AnyClass] = [RecoveryURLProtocol.self]) -> URLSession {
         let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [RecoveryURLProtocol.self]
+        configuration.protocolClasses = protocols
+        let id = UUID().uuidString
+        configuration.httpAdditionalHeaders = [sessionHeader: id]
         let session = URLSession(configuration: configuration)
         lock.lock(); defer { lock.unlock() }
-        sessions.append(session)
+        sessions[id] = session
         return session
     }
 
-    /// Cancel what a finished test left loading, so its requests are not counted in the next test.
+    /// Cancel what a finished test left loading, and refuse what its view model still sends, so
+    /// neither is counted in the next test.
     static func cancelAll() async {
         for session in takeSessions() { for task in await session.allTasks { task.cancel() } }
     }
 
     private static func takeSessions() -> [URLSession] {
         lock.lock(); defer { lock.unlock() }
-        defer { sessions = [] }
-        return sessions
+        defer { sessions = [:] }
+        retired.formUnion(sessions.keys)
+        return Array(sessions.values)
     }
 
     static func reset() {
@@ -691,6 +697,11 @@ final class RecoveryURLProtocol: URLProtocol {
         let path = request.url!.path
         let isMe = path.hasSuffix("/me")
         Self.lock.lock()
+        if let id = request.value(forHTTPHeaderField: Self.sessionHeader), Self.retired.contains(id) {
+            Self.lock.unlock()
+            client?.urlProtocol(self, didFailWithError: URLError(.cancelled))
+            return
+        }
         Self.seen.append(path)
         Self.captured.append(request)
         var reply = Reply()

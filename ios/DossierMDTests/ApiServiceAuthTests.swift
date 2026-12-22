@@ -484,11 +484,14 @@ final class ApiServiceAuthTests: XCTestCase {
 
     func testADelayedPriorOwner429IsTransportAndCannotPoisonTheNewSession() async throws {
         let started = expectation(description: "old owner's refresh started")
-        AuthStubURLProtocol.respond { request in
+        // The answer waits for the new sign-in, however slowly this machine runs.
+        let (signedIn, signIn) = AsyncStream.makeStream(of: Void.self)
+        AuthStubURLProtocol.respondAsync { request in
             if request.url?.path.hasSuffix("/auth/refresh") == true {
                 started.fulfill()
+                for await _ in signedIn {}
                 return .init(status: 429, contentType: "application/json", body: "{}",
-                    headers: ["Retry-After": "120"], delay: 0.2)
+                    headers: ["Retry-After": "120"])
             }
             return .init(status: 401, contentType: "application/json", body: #"{"detail":"expired access"}"#)
         }
@@ -500,9 +503,10 @@ final class ApiServiceAuthTests: XCTestCase {
                 XCTAssertNil(authRetry(error), "old account's wait must not be carried into the new session")
             }
         }
-        await fulfillment(of: [started], timeout: 1)
+        await fulfillment(of: [started], timeout: 10)
         try! tokens.save(TokenPair(access_token: "new-account-access", refresh_token: "new-account-refresh", token_type: "bearer"))
         let newer = try XCTUnwrap(tokens.refreshOwner())
+        signIn.finish()
         await read.value
         XCTAssertEqual(tokens.refreshOwner(), newer)
         XCTAssertNil(tokens.refreshCooldown(newer))
