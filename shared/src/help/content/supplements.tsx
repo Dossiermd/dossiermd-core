@@ -318,7 +318,14 @@ export const articles: HelpArticle[] = [
           </li>
           <li>
             A <strong>new supplement isn't penalised</strong> for days before it started — only the
-            days it was actually active count toward the total.
+            days it was actually active count toward the total. Days it was paused don't count either.
+          </li>
+          <li>
+            A dose <strong>still due today</strong> doesn't count as missed until the day is over.
+          </li>
+          <li>
+            After you <strong>change the schedule</strong>, only the days since the change count, so the
+            percentage may go away until there is enough new history.
           </li>
           <li>
             An <strong>as-needed</strong> supplement has no fixed target, so it shows "As needed"

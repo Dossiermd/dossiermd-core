@@ -1812,6 +1812,7 @@ async def _collect(
                     "is_course": sup.is_course,
                     "started_on": sup.started_on.isoformat() if sup.started_on else None,
                     "ended_on": sup.ended_on.isoformat() if sup.ended_on else None,
+                    "schedule_from": sup.schedule_from.isoformat() if sup.schedule_from else None,
                     # The full history the two columns above cannot hold: reactivating clears
                     # `ended_on`, so without these a stop-then-restart reads as one long span.
                     "spans": [
@@ -1919,6 +1920,9 @@ async def _collect(
                 {
                     "member_id": str(se.member_id),
                     "night_of": se.night_of.isoformat(),
+                    "synced_night_of": se.synced_night_of.isoformat()
+                    if se.synced_night_of
+                    else None,
                     "in_bed_min": payload["in_bed_min"],
                     "source": se.source.value,
                     "source_app": se.source_app,
@@ -4378,6 +4382,11 @@ async def apply_portable_import(
                 ended_on=datetime.date.fromisoformat(sup["ended_on"])
                 if sup.get("ended_on")
                 else None,
+                schedule_from=(
+                    datetime.date.fromisoformat(sup["schedule_from"])
+                    if sup.get("schedule_from")
+                    else None
+                ),
                 # Coding system (Tier-0). Version-tolerant: an older archive without the key
                 # yields None (fine). The class rides the encrypted payload below.
                 code_system=sup.get("code_system"),
@@ -4579,6 +4588,9 @@ async def apply_portable_import(
                 family_id=target_family_id,
                 member_id=member_id,
                 night_of=datetime.date.fromisoformat(se["night_of"]),
+                synced_night_of=datetime.date.fromisoformat(se["synced_night_of"])
+                if se.get("synced_night_of")
+                else None,
                 source=_enum(ObservationSource, se.get("source")) or ObservationSource.manual,
                 source_app=se.get("source_app"),
                 payload={k: se.get(k) for k in SLEEP_FIELDS if k not in SLEEP_INTERNAL_FIELDS},
