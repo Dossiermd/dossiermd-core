@@ -49,6 +49,10 @@ struct TreeScreen: View {
                     Text("Add person").frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
+                // Not before the first people read lands: the form needs the roster, and a tap
+                // made earlier would open only the "must finish loading" sheet. A failed read
+                // leaves it enabled, and that sheet then offers Try again.
+                .disabled(members.isLoading)
             }
             // First-run setup takes over the page for a fresh, editable account that has only
             // the signed-in person — parity with the web page, which hides the tree during

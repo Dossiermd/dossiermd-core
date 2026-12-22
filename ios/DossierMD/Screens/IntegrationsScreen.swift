@@ -547,7 +547,9 @@ let POLL_FAILURE_BACKOFF: TimeInterval = 30
 struct PolledRead<T> {
     var retained = RetainedRead<T>()
     var value: T? { retained.result.value }
-    var failure: String? { retained.refreshError }
+    // The LAST read's failure, first read included: `refreshError` is only set over a loaded
+    // baseline, so a first read that failed rendered as an empty list.
+    var failure: String? { retained.failure.map(readFailureMessage) }
     var readFailure: ReadFailure? { retained.failure }
     var loading: Bool {
         get { retained.loading }

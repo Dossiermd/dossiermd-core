@@ -35,7 +35,7 @@ def test_server_supplied_links_open_only_as_https() -> None:
     sites = {
         IOS / "Screens/BreakGlassPanel.swift": "safeAuthorizeUrl(releasedUrl)",
         IOS / "UI/AssessmentRisk.swift": "safeAuthorizeUrl(crisis.fallback_url)",
-        IOS / "Screens/EmailInSettings.swift": "privacy_url.flatMap(safeAuthorizeUrl)",
+        IOS / "Screens/EmailInSettings.swift": "(policy?.privacy_url).flatMap(safeAuthorizeUrl)",
         ANDROID / "ui/AssessmentsScreen.kt": "safeAuthorizeUrl(crisis.fallback_url)",
     }
     for path, guard in sites.items():
