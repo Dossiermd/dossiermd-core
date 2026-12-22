@@ -137,7 +137,7 @@ function PersonCard({
   return (
     <Card className="p-4 transition-colors hover:border-primary/40">
       <Link to={`/person/${member.id}`} className="flex items-start gap-3 hover:text-primary">
-        <MemberAvatar memberId={member.id} name={member.display_name} className="size-11" />
+        <MemberAvatar memberId={member.id} name={member.display_name} className="size-11" decorative />
         <span className="min-w-0">
           <span className="block truncate font-semibold">{member.display_name}</span>
           {detail && <span className="block truncate text-xs text-muted-foreground">{detail}</span>}

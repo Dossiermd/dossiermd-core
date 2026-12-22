@@ -118,10 +118,15 @@ describe("the viewer app", () => {
     deliverFixtureArchive();
     render(<App />);
     // Maya has a photo file in the archive; Theo doesn't, so he gets the app's own fallback.
-    const maya = screen.getByRole("img", { name: FIXTURES.members[0].display_name });
+    // The name is written beside each avatar, so the avatar itself is hidden from screen readers.
+    const avatarOf = (name: string) => screen.getByText(name, { selector: "span" }).parentElement?.previousElementSibling as Element;
+    const maya = avatarOf(FIXTURES.members[0].display_name);
+    expect(maya.getAttribute("alt")).toBe("");
     expect(maya.getAttribute("src")).toBe(`photos/${FIXTURES.members[0].id}.png`);
     expect(maya.getAttribute("src")?.startsWith("/")).toBe(false); // never absolute: file://
-    expect(screen.getByRole("img", { name: FIXTURES.members[1].display_name }).tagName).toBe("svg");
+    const theo = avatarOf(FIXTURES.members[1].display_name);
+    expect(theo.tagName).toBe("svg");
+    expect(theo.getAttribute("aria-hidden")).toBe("true");
   });
 
   it("has a sample id for every parameterised address, and no stale ones", () => {

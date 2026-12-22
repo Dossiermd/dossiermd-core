@@ -226,7 +226,7 @@ export function MeasurementsCard({ familyId, member }: { familyId: string; membe
         <CardTitle className="flex min-w-0 items-center gap-2">
           <Activity className="size-4 text-muted-foreground" /> Measurements
         </CardTitle>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Link
             to={`/measurements?member=${member.id}&metric=${encodeURIComponent(activeKey)}`}
             className={cn(buttonVariants({ variant: "ghost", size: "sm" }))}

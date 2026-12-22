@@ -6,7 +6,7 @@ vi.unmock("@/lib/api");
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 import { onlineManager, QueryClient, QueryClientProvider, type QueryKey } from "@tanstack/react-query";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -55,6 +55,13 @@ afterEach(() => {
  * or that emergency access ends. Tree retention and record revocation are independent choices.
  */
 describe("DisconnectDialog", () => {
+  it("names the question the two people choices answer", () => {
+    mount();
+    const group = screen.getByRole("group", { name: "Their people in your tree" });
+    const pressed = within(group).getAllByRole("button").map((b) => b.getAttribute("aria-pressed"));
+    expect(pressed).toEqual(["true", "false"]);
+  });
+
   // Twins: Android SharingScheduleTest ↔ iOS StarterNavigationTests.
   it.each((["accepted", "pending"] as const).flatMap(status =>
     [false, true].map(goOffline => ({ status, goOffline })),

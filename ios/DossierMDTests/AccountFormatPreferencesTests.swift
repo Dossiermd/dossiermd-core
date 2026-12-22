@@ -233,7 +233,7 @@ final class AccountFormatPreferencesTests: XCTestCase {
     }
     @MainActor private func descendant<T: UIView>(_ view: UIView, _ type: T.Type) -> T? {
         if let match = view as? T { return match }
-        return view.subviews.lazy.compactMap { descendant($0, type) }.first
+        return view.subviews.lazy.compactMap { self.descendant($0, type) }.first
     }
 
     @MainActor private func accessible(_ root: UIView, label: String) -> NSObject? {

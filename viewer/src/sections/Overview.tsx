@@ -102,7 +102,7 @@ function PersonCard({ member, sections }: { member: MemberRow; sections: Section
   const detail = memberSummary(member);
   const body = (
     <>
-      <MemberAvatar memberId={member.id} name={member.display_name} className="size-11" />
+      <MemberAvatar memberId={member.id} name={member.display_name} className="size-11" decorative />
       <span className="min-w-0">
         <span className="block truncate font-semibold">{member.display_name}</span>
         {detail && <span className="block truncate text-xs text-muted-foreground">{detail}</span>}
