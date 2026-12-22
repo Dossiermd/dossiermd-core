@@ -118,7 +118,8 @@ def test_report_flags_and_one_sided_ranges_are_read():
             True,
         ),
         ("Haemoglobin 140 g/L M: 130-170 F: 120-150", 140, None, None, None, True),
-        ("Glucose 5.4 mmol/L (97 mg/dL) 3.9-5.6", 5.4, None, None, None, True),
+        ("Glucose 5.4 mmol/L (97 mg/dL) 3.9-5.6", 5.4, 3.9, 5.6, None, False),
+        ("Glucose 5.4 mmol/L (97 mg/dL) 70-100", 5.4, None, None, None, True),
         ("Potassium 5.6 4.1 3.5-5.1", 5.6, None, None, None, True),
         ("Sodium 142 mmol/L 135 145", 142, None, None, None, True),
         ("Sodium 142 mmol/L 145-135", 142, None, None, None, True),
@@ -155,6 +156,16 @@ def test_report_flags_and_one_sided_ranges_are_read():
         ("eGFR 2021 85 mL/min/1.73m2 >60", 85, None, None, None, True),
         ("Sodium 142 mmol/L 135-145 May 27, 2025", 142, 135, 145, None, False),
         ("Cholesterol < 5.0 5.4 mmol/L", 5.4, None, None, None, True),
+        ("TSH 3 2.1 mIU/L 0.4-4.0", 2.1, None, None, None, True),
+        # The result again in another unit.
+        ("HbA1c 5.4 % (36 mmol/mol) 4.0-5.6", 5.4, 4, 5.6, None, False),
+        ("HbA1c 6.2 % (44 mmol/mol)", 6.2, None, None, None, False),
+        ("HbA1c 6.2 % (44 mmol/mol) H", 6.2, None, None, "high", False),
+        ("HbA1c 5.4 % (36 mmol/mol) 20-42", 5.4, None, None, None, True),
+        ("Potassium 7.4 mmol/L 3.5-5.1 CRITICAL 4.1", 7.4, 3.5, 5.1, "critical_high", False),
+        # A cut-off on the side where this result has no usual limit.
+        ("HbA1c 5.4 % >6.5", 5.4, None, None, None, True),
+        ("HDL 1.5 mmol/L <1.0", 1.5, None, None, None, True),
         # Only a number with the unit can take the place of the first one.
         ("Ferritin 3 30 300", 3, None, None, None, True),
         ("CRP 1 12", 1, None, None, None, True),

@@ -679,7 +679,10 @@ def merge_labs(
             other = others[0]
             matched.add(_lab_key(other))
             note = f"second reader read {_fmt(other.value, other.unit)}"
-            r, _ = _compare_lab_details(r, other)
+            # Its range and marker belong to its own value. They only show that this row's missing
+            # range may be printed after all.
+            if r.ref_low is None and r.ref_high is None:
+                r, _ = _compare_lab_details(r, other)
             _append_candidate(
                 out,
                 r,

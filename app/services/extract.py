@@ -1043,6 +1043,10 @@ _LAB_SPACED_UNIT_RE = re.compile(
 )
 
 
+# "5.4 % (36 mmol/mol)": the same result again in another unit.
+_LAB_RESTATED_RE = re.compile(rf"\(\s?({_LAB_NUM})\s?((?:{_LAB_UNIT_PATTERN}))\s?\)", re.I)
+
+
 def _lab_line(line: str) -> str:
     """A report line for the readers below: table pipes separate cells, a scan may space out
     "g / L", and "×10⁹/L" is "x10^9/L"."""
@@ -1070,6 +1074,9 @@ def _read_lab_tail(value: float, tail: str) -> _LabTail:
     are read only from a tail that can mean one thing: at most one range, straight after the
     value, its unit or its marker, and a marker that agrees with it. Anything else is
     `unread`, with neither returned."""
+    restated = _LAB_RESTATED_RE.search(tail)
+    if restated:
+        tail = f"{tail[: restated.start()]} {tail[restated.end() :]}"
     tokens = [
         (str(m.lastgroup), m)  # the outermost group: the token's kind
         for m in _LAB_TOKEN_RE.finditer(tail)
@@ -1119,6 +1126,14 @@ def _read_lab_tail(value: float, tail: str) -> _LabTail:
                 low = bound
             else:
                 high = bound
+        if restated:
+            # The range has to be in the result's own unit, not in the restated one.
+            other = float(restated[1])
+            bound = low if high is None else high
+            if min(value, other, bound or 0) <= 0:
+                return unread
+            if abs(math.log(bound / other)) < abs(math.log(bound / value)):
+                return unread
     elif "number" in kinds:
         return unread  # another bare number: a range without its dash, or an earlier result
 
@@ -1127,7 +1142,7 @@ def _read_lab_tail(value: float, tail: str) -> _LabTail:
     explained = bool(ranges) and "word" in kinds[ranges[0] :]
 
     markers = set()
-    stray = False
+    stray = critical = False
     for i, (kind, m) in enumerate(tokens):
         if kind != "flag":
             continue
@@ -1136,12 +1151,15 @@ def _read_lab_tail(value: float, tail: str) -> _LabTail:
         # "H Serum" after a range is still the marker; "high risk" is not.
         letter = ranges and re.fullmatch(r"(?:[HL]{1,2}|[↑↓]+)", m[0])
         if before in ("unit", "range", "one_sided") and (
-            letter or after in ("unit", "range", "one_sided", "date")
+            letter
+            or after in ("unit", "range", "one_sided", "date")
+            or (ranges and after == "number")
         ):
             markers.add(lab_marker(m[0]))
         else:
             stray = True
-    if len(markers) > 1 or (markers and stray):
+            critical = critical or str(lab_marker(m[0])).startswith("critical")
+    if len(markers) > 1 or (markers and stray) or critical:
         return unread
     flag = markers.pop() if markers else None
 
@@ -1321,7 +1339,8 @@ def _extract_lab_results(
                 if unit_later and (
                     re.fullmatch(r"(?:19|20)\d\d", mval[1])
                     or (
-                        re.fullmatch(r"[1-9]", mval[1]) and float(nums[1][1]) >= 10 * float(mval[1])
+                        re.fullmatch(r"[1-9]", mval[1])
+                        and ("." in nums[1][1] or float(nums[1][1]) >= 10 * float(mval[1]))
                     )
                 ):
                     mval = nums[1]
@@ -1330,8 +1349,12 @@ def _extract_lab_results(
             continue
         cat = lab_catalog.CATALOG.get(key, {})
         tail = _read_lab_tail(value, text[mval.end(1) :])
+        # "HbA1c 5.4 % >6.5" is a cut-off for diabetes: only an upper limit is usual there.
+        usual = (cat.get("ref_low") is not None, cat.get("ref_high") is not None)
+        sides = (tail.ref_low is not None, tail.ref_high is not None)
+        cut_off = sides in ((True, False), (False, True)) and usual == sides[::-1]
         # A range printed before the value is a layout we don't read.
-        if unsure or any(p["low"] for p in before):
+        if unsure or cut_off or any(p["low"] for p in before):
             tail = _LabTail(tail.unit, unread=True)
         # A lab panel's collected_on is a DATE — slice off any time so it satisfies the
         # date-only LabPanelCreate.collected_on (a datetime string would 422 on save).
