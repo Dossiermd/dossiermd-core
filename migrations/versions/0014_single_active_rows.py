@@ -17,7 +17,7 @@ active link per person per connection, on each side.
 own index; it is the first column of ``uq_idempotency_user_key``.
 
 Revision ID: 0014_single_active_rows
-Revises: 0012_supplement_schedule_from
+Revises: 0013_password_change_recovery
 Create Date: 2026-12-22
 """
 
@@ -26,7 +26,7 @@ from __future__ import annotations
 from alembic import op
 
 revision = "0014_single_active_rows"
-down_revision = "0012_supplement_schedule_from"
+down_revision = "0013_password_change_recovery"
 branch_labels = None
 depends_on = None
 
