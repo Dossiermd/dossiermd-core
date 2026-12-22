@@ -128,17 +128,18 @@ import UIKit
     }
 
     func testAFailedPrivacyDefaultOffersARetryAndAChoiceWins() async throws {
-        script(usage: [refused, ok(#"{"default_private":false}"#)], logs: [ok("[]")])
+        script(usage: [refused, ok(#"{"default_private":false}"#, delay: 2)], logs: [ok("[]")])
         let host = DecimalFormHost(CycleScreen(vm: MainViewModel(repo: repo, startBackgroundWork: false), session: session, preselectMemberId: "m1"))
         defer { host.close() }
         try await host.reveal("Retry privacy default")
         XCTAssertEqual(button("Save day", in: host)?.accessibilityTraits.contains(.notEnabled), true)
-        // The person's own choice: private. A later default of "not private" never changes it.
-        try await host.toggle("Keep this day private")
-        try await host.toggle("Keep this day private")
         try await host.activate("Retry privacy default")
+        // While the retried default is on its way, the person chooses private themselves. The
+        // late default of "not private" never changes it.
+        try await host.toggle("Keep this day private")
+        try await host.toggle("Keep this day private")
         try await host.waitFor { RepoStubURLProtocol.requests(pathSuffix: "/usage", method: "GET").count == 2 }
-        try await Task.sleep(nanoseconds: 300_000_000)
+        try await Task.sleep(nanoseconds: 2_500_000_000)
         try await host.activate("Save day")
         try await host.waitFor { RepoStubURLProtocol.requests(pathSuffix: "/cycle-logs", method: "POST").count == 1 }
         XCTAssertEqual(try posted()["exclude_from_processing"] as? Bool, true)
@@ -149,9 +150,9 @@ import UIKit
         script(usage: [ok(#"{"default_private":false}"#)], logs: [refused, ok("[" + day + "]")])
         let host = DecimalFormHost(CycleScreen(vm: MainViewModel(repo: repo, startBackgroundWork: false), session: session, preselectMemberId: "m1"))
         defer { host.close() }
-        try await host.reveal("Try again")
+        try await host.reveal("Load this day again")
         XCTAssertEqual(button("Save day", in: host)?.accessibilityTraits.contains(.notEnabled), true)
-        try await host.activate("Try again")
+        try await host.activate("Load this day again")
         try await host.reveal("Update day")
         try await Task.sleep(nanoseconds: 300_000_000)
         try await host.activate("Update day")

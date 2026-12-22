@@ -1354,9 +1354,10 @@ private struct DayEditorCard: View {
     private var privacyReady: Bool { choseKeepPrivate || current != nil || draft != nil || defaultPrivate != nil }
 
     /// The family's default landed after the editor was made: a new day the person has not set
-    /// privacy on takes it, and so does what the editor counts as seeded.
+    /// privacy on takes it, and so does what the editor counts as seeded. Only a landed read that
+    /// shows no saved day counts as new (`current` is nil while the day reloads too).
     private func followDefaultPrivate() {
-        guard let defaultPrivate, !choseKeepPrivate, current == nil, draft == nil, !submit.editsLocked else { return }
+        guard let defaultPrivate, landed == "", !choseKeepPrivate, draft == nil, !submit.editsLocked else { return }
         if keepPrivate == seededFields.keepPrivate { keepPrivate = defaultPrivate }
         seededFields.keepPrivate = defaultPrivate
     }
@@ -1455,7 +1456,7 @@ private struct DayEditorCard: View {
                 }
                 if dayFailed {
                     MutedText("Couldn't load this day, so it can't be saved yet.")
-                    Button("Try again", action: onRetryDay).frame(minHeight: 44)
+                    Button("Load this day again", action: onRetryDay).frame(minHeight: 44)
                 }
                 MutedText(
                     "Excluded from shared reports, the caregiver digest and the assistant. Still yours, " +
