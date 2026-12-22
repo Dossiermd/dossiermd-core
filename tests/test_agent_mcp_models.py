@@ -54,6 +54,7 @@ CONTRACT = {
         "last_four",
         "expires_at",
         "revoked_at",
+        "chain_id",
         "replaced_by",
         "used_at",
         # Zero-standing-key custody: the family's standard key wrapped under a key derived
