@@ -144,6 +144,7 @@ _REENCRYPT_BATCH = 200
 # so deleting old ciphertext before commit would lose data on a rollback). Drain with
 # purge_rotation_blobs(session).
 _STALE_BLOB_REFS_KEY = "rotation_stale_blob_refs"
+_VETO_GRANTS_KEY = "rotation_veto_grants"
 
 
 # The 128-byte key bundle sealed to one member's public key (capsule, nonce, tag), and the same
@@ -567,9 +568,9 @@ class _BlindTokens:
     async def finish(self, session: AsyncSession, family_id: uuid.UUID, existing: set[str]) -> None:
         """Move every token still under the old key: rows that hold a token but not its name.
 
-        A token nobody can name would never match a lookup again. The rollup cache is rebuilt
-        and a manifest entry matches on the metric alone, so those let go of it; a health row
-        stops the rotation instead."""
+        A token nobody can name would never match a lookup again. The rollup cache is rebuilt,
+        a manifest entry matches on the metric alone and a reminder shows its title, so those
+        let go of it; a health row stops the rotation instead."""
         for model, attr, domain in BLIND_COLUMNS:
             if model.__tablename__ not in existing:
                 continue
@@ -592,7 +593,7 @@ class _BlindTokens:
 
                     await session.execute(delete(model).where(*rows))
                     await mark_rollups_stale(session, family_id)
-                elif model is OutwardSource:
+                elif model in (OutwardSource, CalendarEvent):
                     await session.execute(update(model).where(*rows).values({attr: None}))
                 else:
                     raise RuntimeError(
@@ -1004,6 +1005,21 @@ async def _delete_blob_refs(refs: list[str]) -> None:
             pass
 
 
+async def _veto_retired_requests(grant_ids: list[uuid.UUID]) -> None:
+    """Best effort: the requests are cancelled here already, so the server asks for no release."""
+    import logging
+
+    from app.services.recovery_hsm_client import get_recovery_hsm_client
+
+    for grant_id in grant_ids:
+        try:
+            await get_recovery_hsm_client().veto_breakglass_grant(grant_id=grant_id)
+        except Exception:
+            logging.getLogger(__name__).warning(
+                "rotation: the recovery service did not confirm a cancelled emergency request"
+            )
+
+
 async def purge_rotation_blobs(session: AsyncSession) -> int:
     """Delete the OLD blob-store refs a :func:`rotate_family_dek` superseded, draining the
     list stashed on the session. **Call this only AFTER the rotation transaction commits**
@@ -1011,6 +1027,7 @@ async def purge_rotation_blobs(session: AsyncSession) -> int:
     Returns the number of refs purged. A no-op when no fs blobs were rotated."""
     refs: list[str] = session.info.pop(_STALE_BLOB_REFS_KEY, [])
     await _delete_blob_refs(refs)
+    await _veto_retired_requests(session.info.pop(_VETO_GRANTS_KEY, []))
     # Export artifacts the rotation retired keep their refs (see _retire_export_artifacts):
     # the export pruner deletes them now, and its cron retries whatever fails here.
     import datetime
@@ -1144,6 +1161,7 @@ async def _key_holders(session: AsyncSession, family_id: uuid.UUID, epoch: int) 
             Membership.family_id == family_id,
             FamilyMemberKey.key_epoch == epoch,
             User.pub_user_kem.is_not(None),
+            User.is_active.is_(True),
         )
     )
     return {user.id for user, wrap in rows if wrap_is_usable(user, wrap)}
@@ -1177,13 +1195,16 @@ async def _pause_sealed_schedules(session: AsyncSession, family_id: uuid.UUID) -
 
 async def _renew_emergency_access(
     session: AsyncSession, family_id: uuid.UUID, old: FamilyCipher, new: FamilyCipher
-) -> None:
+) -> list[uuid.UUID]:
     """Ask for new emergency keys on every grant the old family keys could help open.
 
     A grant this family gave keeps its sealed approval (moved to the new key), which lets its
     creator's device make the new keys without asking. A grant this family receives was sealed to
     its old vault key: the giving family confirms the new safety code first. No request can be
-    released in between, so waiting ones are cancelled."""
+    released in between, so waiting ones are cancelled.
+
+    Returns the grants whose waiting requests the recovery service must also refuse. Its veto
+    cannot be undone, so :func:`purge_rotation_blobs` sends it after the commit."""
     from app.security import outward_seal as seal
     from app.services.breakglass import (
         clear_emergency_keys,
@@ -1218,6 +1239,7 @@ async def _renew_emergency_access(
         slot, secret = seal.unwrap_under_family_key(bytes(old_key), value=value, aad=aad)
         return seal.wrap_under_family_key(bytes(new_key), slot=slot, secret=secret, aad=aad)
 
+    vetoed: list[uuid.UUID] = []
     for grant in grants.all():
         pending = await session.scalar(
             select(BreakGlassRequest.id)
@@ -1225,7 +1247,8 @@ async def _renew_emergency_access(
             .limit(1)
         )
         if pending is not None:
-            await retire_grant_requests(session, grant.id, reason="family keys changed")
+            await retire_grant_requests(session, grant.id, reason="family keys changed", veto=False)
+            vetoed.append(grant.id)
         if not is_sealed_grant(grant):
             clear_emergency_keys(grant)
             continue
@@ -1247,6 +1270,7 @@ async def _renew_emergency_access(
             # The server never opened these before, so a device may have stored anything. The
             # grant asks for new keys either way.
             clear_emergency_keys(grant)
+    return vetoed
 
 
 async def _end_old_key_copies(
@@ -1311,6 +1335,9 @@ async def rotate_tno_family_keys(
     the encrypted fields, the blind indexes, both sides' share keys. What cannot move ends or
     waits for a device: read tokens and AI assistants, graduation invitations, stored exports,
     sealed report schedules, emergency keys in both directions.
+
+    A file, like a share, keeps its own key and only that key's wrap moves: somebody with the old
+    family keys, an older copy of the database and the file store itself could still open it.
 
     ``member_wraps`` maps each member who can open the family's keys now, and nobody else, to
     ``(wrapped bundle, signature)``. ``recovery_wrapped`` is the new recovery phrase's wrap;
@@ -1458,7 +1485,7 @@ async def rotate_tno_family_keys(
                 chunks_dropped = await _drop_rag_chunks(session, family_id, existing)
                 stale_refs.extend(await _retire_export_artifacts(session, family_id))
                 await _pause_sealed_schedules(session, family_id)
-                await _renew_emergency_access(session, family_id, old_cipher, new_cipher)
+                vetoed = await _renew_emergency_access(session, family_id, old_cipher, new_cipher)
 
             now = datetime.now(UTC)
             await _end_old_key_copies(session, family_id, existing, now)
@@ -1515,6 +1542,7 @@ async def rotate_tno_family_keys(
             await _delete_blob_refs(new_refs)
             raise
         session.info.setdefault(_STALE_BLOB_REFS_KEY, []).extend(stale_refs)
+        session.info.setdefault(_VETO_GRANTS_KEY, []).extend(vetoed)
         return new_epoch
     finally:
         new_cipher.close()

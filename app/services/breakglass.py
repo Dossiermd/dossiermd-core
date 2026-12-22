@@ -680,11 +680,14 @@ async def revoke_grant_links(session: AsyncSession, grant_id: uuid.UUID) -> int:
 
 
 async def retire_grant_requests(
-    session: AsyncSession, grant_id: uuid.UUID, *, reason: str | None = None
+    session: AsyncSession, grant_id: uuid.UUID, *, reason: str | None = None, veto: bool = True
 ) -> None:
     """Switching a grant off retires its requests at once, as an erasure cut and a
     disconnect do: pending ones are cancelled and their break-glass bells go. Whatever
-    ended access, the grantee then sees one ``cancelled`` state. Metadata only."""
+    ended access, the grantee then sees one ``cancelled`` state. Metadata only.
+
+    ``veto=False`` leaves the recovery service to the caller: its veto is final, so a long
+    transaction sends it only once it has committed."""
     from app.services.recovery_hsm_client import get_recovery_hsm_client
 
     del reason
@@ -711,7 +714,7 @@ async def retire_grant_requests(
         .execution_options(synchronize_session="fetch")
     )
     hsm = get_recovery_hsm_client()
-    if pending_ids:
+    if pending_ids and veto:
         await hsm.veto_breakglass_grant(grant_id=grant_id)
 
 

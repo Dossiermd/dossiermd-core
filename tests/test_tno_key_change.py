@@ -17,11 +17,13 @@ from sqlalchemy import LargeBinary, select, update
 from sqlalchemy.orm import undefer
 
 from app import db
+from app.config import get_settings
 from app.models.base import Base
 from app.models.breakglass import BreakGlassGrant, BreakGlassRequest
 from app.models.document import Document, DocumentType, ScanStatus
-from app.models.family import Invitation, Role
+from app.models.family import Invitation, Membership, Role
 from app.models.family_key import FamilyKey, FamilyMemberKey, VaultBatch
+from app.models.inbound_mail import InboundAddress, InboundMessage, InboundStatus, InboundVia
 from app.models.integration import Integration
 from app.models.measurement import (
     Measurement,
@@ -31,15 +33,20 @@ from app.models.measurement import (
 )
 from app.models.outward import BLOB_DELETED, OutwardBlob, OutwardSource
 from app.models.report import ReportSchedule
+from app.models.schedule import CalendarEvent
+from app.models.user import User
 from app.security import outward_seal as seal
+from app.security.boundary import open_public_family_cipher
 from app.security.envelope import FamilyCipher, decrypt_with_file_dek
 from app.security.grant_context import BACKGROUND_WRITE_HEADER, with_vault_bundle
 from app.security.principal import Principal
-from app.security.rotation import BLIND_COLUMNS, ENCRYPTED_MODELS
+from app.security.rotation import BLIND_COLUMNS, ENCRYPTED_MODELS, rotate_tno_family_keys
 from app.security.tno_metadata import blind_if_strict
 from app.services import oauth_health
-from app.services.blob_codec import decompress_blob
+from app.services.blob_codec import compress_blob, decompress_blob
+from app.services.blob_mutation import drain_scheduled_settlements
 from app.services.documents import UploadedFile, load_document_blob, store_documents
+from app.services.inbound_mail.storage import decrypt_raw, put_raw
 from app.services.measurement_compaction import compact_family
 from app.services.report_schedule import RESEAL_REQUIRED_STATUS
 from tests.key_change_helpers import ChangedDevice, bundle_of, change_keys, new_keys
@@ -616,3 +623,175 @@ async def test_every_column_that_can_hold_an_index_token_is_re_indexed():
         )
     }
     assert used <= {domain for _, _, domain in BLIND_COLUMNS}
+
+
+async def _event(dev: Device, mid: str) -> str:
+    made = await dev.post(
+        f"/families/{dev.fid}/events",
+        {
+            "member_id": mid,
+            "event_type": "measurement",
+            "scheduled_for": "2027-05-04",
+            "title": "Measure",
+            "metric_type": "other",
+            "custom_metric": METRIC,
+        },
+    )
+    return (await _ok(made))["id"]
+
+
+async def _edit(dev: Device, event_id: str, body: dict) -> dict:
+    path = f"/families/{dev.fid}/events/{event_id}"
+    return await _ok(await dev.client.patch(path, json=body, headers=dev.headers("PATCH", path)))
+
+
+async def _event_row(event_id: str) -> CalendarEvent:
+    async with db.SessionLocal() as session:
+        row = await session.get(CalendarEvent, uuid.UUID(event_id))
+        assert row is not None
+        return row
+
+
+async def test_an_edited_reminder_keeps_its_name_and_never_stores_it_plain(client):
+    dev, mid = await device_member(client, "key-edited")
+    event_id = await _event(dev, mid)
+    assert (await _edit(dev, event_id, {"title": "Measure again"}))["custom_metric"] == METRIC
+    [listed] = await _ok(await dev.get(f"/families/{dev.fid}/events"))
+    assert listed["custom_metric"] == METRIC
+    renamed = await _edit(dev, event_id, {"custom_metric": "Ferritin"})
+    assert renamed["custom_metric"] == "Ferritin"
+    row = await _event_row(event_id)
+    assert row.custom_metric == blind_if_strict(_cipher(dev.reg, 1), "custom_metric", "Ferritin")
+    fresh, args = new_keys(dev.reg)
+    await change_keys(dev.reg, args)
+    changed = ChangedDevice(client, fresh, dev.access)
+    [listed] = await _ok(await changed.get(f"/families/{dev.fid}/events"))
+    assert (listed["title"], listed["custom_metric"]) == ("Measure again", "Ferritin")
+    cleared = await _edit(changed, event_id, {"metric_type": "weight"})
+    assert cleared["custom_metric"] is None
+    assert (await _event_row(event_id)).custom_metric is None
+
+
+async def test_a_nameless_reminder_does_not_stop_the_change(client):
+    dev, mid = await device_member(client, "key-nameless")
+    event_id = await _event(dev, mid)
+    async with db.SessionLocal() as session:
+        row = await session.get(CalendarEvent, uuid.UUID(event_id))
+        assert row is not None
+        row.title_ciphertext = _cipher(dev.reg, 1).encrypt_str(
+            "Measure", context=row.aad_context("title_ciphertext")
+        )
+        await session.commit()
+    _, args = new_keys(dev.reg)
+    await change_keys(dev.reg, args)
+    assert (await _event_row(event_id)).custom_metric is None
+
+
+async def test_search_works_right_after_the_change(client):
+    dev, mid = await device_member(client, "key-search")
+    await _event(dev, mid)
+    path = f"/families/{dev.fid}/search"
+    params = {"q": "Measure"}
+    found = await client.get(path, params=params, headers=dev.headers("GET", path))
+    hits = await _ok(found)
+    assert hits["hits"]
+    fresh, args = new_keys(dev.reg)
+    await change_keys(dev.reg, args)
+    changed = ChangedDevice(client, fresh, dev.access)
+    again = await client.get(path, params=params, headers=changed.headers("GET", path))
+    assert await _ok(again) == hits
+
+
+async def test_a_deactivated_login_gets_no_copy(client):
+    dev, _mid = await device_member(client, "key-active")
+    other, _ = await device_member(client, "key-inactive")
+    async with db.SessionLocal() as session:
+        session.add(Membership(user_id=other.reg["user_id"], family_id=dev.fid, role=Role.member))
+        session.add(
+            FamilyMemberKey(
+                family_id=dev.fid,
+                user_id=other.reg["user_id"],
+                key_epoch=1,
+                wrapped_vk=b"\x01" * 1276,
+                signer_user_id=dev.reg["user_id"],
+                signature=b"\x01" * 64,
+            )
+        )
+        await session.commit()
+    _, alone = new_keys(dev.reg)
+    with pytest.raises(ValueError, match="exactly the members"):
+        await change_keys(dev.reg, alone)
+    async with db.SessionLocal() as session:
+        await session.execute(
+            update(User).where(User.id == other.reg["user_id"]).values(is_active=False)
+        )
+        await session.commit()
+    assert await change_keys(dev.reg, alone) == 2
+
+
+async def test_a_change_that_rolls_back_leaves_emergency_access_working(client, hsm):  # noqa: F811
+    """The recovery service's veto is final, so it is sent only once the change is saved."""
+    owner, contact = await _pair(client)
+    gid = await owner.grant()
+    asked = await contact.post(
+        f"/connections/{owner.conn_id}/break-glass", {"member_id": owner.mid}
+    )
+    assert asked.status_code == 201, asked.text
+    _, args = new_keys(owner.dev.reg)
+    async with db.SessionLocal() as session:
+        with with_vault_bundle(bundle_of(owner.dev.reg, 1)):
+            await rotate_tno_family_keys(session, owner.dev.fid, **args)
+        await session.rollback()
+    hsm[0] += 120
+    polled = await _ok(await contact.get(f"/connections/{owner.conn_id}/break-glass"))
+    assert [r["status"] for r in polled] == ["released"]
+    assert (await _grant_row(gid)).active is True
+
+
+async def test_a_file_sealed_to_the_old_vault_key_does_not_stay_behind(
+    client, monkeypatch, tmp_path
+):
+    """A forwarded email waiting in the file store is moved, and its first copy deleted."""
+    dev, _mid = await device_member(client, "key-mail")
+    monkeypatch.setattr(get_settings(), "blob_backend", "fs")
+    monkeypatch.setattr(get_settings(), "blob_fs_root", str(tmp_path))
+    now = datetime.datetime.now(datetime.UTC)
+    async with db.SessionLocal() as session:
+        address = InboundAddress(
+            user_id=dev.reg["user_id"],
+            family_id=dev.fid,
+            token_hash="a" * 64,
+            token_wrapped="wrapped",
+            slug="test1234",
+            enabled=False,
+        )
+        session.add(address)
+        await session.flush()
+        message = InboundMessage(
+            family_id=dev.fid,
+            address_id=address.id,
+            owner_user_id=dev.reg["user_id"],
+            via=InboundVia.cli,
+            dedup_hash="b" * 64,
+            status=InboundStatus.ready,
+            received_at=now,
+            expires_at=now + datetime.timedelta(days=7),
+        )
+        session.add(message)
+        await session.flush()
+        async with open_public_family_cipher(session, dev.fid) as sealer:
+            context = message.aad_context("raw_ciphertext")
+            await put_raw(message, sealer.encrypt(compress_blob(b"hello"), context=context))
+        await session.commit()
+        message_id, first = message.id, message.raw_storage_ref
+    fresh, args = new_keys(dev.reg)
+    await change_keys(dev.reg, args)
+    await drain_scheduled_settlements()
+    async with db.SessionLocal() as session:
+        row = await session.get(InboundMessage, message_id)
+        assert row is not None and row.raw_storage_ref != first
+        with with_vault_bundle(bundle_of(fresh, 2)):
+            assert await decrypt_raw(session, row, reason="read") == b"hello"
+        assert [str(p.relative_to(tmp_path)) for p in tmp_path.rglob("*.bin")] == [
+            row.raw_storage_ref
+        ]

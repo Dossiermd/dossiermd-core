@@ -1993,7 +1993,7 @@ async def list_member_public_keys(
             await session.execute(
                 select(User)
                 .join(Membership, Membership.user_id == User.id)
-                .where(Membership.family_id == family_id)
+                .where(Membership.family_id == family_id, User.is_active.is_(True))
             )
         ).scalars()
         # A wrap kept through a credential reset is sealed to the replaced public key: that
