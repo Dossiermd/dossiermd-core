@@ -88,12 +88,14 @@ class CalendarRecoveryTest {
      */
     @Test fun aResolveThatNeverAnswersFreesTheDialogAtTheFormDeadline() {
         val keys = java.util.Collections.synchronizedList(mutableListOf<String?>())
+        val bodies = java.util.Collections.synchronizedList(mutableListOf<String>())
         api.on("$base/events", """[{"id":"event-1","member_id":"mem-1","title":"Cardiology follow-up","event_type":"appointment","status":"scheduled","scheduled_for":"2026-09-05","reminder_days_before":0}]""")
         val repo = api.repository()
         val raw = repo.rawApi
         repo.rebindApi(object : ApiService by raw {
             // The retained attempt dispatches its frozen bytes, so this is the overload that is called.
             override suspend fun resolveEvent(familyId: String, eventId: String, body: RequestBody, idempotencyKey: String?): EventOut {
+                bodies += okio.Buffer().also(body::writeTo).readUtf8()
                 keys += idempotencyKey
                 awaitCancellation()
             }
@@ -120,10 +122,47 @@ class CalendarRecoveryTest {
         expire(2)
         assertNotNull(keys[0])
         assertEquals("a retry after an unknown outcome replays", keys[0], keys[1])
+        assertEquals("for the day tapped", """{"status":"completed","scheduled_for":"2026-09-05"}""", bodies[0])
+        assertEquals(bodies[0], bodies[1])
         compose.onNodeWithText("Close").assertIsEnabled().performClick()
         // An unconfirmed save asks before it is left (the attempt is kept, not erased).
         compose.onNodeWithText("Leave form").performClick()
         compose.waitUntilShowing(10_000) { compose.countOf("Attended") == 0 }
         assertEquals(0, api.requests.count { it.startsWith("POST ") })
+    }
+
+    /**
+     * The event moved while its dialog was open. After the refusal is reviewed the dialog shows the
+     * new day, and a refused attempt keeps that day: the draft still held the day first opened, so
+     * the next tap answered for the old one.
+     */
+    @Test fun aMovedEventIsAnsweredForTheDayOnScreen() {
+        fun list(day: String) = """[{"id":"event-1","member_id":"mem-1","title":"Cardiology follow-up","event_type":"appointment","status":"scheduled","scheduled_for":"$day","reminder_days_before":0}]"""
+        val bodies = java.util.Collections.synchronizedList(mutableListOf<String>())
+        api.on("$base/events", list("2026-09-05"))
+            .onMethodResponse("$base/events/event-1/resolve", "POST") { request ->
+                bodies += request.body.readUtf8()
+                okhttp3.mockwebserver.MockResponse().setResponseCode(if (bodies.size == 1) 409 else 422)
+                    .setHeader("Content-Type", "application/json").setBody("""{"detail":"refused"}""")
+            }
+        compose.renderScreen { CalendarScreen(api.repository(), testSession(), {}, today = java.time.LocalDate.parse("2026-09-09")) }
+        compose.awaitText("Cardiology follow-up")
+        compose.onAllNodes(hasText("Cardiology follow-up") and hasClickAction()).onFirst().performClick()
+        compose.awaitText("Attended")
+        compose.onNodeWithText("Attended").performClick()
+        compose.awaitText("Start a new entry")
+        api.on("$base/events", list("2026-09-08"))
+        compose.onNodeWithText("Start a new entry").performClick()
+        compose.onNodeWithText("Start new entry", substring = false).performClick()
+        compose.waitUntilShowing(10_000) { compose.onAllNodes(hasText(fmtDate("2026-09-08"), substring = true) and hasAnyAncestor(isDialog())).fetchSemanticsNodes().isNotEmpty() }
+        for (calls in 2..3) {
+            compose.onNodeWithText("Attended").performClick()
+            compose.waitUntilShowing(10_000) { bodies.size == calls }
+            compose.waitUntilShowing(10_000) { runCatching { compose.onNodeWithText("Attended").assertIsEnabled() }.isSuccess }
+        }
+        assertEquals(
+            listOf("2026-09-05", "2026-09-08", "2026-09-08"),
+            bodies.map { com.google.gson.JsonParser.parseString(it).asJsonObject["scheduled_for"].asString },
+        )
     }
 }

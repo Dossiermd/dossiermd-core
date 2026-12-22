@@ -234,7 +234,11 @@ async def test_cycle_log_replay_does_not_re_apply_a_stale_body(client):
     first = await client.post(url, json={**base, "flow": "medium"}, headers=key)
     assert first.status_code == 201, first.text
     row_id = first.json()["id"]
-    edit = await client.post(url, json={**base, "flow": "heavy"}, headers=_auth(token))
+    edit = await client.post(
+        url,
+        json={**base, "flow": "heavy", "expected_updated_at": first.json()["updated_at"]},
+        headers=_auth(token),
+    )
     assert edit.status_code == 201 and edit.json()["id"] == row_id
     replay = await client.post(url, json={**base, "flow": "medium"}, headers=key)
     assert replay.status_code == 201, replay.text
@@ -242,7 +246,9 @@ async def test_cycle_log_replay_does_not_re_apply_a_stale_body(client):
     rows = (await client.get(url, params={"member_id": self_id}, headers=_auth(token))).json()
     assert len(rows) == 1 and rows[0]["flow"] == "heavy"
     other = await client.post(
-        url, json={**base, "flow": "light"}, headers=_idem(token, "cycle-key-0002")
+        url,
+        json={**base, "flow": "light", "expected_updated_at": rows[0]["updated_at"]},
+        headers=_idem(token, "cycle-key-0002"),
     )
     assert other.status_code == 201 and other.json()["id"] == row_id
 

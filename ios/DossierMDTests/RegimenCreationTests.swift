@@ -54,6 +54,7 @@ final class RegimenCreationTests: XCTestCase {
         let host = DecimalFormHost(AddSupplementDialog(repo: repo, familyId: "f1", memberId: "m1", kind: "medication",
             onDismiss: {}, onSaved: {}, onDraft: onDraft))
         try await host.activate("Custom")
+        try await host.waitFor { host.fields.contains { $0.placeholder == "Name" || $0.accessibilityLabel == "Name" } }
         try await host.paste("Metformin", into: host.field("Name"))
         return host
     }
