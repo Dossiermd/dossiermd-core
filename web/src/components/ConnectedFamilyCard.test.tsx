@@ -132,6 +132,14 @@ describe("ConnectedFamilyList", () => {
     expect(within(family).queryByText("Casey Morgan")).toBeNull();
   });
 
+  it("each group is a region named by its heading", () => {
+    renderList();
+    const names = ["Mother", "Grandfather", "Cousin", "Other family", "Not yet connected"];
+    expect(screen.getAllByRole("region")).toHaveLength(names.length);
+    for (const name of names) expect(screen.getByRole("region", { name })).toBeTruthy();
+    expect(within(screen.getByRole("region", { name: "Mother" })).getByText("Nora Rivera")).toBeTruthy();
+  });
+
   it("group labels are headings, blood relatives nearest first and 'Not yet connected' last", () => {
     renderList();
     const headings = screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent);

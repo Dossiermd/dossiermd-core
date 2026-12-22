@@ -2,19 +2,21 @@
  *  study's files change between render and Create, nothing is prepared, sealed or uploaded
  *  until the person sees the new list and presses Create again. */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 import { api } from "@/lib/api";
 import { COLLECTION_CHANGED, filesHeading } from "@/lib/outwardSharing";
 import type { DocumentCollection, DocumentMeta } from "@/lib/types";
 
-const seal = vi.hoisted(() => ({ fn: null as null | ((args: { target: unknown }) => Promise<unknown>) }));
-vi.mock("@/lib/useOutwardRefresh", () => ({ useSealsOutward: () => true }));
+const seal = vi.hoisted(() => ({ on: true, fn: null as null | ((args: { target: unknown }) => Promise<unknown>) }));
+vi.mock("@/lib/useOutwardRefresh", () => ({ useSealsOutward: () => seal.on }));
 vi.mock("@/lib/outwardFlows", async (original) => {
   const real = await original<typeof import("@/lib/outwardFlows")>();
   return { ...real, sealDocumentLink: (args: { target: unknown }) => seal.fn!(args) };
 });
 
+import { rememberShareRecipient } from "@/lib/shareRecipients";
 import { ShareLinkDialog } from "./ShareLinkDialog";
 
 const doc = (id: string, filename: string) =>
@@ -27,6 +29,8 @@ const collection = { id: "c0c0c0c0-c0c0-4c0c-8c0c-c0c0c0c0c0c0", name: "Head CT"
 afterEach(() => {
   cleanup();
   seal.fn = null;
+  seal.on = true;
+  localStorage.clear();
   vi.restoreAllMocks();
 });
 
@@ -63,4 +67,30 @@ it("prepares nothing when the list changed after it was shown, then seals the ne
   const target = (sealDocumentLink.mock.calls[0] as unknown as [{ target: { documentIds: string[] } }])[0].target;
   expect(target.documentIds).toEqual([D1.id, D2.id, D3.id]);
   expect(getCollection).toHaveBeenCalledTimes(3);
+});
+
+it("Escape closes the recipient suggestions before the dialog", async () => {
+  seal.on = false;
+  rememberShareRecipient("relative@example.com");
+  vi.spyOn(api, "getCollection").mockResolvedValue({ documents: [D1] } as never);
+  vi.spyOn(api, "listCollectionShareLinks").mockResolvedValue([]);
+  vi.spyOn(api, "listCareProviders").mockResolvedValue([] as never);
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <ShareLinkDialog familyId="family" collection={collection} scanStatus="clean" />
+    </QueryClientProvider>,
+  );
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: "Share Head CT" }));
+  const field = screen.getByLabelText(/Email to recipient/) as HTMLInputElement;
+  await user.type(field, "rel");
+  expect(within(screen.getByRole("listbox")).getAllByRole("option")).toHaveLength(1);
+
+  await user.keyboard("{Escape}");
+  expect(screen.queryByRole("listbox")).toBeNull();
+  expect(screen.getByRole("dialog")).toBeTruthy();
+  expect(field.value).toBe("rel");
+  // Nothing left to dismiss: the next Escape closes the dialog as usual.
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 });
