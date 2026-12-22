@@ -38,10 +38,11 @@ import UIKit
         let vm = MainViewModel(repo: repo, startBackgroundWork: false)
         let host = DecimalFormHost(CycleScreen(vm: vm, session: session, preselectMemberId: "m1"))
         defer { host.close() }
-        // "Clear this day" is offered once the saved day is on screen.
-        try await host.waitFor { host.accessibleObjects.contains { $0.accessibilityLabel == "Clear this day" } }
+        // "Update day" is offered once the saved day's read has landed.
+        try await host.waitFor { !RepoStubURLProtocol.requests(pathSuffix: "/cycle-logs", method: "GET").isEmpty }
+        try await host.reveal("Update day")
         try await Task.sleep(nanoseconds: 300_000_000)
-        try await host.activate("Save day")
+        try await host.activate("Update day")
         try await host.waitFor { RepoStubURLProtocol.requests(pathSuffix: "/cycle-logs", method: "POST").count == 1 }
         let request = try XCTUnwrap(RepoStubURLProtocol.requests(pathSuffix: "/cycle-logs", method: "POST").last)
         let saved = try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(request.body)) as? [String: Any])

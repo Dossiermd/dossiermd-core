@@ -261,8 +261,11 @@ class CycleDayCaptureTest {
         compose.settleFakeApi()
         compose.waitForIdle()
 
-        // Sent: Save is offered again, on the day as saved.
-        saveDay()
+        // Sent: the editor offers to update the day as saved.
+        compose.waitUntilShowing(20_000) {
+            compose.onAllNodes(hasText("Update day") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText("Update day").performScrollTo().performClick()
         compose.waitUntilShowing(20_000) { posts.size == 2 }
         assertEquals(
             "2026-09-07T08:00:00.000001Z",
