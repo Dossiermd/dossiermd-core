@@ -1280,9 +1280,13 @@ private struct DayEditorCard: View {
     @State private var mucus: String?
     @State private var activity: String?
     // Tier-2 opt-out for this day (the same "Keep private" medications and records have).
-    @State private var keepPrivate: Bool
-    // The person set "Keep private" themselves: a late default never changes it.
-    @State private var choseKeepPrivate = false
+    // The person's own choice; nil until they set it. "Keep private" is derived live from it,
+    // the day as stored or reviewed, then the family default (private while unknown), so no
+    // late answer ever overwrites a choice. TWIN: Android `chosenPrivacy ?: seed ?: defaultPrivate ?: true`.
+    @State private var chosenPrivacy: Bool?
+    private var keepPrivate: Bool {
+        chosenPrivacy ?? draft?.exclude_from_processing ?? current?.exclude_from_processing ?? defaultPrivate ?? true
+    }
     // The saved day's revision this editor was seeded from (nil: none was saved). It moves only
     // with `followLandedRead`, so a newer day read under typed input never lends it its revision.
     @State private var revision: String?
@@ -1342,7 +1346,6 @@ private struct DayEditorCard: View {
         self._lhTest = State(initialValue: seed.lhTest)
         self._mucus = State(initialValue: seed.mucus)
         self._activity = State(initialValue: seed.activity)
-        self._keepPrivate = State(initialValue: seed.keepPrivate)
         self._seededFields = State(initialValue: seed)
         self._awaitingRead = State(initialValue: landed == nil)
         // Always the saved day's revision, a reviewed capture included: the person opened the
@@ -1351,15 +1354,13 @@ private struct DayEditorCard: View {
     }
 
     // TWIN: Android `privacyReady`: a chosen, stored or reviewed privacy, or a known default.
-    private var privacyReady: Bool { choseKeepPrivate || current != nil || draft != nil || defaultPrivate != nil }
+    private var privacyReady: Bool { chosenPrivacy != nil || current != nil || draft != nil || defaultPrivate != nil }
 
-    /// The family's default landed after the editor was made: a new day the person has not set
-    /// privacy on takes it, and so does what the editor counts as seeded. Only a landed read that
-    /// shows no saved day counts as new (`current` is nil while the day reloads too).
-    private func followDefaultPrivate() {
-        guard let defaultPrivate, landed == "", !choseKeepPrivate, draft == nil, !submit.editsLocked else { return }
-        if keepPrivate == seededFields.keepPrivate { keepPrivate = defaultPrivate }
-        seededFields.keepPrivate = defaultPrivate
+    /// The fields the person types, as seeded: privacy is derived, so it counts only once chosen.
+    private var untouched: Bool {
+        var now = fieldsNow, seeded = seededFields
+        now.keepPrivate = false; seeded.keepPrivate = false
+        return chosenPrivacy == nil && now == seeded
     }
 
     private var fieldsNow: DayFields {
@@ -1381,13 +1382,13 @@ private struct DayEditorCard: View {
         if draft != nil {
             // A draft keeps the revision it was opened against: a newer day landing under it is
             // a change elsewhere for the person to review, never one to replace unseen.
-            if firstRead && fieldsNow == seededFields { revision = current?.updated_at }
+            if firstRead && untouched { revision = current?.updated_at }
             return
         }
-        if fieldsNow == seededFields {
+        if untouched {
             revision = current?.updated_at
             flow = saved.flow; symptoms = saved.symptoms; mood = saved.mood; notes = saved.notes; bbt = saved.bbt
-            lhTest = saved.lhTest; mucus = saved.mucus; activity = saved.activity; keepPrivate = saved.keepPrivate
+            lhTest = saved.lhTest; mucus = saved.mucus; activity = saved.activity
             seededFields = saved
         } else if current != nil && fieldsNow.showsSameDay(as: saved) {
             revision = current?.updated_at
@@ -1448,13 +1449,13 @@ private struct DayEditorCard: View {
                 // "Keep private" — the same Tier-2 opt-out medications have. A private day is
                 // filtered from the physician report, the caregiver digest and the assistant's
                 // context; it still rides your own archive.
-                ToggleRow(label: "Keep this day private", checked: keepPrivate) { keepPrivate = $0; choseKeepPrivate = true }
+                ToggleRow(label: "Keep this day private", checked: keepPrivate) { chosenPrivacy = $0 }
                 if !privacyReady {
                     MutedText(privacyFailed ? "Couldn't load the privacy default. Choose privacy for this day or retry."
                         : "Loading privacy default. You can choose privacy for this day.")
                     if privacyFailed { Button("Retry privacy default", action: onRetryPrivacy).frame(minHeight: 44) }
                 }
-                if dayFailed {
+                if dayFailed && !offlineState.offline {
                     MutedText("Couldn't load this day, so it can't be saved yet.")
                     Button("Load this day again", action: onRetryDay).frame(minHeight: 44)
                 }
@@ -1494,7 +1495,7 @@ private struct DayEditorCard: View {
                         )
                     }
                     .buttonStyle(.borderedProminent)
-                    .disabled(saving || (!bbt.isBlank && parseNumber(bbt) == nil) || queuedDay || landed == nil || !privacyReady || !cycleDaySubmitAllowed(current != nil, offlineState.offline))
+                    .disabled(saving || (!bbt.isBlank && parseNumber(bbt) == nil) || queuedDay || (landed == nil && !offlineState.offline) || !privacyReady || !cycleDaySubmitAllowed(current != nil, offlineState.offline))
                     if current != nil {
                         Button("Clear this day") { confirmClear = true }
                             .font(.subheadline)
@@ -1515,7 +1516,6 @@ private struct DayEditorCard: View {
             onClear()
         }
         .onChange(of: landed) { _, _ in followLandedRead() }
-        .onChange(of: defaultPrivate) { _, _ in followDefaultPrivate() }
         .onChange(of: submit.editsLocked) { _, _ in followLandedRead() }
     }
 }
