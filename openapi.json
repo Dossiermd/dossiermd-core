@@ -10463,12 +10463,18 @@
       "EventResolve": {
         "description": "Resolve a scheduled event to a final outcome (attended/cancelled/missed).",
         "properties": {
+          "scheduled_for": {
+            "format": "date",
+            "title": "Scheduled For",
+            "type": "string"
+          },
           "status": {
             "$ref": "#/components/schemas/EventStatus"
           }
         },
         "required": [
-          "status"
+          "status",
+          "scheduled_for"
         ],
         "title": "EventResolve",
         "type": "object"
@@ -25486,11 +25492,19 @@
             },
             "title": "Missing Demographics",
             "type": "array"
+          },
+          "problems": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Problems",
+            "type": "array"
           }
         },
         "required": [
           "member_id",
           "missing_demographics",
+          "problems",
           "domains"
         ],
         "title": "MemberDataQuality",
@@ -74315,91 +74329,9 @@
         ]
       }
     },
-    "/families/{family_id}/events/{event_id}/complete": {
-      "post": {
-        "description": "Mark an event done (attended). If it recurs, the next occurrence is returned.",
-        "operationId": "complete_calendar_event_families__family_id__events__event_id__complete_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "family_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Family Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "event_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Event Id",
-              "type": "string"
-            }
-          },
-          {
-            "description": "Optional opaque create key; the same key replays the original acknowledgement within the supported retry horizon.",
-            "in": "header",
-            "name": "Idempotency-Key",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "description": "Optional opaque create key; the same key replays the original acknowledgement within the supported retry horizon.",
-              "title": "Idempotency-Key"
-            }
-          },
-          {
-            "in": "header",
-            "name": "authorization",
-            "required": false,
-            "schema": {
-              "default": "",
-              "title": "Authorization",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/EventOut"
-                }
-              }
-            },
-            "description": "Original create result or previously committed acknowledgement"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Complete Calendar Event",
-        "tags": [
-          "schedule"
-        ]
-      }
-    },
     "/families/{family_id}/events/{event_id}/resolve": {
       "post": {
-        "description": "Resolve a past/scheduled event as attended, cancelled, or missed. If it\nrecurs, the next occurrence is returned (the series rolls forward either way).",
+        "description": "Resolve the occurrence dated ``scheduled_for`` as attended, cancelled, or missed. If it\nrecurs, the next occurrence is returned (the series rolls forward either way). An\noccurrence is resolved once; 409 when the event is no longer on, or past, that date.",
         "operationId": "resolve_calendar_event_families__family_id__events__event_id__resolve_post",
         "parameters": [
           {

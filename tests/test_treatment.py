@@ -29,6 +29,7 @@ import pytest
 from sqlalchemy import select
 
 from tests.account_acceptance import valid_acceptance
+from tests.event_helpers import resolve_body
 
 TODAY = datetime.datetime.now(datetime.UTC).date()
 pytestmark = pytest.mark.usefixtures("treatment_clock")
@@ -665,7 +666,7 @@ async def test_sync_keeps_one_reminder_and_skips_resolved_today(
     if outcome:
         resolved = await client.post(
             f"/families/{unit}/events/{event_id}/resolve",
-            json={"status": outcome},
+            json=await resolve_body(event_id, outcome),
             headers=_auth(token),
         )
         assert resolved.status_code == 200, resolved.text
@@ -751,7 +752,8 @@ async def test_rearm_after_resolving_last_infusion_has_no_upcoming_day(client):
     url = f"/families/{unit}/treatment-cycles/{cycle['id']}"
     armed = await client.post(f"{url}/reminders", headers=_auth(token))
     completed = await client.post(
-        f"/families/{unit}/events/{armed.json()['reminders_event_id']}/complete",
+        f"/families/{unit}/events/{armed.json()['reminders_event_id']}/resolve",
+        json=await resolve_body(armed.json()["reminders_event_id"]),
         headers=_auth(token),
     )
     assert completed.status_code == 200, completed.text
@@ -773,7 +775,9 @@ async def test_sync_counts_and_skips_a_resolved_future_infusion(client):
     )
     assert moved.status_code == 200, moved.text
     resolved = await client.post(
-        f"/families/{unit}/events/{first_id}/complete", headers=_auth(token)
+        f"/families/{unit}/events/{first_id}/resolve",
+        json=await resolve_body(first_id),
+        headers=_auth(token),
     )
     assert resolved.status_code == 200, resolved.text
     disarmed = await client.delete(f"{url}/reminders", headers=_auth(token))
@@ -784,7 +788,9 @@ async def test_sync_counts_and_skips_a_resolved_future_infusion(client):
     assert event["scheduled_for"] == _day(0)
     assert event["recurrence_count"] == 2  # today and day 3; tomorrow is already done
     next_event = await client.post(
-        f"/families/{unit}/events/{event['id']}/complete", headers=_auth(token)
+        f"/families/{unit}/events/{event['id']}/resolve",
+        json=await resolve_body(event["id"]),
+        headers=_auth(token),
     )
     assert next_event.status_code == 200, next_event.text
     assert next_event.json()["scheduled_for"] == _day(2)
@@ -866,7 +872,9 @@ async def test_moved_infusion_roll_dates_and_counts(client, interval, move, succ
         expected = [1, 2, 3] if history == "candidate" else [0, 2, 3]
     for index, offset in enumerate(expected):
         resolved = await client.post(
-            f"/families/{unit}/events/{event_id}/complete", headers=_auth(token)
+            f"/families/{unit}/events/{event_id}/resolve",
+            json=await resolve_body(event_id),
+            headers=_auth(token),
         )
         assert resolved.status_code == 200, resolved.text
         event = resolved.json()
@@ -875,7 +883,11 @@ async def test_moved_infusion_roll_dates_and_counts(client, interval, move, succ
         assert event["recurrence_count"] == len(expected) - index
         assert event["recurrence_until"] == until
         event_id = event["id"]
-    final = await client.post(f"/families/{unit}/events/{event_id}/complete", headers=_auth(token))
+    final = await client.post(
+        f"/families/{unit}/events/{event_id}/resolve",
+        json=await resolve_body(event_id),
+        headers=_auth(token),
+    )
     assert final.status_code == 200, final.text
     assert final.json()["status"] == "completed"
     assert not [e for e in await _events(client, token, unit) if e["status"] == "scheduled"]
@@ -897,14 +909,18 @@ async def test_three_infusion_course_moved_off_boundary_keeps_middle_and_final(c
     assert moved.status_code == 200, moved.text
     assert moved.json()["recurrence_count"] == 3
     resolved = await client.post(
-        f"/families/{unit}/events/{event_id}/complete", headers=_auth(token)
+        f"/families/{unit}/events/{event_id}/resolve",
+        json=await resolve_body(event_id),
+        headers=_auth(token),
     )
     assert resolved.status_code == 200, resolved.text
     assert resolved.json()["scheduled_for"] == _day(15)
     assert resolved.json()["recurrence_count"] == 2
     assert resolved.json()["recurrence_until"] == _day(29)
     final = await client.post(
-        f"/families/{unit}/events/{resolved.json()['id']}/complete", headers=_auth(token)
+        f"/families/{unit}/events/{resolved.json()['id']}/resolve",
+        json=await resolve_body(resolved.json()["id"]),
+        headers=_auth(token),
     )
     assert final.status_code == 200, final.text
     assert final.json()["scheduled_for"] == _day(29)
@@ -1082,7 +1098,7 @@ async def test_far_future_infusion_end_is_bounded_on_every_event_path(
     monkeypatch.setattr(treatment, "next_occurrence_date", bounded_next)
     url = f"/families/{unit}/events/{event_id}"
     response = (
-        await client.post(f"{url}/complete", headers=_auth(token))
+        await client.post(f"{url}/resolve", json=await resolve_body(event_id), headers=_auth(token))
         if operation == "roll"
         else await client.patch(
             url,
@@ -1594,7 +1610,7 @@ async def test_a_private_course_reminder_stays_private_as_it_rolls_forward(clien
 
     resolved = await client.post(
         f"/families/{unit}/events/{first}/resolve",
-        json={"status": "completed"},
+        json=await resolve_body(first),
         headers=_auth(token),
     )
     assert resolved.status_code == 200, resolved.text

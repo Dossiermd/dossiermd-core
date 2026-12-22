@@ -436,7 +436,9 @@ internal fun recurrenceSummary(e: EventOut): String? {
 }
 
 /** Presentation state lives with the calendar launcher, including while its sheet is hidden. */
-internal class EventDetailDraft(val event: EventOut) {
+internal class EventDetailDraft(event: EventOut) {
+    /** The event as the person saw it when they last answered; an unfinished attempt shows this one. */
+    var event by mutableStateOf(event)
     var armed by mutableStateOf(false)
     var rescheduling by mutableStateOf(false)
     var newDate by mutableStateOf("")
@@ -460,6 +462,7 @@ internal fun EventDetailDialog(
     onEdit: () -> Unit,
     onDelete: () -> Unit,
     onReschedule: (String) -> Unit,
+    onReviewed: () -> Unit = {},
     onDismiss: () -> Unit,
 ) {
     var leaving by remember { mutableStateOf(false) }
@@ -489,6 +492,7 @@ internal fun EventDetailDialog(
                     onEdit = onEdit,
                     onDelete = onDelete,
                     onReschedule = onReschedule,
+                    onReviewed = onReviewed,
                     modifier = Modifier.verticalScroll(rememberScrollState()),
                 )
             }
@@ -511,6 +515,8 @@ internal fun EventDetailBody(
     onEdit: () -> Unit,
     onDelete: () -> Unit,
     onReschedule: (String) -> Unit,
+    /** A refused attempt was put aside: the event may have moved, so the caller reads it again. */
+    onReviewed: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val locked = busy || write?.editsLocked == true
@@ -520,7 +526,7 @@ internal fun EventDetailBody(
     val state = draft ?: remember(e.id) { EventDetailDraft(e) }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         RegimenDisplayFeedback(e.supplement_id != null)
-        FormActionMessage(write?.error ?: error, onRetry = onRetry?.takeIf { write?.canRetry == true }, failureRevision = write?.failureRevision ?: 0, onStartNewAfterReview = if (write?.phase == WritePhase.PARKED) ({ write.startNewAfterReview() }) else null)
+        FormActionMessage(write?.error ?: error, onRetry = onRetry?.takeIf { write?.canRetry == true }, failureRevision = write?.failureRevision ?: 0, onStartNewAfterReview = if (write?.phase == WritePhase.PARKED) ({ write.startNewAfterReview(); onReviewed() }) else null)
         if (LocalRegimenEventDisplay.current(e).keptPrivate) MutedText("Kept private")
         MutedText(
             listOf(eventStatusLabel(e.status), e.event_type.replaceFirstChar { it.uppercase() })
@@ -1350,6 +1356,22 @@ fun DataExportScreen(vm: MainViewModel, session: Session, onFamilyErased: () -> 
     }
 }
 
+/** What an archive import left out as impossible, or null when nothing was: dates (a future
+ *  birth, a death before birth) and relationships that contradict the family tree.
+ *  TWIN: web `lib/archiveImport.ts` ↔ iOS `Screens/DataExportScreen.swift` `importLeftOut`. */
+internal fun importLeftOut(counts: Map<String, Int>): String? {
+    val dates = counts["life_dates_skipped"] ?: 0
+    val relationships = counts["relationships_skipped"] ?: 0
+    val parts = buildList {
+        if (dates > 0) add(if (dates == 1) "1 impossible date" else "$dates impossible dates")
+        if (relationships > 0) add(
+            if (relationships == 1) "1 relationship that contradicts the family tree"
+            else "$relationships relationships that contradict the family tree",
+        )
+    }
+    return if (parts.isEmpty()) null else "Left out ${parts.joinToString(" and ")}."
+}
+
 /** Download a complete, browsable, re-importable portable archive (.zip), or import
  *  one back into this unit. Mirrors the web DataExportPage. */
 @Composable
@@ -1414,7 +1436,8 @@ private fun DataPortabilityCard(
             onImported()
             message = "Imported ${c.counts["members"] ?: 0} people, ${c.counts["records"] ?: 0} " +
                 "records, ${c.counts["measurements"] ?: 0} measurements, " +
-                "${c.counts["documents"] ?: 0} documents."
+                "${c.counts["documents"] ?: 0} documents." +
+                importLeftOut(c.counts)?.let { " $it" }.orEmpty()
             c.suggested_self_member_id?.let { claimMemberId = it }
         }.onFailure { e ->
             // The exact archive was already imported before — offer to re-import anyway rather

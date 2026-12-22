@@ -240,8 +240,9 @@ parent edge. Two flags refine an edge:
   excluded from relatedness: no heritable condition travels along it.
 
 When you add a full sibling, the server adds the implied parent edges so both siblings sit under
-the same parents (`shared_parent_edges`). A new parent edge that would make someone their own
-ancestor is refused (`creates_ancestry_cycle`). Both are in
+the same parents (`shared_parent_edges`). The server refuses a relationship that would make someone their own ancestor, or that
+would make two people both blood siblings and blood ancestor and descendant (`EdgeGuard`). An
+import leaves such a relationship out and reports how many it skipped. Both functions are in
 [`app/services/tree.py`](gh:app/services/tree.py).
 
 ### Blood relatives and kinship are different walks
@@ -249,7 +250,7 @@ ancestor is refused (`creates_ancestry_cycle`). Both are in
 The tree answers two different questions, and they use different edges.
 
 **Degree of relatedness** decides hereditary reach: which relatives a condition is relevant to.
-[`compute_tree`](gh:app/services/tree.py#L428) walks only genetic edges (biological parent and
+[`compute_tree`](gh:app/services/tree.py#L539) walks only genetic edges (biological parent and
 sibling). It is a breadth-first search over states of (person, still ascending). From a person
 you may step up to a parent only while ascending, sideways to a full sibling, and down to a child,
 which ends ascending. That rule stops a path from going down to a shared child and back up to

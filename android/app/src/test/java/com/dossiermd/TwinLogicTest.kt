@@ -9245,4 +9245,15 @@ class FileScanTwinTest {
         assertEquals("60 min under your target", com.dossiermd.ui.sleepTile(nights, today, "m")!!.note)
     }
 
+    // TWIN: web archiveImport.test.ts ↔ iOS TwinLogicTests.swift.
+    @Test fun import_left_out_names_what_was_impossible() {
+        fun text(dates: Int, relationships: Int) = com.dossiermd.ui.importLeftOut(
+            mapOf("life_dates_skipped" to dates, "relationships_skipped" to relationships),
+        )
+        assertEquals(null, text(0, 0))
+        assertEquals(null, com.dossiermd.ui.importLeftOut(mapOf("members" to 3)))
+        assertEquals("Left out 1 impossible date.", text(1, 0))
+        assertEquals("Left out 1 relationship that contradicts the family tree.", text(0, 1))
+        assertEquals("Left out 2 impossible dates and 3 relationships that contradict the family tree.", text(2, 3))
+    }
 }
