@@ -218,6 +218,21 @@ async def test_report_lists_a_scan_study_once_not_per_slice(client):
 
 
 @pytest.mark.asyncio
+async def test_report_lists_same_day_documents_in_a_fixed_order(client):
+    """The review digest covers the list, so its order can't depend on how rows are stored."""
+    token, unit_id, self_id = await _ctx(client, "report-order@example.com")
+    pages = await _folder(client, token, unit_id, self_id, "Letters", "letter")
+    async with db.SessionLocal() as session:
+        for day, page in enumerate(reversed(pages), start=1):
+            row = await session.get(Document, uuid.UUID(page["id"]))
+            row.created_at = datetime.datetime(2026, 1, day, tzinfo=datetime.UTC)
+        await session.commit()
+
+    documents = await _shared_documents(client, token, unit_id, self_id)
+    assert [d["filename"] for d in documents] == [p["filename"] for p in reversed(pages)]
+
+
+@pytest.mark.asyncio
 async def test_report_never_names_a_study_that_holds_a_private_file(client):
     token, unit_id, self_id = await _ctx(client, "report-private-study@example.com")
     slices = await _folder(client, token, unit_id, self_id, "Scan", "imaging")

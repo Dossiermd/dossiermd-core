@@ -966,7 +966,11 @@ async def assemble_report(
                         Document.scan_status != ScanStatus.blocked,
                         *([Document.id.in_(allowed_doc_ids)] if cond_ids else []),
                     )
-                    .order_by(Document.document_date.desc().nullslast())
+                    # A full order: the review digest covers this list, and a study's slices all
+                    # share one date.
+                    .order_by(
+                        Document.document_date.desc().nullslast(), Document.created_at, Document.id
+                    )
                 )
             ).scalars()
         )
