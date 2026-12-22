@@ -724,7 +724,7 @@ async def test_backup_restore_preserves_on_hand(client, db_session):
         None,
         True,
         Principal.worker("verify"),
-        account_day(account_tz, now, now.date()),
+        account_day(account_tz, now),
         now=now,
         account_tz=account_tz,
     )

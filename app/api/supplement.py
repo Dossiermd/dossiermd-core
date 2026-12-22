@@ -220,7 +220,7 @@ async def add_supplement(
             family_id=family_id,
             req=req,
             principal=current.principal,
-            today=at.astimezone(datetime.UTC).date(),
+            today=account_day(current.user.timezone, at),
             now=at,
             disclosure="direct",
         )
@@ -308,7 +308,7 @@ async def edit_supplement(
             supp=supp,
             fields=fields,
             principal=principal,
-            today=at.astimezone(datetime.UTC).date(),
+            today=account_day(account_tz, at),
             now=at,
             disclosure="direct",
         )

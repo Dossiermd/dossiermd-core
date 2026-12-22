@@ -511,6 +511,7 @@ async def duplicate_candidates(
     name: str,
     exclude_id: uuid.UUID | None,
     now: datetime.datetime,
+    today: datetime.date,
     principal: Principal,
     disclosure: Literal["direct", "automated"],
     cipher: FamilyCipher | None = None,
@@ -523,7 +524,6 @@ async def duplicate_candidates(
     )
     if exclude_id is not None:
         stmt = stmt.where(Supplement.id != exclude_id)
-    legacy_today = now.astimezone(datetime.UTC).date()
     if disclosure == "automated":
         # A hidden possible collision refuses creation without reading its payload.
         private_stmt = stmt.where(Supplement.exclude_from_processing.is_(True)).options(
@@ -556,7 +556,7 @@ async def duplicate_candidates(
             )
             if not private:
                 break
-            if any(_live_on(s, now, legacy_today) for s in private):
+            if any(_live_on(s, now, today) for s in private):
                 raise RegimenDuplicateReviewRequired(
                     RegimenDuplicateReviewDetail(
                         code="regimen_duplicate_review_required",
@@ -585,7 +585,7 @@ async def duplicate_candidates(
         )
         if not rows:
             break
-        eligible = [s for s in rows if _live_on(s, now, legacy_today)]
+        eligible = [s for s in rows if _live_on(s, now, today)]
         if eligible:
             async with family_cipher_scope(
                 session, family_id, principal, reason=AUDIT_FIXED_REASON, cipher=cipher
@@ -629,6 +629,7 @@ async def check_duplicate_review(
     review_version: str | None,
     principal: Principal,
     now: datetime.datetime,
+    today: datetime.date,
     disclosure: Literal["direct", "automated"],
     cipher: FamilyCipher | None = None,
 ) -> None:
@@ -642,6 +643,7 @@ async def check_duplicate_review(
         name=name,
         exclude_id=exclude_id,
         now=now,
+        today=today,
         principal=principal,
         disclosure=disclosure,
         cipher=cipher,
@@ -831,10 +833,14 @@ async def create_supplement(
         review_version=req.review_version,
         principal=principal,
         now=now,
+        today=today,
         disclosure=disclosure,
         cipher=cipher,
     )
-    started = req.started_on or today
+    # The day its first dose is filed on (``intake_day``), so no dose precedes the start.
+    started = req.started_on or (
+        schedule_today(req.schedule, now, today) if req.schedule else today
+    )
     # The schedule is the source of truth; a legacy client's frequency + reminder times are
     # translated once, here. Always anchored: is_dose_day reads a
     # missing anchor as "the queried day", which would make every day a dose day.
@@ -1269,8 +1275,7 @@ async def update_supplement(
     # Read the PREVIOUS active state before the attribute loop below overwrites it — the
     # span history depends on distinguishing "reactivated" from "saved while already active".
     was_active = supp.active
-    legacy_today = now.astimezone(datetime.UTC).date()
-    was_live = _live_on(supp, now, legacy_today)
+    was_live = _live_on(supp, now, today)
     proposed_course = fields.get("is_course", supp.is_course)
     proposed_end = fields.get("ended_on", None if fields.get("active") is True else supp.ended_on)
     write = fields
@@ -1281,13 +1286,15 @@ async def update_supplement(
     # Checked here, before any write: a changed schedule that still pairs a label with
     # another time raises ScheduleLabelTimeConflict (the API's typed 422).
     proposed_schedule = apply_schedule_write(
-        supp, write, effective_schedule(supp, today=legacy_today), today
+        supp, write, effective_schedule(supp, today=today), today
     )
-    proposed_day = schedule_today(
-        proposed_schedule or effective_schedule(supp, today=legacy_today), now, legacy_today
+    # The day this item's doses are filed on (``intake_day``): a period opened or closed by
+    # this edit is dated on it, so a dose logged right after is never outside its period.
+    item_day = schedule_today(
+        proposed_schedule or effective_schedule(supp, today=today), now, today
     )
     will_live = fields.get("active", supp.active) and not (
-        proposed_course and proposed_end and proposed_end < proposed_day
+        proposed_course and proposed_end and proposed_end < item_day
     )
     reactivated = not was_live and bool(will_live)
     if reactivated:
@@ -1318,6 +1325,7 @@ async def update_supplement(
             review_version=review_version,
             principal=principal,
             now=now,
+            today=today,
             disclosure=disclosure,
             cipher=cipher,
         )
@@ -1383,17 +1391,17 @@ async def update_supplement(
     if "unii_code" in fields:
         supp.code_system = "unii" if fields.get("unii_code") else None
     # Reactivating (active -> True) clears the end date so it returns to the live stack.
-    # The PREVIOUS period is left intact and a NEW one opens today — this is the history the
-    # two date columns cannot hold.
+    # The PREVIOUS period is left intact and a NEW one opens on the item's day —
+    # this is the history the two date columns cannot hold.
     if fields.get("active") is True or reactivated:
         if "ended_on" not in fields:
             supp.ended_on = None
         if reactivated:
             if current_span is not None and current_span.ended_on is None:
-                current_span.ended_on = max(today, current_span.started_on)
-            current_span = await open_span(session, supp, today, supp.ended_on)
+                current_span.ended_on = max(item_day, current_span.started_on)
+            current_span = await open_span(session, supp, item_day, supp.ended_on)
             if supp.started_on is None and "started_on" not in fields:
-                supp.started_on = today
+                supp.started_on = item_day
         elif current_span is not None:
             current_span.ended_on = None
     # Apply an ongoing-course edit to the new period after reactivation. An inactive
@@ -1406,7 +1414,7 @@ async def update_supplement(
     # something no longer in the stack (reactivating re-arms them from the schedule, below).
     if fields.get("active") is False:
         if current_span is not None and (was_active or "ended_on" in fields):
-            current_span.ended_on = max(fields.get("ended_on") or today, current_span.started_on)
+            current_span.ended_on = max(fields.get("ended_on") or item_day, current_span.started_on)
         await clear_reminders(session, supp)
     # A direct edit of the dates adjusts the CURRENT period, never the history.
     if "started_on" in fields:

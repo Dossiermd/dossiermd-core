@@ -1600,3 +1600,36 @@ async def test_no_account_zone_reads_the_utc_day_on_a_non_utc_server(client, auc
     assert r.status_code == 201, r.text
     assert r.json()["taken_on"] == "2026-09-07"
     assert added["started_on"] == "2026-09-07"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("schedule_tz", [None, "America/Los_Angeles"])
+async def test_an_item_added_or_resumed_in_the_evening_starts_on_its_dose_day(
+    client, monkeypatch, schedule_tz
+):
+    """02:00Z on 09-08 is still the evening of 09-07 in Los Angeles: the item's start, the
+    stop, the resumed period and the dose logged after it all carry 09-07. An item with its
+    own zone follows that zone even when the account is already on 09-08."""
+    _freeze_at(monkeypatch, datetime.datetime(2026, 9, 8, 2, 0, tzinfo=datetime.UTC))
+    account_tz = "Pacific/Auckland" if schedule_tz else "America/Los_Angeles"
+    token, unit, me = await _ctx(client, f"evening-{bool(schedule_tz)}@example.com")
+    h = _auth(token)
+    r = await client.patch("/me", headers=h, json={"timezone": account_tz})
+    assert r.status_code == 200, r.text
+    body = {"member_id": me, "name": "Iron"}
+    if schedule_tz:
+        body["schedule"] = {
+            "pattern": "daily",
+            "slots": [{"time": "20:00", "label": None}],
+            "tz": schedule_tz,
+        }
+    added = await _create(client, unit, h, body)
+    assert added["started_on"] == "2026-09-07"
+    await _patch(client, unit, h, added["id"], {"active": False})
+    resumed = await _patch(client, unit, h, added["id"], {"active": True})
+    r = await client.post(f"/families/{unit}/supplements/{added['id']}/log", json={}, headers=h)
+    assert r.status_code == 201, r.text
+    assert r.json()["taken_on"] == "2026-09-07"
+    assert resumed["spans"]
+    days = {d for s in resumed["spans"] for d in (s["started_on"], s["ended_on"]) if d}
+    assert days == {"2026-09-07"}
