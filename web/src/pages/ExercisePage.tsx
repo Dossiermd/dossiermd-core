@@ -56,6 +56,7 @@ import { FormattedDateInput, Input, Select } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { measurementForComputation } from "@/lib/units";
 import { expendedEnergyKcal } from "@/lib/nutrition";
+import { deleteFailure, deleteLanded } from "@/lib/deleteFailure";
 import { ApiError, api, sessionEpoch } from "@/lib/api";
 import { historyWindow } from "@/lib/historyPage";
 import { HistoryContinuation, HistoryTotalsUnavailable } from "@/components/HistoryContinuation";
@@ -325,11 +326,10 @@ export function ExercisePage({ view = "overview" }: { view?: ExerciseView } = {}
   const delRoutine = useMutation({
     mutationFn: (id: string) => api.deleteRoutine(familyId!, id),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["routines", familyId] });
       setPendingRoutine(null);
       toast.success("Routine deleted");
     },
-    onError: () => toast.error("Could not delete."),
+    onSettled: (_done, error) => { if (deleteLanded(error)) void qc.invalidateQueries({ queryKey: ["routines", familyId] }); },
   });
   const toggleShare = useMutation({
     mutationFn: ({ id, shared }: { id: string; shared: boolean }) =>
@@ -378,11 +378,10 @@ export function ExercisePage({ view = "overview" }: { view?: ExerciseView } = {}
   const delPlan = useMutation({
     mutationFn: (id: string) => api.deletePlan(familyId!, id),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["plans", familyId] });
       setPendingPlan(null);
       toast.success("Plan deleted");
     },
-    onError: () => toast.error("Could not delete."),
+    onSettled: (_done, error) => { if (deleteLanded(error)) void qc.invalidateQueries({ queryKey: ["plans", familyId] }); },
   });
   const [plansSaved, setPlansSaved] = useState(0);
   const createPlan = useFormWrite<WorkoutPlanCreate, WorkoutPlan>({
@@ -481,7 +480,6 @@ export function ExercisePage({ view = "overview" }: { view?: ExerciseView } = {}
   const del = useMutation({
     mutationFn: (s: WorkoutSession) => api.deleteWorkout(familyId!, s.id),
     onSuccess: (_res, s) => {
-      qc.invalidateQueries({ queryKey: ["workouts", familyId, activeMember] });
       setPendingSession(null);
       // No Undo for a routed session: the GPS track went with it, so an "Undo" here would
       // quietly restore a lesser workout. Say what happened instead of half-recovering it.
@@ -497,7 +495,7 @@ export function ExercisePage({ view = "overview" }: { view?: ExerciseView } = {}
         });
       }
     },
-    onError: () => toast.error("Could not remove."),
+    onSettled: (_done, error) => { if (deleteLanded(error)) void qc.invalidateQueries({ queryKey: ["workouts", familyId, activeMember] }); },
   });
 
   // Sessions scoped to this sub-page's activity family (overview = all types). Everything below
@@ -878,7 +876,8 @@ export function ExercisePage({ view = "overview" }: { view?: ExerciseView } = {}
           same copy Android and iOS use. */}
       <ConfirmDialog
         open={pendingSession !== null}
-        onOpenChange={(o) => !o && setPendingSession(null)}
+        onOpenChange={(o) => { if (!o) { setPendingSession(null); del.reset(); } }}
+        error={deleteFailure(del.error, "Could not delete the workout. Try again.")}
         title="Delete workout"
         description={
           pendingSession
@@ -899,7 +898,8 @@ export function ExercisePage({ view = "overview" }: { view?: ExerciseView } = {}
       />
       <ConfirmDialog
         open={pendingRoutine !== null}
-        onOpenChange={(o) => !o && setPendingRoutine(null)}
+        onOpenChange={(o) => { if (!o) { setPendingRoutine(null); delRoutine.reset(); } }}
+        error={deleteFailure(delRoutine.error, "Could not delete the routine. Try again.")}
         title="Delete routine"
         description={
           pendingRoutine
@@ -913,7 +913,8 @@ export function ExercisePage({ view = "overview" }: { view?: ExerciseView } = {}
       />
       <ConfirmDialog
         open={pendingPlan !== null}
-        onOpenChange={(o) => !o && setPendingPlan(null)}
+        onOpenChange={(o) => { if (!o) { setPendingPlan(null); delPlan.reset(); } }}
+        error={deleteFailure(delPlan.error, "Could not delete the plan. Try again.")}
         title="Delete plan"
         description={
           pendingPlan

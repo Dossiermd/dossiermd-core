@@ -240,7 +240,18 @@ export function PeoplePage() {
         </SectionCard>
 
         <SectionCard label="Directory">
-          {members.isLoading ? (
+          {/* A failed refresh keeps the people already listed. */}
+          {members.isError && (
+            <LoadError
+              variant="inline"
+              className={members.data?.length ? "mb-3" : undefined}
+              title="Couldn't load your people"
+              description="Your relatives are safe — we just couldn't fetch them."
+              onRetry={() => void members.refetch()}
+              retrying={members.isFetching}
+            />
+          )}
+          {members.isPending ? (
             <PageSkeleton kind="list" rows={5} />
           ) : members.data && members.data.length > 0 ? (
             <DividedList>
@@ -273,7 +284,7 @@ export function PeoplePage() {
                 );
               })}
             </DividedList>
-          ) : (
+          ) : members.isError ? null : (
             <EmptyState
               icon={<Users />}
               title="No people yet"

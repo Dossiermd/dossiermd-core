@@ -19,7 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.audit.log import audit_entry_fields, audit_search_sql
 from app.db import get_session
-from app.deps import CurrentUser, require_family_access
+from app.deps import OFFSET_MAX, CurrentUser, require_family_access
 from app.models.audit import ActorType, AuditAction, AuditLog
 from app.models.user import User
 from app.schemas import AuditEntryOut, AuditErrorOut, AuditValidationErrorOut
@@ -47,7 +47,7 @@ router = APIRouter(prefix="/families/{family_id}", tags=["audit"])
 async def list_audit(
     family_id: uuid.UUID,
     limit: int = Query(default=100, ge=1, le=500),
-    offset: int = Query(default=0, ge=0),
+    offset: int = Query(default=0, ge=0, le=OFFSET_MAX),
     action: str | None = Query(default=None, description="Filter to a single AuditAction value."),
     actor: str | None = Query(
         default=None, description="Filter by actor: 'people' (co-members) or 'system'."

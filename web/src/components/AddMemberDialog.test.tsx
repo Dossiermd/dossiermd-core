@@ -494,7 +494,7 @@ describe("AddMemberDialog create key", () => {
     // A 4xx stored nothing under the key (the request's transaction rolled back), or replayed a
     // person since deleted — a 404 that would otherwise answer every later Save.
     state.createMember
-      .mockRejectedValueOnce(new ApiError(404, "member not found"))
+      .mockRejectedValueOnce(new ApiError(404, "member not found", undefined, true))
       .mockResolvedValue({ id: "m-new", display_name: "Jane" });
     renderDialog();
 

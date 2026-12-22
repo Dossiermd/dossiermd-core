@@ -4110,6 +4110,7 @@ def _tno_auth_bindings(definitions: dict[str, LimiterDefinition]) -> None:
     for read_ep in (
         "app.api.opaque_auth.get_vault_keys",
         "app.api.units.list_member_public_keys",
+        "app.api.units.get_unit_recovery_wrap",
     ):
         vk_admit = (
             read_ep,

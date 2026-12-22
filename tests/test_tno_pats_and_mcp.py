@@ -214,6 +214,22 @@ async def test_pat_dmk_reads_v2_1_and_v3_offline_excludes_private_and_dmk_wo_wri
     assert r_wo_post.status_code == 201, r_wo_post.text
     created_id = uuid.UUID(r_wo_post.json()["id"])
 
+    # Re-sending it with overwrite cannot replace anything without keys: it is acknowledged.
+    r_wo_again = await client.post(
+        "/api/v1/measurements",
+        headers={"Authorization": f"Bearer {raw_wo}"},
+        json={
+            "member_id": str(member_id),
+            "metric_type": "heart_rate",
+            "value": 72.0,
+            "unit": "bpm",
+            "measured_at": t3.isoformat(),
+            "overwrite": True,
+        },
+    )
+    assert r_wo_again.status_code == 201, r_wo_again.text
+    assert r_wo_again.json() == {"id": str(created_id), "idempotent_replay": True}
+
     async with _appdb.SessionLocal() as verify_session:
         m_wo = await verify_session.get(Measurement, created_id)
         assert m_wo is not None

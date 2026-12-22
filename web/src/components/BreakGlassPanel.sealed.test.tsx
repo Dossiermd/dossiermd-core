@@ -379,6 +379,13 @@ describe("a grant that needs review", () => {
   }
   const needsKeys = { ...grant, rekey_required: true } as Schemas["BreakGlassGrantOut"];
 
+  it("keeps Review off until the people list has loaded, when its form can open", async () => {
+    stubOwner({ ...needsKeys, sealed_approval: null });
+    mount(<BreakGlassPanel connection={connection} familyId="fam_demo" members={undefined} />);
+    const review = await screen.findByRole("button", { name: `${EMERGENCY_REVIEW_ACTION} emergency access for Grandpa Smith` });
+    expect((review as HTMLButtonElement).disabled).toBe(true);
+  });
+
   it("with no approval reads the review line, and Review opens the edit form with the contact's code", async () => {
     stubOwner({ ...needsKeys, sealed_approval: null });
     const rekey = vi.fn();

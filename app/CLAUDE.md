@@ -1465,7 +1465,8 @@ see "Sparse series" below); `max_points` **min/max-decimates** each metric serie
 never one representative point: it replaced LTTB, which chose one point per bucket by triangle
 area and — despite its docstring — gave no guarantee the bucket's extreme survived (measured on
 noisy series it dropped the global maximum outright; `tests/test_measurement_downsample.py`
-pins the replacement). Whole readings are emitted, so `value2` stays paired with its own
+pins the replacement). A paired series (blood pressure) keeps each bucket's `value2` extremes too, in the
+same budget. Whole readings are emitted, so `value2` stays paired with its own
 systolic and per-reading id/unit/provenance stay truthful. Note `max_points` bounds the
 PAYLOAD, not the server's work — the window is read and decrypted in full before decimation,
 which is why wide charts should use the rollup grains below instead
@@ -1990,7 +1991,13 @@ caregiver ingestion does not impersonate the subject. An eligible reading is
 DEK** (no key sharing — the per-family boundary holds; the mirror write is audited
 in the target family). A mirror carries `Measurement.origin_id` = its primary's id;
 only primaries are mirrored (loop guard) and deleting a primary
-cascades its mirrors (FK). ALL ingest paths mirror via `mirror_measurement*` — the three
+cascades its mirrors (FK). An `overwrite` whose
+only match is a mirrored copy already holding the same writer's equal reading keeps that copy and
+stores nothing (`find_held_copies`): a second primary here would mirror a duplicate back. The unit's
+own packed sample at that instant is replaced only when it differs. An API token without
+`measurements:read` always overwrites: keeping the copy would tell it that its value is the stored one.
+A changed value replaces this unit's rows and is mirrored out like any new reading, so the unit that logged
+the original lists both values until it is corrected there. ALL ingest paths mirror via `mirror_measurement*` — the three
 manual/companion paths (`log`/`batch`/`import`) AND the server-pull connectors
 (`oauth_health.sync_oauth_integration` + `libreview.sync_integration`, mirrored on the
 stored `Integration.connected_by_user_id` actor, rechecked before credentials/vendor work

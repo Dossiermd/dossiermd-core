@@ -173,9 +173,10 @@ struct SecurityScreen: View {
                     Task {
                         defer { checking = false }
                         do {
-                            checkResult = try await repo.api.verifyRecoveryPhrase(
-                                session.activeFamilyId,
-                                RecoveryVerifyRequest(phrase: checkPhrase.trimmingCharacters(in: .whitespacesAndNewlines)))
+                            checkResult = try await checkRecoveryPhrase(
+                                api: repo.api,
+                                familyId: session.activeFamilyId,
+                                phrase: checkPhrase.trimmingCharacters(in: .whitespacesAndNewlines))
                             retries.clear("check")
                         } catch {
                             retries.record("check", error)
