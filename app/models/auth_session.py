@@ -107,6 +107,14 @@ class AuthSession(UUIDPrimaryKey, Base):
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     revocation_reason: Mapped[str | None] = mapped_column(String)
     reuse_alerted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # A password change whose answer may be lost (ADR-0074), on the chain that asked for it.
+    # The hash alone: the client gave that change up. With a replacement: it committed, and the
+    # envelope holds the replacement's first refresh credential, sealed under the change ID.
+    change_id_hash: Mapped[str | None] = mapped_column(String(64))
+    replacement_session_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("auth_sessions.id", ondelete="SET NULL"), index=True
+    )
+    change_envelope: Mapped[bytes | None] = mapped_column(LargeBinary)
 
     __table_args__ = (
         CheckConstraint("realm IN ('user', 'admin')", name="ck_auth_session_realm"),

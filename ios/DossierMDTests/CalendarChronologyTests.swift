@@ -132,10 +132,10 @@ final class CalendarChronologyTests: XCTestCase {
             .deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("DossierMD/Screens")
         let dialog = try String(contentsOf: screens.appendingPathComponent("EventDetailDialog.swift"), encoding: .utf8)
-        XCTAssertTrue(dialog.contains("if canRescheduleEvent(e) && rescheduling"))
-        XCTAssertTrue(dialog.contains("if canRescheduleEvent(e) && !rescheduling"))
+        XCTAssertTrue(dialog.contains("if canRescheduleEvent(e) && draft.rescheduling"))
+        XCTAssertTrue(dialog.contains("if canRescheduleEvent(e) && !draft.rescheduling"))
         let calendar = try String(contentsOf: screens.appendingPathComponent("CalendarScreen.swift"), encoding: .utf8)
-        XCTAssertTrue(calendar.contains("let clone = rescheduledEventCreate(e, date)"))
+        XCTAssertTrue(calendar.contains("dispatchAction(try formWriteSnapshot(rescheduledEventCreate(e, date), owner: owner, submit: write))"))
     }
 
     func testRescheduleKeepsWritableDetailsAndLinksWithoutStartingAnotherSeries() throws {

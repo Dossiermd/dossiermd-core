@@ -204,7 +204,7 @@ shared collection ZIP, and from the public API's document download
   rounds up to its block size. A crop that small is not detected. Photo apps do not crop that way.
 - An image that cannot be cleaned is never sent with its metadata. That covers AVIF, HEIC photos
   with transparency or with a crop that leaves the hidden pixels in the file, animated images,
-  images over 20 MB or 50 megapixels, and files that cannot be read. A link answers the same `404` as any unavailable link, and a
+  images over 20 MB or 52 megapixels, and files that cannot be read. A link answers the same `404` as any unavailable link, and a
   collection ZIP that holds such an image is refused whole. The public API answers `409`
   (`image_metadata_unremovable`). If the runner is busy, both answer `503` with `Retry-After`. If
   it cannot be reached or does not answer in time, a link answers `404` and the public API `503`.
@@ -225,7 +225,7 @@ medication or supplement are titled "Medication reminder" or "Supplement reminde
 The single exception is an emergency release. In a family with a server-held key it is an ordinary report link, minted without a
 password, and when its grant says `include_private` it carries the person's private records and
 documents; private lab results, medications and cycle data stay out
-([`resolve_request`](gh:app/services/breakglass.py#L524-L534),
+([`resolve_request`](gh:app/services/breakglass.py#L514-L524),
 [`report_share.py`](gh:app/services/report_share.py#L878-L888)). Each grant defaults to leaving
 private items out, and for a person with their own login only that person can opt them in. Every
 request puts a notice in the owner family's notifications, and nothing is released before the
@@ -235,8 +235,8 @@ grant with no window releases on the grantee's next check
 than its grant now allows: editing a grant to take out a section, or to turn `include_private`
 off, revokes a live link that went beyond the new terms, and a lost link is reissued only when
 its scope still fits them, with the original expiry
-([`link_exceeds`](gh:app/services/breakglass.py#L586-L594),
-[`end_links_beyond_terms`](gh:app/services/breakglass.py#L619-L653)). Adding sections or changing
+([`link_exceeds`](gh:app/services/breakglass.py#L576-L584),
+[`end_links_beyond_terms`](gh:app/services/breakglass.py#L609-L643)). Adding sections or changing
 the veto window leaves a live link alone. Which egress paths honour Tier 2 is
 listed in full in the [data tier reference](../../reference/data-tiers.md).
 

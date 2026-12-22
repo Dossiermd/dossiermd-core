@@ -1044,7 +1044,7 @@ internal fun HubScreeningBody(ctx: HubTileContext, keys: List<String>) {
         ctx.repo.api.member(ctx.familyId, ctx.memberId)
     }
     val eventsState by load(listOf(ctx.familyId, ctx.memberId, refresh, HubsRefresh.data, "hub-scr-events")) {
-        ctx.repo.api.events(ctx.familyId, ctx.memberId)
+        ctx.repo.api.events(ctx.familyId, ctx.memberId, start = SCREENING_EVENTS_START)
     }
     val defs = SCREENINGS.filter { it.key in keys }
     val m = memberState
@@ -1054,10 +1054,15 @@ internal fun HubScreeningBody(ctx: HubTileContext, keys: List<String>) {
         m == null || ev == null -> CircularProgressIndicator(Modifier.size(20.dp))
         m.isFailure || ev.isFailure -> MutedText("Couldn't load — pull again later.")
         else -> {
-            screeningPlan(m.getOrThrow(), ev.getOrThrow(), emptyList(), today(), defs).forEach { p ->
+            val deceased = m.getOrThrow().is_deceased
+            val plan = screeningPlan(m.getOrThrow(), ev.getOrThrow(), emptyList(), today(), defs)
+            // Someone who has died has past checks only: no gaps, and nothing recommended.
+            val shown = if (deceased) plan.filter { it.state == ScreeningState.PAST } else plan
+            shown.forEach { p ->
                 ScreeningRowItem(p, canEdit(ctx.session)) { scheduling = p.def }
             }
-            MutedText("Recommended checks for this condition — your local programme may differ.")
+            if (deceased) { if (shown.isEmpty()) MutedText(NO_PAST_SCREENINGS) }
+            else MutedText("Recommended checks for this condition — your local programme may differ.")
         }
     }
     defs.forEach { def -> androidx.compose.runtime.key(ctx.familyId, ctx.memberId, def.key) {

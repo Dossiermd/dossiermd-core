@@ -662,6 +662,7 @@ data class BrowserLogoutRequest(
 )
 
 data class BrowserRefreshRequest(
+    val change_id: String? = null,
     val request_id: String,
 )
 
@@ -906,6 +907,7 @@ data class ChangeEmailStartOut(
 
 data class ChangePasswordRequest(
     val attempt_grant: String? = null,
+    val change_id: String? = null,
     val current_password: String,
     val new_password: String,
     val opaque_ceremony_id: String? = null,
@@ -3534,6 +3536,7 @@ data class McpAuthorizeDecision(
 
 data class McpAuthorizeFamilyOut(
     val can_write: Boolean,
+    val existing_connections: Int,
     val id: String,
     val name: String,
 )
@@ -4149,6 +4152,7 @@ data class NativeLogoutRequest(
 )
 
 data class NativeRefreshRequest(
+    val change_id: String? = null,
     val refresh_token: String,
     val request_id: String,
 )
@@ -4360,6 +4364,7 @@ data class OmittedSeries(
 
 data class OpaqueChangePasswordFinishIn(
     val ceremony_id: String,
+    val change_id: String? = null,
     val cred_version: Int,
     val ke3: String,
     val opaque_record: String,
@@ -5363,6 +5368,7 @@ data class ReportNutritionDay(
 )
 
 data class ReportOut(
+    val adult_bmi_bands: Boolean? = null,
     val assessments: List<ReportAssessmentItem>? = null,
     val cycle: ReportCycleSummary? = null,
     val documents: List<ReportDocumentItem>? = null,
@@ -6590,6 +6596,7 @@ data class SleepEntryCreate(
     val source: ObservationSource? = null,
     val source_app: String? = null,
     val stages: List<SleepStageIn>? = null,
+    val synced_night_of: String? = null,
     val tz_offset_min: Int? = null,
 )
 
@@ -6611,6 +6618,7 @@ data class SleepEntryOut(
     val source: ObservationSource,
     val source_app: String? = null,
     val stages: List<SleepStage>? = null,
+    val synced_night_of: String? = null,
     val tz_offset_min: Int? = null,
 )
 

@@ -1133,10 +1133,17 @@ struct HubScreeningBody: View {
             } else if member.error != nil || events.error != nil {
                 SectionReadError("these checks") { refresh += 1 }
             } else if let m = member.value, let ev = events.value {
-                ForEach(screeningPlan(m, ev, [], today(), defs), id: \.def.key) { p in
+                let plan = screeningPlan(m, ev, [], today(), defs)
+                // Someone who has died has past checks only: no gaps, and nothing recommended.
+                let shown = m.is_deceased ? plan.filter { $0.state == .PAST } : plan
+                ForEach(shown, id: \.def.key) { p in
                     ScreeningRowItem(p: p, editable: canEdit(ctx.session)) { scheduling = p.def }
                 }
-                MutedText("Recommended checks for this condition — your local programme may differ.")
+                if !m.is_deceased {
+                    MutedText("Recommended checks for this condition — your local programme may differ.")
+                } else if shown.isEmpty {
+                    MutedText(NO_PAST_SCREENINGS)
+                }
             } else {
                 ProgressView().controlSize(.small)
             }
@@ -1145,7 +1152,7 @@ struct HubScreeningBody: View {
             try await ctx.repo.api.member(ctx.familyId, ctx.memberId)
         }
         .loadTask(id: "\(ctx.familyId)|\(ctx.memberId)|\(refresh)|\(hubsRefresh.data)|hub-scr-events", into: $events) {
-            try await ctx.repo.api.events(ctx.familyId, memberId: ctx.memberId)
+            try await ctx.repo.api.events(ctx.familyId, memberId: ctx.memberId, start: SCREENING_EVENTS_START)
         }
         .background {
             ForEach(defs, id: \.key) { def in

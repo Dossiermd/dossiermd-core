@@ -311,7 +311,8 @@ import SwiftUI
         Spec(ids: [
             "ios:ios/DossierMD/Screens/ImmunizationsScreen.swift:ImmunizationsScreen:markGiven:1",
             "ios:ios/DossierMD/Screens/ImmunizationsScreen.swift:markGiven:createImmunization:1",
-        ], group: "clinical", endpoint: "/immunizations", response: immunization, submit: "Mark given today",
+        ], group: "clinical", endpoint: "/immunizations", response: immunization,
+            reads: ["/families/family-1/members": childMember], submit: "Mark given today",
             view: { AnyView(ImmunizationsScreen(repo: $0.repo, session: $0.session, preselectMemberId: "m")) }),
         Spec(ids: ["ios:ios/DossierMD/Screens/SupplementDialogs.swift:AddSupplementDialog:addSupplement:1"],
             group: "tracking", endpoint: "/supplements", response: supplement,
@@ -442,6 +443,8 @@ import SwiftUI
     private static var moreTracking: [Spec] { [
         Spec(ids: ["ios:ios/DossierMD/Screens/CycleScreen.swift:CycleScreen:logCycleDay:2"],
             group: "tracking", endpoint: "/cycle-logs", response: marker, responseStatus: 200,
+            // The day editor holds Save until the family's privacy default is known.
+            reads: ["/families/family-1/usage": #"{"members_used":1,"member_seats":10,"storage_used_bytes":0,"storage_quota_bytes":1000000,"preferred_taxonomy":"none","default_private":false}"#],
             fill: [.text("Notes", "Fixture cycle day")], submit: "Save day",
             view: { AnyView(CycleScreen(vm: $0.vm, session: $0.session, preselectMemberId: "m")) }),
         Spec(ids: ["ios:ios/DossierMD/Screens/CycleScreen.swift:createReminder:createEvent:1"],
@@ -504,6 +507,8 @@ import SwiftUI
     ] }
 
     private static let meal = #"{"id":"meal-1","name":"Fixture meal","meal":"breakfast","nutrients":{"calories":250},"created_at":"2026-10-20T12:00:00Z"}"#
+    /// A child: an adult has no due or overdue dose to tap.
+    private static let childMember = #"[{"id":"m","display_name":"Fixture Person","is_self":true,"birth_date":"2019-01-01","journal_visibility":"private"}]"#
     private static let immunization = #"{"id":"saved-1","member_id":"m","vaccine_code":"yellow_fever","dose_number":1,"given_on":"2026-10-20","provider":"Fixture clinic"}"#
     private static let pregnancy = #"{"id":"pregnancy-1","member_id":"m","started_on":"2026-06-01","due_date":"2027-03-08","active":true}"#
     private static let reportTemplate = #"{"id":"template-1","member_id":"m","name":"Fixture template","sections":["records"],"selection_policy_version":"doctor-v1","created_at":"2026-10-20T12:00:00Z"}"#
@@ -669,8 +674,8 @@ import SwiftUI
             view: { AnyView(CalendarScreen(repo: $0.repo, session: $0.session, preselectMemberId: "m", initialEventId: "event-1", onOpenReminders: {})) }),
         Spec(ids: ["ios:ios/DossierMD/Screens/ImmunizationsScreen.swift:ImmunizationsScreen:markGiven:2"],
             group: "clinical", endpoint: "/immunizations", response: immunization,
-            submit: "Mark given today",
-            submitActions: [.tap("Mark given today", scheduleStatus([], ageInMonths("1990-01-01", today())).filter { $0.status == .OVERDUE || $0.status == .DUE }.count)],
+            reads: ["/families/family-1/members": childMember], submit: "Mark given today",
+            submitActions: [.tap("Mark given today", scheduleStatus([], ageInMonths("2019-01-01", false, nil, LocalDate.now())).filter { $0.status == .OVERDUE || $0.status == .DUE }.count)],
             view: { AnyView(ImmunizationsScreen(repo: $0.repo, session: $0.session, preselectMemberId: "m")) }),
         Spec(ids: [
             "ios:ios/DossierMD/Screens/NotificationsScreen.swift:SupplementTakeDialog:logSupplementIntake:2",

@@ -1246,6 +1246,7 @@ function SleepEntryRestore({ familyId, entry, onSaved }: { familyId: string; ent
   const submit = () => void write.submit({
         member_id: entry.member_id,
         night_of: entry.night_of,
+        synced_night_of: entry.synced_night_of,
         sleep_start: entry.sleep_start,
         sleep_end: entry.sleep_end,
         duration_min: entry.duration_min,

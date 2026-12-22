@@ -16,12 +16,14 @@ final class ColdVaultSummaryScreensTests: XCTestCase {
     private let key = SymmetricKey(data: Data((0 ..< 32).map { UInt8($0) }))
     private let utc = TimeZone(identifier: "UTC")!
 
-    override func setUpWithError() throws {
+    override func setUp() async throws {
         tmp = FileManager.default.temporaryDirectory
             .appendingPathComponent("cold-vault-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
         ColdSweepURLProtocol.summariesDown = false
         ColdSweepURLProtocol.summaryRequests = []
+        // An earlier test may have left the shared state offline.
+        await MainActor.run { OfflineState.shared.markOnline() }
     }
 
     override func tearDown() async throws {

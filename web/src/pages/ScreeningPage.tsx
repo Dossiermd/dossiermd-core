@@ -3,14 +3,23 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { PageHeader } from "@/components/PageHeader";
 import { ScheduleScreeningDialog, ScreeningRow } from "@/components/ScreeningRow";
+import { ScreeningStatusRow } from "@/components/ScreeningStatusRow";
 import { MedicalDisclaimer } from "@/components/ui/disclaimer";
 import { PollReadError } from "@/components/PollReadError";
 import { LoadingScreen, PageSkeleton } from "@/components/ui/feedback";
 import { DividedList, ListRow, SectionCard } from "@/components/ui/section";
+import { hasDiedLine } from "@/lib/age";
 import { api } from "@/lib/api";
 import { useMemberRoute } from "@/lib/memberRoute";
 import { readState } from "@/lib/readState";
-import { GENERAL_SCREENINGS, type ScreeningDef, screeningPlan } from "@/lib/screening";
+import {
+  GENERAL_SCREENINGS,
+  NO_PAST_SCREENINGS,
+  SCREENING_EVENTS_START,
+  SCREENINGS,
+  type ScreeningDef,
+  screeningPlan,
+} from "@/lib/screening";
 import { today as todayIso } from "@/lib/utils";
 import { useUnit } from "@/providers/UnitProvider";
 
@@ -35,8 +44,8 @@ export function ScreeningPage() {
   const { activeMember } = useMemberRoute({ basePath: "/screening", selfId });
 
   const events = useQuery({
-    queryKey: ["events", familyId, activeMember],
-    queryFn: () => api.listEvents(familyId, { member_id: activeMember }),
+    queryKey: ["events", familyId, activeMember, "screening"],
+    queryFn: () => api.listEvents(familyId, { member_id: activeMember, start: SCREENING_EVENTS_START }),
     enabled: !!familyId && !!activeMember,
   });
   const hereditary = useFeatureQuery(["family_history"], {
@@ -48,7 +57,10 @@ export function ScreeningPage() {
   if (!activeUnit) return <LoadingScreen />;
   const person = members.data?.find((m) => m.id === activeMember);
   const eventsRead = readState(events);
-  const hereditaryRead = readState(hereditary);
+  // Family history only tightens a plan, and someone who has died has none.
+  const hereditaryRead = person?.is_deceased
+    ? { state: "known" as const, value: [] }
+    : readState(hereditary);
   if (
     members.isLoading ||
     (person && (eventsRead.state === "pending" || hereditaryRead.state === "pending"))
@@ -88,7 +100,9 @@ export function ScreeningPage() {
         <PollReadError
           message={
             eventsRead.state !== "known"
-              ? "Couldn't load this person's appointments, so what is due can't be worked out."
+              ? person.is_deceased
+                ? "Couldn't load this person's appointments, so past screenings can't be shown."
+                : "Couldn't load this person's appointments, so what is due can't be worked out."
               : "Couldn't load this person's family history. The screening plan is withheld rather than shown, because without it the intervals would read as though there were no family history."
           }
           onRetry={() => void failed.refetch()}
@@ -103,10 +117,31 @@ export function ScreeningPage() {
     eventsRead.value,
     hereditaryRead.value,
     todayIso(),
-    GENERAL_SCREENINGS,
+    // Past checks come from the whole catalogue, the ones tied to a condition included.
+    person.is_deceased ? SCREENINGS : GENERAL_SCREENINGS,
   );
   const applicable = plan.filter((p) => p.state !== "not_applicable");
   const notApplicable = plan.filter((p) => p.state === "not_applicable");
+
+  if (person.is_deceased) {
+    return (
+      <div className="">
+        <PageHeader title="Screening" />
+        <p className="mb-4 text-sm text-muted-foreground">{hasDiedLine(person.display_name)}</p>
+        <SectionCard label="Past screenings">
+          {applicable.length === 0 ? (
+            <p className="text-sm text-muted-foreground">{NO_PAST_SCREENINGS}</p>
+          ) : (
+            <DividedList>
+              {applicable.map((p) => (
+                <ScreeningStatusRow key={p.def.key} p={p} />
+              ))}
+            </DividedList>
+          )}
+        </SectionCard>
+      </div>
+    );
+  }
 
   return (
     <div className="">

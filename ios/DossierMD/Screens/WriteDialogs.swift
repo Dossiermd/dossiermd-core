@@ -89,11 +89,12 @@ struct CreateSubmit {
     @discardableResult
     mutating func settle(frozen: WriteSnapshot, attempt sent: Int, result: FormWriteResult) -> Bool {
         guard saving, snapshot == frozen, attempt == sent else { return false }
-        end(outcome: result.outcome, error: result.error, fallback: result.fallback)
+        end(outcome: result.outcome, error: result.error, fallback: result.fallback, failureMessage: result.failureMessage)
         return true
     }
 
-    mutating func end(outcome: QuickLogOutcome?, error failure: Error?, fallback: String? = nil) {
+    mutating func end(outcome: QuickLogOutcome?, error failure: Error?, fallback: String? = nil,
+        failureMessage: ((Error, String) -> String)? = nil) {
         guard saving, snapshot != nil else { return }
         saving = false
         lastFailure = failure
@@ -116,20 +117,26 @@ struct CreateSubmit {
         // back): never spent, the values stay editable under the same key.
         // TWIN: web useFormWrite ↔ Android FormWriteState.
         let quota = quotaRefusalOf(failure) != nil
-        let spent = !quota && OfflinePolicy.isApiRejection(failure, statusCodes: [404, 409])
-        let gatewayAnswer = api.map { [404, 409].contains($0.status) } == true && !spent && !quota
+        // A possible duplicate medication: the server reads its receipt for this key first, so
+        // reaching the review proves that no attempt under the key stored anything, a lost one
+        // included. TWIN: web useFormWrite ↔ Android FormWriteState.
+        let duplicate = isDuplicateRefusal(failure)
+        if duplicate { uncertain = false }
+        let spent = !quota && !duplicate && OfflinePolicy.isApiRejection(failure, statusCodes: [404, 409])
+        let gatewayAnswer = api.map { [404, 409].contains($0.status) } == true && !spent && !quota && !duplicate
         let unknown = !local && !knownOffline && refused == nil && partial == nil
             && (api == nil || gatewayAnswer || OfflinePolicy.isUnreachable(failure))
         uncertain = uncertain || unknown
-        correctable = !uncertain && (local || knownOffline || refused != nil || quota || api?.status == 422)
+        correctable = !uncertain && (local || knownOffline || refused != nil || quota || duplicate || api?.status == 422)
         if spent {
-            phase = .PARKED; error = KEYED_WRITE_SPENT
+            phase = .PARKED; error = savedRegimenEntry(failure) == nil ? KEYED_WRITE_SPENT : REGIMEN_INTENT_CHANGED
         } else if uncertain {
             phase = .UNKNOWN; error = KEYED_WRITE_UNKNOWN
         } else {
             phase = .FAILED
             error = local ? "Could not save on this device. Your details are still here."
-                : refused?.message ?? partial?.message ?? friendlyWriteError(failure, fallback ?? "Couldn't save the reading.")
+                : refused?.message ?? partial?.message
+                ?? (failureMessage ?? friendlyWriteError)(failure, fallback ?? "Couldn't save the reading.")
         }
         failureRevision += 1
     }
@@ -138,6 +145,12 @@ struct CreateSubmit {
     mutating func startNewAfterReview() {
         guard !saving, phase == .PARKED else { return }
         clear()
+    }
+
+    /// Back to editing after a correctable refusal: the key is kept, the refusal is answered.
+    mutating func reopen() {
+        guard !saving, snapshot != nil, correctable else { return }
+        phase = .EDITING; error = nil; lastFailure = nil
     }
 
     mutating func clear() {

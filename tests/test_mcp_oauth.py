@@ -5,12 +5,14 @@ DossierMD is the
 authorization server for its patient MCP endpoint (``/api/v1/mcp``). PKCE S256 and the RFC 8707
 ``resource`` are mandatory; a redirect URI must match a registered one exactly and is never
 followed before it does; approving consent needs the recent-auth ``sharing`` proof; codes are
-single use for 60 s; refresh tokens rotate and a reused one revokes the whole grant.
+single use for 60 s; refresh tokens rotate and a reused one revokes its grant. Each approved sign-in
+has a grant of its own.
 """
 
 from __future__ import annotations
 
 import base64
+import datetime
 import hashlib
 import secrets
 import uuid
@@ -21,9 +23,9 @@ from sqlalchemy import select, update
 
 import app.db as db
 from app.models.audit import AuditAction, AuditLog
-from app.models.family import Role
+from app.models.family import Membership, Role
 from app.models.mcp_connector import McpClient, McpGrant, McpToken
-from app.services.mcp_connector import clients, tokens
+from app.services.mcp_connector import clients, oauth, tokens
 from tests.hub_helpers import add_login, enable_flag
 from tests.test_devices import _auth
 from tests.test_mcp_tokens import _account, _resolve, connector_on, store  # noqa: F401
@@ -311,7 +313,7 @@ async def test_consent_requires_sharing_proof(client, store, connector_on, shari
         "client_host": None,
         "redirect_host": "claude.ai",
         "scope_requested": "write",
-        "families": [{"id": fid, "name": "U", "can_write": True}],
+        "families": [{"id": fid, "name": "U", "can_write": True, "existing_connections": 0}],
     }
 
     sharing_proof.enforce()
@@ -334,7 +336,12 @@ async def test_consent_hidden_from_viewer_write_and_unknown_handle(client, store
 
     view = (await client.get(f"/me/mcp/authorize/{handle}", headers=_auth(viewer))).json()
     # add_login's account also has its own family; the shared one is read-only for it.
-    assert {"id": fid, "name": "U", "can_write": False} in view["families"]
+    assert {
+        "id": fid,
+        "name": "U",
+        "can_write": False,
+        "existing_connections": 0,
+    } in view["families"]
     refused = await _consent(client, viewer, fid, handle, scope="write")
     assert refused.status_code == 403
     assert refused.json()["detail"]["code"] == "role_read_only"
@@ -446,83 +453,151 @@ async def test_refresh_reuse_revokes_grant(client, store, connector_on):
     assert len(reuse) == 1 and reuse[0].resource == str(grant.id)
 
 
-async def _two_chains(client, session_token: str, family_id: str) -> tuple[str, dict, dict]:
-    """Two accounts of one assistant, signed in for the same family: one client, one grant."""
+async def _two_sign_ins(client, session_token: str, family_id: str) -> tuple[str, dict, dict]:
+    """Two accounts of one assistant (one OAuth client), signed in for the same family: the
+    first approved with write, the second read-only."""
     registered = await _register_client(client)
     client_id, pairs = registered["client_id"], []
-    for _ in range(2):
+    for scope in ("write", "read"):
         verifier, challenge = _pkce()
         handle = _handle(await _authorize(client, _authorize_params(client_id, challenge)))
-        decided = await _consent(client, session_token, family_id, handle)
+        decided = await _consent(client, session_token, family_id, handle, scope=scope)
         code = _redirect_query(decided.json()["redirect_to"])["code"]
         reply = await _exchange(client, client_id, code, verifier)
         assert reply.status_code == 200, reply.text
         pairs.append(reply.json())
-    async with db.SessionLocal() as session:
-        assert len(list((await session.execute(select(McpGrant))).scalars())) == 1
     return client_id, pairs[0], pairs[1]
 
 
-async def test_two_chains_of_one_grant_refresh_independently(client, store, connector_on):
-    """A refresh ends the access tokens of its own chain only, so two accounts of the same
-    assistant stay signed in side by side."""
-    from tests.test_mcp_tokens import _live
+async def test_each_sign_in_keeps_the_access_it_was_approved_with(client, store, connector_on):
+    reg, fid = await _account(client, "oauth-own-access@example.com")
+    client_id, first, second = await _two_sign_ins(client, reg["access_token"], fid)
 
-    reg, fid = await _account(client, "oauth-chains@example.com")
-    client_id, first, second = await _two_chains(client, reg["access_token"], fid)
-
+    assert first["scope"] == "mcp:read mcp:write" and second["scope"] == "mcp:read"
     for _ in range(2):
-        for name in ("first", "second"):
-            mine, other = (first, second) if name == "first" else (second, first)
-            reply = await _refresh(client, client_id, mine["refresh_token"])
-            assert reply.status_code == 200, reply.text
-            assert not await _live(mine["access_token"])
-            assert await _live(reply.json()["access_token"])
-            assert await _live(other["access_token"])
-            if name == "first":
-                first = reply.json()
-            else:
-                second = reply.json()
+        assert (await _resolve(first["access_token"])).scopes == frozenset({"read", "write"})
+        assert (await _resolve(second["access_token"])).scopes == frozenset({"read"})
+        first = (await _refresh(client, client_id, first["refresh_token"])).json()
+        second = (await _refresh(client, client_id, second["refresh_token"])).json()
+
+    overview = (await client.get("/me/mcp", headers=_auth(reg["access_token"]))).json()
+    assert sorted(g["scope"] for g in overview["grants"]) == ["read", "write"]
 
 
-async def test_tokens_from_before_chains_split_on_their_first_refresh(client, store, connector_on):
+async def test_a_refresh_ends_only_its_own_access_token(client, store, connector_on):
     from tests.test_mcp_tokens import _live
 
-    reg, fid = await _account(client, "oauth-old-chains@example.com")
-    client_id, first, second = await _two_chains(client, reg["access_token"], fid)
-    async with db.SessionLocal() as session:
-        await session.execute(update(McpToken).values(chain_id=None))
-        await session.commit()
+    reg, fid = await _account(client, "oauth-own-refresh@example.com")
+    client_id, first, second = await _two_sign_ins(client, reg["access_token"], fid)
 
-    one = (await _refresh(client, client_id, first["refresh_token"])).json()
-    two = (await _refresh(client, client_id, second["refresh_token"])).json()
-    assert not await _live(first["access_token"]) and not await _live(second["access_token"])
-    assert await _live(one["access_token"]) and await _live(two["access_token"])
-    assert (await _refresh(client, client_id, one["refresh_token"])).status_code == 200
-    assert await _live(two["access_token"])
+    rotated = (await _refresh(client, client_id, first["refresh_token"])).json()
+
+    assert not await _live(first["access_token"])
+    assert await _live(rotated["access_token"])
+    assert await _live(second["access_token"])
 
 
-@pytest.mark.parametrize("how", ["reuse", "revoke"])
-async def test_reuse_or_revocation_on_one_chain_ends_the_whole_grant(
-    client, store, connector_on, how
-):
+@pytest.mark.parametrize("how", ["reuse", "revoke", "disconnect"])
+async def test_ending_one_sign_in_keeps_the_other(client, store, connector_on, how):
     from tests.test_mcp_tokens import _live
 
-    reg, fid = await _account(client, f"oauth-chains-{how}@example.com")
-    client_id, first, second = await _two_chains(client, reg["access_token"], fid)
+    reg, fid = await _account(client, f"oauth-own-{how}@example.com")
+    client_id, first, second = await _two_sign_ins(client, reg["access_token"], fid)
     if how == "reuse":
-        assert (await _refresh(client, client_id, first["refresh_token"])).status_code == 200
-        replay = await _refresh(client, client_id, first["refresh_token"])
-        assert replay.json()["error"] == "invalid_grant"
-    else:
+        spent = first["refresh_token"]
+        first = (await _refresh(client, client_id, spent)).json()
+        assert (await _refresh(client, client_id, spent)).json()["error"] == "invalid_grant"
+    elif how == "revoke":
         await client.post(
             "/api/v1/oauth/revoke",
             data={"token": first["refresh_token"], "client_id": client_id},
         )
+    else:
+        grant_id = (await _resolve(first["access_token"])).grant.id
+        gone = await client.delete(f"/me/mcp/grants/{grant_id}", headers=_auth(reg["access_token"]))
+        assert gone.status_code == 204
 
-    assert not await _live(second["access_token"])
-    refused = await _refresh(client, client_id, second["refresh_token"])
+    assert not await _live(first["access_token"])
+    refused = await _refresh(client, client_id, first["refresh_token"])
     assert refused.json()["error"] == "invalid_grant"
+    assert await _live(second["access_token"])
+    assert (await _refresh(client, client_id, second["refresh_token"])).status_code == 200
+
+
+async def test_an_unfinished_or_ended_sign_in_frees_its_slot(
+    client, store, connector_on, monkeypatch
+):
+    """An approved sign-in holds a slot while its code can still be exchanged. After that, or
+    once its last token has ended, it is hidden and frees the slot."""
+    monkeypatch.setattr(tokens, "MAX_LIVE_GRANTS", 1)
+    reg, fid = await _account(client, "oauth-slots@example.com")
+
+    async def listed() -> int:
+        overview = await client.get("/me/mcp", headers=_auth(reg["access_token"]))
+        return len(overview.json()["grants"])
+
+    async def approve():
+        registered = await _register_client(client)
+        verifier, challenge = _pkce()
+        handle = _handle(
+            await _authorize(client, _authorize_params(registered["client_id"], challenge))
+        )
+        reply = await _consent(client, reg["access_token"], fid, handle)
+        return registered["client_id"], verifier, reply
+
+    assert (await approve())[2].status_code == 200
+    assert await listed() == 1
+    assert (await approve())[2].status_code == 409
+    old = datetime.datetime.now(datetime.UTC) - tokens.PENDING_SIGN_IN
+    async with db.SessionLocal() as session:
+        await session.execute(update(Membership).values(created_at=old - tokens.PENDING_SIGN_IN))
+        await session.execute(update(McpGrant).values(created_at=old))
+        await session.commit()
+    assert await listed() == 0
+
+    client_id, verifier, decided = await approve()
+    assert decided.status_code == 200, decided.text
+    code = _redirect_query(decided.json()["redirect_to"])["code"]
+    assert (await _exchange(client, client_id, code, verifier)).status_code == 200
+    async with db.SessionLocal() as session:
+        await session.execute(update(McpGrant).values(created_at=old))
+        await session.commit()
+    assert await listed() == 1
+    assert (await approve())[2].status_code == 409
+    async with db.SessionLocal() as session:
+        # What a family key change does: every wrapped token ends, the grant row stays.
+        await session.execute(update(McpToken).values(revoked_at=old))
+        await session.commit()
+    assert await listed() == 0
+    assert (await approve())[2].status_code == 200
+
+
+def test_a_pending_sign_in_outlives_its_code():
+    assert tokens.PENDING_SIGN_IN.total_seconds() > oauth.CODE_TTL_S
+
+
+async def test_consent_counts_the_connections_to_the_same_host(client, store, connector_on):
+    """Matched by redirect host: this assistant registers as a new client on every sign-in."""
+    reg, fid = await _account(client, "oauth-existing@example.com")
+    other = "https://elsewhere.example/callback"
+
+    async def existing(redirect_uri: str) -> int:
+        registered = await _register_client(client, redirect_uris=(redirect_uri,))
+        _, challenge = _pkce()
+        params = _authorize_params(registered["client_id"], challenge, redirect_uri=redirect_uri)
+        handle = _handle(await _authorize(client, params))
+        shown = await client.get(f"/me/mcp/authorize/{handle}", headers=_auth(reg["access_token"]))
+        (family,) = shown.json()["families"]
+        return family["existing_connections"]
+
+    assert await existing(REDIRECT) == 0
+    pair = await _oauth_grant(client, reg["access_token"], fid)
+    await _oauth_grant(client, reg["access_token"], fid)
+    assert await existing(REDIRECT) == 2
+    assert await existing(other) == 0
+    grant_id = (await _resolve(pair["access_token"])).grant.id
+    await client.delete(f"/me/mcp/grants/{grant_id}", headers=_auth(reg["access_token"]))
+    assert await existing(REDIRECT) == 1
 
 
 async def test_cimd_fetch_uses_net_guard(client, store, connector_on, monkeypatch):

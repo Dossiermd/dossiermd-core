@@ -17,6 +17,7 @@ import com.dossiermd.data.DossierMDRepository
 import com.dossiermd.data.TokenPair
 import com.dossiermd.data.offline.OfflineVault
 import com.dossiermd.data.offline.VaultDatasets
+import com.dossiermd.data.offline.drainOfflineQueue
 import com.google.gson.JsonParser
 import javax.crypto.spec.SecretKeySpec
 import kotlinx.coroutines.runBlocking
@@ -31,6 +32,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import okhttp3.mockwebserver.MockResponse
 
 /**
  * The cycle day editor: each "Log a day" chip opens the editor on its OWN field (design frame
@@ -219,5 +221,57 @@ class CycleDayCaptureTest {
         // bottom edge of the 1080dp frame once the reason renders, so a few pixels of late layout
         // hid it in full-suite runs and failed an assertion that is about the editor, not the scroll.
         compose.onNodeWithText("Save day").performScrollTo().assertIsDisplayed()
+    }
+    /** An offline save of a new day that is later sent: the editor, still open, takes the day's
+     *  new revision from the next read, so its next save replaces that day instead of being
+     *  refused as changed on another device. */
+    @Test fun aSentOfflineDayLendsTheOpenEditorItsNewRevision() {
+        OfflineState.markOffline(1_788_851_100_000L)
+        val repo = api.repository(vault)
+        render(repo)
+
+        compose.onNodeWithText("Symptoms", substring = false).performScrollTo().performClick()
+        compose.awaitText("Log a day · Symptoms")
+        compose.onNodeWithContentDescription("Keep this day private").performScrollTo().performClick()
+        compose.onNodeWithText("Notes", substring = false).performScrollTo().performTextReplacement("First")
+        saveDay()
+        compose.awaitText(OFFLINE_RECEIPT)
+
+        val saved = """{"id":"c2","member_id":"mem-1","logged_on":"$today","symptoms":[],"notes":"First",""" +
+            """"exclude_from_processing":false,"updated_at":"2026-09-07T08:00:00.000001Z"}"""
+        api.on("$base/members", members)
+        api.on("$base/cycle-logs", "[${logs.removePrefix("[").removeSuffix("]")},$saved]")
+        api.on("$base/events", "[]")
+        api.on("$base/pregnancies", "[]")
+        api.on("$base/usage", """{"default_private":true}""")
+        api.on(
+            "$base/cycle-preference",
+            """{"member_id":"mem-1","expected_cycle_length":28,"expected_period_length":5,"suppresses_ovulation":false}""",
+        )
+        val posts = java.util.concurrent.CopyOnWriteArrayList<String>()
+        api.onMethodResponse("$base/cycle-logs", "POST") { request ->
+            posts += request.body.readUtf8()
+            MockResponse().setResponseCode(201).setHeader("Content-Type", "application/json").setBody(saved)
+        }
+        OfflineState.markOnline()
+        runBlocking { drainOfflineQueue(repo) { error("Nothing was refused") } }
+        assertEquals(1, posts.size)
+        // The stored day is what the editor still shows: Keep private was switched off.
+        assertEquals(false, JsonParser.parseString(posts[0]).asJsonObject["exclude_from_processing"].asBoolean)
+        // The sent day is read again (the editor's new revision comes from that read).
+        compose.waitUntilShowing(20_000) { api.requests.any { it.startsWith("GET ") && it.contains("cycle-logs") } }
+        compose.settleFakeApi()
+        compose.waitForIdle()
+
+        // Sent: the editor offers to update the day as saved.
+        compose.waitUntilShowing(20_000) {
+            compose.onAllNodes(hasText("Update day") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText("Update day").performScrollTo().performClick()
+        compose.waitUntilShowing(20_000) { posts.size == 2 }
+        assertEquals(
+            "2026-09-07T08:00:00.000001Z",
+            JsonParser.parseString(posts[1]).asJsonObject["expected_updated_at"].asString,
+        )
     }
 }

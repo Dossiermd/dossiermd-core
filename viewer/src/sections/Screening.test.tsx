@@ -94,4 +94,23 @@ describe("screening", () => {
     show();
     expect(screen.getByText(/Last done 03\/02\/2026/)).toBeTruthy();
   });
+
+  it("shows someone who has died only the checks they had", () => {
+    deliverFixtureArchive();
+    ingest(["members", 0, { rows: FIXTURES.members.map((m) =>
+      m.id === MAYA ? { ...m, is_deceased: true, deceased_on: "2025-01-01" } : m) }]);
+    ingest(["events", 0, { rows: [
+      { ...FIXTURES.events[0], id: "s1", member_id: MAYA, event_type: "screening", title: "Smear test",
+        status: "completed", scheduled_for: "2020-02-03", completed_on: "2020-02-03" },
+      { ...FIXTURES.events[0], id: "s2", member_id: MAYA, event_type: "screening", title: "Dental check-up",
+        status: "scheduled", scheduled_for: "2027-02-03", completed_on: null },
+    ] }]);
+    showMember(MAYA);
+    show();
+    expect(screen.getByText("Maya Rivera has died.")).toBeTruthy();
+    expect(screen.getByText("Cervical screening (smear test)")).toBeTruthy();
+    expect(screen.getByText("Last done 03/02/2020")).toBeTruthy();
+    expect(screen.queryByText("Dental check-up")).toBeNull();
+    expect(screen.queryByText(/Overdue|next due|booked for|every \d|not your local one/)).toBeNull();
+  });
 });

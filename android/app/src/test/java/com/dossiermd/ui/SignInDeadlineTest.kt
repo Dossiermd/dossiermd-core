@@ -232,6 +232,33 @@ class SignInDeadlineTest {
         assertNull(vm.loginError)
     }
 
+    // TWIN: iOS ReportScheduleSessionTests' duress case.
+    @Test fun aNewSignInWithNoAppLockDoesNotShowTheOldLockAsOn() {
+        fun signInAndSettle() {
+            onSignIn().on("me", Gson().toJson(testSession().me))
+                .on("families/$FAMILY_ID/members", """[{"id":"mem-1","display_name":"Robert Ellison","is_self":true}]""")
+                .on("feature-flags", "{}").on("families/$FAMILY_ID/usage", Gson().toJson(UsageOut()))
+            signIn()
+            awaitOrFail(20_000, scale = 1, what = "the sign-in never finished") {
+                vm.auth is AuthState.LoggedIn && !vm.loggingIn
+            }
+        }
+        signInAndSettle()
+        compose.runOnIdle { vm.enablePinLock("246813", "135790") }
+        awaitOrFail(20_000, scale = 1, what = "the PIN lock was not armed") { vm.pinLockEnabled }
+        compose.runOnIdle { org.robolectric.util.ReflectionHelpers.callInstanceMethod<Any>(vm, "lockNow") }
+        assertTrue(vm.locked)
+        compose.runOnIdle { vm.unlockWithPin("135790") }
+        awaitOrFail(20_000, scale = 1, what = "the signed-out app did not open") {
+            !vm.unlocking && vm.auth == AuthState.LoggedOut
+        }
+
+        signInAndSettle()
+
+        assertFalse("the new sign-in is saved without a lock", vm.repo.tokens.lockMode)
+        assertFalse("a lock that is off is shown as on", vm.pinLockEnabled)
+    }
+
     /**
      * A Cancel that lands after the POST answered. The POST has already saved its tokens, and on a
      * slow link the session read behind it is exactly when a user taps Cancel. The form came back

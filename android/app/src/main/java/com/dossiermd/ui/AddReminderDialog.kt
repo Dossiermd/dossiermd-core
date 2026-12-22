@@ -61,7 +61,7 @@ internal fun AddReminderDialog(
     val name = members.firstOrNull { it.id == memberId }?.display_name
 
     editing?.let { item ->
-        RegimenEditor(repo, session, "reminder", item, name, onAuthorizationError, onDismiss = onDismiss, onSaved = onMedicationSaved)
+        RegimenEditor(repo, session, "reminder", item, { id -> members.firstOrNull { it.id == id }?.display_name }, onAuthorizationError, onDismiss = onDismiss, onSaved = onMedicationSaved)
         return
     }
     if (adding) {

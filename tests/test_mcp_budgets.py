@@ -106,7 +106,7 @@ async def test_tokens_of_one_grant_share_one_budget(client, store, connector_on,
     async with db.SessionLocal() as session:
         grant = (await session.execute(select(McpGrant))).scalar_one()
         second, _, _ = await tokens.issue_pair(
-            session, grant, chain_id=uuid.uuid4(), now=datetime.datetime.now(datetime.UTC)
+            session, grant, now=datetime.datetime.now(datetime.UTC)
         )
         await session.commit()
     assert await _live(first) and await _live(second)

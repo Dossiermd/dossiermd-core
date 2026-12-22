@@ -36,10 +36,12 @@ struct AddReminderDialog: View {
         switch step {
         case .edit(let item):
             RegimenEditor(repo: repo, familyId: session.activeFamilyId, supplement: item,
-                          onDismiss: onDismiss, onSaved: onMedicationSaved)
+                          onDismiss: onDismiss, onSaved: onMedicationSaved,
+                          personOf: { id in members.first { $0.id == id }?.display_name })
         case .add:
             AddSupplementDialog(repo: repo, familyId: session.activeFamilyId, memberId: memberId,
-                                kind: "medication", onDismiss: onDismiss, onSaved: onMedicationSaved)
+                                kind: "medication", onDismiss: onDismiss, onSaved: onMedicationSaved,
+                                personName: members.first { $0.id == memberId }?.display_name)
         case .medications:
             medicationList
         case .choose:

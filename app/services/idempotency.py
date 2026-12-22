@@ -47,7 +47,7 @@ from dataclasses import dataclass
 
 from fastapi import HTTPException, Request, status
 from fastapi.responses import JSONResponse
-from sqlalchemy import and_, delete, not_, or_, select
+from sqlalchemy import delete, or_, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -413,11 +413,13 @@ async def prune_idempotency_keys(session: AsyncSession, *, older_than_days: int 
     row per quick-log — thousands a year for one active tracker — to protect a queue
     entry that in practice replays within hours.
 
-    The short window covers anything else: receipts written before an earlier migration made
-    the discriminators family-scoped (those carry a BARE kind, so none of the `<kind>:%`
-    patterns below match them), the form creates (``FORM_KINDS`` — a form's key lives only
-    as long as the open form), and any future endpoint that adopts the header without a
-    durable queue behind it.
+    The short window covers the form creates (``FORM_KINDS`` — a form's key lives only as long
+    as the open form) and receipts that carry a BARE kind, written before an earlier migration
+    made the discriminators family-scoped. A kind in both registries keeps the long window.
+
+    One statement per window, each on an index of its own (``IdempotencyKey.__table_args__``).
+    The first has no kind in it, because nothing outlives a year: a receipt of a kind that is
+    no longer registered goes then too, not after a week.
     """
     import datetime
 
@@ -425,24 +427,23 @@ async def prune_idempotency_keys(session: AsyncSession, *, older_than_days: int 
     cutoff = now - datetime.timedelta(days=older_than_days)
     queue_cutoff = now - datetime.timedelta(days=QUEUE_RETENTION_DAYS)
     # LIKE reads "_" as a wildcard, so the kind's own underscores are escaped.
-    is_queue = or_(
+    is_form = or_(
         *[
             IdempotencyKey.endpoint.like(kind.replace("_", r"\_") + ":%", escape="\\")
-            for kind in sorted(QUEUE_KINDS)
+            for kind in sorted(FORM_KINDS - QUEUE_KINDS)
         ]
     )
-    result = await session.execute(
+    pruned = 0
+    for expired in (
+        delete(IdempotencyKey).where(IdempotencyKey.created_at < queue_cutoff),
+        delete(IdempotencyKey).where(is_form, IdempotencyKey.created_at < cutoff),
+        # Literal SQL: a bound pattern would not match the partial index's predicate.
         delete(IdempotencyKey).where(
-            or_(
-                and_(is_queue, IdempotencyKey.created_at < queue_cutoff),
-                and_(not_(is_queue), IdempotencyKey.created_at < cutoff),
-            )
-        )
-    )
-    public_result = await session.execute(
-        delete(IntakeSubmitReceipt).where(IntakeSubmitReceipt.created_at < cutoff)
-    )
+            text("endpoint NOT LIKE '%:%'"), IdempotencyKey.created_at < cutoff
+        ),
+        delete(IntakeSubmitReceipt).where(IntakeSubmitReceipt.created_at < cutoff),
+    ):
+        result = await session.execute(expired)
+        pruned += int(getattr(result, "rowcount", 0) or 0)
     await session.commit()
-    return int(getattr(result, "rowcount", 0) or 0) + int(
-        getattr(public_result, "rowcount", 0) or 0
-    )
+    return pruned
