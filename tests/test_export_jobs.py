@@ -1062,6 +1062,18 @@ async def test_a_job_queued_twice_runs_once(client, monkeypatch, kind, step):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(("status", "after"), [("pending", "failed"), ("running", "running")])
+async def test_a_busy_run_never_fails_a_job_another_run_has_claimed(client, status, after):
+    _, family_id, _ = await _ctx(client, f"busy-{status}@example.com")
+    async with db.SessionLocal() as session:
+        job = ExportJob(family_id=uuid.UUID(family_id), kind="backup", status=status)
+        session.add(job)
+        await session.commit()
+        await export_jobs.mark_export_busy_failed(session, job.id)
+        assert (await _stored_job(session, job.id)).status == after
+
+
+@pytest.mark.asyncio
 async def test_a_run_that_cannot_open_its_ticket_leaves_the_job_unclaimed(client):
     """The inline fallback may lack the worker's key; the queued copy must still find the job."""
     token, family_id, _ = await _ctx(client, "no-ticket-key@example.com")

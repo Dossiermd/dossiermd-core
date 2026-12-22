@@ -579,7 +579,7 @@ async def mark_export_busy_failed(session: AsyncSession, job_id: uuid.UUID) -> N
         .with_for_update()
         .execution_options(populate_existing=True)
     )
-    if job is not None and job.status in {"pending", "running"}:
+    if job is not None and job.status == "pending":  # "running" is another run's by now
         job.status = "failed"
         job.error = BUILD_BUSY_ERROR
         job.artifact_ref = None
