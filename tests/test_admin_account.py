@@ -276,8 +276,8 @@ async def test_a_backup_passkey_signs_in_and_keeps_existing_sessions(client, mai
     assert set(first) == {"id", "label", "created_at", "last_used_at"}
     assert first["label"] == "Passkey" and first["last_used_at"]
 
-    key, added = await _add(client, token, admin_id, label="  Blue key  ")
-    assert added["label"] == "Blue key" and added["last_used_at"] is None
+    key, added = await _add(client, token, admin_id, label="  Blue\u00a0key 👩\u200d⚕️  ")
+    assert added["label"] == "Blue\u00a0key 👩\u200d⚕️" and added["last_used_at"] is None
     assert mail[-1] == (SUPPORT, "A passkey was added to your DossierMD operator account")
     assert await _scalar(_audited(admin_id, "own_passkey_add")) == 1
     # The session that added it is still signed in, and shows the notice.
@@ -389,7 +389,7 @@ async def test_passkeys_are_capped(client, monkeypatch):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("label", ["", "   ", "two\nlines", "bell\x07", "x" * 65])
+@pytest.mark.parametrize("label", ["", "   ", "two\nlines", "two\u2028lines", "bell\x07", "x" * 65])
 async def test_passkey_names_are_short_plain_text(client, label):
     _, token = await _signed_in(client, ROOT)
     refused = await client.post(

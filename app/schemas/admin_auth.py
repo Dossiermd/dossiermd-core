@@ -3,6 +3,7 @@ parsing, and the factor services bound every WebAuthn byte field again before ve
 
 from __future__ import annotations
 
+import unicodedata
 from datetime import datetime
 from typing import Annotated, Any, Literal
 from uuid import UUID
@@ -66,7 +67,8 @@ class AdminPasswordChangeRequest(BaseModel):
 
 def _passkey_label(value: str) -> str:
     value = value.strip()
-    if not value or not value.isprintable():
+    # Not ``isprintable``: that refuses a no-break space and the joiner inside many emoji.
+    if not value or any(unicodedata.category(char) in {"Cc", "Zl", "Zp"} for char in value):
         raise ValueError("enter a name without line breaks or control characters")
     return value
 

@@ -4,7 +4,7 @@
  * included; the server decides all of it, and the operator CLI stays the way back in.
  */
 import { KeyRound, Trash2 } from "lucide-react";
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useRef, useState } from "react";
 import { PageHeader } from "@/components/AdminShell";
 import { OperatorFactorPrompt } from "@/components/OperatorFactorPrompt";
 import { useStepUp } from "@/components/OperatorStepUp";
@@ -28,6 +28,8 @@ export const PASSWORD_CHANGED = "Password changed. Sign in with your new passwor
 export const PASSWORD_UNCONFIRMED =
   "We couldn't confirm the change. If you are signed out, try your new password first.";
 export const PASSKEY_REMOVED = "Passkey removed. Sign in again.";
+export const PASSKEY_NAME_INVALID = "Use a name without line breaks or control characters.";
+export const PASSKEY_START_AGAIN = "The new passkey wasn't added. Start again.";
 export const PASSKEY_UNCONFIRMED = "We couldn't confirm the change. Check the list of passkeys.";
 
 function message(err: unknown, unconfirmed: string): string {
@@ -129,13 +131,24 @@ function PasskeysCard({ adminId }: { adminId: string }) {
   const stepUp = useStepUp();
   const { data, loading, error: loadError, reload } = useLoad(() => api.passkeys());
   const [label, setLabel] = useState("");
-  const [challenge, setChallenge] = useState<OperatorChallenge | null>(null);
+  const [challenge, setChallengeState] = useState<OperatorChallenge | null>(null);
+  // The challenge on screen: an authenticator that answers after a cancel sends nothing.
+  const live = useRef<OperatorChallenge | null>(null);
+  const setChallenge = (next: OperatorChallenge | null) => {
+    live.current = next;
+    setChallengeState(next);
+  };
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [promptError, setPromptError] = useState<string | null>(null);
 
   async function begin(e: FormEvent) {
     e.preventDefault();
+    // Checked here as well as on the server, so a bad name never costs a created passkey.
+    if (/[\p{Cc}\p{Zl}\p{Zp}]/u.test(label.trim())) {
+      setError(PASSKEY_NAME_INVALID);
+      return;
+    }
     setBusy(true);
     setError(null);
     setPromptError(null);
@@ -152,31 +165,35 @@ function PasskeysCard({ adminId }: { adminId: string }) {
   }
 
   // Runs from the prompt's accept click: the authenticator starts inside the gesture.
-  function create() {
+  async function create() {
     if (!challenge || busy) return;
     setBusy(true);
     setPromptError(null);
-    createOperatorPasskey(challenge)
-      .then((credential) => api.passkeyAddComplete(challenge, credential, label.trim()))
-      .then(
-        (added) => {
-          setChallenge(null);
-          setLabel("");
-          toast(`Added the passkey "${added.label}"`);
-          reload();
-        },
-        (err) => {
-          if (!(err instanceof NetworkError)) {
-            setPromptError(message(err, PASSKEY_UNCONFIRMED));
-            return;
-          }
-          // It may have been stored: the list is the answer, not a second attempt.
-          setChallenge(null);
-          setError(PASSKEY_UNCONFIRMED);
-          reload();
-        },
-      )
-      .finally(() => setBusy(false));
+    try {
+      let credential: Record<string, unknown>;
+      try {
+        credential = await createOperatorPasskey(challenge);
+      } catch (err) {
+        if (live.current === challenge) setPromptError(message(err, PASSKEY_START_AGAIN));
+        return; // nothing was sent, so the same challenge can be tried again
+      }
+      if (live.current !== challenge) return; // cancelled meanwhile
+      setChallenge(null); // one answer per challenge, whatever the server says
+      const added = await api.passkeyAddComplete(challenge, credential, label.trim());
+      setLabel("");
+      toast(`Added the passkey "${added.label}"`);
+      reload();
+    } catch (err) {
+      // A lost answer may still have stored it: the list tells, not a second attempt.
+      setError(
+        err instanceof ApiError && !err.detailMessage
+          ? PASSKEY_START_AGAIN
+          : message(err, PASSKEY_UNCONFIRMED),
+      );
+      reload();
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function remove(passkey: Schemas["AdminPasskeyOut"]) {

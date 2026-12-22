@@ -5,7 +5,9 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import {
   AccountPage,
+  PASSKEY_NAME_INVALID,
   PASSKEY_REMOVED,
+  PASSKEY_START_AGAIN,
   PASSKEY_UNCONFIRMED,
   PASSWORD_CHANGED,
   PASSWORD_UNCONFIRMED,
@@ -176,6 +178,50 @@ it("a lost answer to the new passkey reads the list instead of trying again", as
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   expect(mocks.api.passkeys).toHaveBeenCalledTimes(2);
   expect(mocks.api.passkeyAddComplete).toHaveBeenCalledTimes(1);
+});
+
+it("a passkey created after a cancel is never sent", async () => {
+  mocks.api.passkeyAddOptions.mockResolvedValue(CHALLENGE);
+  let answer: (credential: unknown) => void = () => {};
+  mocks.create.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+  const prompt = await beginAdd();
+  await userEvent.click(prompt.getByRole("button", { name: "Create passkey" }));
+  await userEvent.click(prompt.getByRole("button", { name: "Cancel" }));
+  answer({ id: "cred" });
+  await waitFor(() => expect(screen.getByRole("button", { name: "Add a passkey" })).toBeEnabled());
+  expect(mocks.api.passkeyAddComplete).not.toHaveBeenCalled();
+  expect(mocks.toast).not.toHaveBeenCalled();
+});
+
+it("a cancelled authenticator can be tried again on the same challenge", async () => {
+  mocks.api.passkeyAddOptions.mockResolvedValue(CHALLENGE);
+  mocks.create.mockRejectedValueOnce(new Error("no")).mockResolvedValue({ id: "cred" });
+  mocks.api.passkeyAddComplete.mockResolvedValue({ ...KEY, label: "Phone" });
+  const prompt = await beginAdd();
+  await userEvent.click(prompt.getByRole("button", { name: "Create passkey" }));
+  expect(await prompt.findByRole("alert")).toBeInTheDocument();
+  await userEvent.click(prompt.getByRole("button", { name: "Create passkey" }));
+  expect(mocks.api.passkeyAddComplete).toHaveBeenCalledTimes(1);
+});
+
+it("a refused passkey closes the prompt and asks to start again", async () => {
+  mocks.api.passkeyAddOptions.mockResolvedValue(CHALLENGE);
+  mocks.create.mockResolvedValue({ id: "cred" });
+  mocks.api.passkeyAddComplete.mockRejectedValue(new errors.ApiError("operator_factor_invalid"));
+  const prompt = await beginAdd();
+  await userEvent.click(prompt.getByRole("button", { name: "Create passkey" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(PASSKEY_START_AGAIN);
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+});
+
+it("a name with a control character is refused before any passkey prompt", async () => {
+  render(<AccountPage />);
+  await screen.findByText("Laptop");
+  await userEvent.click(screen.getByLabelText(/Name for the new passkey/));
+  await userEvent.paste("My\u2028phone");
+  await userEvent.click(screen.getByRole("button", { name: "Add a passkey" }));
+  expect(screen.getByRole("alert")).toHaveTextContent(PASSKEY_NAME_INVALID);
+  expect(mocks.stepUp).not.toHaveBeenCalled();
 });
 
 it("removing a passkey is bound to that passkey and ends the session", async () => {
