@@ -37,6 +37,8 @@ def test_notice_credits_the_shipped_third_party_material():
         "UNICODE LICENSE V3",
         "all-MiniLM-L6-v2",
         "Llama 3.2 Community License",
+        "WHO Child Growth Standards",
+        "CDC 2000 growth charts",
     ]:
         assert credit in notice, credit
     assert "tracked as an issue" not in notice
