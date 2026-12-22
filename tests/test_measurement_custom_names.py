@@ -497,11 +497,14 @@ async def test_a_folded_name_replaces_the_typed_reading_never_a_devices(client, 
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("first_overwrites", [True, False])
 @pytest.mark.parametrize("names", [("ketones", "KETONES"), ("KETONES", "ketones")])
-async def test_two_spellings_of_one_name_never_touch_a_third(client, names):
+async def test_two_spellings_of_one_name_never_touch_a_third(client, names, first_overwrites):
     """Both resolve to "KETONES", so the later item is the reading there. The "Ketones" reading at
     that instant was named by neither."""
-    token, unit_id, self_id = await _ctx(client, f"third-{names[0].isupper()}@example.com")
+    token, unit_id, self_id = await _ctx(
+        client, f"third-{names[0].isupper()}-{first_overwrites}@example.com"
+    )
     at = "2026-06-01T10:00:00Z"
     await _fork(client, token, unit_id, self_id, at, ("Ketones", "manual"))
     await _fork(client, token, unit_id, self_id, "2026-06-02T10:00:00Z", ("KETONES", "manual"))
@@ -510,8 +513,8 @@ async def test_two_spellings_of_one_name_never_touch_a_third(client, names):
         json={
             "source": "manual",
             "measurements": [
-                _ketones(self_id, name, value, at)
-                for name, value in zip(names, (0.4, 0.9), strict=True)
+                _ketones(self_id, names[0], 0.4, at) | {"overwrite": first_overwrites},
+                _ketones(self_id, names[1], 0.9, at),
             ],
         },
         headers=_auth(token),

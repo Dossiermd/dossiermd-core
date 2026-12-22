@@ -737,9 +737,10 @@ async def batch_log_measurements(
         tuple[uuid.UUID, MetricType, str | None, int, ObservationSource, str | None], int
     ] = {}
     # Typed series names: each member's spellings on file (plus the new ones in this batch), and
-    # the name an overwrite sent before it took one of them.
+    # the names sent before they took one of them, by overwrite and by series and instant.
     spellings: dict[uuid.UUID, set[str]] = {}
     sent_names: dict[int, str] = {}
+    sent_spellings: dict[tuple[uuid.UUID, str, int], set[str]] = {}
     sealed_names = await is_tno_v3_family(session, family_id)
     skipped = 0
     skipped_cloud = 0
@@ -798,6 +799,9 @@ async def batch_log_measurements(
         # is any name where the stored ones are sealed.
         custom_metric = item.custom_metric
         typed = bool(custom_metric) and _folds_custom_name(item.metric_type, effective_source, None)
+        if custom_metric and typed:
+            at = (item.member_id, _custom_key(custom_metric), _utc_us(measured_at))
+            sent_spellings.setdefault(at, set()).add(custom_metric.strip())
         if custom_metric and typed and not sealed_names:
             if item.member_id not in spellings:
                 spellings[item.member_id] = set(
@@ -873,20 +877,14 @@ async def batch_log_measurements(
     # Only the matched rows are deleted (overwrite_chunk_readings), and each is checked here:
     # another writer's untouched mirror must not prevent this write.
     matches: dict[int, list[Measurement]] = {}
-
-    # A name sent in two spellings for one instant is not folded any further: which stored series
-    # each spelling meant is a guess, so both match only the name they resolved to.
-    def instant(d: MeasurementDraft, name: str) -> tuple[uuid.UUID, str, int]:
-        return d.member_id, _custom_key(name), _utc_us(d.measured_at)
-
-    sent_spellings: dict[tuple[uuid.UUID, str, int], set[str]] = {}
     for draft in raw_overwrites:
-        if sent := sent_names.get(id(draft)):
-            sent_spellings.setdefault(instant(draft, sent), set()).add(sent.strip())
-    for draft in raw_overwrites:
+        # A name sent in two spellings for one instant is not folded any further: which stored
+        # series each spelling meant is a guess, so both match only the name they resolved to.
         typed_name = sent_names.get(id(draft))
-        if typed_name and len(sent_spellings[instant(draft, typed_name)]) > 1:
-            typed_name = None
+        if typed_name:
+            at = (draft.member_id, _custom_key(typed_name), _utc_us(draft.measured_at))
+            if len(sent_spellings[at]) > 1:
+                typed_name = None
         replacing = await find_overwrite_measurements(
             session,
             family_id=family_id,
