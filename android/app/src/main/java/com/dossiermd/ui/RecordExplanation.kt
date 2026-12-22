@@ -239,6 +239,8 @@ fun RecordExplanation(repo: DossierMDRepository, session: Session, source: Sourc
     var candidatesFailedMore by remember { mutableStateOf(false) }
     var relatedUnchecked by remember { mutableStateOf(false) }
     var comparisonFailed by remember { mutableStateOf<String?>(null) }
+    // Only the newest open says how it ended: a second tap or a discovery supersedes one in flight.
+    var comparisonAttempt by remember { mutableStateOf(0) }
     var savedComparison by remember { mutableStateOf<ExplanationRead?>(null) }
     var savedFromCache by remember { mutableStateOf(false) }
     var retry by remember { mutableStateOf(0) }
@@ -320,7 +322,7 @@ fun RecordExplanation(repo: DossierMDRepository, session: Session, source: Sourc
         val previousSource = preview?.source
         val oldMember = preview?.source?.member_id ?: read?.out?.result?.sources?.firstOrNull()?.member_id
         val said = status.discoveryStarted()
-        checking = true; relatedUnchecked = false; comparisonFailed = null
+        checking = true; relatedUnchecked = false; comparisonFailed = null; comparisonAttempt++
         try {
             val opening = if (openedOwner.allowed) openedOwner.read { repo.openRecordExplanation(family, openedSource) }
             else {
@@ -525,14 +527,15 @@ fun RecordExplanation(repo: DossierMDRepository, session: Session, source: Sourc
     }
     fun openComparison(id: String) {
         comparisonFailed = null
+        val attempt = ++comparisonAttempt
         if (offline && offlineComparison?.out?.id == id) accept(offlineComparison!!)
         else if (offline) {
             val epoch = authorizationEpoch
             scope.launch {
-                try { askAgainPastFence { repo.readRecordExplanation(family, id) }.let { if (epoch == authorizationEpoch) accept(it) } }
+                try { askAgainPastFence { repo.readRecordExplanation(family, id) }.let { if (epoch == authorizationEpoch && attempt == comparisonAttempt) accept(it) } }
                 catch (e: CancellationException) { throw e }
                 catch (e: Exception) {
-                    if (epoch != authorizationEpoch) return@launch
+                    if (epoch != authorizationEpoch || attempt != comparisonAttempt) return@launch
                     // Only DossierMD's own answer says it is unavailable; otherwise what is on screen stays.
                     val line = explanationReadFailure(e, "This saved comparison is unavailable.")
                     if (explanationAnswered(e)) { read = null; error = line } else comparisonFailed = line

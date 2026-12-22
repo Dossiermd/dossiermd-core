@@ -852,10 +852,8 @@ class RecordExplanationReadStateTest {
 
     private fun proxyNotFound() = retrofit2.HttpException(retrofit2.Response.error<Any>(404, "<html>Not Found</html>".toResponseBody("text/html".toMediaType())))
 
-    /** A saved comparison opened offline that DossierMD did not refuse says it could not reach
-     *  DossierMD and offers a retry; the explanation on screen stays. It said "This saved comparison is
-     *  unavailable." with no way to try again. */
-    @Test fun aSavedComparisonThatCouldNotBeOpenedOfflineOffersARetry() {
+    /** A vault holding this record's explanation, an unrelated one, and a saved comparison. */
+    private fun savedWithComparison(): Triple<OfflineVault, ExplanationOut, ExplanationOut> {
         val normal = Gson().fromJson(case(0)["explanation"], ExplanationOut::class.java)
         // The vector's own primary record, renamed to the one this reader opens.
         val vector = JsonParser.parseString(requireNotNull(javaClass.classLoader?.getResource("record_comparison_conformance_v1.json")).readText()
@@ -866,6 +864,14 @@ class RecordExplanationReadStateTest {
             sources = sources, comparison = Gson().fromJson(vector["expected"], com.dossiermd.data.RecordComparison::class.java)))
         val vault = OfflineVault(tmp.root) { SecretKeySpec(ByteArray(32) { 3 }, "AES") }.also { it.setActiveScope("user-1", family) }
         compose.runSessionIo { RecordExplanationCache(vault).let { it.put(vault.scopeStamp(), normal); it.put(vault.scopeStamp(), normal.copy(id = "another-explanation")); it.put(vault.scopeStamp(), comparison) } }
+        return Triple(vault, normal, comparison)
+    }
+
+    /** A saved comparison opened offline that DossierMD did not refuse says it could not reach
+     *  DossierMD and offers a retry; the explanation on screen stays. It said "This saved comparison is
+     *  unavailable." with no way to try again. */
+    @Test fun aSavedComparisonThatCouldNotBeOpenedOfflineOffersARetry() {
+        val (vault, normal, comparison) = savedWithComparison()
         val misrouted = java.util.concurrent.atomic.AtomicBoolean(true)
         val live = api.service()
         val holding = java.util.concurrent.atomic.AtomicBoolean(false)
@@ -897,6 +903,38 @@ class RecordExplanationReadStateTest {
         compose.runSessionIo { RecordExplanationCache(vault).put(vault.scopeStamp(), normal.copy(id = "another-explanation", state = ExplanationOutState.failed, result = null)) }
         release.complete(Unit)
         compose.waitUntilShowing(10_000) { compose.countOf("The record describes condition X") == 0 }
+        compose.onNodeWithText(unreachable).assertDoesNotExist()
+    }
+
+    /** Two quick taps: the first one's late failure says nothing over the comparison the second opened. */
+    @Test fun aSupersededComparisonOpenDoesNotReportItsFailureOverTheOneThatOpened() {
+        val (vault, _, comparison) = savedWithComparison()
+        val asks = java.util.concurrent.atomic.AtomicInteger()
+        val release = CompletableDeferred<Unit>()
+        val finished = CompletableDeferred<Unit>()
+        val live = api.service()
+        val offlineApi = object : ApiService by live {
+            override suspend fun explanationSource(familyId: String, kind: String, id: String): SourcePreviewOut = throw java.net.ConnectException("offline")
+            override suspend fun explanation(familyId: String, id: String): ExplanationOut {
+                if (id == comparison.id && asks.incrementAndGet() == 1) { release.await(); finished.complete(Unit); throw proxyNotFound() }
+                throw java.net.ConnectException("offline")
+            }
+        }
+        OfflineState.markOffline(null)
+        val ctx = RuntimeEnvironment.getApplication()
+        open(DossierMDRepository(offlineApi, TokenStore(ctx), HealthConnectManager(ctx), vault = vault))
+        compose.awaitText("The record describes condition X")
+        compose.awaitText("View saved comparison")
+        compose.onNodeWithText("View saved comparison").performScrollTo().performClick()
+        compose.waitUntilShowing(10_000) { asks.get() == 1 }
+        compose.onNodeWithText("View saved comparison").performClick()
+        compose.waitUntilShowing(10_000) { compose.countOf("The record describes condition X") == 0 }
+        release.complete(Unit)
+        compose.waitUntilShowing(10_000) { finished.isCompleted }
+        compose.waitForIdle()
+        Thread.sleep(300)
+        compose.waitForIdle()
+
         compose.onNodeWithText(unreachable).assertDoesNotExist()
     }
 
