@@ -17,7 +17,7 @@ import uuid
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 import app.db as db
 from app.models.audit import AuditAction, AuditLog
@@ -444,6 +444,85 @@ async def test_refresh_reuse_revokes_grant(client, store, connector_on):
             if a.action == AuditAction.mcp_refresh_reuse
         ]
     assert len(reuse) == 1 and reuse[0].resource == str(grant.id)
+
+
+async def _two_chains(client, session_token: str, family_id: str) -> tuple[str, dict, dict]:
+    """Two accounts of one assistant, signed in for the same family: one client, one grant."""
+    registered = await _register_client(client)
+    client_id, pairs = registered["client_id"], []
+    for _ in range(2):
+        verifier, challenge = _pkce()
+        handle = _handle(await _authorize(client, _authorize_params(client_id, challenge)))
+        decided = await _consent(client, session_token, family_id, handle)
+        code = _redirect_query(decided.json()["redirect_to"])["code"]
+        reply = await _exchange(client, client_id, code, verifier)
+        assert reply.status_code == 200, reply.text
+        pairs.append(reply.json())
+    async with db.SessionLocal() as session:
+        assert len(list((await session.execute(select(McpGrant))).scalars())) == 1
+    return client_id, pairs[0], pairs[1]
+
+
+async def test_two_chains_of_one_grant_refresh_independently(client, store, connector_on):
+    """A refresh ends the access tokens of its own chain only, so two accounts of the same
+    assistant stay signed in side by side."""
+    from tests.test_mcp_tokens import _live
+
+    reg, fid = await _account(client, "oauth-chains@example.com")
+    client_id, first, second = await _two_chains(client, reg["access_token"], fid)
+
+    for _ in range(2):
+        for name in ("first", "second"):
+            mine, other = (first, second) if name == "first" else (second, first)
+            reply = await _refresh(client, client_id, mine["refresh_token"])
+            assert reply.status_code == 200, reply.text
+            assert not await _live(mine["access_token"])
+            assert await _live(reply.json()["access_token"])
+            assert await _live(other["access_token"])
+            if name == "first":
+                first = reply.json()
+            else:
+                second = reply.json()
+
+
+async def test_tokens_from_before_chains_split_on_their_first_refresh(client, store, connector_on):
+    from tests.test_mcp_tokens import _live
+
+    reg, fid = await _account(client, "oauth-old-chains@example.com")
+    client_id, first, second = await _two_chains(client, reg["access_token"], fid)
+    async with db.SessionLocal() as session:
+        await session.execute(update(McpToken).values(chain_id=None))
+        await session.commit()
+
+    one = (await _refresh(client, client_id, first["refresh_token"])).json()
+    two = (await _refresh(client, client_id, second["refresh_token"])).json()
+    assert not await _live(first["access_token"]) and not await _live(second["access_token"])
+    assert await _live(one["access_token"]) and await _live(two["access_token"])
+    assert (await _refresh(client, client_id, one["refresh_token"])).status_code == 200
+    assert await _live(two["access_token"])
+
+
+@pytest.mark.parametrize("how", ["reuse", "revoke"])
+async def test_reuse_or_revocation_on_one_chain_ends_the_whole_grant(
+    client, store, connector_on, how
+):
+    from tests.test_mcp_tokens import _live
+
+    reg, fid = await _account(client, f"oauth-chains-{how}@example.com")
+    client_id, first, second = await _two_chains(client, reg["access_token"], fid)
+    if how == "reuse":
+        assert (await _refresh(client, client_id, first["refresh_token"])).status_code == 200
+        replay = await _refresh(client, client_id, first["refresh_token"])
+        assert replay.json()["error"] == "invalid_grant"
+    else:
+        await client.post(
+            "/api/v1/oauth/revoke",
+            data={"token": first["refresh_token"], "client_id": client_id},
+        )
+
+    assert not await _live(second["access_token"])
+    refused = await _refresh(client, client_id, second["refresh_token"])
+    assert refused.json()["error"] == "invalid_grant"
 
 
 async def test_cimd_fetch_uses_net_guard(client, store, connector_on, monkeypatch):
