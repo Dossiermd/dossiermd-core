@@ -532,7 +532,7 @@ async def test_prune_bounds_queue_receipts_at_a_year(client):
     import app.db as db
     from app.models.idempotency import IdempotencyKey
     from app.models.user import User
-    from app.services.idempotency import prune_idempotency_keys, queue_endpoint
+    from app.services.idempotency import form_endpoint, prune_idempotency_keys, queue_endpoint
 
     email = "idem-prune-bound@example.com"
     await _ctx(client, email)
@@ -541,7 +541,15 @@ async def test_prune_bounds_queue_receipts_at_a_year(client):
     aged = {
         "queue-100-days": (queue_endpoint("measurement", family_id), 100),
         "queue-400-days": (queue_endpoint("measurement", family_id), 400),
-        "other-8-days": ("retired_kind", 8),
+        "bare-6-days": ("retired_kind", 6),
+        "bare-8-days": ("retired_kind", 8),
+        "form-6-days": (form_endpoint("care_provider", family_id), 6),
+        "form-8-days": (form_endpoint("care_provider", family_id), 8),
+        # In both registries: the queue may still replay it.
+        "both-8-days": (form_endpoint("supplement", family_id), 8),
+        # A kind taken out of the registries since: kept too long, never forever.
+        "unregistered-100-days": (f"retired_kind:{family_id.hex}", 100),
+        "unregistered-400-days": (f"retired_kind:{family_id.hex}", 400),
     }
     async with db.SessionLocal() as session:
         user_id = (await session.execute(select(User.id).where(User.email == email))).scalar_one()
@@ -556,9 +564,15 @@ async def test_prune_bounds_queue_receipts_at_a_year(client):
                 )
             )
         await session.commit()
-        assert await prune_idempotency_keys(session) == 2
+        assert await prune_idempotency_keys(session) == 4
         kept = (await session.execute(select(IdempotencyKey.key))).scalars().all()
-    assert kept == ["queue-100-days"]
+    assert sorted(kept) == [
+        "bare-6-days",
+        "both-8-days",
+        "form-6-days",
+        "queue-100-days",
+        "unregistered-100-days",
+    ]
 
 
 @pytest.mark.asyncio

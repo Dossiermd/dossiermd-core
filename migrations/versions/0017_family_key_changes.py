@@ -4,7 +4,7 @@
 ``family_keys.rotation_recommended_at`` is set when somebody who held the keys leaves.
 
 Revision ID: 0017_family_key_changes
-Revises: 0013_password_change_recovery
+Revises: 0015_mcp_grant_per_sign_in
 Create Date: 2026-12-22
 """
 
@@ -13,7 +13,7 @@ from __future__ import annotations
 from alembic import op
 
 revision = "0017_family_key_changes"
-down_revision = "0013_password_change_recovery"
+down_revision = "0015_mcp_grant_per_sign_in"
 branch_labels = None
 depends_on = None
 

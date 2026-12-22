@@ -8,12 +8,13 @@ The flow:
    parked in Redis as ``mcp:authz:<handle>`` for 600 s and the browser goes to the web consent
    page.
 2. ``decide`` (the signed-in patient, under the ``sharing`` proof on approve) consumes the
-   handle, creates or refreshes the grant and parks a single-use code (60 s, stored by digest).
+   handle, creates a grant of its own for this sign-in and parks a single-use code (60 s, stored
+   by digest). An earlier sign-in of the same client keeps its own grant, access and tokens.
 3. ``exchange_code`` checks the code, the client, the redirect URI, the resource and the PKCE
-   verifier, and starts a chain: an access token (60 min) and a refresh token (30 days).
-4. ``refresh`` rotates within that chain: the presented refresh token is spent and the chain's
-   earlier access token ends; presenting a spent one again revokes the whole grant and is
-   audited as ``mcp_refresh_reuse``.
+   verifier, and issues an access token (60 min) and a refresh token (30 days).
+4. ``refresh`` rotates: the presented refresh token is spent and the grant's earlier access
+   token ends; presenting a spent one again revokes the grant and is audited as
+   ``mcp_refresh_reuse``.
 
 Redis holds the handles and codes; without it these answer 503 ``security_store_unavailable``.
 Nothing here writes a client-supplied name or URI into the audit trail.
@@ -270,27 +271,13 @@ def denied_redirect(pending: Pending) -> str:
     return with_query(pending.redirect_uri, query)
 
 
-async def check_approval(
-    session: AsyncSession, pending: Pending, *, user_id: uuid.UUID, family_id: uuid.UUID
-) -> None:
+async def check_approval(session: AsyncSession, pending: Pending, *, user_id: uuid.UUID) -> None:
     """``approve``'s own refusals, run under the caller's locks BEFORE the request is spent, so
     a 404 (the client row is gone) or a 409 ``mcp_grant_limit`` leaves it usable: the person can
     free a slot and approve again within the TTL. ``approve`` re-runs both under the same locks."""
-    client = await session.get(McpClient, pending.client_pk)
-    if client is None:
+    if await session.get(McpClient, pending.client_pk) is None:
         raise HTTPException(404, "authorization request not found")
-    reusable = (
-        await session.execute(
-            select(McpGrant).where(
-                McpGrant.user_id == user_id,
-                McpGrant.family_id == family_id,
-                McpGrant.client_id == client.id,
-                McpGrant.revoked_at.is_(None),
-            )
-        )
-    ).scalar_one_or_none()
-    if reusable is None or await tokens.grant_outlived_membership(session, reusable):
-        await tokens.require_grant_capacity(session, user_id)
+    await tokens.require_grant_capacity(session, user_id)
 
 
 async def approve(
@@ -304,7 +291,7 @@ async def approve(
     principal: Principal,
     now: datetime,
 ) -> str:
-    """Create (or refresh) the grant, park the single-use code, then commit. The caller has
+    """Create this sign-in's grant, park the single-use code, then commit. The caller has
     checked membership, policy, the role ceiling and the sharing proof, holds the credential
     lock, and has consumed the handle. Returns the client redirect carrying the code.
 
@@ -339,40 +326,20 @@ async def approve(
         if tno_bundle is None and get_settings().tno_mode == "enforce":
             raise vault_locked_exception()
 
-    grant = (
-        await session.execute(
-            select(McpGrant)
-            .where(
-                McpGrant.user_id == user_id,
-                McpGrant.family_id == family_id,
-                McpGrant.client_id == client.id,
-                McpGrant.revoked_at.is_(None),
-            )
-            .with_for_update()
-        )
-    ).scalar_one_or_none()
-    if grant is not None and await tokens.grant_outlived_membership(session, grant):
-        # Made before the login left and rejoined: it stays dead, a new one replaces it.
-        await tokens.revoke_grant(session, grant, principal=principal, now=now)
-        grant = None
     # What the consent page showed: the client's name beside the host this request redirects
     # to. Frozen here, so a client that later renames itself can't relabel new entries.
     host = clients.redirect_host(pending.redirect_uri)
-    label = tokens.consent_label(client.client_name, host)
-    if grant is None:
-        await tokens.require_grant_capacity(session, user_id)
-        grant = McpGrant(
-            id=uuid.uuid4(),
-            user_id=user_id,
-            family_id=family_id,
-            client_id=client.id,
-            name=label,
-            scope=scope,
-            redirect_host=host,
-        )
-        session.add(grant)
-    else:
-        grant.scope, grant.name, grant.redirect_host = scope, label, host
+    await tokens.require_grant_capacity(session, user_id)
+    grant = McpGrant(
+        id=uuid.uuid4(),
+        user_id=user_id,
+        family_id=family_id,
+        client_id=client.id,
+        name=tokens.consent_label(client.client_name, host),
+        scope=scope,
+        redirect_host=host,
+    )
+    session.add(grant)
     await session.flush()
     await record_audit(
         session,
@@ -501,7 +468,6 @@ async def exchange_code(
         access, _, refresh_raw = await tokens.issue_pair(
             session,
             grant,
-            chain_id=uuid.uuid4(),
             now=now,
             dk_standard=dk_std,
             priv_vault_seed=pv_seed,
@@ -596,16 +562,13 @@ async def refresh(
             )
         except Exception:
             raise invalid from None
-    # A chain holds one live access token at a time: the rotation ends its earlier
-    # ones under the grant lock taken above, so refreshing cannot pile up live tokens. The
-    # grant's other chains keep theirs.
-    await tokens.end_access_tokens(session, grant, chain_id=row.chain_id, now=now)
+    # A grant holds one live access token at a time: the rotation ends its earlier
+    # ones under the grant lock taken above, so refreshing cannot pile up live tokens.
+    await tokens.end_access_tokens(session, grant, now=now)
     try:
         access, replacement, refresh_raw = await tokens.issue_pair(
             session,
             grant,
-            # A token issued before chains were stored has none; its replacement starts one.
-            chain_id=row.chain_id or uuid.uuid4(),
             now=now,
             dk_standard=dk_std,
             priv_vault_seed=pv_seed,
