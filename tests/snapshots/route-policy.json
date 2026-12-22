@@ -93573,8 +93573,9 @@
             [
               "app.api.v1.measurements.create_measurement",
               "app.api.measurement.log_measurement",
-              "app.services.measurement.create_measurement",
-              "app.security.boundary.family_cipher_scope"
+              "app.api.measurement._held_copies",
+              "app.services.measurement.find_held_copies",
+              "app.security.boundary.open_family_cipher"
             ]
           ],
           [
@@ -93582,8 +93583,8 @@
             [
               "app.api.v1.measurements.create_measurement",
               "app.api.measurement.log_measurement",
-              "app.services.measurement.find_held_copies",
-              "app.security.boundary.open_family_cipher"
+              "app.services.measurement.create_measurement",
+              "app.security.boundary.family_cipher_scope"
             ]
           ],
           [
@@ -93887,8 +93888,9 @@
             [
               "app.api.v1.measurements.batch_create_measurements",
               "app.api.measurement.batch_log_measurements",
-              "app.services.measurement.create_measurements_bulk",
-              "app.security.boundary.family_cipher_scope"
+              "app.api.measurement._held_copies",
+              "app.services.measurement.find_held_copies",
+              "app.security.boundary.open_family_cipher"
             ]
           ],
           [
@@ -93896,8 +93898,8 @@
             [
               "app.api.v1.measurements.batch_create_measurements",
               "app.api.measurement.batch_log_measurements",
-              "app.services.measurement.find_held_copies",
-              "app.security.boundary.open_family_cipher"
+              "app.services.measurement.create_measurements_bulk",
+              "app.security.boundary.family_cipher_scope"
             ]
           ],
           [
@@ -137175,16 +137177,17 @@
             "decrypt",
             [
               "app.api.measurement.log_measurement",
-              "app.services.measurement.create_measurement",
-              "app.security.boundary.family_cipher_scope"
+              "app.api.measurement._held_copies",
+              "app.services.measurement.find_held_copies",
+              "app.security.boundary.open_family_cipher"
             ]
           ],
           [
             "decrypt",
             [
               "app.api.measurement.log_measurement",
-              "app.services.measurement.find_held_copies",
-              "app.security.boundary.open_family_cipher"
+              "app.services.measurement.create_measurement",
+              "app.security.boundary.family_cipher_scope"
             ]
           ],
           [
@@ -137279,6 +137282,7 @@
           }
         ],
         "direct_calls": [
+          "app.api.measurement._held_copies",
           "app.api.measurement._out",
           "app.api.measurement._publish_member_families",
           "app.deps.require_family_member",
@@ -137291,7 +137295,6 @@
           "app.services.measurement.MeasurementDraft",
           "app.services.measurement.MeasurementValue",
           "app.services.measurement.create_measurement",
-          "app.services.measurement.find_held_copies",
           "app.services.measurement.find_keyless_duplicate",
           "app.services.measurement.find_overwrite_measurements",
           "app.services.measurement.lacks_keys_to_replace",
@@ -137499,16 +137502,17 @@
             "decrypt",
             [
               "app.api.measurement.batch_log_measurements",
-              "app.services.measurement.create_measurements_bulk",
-              "app.security.boundary.family_cipher_scope"
+              "app.api.measurement._held_copies",
+              "app.services.measurement.find_held_copies",
+              "app.security.boundary.open_family_cipher"
             ]
           ],
           [
             "decrypt",
             [
               "app.api.measurement.batch_log_measurements",
-              "app.services.measurement.find_held_copies",
-              "app.security.boundary.open_family_cipher"
+              "app.services.measurement.create_measurements_bulk",
+              "app.security.boundary.family_cipher_scope"
             ]
           ],
           [
@@ -137611,6 +137615,7 @@
         ],
         "direct_calls": [
           "app.api.measurement._bump_source",
+          "app.api.measurement._held_copies",
           "app.api.measurement._out",
           "app.api.measurement._publish_member_families",
           "app.deps.require_family_member",
@@ -137629,7 +137634,6 @@
           "app.services.measurement.MeasurementValue",
           "app.services.measurement._utc_us",
           "app.services.measurement.create_measurements_bulk",
-          "app.services.measurement.find_held_copies",
           "app.services.measurement.find_keyless_duplicate",
           "app.services.measurement.find_overwrite_measurements",
           "app.services.measurement.lacks_keys_to_replace",

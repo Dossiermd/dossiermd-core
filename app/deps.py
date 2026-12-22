@@ -69,6 +69,8 @@ class CurrentUser:
     session_id: uuid.UUID | None = None
     browser_context_id: uuid.UUID | None = None
     browser_epoch: int | None = None
+    # An API token's effective scopes; None for a session, which has no scope limit.
+    scopes: frozenset[str] | None = None
     user_id: uuid.UUID = field(init=False)
     token_version: int = field(init=False)
 
@@ -554,7 +556,7 @@ class ApiCaller:
         """Adapt to the internal ``CurrentUser`` shape so /api/v1 handlers can call
         the exact same ``app.api.*`` endpoint functions the session-authenticated
         routers use — one business-logic definition, not a parallel implementation."""
-        return CurrentUser(user=self.user, principal=self.principal)
+        return CurrentUser(user=self.user, principal=self.principal, scopes=self.scopes)
 
     def has_scope(self, scope: str) -> bool:
         return scope in self.scopes

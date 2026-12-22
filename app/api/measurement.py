@@ -407,6 +407,22 @@ def _out(
     )
 
 
+async def _held_copies(
+    session: AsyncSession,
+    family_id: uuid.UUID,
+    items: list[tuple[list[Measurement], MeasurementDraft]],
+    current: CurrentUser,
+) -> list[Measurement | None]:
+    """``find_held_copies`` for a caller that may read measurements. Its answer tells whether the
+    value sent equals the stored one, so for an API token that may only write nothing is compared
+    and the overwrite goes ahead."""
+    if current.scopes is not None and "measurements:read" not in current.scopes:
+        return [None] * len(items)
+    return await find_held_copies(
+        session, family_id=family_id, items=items, principal=current.principal
+    )
+
+
 async def _require_profile_write(
     family_id: uuid.UUID,
     current: CurrentUser = Depends(get_current_user),
@@ -542,12 +558,7 @@ async def log_measurement(
             measured_at=measured_at,
             principal=current.principal,
         )
-        [held] = await find_held_copies(
-            session,
-            family_id=family_id,
-            items=[(replacing, draft)],
-            principal=current.principal,
-        )
+        [held] = await _held_copies(session, family_id, [(replacing, draft)], current)
         if held is not None:
             replacing = []
         await require_replaceable_mirrors(
@@ -819,11 +830,8 @@ async def batch_log_measurements(
         )
     # A copy mirrored from another unit that already holds the reading stays, and the reading
     # is not stored again: that would mirror a duplicate back to the other unit.
-    held = await find_held_copies(
-        session,
-        family_id=family_id,
-        items=[(matches.get(id(d), []), d) for d in drafts],
-        principal=current.principal,
+    held = await _held_copies(
+        session, family_id, [(matches.get(id(d), []), d) for d in drafts], current
     )
     answers = [
         _out(m, d.reading) if m is not None else None for m, d in zip(held, drafts, strict=True)

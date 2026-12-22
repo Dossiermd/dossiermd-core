@@ -1992,7 +1992,9 @@ cascades its mirrors (FK). An `overwrite` whose
 only match is a mirrored copy already holding the same writer's equal reading keeps that copy and
 stores nothing (`find_held_copies`): a second primary here would mirror a duplicate back. The unit's
 own packed sample of that reading goes, as in any overwrite, so the reading then lives and dies with
-its original (closing the other unit detaches the copy instead of deleting it). A changed
+its original (closing the other unit detaches the copy instead of deleting it). An API token without
+`measurements:read` always overwrites: keeping the copy would tell it that its value is the stored one.
+A changed
 value replaces this unit's rows and is mirrored out like any new reading, so the unit that logged
 the original lists both values until it is corrected there. ALL ingest paths mirror via `mirror_measurement*` — the three
 manual/companion paths (`log`/`batch`/`import`) AND the server-pull connectors

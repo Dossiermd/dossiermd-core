@@ -3,14 +3,18 @@
 from __future__ import annotations
 
 import datetime
+import secrets
 import uuid
 
 import pytest
 from sqlalchemy import select
 
 import app.db as _db
+from app.models.api_key import PersonalAccessToken
 from app.models.audit import AuditAction, AuditLog
+from app.models.family import FamilyMember
 from app.models.measurement import Measurement, MeasurementChunk
+from app.services.share_link import hash_token
 from tests.quota_cases import legacy_create_unit
 from tests.test_measurement_compaction import (
     _at,
@@ -472,6 +476,53 @@ async def test_a_batch_cannot_test_guesses_of_a_mirrored_value(mirror_client):
     result = await _post(client, token, unit_id, guesses)
     assert mirror_id not in {r["id"] for r in result}
     assert len({r["id"] for r in result}) == len(guesses)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("endpoint", ["batch", "single"])
+@pytest.mark.parametrize("read", [False, True], ids=["write-only", "read-write"])
+async def test_a_token_that_may_only_write_learns_nothing_about_a_mirrored_value(
+    mirror_client, endpoint, read
+):
+    client = mirror_client
+    token, (unit_id, member_id), (second_id, sibling_id), day, _, mirror_id = await _two_units(
+        client
+    )
+    raw = "dmk_" + secrets.token_urlsafe(32)
+    async with _db.SessionLocal() as session:
+        member = await session.get(FamilyMember, uuid.UUID(member_id))
+        session.add(
+            PersonalAccessToken(
+                user_id=member.user_id,
+                family_id=uuid.UUID(unit_id),
+                name="Scale",
+                token_hash=hash_token(raw),
+                last_four=raw[-4:],
+                scopes=["measurements:write"] + ["measurements:read"] * read,
+                read_only=False,
+                write_only=False,
+                wrapped_dk_standard=None,
+            )
+        )
+        await session.commit()
+
+    async def send():
+        item = _item(member_id, day)  # the stored value, guessed right
+        body = {"source": "device", **item}
+        if endpoint == "batch":
+            body = {"source": "device", "measurements": [item]}
+        path = "/api/v1/measurements" + ("/batch" if endpoint == "batch" else "")
+        response = await client.post(path, headers=_auth(raw), json=body)
+        assert response.status_code == 201, response.text
+        return response.json()[0]["id"] if endpoint == "batch" else response.json()["id"]
+
+    ids = [await send(), await send()]
+    if read:
+        assert ids == [mirror_id, mirror_id]
+        assert len(await _fetch_all(client, token, second_id, sibling_id)) == 1
+    else:
+        # As for a wrong guess: every write is stored anew.
+        assert len({mirror_id, *ids}) == 3
 
 
 @pytest.mark.asyncio
