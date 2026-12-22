@@ -67,6 +67,8 @@ class FailedReadSectionsTest {
 
     /** Taps the "Try again" that belongs to [subject]: the nearest one below its sentence. */
     private fun retry(subject: String) {
+        // A section landing above moves the page, and the tap would miss.
+        compose.settleFakeApi()
         val sentence = compose.onNodeWithText(sectionReadError(subject)).performScrollTo().getUnclippedBoundsInRoot()
         val buttons = compose.onAllNodesWithText("Try again")
         val index = buttons.fetchSemanticsNodes().indices.first { buttons[it].getUnclippedBoundsInRoot().top >= sentence.top }
@@ -84,7 +86,7 @@ class FailedReadSectionsTest {
     private fun person(tab: String? = null) {
         val vm = testViewModel(api.repository())
         compose.renderScreen { PersonScreen(vm, testSession(), "mem-1", {}, today = today) }
-        tab?.let { compose.awaitText(it); compose.onNodeWithText(it).performClick() }
+        tab?.let { compose.awaitText(it); compose.settleFakeApi(); compose.onNodeWithText(it).performClick() }
     }
 
     // --- Person ------------------------------------------------------------------------------
@@ -134,13 +136,16 @@ class FailedReadSectionsTest {
         api.on("$base/records", ASTHMA)
         person("Docs")
         compose.awaitText("Asthma")
+        compose.settleFakeApi()
         compose.onNodeWithText("Asthma").performScrollTo().performClick()
         compose.awaitText("Share these with a physician")
 
         // Another tab drops the read, so coming back asks again.
+        compose.settleFakeApi()
         compose.onNodeWithText("Vitals").performScrollTo().performClick()
         compose.waitUntilGone("Share these with a physician")
         api.on("$base/records", "{}", 503)
+        compose.settleFakeApi()
         compose.onNodeWithText("Docs").performScrollTo().performClick()
         compose.awaitText(sectionReadError("this person's conditions"))
         compose.awaitText("Share these with a physician")
@@ -148,6 +153,7 @@ class FailedReadSectionsTest {
 
         // The filter still applies, so it is named and can be cleared.
         compose.awaitText("Showing only documents for the conditions you picked.")
+        compose.settleFakeApi()
         compose.onNodeWithText("All").performScrollTo().performClick()
         compose.awaitText("Share documents with a physician")
     }
@@ -211,6 +217,7 @@ class FailedReadSectionsTest {
         val repo = api.repository()
         compose.renderScreen { ExerciseScreen(repo, testSession(), todayDate = today) }
         openExerciseDetails()
+        compose.settleFakeApi()
         compose.onNodeWithText("Manage routines, plans & goal", substring = true).performScrollTo().performClick()
         compose.awaitText(sectionReadError("your routines and plans"))
     }
@@ -226,6 +233,7 @@ class FailedReadSectionsTest {
 
     private fun openExerciseDetails() {
         compose.awaitText("Workouts, goals & details")
+        compose.settleFakeApi()
         compose.onNodeWithText("Workouts, goals & details", substring = true).performScrollTo().performClick()
     }
 
@@ -247,6 +255,7 @@ class FailedReadSectionsTest {
         absent("Cycle insights")
         absent("Your last logged period started")
         api.on("$base/pregnancies", "[]")
+        compose.settleFakeApi()
         compose.onAllNodesWithText("Try again").onFirst().performScrollTo().performClick()
         compose.waitUntilGone(basisFailed)
     }
@@ -260,6 +269,7 @@ class FailedReadSectionsTest {
         val period = analyzeCycles(listOf(CycleLogOut("c1", "mem-1", "2026-09-01", flow = "medium")), today = today())
         compose.awaitText("Day ${period.currentCycleDay}. Your last logged period started")
         absent("Likely")
+        compose.settleFakeApi()
         compose.onNodeWithText("Cycle tools").performScrollTo().performClick()
         compose.awaitText(sectionReadError("your cycle settings"))
     }
@@ -285,6 +295,7 @@ class FailedReadSectionsTest {
         api.on("$base/events", "{}", 503)
         cycle()
         compose.awaitText("Cycle tools")
+        compose.settleFakeApi()
         compose.onNodeWithText("Cycle tools").performScrollTo().performClick()
         failsThenRecovers("$base/events", "your cycle reminders", "Remind me daily")
     }
@@ -312,6 +323,7 @@ class FailedReadSectionsTest {
 
     private fun openJournalDetails() {
         compose.awaitText("Tags & linked conditions")
+        compose.settleFakeApi()
         compose.onNodeWithText("Tags & linked conditions", substring = true).performScrollTo().performClick()
     }
 
@@ -333,6 +345,7 @@ class FailedReadSectionsTest {
         val repo = api.repository()
         compose.renderScreen { NotificationsScreen(repo, testSession(), {}, {}) }
         compose.awaitText("Take Metformin")
+        compose.settleFakeApi()
         compose.onNodeWithText("Take Metformin", substring = false).performClick()
         compose.awaitText(sectionReadError("this regimen"))
         compose.onNode(hasText("Try again") and hasAnyAncestor(isDialog())).assertHasClickAction()
@@ -346,10 +359,12 @@ class FailedReadSectionsTest {
         compose.waitUntil(20_000) {
             compose.onAllNodes(hasText("Continue", substring = false) and isEnabled()).fetchSemanticsNodes().isNotEmpty()
         }
+        compose.settleFakeApi()
         compose.onNodeWithText("Continue", substring = false).performClick()
         compose.awaitText(sectionReadError("this person's conditions"))
         absent("Limit to conditions (optional)")
         api.on("$base/records", ASTHMA)
+        compose.settleFakeApi()
         compose.onNodeWithText("Try again").performScrollTo().performClick()
         compose.awaitText("Limit to conditions (optional)")
     }
@@ -362,8 +377,10 @@ class FailedReadSectionsTest {
         val repo = api.repository()
         compose.renderScreen { ConnectionsScreen(repo, testSession()) }
         compose.awaitText("People and access")
+        compose.settleFakeApi()
         compose.onNodeWithText("People and access").performScrollTo().performClick()
         compose.awaitText("Manage links")
+        compose.settleFakeApi()
         compose.onNodeWithText("Manage links").performScrollTo().performClick()
         compose.awaitText(sectionReadError("who can be linked"))
         assertTrue(api.requests.none { it.startsWith("POST ") })
