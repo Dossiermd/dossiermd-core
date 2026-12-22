@@ -142,6 +142,7 @@ jobs:
             -parallel-testing-enabled NO \
             -only-testing:DossierMDTests/PasswordChangeLostAnswerTests \
             -only-testing:DossierMDTests/ChangePasswordTests \
+            -only-testing:DossierMDTests/NativeCredentialsTests \
             -only-testing:DossierMDTests/TokenRefreshOwnershipTests \
             -only-testing:DossierMDTests/PendingRefreshTests \
             -only-testing:DossierMDTests/NativeRefreshFlightTests \
