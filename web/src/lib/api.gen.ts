@@ -4943,7 +4943,7 @@ export interface paths {
          *     `pending` rows are ALWAYS excluded: they are transient staging, never history.
          *
          *     Tier-0 only. This selects COLUMNS, not ORM entities, and never touches
-         *     `staged_ciphertext` / `errors_ciphertext` (both deferred(), so touching them under async
+         *     `staged_ciphertext` (deferred(), so touching it under async
          *     raises MissingGreenlet) — which is why the whole list costs zero boundary opens.
          */
         get: operations["list_import_runs_families__family_id__import_runs_get"];

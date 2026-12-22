@@ -164,7 +164,6 @@ async def request_bridge(
         a_member_id=proposer_member_id,
         b_family_id=addressee_family_id,
         suggested_b_member_id=suggested_member_id,
-        proposed_by_user_id=proposer_user_id,
         status=LinkStatus.pending,
     )
     session.add(link)

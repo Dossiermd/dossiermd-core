@@ -18,7 +18,6 @@ ever logged or written to an audit row.
 from __future__ import annotations
 
 import datetime
-import hashlib
 import logging
 import uuid
 from collections.abc import Iterable
@@ -322,7 +321,6 @@ async def store_upload(session: AsyncSession, *, blob: OutwardBlob, body: bytes)
         blob.storage_ref = ref
     blob.storage_backend = store.backend
     blob.size_bytes = len(body)
-    blob.ciphertext_sha256 = hashlib.sha256(body).digest()
     blob.state = BLOB_READY
     return blob
 

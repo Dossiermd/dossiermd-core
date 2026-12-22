@@ -297,7 +297,6 @@ async def veto_request(
     if req.status != "pending":
         return
     req.status = "vetoed"
-    req.vetoed_at = _now()
     from app.services.recovery_hsm_client import get_recovery_hsm_client
 
     await get_recovery_hsm_client().veto_breakglass_hold(request_id=req.id)

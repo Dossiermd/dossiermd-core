@@ -257,7 +257,7 @@ everything in place.
 The same reasoning reaches the server. When an operator blocks a network in the security console,
 the API answers `503 network_blocked`, never 401 or 403, so that the block does not wipe the phones
 of every patient behind that network
-([`block_refusal`](gh:app/services/secops/blocks.py#L238-L242); see
+([`block_refusal`](gh:app/services/secops/blocks.py#L236-L240); see
 [What an operator can see and do](operator-access.md)).
 
 Requests are bounded so the app never hangs waiting: a cold start waits at most 4 seconds before

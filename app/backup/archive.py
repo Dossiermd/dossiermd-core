@@ -202,12 +202,12 @@ BACKUP_TABLES: list[tuple[type[Any], frozenset[str], tuple[str, ...]]] = [
     # no meaning off this install): a restore that brought back a family's readings but not
     # the record of where they came from would leave every auto-created file-import source
     # with arrivals it can't account for. Placed after FamilyMember + HealthDataSource
-    # (member_id / source_id FKs). Both Tier-1 columns are deferred() and MUST be undeferred
+    # (member_id / source_id FKs). The Tier-1 column is deferred() and MUST be undeferred
     # here or _dump_row triggers an implicit load and raises MissingGreenlet under async.
     # `requested_by` is EXCLUDED for the same reason FamilyMember excludes user_id: it links a
     # login account, and no users rows travel in a family backup — dumping it would insert a
     # dangling FK on restore, which Postgres enforces.
-    (ImportRun, frozenset({"requested_by"}), ("staged_ciphertext", "errors_ciphertext")),
+    (ImportRun, frozenset({"requested_by"}), ("staged_ciphertext",)),
     # written_by_user_id links a login account, which no family backup carries.
     (Measurement, frozenset({"written_by_user_id"}), ()),
     # Packed device time-series days — PRIMARY data (unlike the rollup cache below in

@@ -20,7 +20,9 @@ ROOT = Path(__file__).resolve().parents[1]
 WORKFLOWS = ROOT / ".github/workflows"
 DRAFT_SKIP = "github.event_name != 'pull_request' || !github.event.pull_request.draft"
 PG_SCOPE = "needs.scope.outputs.run == 'true' && needs.scope.outputs.tests == ''"
-PG_IMAGE = "pgvector/pgvector:pg16-bookworm@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f"
+PG_IMAGE = (
+    "postgres:16-bookworm@sha256:13549a9e842d6c688c77087e518976f54fa998fb961eeb642e9f86ff0af27caa"
+)
 REDIS_IMAGE = (
     "redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe"
 )
@@ -457,7 +459,7 @@ def test_gate_checks_reject_weakened_workflows(mutation):
     elif mutation == "continue":
         job["steps"][-1]["continue-on-error"] = True
     elif mutation == "pg_pin":
-        job["services"]["db"]["image"] = "pgvector/pgvector:pg16"
+        job["services"]["db"]["image"] = "postgres:16"
     elif mutation == "redis_pin":
         job["services"]["redis"]["image"] = "redis:7-alpine"
     elif mutation == "action_pin":
@@ -846,7 +848,7 @@ def _mutate_sharded(workflow, mutation):
         index = next(i for i, s in enumerate(steps) if "app.cli migrate" in s.get("run", ""))
         steps.append(steps.pop(index))
     elif mutation == "merge_pg_pin":
-        merge["services"]["db"]["image"] = "pgvector/pgvector:pg16"
+        merge["services"]["db"]["image"] = "postgres:16"
     elif mutation == "merge_secrets":
         merge["env"].pop("DM_MASTER_KEY")
     else:  # pragma: no cover - a typo here must not pass silently

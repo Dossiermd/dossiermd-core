@@ -1,8 +1,8 @@
 """Test fixtures: a real ASGI client backed by temporary SQLite.
 
 We exercise the actual FastAPI app and real ORM/crypto code paths, swapping only
-the database (SQLite instead of Postgres) via a dependency override. The pgvector
-``record_chunks`` table is skipped since SQLite has no vector type; auth/creation
+the database (SQLite instead of Postgres) via a dependency override. The
+``record_chunks`` table is skipped; auth/creation
 flows don't touch it.
 """
 
@@ -124,7 +124,7 @@ def pytest_sessionfinish(session, exitstatus):
         parser_runtime_support.sessionfinish(session)
 
 
-# Tables needed for auth/creation flows (everything except the pgvector table).
+# Tables needed for auth/creation flows (everything except the chunk tables).
 _TABLES = [
     "users",
     "email_challenges",
@@ -237,7 +237,7 @@ _TABLES = [
     "supplement_source_status",
     "instance_settings",
     "webauthn_credentials",
-    # RAG chunk tables now store the embedding as an encrypted blob (no pgvector type), so
+    # RAG chunk tables now store the embedding as an encrypted blob (no vector type), so
     # SQLite can create them and the RAG round-trip is testable off Postgres.
     "record_chunks",
     "document_chunks",
@@ -721,7 +721,7 @@ def tick_reminders():
 
 @pytest_asyncio.fixture
 async def pg_client(configured_parser_client, memory_auth_policy):
-    """ASGI client backed by a REAL Postgres (pgvector + pg_trgm + native enums), for
+    """ASGI client backed by a REAL Postgres (pg_trgm + native enums), for
     ``@pytest.mark.pg`` tests that exercise behaviour SQLite can't model. Opt-in: SKIPPED
     unless ``DM_TEST_DATABASE_URL`` (or ``DM_DATABASE_URL``) points at a Postgres already
     migrated to head. In CI this runs inside the smoke job after ``alembic upgrade head``;

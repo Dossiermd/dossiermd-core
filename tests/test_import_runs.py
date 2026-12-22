@@ -72,7 +72,6 @@ def test_tier0_columns_carry_the_frozen_dto_names() -> None:
         "expires_at",
         "completed_at",
         "staged_ciphertext",
-        "errors_ciphertext",
     }
     assert set(cols) == expected
 
@@ -120,13 +119,12 @@ def test_the_lookup_columns_are_indexed() -> None:
     }
 
 
-def test_tier1_payloads_are_deferred_large_binaries() -> None:
+def test_the_staged_payload_is_a_deferred_large_binary() -> None:
     cols = {c.name: c for c in Base.metadata.tables["import_runs"].columns}
     mapper = sa_inspect(ImportRun)
-    for name in ("staged_ciphertext", "errors_ciphertext"):
-        assert isinstance(cols[name].type, LargeBinary), name
-        # Deferred so a Tier-0 history listing never detoasts the payload.
-        assert mapper.attrs[name].deferred is True, name
+    assert isinstance(cols["staged_ciphertext"].type, LargeBinary)
+    # Deferred so a Tier-0 history listing never detoasts the payload.
+    assert mapper.attrs["staged_ciphertext"].deferred is True
 
 
 def test_aad_context_binds_ciphertext_to_this_row() -> None:
@@ -237,8 +235,7 @@ async def _seeded_run(session) -> tuple[Family, FamilyMember, ImportRun]:
         rejected_count=5,
         expires_at=datetime.datetime.now(tz=datetime.UTC) + datetime.timedelta(hours=24),
         completed_at=datetime.datetime.now(tz=datetime.UTC),
-        staged_ciphertext=b"",  # cleared on commit
-        errors_ciphertext=b"row-messages-ciphertext",
+        staged_ciphertext=b"staged-ciphertext",
     )
     session.add(run)
     await session.flush()
@@ -253,8 +250,8 @@ async def test_the_sqlite_test_lane_creates_import_runs(db_session) -> None:
     assert run.created == 100
 
 
-async def test_the_backup_dumps_both_ciphertext_columns_without_a_lazy_load(db_session) -> None:
-    """Both Tier-1 columns are deferred(), so they MUST be undeferred in the backup entry
+async def test_the_backup_dumps_the_staged_ciphertext_without_a_lazy_load(db_session) -> None:
+    """The Tier-1 column is deferred(), so it MUST be undeferred in the backup entry
     or _dump_row triggers an implicit per-row load and raises MissingGreenlet under async."""
     family, _member, _run = await _seeded_run(db_session)
     entry = [e for e in BACKUP_TABLES if e[0] is ImportRun]
@@ -263,7 +260,7 @@ async def test_the_backup_dumps_both_ciphertext_columns_without_a_lazy_load(db_s
     # Same ruling as (FamilyMember, frozenset({"user_id"}), ...): a LOGIN account is not part
     # of a family backup and no `users` rows travel, so the FK is never dumped at all.
     assert exclude == frozenset({"requested_by"})
-    assert undefer_names == ("staged_ciphertext", "errors_ciphertext")
+    assert undefer_names == ("staged_ciphertext",)
 
     db_session.expunge_all()  # force a real load, not the identity map
     stmt = _table_select(model, family.id)
@@ -272,8 +269,7 @@ async def test_the_backup_dumps_both_ciphertext_columns_without_a_lazy_load(db_s
     row = (await db_session.execute(stmt)).scalars().one()
     dumped = _dump_row(row, exclude=exclude)
 
-    assert dumped["errors_ciphertext"] == base64.b64encode(b"row-messages-ciphertext").decode()
-    assert dumped["staged_ciphertext"] == base64.b64encode(b"").decode()
+    assert dumped["staged_ciphertext"] == base64.b64encode(b"staged-ciphertext").decode()
     assert dumped["rejected_count"] == 5
     assert dumped["filename"] == "apple_health_export.zip"
     # And the login FK is simply absent from the dump — nothing downstream has to null it.
@@ -281,7 +277,7 @@ async def test_the_backup_dumps_both_ciphertext_columns_without_a_lazy_load(db_s
 
 
 @pytest.mark.usefixtures("host_restore_runner")
-async def test_v2_import_messages_survive_encrypted_backup_restore(client, db_session, monkeypatch):
+async def test_import_history_survives_encrypted_backup_restore(client, db_session, monkeypatch):
     import io
     import json
     import uuid
@@ -299,7 +295,6 @@ async def test_v2_import_messages_survive_encrypted_backup_restore(client, db_se
     from app.security.boundary import open_family_cipher
     from app.security.kms import LocalKMS
     from app.security.principal import Principal
-    from app.services.measurement_import import _decode_messages
     from tests.import_issue_fixtures import ROW_8_CSV
     from tests.recent_auth_cases import proof_headers
     from tests.test_import_issue_flow import ROW_8_ISSUE, _commit, _scripted, _upload
@@ -318,13 +313,6 @@ async def test_v2_import_messages_survive_encrypted_backup_restore(client, db_se
     assert committed.status_code == 200, committed.text
     source_id = uuid.UUID(committed.json()["source_id"])
     async with db.SessionLocal() as session:
-        run = await session.get(ImportRun, ident)
-        await session.refresh(run, ["errors_ciphertext"])
-        ciphertext = run.errors_ciphertext
-        async with open_family_cipher(
-            session, family, Principal.worker("test"), reason=AUDIT_FIXED_REASON
-        ) as cipher:
-            blob = cipher.decrypt(ciphertext, context=run.aad_context("errors_ciphertext"))
         source_key = await session.scalar(select(FamilyKey).where(FamilyKey.family_id == family))
         original_wrapped_dek = source_key.wrapped_dek
         await session.commit()
@@ -354,8 +342,8 @@ async def test_v2_import_messages_survive_encrypted_backup_restore(client, db_se
         )
         assert restored_key.wrapped_dek != original_wrapped_dek
         restored = await db_session.get(ImportRun, ident)
-        await db_session.refresh(restored, ["errors_ciphertext", "staged_ciphertext"])
-        assert restored.errors_ciphertext == ciphertext and restored.staged_ciphertext == b""
+        await db_session.refresh(restored, ["staged_ciphertext"])
+        assert restored.staged_ciphertext == b""
         assert (restored.status, restored.rows, restored.created, restored.skipped) == (
             "completed",
             6,
@@ -372,11 +360,6 @@ async def test_v2_import_messages_survive_encrypted_backup_restore(client, db_se
         async with open_family_cipher(
             db_session, family, Principal.worker("test"), reason=AUDIT_FIXED_REASON
         ) as cipher:
-            plain = cipher.decrypt(
-                restored.errors_ciphertext, context=restored.aad_context("errors_ciphertext")
-            )
-            assert plain == blob
-            assert [i.model_dump() for i in _decode_messages(plain).issues] == [ROW_8_ISSUE]
             for row in rows:
                 value = json.loads(
                     cipher.decrypt(
@@ -466,11 +449,10 @@ def test_import_runs_is_archive_excluded_with_the_reason() -> None:
     assert ARCHIVE_EXCLUDED_TABLES["import_runs"] == _ARCHIVE_EXCLUSION_REASON
 
 
-def test_dek_rotation_covers_both_import_run_payloads() -> None:
+def test_dek_rotation_covers_the_import_run_payload() -> None:
     spec = next(s for s in ENCRYPTED_MODELS if s.model is ImportRun)
     assert {(f.attr, f.aad_prefix) for f in spec.fields} == {
         ("staged_ciphertext", "import_run"),
-        ("errors_ciphertext", "import_run"),
     }
     # The registry's AAD prefix must reproduce the model's own aad_context(), or a rotated
     # family's staged payload would fail to decrypt.

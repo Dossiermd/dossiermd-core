@@ -475,13 +475,6 @@ async def write_stage_import(session, seed):
             row.aad_context("staged_ciphertext"),
             json.dumps(expected).encode(),
         ),
-        writers.EncryptedCell(
-            ImportRun,
-            row.id,
-            "errors_ciphertext",
-            row.aad_context("errors_ciphertext"),
-            b'{"version": 2, "warnings": [], "errors": [], "rejected": [], "issues": []}',
-        ),
     ]
 
 

@@ -222,7 +222,6 @@ async def test_block_mac_rows_untouched(db_session):
         id=uuid4(),
         level="network",
         network_hash=network,
-        created_via="console",
         created_at=NOW,
         expires_at=NOW + timedelta(hours=1),
         mac=b"m" * 32,

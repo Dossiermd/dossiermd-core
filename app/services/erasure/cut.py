@@ -340,7 +340,7 @@ async def cut_family(
                 await session.execute(
                     update(table)
                     .where(table.c.family_id == family_id, table.c.enabled.is_(True))
-                    .values(enabled=False, disabled_at=now)
+                    .values(enabled=False)
                 )
                 continue
             await sweep.delete_where(session, table, table.c.family_id == family_id, counts)

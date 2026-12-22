@@ -351,7 +351,7 @@ records the artifact cutoff; ordinary generation/checks retain it, and only `--u
 advances it to seven days before the current UTC time.
 
 ```bash
-docker compose up --build              # full stack: api + worker + postgres(pgvector) + redis + web(SPA) + admin(console)
+docker compose up --build              # full stack: api + worker + postgres + redis + web(SPA) + admin(console)
 # Web SPA (patients) at http://localhost:7401; operator console at http://localhost:7402, both
 # built and served by the edge container (Caddy) with the production browser policy.
 # Live reload: docker compose stop edge && docker compose --profile dev up -d web admin
@@ -387,7 +387,7 @@ pytest tests/test_crypto.py            # crypto primitives only — runs with NO
 pytest tests/test_crypto.py::test_envelope_round_trip   # single test
 pytest --cov=app --cov-report=term-missing   # with coverage (config in [tool.coverage]; floor fail_under=55)
 # test_auth_flow.py drives the live ASGI app over in-memory SQLite (conftest.py
-# overrides get_session); no Postgres needed. The pgvector table is skipped there.
+# overrides get_session); no Postgres needed. PostgreSQL-only behaviour is tested in the `pg` lane.
 
 ruff check . && ruff format .          # lint + format
 npm ci --ignore-scripts && npm run lint:js   # Biome: JS/TS lint for every Node project (biome.json)
