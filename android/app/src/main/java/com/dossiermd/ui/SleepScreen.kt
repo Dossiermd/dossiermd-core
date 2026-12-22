@@ -213,6 +213,7 @@ private fun ScopedSleepScreen(
     ) {
         sleepOwnedRequest(onAuthorizationError) { repo.api.members(fid) }
     }
+    // Read-safe: who is on screen; the screen shows its own error when people fail to load.
     val members = (membersState?.getOrNull()) ?: emptyList()
 
     // The active person comes from the top-bar switcher (ActivePerson); a deep-link arg wins.
@@ -356,6 +357,7 @@ private fun ScopedSleepScreen(
     }
     val holistic = holisticNight?.let { n ->
         nightWindow(n)?.let {
+            // Read-safe: overnight readings add to the score, which states what it covers.
             holisticSleepQualityFromReadings(n,(overnightHr?.getOrNull()).orEmpty(),(overnightSpo2?.getOrNull()).orEmpty())
         }
     }
@@ -397,11 +399,13 @@ private fun ScopedSleepScreen(
     }
     val openedQuality = selectedNight?.let { n ->
         openedWindow?.let {
+            // Read-safe: overnight readings add to the score, which states what it covers.
             holisticSleepQualityFromReadings(n,(openedHr?.getOrNull()).orEmpty(),(openedSpo2?.getOrNull()).orEmpty())
         }
     }
     // Average, not min — "breaths per minute" is a steady overnight rate, not a dip.
     val openedBreathsPerMin = openedWindow?.let { win ->
+        // Read-safe: overnight readings add to the score, which states what it covers.
         val samples = samplesInWindow((openedResp?.getOrNull()).orEmpty(), win)
         if (samples.isEmpty()) null else samples.map { it.value }.average()
     }
@@ -507,6 +511,7 @@ private fun ScopedSleepScreen(
             // Reminders are the foot row, below everything the range shows.
             if (editable) {
                 var remindersOpen by remember { mutableStateOf(false) }
+                // Read-safe: the summary says "Couldn't check" on a failed read.
                 val activeReminders = (eventsState?.getOrNull()).orEmpty()
                     .filter { it.event_type == "sleep" && it.status == "scheduled" }
                 // "On"/"Off" is a claim about what's scheduled — only a landed read backs it.
@@ -658,6 +663,7 @@ private fun ScopedSleepScreen(
                                     if (OfflinePolicy.isSessionRejected(e)) return@fold
                                     val body = runCatching {
                                         (e as? retrofit2.HttpException)?.response()?.errorBody()?.string()
+                                    // Read-safe: an error body, not a read; blank falls back to the general message.
                                     }.getOrNull().orEmpty()
                                     saveError = sleepErrorMessage(body, "Couldn't save that night.")
                                 },

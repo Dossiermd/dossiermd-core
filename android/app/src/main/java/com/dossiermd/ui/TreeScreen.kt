@@ -140,6 +140,7 @@ private fun TreeContent(vm: MainViewModel, session: Session, onOpenPerson: (Stri
     val annotationsPartial = annotationsEnabled && (annotationRecords?.isFailure == true || annotationHistory?.isFailure == true || tree?.isFailure == true || connected?.isFailure == true)
     val projection = treeAnnotations(fid,
         if (mode == TreeMode.Connected) connectedAnnotationNodes(connectedResp) else localAnnotationNodes(fid, tree?.getOrNull(), connectedResp),
+        // Read-safe: a failed read marks the summary as partial.
         annotationRecords?.getOrNull().orEmpty(), annotationHistory?.getOrNull().orEmpty())
     val counts = if (annotationsEnabled) projection.counts.filterValues { it > 0 || (!annotationsLoading && !annotationsPartial && projection.unassigned == 0) } else emptyMap()
     val flagSummary = when {

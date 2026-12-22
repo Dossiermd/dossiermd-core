@@ -255,6 +255,7 @@ private fun InboxItemForm(
         DocumentOpenDialog(repo, fid, document, { previewPart = null }, load = { owner.read { repo.api.inboxPart(fid, itemId, part.part_id) } }, inboundApproved = true)
     }
     val membersState by load(listOf(fid, refresh)) { repo.api.members(fid) }
+    // Read-safe: people's names and the picker; a failed roster only drops names.
     val members = membersState?.getOrNull().orEmpty()
     val editable = canEdit(session)
     val busy = write.busy || filing.busy
