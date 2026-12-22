@@ -49,6 +49,7 @@ import {
 } from "@/lib/voice";
 import {
   VOICE_MEALS,
+  doseAmountProblem,
   draftFromAction,
   draftProblems,
   draftToAction,
@@ -304,8 +305,9 @@ function VoiceActionRow({
       const w = resolveWhen(d.date, d.time, Date.now(), zonedIso);
       return "error" in w ? w.error : null;
     })();
+  const doseAmountError = d.kind === "dose" ? doseAmountProblem(d) : undefined;
   // Date and decimal errors are already associated with their editable fields.
-  const otherProblems = problems.filter((p) => p !== whenError && p !== DECIMAL_HINT);
+  const otherProblems = problems.filter((p) => p !== whenError && p !== DECIMAL_HINT && p !== doseAmountError);
 
   return (
     <div className="space-y-3 rounded-xl border border-border p-3">
@@ -501,7 +503,7 @@ function KindFields({
           <div className="grid grid-cols-2 gap-3">
             <DecimalInput label="Amount"
                 id={`${id}-dose-amount`}
-                value={d.doseAmount} error={d.doseAmount.trim() && parseNumber(d.doseAmount) === null ? DECIMAL_HINT : undefined}
+                value={d.doseAmount} error={doseAmountProblem(d)}
                 onChange={(raw) => onChange({ doseAmount: raw })}
                />
             <Field label="Unit" htmlFor={`${id}-dose-unit`}>

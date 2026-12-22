@@ -659,8 +659,7 @@ final class NativeRefreshFlightTests: XCTestCase {
         XCTAssertEqual(AuthStubURLProtocol.count(pathSuffix: "/auth/refresh"), 2)
         let bodies = await refreshDeliveries.bodies
         XCTAssertEqual(bodies.count, 2)
-        let requests = try bodies.map { try JSONDecoder().decode(NativeRefreshRequest.self, from: $0) }
-        XCTAssertTrue(requests.allSatisfy {
+        XCTAssertTrue(bodies.allSatisfy {
             $0.request_id == NativeRefreshFixtures.RID && $0.refresh_token == NativeRefreshFixtures.R0
         })
         XCTAssertEqual(AuthStubURLProtocol.count(pathSuffix: "/me"), 1)
@@ -758,12 +757,16 @@ final class NativeRefreshFlightTests: XCTestCase {
 }
 
 private actor RefreshDeliveries {
-    private(set) var bodies: [Data] = []
+    /// Decoded: a repeated request may send its keys in another order.
+    private(set) var bodies: [NativeRefreshRequest] = []
     private(set) var deliveryInstants: [String] = []
     var rotations: Int { Set(bodies.map { (try? JSONSerialization.jsonObject(with: $0)) as? NSDictionary }).count }
     func addAtFixedInstant(_ body: Data) -> Int {
         deliveryInstants.append(["2026-10-18T12:00:00Z", "2026-10-18T12:00:31Z"][bodies.count])
         return add(body)
     }
-    func add(_ body: Data) -> Int { bodies.append(body); return bodies.count }
+    func add(_ body: Data) -> Int {
+        bodies.append(try! JSONDecoder().decode(NativeRefreshRequest.self, from: body))
+        return bodies.count
+    }
 }

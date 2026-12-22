@@ -11,6 +11,7 @@ export const SCREENING_STATE_PILL: Record<string, { label: string; cls: string }
   // Nothing completed and nothing booked carries no urgency — never clay or ochre.
   no_record: { label: "Nothing recorded", cls: "bg-muted text-muted-foreground" },
   done: { label: "Up to date", cls: "bg-muted text-muted-foreground" },
+  past: { label: "Done", cls: "bg-muted text-muted-foreground" },
 };
 
 /** One screening's state — PURE (the hub screening tile renders it on the share page and in

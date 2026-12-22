@@ -363,6 +363,10 @@ struct AddSupplementDialog: View {
     var kind: String
     let onDismiss: () -> Void
     let onSaved: () -> Void
+    /// The roster's name for `memberId`, for the review of an entry they already have.
+    let personName: String?
+    /// Leaves for an entry the person already has.
+    let onOpenItem: OpenRegimen?
     // Draft mode (the Inbox's "Add to your records"): with `onDraft` set, Save
     // hands the body to it and writes nothing (no add, and no "Save to my … for next time"
     // catalogue item, whose toggle is hidden), and the host closes the sheet. The body keeps
@@ -442,6 +446,8 @@ struct AddSupplementDialog: View {
         kind: String = "supplement",
         onDismiss: @escaping () -> Void,
         onSaved: @escaping () -> Void,
+        personName: String? = nil,
+        onOpenItem: OpenRegimen? = nil,
         submitState: RegimenSubmitState? = nil,
         draft: SupplementCreate? = nil,
         onDraft: ((SupplementCreate) -> Void)? = nil
@@ -452,6 +458,8 @@ struct AddSupplementDialog: View {
         self.kind = kind
         self.onDismiss = onDismiss
         self.onSaved = onSaved
+        self.personName = personName
+        self.onOpenItem = onOpenItem
         // Tests pass their own state to observe the production refusal capture; the app owns one.
         self._submitState = StateObject(wrappedValue: submitState ?? RegimenSubmitState())
         self.onDraft = onDraft
@@ -531,6 +539,14 @@ struct AddSupplementDialog: View {
             }
             .disabled(submit.editsLocked)
         }
+        // Outside the sheet's content, which stays locked while the first Save's entry is on record.
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if let onOpenItem, savedRegimenEntry(submit.lastFailure) != nil {
+                SavedRegimenLink(submit: submit, kind: kind, onView: onOpenItem).padding(16)
+            }
+        }
+        .createDuplicateReview(submit, personOf: { [memberId, personName] in $0 == memberId ? personName : nil },
+                               onConfirm: sendFrozen, onBack: { submit.reopen() }, onView: onOpenItem)
         // Seed "Keep private" from the unit's default_private, bounded by the read deadline. Draft
         // mode has none to seed.
         .task(id: familyId) {
@@ -772,6 +788,11 @@ struct AddSupplementDialog: View {
                                            body: body, entryKey: submit.snapshot?.key)
             if let prior, key == prior.key { catalogParent = prior } else { catalogParent = SupplementCatalogParent(key: key, body: body) }
         } else { catalogParent = nil }
+        sendFrozen(request)
+    }
+
+    /// `request` under this form's key: the first Save, a correction or a confirmed duplicate.
+    private func sendFrozen(_ request: SupplementCreate) {
         do { send(try formWriteSnapshot(request, owner: formWriteOwner(repo, familyId, memberId, "supplements"), submit: submit)) }
         catch { submit.end(formWriteFailureMessage(error, "Couldn't add this \(noun). Your details are still here.")) }
     }
@@ -799,7 +820,9 @@ struct AddSupplementDialog: View {
                     }
                 }
                 do {
-                    _ = try await repo.api.addSupplement(snapshot.owner.familyId, idempotencyKey: snapshot.key, bodyJson: snapshot.bodyJson)
+                    _ = try await sendRegimen(snapshot) { body in
+                        try await repo.api.addSupplement(snapshot.owner.familyId, idempotencyKey: snapshot.key, bodyJson: body)
+                    }
                 } catch {
                     // Captured BEFORE the generic failure path, then rethrown so the
                     // success branch never runs; the draft stays as typed.
@@ -923,6 +946,18 @@ enum RegimenSubmitIntent: Equatable {
     /// sheet's — lives. An edit can carry a supply count, and a resend under a fresh key after a dose
     /// was logged would record it again and cancel that dose.
     private(set) var editAttempt: EditAttempt?
+    /// The duplicate review that attempt confirmed. The attempt is named by the form's own body, so
+    /// an unchanged Save after a lost confirmation sends the confirmation again under its key.
+    private var confirmedReview: RegimenDuplicateReviewDetail?
+    /// More days on a finished course start it again, beside an active entry of the same name: the
+    /// review waiting for the person's answer, with the edit it stopped.
+    @Published private(set) var editReview: RegimenDuplicateReviewDetail?
+
+    /// "Go back" from the review: the form stays as typed.
+    func dismissEditReview() {
+        editReview = nil
+        error = nil
+    }
 
     /// The full edit sheet's Save: `submit` with an `Idempotency-Key` naming this exact body
     /// (`editAttemptKey`). A landed edit or DossierMD's own refusal (`outcomeUnknown` false) retires
@@ -930,17 +965,27 @@ enum RegimenSubmitIntent: Equatable {
     /// any change mints a new one. The body is identified by its sorted-keys JSON: the API client's
     /// plain encoder writes `nutrients`, a dictionary, in no fixed order. TWIN: Android
     /// ui/SupplementsScreen.kt edit dialog `editAttempt` / web AddSupplementDialog edit.
-    func submitEdit(_ update: SupplementUpdate, write: (_ idempotencyKey: String) async throws -> Void,
+    /// `review` is the duplicate review the person confirmed; `item` is the entry being edited, whose
+    /// person and kind a review must answer for.
+    func submitEdit(_ update: SupplementUpdate, item: SupplementOut? = nil, review: RegimenDuplicateReviewDetail? = nil,
+                    write: (_ body: SupplementUpdate, _ idempotencyKey: String) async throws -> Void,
                     onSaved: () -> Void) async {
         await submit(.edit(update), write: {
             let encoder = JSONEncoder()
             encoder.outputFormatting = .sortedKeys
             let attempt = editAttemptKey(editAttempt, String(decoding: try encoder.encode(update), as: UTF8.self))
+            let confirmed = review ?? (attempt.key == editAttempt?.key ? confirmedReview : nil)
             editAttempt = attempt
+            confirmedReview = confirmed
+            let mine = generation
             do {
-                try await write(attempt.key)
+                try await sendRegimen(confirmingDuplicate(update, confirmed), unconfirmed: { update }) { body in
+                    try await write(body, attempt.key)
+                }
+                editReview = nil
             } catch {
                 if !outcomeUnknown(error) { editAttempt = nil }
+                if mine == generation { editReview = item.flatMap { duplicateReview(error, memberId: $0.member_id, kind: $0.kind) } }
                 throw error
             }
             editAttempt = nil
@@ -970,6 +1015,7 @@ enum RegimenSubmitIntent: Equatable {
     func retire() {
         generation += 1
         busy = false
+        editReview = nil
         resolveRefusal()
     }
 }
@@ -1068,6 +1114,9 @@ struct EditSupplementDialog: View {
     let onSaved: () -> Void
     let onDeactivate: () -> Void
     let onDelete: () -> Void
+    /// The roster's name for a person, and the way to another entry, for the duplicate review.
+    var personOf: (String) -> String?
+    var onOpenItem: OpenRegimen?
     @StateObject private var submitState: RegimenSubmitState
     /// The schedule as the editor opened it: left untouched, it is not sent or re-checked. An
     /// explicit timing choice clears it (nil), so the chosen schedule is always sent.
@@ -1100,9 +1149,13 @@ struct EditSupplementDialog: View {
         onDeactivate: @escaping () -> Void,
         onDelete: @escaping () -> Void,
         submitState: RegimenSubmitState? = nil,
+        personOf: @escaping (String) -> String? = { _ in nil },
+        onOpenItem: OpenRegimen? = nil,
         onDraft: ((SupplementUpdate) -> Void)? = nil
     ) {
         self.supplement = supplement
+        self.personOf = personOf
+        self.onOpenItem = onOpenItem
         self.onDismiss = onDismiss
         self.onSave = onSave
         self.onSaved = onSaved
@@ -1136,6 +1189,18 @@ struct EditSupplementDialog: View {
             pendingRefusal(submitState.timingRefusal, fields.schedule) == nil && !submitState.busy && !supplyBlocked
     }
 
+    /// The PATCH this form stands for.
+    private var update: SupplementUpdate {
+        fields.update(supplement, today(), baseline: draftMode ? nil : baseline,
+                      openedDose: draftMode ? nil : openedDose,
+                      supply: draftMode ? .Omit : supplyBody(supply, form: supplyForm, asNeeded: asNeeded))
+    }
+
+    private func save(_ review: RegimenDuplicateReviewDetail? = nil) {
+        let update = self.update
+        Task { await submitState.submitEdit(update, item: supplement, review: review, write: onSave, onSaved: onSaved) }
+    }
+
     var body: some View {
         DialogSheet(
             title: supplement.kind == "medication" ? "Edit medication" : "Edit supplement",
@@ -1156,13 +1221,8 @@ struct EditSupplementDialog: View {
                 // that change. The Inbox diffs it against the record, so an untouched one is still no change.
                 // Supply: never in a draft; otherwise omitted while untouched, null on a
                 // switch-off, all five settings when a value changed.
-                let update = fields.update(supplement, today(), baseline: draftMode ? nil : baseline,
-                                           openedDose: draftMode ? nil : openedDose,
-                                           supply: draftMode ? .Omit : supplyBody(supply, form: supplyForm, asNeeded: asNeeded))
                 // A draft is the Inbox's to file: it gets the same PATCH this Save would send.
-                if let onDraft { onDraft(update) } else {
-                    Task { await submitState.submitEdit(update, write: { key in try await onSave(update, key) }, onSaved: onSaved) }
-                }
+                if let onDraft { onDraft(update) } else { save() }
             }
         ) {
             Field("Name", text: $fields.name)
@@ -1248,6 +1308,17 @@ struct EditSupplementDialog: View {
                         .foregroundStyle(Color.brandDestructive)
                 }
                 .font(.subheadline)
+            }
+        }
+        .sheet(isPresented: Binding(get: { submitState.editReview != nil },
+                                    set: { if !$0 && !submitState.busy { submitState.dismissEditReview() } })) {
+            if let review = submitState.editReview {
+                RegimenDuplicateReview(
+                    review: review, person: personOf(review.member_id), restart: true, busy: submitState.busy,
+                    onConfirm: { save(review) },
+                    onBack: { submitState.dismissEditReview() },
+                    onView: onOpenItem.map { open -> OpenRegimen in { kind, member, id in submitState.dismissEditReview(); open(kind, member, id) } }
+                )
             }
         }
         .alert(regimenVocabulary(supplement.kind).stop, isPresented: $confirmStop) {

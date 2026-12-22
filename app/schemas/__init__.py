@@ -37,6 +37,7 @@ from app.schemas.measurement_reference import (
 )
 from app.schemas.measurement_summary import SeriesSummaryOut
 from app.schemas.measurement_window import MeasurementWindowOut
+from app.schemas.sessions import CHANGE_ID_SENT, RequestId
 from app.schemas.sessions import BrowserContextBegin as BrowserContextBegin
 from app.schemas.sessions import BrowserContextOut as BrowserContextOut
 from app.schemas.sessions import BrowserContextRead as BrowserContextRead
@@ -576,6 +577,7 @@ class ChangePasswordRequest(OwnerProofRequest):
         description="12 to 256 Unicode code points; at most 1,024 UTF-8 bytes.",
         json_schema_extra={"minLength": 12, "maxLength": 256},
     )
+    change_id: RequestId | None = Field(default=None, description=CHANGE_ID_SENT, repr=False)
 
 
 class OpaqueRebindRequest(BaseModel):
@@ -1716,7 +1718,8 @@ class VoiceApplyRequest(BaseModel):
     night_of: datetime.date | None = None
     dose_kind: str | None = Field(default=None, max_length=20)
     dose_name: str | None = Field(default=None, max_length=120)
-    dose_amount: float | None = None
+    # The same rule as ``DoseLogCreate.amount``.
+    dose_amount: float | None = Field(default=None, gt=0, allow_inf_nan=False)
     dose_unit: str | None = Field(default=None, max_length=20)
     taken_on: datetime.date | None = None
     notes: str | None = Field(default=None, max_length=500)
@@ -3742,6 +3745,10 @@ class ReportOut(BaseModel):
     records: list[ReportRecordItem] = Field(default_factory=list)
     measurements: list[ReportMeasurementItem] = Field(default_factory=list)
     measurement_summaries: list[SeriesSummaryOut] = Field(default_factory=list)
+    # False when `measurements` holds BMI readings of someone under 18, whose BMI is never read
+    # against the adult bands. Sent even when the profile section, and so the age, is off; a
+    # report with no BMI reading says nothing about the person's age here.
+    adult_bmi_bands: bool = True
     labs: list[ReportLabPanelItem] = Field(default_factory=list)
     immunizations: list[ReportImmunizationItem] = Field(default_factory=list)
     hereditary: list[HereditaryRiskItem] = Field(default_factory=list)
@@ -4760,7 +4767,8 @@ class DoseLogCreate(BaseModel):
 
     member_id: uuid.UUID
     name: str = Field(min_length=1, max_length=120)
-    amount: float | None = None
+    # Blank means the usual dose, never zero.
+    amount: float | None = Field(default=None, gt=0, allow_inf_nan=False)
     unit: str | None = Field(default=None, max_length=20)
     kind: str = Field(default="other", max_length=20)  # insulin | medication | other
     notes: str | None = Field(default=None, max_length=1000)

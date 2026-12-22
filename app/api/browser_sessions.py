@@ -233,6 +233,7 @@ async def browser_refresh(
         policy=core.session_policy(get_settings(), realm),
         now=now,
         write_reuse_notice=_write_reuse_notice,
+        change_id=req.change_id,
     )
     if realm == "user":
         await _touch_refresh_device(session, request, outcome)

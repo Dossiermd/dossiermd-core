@@ -37,7 +37,8 @@ final class FileSavePathsTests: XCTestCase {
         XCTAssertThrowsError(try writeDocumentToCache(doc: doc, bytes: Data("%PDF-1.7\n".utf8)))
     }
     @MainActor func testGeneratedDownloadWritesOpaqueShareFileAndPreservesBytes() async throws {
-        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first { $0.activationState == .foregroundActive })
+        // An earlier test's system prompt can leave the test host's scene inactive, which the app refuses.
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = try XCTUnwrap(scene.keyWindow)
         let previous = window.rootViewController
         let probe = FileShareProbeController()
@@ -55,7 +56,7 @@ final class FileSavePathsTests: XCTestCase {
                 presented = controller is UIActivityViewController
                 XCTAssertEqual(try? Data(contentsOf: target), bytes)
             }
-            try await downloadZip(fileId: id, format: format, tokens: tokens, ownerValid: { true }) { bytes }
+            try await downloadZip(fileId: id, format: format, tokens: tokens, ownerValid: { true }, scene: { scene }) { bytes }
             XCTAssertTrue(presented)
         }
     }

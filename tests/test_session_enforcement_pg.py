@@ -899,6 +899,55 @@ async def test_http_refresh_vs_password_replacement_leaves_one_replacement_sessi
 
 @pytest.mark.pg_race
 @pytest.mark.parametrize("held", [True, False], ids=["held", "free"])
+@pytest.mark.parametrize("first", ["change", "recovery"])
+async def test_http_lost_change_recovery_vs_the_change_itself(
+    pg_client, pg_race, enforced_mode, monkeypatch, held, first
+):
+    """The client gives its change up and asks for the outcome while the server still works
+    on it: it gets the new session, or the change never happens. Never a revoked answer."""
+    pair, user = await _account(pg_client, "race-lost-change")
+    change_id = request_id(803)
+
+    def change():
+        return pg_client.post(
+            "/auth/change-password",
+            json={
+                "current_password": PASSWORD,
+                "new_password": NEW_PASSWORD,
+                "change_id": change_id,
+            },
+            headers=_auth(pair["access_token"]),
+        )
+
+    def recover():
+        return pg_client.post(
+            "/auth/refresh",
+            json={
+                "refresh_token": pair["refresh_token"],
+                "request_id": request_id(1),
+                "change_id": change_id,
+            },
+        )
+
+    requests = (change, recover) if first == "change" else (recover, change)
+    answers = await race(pg_race, monkeypatch, held, *requests)
+    changed, recovered = answers if first == "change" else reversed(answers)
+    assert recovered.status_code == 200, recovered.text
+    snap = await snapshot(pg_race, user.id)
+    assert [str(c.id) for c in snap.live] == [recovered.json()["session_id"]]
+    if changed.status_code == 200:
+        assert snap.tv == 1
+        assert recovered.json()["refresh_token"] == changed.json()["refresh_token"]
+    else:
+        assert changed.status_code == 409, changed.text
+        assert changed.json()["detail"]["code"] == "change_superseded"
+        assert snap.tv == 0 and recovered.json()["session_id"] == pair["session_id"]
+    if held:
+        assert changed.status_code == (200 if first == "change" else 409)
+
+
+@pytest.mark.pg_race
+@pytest.mark.parametrize("held", [True, False], ids=["held", "free"])
 @pytest.mark.parametrize("same_digest", [True, False], ids=["same_digest", "distinct_digests"])
 async def test_http_concurrent_device_less_digests_cut_the_account_once(
     pg_client, pg_race, enforced_mode, monkeypatch, held, same_digest

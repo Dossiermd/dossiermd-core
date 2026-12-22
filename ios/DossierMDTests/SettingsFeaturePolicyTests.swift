@@ -125,7 +125,7 @@ import XCTest
             .init(body: try profile(["journal", "future_key"]), gate: gate))
         RecoveryURLProtocol.route("/feature-flags", .init(body: #"{"cycle":true,"journal":true}"#))
         let first = Task { try await h.vm.setFeatureVisibility("cycle", visible: true) }
-        try await waitUntil { gate.isPending }
+        try await waitUntil { gate.isPending && h.recordedMethods.contains("PATCH") }
         first.cancel()
         RecoveryURLProtocol.route("/me", .init(body: try profile(["cycle", "journal", "future_key"], family: "family-B")))
         try await h.vm.adoptErasedFamilySession()

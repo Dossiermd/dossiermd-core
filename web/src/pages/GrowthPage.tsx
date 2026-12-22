@@ -4,6 +4,7 @@ import { PageHeader } from "@/components/PageHeader";
 import { LoadingScreen, PageSkeleton } from "@/components/ui/feedback";
 import { Select } from "@/components/ui/input";
 import { SectionCard } from "@/components/ui/section";
+import { ageReferenceDay, type LifeDates } from "@/lib/age";
 import { api } from "@/lib/api";
 import { useMemberRoute } from "@/lib/memberRoute";
 import {
@@ -20,10 +21,12 @@ import { today } from "@/lib/utils";
 import { useAuth } from "@/providers/AuthProvider";
 import { useUnit } from "@/providers/UnitProvider";
 
-/** Compact age from a birth date (e.g. "6y" / "8m") — the reference's identity-chip suffix. */
-function ageLabel(birthDate: string | null | undefined): string | null {
-  if (!birthDate) return null;
-  const months = monthsBetween(birthDate, today());
+/** Compact age (e.g. "6y" / "8m") — the reference's identity-chip suffix. Measured at death for
+ *  someone who has died (`lib/age.ts`), and absent when that day or the birth isn't known. */
+function ageLabel(person: LifeDates): string | null {
+  const day = ageReferenceDay(person, today());
+  if (!person.birth_date || !day || person.birth_date > day) return null;
+  const months = monthsBetween(person.birth_date, day);
   return months >= 24 ? `${Math.floor(months / 12)}y` : `${Math.round(months)}m`;
 }
 
@@ -98,9 +101,9 @@ export function GrowthPage() {
               <option value="female">Girls</option>
               <option value="male">Boys</option>
             </Select>
-            {ageLabel(member?.birth_date) && (
+            {member && ageLabel(member) && (
               <span className="text-[12px] font-medium text-muted-foreground">
-                {ageLabel(member?.birth_date)}
+                {ageLabel(member)}
               </span>
             )}
           </div>
