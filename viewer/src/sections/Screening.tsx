@@ -74,7 +74,7 @@ export function Screening() {
       subject && exportedOn
         ? screeningPlan(
             subject,
-            events as CalendarEvent[],
+            (events as CalendarEvent[]).filter((e) => e.member_id === subject.id),
             hereditary,
             exportedOn,
             GENERAL_SCREENINGS,

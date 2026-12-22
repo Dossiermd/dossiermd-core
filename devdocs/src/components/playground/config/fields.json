@@ -126,9 +126,6 @@
   "DM_KMS_SERVICE_TIMEOUT_SECONDS": {
     "type": "float"
   },
-  "DM_VAULT_TIMEOUT_SECONDS": {
-    "type": "float"
-  },
   "DM_ALLOW_LOCAL_KMS_IN_PROD": {
     "type": "bool"
   },

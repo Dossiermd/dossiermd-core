@@ -10,7 +10,7 @@ not in a public issue. What to include and what happens next:
 ## Key hierarchy (envelope encryption)
 
 ```
-KMS master key                 (never in DB; local backend = DM_MASTER_KEY, prod = HSM/Vault/KMS)
+KMS master key                 (never in DB; local backend = DM_MASTER_KEY, prod = the key service)
     │  wraps                                    Recovery code (shown once, user-held)
     ▼                                               │  derives (Argon2id) + wraps
 per-family Data-Encryption Key (DEK) <──────────────┘

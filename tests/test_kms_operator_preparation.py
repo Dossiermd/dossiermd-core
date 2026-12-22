@@ -24,7 +24,7 @@ from app.models.inbound_mail import InboundAddress
 from app.models.integration import Integration
 from app.models.user import User
 from app.security import rotation
-from app.security.kms import KMSBusy, LocalKMS, ServiceKMS, VaultKMS
+from app.security.kms import KMSBusy, LocalKMS, ServiceKMS
 from app.security.kms_preparation import OperatorPacer
 from app.security.rotation import _family_aad, rewrap_all
 from app.services.oauth_health import join_kms_credential, kms_credential_aad
@@ -195,10 +195,6 @@ async def test_master_rewrap_can_run_again_after_it_finished(scaled_service):
                 local_old.wrap(b"K" * 32, aad=kms_credential_aad(connector)), b"s" * 40
             )
             await session.commit()
-
-            # Vault's own wraps are ASCII: a binary one is not its, and asking would crash.
-            vault = VaultKMS(addr="https://kms.invalid", key_name="test", token="synthetic")
-            assert not await rotation.opens_wrap(vault, b"\xff" * 40, aad=b"totp:x")
 
             # An answer that is no verdict on the wrap still stops the command.
             async def unreadable(*_args, **_kwargs):

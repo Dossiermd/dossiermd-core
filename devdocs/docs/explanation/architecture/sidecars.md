@@ -124,7 +124,7 @@ controls the API's own logs but not this process:
 wrap format is byte-identical to `LocalKMS`, so moving an existing install from `local` to
 `service` needs no re-wrapping. The compose file forces `DM_KMS_BACKEND=service` for both
 processes and blanks `DM_MASTER_KEY` in their environment, so the key exists only in the `kms`
-container. A HashiCorp Vault transit backend (`vault`) is also implemented.
+container.
 
 **Without it.** If the backend is `service` and the key service is down, nothing that needs it
 can run: unwrapping a legacy family's key, an OPAQUE sign-in, or fetching the next hourly key

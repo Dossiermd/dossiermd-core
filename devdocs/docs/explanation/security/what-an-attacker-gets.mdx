@@ -242,13 +242,13 @@ A database copy holds OPAQUE records, not password hashes. Testing a guess again
 
 <Scenario id="disk" label="Copy of the app host's disk" group="server" grants="db mk">
 
-A copy of the app host's disk is a stolen server, a disk image or a snapshot of the machine running the Compose install. It holds the PostgreSQL data volume and `.env`, and `.env` holds `DM_MASTER_KEY`, so it is a database copy together with the master key ([`docker-compose.yml`](gh:docker-compose.yml)). If the operator turned the recovery service on, `.env` also holds its seed; tick that row too. With `DM_KMS_BACKEND=vault` the master key is not on the disk, and the disk is a database copy only.
+A copy of the app host's disk is a stolen server, a disk image or a snapshot of the machine running the Compose install. It holds the PostgreSQL data volume and `.env`, and `.env` holds `DM_MASTER_KEY`, so it is a database copy together with the master key ([`docker-compose.yml`](gh:docker-compose.yml)). If the operator turned the recovery service on, `.env` also holds its seed; tick that row too.
 
 </Scenario>
 
 <Scenario id="api" label="Code running in the API" group="server" grants="db">
 
-Code running in the API means an attacker executing code inside the API process, for example through a bug in it. The API holds the database credentials and a token that asks the key service to unwrap login secrets and connector credentials. The key service refuses it every family key ([`kms/main.py`](gh:kms/main.py#L359-L360)).
+Code running in the API means an attacker executing code inside the API process, for example through a bug in it. The API holds the database credentials and a token that asks the key service to unwrap login secrets and connector credentials. The key service refuses it every family key ([`kms/main.py`](gh:kms/main.py#L353-L354)).
 
 <Yield rows="t1 t2 files index" verdict="partial">
 
