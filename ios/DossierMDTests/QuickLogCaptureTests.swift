@@ -315,7 +315,7 @@ final class QuickLogCaptureTests: XCTestCase {
     }
 
     private func awaitSender(_ condition: @escaping () async -> Bool) async throws {
-        let deadline = Date().addingTimeInterval(5)
+        let deadline = Date().addingTimeInterval(30)
         while !(await condition()) {
             if Date() >= deadline { XCTFail("Sender did not settle"); return }
             try await Task.sleep(nanoseconds: 10_000_000)

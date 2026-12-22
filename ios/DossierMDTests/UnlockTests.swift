@@ -244,6 +244,9 @@ final class UnlockTests: XCTestCase {
             capturedAtEpochMs: Int64(Date().timeIntervalSince1970 * 1000)
         ))
         vm = MainViewModel(repo: fixture.repository, startBackgroundWork: false)
+        // A busy test machine can take longer than 4 s over one PIN unlock. Tests about the
+        // deadline set their own.
+        vm.deadlines.session = 30
         try await waitUntil { self.vm.locked }
         return queue
     }

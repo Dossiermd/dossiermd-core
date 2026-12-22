@@ -37,6 +37,9 @@ final class OfflineRecoveryTests: XCTestCase {
         await MainActor.run {
             vm?.onAppBackgrounded()
             fixture?.tearDown()
+        }
+        await RecoveryURLProtocol.cancelAll()
+        await MainActor.run {
             OfflineState.shared.now = { Date() }
             OfflineState.shared.markOnline()
             RecoveryURLProtocol.reset()
@@ -410,6 +413,7 @@ final class OfflineRecoveryTests: XCTestCase {
         fixture.armPinLock(VMFixture.pin, refresh: VMFixture.sealedRefresh)
         OfflineState.shared.markOffline(1234)
         vm = MainViewModel(repo: repository, startBackgroundWork: false)
+        vm.deadlines.session = 30 // not about the deadline, and a busy machine can pass 4 s
         try await waitUntil { self.vm.locked }
         vm.unlockWithPin(VMFixture.pin)
         try await waitUntil(timeout: 30) { !self.vm.unlocking }
