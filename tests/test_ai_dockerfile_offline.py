@@ -40,6 +40,12 @@ def test_ai_image_enforces_offline_after_model_downloads():
     assert tf_offline > last_download, "TRANSFORMERS_OFFLINE must be set after the model downloads"
 
 
+def test_hub_kernels_are_off_before_the_first_model_load():
+    """transformers fetches compiled kernels by default; neither the build nor the service may."""
+    lines = DOCKERFILE.read_text().splitlines()
+    assert _line_of("    USE_HUB_KERNELS=0", lines) < _line_of("SentenceTransformer(", lines)
+
+
 def test_every_model_download_is_pinned_to_a_commit():
     """A rebuild downloads the reviewed weights, never what a repository's main branch holds."""
     import re

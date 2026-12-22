@@ -131,6 +131,7 @@ PATCHED_FLOORS = {
     "opentelemetry-api": "1.45.1",  # tracestate regex
     "setuptools": "84.1.0",
     "filelock": "4.2.1",
+    "transformers": "5.25.0",  # `transformers serve` loads any model a client names
 }
 
 
@@ -351,7 +352,7 @@ def test_pillow_audit_exception_still_holds():
     # security.yml ignores CVE-2026-137940 (ImageMath) because 13.0.0 has no fixed successor and
     # nothing here uses ImageMath. A Pillow bump must drop that ignore and this test.
     assert _packages()["pillow"]["version"] == "13.0.0"
-    for folder in ("app", "ai", "scripts"):
+    for folder in ("app", "ai", "kms", "parser_runner", "recovery_hsm", "restore_runner", "scripts"):
         for path in (ROOT / folder).rglob("*.py"):
             assert "ImageMath" not in path.read_text(encoding="utf-8"), path
 
