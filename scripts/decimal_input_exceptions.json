@@ -1849,6 +1849,13 @@
   },
   {
     "path": "ios/DossierMD/Data/WidgetRefresh.swift",
+    "symbol": "WidgetRefresh.keepingTapCounts",
+    "expression": "Double ( kept )",
+    "count": 1,
+    "reason": "E10: Typed numeric arithmetic/cast in WidgetRefresh.keepingTapCounts; no editable string input."
+  },
+  {
+    "path": "ios/DossierMD/Data/WidgetRefresh.swift",
     "symbol": "WidgetRefresh.sendPendingActions.outcome",
     "expression": "Double ( action . amountMl )",
     "count": 1,
