@@ -284,6 +284,7 @@ private fun PregnancyContent(
 
     var membersRetry by remember { mutableStateOf(0) }
     val membersState by load(fid to membersRetry) { repo.api.members(fid) }
+    // Read-safe: who is on screen; the screen shows its own error when people fail to load.
     val members = (membersState?.getOrNull()) ?: emptyList()
 
     // The active person comes from the top-bar switcher (ActivePerson); a deep-link arg wins.
@@ -297,6 +298,7 @@ private fun PregnancyContent(
         if (memberId == null) emptyList() else repo.pregnancies(fid, memberId).completeOrThrow()
     }
     val startMemory = rememberCreateFormMemory(repo, fid, listOf(memberId, "pregnancy-start"))
+    // Read-safe: a failed read is shown before "no active pregnancy".
     val pregnancies = (pregState?.getOrNull()) ?: emptyList()
     val active = pregnancies.firstOrNull { it.active == true && it.member_id == memberId }
 
@@ -316,8 +318,10 @@ private fun PregnancyContent(
     // frozen once and Retry resends it, never a re-timed session. TWIN: web PregnancyPage.
     val kickWrite = rememberCreateFormWrite(repo, fid, "pregnancy-kicks/$memberId")
     val contractionWrite = rememberCreateFormWrite(repo, fid, "pregnancy-contraction/$memberId")
+    // Read-safe: ids already synced; none known keeps every queued row.
     val queuedLogs = if (active == null) emptyList() else queuedPregnancyLogs(pending.filter { it.failureStatus == null && it.confirmedId !in logsState?.getOrNull().orEmpty().map { row -> row.id } }, fid, active.id)
     val queuedById = queuedLogs.associateBy { it.id }
+    // Read-safe: the log cards show a failed read.
     val logs = ((logsState?.getOrNull()) ?: emptyList())
         .plus(queuedLogs.map { queuedPregnancyRow(it, active?.member_id.orEmpty()) })
         // kickStats reads the newest session first, so the merged list keeps that order.

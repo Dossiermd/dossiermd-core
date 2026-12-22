@@ -9,6 +9,10 @@ is deleted again, so a refused or failed write leaves no stored bytes behind:
   transaction/savepoint scopes;
 - a root commit forgets them (they are referenced now);
 - a rollback of the root, or of the savepoint that staged them, marks them abandoned;
+- a rollback that follows a failed root COMMIT proves nothing: the server may have committed
+  before the connection was lost. A tracked task then takes the family crypto lock (every
+  staging writer holds it, so the COMMIT has ended by then) and deletes the ref only when no
+  committed row names it. If it cannot tell, it keeps the file;
 - :func:`defer_blob_delete` queues a replaced OLD ref, released only by a root commit;
 - :func:`settle_blob_writes` deletes abandoned and released refs with the store that wrote
   them (best effort, bounded), called by the owning adapter after its commit or rollback
@@ -17,21 +21,27 @@ is deleted again, so a refused or failed write leaves no stored bytes behind:
   schedules the same deletes as a tracked task on the running loop
   (:func:`drain_scheduled_settlements` waits for them).
 
-A process death between the put and the rollback/commit can still leave an unreferenced
-ciphertext object (a known crash-orphan residual, tracked as an issue): logical
-quota counts only referenced rows, so it never inflates or reduces a family's charge.
+A process death between the put and the rollback/commit, or an outcome nobody could check,
+can still leave an unreferenced ciphertext object (a known crash-orphan residual, tracked as an
+issue): logical quota counts only referenced rows, so it never inflates or reduces a family's
+charge.
 """
 
 from __future__ import annotations
 
 import asyncio
 import logging
+import uuid
+from collections.abc import Coroutine
+from dataclasses import dataclass
+from typing import Any
 
-from sqlalchemy import event
+from sqlalchemy import event, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import Session, SessionTransaction
+from sqlalchemy.orm import InstrumentedAttribute, Session, SessionTransaction
 
-from app.security.locks import transaction_scopes
+from app.security.locks import acquire_family_crypto_lock, transaction_scopes
+from app.security.rls import grant_session_rls_family
 from app.services.blobstore import BlobStore
 
 logger = logging.getLogger("dossiermd.blob_mutation")
@@ -41,19 +51,38 @@ _ABANDONED = "blob_mutation_abandoned"
 _DEFERRED = "blob_mutation_deferred"
 _RELEASED = "blob_mutation_released"
 _OWNER = "blob_mutation_owner_settles"
+_COMMITTING = "blob_mutation_committing"
 # Settlements scheduled for sessions whose owner never calls settle (workers, CLI, crons).
 _SCHEDULED: set[asyncio.Task[None]] = set()
 # One adapter call never stages more than a handful of objects; cap the cleanup anyway.
 _SETTLE_MAX = 256
+# Bounds the wait for a pool connection, the family lock and the lookup after a failed commit.
+_OUTCOME_TIMEOUT_S = 60.0
 
 
-async def stage_blob(session: AsyncSession, *, store: BlobStore, ref: str, data: bytes) -> str:
-    """Put ``data`` at ``ref`` and remember it for cleanup should the transaction roll back."""
+@dataclass(frozen=True)
+class _Staged:
+    scopes: tuple[SessionTransaction, ...]
+    family_id: uuid.UUID
+    column: InstrumentedAttribute[Any]
+
+
+async def stage_blob(
+    session: AsyncSession,
+    *,
+    store: BlobStore,
+    ref: str,
+    data: bytes,
+    family_id: uuid.UUID,
+    column: InstrumentedAttribute[Any],
+) -> str:
+    """Put ``data`` at ``ref`` and remember it for cleanup should the transaction roll back.
+
+    The caller holds ``family_id``'s crypto lock and stores ``ref`` in ``column``: after a
+    commit whose outcome is unknown, that is where a committed reference is looked for."""
     await store.put(ref, data)
-    staged: dict[tuple[BlobStore, str], tuple[SessionTransaction, ...]] = session.info.setdefault(
-        _STAGED, {}
-    )
-    staged[(store, ref)] = transaction_scopes(session.sync_session)
+    staged: dict[tuple[BlobStore, str], _Staged] = session.info.setdefault(_STAGED, {})
+    staged[(store, ref)] = _Staged(transaction_scopes(session.sync_session), family_id, column)
     return ref
 
 
@@ -66,9 +95,16 @@ def defer_blob_delete(session: AsyncSession, *, store: BlobStore, ref: str) -> N
     deferred[(store, ref)] = transaction_scopes(session.sync_session)
 
 
+@event.listens_for(Session, "before_commit")
+def _commit_attempted(session: Session) -> None:
+    if not session.in_nested_transaction():
+        session.info[_COMMITTING] = True
+
+
 @event.listens_for(Session, "after_commit")
 def _forget_committed(session: Session) -> None:
     if not session.in_nested_transaction():
+        session.info.pop(_COMMITTING, None)
         session.info.pop(_STAGED, None)
         deferred = session.info.pop(_DEFERRED, None)
         if deferred:
@@ -78,6 +114,7 @@ def _forget_committed(session: Session) -> None:
 
 @event.listens_for(Session, "after_soft_rollback")
 def _abandon_rolled_back(session: Session, transaction: SessionTransaction) -> None:
+    unknown = transaction.parent is None and session.info.pop(_COMMITTING, False)
     deferred = session.info.get(_DEFERRED)
     if deferred:
         if transaction.parent is None:
@@ -87,8 +124,12 @@ def _abandon_rolled_back(session: Session, transaction: SessionTransaction) -> N
             for key, owners in list(deferred.items()):
                 if transaction in owners:
                     del deferred[key]
-    staged = session.info.get(_STAGED)
+    staged: dict[tuple[BlobStore, str], _Staged] | None = session.info.get(_STAGED)
     if not staged:
+        return
+    if unknown:
+        session.info.pop(_STAGED, None)
+        _spawn(_delete_unreferenced(list(staged.items())[:_SETTLE_MAX]))
         return
     abandoned: list[tuple[BlobStore, str]] = session.info.setdefault(_ABANDONED, [])
     if transaction.parent is None:
@@ -96,8 +137,8 @@ def _abandon_rolled_back(session: Session, transaction: SessionTransaction) -> N
         session.info.pop(_STAGED, None)
         _schedule(session)
         return
-    for key, owners in list(staged.items()):
-        if transaction in owners:
+    for key, entry in list(staged.items()):
+        if transaction in entry.scopes:
             abandoned.append(key)
             del staged[key]
 
@@ -129,14 +170,18 @@ def _schedule(session: Session) -> None:
         return
     pending: list[tuple[BlobStore, str]] = session.info.pop(_ABANDONED, [])
     pending += session.info.pop(_RELEASED, [])
-    if not pending:
-        return
+    if pending:
+        _spawn(_delete_all(pending[:_SETTLE_MAX]))
+
+
+def _spawn(settlement: Coroutine[Any, Any, None]) -> None:
     try:
         loop = asyncio.get_running_loop()
     except RuntimeError:
+        settlement.close()
         logger.warning("blob settlement skipped: no running loop")
         return
-    task = loop.create_task(_delete_all(pending[:_SETTLE_MAX]))
+    task = loop.create_task(settlement)
     _SCHEDULED.add(task)
     task.add_done_callback(_SCHEDULED.discard)
 
@@ -147,6 +192,26 @@ async def _delete_all(pending: list[tuple[BlobStore, str]]) -> None:
             await store.delete(ref)
         except Exception:  # noqa: BLE001 - best effort; the crash-orphan residual covers it
             logger.warning("could not delete a released or abandoned blob")
+
+
+async def _delete_unreferenced(staged: list[tuple[tuple[BlobStore, str], _Staged]]) -> None:
+    """After a commit that raised: delete each new ref only once its row is known not to
+    exist. Any doubt keeps the file, since an orphan is harmless and a lost file is not."""
+    import app.db as _db  # late-bind: the test harness rebinds SessionLocal
+
+    for (store, ref), entry in staged:
+        try:
+            async with asyncio.timeout(_OUTCOME_TIMEOUT_S), _db.SessionLocal() as fresh:
+                await grant_session_rls_family(fresh, entry.family_id)
+                await acquire_family_crypto_lock(fresh, entry.family_id, blocking=True)
+                referenced = await fresh.scalar(
+                    select(entry.column).where(entry.column == ref).limit(1)
+                )
+        except Exception:  # noqa: BLE001 - an unknown outcome keeps the file
+            logger.warning("could not establish a commit's outcome; new blob kept")
+            continue
+        if referenced is None:
+            await _delete_all([(store, ref)])
 
 
 async def drain_scheduled_settlements(timeout: float = 30.0) -> None:

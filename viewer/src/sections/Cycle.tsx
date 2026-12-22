@@ -19,7 +19,6 @@ import { useFormatPreferences } from "@/lib/formatPreferences";
  */
 import { StatCard } from "@/components/StatCard";
 import { MonthGrid } from "@/components/MonthGrid";
-import { EmptyState } from "@/components/ui/feedback";
 import {
   ACTIVITY_LABEL,
   analyzeCycles,
@@ -40,6 +39,7 @@ import { Table, TBody, TD, TH, THead, TR } from "@dossiermd/shared/ui/table";
 import { DropletIcon } from "lucide-react";
 import { useMemo, useState } from "react";
 import { PageHeader } from "~/components/PageHeader";
+import { SectionEmpty } from "~/components/SectionEmpty";
 import { monthOf } from "~/data/display";
 import { useBoot, useMemberRows } from "~/data/hooks";
 import { useMemberScope } from "~/data/scope";
@@ -91,9 +91,11 @@ export function Cycle() {
         }
       />
       {logs.length === 0 ? (
-        <EmptyState
+        <SectionEmpty
+          status={status}
           icon={<DropletIcon />}
-          title={status === "loading" ? "Loading cycle days…" : "No cycle days in this archive"}
+          loading="Loading cycle days…"
+          title="No cycle days in this archive"
           description="Days logged in the app appear here on a calendar, with the averages they produce."
         />
       ) : (

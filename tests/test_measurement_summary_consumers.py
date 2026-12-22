@@ -309,7 +309,8 @@ async def test_dense_paired_report_statistics_precede_drawing_cap(rclient, monke
     response = await report(rclient, token, fid, member)
     assert response.status_code == 200, response.text
     s = response.json()["measurement_summaries"][0]
-    assert len(response.json()["measurements"]) <= max(4, cap) < s["n"] == 401
+    # A paired series keeps the extremes of both values, so its smallest thinned form is 6 points.
+    assert len(response.json()["measurements"]) <= max(6, cap) < s["n"] == 401
     for component, field in [(s, "value"), (s["value2"], "value2")]:
         values = [r[field] for r in rows]
         assert component["mean"] == pytest.approx(statistics.fmean(values))

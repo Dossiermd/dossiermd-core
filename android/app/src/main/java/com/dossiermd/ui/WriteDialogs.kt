@@ -777,11 +777,13 @@ internal fun AddRecordDialog(
             }
         }
     }
+    // Read-safe: the server refuses a duplicate condition.
     val heldConditions = heldState?.getOrNull().orEmpty()
     var catalogFailed by remember(selectionScope, query) { mutableStateOf(false) }
     LaunchedEffect(catalogState) {
         catalogState?.let { catalogFailed = it.isFailure }
     }
+    // Read-safe: a failed search shows its own message.
     val catalog = if (debouncedTitle == title.trim()) catalogState?.getOrNull().orEmpty() else emptyList()
 
     val coding = RecordCoding.of(codingWire)

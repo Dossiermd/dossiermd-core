@@ -1,4 +1,4 @@
-import { type InfiniteData, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Pencil } from "lucide-react";
 import { type ReactNode, useId, useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -13,6 +13,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Field } from "@/components/ui/label";
 import { api } from "@/lib/api";
+import { updateDocumentLists } from "@/lib/documentLists";
 import { documentName } from "@/lib/documents";
 import type { DocumentMeta } from "@/lib/types";
 
@@ -30,14 +31,7 @@ export function RenameDocumentDialog({ familyId, doc, trigger }: {
     mutationFn: () => api.updateDocument(familyId, doc.id, { display_name: name }),
     onSuccess: (updated) => {
       qc.setQueryData(["document", familyId, doc.id], updated);
-      qc.setQueriesData<DocumentMeta[] | InfiniteData<DocumentMeta[]>>(
-        { queryKey: ["documents", familyId] },
-        (old) => {
-          const rename = (items: DocumentMeta[]) => items.map((item) => item.id === doc.id ? updated : item);
-          if (!old) return old;
-          return Array.isArray(old) ? rename(old) : { ...old, pages: old.pages.map(rename) };
-        },
-      );
+      updateDocumentLists(qc, familyId, (items) => items.map((item) => item.id === doc.id ? updated : item));
       void qc.invalidateQueries({ queryKey: ["documents", familyId] });
       void qc.invalidateQueries({ queryKey: ["collection", familyId] });
       void qc.invalidateQueries({ queryKey: ["search", familyId] });

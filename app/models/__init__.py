@@ -97,7 +97,7 @@ from app.models.inbound_mail import (
 from app.models.instance_setting import InstanceSetting
 from app.models.insurance import InsuranceClaim, InsurancePolicy, MedicalExpense
 from app.models.intake import IntakeLink, IntakeSubmission, IntakeSubmitReceipt
-from app.models.integration import Integration, IntegrationDedupLedger
+from app.models.integration import ConnectorDeletion, Integration, IntegrationDedupLedger
 from app.models.journal import JournalEntry
 from app.models.lab import LabPanel, LabResult, ResultFlag
 from app.models.lifestyle import SocialHistory, WeightGoal
@@ -294,6 +294,7 @@ __all__ = [
     "SocialHistory",
     "WeightGoal",
     "StandTest",
+    "ConnectorDeletion",
     "Integration",
     "IntegrationDedupLedger",
     "FoodCatalogItem",

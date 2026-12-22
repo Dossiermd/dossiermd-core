@@ -58,7 +58,8 @@ export function ConnectionCard({
 }: {
   connection: Connection;
   familyId: string;
-  members: Member[];
+  /** Undefined until your people have loaded (see ConnectionLinks). */
+  members: Member[] | undefined;
   /** Render the full propose/confirm management panel (the focused review page). When
    *  false (the Connections list), the card shows the compact read-only links summary
    *  with a "Manage →" link to the review page instead. */

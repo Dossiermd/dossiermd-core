@@ -188,6 +188,7 @@ fun NewbornScreen(
     val editable = canEdit(session)
     var membersRetry by remember { mutableStateOf(0) }
     val members by load(session.me.id to fid to membersRetry) { repo.api.members(fid) }
+    // Read-safe: who is on screen; the screen shows its own error when people fail to load.
     val memberList = members?.getOrNull().orEmpty()
     val memberId = preselectMemberId ?: ActivePerson.memberId ?: session.selfMemberId
         ?: memberList.firstOrNull()?.id

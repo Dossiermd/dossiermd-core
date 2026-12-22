@@ -1936,6 +1936,7 @@ async def _seed_connector_activity(client, family, member):
                 provider="oura",
                 credentials_ciphertext=b"",
                 unavailable="workout",
+                coverage_withheld="sleep",
                 connected_at=datetime.datetime(2024, 1, 2, tzinfo=datetime.UTC),
             )
         )
@@ -2065,7 +2066,7 @@ async def test_connector_activity_encrypted_backup_preserves_columns_and_aad(cli
     stored = await db_session.get(WorkoutSession, uuid.UUID(workout_row["id"]))
     saved_night = await db_session.get(SleepEntry, uuid.UUID(night_row["id"]))
     restored = await db_session.get(Integration, uuid.UUID(integration_row["id"]))
-    assert restored.unavailable == "workout"
+    assert restored.unavailable == "workout" and restored.coverage_withheld == "sleep"
     assert restored.connected_at.date() == datetime.date(2024, 1, 2)
     assert stored.source_app == saved_night.source_app == "Oura"
     assert stored.external_id == "oura:1"

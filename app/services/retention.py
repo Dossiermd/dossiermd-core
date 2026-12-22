@@ -64,6 +64,13 @@ RETENTION_RULES: dict[str, Rule] = {
             "erase_person_threads; never prune independently."
         ),
     ),
+    "connector_deletions": Rule(
+        "kept",
+        reason=(
+            "Follows person/family erasure; expiry would let the next sync bring a deleted "
+            "night or workout back."
+        ),
+    ),
     "integrations": Rule(
         "kept",
         reason=(

@@ -75,7 +75,7 @@ func passkeyNeededUpFront(_ me: Me?, twoFactorEnabled: Bool?) -> Bool {
     var needed: Bool { learnt || knownUpFront }
     private let passkeys: StepUpPasskeys
 
-    init(passkeys: StepUpPasskeys = StepUpPasskeys()) { self.passkeys = passkeys }
+    init(passkeys: StepUpPasskeys? = nil) { self.passkeys = passkeys ?? StepUpPasskeys() }
 
     /// The enrolled second factor alone, for a change whose password an OPAQUE exchange on this
     /// device proves (strict mode, the Secret Key): that exchange proves the password, never the

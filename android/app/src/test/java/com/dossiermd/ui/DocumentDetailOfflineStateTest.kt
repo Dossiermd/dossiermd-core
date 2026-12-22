@@ -41,7 +41,7 @@ class DocumentDetailOfflineStateTest {
     @After fun cleanup(){OfflineState.markOnline();api.stop()}
     // Host-side rendering seam: verify the downloaded private file before returning a page.
     // Native PdfRenderer output is a separate device check, not claimed by these captures.
-    private fun renderer(file:java.io.File,page:Int):RenderedDocumentPage {
+    private fun renderer(file:java.io.File,page:Int,detail:Boolean):RenderedDocumentPage {
         if(file.readText()!=PDF_FIXTURE) throw IOException("Invalid PDF fixture")
         renders.incrementAndGet()
         val bitmap=Bitmap.createBitmap(360,300,Bitmap.Config.ARGB_8888)

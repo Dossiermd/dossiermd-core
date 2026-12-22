@@ -396,6 +396,10 @@ async def create_sleep_entry(
         source_app=source_app,
         payload_ciphertext=b"",
     )
+    # Undo, an archive import or a move-out recreates a synced night the person had moved: its
+    # own times still tell the vendor's date. (A sync's own write carries vendor_sha256.)
+    if source == ObservationSource.device and not payload.get("vendor_sha256"):
+        entry.synced_night_of = _moved_from(prepared, night_of)
     session.add(entry)
     if origin != "archive":
         await session.flush()
@@ -418,6 +422,24 @@ async def create_sleep_entry(
         resource=str(entry.id),
     )
     return entry
+
+
+def _moved_from(payload: dict, night_of: datetime.date) -> datetime.date | None:
+    """The wake date of a night filed under another date, by its own times; None when they fit
+    ``night_of``. A wake time in UTC beside a UTC bedtime was normalised (``tz_offset_min`` is
+    the local clock). Beside a local bedtime it is a real UTC wake-up, or one corrected in the
+    web editor: either reading may fit."""
+    start, end = _coerce_dt(payload.get("sleep_start")), _coerce_dt(payload.get("sleep_end"))
+    if end is None:
+        return None
+    readings = [end.date()]
+    offset = payload.get("tz_offset_min")
+    if offset is not None and end.tzinfo is not None and not end.utcoffset():
+        zone = datetime.timezone(datetime.timedelta(minutes=offset))
+        readings.append(end.astimezone(zone).date())
+        if start is None or not start.utcoffset():
+            readings = readings[1:]
+    return None if night_of in readings else readings[0]
 
 
 def _coerce_dt(v: object) -> datetime.datetime | None:

@@ -3,9 +3,6 @@ import SwiftUI
 // TWIN: web/src/components/onboarding/LabStep.tsx ↔ Android ui/onboarding/LabStep.kt.
 // Body, key rules and recap: Onboarding/OnboardingStepsLogic.swift.
 
-fileprivate extension String {
-    var trimmed: String { trimmingCharacters(in: .whitespacesAndNewlines) }
-}
 
 /// Quick-add of ONE lab result for the signed-in person, inline in the wizard. It is saved as a
 /// one-result panel through the same keyed `createLabPanel` call as `AddLabPanelDialog` (panel type

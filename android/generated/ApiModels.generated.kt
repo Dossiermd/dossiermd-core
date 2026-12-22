@@ -800,6 +800,7 @@ data class CaregiverMemberRow(
     val member_name: String,
     val overdue_reminders: Int? = null,
     val supplement_adherence: Double? = null,
+    val supplement_adherence_window_days: Int? = null,
     val supplements_assessed: Int? = null,
     val supplements_behind: Int? = null,
     val supplements_tracked: Int? = null,
@@ -5026,6 +5027,11 @@ data class RecoveryVerifyRequest(
 data class RecoveryVerifyResponse(
     val valid: Boolean,
     val well_formed: Boolean,
+)
+
+data class RecoveryWrapOut(
+    val pub_vault: String? = null,
+    val recovery_wrapped: String? = null,
 )
 
 typealias RecurrenceUnit = String // enum: day | week | month | year

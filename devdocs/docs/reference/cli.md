@@ -7,7 +7,7 @@ description: "Every command of the operator CLI (python -m app.cli), with its fl
 
 # Operator command line
 
-The operator CLI is the self-hoster's tool for work the apps do not do: generating keys, backups and restores, rotating keys, creating operator accounts, erasing data, importing catalogues and running maintenance. It calls the same code the API uses. This page lists every command and flag, as defined in [`build_parser`](gh:app/cli.py#L1884), [`app/operator_cli.py`](gh:app/operator_cli.py), [`app/secops_cli.py`](gh:app/secops_cli.py) and [`app/selfhost_cli.py`](gh:app/selfhost_cli.py). For step-by-step procedures, follow the [self-hosting how-to guides](../how-to/self-hosting/configure.md).
+The operator CLI is the self-hoster's tool for work the apps do not do: generating keys, backups and restores, rotating keys, creating operator accounts, erasing data, importing catalogues and running maintenance. It calls the same code the API uses. This page lists every command and flag, as defined in [`build_parser`](gh:app/cli.py#L1955), [`app/operator_cli.py`](gh:app/operator_cli.py), [`app/secops_cli.py`](gh:app/secops_cli.py) and [`app/selfhost_cli.py`](gh:app/selfhost_cli.py). For step-by-step procedures, follow the [self-hosting how-to guides](../how-to/self-hosting/configure.md).
 
 ## Running the CLI
 
@@ -196,7 +196,7 @@ Output on success: `restored family <id>` and a recovery-phrase notice on standa
 
 | Exit | Meaning |
 | --- | --- |
-| `2` | The phrase fails its BIP39 checksum (a mistyped, missing or misordered word) |
+| `2` | A legacy family's phrase fails its BIP39 checksum (a mistyped, missing or misordered word). Checked after the restore runner admits the file. A zero-standing-key family's phrase has no checksum: a wrong one exits `1` |
 | `1` | `error: backup restore failed.` for any admission, validation, wrong-phrase or resource failure; `error: <message>` if the family was erased on this installation; `error: restore replay is incomplete; run reapply-erasures before serving`; or `error: restore gate is busy; stop traffic and retry` |
 
 Restore admits the file in a separate, bounded restore-runner container before it touches the database, and it has no in-process fallback. It starts that container through a dedicated container engine socket, so run it on an operator host with the app installed, not inside the `api` or `worker` container. Set `DM_RESTORE_RUNNER_IMAGE` and `DM_RESTORE_SPOOL_DIR` first; see [Configuration settings](./configuration.md#backup-and-restore). On SQLite, restore refuses.

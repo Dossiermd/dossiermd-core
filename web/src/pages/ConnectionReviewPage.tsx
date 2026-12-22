@@ -2,9 +2,11 @@ import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, Network } from "lucide-react";
 import { useNavigate, useParams } from "react-router-dom";
 import { ConnectionCard } from "@/components/ConnectionCard";
+import { readFailed } from "@/components/ConnectionLinks";
+import { PeopleLoadError } from "@/components/PeopleLoadError";
 import { ConnectionScopeNotice } from "@/components/ConnectionScopeNotice";
 import { Button } from "@/components/ui/button";
-import { EmptyState, LoadingScreen } from "@/components/ui/feedback";
+import { EmptyState, LoadError, LoadingScreen } from "@/components/ui/feedback";
 import { api } from "@/lib/api";
 import { useUnit } from "@/providers/UnitProvider";
 
@@ -44,20 +46,39 @@ export function ConnectionReviewPage() {
         <ArrowLeft className="size-4" /> Back to connections
       </button>
 
-      {connections.isLoading || members.isLoading ? (
+      {connections.isPending || (members.isPending && !readFailed(members)) ? (
         <LoadingScreen />
       ) : connection && familyId ? (
         <div className="space-y-4">
+          {connections.isError && (
+            <LoadError
+              variant="inline"
+              title="Couldn't refresh this connection"
+              description="Showing the last details that loaded."
+              onRetry={() => void connections.refetch()}
+              retrying={connections.isFetching}
+            />
+          )}
+          <PeopleLoadError members={members} />
           <ConnectionCard
             connection={connection}
             familyId={familyId}
-            members={members.data ?? []}
+            members={members.data}
             manageLinks
           />
           {/* What connecting exposes (the roster, to owners/admins). The link-stage scope is
               shown by ConnectionLinks, where links are proposed and confirmed. */}
           <ConnectionScopeNotice stage="connect" otherFamilyName={connection.other_family_name} />
         </div>
+      ) : connections.isError ? (
+        // Never "not found" for a read that failed: the request may still be waiting.
+        <LoadError
+          icon={<Network />}
+          title="Couldn't load this connection"
+          description="We couldn't check whether this request is still waiting for you."
+          onRetry={() => void connections.refetch()}
+          retrying={connections.isFetching}
+        />
       ) : (
         <EmptyState
           icon={<Network />}

@@ -31,6 +31,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material.icons.outlined.Delete
 import com.dossiermd.ui.design.ChoicePill
 import com.dossiermd.ui.design.ConfirmDialog
+import com.dossiermd.ui.design.ReadFactSection
+import com.dossiermd.ui.design.readFact
 import com.dossiermd.ui.design.ScreenTitleVariant
 import com.dossiermd.ui.design.StatusTag
 import com.dossiermd.ui.theme.Tone
@@ -325,6 +327,7 @@ fun JournalScreen(
     var refresh by remember { mutableStateOf(0) }
 
     val membersState by androidx.compose.runtime.key(fid) { load(fid to refresh) { repo.api.members(fid) } }
+    // Read-safe: who is on screen; the screen shows its own error when people fail to load.
     val members = (membersState?.getOrNull()) ?: emptyList()
     val memberId =
         preselectMemberId ?: ActivePerson.memberId ?: session.selfMemberId ?: members.firstOrNull()?.id
@@ -343,6 +346,7 @@ fun JournalScreen(
         else repo.api.journalEntries(fid, memberId, start = since, end = todayIso)
             .map { com.dossiermd.security.VaultCustody.decryptJournalEntry(it, familyId = fid) }
     } }
+    // Read-safe: the entry list and Save both wait for a landed read.
     val syncedEntries = (entriesState?.getOrNull()) ?: emptyList()
     // A queued save IS the day's entry until it replays: the PUT is a
     // whole-day replace, so the latest capture for a day stands in for whatever the vault still
@@ -403,11 +407,14 @@ fun JournalScreen(
     val nightsState by androidx.compose.runtime.key(fid, memberId, mayRead) { load(listOf(fid, memberId, refresh, mayRead)) {
         if (memberId == null || !mayRead) emptyList() else repo.api.sleepEntries(fid, memberId, start = since, end = todayIso)
     } }
+    // Read-safe: an optional input to insights, which say nothing without it.
     val nights = (nightsState?.getOrNull()) ?: emptyList()
     // The person's records — linkable conditions + name resolution for linked ids.
-    val recordsState by androidx.compose.runtime.key(fid, memberId, mayRead) { featureLoad(session, emptyList(), listOf(fid, memberId, refresh, mayRead)) {
+    var recordsRetry by remember { mutableStateOf(0) }
+    val recordsState by androidx.compose.runtime.key(fid, memberId, mayRead) { featureLoad(session, emptyList(), listOf(fid, memberId, refresh, recordsRetry, mayRead)) {
         if (memberId == null || !mayRead) emptyList<RecordOut>() else repo.api.records(fid, memberId)
     } }
+    // Read-safe: the picker shows its own failure; saved links stay.
     val records = (recordsState?.getOrNull()) ?: emptyList()
     fun recordName(id: String): String = records.firstOrNull { it.id == id }?.title ?: "Linked condition"
 
@@ -589,7 +596,9 @@ fun JournalScreen(
                         }
                     }
                 }
-                if (records.isEmpty()) {
+                if (recordsState?.isSuccess != true) {
+                    ReadFactSection(recordsState.readFact(), "this person's conditions", onRetry = { recordsRetry++ }) {}
+                } else if (records.isEmpty()) {
                     Text(
                         "No conditions recorded for this person yet.",
                         style = MaterialTheme.typography.bodySmall,

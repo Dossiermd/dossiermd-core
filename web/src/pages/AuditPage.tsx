@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { AuditLogList } from "@/components/AuditLogList";
 import { PageHeader } from "@/components/PageHeader";
 import { Button } from "@/components/ui/button";
-import { LoadingScreen, PageSkeleton } from "@/components/ui/feedback";
+import { LoadError, LoadingScreen, PageSkeleton } from "@/components/ui/feedback";
 import { Input } from "@/components/ui/input";
 import { SectionCard, Segmented } from "@/components/ui/section";
 import { TimeRangeChips } from "@/components/TimeRangeChips";
@@ -119,9 +119,19 @@ export function AuditPage() {
       </SectionCard>
 
       <SectionCard>
-        {log.isLoading ? (
+        {log.isError && (
+          <LoadError
+            variant="inline"
+            className={entries.length > 0 ? "mb-3" : undefined}
+            title="Couldn't load the activity log"
+            description="Nothing has been lost. We just couldn't fetch it."
+            onRetry={() => void log.refetch()}
+            retrying={log.isFetching}
+          />
+        )}
+        {log.isPending ? (
           <PageSkeleton kind="table" rows={6} />
-        ) : entries.length === 0 ? (
+        ) : entries.length === 0 ? log.isError ? null : (
           <p className="py-6 text-center text-sm text-muted-foreground">
             {hasFilters ? "No activity matches these filters." : "No activity yet."}
           </p>

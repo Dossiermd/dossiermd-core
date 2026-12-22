@@ -31,6 +31,8 @@ import { WriteGate } from "@/components/WriteGate";
 import { LogIntimacyDialog } from "@/components/LogIntimacyDialog";
 import { DividedList, SectionCard } from "@/components/ui/section";
 import { TimeRangeChips } from "@/components/TimeRangeChips";
+import { FormError } from "@/components/ui/form-error";
+import { deleteFailure, deleteLanded } from "@/lib/deleteFailure";
 import { api, ApiError, sessionEpoch } from "@/lib/api";
 import { historyWindow } from "@/lib/historyPage";
 import { RequireFlag } from "@/lib/featureFlags";
@@ -418,12 +420,12 @@ export function CyclePage({ intimacy = false }: { intimacy?: boolean }) {
   const del = useMutation({
     mutationFn: (id: string) => api.deleteCycle(familyId!, id),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["cycle", familyId] });
       setPendingDelete(null);
       toast.success("Entry removed");
     },
-    onError: () => toast.error("Could not delete."),
+    onSettled: (_done, error) => { if (deleteLanded(error)) void qc.invalidateQueries({ queryKey: ["cycle", familyId] }); },
   });
+  const deleteError = deleteFailure(del.error, "Could not delete this day. Try again.");
 
   const [customSymptom, setCustomSymptom] = useState("");
   function addCustomSymptom() {
@@ -502,7 +504,8 @@ export function CyclePage({ intimacy = false }: { intimacy?: boolean }) {
                   variant="ghost"
                   size="icon"
                   aria-label="Delete entry"
-                  onClick={() => setPendingDelete(l)}
+                  disabled={del.isPending}
+                  onClick={() => { del.reset(); setPendingDelete(l); }}
                 >
                   <Trash2 />
                 </Button>
@@ -875,11 +878,13 @@ export function CyclePage({ intimacy = false }: { intimacy?: boolean }) {
                       variant="ghost"
                       size="sm"
                       className="w-full"
+                      disabled={del.isPending}
                       onClick={() => del.mutate(current.id)}
                     >
-                      <Trash2 className="size-4" /> Clear this day
+                      {del.isPending ? <Spinner className="size-4" /> : <Trash2 className="size-4" />} Clear this day
                     </Button>
                   )}
+                  {!pendingDelete && del.variables === current?.id && <FormError message={deleteError} />}
                 </WriteGate>
               </div>
               )}
@@ -925,7 +930,8 @@ export function CyclePage({ intimacy = false }: { intimacy?: boolean }) {
 
       <ConfirmDialog
         open={pendingDelete !== null}
-        onOpenChange={(o) => !o && setPendingDelete(null)}
+        onOpenChange={(o) => { if (!o) { setPendingDelete(null); del.reset(); } }}
+        error={deleteError}
         title="Delete this day?"
         description={
           pendingDelete
@@ -1057,9 +1063,9 @@ function CycleReminderCard({ familyId, memberId }: { familyId: string; memberId:
   const remove = useMutation({
     mutationFn: (id: string) => api.deleteEvent(familyId, id),
     onSuccess: () => {
-      invalidate();
       toast.success("Reminder cleared");
     },
+    onSettled: (_done, error) => { if (deleteLanded(error)) invalidate(); },
   });
 
   return (
@@ -1081,11 +1087,16 @@ function CycleReminderCard({ familyId, memberId }: { familyId: string; memberId:
               <span className="text-sm">
                 Daily{r.scheduled_time ? ` at ${formatClock(r.scheduled_time, formatContext)}` : ""} — “Log your cycle”
               </span>
-              <Button variant="ghost" size="sm" onClick={() => remove.mutate(r.id)}>
+              <Button variant="ghost" size="sm" disabled={remove.isPending} onClick={() => remove.mutate(r.id)}>
+                {remove.isPending && remove.variables === r.id && <Spinner className="size-4" />}
                 Clear
               </Button>
             </div>
           ))}
+          {/* Only while the reminder it is about is still listed. */}
+          {reminders.some((r) => r.id === remove.variables) && (
+            <FormError message={deleteFailure(remove.error, "Could not clear the reminder. Try again.")} />
+          )}
         </div>
       ) : (
         <fieldset disabled={create.editsLocked} aria-describedby={create.error ? errorId : undefined} className="flex flex-wrap items-end gap-2">
