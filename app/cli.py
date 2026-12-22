@@ -454,8 +454,8 @@ async def _reapply_erasures(args: argparse.Namespace) -> None:
             file=sys.stderr,
         )
         print(
-            "No ownership-recovery tool is available. Preserve needed data with an operator "
-            "export/archive, or erase the family with "
+            "Make a member the owner with python -m app.cli assign-owner --family <id>, or "
+            "erase the family with "
             "python -m app.cli erase --scope family --family <id> --reason <reason>.",
             file=sys.stderr,
         )

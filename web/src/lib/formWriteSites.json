@@ -25,6 +25,17 @@
     {
       "platform": "backend",
       "file": "app/api/admin.py",
+      "adapter": "admin_assign_family_owner",
+      "method": "POST",
+      "path": "/admin/families/{family_id}/memberships/{membership_id}/owner",
+      "mode": "protocol",
+      "kind": null,
+      "reason": "operator-only",
+      "receiptScope": null
+    },
+    {
+      "platform": "backend",
+      "file": "app/api/admin.py",
       "adapter": "admin_food_sync",
       "method": "POST",
       "path": "/admin/food-sources/{source}/sync",

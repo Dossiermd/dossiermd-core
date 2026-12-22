@@ -428,6 +428,7 @@ python -m app.cli restore --in b.zip --recovery-code 'ABCDE-...'   # reads v2 .z
 python -m app.cli archive --family <id> --out a.zip    # portable, browsable, re-importable
 python -m app.cli import-archive --family <id> --in a.zip  # merge an archive into a unit
 python -m app.cli grant-admin --email admin@example.com  # LEGACY patient is_superuser (--revoke to undo)
+python -m app.cli assign-owner --family <id> [--user <id>]  # give a family with no owner one of its members as owner (lists them without --user)
 python -m app.cli create-admin --email admin@example.com --role super_admin  # operator console account (admin_users realm)
 python -m app.cli import-off  --file products.jsonl.gz # bulk-load Open Food Facts into the catalog
 python -m app.cli import-usda --file fdc.json          # bulk-load USDA FoodData Central

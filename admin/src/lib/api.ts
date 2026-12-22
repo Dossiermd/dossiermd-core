@@ -253,6 +253,13 @@ export const api = {
     request<PatientUser>(`/admin/users/${id}`, { method: "PATCH", body: { is_active }, headers: stepUp(receipt) }),
   erasePatient: (id: string, body: Schemas["AdminEraseRequest"], receipt: string) =>
     request<Schemas["AdminEraseOut"]>(`/admin/users/${id}/erase`, { method: "POST", body, headers: stepUp(receipt) }),
+  /** Families whose logins have no owner among them (super admins only). */
+  ownerlessFamilies: () => request<Schemas["AdminOwnerlessFamilyOut"][]>("/admin/ownerless-families"),
+  assignFamilyOwner: (familyId: string, membershipId: string, receipt: string) =>
+    request<Schemas["AdminOwnerAssignedOut"]>(
+      `/admin/families/${familyId}/memberships/${membershipId}/owner`,
+      { method: "POST", headers: stepUp(receipt) },
+    ),
 
   // --- erasure work ---
   stuckErasures: () => request<Schemas["AdminErasureOut"][]>("/admin/erasure-requests?status=stuck"),

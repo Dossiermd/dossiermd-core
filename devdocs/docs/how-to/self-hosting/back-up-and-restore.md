@@ -193,7 +193,10 @@ ledger.
    ```
 
    The command prints a summary of what it reapplied. If the summary lists `ownerless_families`,
-   those families have no owner after the replay. Note their ids before you continue.
+   those families have no owner after the replay. For each one, list its members with
+   `docker compose run --rm worker python -m app.cli assign-owner --family <id>`, then run the
+   command again with `--user <id>` to make one of them the owner. See
+   [`assign-owner`](../../reference/cli.md#assign-owner).
 
 8. Tell security operations about the restore:
 
