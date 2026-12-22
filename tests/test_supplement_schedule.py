@@ -459,10 +459,10 @@ async def test_due_today_and_adherence_are_schedule_aware(client):
         payload_ciphertext=b"",
     )
     # 28 active days hold exactly four of today's weekday.
-    assert compute_adherence(supp, {today: 2}, today) == pytest.approx(0.5)
+    assert compute_adherence(supp, {today: 2}, today, spans=()) == pytest.approx(0.5)
     # 14 hold only two: below the minimum-history floor, so no figure yet.
     supp.started_on = today - datetime.timedelta(days=13)
-    assert compute_adherence(supp, {today: 1}, today) is None
+    assert compute_adherence(supp, {today: 1}, today, spans=()) is None
 
 
 @pytest.mark.asyncio
@@ -1428,12 +1428,12 @@ async def test_list_explains_why_there_is_no_adherence_figure_yet(client, monkey
     assert by_name["Daily"]["adherence_availability"] == {
         "status": "waiting",
         "minimum_days": 3,
-        "available_on": "2026-09-09",
+        "available_on": "2026-09-10",
     }
     assert by_name["Weekly"]["adherence_availability"] == {
         "status": "waiting",
         "minimum_days": 15,
-        "available_on": "2026-09-21",
+        "available_on": "2026-09-22",
     }
     assert by_name["Monthly"]["adherence_availability"] == {
         "status": "too_sparse",
@@ -1447,8 +1447,9 @@ async def test_list_explains_why_there_is_no_adherence_figure_yet(client, monkey
 @pytest.mark.asyncio
 async def test_availability_uses_the_schedule_day_like_the_ratio(client, monkeypatch):
     """The metadata uses the same `schedule_today` day as `adherence_30d`: at 20:00Z on 09-08 a
-    Kathmandu schedule is on 09-09 (its third day: available, scored 0.0 with no doses logged),
-    while a zoneless (legacy) one is on the server's 09-08 (still waiting for 09-09)."""
+    Kathmandu schedule is on 09-09 (its fourth day: available, scored 0.0 with no doses logged),
+    while a zoneless (legacy) one is on the server's 09-08 (its third day's dose is still due, so
+    it waits for 09-09)."""
     import app.api.supplement as api
 
     monkeypatch.setattr(api, "_today", lambda: datetime.date(2026, 9, 8))
@@ -1465,7 +1466,7 @@ async def test_availability_uses_the_schedule_day_like_the_ratio(client, monkeyp
             {
                 "member_id": me,
                 "name": name,
-                "started_on": "2026-09-07",
+                "started_on": "2026-09-06",
                 "schedule": {"pattern": "daily", "slots": [{"time": "08:00"}], "tz": tz},
             },
         )

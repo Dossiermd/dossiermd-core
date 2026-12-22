@@ -381,6 +381,9 @@ struct SupplementOut: Codable, Hashable, Identifiable {
     // The server's supply projection; nil when the
     // item does not track supply, from an older server, and in snapshots cached before it existed.
     var supply: SupplyOut?
+    // The first day the current schedule set the doses (YYYY-MM-DD); nil = since the start.
+    // The server's adherence leaves earlier days out, because an older schedule set their doses.
+    var schedule_from: String?
 }
 
 /// A regimen item's supply as the server computed it (`SupplyOut`). Clients only FORMAT it, through

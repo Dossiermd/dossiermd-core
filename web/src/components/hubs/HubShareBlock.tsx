@@ -59,7 +59,7 @@ export function HubShareBlock({ hub, subject, numberLocale, recordId }: { hub: H
       </section>
     );
   }
-  const { tz } = hub.data;
+  const { tz, generated_at: generatedAt } = hub.data;
   const results = new Map(hub.data.tiles.map((r) => [r.tile_id, r]));
   const dates = resolvedWindowDates(hub.data.window, tz);
   return (
@@ -76,7 +76,7 @@ export function HubShareBlock({ hub, subject, numberLocale, recordId }: { hub: H
       <HubGrid
         tiles={hub.tiles}
         scopeKey={JSON.stringify([headingId, hub.title, subject, hub.data.window, hub.data.generated_at])}
-        renderTile={(t, _i, report) => <HubTileView tile={t} result={results.get(t.id)} memberId="shared" recordId={recordId} subject={subject} timeZone={tz} numberLocale={numberLocale} onPresentation={report} />}
+        renderTile={(t, _i, report) => <HubTileView tile={t} result={results.get(t.id)} memberId="shared" recordId={recordId} subject={subject} timeZone={tz} generatedAt={generatedAt} numberLocale={numberLocale} onPresentation={report} />}
       />
     </section>
   );

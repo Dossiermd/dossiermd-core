@@ -126,7 +126,7 @@ class RegimenPresentationTest {
         val taken = regimenDoseRows(listOf(mwf), listOf(dose("x", "mwf", tuesday.toString())), tuesday)
         assertEquals(listOf("Taken"), taken.map { it.status })
         // Its adherence expects the Mon/Wed/Fri doses only: 09-07..09-13 holds three.
-        assertEquals(3, expectedDosesBetween(mwf.copy(started_on = "2026-09-01"), day, day.plusDays(6)))
+        assertEquals(3, scoredDoses(mwf.copy(started_on = "2026-09-01"), emptyMap(), day, day.plusDays(6), day.plusDays(7))!!.expected)
     }
 
     @Test fun `extra intakes survive and queued doses reserve remaining targets`() {
@@ -140,16 +140,51 @@ class RegimenPresentationTest {
     @Test fun `weighted adherence follows frequency active days and per regimen cap`() {
         val once = regimen("once").copy(started_on = day.toString())
         val twice = regimen("twice", "twice_daily", 2).copy(started_on = day.toString())
-        val result = regimenAdherence(listOf(once, twice), listOf(dose("a","once"), dose("b","once"), dose("c","twice")), day, 1)
+        val result = regimenAdherence(listOf(once, twice), List(4) { dose("a$it", "once") } + List(3) { dose("b$it", "twice") }, day.plusDays(3), 4)
         assertEquals(2.0/3.0, result.fraction!!, 0.000001)
         assertEquals(200.0/3.0, result.points.single(), 0.000001)
     }
 
+    // TWIN: tests/test_adherence_scored_days.py, web supplements.test.ts.
+    @Test fun `pauses older schedules and a dose still due today are not missed`() {
+        fun fraction(row: SupplementOut, vararg taken: Int) = regimenAdherence(
+            listOf(row), taken.mapIndexed { i, ago -> dose("$i", date = day.minusDays(ago.toLong()).toString()) }, day,
+        ).fraction
+        fun ago(days: Long) = day.minusDays(days).toString()
+        val paused = regimen().copy(started_on = ago(29),
+            spans = listOf(SupplementSpanOut(ago(29), ago(25)), SupplementSpanOut(ago(10), null)))
+        assertEquals(1.0, fraction(paused, *(25..29).toList().toIntArray(), *(0..10).toList().toIntArray())!!, 1e-9)
+        // A dose logged during the pause makes up for none missed outside it.
+        assertEquals(15.0 / 16.0, fraction(paused, *(25..29).toList().toIntArray(), *(0..9).toList().toIntArray(), 15)!!, 1e-9)
+        // Twice a day for 10 days, once a day before that.
+        val changed = regimen("med", "twice_daily", 2).copy(started_on = ago(29), schedule_from = ago(9))
+        assertEquals(1.0, fraction(changed, *(0..29).toList().toIntArray(), *(0..9).toList().toIntArray())!!, 1e-9)
+        val daily = regimen().copy(started_on = ago(3))
+        assertEquals(2.0 / 3.0, fraction(daily, 3, 2)!!, 1e-9)
+        assertEquals(0.75, fraction(daily, 3, 2, 0)!!, 1e-9)
+    }
+
+    @Test fun `too little history is building, not one hundred percent or nothing scheduled`() {
+        // The first morning: a dose is due, nothing is scored yet.
+        val first = regimenAdherence(listOf(regimen().copy(started_on = day.toString())), emptyList(), day)
+        assertEquals(null to ADHERENCE_BUILDING, first.fraction to first.noFigure)
+        // Changed yesterday after a month: one day under the new schedule.
+        val changed = regimen().copy(started_on = day.minusDays(29).toString(), schedule_from = day.minusDays(1).toString())
+        val second = regimenAdherence(listOf(changed), listOf(dose("a", date = day.minusDays(1).toString())), day)
+        assertEquals(null to ADHERENCE_BUILDING, second.fraction to second.noFigure)
+        assertNull(regimenAdherence(listOf(regimen("prn", "as_needed", null)), emptyList(), day).noFigure)
+        // A monthly item never has three doses in seven weeks, so it does not build either.
+        val start = day.minusDays(300).toString()
+        val monthly = regimen("monthly", "custom", null).copy(started_on = start,
+            schedule = DoseScheduleDto(pattern = "interval", every = 28, anchor_date = start, slots = listOf(DoseSlotDto("08:00"))))
+        assertEquals(ADHERENCE_TOO_SPARSE, regimenAdherence(listOf(monthly), emptyList(), day, 49).noFigure)
+    }
+
     @Test fun `weekly expectation is its own weekday and private or stopped rows are excluded`() {
-        val weekly = regimen("weekly","weekly",null).copy(started_on = day.minusDays(6).toString())
+        val weekly = regimen("weekly","weekly",null).copy(started_on = day.minusDays(20).toString())
         val private = regimen("private").copy(exclude_from_processing = true)
         val stopped = regimen("stopped").copy(active = false)
-        val result = regimenAdherence(listOf(weekly, private, stopped), listOf(dose("a","weekly")), day, 7)
+        val result = regimenAdherence(listOf(weekly, private, stopped), listOf(2L, 9, 16).map { dose("w$it", "weekly", day.minusDays(it).toString()) }, day, 21)
         assertEquals(1.0, result.fraction!!, 0.000001)
         assertNull(regimenAdherence(listOf(regimen("prn","as_needed",null)), emptyList(), day).fraction)
     }
@@ -163,17 +198,17 @@ class RegimenPresentationTest {
     @Test fun `a persons own scope counts their private regimens in the aggregate`() {
         val open = regimen("open").copy(started_on = day.toString())
         val private = regimen("private").copy(started_on = day.toString(), exclude_from_processing = true)
-        val everyone = regimenAdherence(listOf(open, private), listOf(dose("a", "open")), day, 1)
+        val everyone = regimenAdherence(listOf(open, private), List(3) { dose("a$it", "open") }, day.plusDays(3), 4)
         assertEquals(1.0, everyone.fraction!!, 0.000001)
         val ownScope = regimenAdherence(
-            listOf(open, private), listOf(dose("a", "open")), day, 1, includePrivate = true,
+            listOf(open, private), List(3) { dose("a$it", "open") }, day.plusDays(3), 4, includePrivate = true,
         )
         assertEquals(0.5, ownScope.fraction!!, 0.000001)
         // A person whose ONLY regimen is private no longer reads as having nothing scheduled.
-        assertNull(regimenAdherence(listOf(private), emptyList(), day, 1).fraction)
+        assertNull(regimenAdherence(listOf(private), emptyList(), day.plusDays(3), 4).fraction)
         assertEquals(
             0.0,
-            regimenAdherence(listOf(private), emptyList(), day, 1, includePrivate = true).fraction!!,
+            regimenAdherence(listOf(private), emptyList(), day.plusDays(3), 4, includePrivate = true).fraction!!,
             0.000001,
         )
     }
@@ -231,5 +266,39 @@ class RegimenPresentationTest {
             queued = regimenQueuedCounts(listOf(write), "family", day, listOf(kiritimati), now), now = now).map { it.status })
         // The quick-dose sheet files a dose on the very same day.
         assertEquals("2026-09-08", quickDoseDay(kiritimati, "2026-09-07T23:30:00Z", "2026-09-07"))
+    }
+
+    // TWIN: iOS DateGridTests, web supplements.test.ts `inForce`.
+    @Test fun aPauseOrAnOlderScheduleIsNotAMissedDay() {
+        val row = SupplementOut(id = "r", member_id = "m", name = "N", frequency = "twice_daily", started_on = "2026-09-01",
+            spans = listOf(SupplementSpanOut("2026-09-01", "2026-09-05"), SupplementSpanOut("2026-09-10", null)),
+            schedule_from = "2026-09-04")
+        val once = SupplementIntakeOut(id = "i", supplement_id = "r", member_id = "m", taken_on = "2026-09-03")
+        val level = intakeLevelOf(row, listOf(once), "2026-09-20")
+        // Under the older schedule (neither full nor missed), scored, paused, scored again.
+        assertEquals(listOf(0, 0, 1, 0, 1), listOf("2026-09-02", "2026-09-03", "2026-09-04", "2026-09-07", "2026-09-10").map(level))
+        // The day sheet and the spoken label name the same target: none in a pause.
+        val target = { day: String -> doseTargetLabel(row, scheduleOf(row, day), day) }
+        assertEquals(listOf("earlier schedule", "2 expected", "not scheduled", "2 expected"), listOf("2026-09-03", "2026-09-04", "2026-09-07", "2026-09-10").map(target))
+        val asNeeded = row.copy(frequency = "as_needed")
+        assertEquals("as needed", doseTargetLabel(asNeeded, scheduleOf(asNeeded, "2026-09-07"), "2026-09-07"))
+    }
+
+    @Test fun adherenceEndsOnTheRegimensOwnDay() {
+        // 11 September in Auckland is still the 10th in New York, whose dose may yet be taken.
+        val now = java.time.Instant.parse("2026-09-10T14:00:00Z")
+        val row = SupplementOut(id = "r", member_id = "m", name = "N", started_on = "2026-09-01",
+            schedule = com.dossiermd.data.DoseScheduleDto(pattern = "daily", anchor_date = "2026-09-01",
+                slots = listOf(com.dossiermd.data.DoseSlotDto("20:00", null)), tz = "America/New_York"))
+        val taken = (1..9).map { SupplementIntakeOut(id = "$it", supplement_id = "r", member_id = "m", taken_on = "2026-09-0$it") }
+        assertEquals(1.0, regimenAdherence(listOf(row), taken, LocalDate.parse("2026-09-11"), now = now).fraction!!, 0.0001)
+        // Started before the window: the history read must reach the first day of the regimen's own
+        // window (12 August), a day before the account's.
+        val older = row.copy(started_on = "2026-01-01")
+        val (from, to) = doseReadWindow(listOf(older), LocalDate.parse("2026-09-11"), now, length = 30)
+        assertEquals(LocalDate.parse("2026-08-12") to LocalDate.parse("2026-09-11"), from to to)
+        val read = generateSequence(from) { it.plusDays(1) }.takeWhile { it < LocalDate.parse("2026-09-10") }
+            .map { SupplementIntakeOut(id = "$it", supplement_id = "r", member_id = "m", taken_on = "$it") }.toList()
+        assertEquals(1.0, regimenAdherence(listOf(older), read, LocalDate.parse("2026-09-11"), now = now).fraction!!, 0.0001)
     }
 }

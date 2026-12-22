@@ -36,4 +36,22 @@ class CycleDayConflictTest {
         assertEquals("This day changed on another device. Review it before saving.", CYCLE_DAY_CONFLICT)
         assertEquals("Your last save of this day hasn't sent yet.", CYCLE_DAY_SENDING)
     }
+
+    /** An edited editor takes a landed revision only when it shows that day, allowing for what a
+     *  save normalises (trimmed notes, how a temperature was typed). TWIN: iOS `showsSameDay`. */
+    @Test fun an_edited_editor_shows_the_saved_day_only_when_its_fields_match() {
+        val day = com.dossiermd.data.CycleLogOut(
+            "c1", "m1", "2026-09-07", "light", listOf("cramps"), null, "tired", 36.5,
+            null, null, null, false, "r2",
+        )
+        fun shows(notes: String = "tired ", bbt: String = "36,50", private: Boolean = false, symptoms: Set<String> = setOf("cramps")) =
+            showsSameCycleDay(day, "light", symptoms, null, notes, bbt, null, null, null, private)
+        assertTrue(shows())
+        assertFalse(shows(notes = "tired, later"))
+        assertFalse(shows(bbt = "36.7"))
+        assertFalse(shows(bbt = "36.48"))
+        assertFalse(shows(bbt = ""))
+        assertFalse(shows(private = true))
+        assertFalse(shows(symptoms = emptySet()))
+    }
 }

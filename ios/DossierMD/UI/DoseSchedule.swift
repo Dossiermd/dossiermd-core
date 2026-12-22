@@ -729,8 +729,9 @@ func historyWindow(_ s: DoseScheduleDto, _ startedOn: String?, _ endedOn: String
 /// Whether an adherence figure can exist for this regimen, and if not, when. Nil for as needed;
 /// `start_unknown` without a start (never inferred from intakes); `available` when the supplied
 /// window already clears 3 active days and 3 expected doses (checked first); else rolling 30-day
-/// windows projected through at most 400 days, capped by the course end — the first that clears
-/// gives `waiting` (N = total active days from the true start), none gives `too_sparse`.
+/// windows projected through at most 400 days, capped by the course end — the first day whose
+/// window clears without that day's own doses (they may still be due) gives `waiting` (N = the days
+/// of history it takes), none gives `too_sparse`.
 func adherenceAvailability(_ s: DoseScheduleDto, _ startedOn: String?, _ endedOn: String?,
                            _ asOf: String, _ windowStart: String?) -> AdherenceAvailabilityOut? {
     if s.pattern == "as_needed" { return nil }
@@ -752,13 +753,17 @@ func adherenceAvailability(_ s: DoseScheduleDto, _ startedOn: String?, _ endedOn
     guard base <= last else { return AdherenceAvailabilityOut(status: "too_sparse") }
     var prefix = [0]
     for dn in base...last { prefix.append(prefix[prefix.count - 1] + (expectedDoses(s, doseIsoOfDay(dn)) ?? 0)) }
-    for day in first...last {
+    // One day past the last, so the day after a course's final dose can be promised too.
+    for day in first...(last + 1) {
         let lo = max(start, day - (AVAILABILITY_WINDOW_DAYS - 1))
         if lo > day { continue }
-        let days = day - lo + 1
-        let expected = prefix[day - base + 1] - prefix[lo - base]
+        // The day itself is active, but its own doses may still be due.
+        let days = min(day, last) - lo + 1
+        let expected = prefix[day - base] - prefix[lo - base]
         if days >= AVAILABILITY_MIN_ACTIVE_DAYS && expected >= AVAILABILITY_MIN_EXPECTED_DOSES {
-            return AdherenceAvailabilityOut(status: "waiting", minimum_days: day - start + 1, available_on: doseIsoOfDay(day))
+            let needsDay = day - lo < AVAILABILITY_MIN_ACTIVE_DAYS
+            return AdherenceAvailabilityOut(status: "waiting", minimum_days: day - base + (needsDay ? 1 : 0),
+                                            available_on: doseIsoOfDay(day))
         }
     }
     return AdherenceAvailabilityOut(status: "too_sparse")

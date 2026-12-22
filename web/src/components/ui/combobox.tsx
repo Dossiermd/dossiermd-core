@@ -186,6 +186,9 @@ export const Combobox = forwardRef<HTMLInputElement, ComboboxProps>(function Com
         <ul
           id={listboxId}
           role="listbox"
+          // A scrollable list is a Tab stop in Chromium, but it closes as the field loses focus:
+          // the Tab would land on nothing.
+          tabIndex={-1}
           // Keep focus in the field while pressing anywhere in the list (its scrollbar too), so
           // the blur-close above never shuts it mid-interaction.
           onMouseDown={(e) => e.preventDefault()}

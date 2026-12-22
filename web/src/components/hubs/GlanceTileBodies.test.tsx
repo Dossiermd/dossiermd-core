@@ -47,6 +47,8 @@ describe("AdherenceTileBody", () => {
       <AdherenceTileBody
         windowStart="2026-09-01"
         windowEnd="2026-09-10"
+        timeZone="UTC"
+        asOf={new Date("2026-09-20T12:00:00Z")}
         supplements={[{ id: "s1", name: "Metformin", frequency: "daily", schedule: null, started_on: "2026-09-01", ended_on: null, reminder_times: [] }] as never}
         intakes={["2026-09-01", "2026-09-02", "2026-09-03", "2026-09-04"].map((d, i) => ({ id: `i${i}`, supplement_id: "s1", member_id: "m", taken_on: d })) as never}
       />,
@@ -54,11 +56,30 @@ describe("AdherenceTileBody", () => {
     expect(screen.getByRole("img", { name: "Metformin: 40% of the doses expected over 10 days were logged" })).toBeTruthy();
   });
 
+  it("ends at the item's own day when the doses were read, whatever the reader's clock says", () => {
+    // Read at 02:00 UTC on 10 September: still the 9th in New York, whose dose may yet be taken.
+    const item = { id: "s1", name: "Metformin", frequency: "daily", started_on: "2026-09-01", ended_on: null, reminder_times: [],
+      schedule: { pattern: "daily", every: 1, weekdays: [], month_day: null, cycle_on: null, cycle_off: null, anchor_date: "2026-09-01", slots: [{ time: "20:00", label: null }], remind: false, tz: "America/New_York" } };
+    render(
+      <AdherenceTileBody
+        windowStart="2026-09-01"
+        windowEnd="2026-09-10"
+        timeZone="UTC"
+        asOf={new Date("2026-09-10T02:00:00Z")}
+        supplements={[item] as never}
+        intakes={Array.from({ length: 8 }, (_, i) => ({ id: `i${i}`, supplement_id: "s1", member_id: "m", taken_on: `2026-09-0${i + 1}` })) as never}
+      />,
+    );
+    expect(screen.getByRole("img", { name: "Metformin: 100% of the doses expected over 9 days were logged" })).toBeTruthy();
+  });
+
   it("never scores an as-needed item", () => {
     render(
       <AdherenceTileBody
         windowStart="2026-09-01"
         windowEnd="2026-09-10"
+        timeZone="UTC"
+        asOf={new Date("2026-09-20T12:00:00Z")}
         supplements={[{ id: "s2", name: "Inhaler", frequency: "as_needed", schedule: null, started_on: "2026-09-01", ended_on: null, reminder_times: [] }] as never}
         intakes={[]}
       />,
