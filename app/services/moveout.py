@@ -462,7 +462,9 @@ async def move_out_member(
         new_family, recovery_phrase = await create_unit(
             session,
             owner=user,
-            name=display_name,
+            # Family.name is stored in clear: the login's own name (already plaintext), never
+            # the person's, which a device-held family keeps only as ciphertext.
+            name=user.display_name,
             is_personal=True,
             self_member_name=None,
             prepared_key=prepared_key,

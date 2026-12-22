@@ -153,7 +153,7 @@ async def test_forwarded_mail_intake_and_shares_write_as_outsiders(client):
 @pytest.mark.asyncio
 async def test_every_one_way_writer_outside_the_family_is_marked_outsider():
     """Every ``open_public_family_cipher`` call site is classified: the family's own writers
-    (devices, connectors, registration, recovery) or an outsider that passes ``outsider``. A
+    (devices, connectors, registration, unit creation, recovery) or an outsider that passes ``outsider``. A
     new call site must be added to one list or the other."""
     import pathlib
     import re
@@ -163,6 +163,7 @@ async def test_every_one_way_writer_outside_the_family_is_marked_outsider():
         "app/services/connector_ingest.py",
         "app/services/recovery/registry.py",
         "app/api/opaque_auth.py",
+        "app/services/units.py",
     }
     outsiders = {
         "app/services/intake.py",

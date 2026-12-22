@@ -90356,7 +90356,7 @@
     },
     "/families/{family_id}/shares/overview": {
       "get": {
-        "description": "Every active OUTBOUND grant of access this unit has made, in one place \u2014 public\ndocument/collection links, physician report links and schedules, connected units, and shared\nrecords \u2014 so the user can review and revoke from a single screen. Tier-0 metadata\nonly (no decryption); revoke via the per-kind endpoints (see ShareOverviewItem).",
+        "description": "Every active OUTBOUND grant of access this unit has made, in one place \u2014 public\ndocument/collection links, physician report links and schedules, connected units, and shared\nrecords \u2014 so the user can review and revoke from a single screen. Tier-0 metadata, plus\nthe file and person names a device-held family keeps sealed (opened with the request's\nvault grant, when it carries one); revoke via the per-kind endpoints (see\nShareOverviewItem).",
         "operationId": "shares_overview_families__family_id__shares_overview_get",
         "parameters": [
           {
