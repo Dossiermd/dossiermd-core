@@ -273,7 +273,7 @@ final class PersonContextRouteTests: XCTestCase {
     }
 
     func testTheBackLabelNamesOnlyAValidatedSubject() throws {
-        let roster = try JSONDecoder().decode([MemberDto].self, from: Data(#"[{"id":"mem-1","display_name":"Robert Ellison","is_self":true},{"id":"mem-2","display_name":"Maya Ellison"}]"#.utf8))
+        let roster = try JSONDecoder().decode([MemberDto].self, from: Data(#"[{"id":"mem-1","display_name":"Robert Ellison","is_self":true,"journal_visibility":"private"},{"id":"mem-2","display_name":"Maya Ellison","journal_visibility":"private"}]"#.utf8))
         XCTAssertEqual("Back to Maya Ellison's family history", familyHistoryBackLabel("mem-2", members: roster))
         XCTAssertEqual("Back to Robert Ellison's family history", familyHistoryBackLabel("mem-1", members: roster))
         XCTAssertNil(familyHistoryBackLabel("foreign", members: roster))

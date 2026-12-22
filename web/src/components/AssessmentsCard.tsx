@@ -51,7 +51,7 @@ export function AssessmentsCard({ familyId, member }: { familyId: string; member
 
   return (
     <Card>
-      <CardHeader className="flex-row items-center justify-between gap-2 space-y-0">
+      <CardHeader className="flex-row flex-wrap items-center justify-between gap-2 space-y-0">
         <CardTitle className="flex min-w-0 items-center gap-2">
           <ClipboardList className="size-4 shrink-0 text-muted-foreground" /> Assessments
         </CardTitle>

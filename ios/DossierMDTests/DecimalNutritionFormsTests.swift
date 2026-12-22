@@ -251,8 +251,8 @@ import UIKit
         for number in [0.0001, 1e-7, 6.2, 1e20, -6.2, -0.0] {
             try stubResponses(estimateValue: number)
             var completed = false
-            let host = DecimalFormHost(ScrollView { FoodEstimatePanel(repo: repo, familyId: "f1", memberId: "m1", day: "2026-10-01",
-                meal: "breakfast", photoEnabled: false, status: nil, onLogged: { completed = true }) })
+            let host = DecimalFormHost(ScrollView { EstimatePanelHost { submit, retry in FoodEstimatePanel(repo: self.repo, familyId: "f1", memberId: "m1", day: "2026-10-01",
+                meal: "breakfast", photoEnabled: false, status: nil, submit: submit, retryAction: retry, onLogged: { _ in completed = true }) } })
             defer { host.close() }
             try await requestEstimate(host)
             for label in ["Amount"] + MACRO_KEYS.prefix(4).map({ self.label($0) }) {
@@ -267,8 +267,8 @@ import UIKit
     }
     func testEstimatePrefillRoundTripsWithoutExponentAndEveryEditableNumberReachesTheRealSave() async throws {
         var completed = 0
-        let host = DecimalFormHost(ScrollView { FoodEstimatePanel(repo: repo, familyId: "f1", memberId: "m1", day: "2026-10-01",
-            meal: "breakfast", photoEnabled: false, status: nil, onLogged: { completed += 1 }) })
+        let host = DecimalFormHost(ScrollView { EstimatePanelHost { submit, retry in FoodEstimatePanel(repo: self.repo, familyId: "f1", memberId: "m1", day: "2026-10-01",
+            meal: "breakfast", photoEnabled: false, status: nil, submit: submit, retryAction: retry, onLogged: { _ in completed += 1 }) } })
         defer { host.close() }
         try await requestEstimate(host)
         XCTAssertEqual(try host.field("Amount").text, "0.0000001")
@@ -326,4 +326,12 @@ import UIKit
             host.close()
         }
     }
+}
+
+/// Owns the keyed-write state FoodEstimatePanel binds to, as its dialog host does.
+private struct EstimatePanelHost: View {
+    let make: (Binding<CreateSubmit>, Binding<(() -> Void)?>) -> FoodEstimatePanel
+    @State private var submit = CreateSubmit()
+    @State private var retry: (() -> Void)? = nil
+    var body: some View { make($submit, $retry) }
 }

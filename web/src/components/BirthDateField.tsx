@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { Combobox } from "@/components/ui/combobox";
 import { Input } from "@/components/ui/input";
 import { Segmented } from "@/components/ui/section";
@@ -52,6 +52,10 @@ export function BirthDateField({
   // follows focus and ArrowLeft from "Exact date" wraps onto Unknown, so one stray key press
   // mustn't wipe a birth someone typed.
   const beforeUnknown = useRef({ birthDate: "", birthYear: "" });
+  // The exact date in the field when the person left "Exact date" — brought back on return, but
+  // only while the year is still that date's.
+  const lastExactDate = useRef("");
+  const problemId = useId();
   // The free-text year box accepts any four digits; say so at once when it's in the future
   // (the one check this field can make alone — the forms check the rest). Shown whenever no
   // exact date backs the year, which is always the case in year mode.
@@ -77,6 +81,7 @@ export function BirthDateField({
         </label>
         <Segmented
           size="sm"
+          label="Precision of the date of birth"
           options={[
             { value: "date", label: "Exact date" },
             { value: "year", label: "Year only" },
@@ -85,6 +90,7 @@ export function BirthDateField({
           value={precision}
           onChange={(p) => {
             const from = precision === "unknown" ? beforeUnknown.current : { birthDate, birthYear };
+            if (precision === "date") lastExactDate.current = birthDate;
             setPrecision(p);
             if (p === "unknown") {
               if (precision !== "unknown") beforeUnknown.current = { birthDate, birthYear };
@@ -98,7 +104,9 @@ export function BirthDateField({
               });
             } else {
               // date → keep whatever we have; the date input owns birthDate + derived year.
-              onChange({ ...from, unknown: false });
+              const last = lastExactDate.current;
+              const restored = last && last.slice(0, 4) === from.birthYear ? last : "";
+              onChange({ ...from, birthDate: from.birthDate || restored, unknown: false });
             }
           }}
         />
@@ -114,6 +122,7 @@ export function BirthDateField({
           type="date"
           required={required}
           max={TODAY}
+          aria-describedby={yearProblem ? problemId : undefined}
           value={birthDate}
           onChange={(e) =>
             onChange({
@@ -137,10 +146,12 @@ export function BirthDateField({
           items={YEAR_ITEMS}
           placeholder="Year of birth — type e.g. 1948"
           required={required}
+          aria-invalid={!!yearProblem}
+          aria-describedby={yearProblem ? problemId : undefined}
         />
       )}
       {yearProblem && (
-        <p role="alert" className="text-xs text-destructive">
+        <p id={problemId} role="alert" className="text-xs text-destructive">
           {yearProblem.message}
         </p>
       )}

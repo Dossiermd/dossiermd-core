@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ShieldAlert } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -49,6 +49,7 @@ export function DisconnectDialog({
 }) {
   const pending = c.status !== undefined && c.status !== "accepted";
   const qc = useQueryClient();
+  const choiceId = useId();
   const [mode, setMode] = useState<Mode>("preserve");
   const [revokeShares, setRevokeShares] = useState(false);
   // Each opening starts from the safe defaults: the Connections page keeps this dialog mounted
@@ -161,8 +162,8 @@ export function DisconnectDialog({
           </DialogDescription>
         </DialogHeader>
         <div className="mt-4 space-y-4">
-          <div className="space-y-2">
-            <p className="text-xs font-semibold">Their people in your tree</p>
+          <div role="group" aria-labelledby={choiceId} className="space-y-2">
+            <p id={choiceId} className="text-xs font-semibold">Their people in your tree</p>
             <Option
               value="preserve"
               title="Keep their people in my tree"

@@ -1025,7 +1025,7 @@ function AppShellContent({ children }: { children?: ReactNode }) {
           <div className="min-w-0 sm:flex-1">
             <GlobalSearch />
           </div>
-          <div className="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-1 sm:flex-none sm:gap-2.5">
+          <div className="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-1 sm:flex-initial sm:gap-2.5">
             {/* Read-only viewers get a status chip instead of the create button (the
                 demo banner already says read-only, so no chip for a demo session). */}
             {!canEdit && !isDemo && (

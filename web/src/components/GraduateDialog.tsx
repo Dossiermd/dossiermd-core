@@ -74,7 +74,7 @@ export function GraduateDialog({ familyId, member }: { familyId: string; member:
       }}
     >
       <DialogTrigger asChild>
-        <Button variant="outline" size="sm">
+        <Button variant="outline" size="sm" className="h-auto flex-wrap whitespace-normal py-1">
           <UserCheck /> Set up their own account
         </Button>
       </DialogTrigger>

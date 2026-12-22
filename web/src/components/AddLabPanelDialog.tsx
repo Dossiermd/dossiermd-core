@@ -456,7 +456,7 @@ export function AddLabPanelDialog({
       {controlledOpen === undefined && (
         <DialogTrigger asChild>
           {trigger ?? (
-            <Button size="sm" variant="outline">
+            <Button size="sm" className="h-auto flex-wrap whitespace-normal py-1" variant="outline">
               <FlaskConical /> Add results
             </Button>
           )}

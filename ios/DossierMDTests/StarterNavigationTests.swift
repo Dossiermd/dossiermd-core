@@ -76,7 +76,9 @@ final class StarterNavigationTests: XCTestCase {
         try await h.assertHeading("Notifications")
         gate.release()
         RecoveryURLProtocol.route("/connections", .init(body: connection("accepted")))
-        try await h.back()
+        // Notifications is a top-level page: it replaces the settings stack, so the way back is
+        // the menu again.
+        for step in ["Menu", "Settings", "Family & access", "Sharing & access"] { try await h.activate(step) }
         try await h.assertEnabled("Revoke")
         try await h.assertAbsent("Disconnect from Other family?")
         try await h.activate("Revoke")
@@ -142,6 +144,8 @@ final class StarterNavigationTests: XCTestCase {
         try await h.assertText("Cancel this connection request?")
         RecoveryURLProtocol.route("/connections", .init(body: connection("accepted")))
         try await h.activate("Cancel request")
+        // The choice reads the connection fresh before it acts on it.
+        try await waitUntil { RecoveryURLProtocol.count("/connections") == 2 }
         try await h.assertText("Disconnect from Other family?")
         XCTAssertTrue(h.recordedMethods.allSatisfy { $0 == "GET" })
     }
@@ -230,6 +234,8 @@ final class StarterNavigationTests: XCTestCase {
     }
 
     @MainActor func testEveryPrePackageFeatureIsReachable() async throws {
+        // One fresh shell per case: the loop as a whole outlasts the default minute.
+        executionTimeAllowance = 600
         let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "settings_navigation_v1", withExtension: "json"))
         let fixture = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
         let rows = try XCTUnwrap(fixture["leaves"] as? [[String: Any]])
@@ -272,6 +278,8 @@ final class StarterNavigationTests: XCTestCase {
         try await chooseThenOpen("family", role: "viewer")
     }
     @MainActor func testChooserReopensTheTrackerForEveryUsageCase() async throws {
+        // One fresh shell per case: the loop as a whole outlasts the default minute.
+        executionTimeAllowance = 600
         for usage in ["solo", "family", "loading", "people-downgrade", "logins-downgrade"] {
             try await chooseThenOpen(usage, role: "owner")
         }
@@ -283,7 +291,11 @@ final class StarterNavigationTests: XCTestCase {
         guard case .LoggedIn(let session) = h.vm.auth else { return XCTFail("Missing fixture session") }
         var confirmed = session.me
         confirmed.hidden_features = ["future_key"]
-        RecoveryURLProtocol.route("/me", .init(body: String(decoding: try JSONEncoder().encode(confirmed), as: UTF8.self)))
+        // The save reads the profile fresh before it patches: the server still hides the page
+        // until the PATCH, which answers (and every read after it sees) the new list.
+        RecoveryURLProtocol.route("/me",
+            .init(body: String(decoding: try JSONEncoder().encode(session.me), as: UTF8.self)),
+            .init(body: String(decoding: try JSONEncoder().encode(confirmed), as: UTF8.self)))
         try await h.activate("Journal")
         try await waitUntil { h.confirmedHidden == ["future_key"] }
         try await h.activate("Menu"); try await h.activate("Journal")
@@ -347,7 +359,7 @@ final class StarterNavigationTests: XCTestCase {
         // Hub-data is an existing POST read; navigation must not mutate a profile or record.
         XCTAssertTrue(h.requests.allSatisfy { $0.httpMethod == "GET" ||
             ($0.httpMethod == "POST" && $0.url?.path.hasSuffix("/hub-data") == true) })
-        PendingNav.shared.route = "allergies/member-1"
+        h.go("allergies/member-1")
         try await h.assertHeading("Allergies & intolerances")
         h.assertSelectedPerson("member-1")
     }
