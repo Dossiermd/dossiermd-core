@@ -514,7 +514,7 @@ func episodeWindow(date: String, time: String, hours: Double?, zone: TimeZone = 
     guard let start = calendar.date(from: DateComponents(year: day.year, month: day.month, day: day.day, hour: hour, minute: minute)) else { return nil }
     let iso = ISO8601DateFormatter()
     iso.timeZone = zone
-    let ended = hours.flatMap { $0 > 0 ? iso.string(from: start.addingTimeInterval(Double(Int($0 * 60)) * 60)) : nil }
+    let ended = hours.flatMap { $0 > 0 ? iso.string(from: start.addingTimeInterval(($0 * 60).rounded(.towardZero) * 60)) : nil }
     return (iso.string(from: start), ended)
 }
 
