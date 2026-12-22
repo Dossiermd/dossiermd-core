@@ -78,9 +78,7 @@ final class ApiServiceAuthTests: XCTestCase {
             // A refresh first stores the id it will be retried under; without one nothing is written.
             if !afterRefresh { XCTAssertTrue(KeychainStore.readCredential(account: "native_credentials_v1") == before) }
             tokens.beforeCredentialRead = {}
-            // A failed read holds the owner back until the stored record is checked again.
-            guard case .present = tokens.credentialState() else { return XCTFail("the readable session did not come back") }
-            XCTAssertEqual(tokens.refreshToken(), "old-refresh")
+            XCTAssertEqual(tokens.refreshOwner()?.refresh, "old-refresh", "\(phase): a failed read must not hold the owner back")
             XCTAssertEqual(tokens.hasPendingRefresh(), afterRefresh)
         }
     }

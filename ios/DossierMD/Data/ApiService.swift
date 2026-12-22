@@ -617,6 +617,9 @@ class ApiService: @unchecked Sendable {
                     return tokens.rejectRefresh(owner, refusal) ? .refused(refusal) : .unreachable
                 }
                 // A token published for the same session meanwhile is as good as this flight's own.
+                // Read it with the checked read: `newerDurableAccess` holds the owner back when the
+                // store cannot be read, and a failed refresh must leave the session as it was.
+                guard let live = try? tokens.accessForOwnerChecked(owner), live != owner.access else { return .unreachable }
                 return tokens.newerDurableAccess(owner) ?? .unreachable
             }
         }
