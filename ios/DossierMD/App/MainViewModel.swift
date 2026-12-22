@@ -66,6 +66,30 @@ let PIN_MIN_DIGITS = 6
 /// What the UNLOCK screen accepts, kept at 4 so an existing PIN still opens the app.
 let PIN_MIN_UNLOCK_DIGITS = 4
 
+/// What one owner's Documents screen shows about its uploads. TWIN: Android `UploadUiState`.
+struct UploadUiState: Equatable {
+    var uploading = false
+    var message: String?
+}
+
+/// Whose upload it is: the login (its token generation), family, own person and role.
+/// TWIN: Android `UploadUiOwner`, whose generation covers the login.
+private struct UploadUiOwner: Equatable {
+    let accountId: String
+    let familyId: String
+    let selfMemberId: String?
+    let role: String
+    let editable: Bool
+    let epoch: Int
+}
+
+private struct UploadPresentation {
+    let owner: UploadUiOwner
+    let generation: Int
+    var uploading: Bool
+    var message: String?
+}
+
 @MainActor
 final class MainViewModel: ObservableObject {
     let repo: DossierMDRepository
@@ -167,8 +191,11 @@ final class MainViewModel: ObservableObject {
     /// while this is non-nil — the samples sit encrypted on a `pending` ImportRun server-side.
     @Published var importPreview: ImportPreviewOut?
     @Published private(set) var importCommitting = false
-    @Published private(set) var uploading = false
-    @Published var uploadMessage: String?
+    /// The one upload slot, tagged with whose upload it is. Screens read it through
+    /// ``uploadUiState(_:)`` only, so one family never sees or waits on another family's upload.
+    /// TWIN: Android ui/MainViewModel.kt `uploadPresentation`/`uploadGeneration`.
+    @Published private var uploadPresentation: UploadPresentation?
+    private var uploadGeneration = 0
     // TWIN: Android MainViewModel acceptedLeave / pending-leave recovery. Memory only.
     @Published var leavingFamily: LeaveFamilyDraft?
     @Published var acceptedLeave: AcceptedLeave?
@@ -416,6 +443,7 @@ final class MainViewModel: ObservableObject {
             // TWIN: Android onSessionEnding; sign-in still joins the bounded restore.
             self?.sessionEnding = true
             PendingUploads.shared.clear()
+            self?.uploadPresentation = nil
             // A minted AI-assistant token shown once on its screen. The screen also drops it on the
             // session boundary; this is the backstop. TWIN: Android LocalPhi.clearAll.
             McpTokenState.clearAll()
@@ -2457,7 +2485,7 @@ final class MainViewModel: ObservableObject {
     ///
     /// The request is bounded at ``Deadlines/upload`` (``unconfirmedWriteMessage``), and
     /// cancelling the caller — the sheet going away — cancels the call itself. Every exit releases
-    /// the one upload claim (``uploading``).
+    /// this family's upload claim (``claimUpload(_:)``).
     ///
     /// [idempotencyKey] is the frozen attempt's key: a retry under it replays the stored document
     /// instead of storing it again. Twin: Android `MainViewModel.uploadDocument(session, frozen,
@@ -2467,10 +2495,10 @@ final class MainViewModel: ObservableObject {
               let parts = frozen.upload?.parts, parts.count == 1, let part = parts.first else {
             return .Failed(message: "Choose a file to upload.", cause: LocalWriteRefusal(message: "Choose a file to upload."))
         }
-        if uploading { return uploadAlreadyInProgress() }
-        uploading = true
-        uploadMessage = nil
-        defer { uploading = false }
+        guard uploadBelongs(frozen, to: session) else { return uploadChangedOwner() }
+        guard let claim = claimUpload(session) else { return uploadAlreadyInProgress() }
+        var message: String?
+        defer { finishUpload(claim, message) }
         let familyId = session.activeFamilyId
         let password = fields.password ?? ""
         var sent = false
@@ -2484,31 +2512,39 @@ final class MainViewModel: ObservableObject {
                     password: password.isEmpty ? nil : password, documentDate: fields.document_date,
                     idempotencyKey: idempotencyKey, displayName: fields.display_name
                 )
-            }) else { return uploadTimedOut() }
+            }) else {
+                message = Self.unconfirmedWriteMessage
+                return uploadTimedOut()
+            }
             // Only after the server answered, and only when these ARE the stored bytes, so the
             // uploader can open the file while it is still being virus-checked. Before the message:
             // the Documents list re-reads when it changes, and must find the copy already there.
-            if keepsLocalCopy(part.filename, docs, passwordSent: !password.isEmpty, contentType: part.contentType) {
+            // Never after this login ended: sign-out cleared these copies.
+            if !sessionEnding, repo.tokens.displayGeneration() == claim.owner.epoch,
+               keepsLocalCopy(part.filename, docs, passwordSent: !password.isEmpty, contentType: part.contentType) {
                 PendingUploads.shared.put(docs[0].id, bytes: part.bytes, contentType: docs[0].content_type)
             }
             // Web's toast reads "Document uploaded & encrypted — checking it now".
-            uploadMessage = docs.contains { $0.scan_status == "pending" }
+            message = docs.contains { $0.scan_status == "pending" }
                 ? "Uploaded \(docs.count) file(s) — checking it now"
                 : "Uploaded \(docs.count) file(s)."
             return .Success(count: docs.count)
         } catch {
-            if error is CancellationError { return uploadCancelled(sent: sent) }
+            if error is CancellationError {
+                message = sent ? Self.cancelledUploadMessage : nil
+                return uploadCancelled(sent: sent)
+            }
             switch uploadErrorCode(error) {
             case "password_required": return .PasswordRequired
             // A wrong ZIP password is a 400, a wrong file password a 422: both re-prompt.
             case "password_incorrect", "zip_password_invalid": return .PasswordIncorrect
             default:
-                let message = friendlyWriteError(error, "Upload failed.")
-                uploadMessage = message
+                let failure = friendlyWriteError(error, "Upload failed.")
+                message = failure
                 // DossierMD refused the file before storing anything (unreadable, too large, wrong
                 // type, document processing unavailable): correctable under the same key, never a
                 // locked form.
-                return .Failed(message: message, cause: isDefiniteUploadRefusal(error) ? LocalWriteRefusal(message: message) : error)
+                return .Failed(message: failure, cause: isDefiniteUploadRefusal(error) ? LocalWriteRefusal(message: failure) : error)
             }
         }
     }
@@ -2523,10 +2559,10 @@ final class MainViewModel: ObservableObject {
             return .Failed(message: "Choose a folder or files to upload.",
                            cause: LocalWriteRefusal(message: "Choose a folder or files to upload."))
         }
-        if uploading { return uploadAlreadyInProgress() }
-        uploading = true
-        uploadMessage = nil
-        defer { uploading = false }
+        guard uploadBelongs(frozen, to: session) else { return uploadChangedOwner() }
+        guard let claim = claimUpload(session) else { return uploadAlreadyInProgress() }
+        var message: String?
+        defer { finishUpload(claim, message) }
         let familyId = session.activeFamilyId
         let files: [(String, String?, Data)] = parts.map { ($0.filename, $0.contentType, $0.bytes) }
         var sent = false
@@ -2540,14 +2576,20 @@ final class MainViewModel: ObservableObject {
                     collectionDate: (fields.collection_date?.isEmpty ?? true) ? nil : fields.collection_date,
                     files: files, idempotencyKey: idempotencyKey
                 )
-            }) else { return uploadTimedOut() }
-            uploadMessage = "Uploaded \"\(collection.name)\" — \(collection.document_count) file(s)."
+            }) else {
+                message = Self.unconfirmedWriteMessage
+                return uploadTimedOut()
+            }
+            message = "Uploaded \"\(collection.name)\" — \(collection.document_count) file(s)."
             return .Success(count: collection.document_count)
         } catch {
-            if error is CancellationError { return uploadCancelled(sent: sent) }
-            let message = friendlyWriteError(error, "Upload failed.")
-            uploadMessage = message
-            return .Failed(message: message, cause: isDefiniteUploadRefusal(error) ? LocalWriteRefusal(message: message) : error)
+            if error is CancellationError {
+                message = sent ? Self.cancelledUploadMessage : nil
+                return uploadCancelled(sent: sent)
+            }
+            let failure = friendlyWriteError(error, "Upload failed.")
+            message = failure
+            return .Failed(message: failure, cause: isDefiniteUploadRefusal(error) ? LocalWriteRefusal(message: failure) : error)
         }
     }
 
@@ -2559,34 +2601,75 @@ final class MainViewModel: ObservableObject {
 
     /// An upload cancelled after its request went out: the server may be storing the file as the
     /// client gives up. Publishing it also makes the Documents list look again (it re-reads when
-    /// ``uploadMessage`` changes), so a file that did land shows up. Twin: Android
+    /// the message changes), so a file that did land shows up. Twin: Android
     /// `CANCELLED_UPLOAD_MESSAGE`.
     static let cancelledUploadMessage =
         "Upload cancelled, but it may still have gone through. Check your documents before uploading it again."
 
-    /// A second upload while one holds the claim. The document sheet shows the message itself and
-    /// stays open (its key must survive a retry); the collection sheet closes and leaves the message
-    /// to the Documents screen, so without ``uploadMessage`` it closed on nothing at all.
+    /// What `session`'s own screens show about uploads: another account's, family's or login's
+    /// upload reads as none. TWIN: Android `uploadUiState`.
+    func uploadUiState(_ session: Session) -> UploadUiState {
+        guard let current = uploadPresentation, current.owner == uploadOwner(session) else { return UploadUiState() }
+        return UploadUiState(uploading: current.uploading, message: current.message)
+    }
+
+    private func uploadOwner(_ session: Session) -> UploadUiOwner {
+        UploadUiOwner(accountId: session.me.id, familyId: session.activeFamilyId, selfMemberId: session.selfMemberId,
+                      role: session.role, editable: canEdit(session), epoch: repo.tokens.displayGeneration())
+    }
+
+    /// Who an upload sheet belongs to, taken when it opens and frozen into its attempt.
+    func uploadWriteOwner(_ session: Session, endpoint: String) -> WriteOwner {
+        formWriteOwner(repo, session.activeFamilyId, "", endpoint, userId: session.me.id)
+    }
+
+    /// The file and person were chosen in one family under one login; they are never sent to another.
+    private func uploadBelongs(_ frozen: WriteSnapshot, to session: Session) -> Bool {
+        frozen.owner == uploadWriteOwner(session, endpoint: frozen.owner.endpoint)
+    }
+
+    private func uploadChangedOwner() -> UploadOutcome {
+        let message = "You switched family or signed in again. Close this and start the upload again."
+        return .Failed(message: message, cause: LocalWriteRefusal(message: message))
+    }
+
+    /// Nil only while the SAME owner's upload is running; another owner's claim replaces the slot.
+    /// TWIN: Android `claimUpload`.
+    private func claimUpload(_ session: Session) -> UploadPresentation? {
+        let owner = uploadOwner(session)
+        if let current = uploadPresentation, current.uploading, current.owner == owner { return nil }
+        uploadGeneration += 1
+        let claim = UploadPresentation(owner: owner, generation: uploadGeneration, uploading: true, message: nil)
+        uploadPresentation = claim
+        return claim
+    }
+
+    /// Publishes only into the claim's own slot: after a sign-out or another owner's upload a late
+    /// answer says nothing. TWIN: Android `finishUpload`.
+    private func finishUpload(_ claim: UploadPresentation, _ message: String?) {
+        guard uploadPresentation?.generation == claim.generation else { return }
+        uploadPresentation?.uploading = false
+        uploadPresentation?.message = message
+    }
+
+    /// A second upload while one holds the claim. The sheet that asked shows the message itself and
+    /// stays open; the running upload keeps the slot and its own message.
     private func uploadAlreadyInProgress() -> UploadOutcome {
         let message = "An upload is already in progress."
-        uploadMessage = message
         return .Failed(message: message, cause: LocalWriteRefusal(message: message))
     }
 
     /// The upload did not finish inside ``Deadlines/upload``. URLSession's inactivity timer
     /// never fires while a slow upload is still progressing, and DNS is not covered at all: a study
-    /// on one bar held the sheet — and this one upload claim, which refuses every other upload —
-    /// for as long as the link stayed up.
+    /// on one bar held the sheet and its family's upload claim for as long as the link stayed up.
     private func uploadTimedOut() -> UploadOutcome {
-        uploadMessage = Self.unconfirmedWriteMessage
-        return .Failed(message: Self.unconfirmedWriteMessage, cause: URLError(.timedOut))
+        .Failed(message: Self.unconfirmedWriteMessage, cause: URLError(.timedOut))
     }
 
     /// The caller went away. Before the request went out nothing was sent, so there is nothing to
     /// say; after, it may have landed (``cancelledUploadMessage``).
     private func uploadCancelled(sent: Bool) -> UploadOutcome {
-        uploadMessage = sent ? Self.cancelledUploadMessage : nil
-        return .Failed(message: sent ? Self.cancelledUploadMessage : "Upload cancelled.", cause: CancellationError())
+        .Failed(message: sent ? Self.cancelledUploadMessage : "Upload cancelled.", cause: CancellationError())
     }
 
     /// Read a picker-provided file URL (handles security-scoped access from the
