@@ -77,6 +77,7 @@ import SwiftUI
     /// Entering offline is immediate — one stalled vaulted read or one captured write is enough.
     /// Only LEAVING is damped (``markReachable()``).
     func markOffline(_ syncedAtEpochMs: Int64?) {
+        Diag.log("markOffline \(offline) " + Thread.callStackSymbols.dropFirst().prefix(5).map { String($0.dropFirst(59).prefix(90)) }.joined(separator: " < "))
         if let at = syncedAtEpochMs, at > 0 { snapshotAt = at }
         if !offline {
             // The dwell is stamped on ENTRY only. Every vault-served read re-marks offline, so a
@@ -225,4 +226,14 @@ struct OfflineBanner: View {
             .background(Color.brandMuted)
         }
     }
+}
+
+/// TEMPORARY diagnosis.
+enum Diag {
+    private static let lock = NSLock()
+    private static var lines: [String] = []
+    private static var start = Date()
+    static func reset() { lock.lock(); lines = []; start = Date(); lock.unlock() }
+    static func log(_ t: String) { lock.lock(); lines.append(String(format: "%.2f ", Date().timeIntervalSince(start)) + t); lock.unlock() }
+    static var text: String { lock.lock(); defer { lock.unlock() }; return "DIAG " + lines.joined(separator: " | ") }
 }
