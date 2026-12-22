@@ -192,6 +192,78 @@ import XCTest
         try await host.waitFor { self.has(host, self.unread("who can be linked")) }
     }
 
+    // MARK: Person
+
+    private func person(birthYear: Int? = nil) throws -> DecimalFormHost<AnyView> {
+        let session = try session()
+        return DecimalFormHost(AnyView(PersonHealthSections(repo: fixture.repository, session: session,
+            currentSession: { session }, memberId: "member-1", memberName: "Robert Ellison", editable: true,
+            onOpenCollection: { _ in }, onOpenSleep: {}, onOpenCycle: {}, onOpenNutrition: {}, onOpenExercise: {},
+            onOpenMeasurements: {}, onOpenLabs: {}, labsEnabled: false, birthYear: birthYear)))
+    }
+
+    func testPersonSummariesNeverReportAFailedReadAsNothingLogged() async throws {
+        for path in ["/sleep", "/food-entries", "/workouts", "/documents", "/collections"] {
+            RecoveryURLProtocol.route(path, refused)
+        }
+        let host = try person()
+        defer { host.close() }
+        try await host.waitFor {
+            ["this person's sleep", "this person's food diary", "this person's workouts", "this person's documents"]
+                .allSatisfy { self.has(host, self.unread($0)) }
+        }
+        for claim in ["No sleep logged", "Nothing logged yet", "No workouts logged yet.", "No documents yet."] {
+            XCTAssertFalse(has(host, claim), claim)
+        }
+    }
+
+    func testPersonDocumentsWithOneFailedHalfAreMarkedIncomplete() async throws {
+        RecoveryURLProtocol.route("/documents", .init(body: #"[{"id":"doc-1","member_id":"member-1","filename":"letter.pdf","content_type":"application/pdf","document_type":"letter","scan_status":"clean"}]"#))
+        RecoveryURLProtocol.route("/collections", refused)
+        let host = try person()
+        defer { host.close() }
+        try await host.waitFor { self.has(host, "Some of this person's documents could not be loaded, so this list is incomplete.") }
+        XCTAssertTrue(has(host, "letter.pdf"))
+    }
+
+    func testPersonCycleCardGivesNoCycleDayWithoutThePregnancies() async throws {
+        RecoveryURLProtocol.route("/cycle-logs", period)
+        RecoveryURLProtocol.route("/pregnancies", refused)
+        let host = try person()
+        defer { host.close() }
+        try await host.waitFor { self.has(host, "This person's cycle summary couldn't be loaded.") }
+        XCTAssertFalse(has(host, "Last entry"))
+    }
+
+    func testPersonCycleCardIsPausedAfterAPregnancyUntilThePeriodReturns() async throws {
+        RecoveryURLProtocol.route("/cycle-logs", .init(body: #"[{"id":"c1","member_id":"member-1","logged_on":"\#(dayFromNow(-300))","flow":"medium"}]"#))
+        RecoveryURLProtocol.route("/pregnancies", .init(body: #"[{"id":"p1","member_id":"member-1","started_on":"2026-01-01","active":false,"ended_on":"\#(dayFromNow(-20))"}]"#))
+        let host = try person()
+        defer { host.close() }
+        try await host.waitFor { self.has(host, "predictions paused") }
+    }
+
+    func testCaregiverOverviewNamesEachFailedReadAndKeepsTheOthers() async throws {
+        RecoveryURLProtocol.route("/records", refused)
+        RecoveryURLProtocol.route("/assessments", refused)
+        let host = try person(birthYear: 1940)
+        defer { host.close() }
+        try await host.waitFor {
+            self.has(host, self.unread("this person's falls and incidents"))
+                && self.has(host, self.unread("this person's function screens"))
+                && self.has(host, "None scheduled") && self.has(host, "0 active")
+        }
+        XCTAssertFalse(has(host, "Falls / incidents (6 mo)"))
+    }
+
+    func testAFailedRecordsReadNeverWidensThePickedConditions() {
+        let picked: Set<String> = ["condition-1"]
+        XCTAssertEqual(keptConditionSelection(picked, records: .failed("no"), []), picked)
+        XCTAssertEqual(keptConditionSelection(picked, records: .loading, []), picked)
+        // A landed read that no longer offers the condition drops it.
+        XCTAssertEqual(keptConditionSelection(picked, records: .loaded([]), []), [])
+    }
+
     // MARK: the read helpers
 
     func testAPairIsKnownOnlyWhenBothReadsLandedAndAFailureOutranksAPendingRead() {

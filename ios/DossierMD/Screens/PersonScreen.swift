@@ -119,6 +119,8 @@ struct PersonScreen: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
+            } else if member.error != nil {
+                SectionReadError(message: "Couldn't load this person's profile.") { memberRefresh += 1 }
             }
 
             if linked {
@@ -412,7 +414,8 @@ struct PersonScreen: View {
             deceasedOn: m?.deceased_on,
             relRefresh: relRefresh
         )
-        .id(intakeRefresh)
+        // Scoped to family + person: a document filter picked for one person never filters another's.
+        .id("\(fid)|\(memberId)|\(intakeRefresh)")
         // Move-out is a rare, heavy account action: only for a LOGIN member (has a user
         // account) and only when the caller may manage that login, OR this is the caller
         // themselves (is_self, per-caller). Kept discreet (low-emphasis text button).
@@ -440,7 +443,7 @@ struct PersonScreen: View {
                 .buttonStyle(.bordered)
             }
             if rels.error != nil || members.error != nil {
-                MutedText("Couldn't load relationships.")
+                SectionReadError(message: "Couldn't load relationships.") { relRefresh += 1 }
             } else if rels.isLoading || members.isLoading {
                 ProgressView().controlSize(.small)
             } else {
