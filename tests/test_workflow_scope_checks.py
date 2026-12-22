@@ -435,6 +435,60 @@ def test_viewer_scope_runs_only_for_viewer_inputs_and_fails_open(tmp_path) -> No
         assert output.read_text().splitlines() == [f"run={run}"], (changed, event)
 
 
+def test_web_scope_runs_for_every_source_tree_the_web_tests_read(tmp_path) -> None:
+    import os
+
+    root = WORKFLOWS.parent.parent
+    workflow = yaml.safe_load((WORKFLOWS / "web.yml").read_text())
+    scope = next(
+        step
+        for job in workflow["jobs"].values()
+        for step in job["steps"]
+        if step.get("id") == "scope"
+    )
+    # The create-form audit walks these directories; a new one there must be in the scope too.
+    audit = (root / "web/src/test/formWriteCoverage.ts").read_text()
+    walked = re.search(r"for \(const dir of \[(.*?)\]\) \{\n", audit)
+    assert walked
+    audited = [name for name in re.findall(r'"([^"]+)"', walked.group(1))]
+    assert {"web/src", "android/app/src/main", "ios/DossierMD", "app/api"} <= set(audited)
+    # Files outside web/ that a web test names in a relative path, such as the twin vectors.
+    named = {
+        path
+        for test in (root / "web/src").rglob("*.test.ts*")
+        for path in re.findall(
+            r"""["'`](?:\.\./)+((?:android|ios|app|admin|viewer|shared|tests)/[\w./-]+\.\w+)["'`]""",
+            test.read_text(),
+        )
+        if (root / path).is_file()
+    }
+    assert "ios/DossierMDTests/TwinLogicTests.swift" in named
+    assert "app/services/integration_registry.py" in named
+    cases = [(f"{directory}/New.swift", "true") for directory in audited]
+    cases += [(path, "true") for path in sorted(named)]
+    cases += [("admin/src/App.tsx", "true"), ("devdocs/docs/intro.md", "false")]
+    for changed, run in cases:
+        output = tmp_path / "output"
+        output.write_text("")
+        env = {
+            **os.environ,
+            "SCOPED": "true",
+            "EVENT": "pull_request",
+            "BASE": "main",
+            "CHANGED": changed,
+            "GITHUB_OUTPUT": str(output),
+            "GITHUB_STEP_SUMMARY": str(tmp_path / "summary"),
+        }
+        result = subprocess.run(  # noqa: S603 — repository workflow with a local git fixture
+            ["bash", "-c", 'git() { printf "%s\\n" "$CHANGED"; }\n' + scope["run"]],  # noqa: S607
+            env=env,
+            capture_output=True,
+            text=True,
+        )
+        assert result.returncode == 0, result.stderr
+        assert output.read_text().splitlines() == [f"run={run}"], changed
+
+
 def test_ios_scope_runs_only_for_ios_inputs_and_fails_open(tmp_path) -> None:
     import os
 
