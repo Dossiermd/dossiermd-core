@@ -9,7 +9,7 @@ import zipfile
 import pytest
 
 from app.models.measurement import MetricType
-from app.services import health_import
+from app.services import health_import, parser_limits
 from app.services.health_import import (
     FORMAT_LABELS,
     IMPORTERS,
@@ -25,6 +25,7 @@ from app.services.health_import import (
     parse_libreview,
     resolve_metric,
 )
+from app.services.import_issues import ParsedImportIssue
 from app.services.measurement_import import plan_import
 
 APPLE_XML = b"""<?xml version="1.0" encoding="UTF-8"?>
@@ -542,6 +543,110 @@ def test_count_failed_rows_matches_what_the_parsers_actually_emit():
     assert count_failed_rows(errors) == 3 == len(errors)
 
 
+def _apple(*records: tuple[str, str, str]) -> bytes:
+    rows = "".join(
+        f'<Record type="HKQuantityTypeIdentifier{kind}" value="{value}" startDate="{date}"/>'
+        for kind, value, date in records
+    )
+    return f"<HealthData>{rows}</HealthData>".encode()
+
+
+GOOD_DATE = "2024-01-02 08:30:00 +0000"
+
+
+def test_apple_health_counts_unreadable_supported_records():
+    issues: list[ParsedImportIssue] = []
+    samples, errors = parse_apple_health(
+        _apple(
+            ("BodyMass", "80", GOOD_DATE),
+            ("BodyMass", "abc", GOOD_DATE),
+            ("DietaryCaffeine", "abc", "bad"),  # unsupported type: never counted
+            ("HeartRate", "nan", GOOD_DATE),
+            ("BloodPressureSystolic", "120", "yesterday"),
+            ("BodyMass", "", GOOD_DATE),
+        ),
+        issues=issues,
+    )
+    assert [s.value for s in samples] == [80]
+    assert count_failed_rows(errors) == 4 == len(errors)
+    # N is the record's position among all the file's <Record> elements.
+    assert [(i.row, i.column, i.code, i.value) for i in issues] == [
+        (2, "Value", "not_number", "abc"),
+        (4, "Value", "not_number", "nan"),
+        (5, "Date/time", "invalid_date", None),
+        (6, "Value", "missing_value", None),
+    ]
+
+
+def test_apple_health_unsupported_records_are_not_unreadable():
+    samples, errors = parse_apple_health(_apple(("DietaryCaffeine", "abc", "bad")))
+    assert samples == [] and count_failed_rows(errors) == 0
+
+
+def test_apple_health_counts_a_record_repeated_in_a_correlation_once():
+    """Apple's own DTD says a Correlation's child records also appear at the top level."""
+    bad = (
+        '<Record type="HKQuantityTypeIdentifierBloodPressureSystolic" value="abc"'
+        f' startDate="{GOOD_DATE}"/>'
+    )
+    data = f"<HealthData>{bad}<Correlation>{bad}</Correlation></HealthData>".encode()
+    _, errors = parse_apple_health(data)
+    assert count_failed_rows(errors) == 1
+
+
+def test_fitbit_counts_unreadable_records_in_supported_files():
+    issues: list[ParsedImportIssue] = []
+    samples, errors = parse_fitbit(
+        _fitbit_zip(
+            {
+                "weight-1.json": b'[{"weight":80,"date":"03/01/24"},'
+                b'{"weight":"heavy","date":"03/02/24"},'
+                b'{"weight":81,"bmi":[25],"date":"03/03/24"}]',
+                "steps-1.json": b'[{"dateTime":"bad","value":"10"},'
+                b'{"dateTime":"03/01/24 08:00:00","value":"10"}]',
+                "resting_heart_rate-1.json": b'[{"dateTime":"03/01/24 00:00:00",'
+                b'"value":{"value":"x"}},{"dateTime":"03/02/24 00:00:00","value":null}]',
+                "sleep-1.json": b'[{"dateTime":"bad","value":"bad"}]',  # ignored file
+            }
+        ),
+        issues=issues,
+    )
+    assert sorted(s.value for s in samples) == [10, 80, 81]
+    assert count_failed_rows(errors) == 4 == len(errors)
+    # N restarts in each file of the archive.
+    assert [(i.row, i.column, i.code, i.value) for i in issues] == [
+        (2, "Value", "not_number", "heavy"),
+        (3, "Value", "not_number", None),
+        (1, "Date/time", "invalid_date", None),
+        (1, "Value", "not_number", "x"),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("parse", "head", "record", "tail"),
+    [
+        (
+            parse_apple_health,
+            b"<HealthData>",
+            b'<Record type="HKQuantityTypeIdentifierBodyMass" value="abc"/>',
+            b"</HealthData>",
+        ),
+        (parse_fitbit, b"[", b'{"weight":"abc","date":"03/01/24"},', b'{"weight":null}]'),
+    ],
+    ids=["apple", "fitbit"],
+)
+def test_many_unreadable_records_stay_within_the_message_cap(
+    monkeypatch, parse, head, record, tail
+):
+    monkeypatch.setattr(parser_limits, "MAX_PARSE_ROWS", 30)
+    issues: list[ParsedImportIssue] = []
+    samples, errors = parse(head + record * 100 + tail, issues=issues)
+    assert samples == []
+    assert count_failed_rows(errors) == 30
+    assert errors[:2] == [parser_limits.STOP_WARNING, parser_limits.TAIL_WARNING]
+    assert len(issues) == 25
+
+
 def test_parse_ceiling_is_public_and_has_no_private_alias():
     """MAX_PARSE_ROWS is read by the API layer (it travels to clients as a limit), so it
     is public and there is exactly ONE name for it."""
@@ -780,8 +885,8 @@ def test_apple_parse_releases_finished_elements_and_reads_nested_records(monkeyp
     real = health_import._AppleTarget
 
     class ObservedTarget(real):
-        def __init__(self, budget):
-            super().__init__(budget)
+        def __init__(self, budget, issues):
+            super().__init__(budget, issues)
             targets.append(self)
 
     monkeypatch.setattr(health_import, "_AppleTarget", ObservedTarget)
