@@ -73,11 +73,6 @@ object VaultCustody {
      *  TWIN: web lib/vaultCustody.ts `SERVER_KEYS_UNVERIFIED_MESSAGE` (identical string). */
     const val PIN_UNVERIFIED_MESSAGE = "Couldn't verify this server's security keys. Try again."
 
-    /** Shown wherever a signed-in password-never-sent account would otherwise have to send its
-     *  password to the server. Exact copy, identical on iOS. */
-    const val ZERO_KNOWLEDGE_UNAVAILABLE =
-        "This isn't available in the app yet. Use the DossierMD web app to do this."
-
     /** Shown when a private journal note cannot be sealed because the journal key is not held.
      *  The note is never sent in plain instead. One sentence for the typed and the dictated note. */
     const val JOURNAL_KEY_LOCKED =

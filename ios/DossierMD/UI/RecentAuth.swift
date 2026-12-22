@@ -199,8 +199,6 @@ func recentAuthOwner(_ repo:DossierMDRepository,_ family:String)->RecentAuthOwne
     func dispose(){controller?.ownerChanged();cancel();controller=nil;announcement=nil}
     func prove(_ repo:DossierMDRepository,_ method:String,password:String?=nil,code:String?=nil,passkeys:StepUpPasskeys) async {
         guard let owner=capturedOwner,!busy,ownerCode.canSubmit(retry,method) else{return}
-        // A password-never-sent account proves itself with its passkey here, never its password.
-        if method=="password",let refusal=zeroKnowledgePasswordRefusal(){error=refusal;return}
         let identity=promptIdentity
         busy=true;error=nil
         defer{if promptIdentity==identity{busy=false}}
