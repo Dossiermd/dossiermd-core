@@ -86,14 +86,15 @@ export function MeasurementSparklines({
     queryKey: tileLatestKey(familyId, memberId),
     queryFn: () => api.listLatestMeasurements(familyId, { member_id: memberId, active_days: TILE_WINDOW_DAYS }),
     enabled: on && source === "buckets",
-    // No raw read stands behind a refusal, so ask again until the figures land. A lost connection
-    // is left to the offline banner, which a timer would raise again and again.
+    // No raw read stands behind a server's refusal, so ask again until the figures land.
     refetchInterval: ({ state }) => !state.data && state.error instanceof ApiError ? LATEST_RETRY_MS : false,
   });
   const measurements = useQuery({
     queryKey: ["measurements", familyId, memberId],
     queryFn: () => api.listMeasurements(familyId, { member_id: memberId, max_points: 1000 }),
-    enabled: on && source === "raw",
+    // A lost read still falls back to raw. A refusal does not: a busy server gets no larger read.
+    enabled: on && (source === "raw"
+      || (latestReadings.isError && !latestReadings.data && !(latestReadings.error instanceof ApiError))),
   });
   // Favourited metrics (starred) are pinned into the snapshot regardless of recency.
   const ranges = useQuery({

@@ -8,7 +8,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MeasurementSparklines } from "./MeasurementSparklines";
-import { ApiError, api } from "@/lib/api";
+import { ApiError, NetworkError, api } from "@/lib/api";
 import { tileBucketsKey, tileFetchWindow, tileLatestKey } from "@/lib/tileSeries";
 import type { Me, Measurement, MeasurementDaily, MeasurementDailyResponse, MetricRange, SeriesSummary } from "@/lib/types";
 import type { ResolvedRange } from "@/lib/measurementSummary";
@@ -418,20 +418,26 @@ describe("MeasurementSparklines over rollup buckets", () => {
     expect(listRaw).not.toHaveBeenCalled();
   });
 
-  it.each([
-    ["asks again after a minute when the server refused", new ApiError(503, "busy"), 2],
-    ["leaves a lost connection to the offline banner", new Error("offline"), 1],
-  ])("%s", async (_name, error, calls) => {
+  it("asks again after a minute when the server refused", async () => {
     vi.useFakeTimers();
     try {
-      const { listLatest } = renderBuckets({ days: [bucket("weight", "kg")], latest: null, latestRefused: error });
+      const { listLatest } = renderBuckets({ days: [bucket("weight", "kg")], latest: null, latestRefused: true });
       await act(async () => { await vi.advanceTimersByTimeAsync(0); });
-      expect(screen.getByText("Latest reading unavailable")).toBeTruthy();
+      expect(listLatest).toHaveBeenCalledTimes(1);
       await act(async () => { await vi.advanceTimersByTimeAsync(60_100); });
-      expect(listLatest).toHaveBeenCalledTimes(calls);
+      expect(listLatest).toHaveBeenCalledTimes(2);
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("falls back to the raw read when the newest readings are lost, not refused", async () => {
+    vi.spyOn(api, "listMeasurements").mockResolvedValue([reading("weight", "kg", 71.5)]);
+    const { listRaw } = renderBuckets({
+      days: [bucket("weight", "kg")], latest: null, latestRefused: new NetworkError("timed out"),
+    });
+    await waitFor(() => expect(listRaw).toHaveBeenCalledTimes(1));
+    expect(await screen.findByText("71.5")).toBeTruthy();
   });
 
   it("states no date for a one-day line when the newest readings are refused", async () => {
