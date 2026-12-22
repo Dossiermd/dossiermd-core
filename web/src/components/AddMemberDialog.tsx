@@ -146,10 +146,10 @@ export function AddMemberDialog({
     const list = rels.data ?? [];
     if (option.relation === "sibling") {
       const ids = parentIdsOf(list, resolvedTargetId);
-      // With more than two parents recorded the server shares none of them, but the switch
-      // still says full or half.
+      // The server shares no parents when more than two are recorded. The switch still says
+      // full or half, whatever is recorded.
       const names = ids.length > 2 ? [] : ids.map(nameOf).filter(Boolean) as string[];
-      return ids.length ? { kind: "parents" as const, names } : null;
+      return { kind: "parents" as const, names };
     }
     if (option.relation === "parent" && (option.newIsParent ?? true)) {
       const names = siblingIdsOf(list, resolvedTargetId).map(nameOf).filter(Boolean) as string[];

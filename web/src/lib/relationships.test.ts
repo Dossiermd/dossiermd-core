@@ -53,6 +53,14 @@ describe("siblingIdsOf", () => {
     expect(siblingIdsOf([edge("1", "a", "b", "sibling", { biological: false })], "a")).toEqual([]);
     expect(siblingIdsOf([...sharedDad, edge("3", "mum1", "kid1", "parent")], "kid2")).toEqual([]);
   });
+
+  it("leaves out a half-sibling's own full siblings and anyone it would split from a full sibling", () => {
+    const dad = ["kid1", "kid2", "kid3"].map((kid) => edge(`d-${kid}`, "dad", kid, "parent"));
+    const full = edge("full", "kid2", "kid3", "sibling");
+    expect(siblingIdsOf([...dad, full, edge("half", "kid1", "kid2", "sibling", { half: true })], "kid1")).toEqual([]);
+    // kid3 has Mum too, so a new parent of kid1 can't also be kid2's.
+    expect(siblingIdsOf([...dad, full, edge("m", "mum", "kid3", "parent")], "kid1")).toEqual([]);
+  });
 });
 
 describe("sharedParentLinks", () => {

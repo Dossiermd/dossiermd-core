@@ -1102,14 +1102,13 @@ async def _add_relationship(
         half=half,
         biological=biological,
     )
-    parent_edges = [ParentEdge(p, c) for p, c in implied]
-    refusal = EdgeGuard(existing).add(rel, *parent_edges)
+    refusal = EdgeGuard(existing).add(rel, *(ParentEdge(p, c) for p, c in implied))
     if refusal is not None:
         raise HTTPException(status.HTTP_409_CONFLICT, refusal)
     # Full siblings with different parents would carry each one's other parent, and that
     # parent's conditions, to the other as blood relatives. A 422, not a 409: the form stays
     # editable, so the person can record half-siblings instead.
-    if splits_full_siblings(existing, [rel, *parent_edges]):
+    if splits_full_siblings(existing, [rel]):
         raise HTTPException(
             422,
             DIFFERENT_PARENTS

@@ -112,28 +112,35 @@ export function relationshipRefusal(error: unknown): string | null {
 
 /**
  * Ids of the siblings a new parent of `memberId` also reaches: explicit sibling edges plus
- * implicit ones (anyone sharing a parent), never a recorded half-sibling or someone who
- * already has two parents. Mirrors the backend's `shared_parent_edges` so the "shared
- * parents" prompt previews exactly who the change will touch.
+ * implicit ones (anyone sharing a parent). Never a recorded half-sibling or that person's own
+ * full siblings, someone who already has two parents, or someone it would split from a recorded
+ * full sibling. Mirrors the backend's `shared_parent_edges` so the "shared parents" prompt
+ * previews exactly who the change will touch.
  */
 export function siblingIdsOf(all: Relationship[], memberId: string): string[] {
   const rels = all.filter((r) => r.biological !== false);
-  const out = new Set<string>();
-  const half = new Set<string>();
-  for (const r of rels) {
-    if (r.relation_type === "sibling") {
-      const ids = r.half ? half : out;
-      if (r.from_member_id === memberId) ids.add(r.to_member_id);
-      else if (r.to_member_id === memberId) ids.add(r.from_member_id);
-    }
-  }
+  const siblings = (id: string, half: boolean) => rels
+    .filter((r) => r.relation_type === "sibling" && !!r.half === half && [r.from_member_id, r.to_member_id].includes(id))
+    .map((r) => (r.from_member_id === id ? r.to_member_id : r.from_member_id));
+  const recordedHalf = siblings(memberId, true);
+  const halfSide = new Set(recordedHalf);
+  for (const id of halfSide) for (const sib of siblings(id, false)) halfSide.add(sib);
+  const out = new Set(siblings(memberId, false).filter((id) => !recordedHalf.includes(id)));
   const myParents = new Set(parentIdsOf(rels, memberId));
   for (const r of rels) {
-    if (r.relation_type === "parent" && myParents.has(r.from_member_id) && r.to_member_id !== memberId) {
+    if (r.relation_type === "parent" && myParents.has(r.from_member_id) && r.to_member_id !== memberId
+      && !halfSide.has(r.to_member_id)) {
       out.add(r.to_member_id);
     }
   }
-  return [...out].filter((id) => !half.has(id) && parentIdsOf(rels, id).length < 2);
+  return [...out].filter((id) => {
+    const parents = parentIdsOf(rels, id);
+    const splits = siblings(id, false).some((sib) => {
+      const theirs = parentIdsOf(rels, sib);
+      return sib !== memberId && theirs.some((p) => !parents.includes(p)) && new Set([...parents, ...theirs]).size > 1;
+    });
+    return parents.length < 2 && !splits;
+  });
 }
 
 /**

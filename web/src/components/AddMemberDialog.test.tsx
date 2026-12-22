@@ -382,6 +382,13 @@ describe("AddMemberDialog", () => {
     const second = openDialog(vi.fn(), [me, ...people]);
     addSister(second.dialog);
     expect(await within(second.dialog).findByRole("switch", { name: "Full sibling" })).toBeTruthy();
+    cleanup();
+
+    // Adoptive parents only: a half-sibling can still be recorded.
+    state.listRelationships.mockResolvedValue([parent("p1", false)]);
+    const third = openDialog(vi.fn(), [me, ...people]);
+    addSister(third.dialog);
+    expect(await within(third.dialog).findByRole("switch", { name: "Full sibling" })).toBeTruthy();
   });
 
   it("accepts an explicit Unknown birth and sends no birth date or year", async () => {

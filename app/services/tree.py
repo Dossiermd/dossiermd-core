@@ -188,8 +188,9 @@ def shared_parent_edges(
       why the person adding the parent can turn it off (``link_shared_parents``).
 
     What the family has recorded beats the guess: nobody is given a third blood
-    parent, and a pair recorded as half-siblings is never treated as full because
-    they also share a parent.
+    parent, or one that would split them from a recorded full sibling, and a person
+    recorded as a half-sibling (or that person's own full siblings) is never treated as
+    full because they also share a parent.
 
     Half-/step-siblings are excluded both ways: a half ``new`` edge
     (``new_is_half``) produces nothing, and a stored ``MemberRelationship.half``
@@ -210,12 +211,14 @@ def shared_parent_edges(
     if new_is_half or not new_is_biological:
         return []
 
+    relationships = list(relationships)
     # Full-sibling-only adjacency (half + non-biological sibling edges excluded, and
     # non-biological parent edges excluded), computed locally so relatedness in
     # compute_tree is unaffected.
     parents_of: dict[uuid.UUID, set[uuid.UUID]] = defaultdict(set)
     children_of: dict[uuid.UUID, set[uuid.UUID]] = defaultdict(set)
     full_siblings: dict[uuid.UUID, set[uuid.UUID]] = defaultdict(set)
+    implicit_siblings: dict[uuid.UUID, set[uuid.UUID]] = defaultdict(set)
     recorded_half: dict[uuid.UUID, set[uuid.UUID]] = defaultdict(set)
     linked: set[tuple[uuid.UUID, uuid.UUID]] = set()  # every parent edge, blood or not
     for r in relationships:
@@ -232,8 +235,8 @@ def shared_parent_edges(
             sideways[r.to_member_id].add(r.from_member_id)
     for kids in children_of.values():  # implicit full siblings: shared parent
         for a, b in combinations(kids, 2):
-            full_siblings[a].add(b)
-            full_siblings[b].add(a)
+            implicit_siblings[a].add(b)
+            implicit_siblings[b].add(a)
 
     out: list[tuple[uuid.UUID, uuid.UUID]] = []
 
@@ -247,9 +250,19 @@ def shared_parent_edges(
         share(parents_of.get(new_from, set()), new_to)
         share(parents_of.get(new_to, set()), new_from)
     elif relation_type == RelationType.parent:
-        for sib in full_siblings.get(new_to, set()) - recorded_half.get(new_to, set()):
+        half = recorded_half.get(new_to, set())
+        half_side = half.union(*(_reachable(h, full_siblings) for h in half))
+        recorded = full_siblings.get(new_to, set()) - half
+        for sib in recorded | (implicit_siblings.get(new_to, set()) - half_side):
             share({new_from}, sib)
-    return out
+    known_edges: list[Any] = [*relationships, ParentEdge(new_from, new_to, relation_type)]
+    fits: list[tuple[uuid.UUID, uuid.UUID]] = []
+    for pair in out:
+        edge = ParentEdge(*pair)
+        if not splits_full_siblings(known_edges, [edge]):
+            known_edges.append(edge)
+            fits.append(pair)
+    return fits
 
 
 DIFFERENT_PARENTS = (

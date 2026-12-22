@@ -87,6 +87,12 @@ def test_a_new_parent_reaches_siblings_unless_the_family_recorded_otherwise():
     assert _reach([*shared_dad, _rel(mum1, kid1, P)], mum2, kid2) == set()
     # A recorded half-sibling is not a full one just because they share a parent.
     assert _reach([*shared_dad, _rel(kid1, kid2, S, half=True)], mum1, kid1) == set()
+    # Nor is that half-sibling's own full sibling.
+    kid3, mum2 = uuid.uuid4(), uuid.uuid4()
+    three = [*shared_dad, _rel(dad, kid3, P), _rel(kid2, kid3, S)]
+    assert _reach([*three, _rel(kid1, kid2, S, half=True)], mum1, kid1) == set()
+    # A guess never splits a recorded full-sibling pair (kid3 already has another mother).
+    assert _reach([*three, _rel(mum2, kid3, P)], mum1, kid1) == set()
     # Already the step-parent of the sibling: a second edge for the pair would collide.
     step = _rel(mum1, kid2, P)
     step.biological = False

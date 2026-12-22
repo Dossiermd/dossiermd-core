@@ -552,6 +552,23 @@ async def test_parent_that_splits_full_siblings_rejected(client):
 
 
 @pytest.mark.asyncio
+async def test_guessed_parents_never_refuse_a_relationship(client):
+    """Only the relationship asked for can be refused; a guess that doesn't fit is dropped."""
+    token, unit, _ = await _context(client, "guessed-parent@example.com")
+    ids = {
+        n: await _add(client, token, unit, display_name=n) for n in ("D", "M", "P", "X", "A", "B")
+    }
+    for parent, child in (("D", "X"), ("M", "X"), ("P", "B")):
+        r = await _relate(client, token, unit, ids[parent], ids[child], "parent")
+        assert r.status_code == 201, r.text
+    r = await _relate(client, token, unit, ids["A"], ids["X"], "sibling", link_shared_parents=False)
+    assert r.status_code == 201, r.text
+    r = await _relate(client, token, unit, ids["A"], ids["B"], "sibling")
+    assert r.status_code == 201, r.text
+    assert (ids["P"], ids["A"], "parent") not in _edges(await _rels(client, token, unit))
+
+
+@pytest.mark.asyncio
 async def test_full_sibling_of_someone_with_three_parents_accepted(client):
     """One person's own third parent (an old import, a donor) is no disagreement."""
     token, unit, me = await _context(client, "three-parents@example.com")
