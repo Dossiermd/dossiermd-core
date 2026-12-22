@@ -103,8 +103,8 @@ final class FamilyAccessInventoryTests: XCTestCase {
         RecoveryURLProtocol.route("/family-1/invitations", .init(status: 503, body: "{}"))
         let host = DecimalFormHost(AnyView(UsersScreen(repo: fixture.repository, session: try session(role: "owner"), onOpenSecurity: {})))
         defer { host.close() }
-        try await host.waitFor { self.has(host, INVITATIONS_READ_HEADING) }
-        XCTAssertTrue(has(host, "Maya Ellison"), "the logins group stays available")
+        // The two reads land in either order; both groups must end up on screen together.
+        try await host.waitFor { self.has(host, INVITATIONS_READ_HEADING) && self.has(host, "Maya Ellison") }
         XCTAssertFalse(has(host, "No pending invitations."))
         RecoveryURLProtocol.route("/family-1/invitations", .init(body: invitations))
         try await host.activate("Try again")
@@ -206,9 +206,11 @@ final class FamilyAccessInventoryTests: XCTestCase {
     }
 
     func testTheDoctorEntryIsForEditorsOnly() async throws {
+        // One view model, settled first: a restore still running would race the screen's own reads.
+        let vm = MainViewModel(repo: fixture.repository, startBackgroundWork: false)
+        try await waitUntil { if case .LoggedIn = vm.auth { return true }; return false }
         for (role, shown) in [("owner", true), ("member", true), ("viewer", false)] {
-            let host = DecimalFormHost(AnyView(SharingScreen(repo: fixture.repository, session: try session(role: role),
-                                                               vm: MainViewModel(repo: fixture.repository, startBackgroundWork: false))))
+            let host = DecimalFormHost(AnyView(SharingScreen(repo: fixture.repository, session: try session(role: role), vm: vm)))
             try await host.waitFor { self.has(host, "Maya Ellison") }
             XCTAssertEqual(host.accessibleObjects.contains { $0.accessibilityLabel == DoctorSharingCopy.ENTRY && $0.accessibilityTraits.contains(.button) }, shown, role)
             host.close()

@@ -268,7 +268,7 @@ final class ConnectionCodeTests: XCTestCase {
             let reads = server.reads
             server.failure = ApiError.http(status: 503, body: #"{"detail":{"code":"security_store_unavailable","message":"Wait before trying again."}}"#, contentType: "application/json", requestId: nil, retryAfterSeconds: nil)
             try await self.confirmCodeAction("Replace code", in: host)
-            try await self.settle { self.elements(host.view).contains { $0.accessibilityLabel == "Wait before trying again." } }
+            try await self.settle { self.elements(host.view).contains { $0.accessibilityLabel == SECURITY_STORE_UNAVAILABLE } }
             XCTAssertTrue(self.elements(host.view).contains { $0.accessibilityLabel == self.issued.code })
             XCTAssertEqual(server.reads, reads)
         }

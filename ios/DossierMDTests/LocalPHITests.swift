@@ -40,8 +40,11 @@ final class LocalPHITests: XCTestCase {
         let source = try String(contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent()
             .deletingLastPathComponent().appendingPathComponent("DossierMD/Data/LocalPHI.swift"), encoding: .utf8)
         XCTAssertTrue(source.contains("try bytes.write(to: file, options: writeOptions)"))
+        // The simulator has no data protection and reports no class, so only a device can answer this.
+        #if !targetEnvironment(simulator)
         let attributes = try FileManager.default.attributesOfItem(atPath: file.path)
         XCTAssertEqual(attributes[.protectionKey] as? FileProtectionType, .complete)
+        #endif
     }
 
     func testAnUnreadableFolderDoesNotStopTheOtherSweeps() throws {

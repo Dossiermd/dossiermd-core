@@ -1,4 +1,5 @@
 import XCTest
+import UIKit
 @testable import DossierMD
 final class RecentAuthTests: XCTestCase {
     func test_recent_auth_refusal_never_becomes_session_rejection() {
@@ -146,6 +147,11 @@ extension RecentAuthTests {
         let api = ApiService(tokens: tokens, session: URLSession(configuration: config), baseURL: { URL(string: "http://localhost/")! })
         let repo = DossierMDRepository(api: api, tokens: tokens)
         let actions: [RecentAuthAction] = [.archive("family", "captured-passphrase", []), .backup("family"), .prepare("family", "archive"), .prepare("family", "backup"), .job("family", "ready-archive"), .job("family", "ready-backup")]
+        // The share sheet needs a window to open from; without one the app deletes the file at once.
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+        window.rootViewController = UIViewController()
+        window.makeKeyAndVisible()
+        defer { window.rootViewController?.dismiss(animated: false); window.isHidden = true }
         let filesBefore = Set((try? FileManager.default.contentsOfDirectory(atPath: LocalPHI.exports.path)) ?? [])
         defer {
             let after = Set((try? FileManager.default.contentsOfDirectory(atPath: LocalPHI.exports.path)) ?? [])
