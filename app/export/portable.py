@@ -34,7 +34,7 @@ import tempfile
 import uuid
 import zipfile
 from dataclasses import dataclass
-from typing import IO, TYPE_CHECKING, Any
+from typing import IO, TYPE_CHECKING, Any, get_args
 
 from pydantic import ValidationError
 from sqlalchemy import select
@@ -119,7 +119,7 @@ from app.models.supplement import (
     SupplementStockEvent,
 )
 from app.models.treatment import TreatmentCycle
-from app.schemas import DoseSchedule, SupplyIn
+from app.schemas import CareProviderRole, DoseSchedule, SupplyIn
 from app.schemas.hubs import HubPayload
 from app.security.boundary import (
     family_cipher_scope,
@@ -132,7 +132,7 @@ from app.security.principal import Principal
 from app.security.rls import grant_session_rls_family
 from app.services.archive_import import InvalidPeriodArchive, UnsupportedArchive
 from app.services.blob_codec import compress_blob, decompress_blob
-from app.services.care_team import provider_record_ids
+from app.services.care_team import provider_payload, provider_record_ids, provider_roles
 from app.services.dose_schedule import derived_frequency, effective_schedule
 from app.services.feature_flags import (
     PolicyAction,
@@ -1340,6 +1340,10 @@ async def _collect(
                     "email": payload.get("email"),
                     "address": payload.get("address"),
                     "notes": payload.get("notes"),
+                    # Who this entry is to the person: a care provider and/or an emergency
+                    # contact, and the contact's relationship ("daughter").
+                    "roles": provider_roles(payload),
+                    "contact_relationship": payload.get("contact_relationship"),
                     # Conditions this provider treats (remapped to fresh ids on import).
                     "record_ids": [str(rid) for rid in provider_links.get(cp.id, [])],
                 }
@@ -1842,6 +1846,20 @@ async def _collect(
         for it in supplement_intakes:
             if it.supplement_id not in kept_sup_ids:
                 continue
+            # The dose taken when it differed from the regimen's (Tier-1); null = as usual.
+            # Without it a re-imported dose counts as a usual one.
+            try:
+                dose = (
+                    cipher.decrypt(
+                        it.dose_ciphertext, context=it.aad_context("dose_ciphertext")
+                    ).decode()
+                    if it.dose_ciphertext
+                    else None
+                )
+            except PrivateSlotUnavailableError:
+                if cipher._dk_private is None:
+                    continue
+                raise
             supplement_intakes_out.append(
                 {
                     "id": str(it.id),
@@ -1850,6 +1868,7 @@ async def _collect(
                     "taken_on": it.taken_on.isoformat(),
                     "taken_at": it.taken_at.isoformat() if it.taken_at else None,
                     "source": it.source,
+                    "dose": dose,
                 }
             )
 
@@ -3638,6 +3657,7 @@ async def apply_portable_import(
     panel_id_map: dict[str, uuid.UUID] = {}
     result_id_map: dict[str, uuid.UUID] = {}
     supplement_id_map: dict[str, uuid.UUID] = {}
+    supplement_private: dict[uuid.UUID, bool] = {}
     routine_id_map: dict[str, uuid.UUID] = {}
 
     # Rows are constructed with pre-assigned uuid4 ids so the AAD (bound to the row id)
@@ -3945,10 +3965,24 @@ async def apply_portable_import(
                 payload_ciphertext=b"",
             )
             session.add(provider)
-            payload = {"name": cp["name"]}
-            for key in ("specialty", "phone", "email", "address", "notes"):
-                if cp.get(key):
-                    payload[key] = cp[key]
+            # An archive written before roles rode it imports as a care provider; a role this
+            # server doesn't know is dropped, and cleared roles stay cleared.
+            roles = (
+                [r for r in cp["roles"] or [] if r in get_args(CareProviderRole)]
+                if "roles" in cp
+                else None
+            )
+            relationship = cp.get("contact_relationship")
+            payload = provider_payload(
+                cp["name"],
+                cp.get("specialty"),
+                cp.get("phone"),
+                cp.get("email"),
+                cp.get("address"),
+                cp.get("notes"),
+                roles=roles,
+                contact_relationship=relationship if isinstance(relationship, str) else None,
+            )
             provider.payload_ciphertext = cipher.encrypt_str(
                 json.dumps(payload),
                 context=provider.aad_context("payload_ciphertext"),
@@ -4376,6 +4410,7 @@ async def apply_portable_import(
                 private=bool(supplement.exclude_from_processing),
             )
             supplement_id_map[sup["id"]] = supplement.id
+            supplement_private[supplement.id] = bool(supplement.exclude_from_processing)
             if supply_ledger or supply_on_hand is not None:
                 supply_rows.append((supplement, supply_ledger, supply_on_hand, unit_now(payload)))
             # A stopped item has no reminders in the live app either (deactivating clears them).
@@ -4471,20 +4506,26 @@ async def apply_portable_import(
             member_id = id_map.get(it["member_id"])
             if supp_id is None or member_id is None:
                 continue
-            session.add(
-                SupplementIntake(
-                    family_id=target_family_id,
-                    supplement_id=supp_id,
-                    member_id=member_id,
-                    taken_on=datetime.date.fromisoformat(it["taken_on"]),
-                    taken_at=(
-                        datetime.datetime.fromisoformat(it["taken_at"])
-                        if it.get("taken_at")
-                        else None
-                    ),
-                    source=it.get("source", "manual"),
-                )
+            intake = SupplementIntake(
+                id=uuid.uuid4(),
+                family_id=target_family_id,
+                supplement_id=supp_id,
+                member_id=member_id,
+                taken_on=datetime.date.fromisoformat(it["taken_on"]),
+                taken_at=(
+                    datetime.datetime.fromisoformat(it["taken_at"]) if it.get("taken_at") else None
+                ),
+                source=it.get("source", "manual"),
             )
+            # The recorded dose, re-encrypted under the new id with its regimen's privacy.
+            dose = it.get("dose")
+            if isinstance(dose, str) and dose.strip():
+                intake.dose_ciphertext = cipher.encrypt(
+                    dose.strip().encode(),
+                    context=intake.aad_context("dose_ciphertext"),
+                    private=supplement_private[supp_id],
+                )
+            session.add(intake)
             counts["supplement_intakes"] += 1
             await _added()
         # The supply ledger, each entry re-encrypted under its NEW id. The re-created doses carry

@@ -60,7 +60,7 @@ final class RecordEditorDraftModeTests: XCTestCase {
                 "\(name) must build its body in one place, its fields' builder"
             )
             XCTAssertTrue(
-                editor.contains("if let onDraft { onDraft(\(value)) } else { onSave(\(value)) }"),
+                editor.contains("if let onDraft { onDraft(\(value)) } else { prepare(\(value)) }"),
                 "\(name) must hand a draft to onDraft, never to the page's write"
             )
             XCTAssertTrue(editor.contains("@State private var fields: \(kind)Fields"), "\(name) holds its fields as one value")
@@ -84,11 +84,11 @@ final class RecordEditorDraftModeTests: XCTestCase {
         XCTAssertTrue(expense.contains("draft: MedicalExpenseCreate? = nil,"))
         XCTAssertTrue(expense.contains("expenseDate = draft?.expense_date ?? existing?.expense_date ?? defaultDate"))
         XCTAssertTrue(
-            expense.contains("amount = numStr(draft?.amount ?? existing?.amount)"),
+            expense.contains("amount = (draft?.amount ?? existing?.amount).map { formatDecimalInput($0) } ?? \"\""),
             "a new expense must open with its amount blank"
         )
-        XCTAssertTrue(expense.contains("return !t.isEmpty && (Double(t) ?? -1.0) >= 0.0"), "a blank amount must block Save")
-        XCTAssertTrue(expense.contains("valid: fields.valid,"))
+        XCTAssertTrue(expense.contains("return !t.isEmpty && (num(t).map { $0 >= 0 } ?? false)"), "a blank amount must block Save")
+        XCTAssertTrue(expense.contains("valid: fields.valid &&"))
     }
 
     /// Draft mode writes nothing. The add dialog hands its body to `onDraft` before any write: no

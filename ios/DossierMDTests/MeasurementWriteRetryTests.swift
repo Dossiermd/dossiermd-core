@@ -372,7 +372,7 @@ final class MeasurementWriteRetryTests: XCTestCase {
 
     @MainActor private func descendant<T: UIView>(_ view: UIView, _ type: T.Type) -> T? {
         if let value = view as? T { return value }
-        return view.subviews.lazy.compactMap { descendant($0, type) }.first
+        return view.subviews.lazy.compactMap { self.descendant($0, type) }.first
     }
 
     @MainActor func testLocalParkingNoticeDoesNotClaimServerRefusalOrOfferRetry() async throws {

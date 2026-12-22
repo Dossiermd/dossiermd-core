@@ -156,7 +156,7 @@ import UIKit
         defer { vault.wipeAll(); tokens.clear(); OfflineState.shared.markOnline(); try? FileManager.default.removeItem(at: directory) }
         let queue = try XCTUnwrap(offlineRepo.offlineQueue())
         for offline in [false, true] {
-            if offline { OfflineState.shared.markOffline() }
+            if offline { OfflineState.shared.markOffline(nil) }
             let host = DecimalFormHost(SleepScreen(repo: offline ? offlineRepo : repo, session: session, preselectMemberId: "m1", openLogger: true))
             defer { host.close() }
             try await host.activate("Just how long")
@@ -297,7 +297,7 @@ import UIKit
         let api = ApiService(tokens: tokens, session: RepoStubURLProtocol.session(), baseURL: { URL(string: "https://fixture.invalid/")! })
         let offlineRepo = DossierMDRepository(api: api, rawApi: api, tokens: tokens, vault: vault)
         defer { vault.wipeAll(); tokens.clear(); DateFormatPrefs.timeZone = previousZone; OfflineState.shared.markOnline(); try? FileManager.default.removeItem(at: directory) }
-        OfflineState.shared.markOffline()
+        OfflineState.shared.markOffline(nil)
         let queue = try XCTUnwrap(offlineRepo.offlineQueue())
         for zone in ["Europe/London", "Asia/Kathmandu"] { for day in ["2026-03-29", "2026-10-25"] {
             DateFormatPrefs.timeZone = zone

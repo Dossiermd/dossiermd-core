@@ -169,8 +169,6 @@ final class RegimenSaveFlowTests: XCTestCase {
                 onDeactivate: {}, onDelete: {},
                 submitState: submit
             )
-            .environment(\.accessibilityContrast, .increased)
-            .environment(\.accessibilityReduceMotion, true)
             .environment(\.dynamicTypeSize, .accessibility5)
             let host = DecimalFormHost(dialog)
             defer { host.close() }
@@ -216,9 +214,7 @@ final class RegimenSaveFlowTests: XCTestCase {
         let submit = RegimenSubmitState()
         var saved = 0
         let host = DecimalFormHost(AddSupplementDialog(repo: repo, familyId: familyId, memberId: "mem-1",
-            kind: "medication", onDismiss: {}, onSaved: { saved += 1 }, submitState: submit)
-            .environment(\.accessibilityContrast, .increased)
-            .environment(\.accessibilityReduceMotion, true))
+            kind: "medication", onDismiss: {}, onSaved: { saved += 1 }, submitState: submit))
         defer { host.close() }
         try await host.activate("Custom")
         try await host.paste("Test medicine", into: host.field("Name"))

@@ -70,7 +70,7 @@ final class SharePasswordsTests: XCTestCase {
             .appendingPathComponent("DossierMD")
         let person = try String(contentsOf: root.appendingPathComponent("Screens/PersonScreen.swift"), encoding: .utf8)
         let shared = String(person[person.range(of: "struct CreatedReportLink: View")!.lowerBound...])
-        XCTAssertTrue(shared.contains("copyShareText(value)"))
+        XCTAssertTrue(shared.contains("copyShareText(value, sensitive: true)"))
         XCTAssertFalse(shared.contains("UIPasteboard"))
         // Person, document and hub shares are ONE DoctorSharingFlow; its show-once result is
         // the shared CreatedReportLink, and neither former owner keeps a second copy.
@@ -90,7 +90,7 @@ final class SharePasswordsTests: XCTestCase {
         let start = try XCTUnwrap(source.range(of: "private struct CreateApiKeyDialog: View"))
         let end = try XCTUnwrap(source.range(of: "/// Small muted status pill", range: start.upperBound..<source.endIndex))
         let dialog = String(source[start.lowerBound..<end.lowerBound])
-        XCTAssertTrue(dialog.contains("copyShareText(token)"))
+        XCTAssertTrue(dialog.contains("copyShareText(token, sensitive: true)"))
         XCTAssertFalse(dialog.contains(".textSelection(.enabled)"))
         XCTAssertFalse(dialog.contains("UIPasteboard"))
     }
@@ -486,7 +486,10 @@ final class SharePasswordsTests: XCTestCase {
         XCTAssertTrue(source.contains(".onChange(of: password) { _, _ in copied = false }"))
         XCTAssertTrue(source.contains("WriteErrorText(message: scheduleRecoveredRecipient(result.recipient))"))
         XCTAssertTrue(source.contains("reportSchedulePaused(s.active, s.password_set) ? \" · paused\""))
-        XCTAssertTrue(source.contains("if let status = s.last_status, !status.isEmpty { MutedText(status) }"), "server status is shown verbatim")
+        // A known status gets its plain sentence (outward-sharing copy or a policy refusal); any
+        // other status is shown verbatim.
+        XCTAssertTrue(source.contains("} else if let status = s.last_status, !status.isEmpty {"), "server status is no longer shown")
+        XCTAssertTrue(source.contains("?? policyDeniedMessage(status) ?? status)"), "server status is shown verbatim")
         XCTAssertFalse(source.contains("Set a password to resume sending this schedule."), "the client does not invent or suppress server status")
         XCTAssertTrue(source.contains(".disabled(writes.createFieldsReadOnly)"))
     }

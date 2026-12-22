@@ -511,11 +511,11 @@ final class OfflineRecoveryTests: XCTestCase {
 @MainActor func waitUntil(
     // 30 s: a sign-in now includes the OPAQUE exchange (key stretching and curve arithmetic on the
     // device) before its first answer. A condition that holds still returns at once.
-    timeout: TimeInterval = 30, file: StaticString = #filePath, line: UInt = #line, _ condition: () -> Bool
+    timeout: TimeInterval = 30, file: StaticString = #filePath, line: UInt = #line, _ condition: @MainActor () -> Bool
 ) async throws {
     let end = Date().addingTimeInterval(timeout)
     while !condition(), Date() < end { try await Task.sleep(nanoseconds: 20_000_000) }
-    XCTAssertTrue(condition(), "Did not reach the expected state within \(timeout) s", file: file, line: line)
+    XCTAssertTrue(condition(), "Did not reach the expected state within \(timeout) s (\(("\(file)" as NSString).lastPathComponent):\(line))", file: file, line: line)
 }
 
 /// A wall clock that only moves when a test moves it — for OfflineState's dwell.

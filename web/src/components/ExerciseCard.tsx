@@ -61,7 +61,7 @@ export function ExerciseCard({ familyId, member }: { familyId: string; member: M
 
   return (
     <Card>
-      <CardHeader className="flex-row items-center justify-between gap-2 space-y-0">
+      <CardHeader className="flex-row flex-wrap items-center justify-between gap-2 space-y-0">
         <CardTitle className="flex items-center gap-2">
           <Dumbbell className="size-4 text-muted-foreground" /> Exercise
         </CardTitle>
