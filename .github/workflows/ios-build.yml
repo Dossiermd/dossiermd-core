@@ -93,7 +93,7 @@ jobs:
           with open(os.environ["GITHUB_OUTPUT"], "a") as output:
               output.write(f"udid={available[0]}\n")
           PY
-      - name: Test record explanations (signing disabled)
+      - name: Test record explanations (ad-hoc signed)
         if: inputs.record_explanation_tests
         working-directory: ios
         env:
@@ -109,7 +109,7 @@ jobs:
             -only-testing:DossierMDTests/RecordExplanationTests \
             -only-testing:DossierMDTests/GuidedRecordExplanationLayoutTests \
             -resultBundlePath RecordExplanationTests.xcresult \
-            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER= \
             2>&1 | tee record-explanation-tests.log | tail -60
           xcrun xcresulttool get test-results summary \
             --path RecordExplanationTests.xcresult > record-explanation-test-summary.json
@@ -127,7 +127,7 @@ jobs:
               raise SystemExit("Record explanation XCTest did not execute any passing tests, or failed")
           print(f"Record explanation XCTest: {passed} passed, {failed} failed, {skipped} skipped; {total} total")
           PY
-      - name: Test TNO crypto twins (signing disabled)
+      - name: Test TNO crypto twins (ad-hoc signed)
         if: inputs.tno_crypto_twin_tests
         working-directory: ios
         env:
@@ -142,7 +142,7 @@ jobs:
             -parallel-testing-enabled NO \
             -only-testing:DossierMDTests/TnoCryptoTwinTests \
             -resultBundlePath TnoCryptoTwinTests.xcresult \
-            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER= \
             2>&1 | tee tno-crypto-twin-tests.log | tail -60
           xcrun xcresulttool get test-results summary \
             --path TnoCryptoTwinTests.xcresult > tno-crypto-twin-test-summary.json

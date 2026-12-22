@@ -1,13 +1,12 @@
 import Foundation
 
 // The consent a new-account form collects. TWIN: web components/AccountAcceptanceFields.tsx
-// (`useAccountAcceptance` + `AccountAcceptanceFields`) ↔ Android ui/AuthScreens.kt (Create account).
+// (`useAccountAcceptance` + `AccountAcceptanceFields`) ↔ Android ui/SignUpScreen.kt `signUpAcceptance`.
 //
 // The app never sends consent the person did not give: the statements and versions come from the
 // live policy (`GET /auth/account-policy`), every box starts unticked, and the request carries the
 // versions that were on screen when the boxes were ticked. There are no constants to fall back to.
-// No screen collects it yet: Create account is refused up front (`MainViewModel.refuseSignup`), and
-// these helpers stay for when the emailed-code sign-up step is built (tracked as an issue).
+// Collected by Screens/SignUpScreen.swift.
 
 /// What the sign-up request sends as `acceptance`: nil until the live policy has loaded AND all
 /// three statements are ticked. `timezone` is the DEVICE zone (the signer's own calendar day),

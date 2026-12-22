@@ -195,7 +195,6 @@ struct ResetHoldBanner: View {
                 passwordEnabled: !ownerCode.busy, passkeyEnabled: !ownerCode.busy,
                 onPassword: { password, _ in
                     cancel {
-                        if let refusal = zeroKnowledgePasswordRefusal() { throw ReauthPasskeyRefusal(message: refusal) }
                         return ResetHoldCancelRequest(current_password: password)
                     }
                 },
