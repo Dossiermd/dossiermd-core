@@ -17,7 +17,7 @@ import uuid
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 import app.db as db
 from app.models.audit import AuditAction, AuditLog
@@ -483,6 +483,23 @@ async def test_two_chains_of_one_grant_refresh_independently(client, store, conn
                 first = reply.json()
             else:
                 second = reply.json()
+
+
+async def test_tokens_from_before_chains_split_on_their_first_refresh(client, store, connector_on):
+    from tests.test_mcp_tokens import _live
+
+    reg, fid = await _account(client, "oauth-old-chains@example.com")
+    client_id, first, second = await _two_chains(client, reg["access_token"], fid)
+    async with db.SessionLocal() as session:
+        await session.execute(update(McpToken).values(chain_id=None))
+        await session.commit()
+
+    one = (await _refresh(client, client_id, first["refresh_token"])).json()
+    two = (await _refresh(client, client_id, second["refresh_token"])).json()
+    assert not await _live(first["access_token"]) and not await _live(second["access_token"])
+    assert await _live(one["access_token"]) and await _live(two["access_token"])
+    assert (await _refresh(client, client_id, one["refresh_token"])).status_code == 200
+    assert await _live(two["access_token"])
 
 
 @pytest.mark.parametrize("how", ["reuse", "revoke"])

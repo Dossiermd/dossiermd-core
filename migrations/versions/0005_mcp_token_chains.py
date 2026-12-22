@@ -2,7 +2,7 @@
 
 Each AI-assistant sign-in starts its own refresh chain, and its access and refresh tokens carry
 the chain's id, so a refresh ends only the access tokens of its own chain. Tokens issued before
-this have no chain id: each grant's older tokens stay together as one chain.
+this have no chain id; the first refresh of each starts one.
 
 Revision ID: 0005_mcp_token_chains
 Revises: 0004_connector_deletions

@@ -291,7 +291,7 @@ async def issue_pair(
     session: AsyncSession,
     grant: McpGrant,
     *,
-    chain_id: uuid.UUID | None,
+    chain_id: uuid.UUID,
     now: datetime,
     dk_standard: bytes | bytearray | None = None,
     priv_vault_seed: bytes | bytearray | None = None,

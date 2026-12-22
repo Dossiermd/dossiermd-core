@@ -604,7 +604,8 @@ async def refresh(
         access, replacement, refresh_raw = await tokens.issue_pair(
             session,
             grant,
-            chain_id=row.chain_id,
+            # A token issued before chains were stored has none; its replacement starts one.
+            chain_id=row.chain_id or uuid.uuid4(),
             now=now,
             dk_standard=dk_std,
             priv_vault_seed=pv_seed,
