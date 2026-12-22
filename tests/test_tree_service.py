@@ -10,7 +10,7 @@ import pytest
 
 from app.models.relationship import MemberRelationship, RelationType
 from app.services.family_tree import RelEdge
-from app.services.tree import closure_parent_edges, compute_tree
+from app.services.tree import closure_parent_edges, compute_tree, shared_parent_edges
 
 
 def _rel(frm: uuid.UUID, to: uuid.UUID, t: RelationType, half: bool = False) -> MemberRelationship:
@@ -45,6 +45,59 @@ def test_closure_excludes_half_siblings():
         _rel(a, b, RelationType.sibling, half=True),  # half sibling
     ]
     assert closure_parent_edges(rels) == []
+
+
+def test_closure_never_guesses_that_children_of_one_parent_are_full_siblings():
+    """Two children of one father with different mothers each got the other's mother."""
+    dad, mum1, mum2, kid1, kid2, kid3 = (uuid.uuid4() for _ in range(6))
+    P = RelationType.parent
+    rels = [
+        _rel(dad, kid1, P),
+        _rel(mum1, kid1, P),
+        _rel(dad, kid2, P),
+        _rel(mum2, kid2, P),
+        _rel(dad, kid3, P),  # mother not recorded: still not a reason to name one
+    ]
+    assert closure_parent_edges(rels) == []
+
+
+def test_closure_reaches_siblings_of_siblings_but_not_a_contradictory_group():
+    dad, mum, other, a, b, c = (uuid.uuid4() for _ in range(6))
+    P, S = RelationType.parent, RelationType.sibling
+    rels = [_rel(a, b, S), _rel(b, c, S), _rel(dad, a, P), _rel(mum, c, P)]
+    assert set(closure_parent_edges(rels)) == {(mum, a), (dad, b), (mum, b), (dad, c)}
+    # Three recorded parents: these can't all be full siblings, so nothing is copied.
+    assert closure_parent_edges([*rels, _rel(other, b, P)]) == []
+
+
+def _reach(existing, parent, child):
+    return set(
+        shared_parent_edges(
+            existing, new_from=parent, new_to=child, relation_type=RelationType.parent
+        )
+    )
+
+
+def test_a_new_parent_reaches_siblings_unless_the_family_recorded_otherwise():
+    dad, mum1, mum2, kid1, kid2 = (uuid.uuid4() for _ in range(5))
+    P, S = RelationType.parent, RelationType.sibling
+    shared_dad = [_rel(dad, kid1, P), _rel(dad, kid2, P)]
+    assert _reach(shared_dad, mum1, kid1) == {(mum1, kid2)}
+    # kid1 already has two parents, so kid2's mother isn't kid1's.
+    assert _reach([*shared_dad, _rel(mum1, kid1, P)], mum2, kid2) == set()
+    # A recorded half-sibling is not a full one just because they share a parent.
+    assert _reach([*shared_dad, _rel(kid1, kid2, S, half=True)], mum1, kid1) == set()
+    # Already the step-parent of the sibling: a second edge for the pair would collide.
+    step = _rel(mum1, kid2, P)
+    step.biological = False
+    assert _reach([*shared_dad, step], mum1, kid1) == set()
+
+
+def test_a_new_full_sibling_never_gets_a_third_parent():
+    dad, mum1, mum2, a, b = (uuid.uuid4() for _ in range(5))
+    P = RelationType.parent
+    rels = [_rel(dad, a, P), _rel(mum1, a, P), _rel(dad, b, P), _rel(mum2, b, P)]
+    assert shared_parent_edges(rels, new_from=a, new_to=b, relation_type=RelationType.sibling) == []
 
 
 def test_clinical_degrees():

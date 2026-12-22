@@ -10,6 +10,7 @@ import {
   relationshipChoiceReady,
   relationshipPreview,
   sharedParentLinks,
+  siblingIdsOf,
   UNSELECTED_RELATIONSHIP,
   type RelationOption,
 } from "@/lib/relationships";
@@ -36,6 +37,23 @@ const edge = (
 });
 
 const ids = (rels: Relationship[]) => rels.map((r) => r.id);
+
+// The "Also a parent of …" preview must name exactly who the server will touch
+// (tests/test_tree_service.py pins the same cases on shared_parent_edges).
+describe("siblingIdsOf", () => {
+  const sharedDad = [edge("1", "dad", "kid1", "parent"), edge("2", "dad", "kid2", "parent")];
+
+  it("names a sibling through one shared parent and a recorded full sibling", () => {
+    expect(siblingIdsOf(sharedDad, "kid1")).toEqual(["kid2"]);
+    expect(siblingIdsOf([edge("1", "a", "b", "sibling")], "b")).toEqual(["a"]);
+  });
+
+  it("leaves out a recorded half-sibling, an adoptive one and anyone with two parents", () => {
+    expect(siblingIdsOf([...sharedDad, edge("3", "kid1", "kid2", "sibling", { half: true })], "kid1")).toEqual([]);
+    expect(siblingIdsOf([edge("1", "a", "b", "sibling", { biological: false })], "a")).toEqual([]);
+    expect(siblingIdsOf([...sharedDad, edge("3", "mum1", "kid1", "parent")], "kid2")).toEqual([]);
+  });
+});
 
 describe("sharedParentLinks", () => {
   it("is empty when the two people have no parent in common", () => {

@@ -103,16 +103,20 @@ export function parentIdsOf(rels: Relationship[], memberId: string): string[] {
 }
 
 /**
- * Ids of a member's siblings — explicit sibling edges plus implicit ones (anyone
- * sharing a parent). Mirrors the backend's parent→sibling inference so the
- * "shared parents" prompt previews exactly who the change will touch.
+ * Ids of the siblings a new parent of `memberId` also reaches: explicit sibling edges plus
+ * implicit ones (anyone sharing a parent), never a recorded half-sibling or someone who
+ * already has two parents. Mirrors the backend's `shared_parent_edges` so the "shared
+ * parents" prompt previews exactly who the change will touch.
  */
-export function siblingIdsOf(rels: Relationship[], memberId: string): string[] {
+export function siblingIdsOf(all: Relationship[], memberId: string): string[] {
+  const rels = all.filter((r) => r.biological !== false);
   const out = new Set<string>();
+  const half = new Set<string>();
   for (const r of rels) {
     if (r.relation_type === "sibling") {
-      if (r.from_member_id === memberId) out.add(r.to_member_id);
-      else if (r.to_member_id === memberId) out.add(r.from_member_id);
+      const ids = r.half ? half : out;
+      if (r.from_member_id === memberId) ids.add(r.to_member_id);
+      else if (r.to_member_id === memberId) ids.add(r.from_member_id);
     }
   }
   const myParents = new Set(parentIdsOf(rels, memberId));
@@ -121,7 +125,7 @@ export function siblingIdsOf(rels: Relationship[], memberId: string): string[] {
       out.add(r.to_member_id);
     }
   }
-  return [...out];
+  return [...out].filter((id) => !half.has(id) && parentIdsOf(rels, id).length < 2);
 }
 
 /**

@@ -128,6 +128,9 @@ def _adjacency(
     return genetic, display
 
 
+MAX_BLOOD_PARENTS = 2
+
+
 def shared_parent_edges(
     relationships: Iterable[MemberRelationship],
     *,
@@ -147,6 +150,12 @@ def shared_parent_edges(
     * a new **parent** edge ``(p, c)`` (``new_from`` is the parent ``p``) makes
       ``p`` a parent of every **full** sibling of ``c`` — explicit (non-half), or
       implicit via a shared parent — so a parent added later reaches them too.
+      An implicit sibling is a guess (they may share only that one parent), which is
+      why the person adding the parent can turn it off (``link_shared_parents``).
+
+    What the family has recorded beats the guess: nobody is given a third blood
+    parent, and a pair recorded as half-siblings is never treated as full because
+    they also share a parent.
 
     Half-/step-siblings are excluded both ways: a half ``new`` edge
     (``new_is_half``) produces nothing, and a stored ``MemberRelationship.half``
@@ -173,39 +182,39 @@ def shared_parent_edges(
     parents_of: dict[uuid.UUID, set[uuid.UUID]] = defaultdict(set)
     children_of: dict[uuid.UUID, set[uuid.UUID]] = defaultdict(set)
     full_siblings: dict[uuid.UUID, set[uuid.UUID]] = defaultdict(set)
+    recorded_half: dict[uuid.UUID, set[uuid.UUID]] = defaultdict(set)
+    linked: set[tuple[uuid.UUID, uuid.UUID]] = set()  # every parent edge, blood or not
     for r in relationships:
+        if r.relation_type == RelationType.parent:
+            linked.add((r.from_member_id, r.to_member_id))
         if not _bio(r):
             continue
         if r.relation_type == RelationType.parent:
             children_of[r.from_member_id].add(r.to_member_id)
             parents_of[r.to_member_id].add(r.from_member_id)
-        elif r.relation_type == RelationType.sibling and not r.half:
-            full_siblings[r.from_member_id].add(r.to_member_id)
-            full_siblings[r.to_member_id].add(r.from_member_id)
+        elif r.relation_type == RelationType.sibling:
+            sideways = recorded_half if r.half else full_siblings
+            sideways[r.from_member_id].add(r.to_member_id)
+            sideways[r.to_member_id].add(r.from_member_id)
     for kids in children_of.values():  # implicit full siblings: shared parent
         for a, b in combinations(kids, 2):
             full_siblings[a].add(b)
             full_siblings[b].add(a)
 
     out: list[tuple[uuid.UUID, uuid.UUID]] = []
-    seen: set[tuple[uuid.UUID, uuid.UUID]] = set()
 
-    def emit(parent: uuid.UUID, child: uuid.UUID) -> None:
-        if parent == child or child in children_of.get(parent, set()):
-            return  # self-edge or the parent edge already exists
-        if (parent, child) in seen:
-            return
-        seen.add((parent, child))
-        out.append((parent, child))
+    def share(parents: set[uuid.UUID], child: uuid.UUID) -> None:
+        known = parents_of.get(child, set())
+        if child in parents or len(known | parents) > MAX_BLOOD_PARENTS:
+            return  # a self-edge, or the two aren't full siblings after all
+        out.extend((p, child) for p in parents if (p, child) not in linked)
 
     if relation_type == RelationType.sibling:
-        for p in parents_of.get(new_from, set()):
-            emit(p, new_to)
-        for p in parents_of.get(new_to, set()):
-            emit(p, new_from)
+        share(parents_of.get(new_from, set()), new_to)
+        share(parents_of.get(new_to, set()), new_from)
     elif relation_type == RelationType.parent:
-        for sib in full_siblings.get(new_to, set()):
-            emit(new_from, sib)
+        for sib in full_siblings.get(new_to, set()) - recorded_half.get(new_to, set()):
+            share({new_from}, sib)
     return out
 
 
@@ -367,39 +376,42 @@ class ParentEdge:
 def closure_parent_edges(
     relationships: Iterable[MemberRelationship],
 ) -> list[tuple[uuid.UUID, uuid.UUID]]:
-    """All shared-parent edges *missing* from a unit's relationships — the fixed point
-    of :func:`shared_parent_edges` applied to every existing sibling/parent edge.
+    """The parent edges *missing* between people RECORDED as full siblings, for data that
+    bypassed :func:`shared_parent_edges` (direct seeds, imports).
 
-    Used to repair data that bypassed :func:`shared_parent_edges` (direct seeds,
-    imports) and to keep imports consistent, so full siblings always sit under the
-    same parents in the tree (matching what live edits already produce). Pure: returns
-    ``(parent_id, child_id)`` pairs not already present; the caller persists them.
+    Nobody is there to ask, so unlike a live edit this never guesses: children who only
+    share a parent may be half-siblings, and stay as they are. Siblings of siblings count.
+    A group whose recorded parents number more than two can't all be full siblings, so it is
+    left alone. Pure: returns ``(parent_id, child_id)`` pairs not already present; the caller
+    persists them.
     """
-    rels: list = list(relationships)
-    existing = {
-        (r.from_member_id, r.to_member_id) for r in rels if r.relation_type == RelationType.parent
-    }
+    parents_of: dict[uuid.UUID, set[uuid.UUID]] = defaultdict(set)
+    full_siblings: dict[uuid.UUID, set[uuid.UUID]] = defaultdict(set)
+    existing: set[tuple[uuid.UUID, uuid.UUID]] = set()
+    for r in relationships:
+        if r.relation_type == RelationType.parent:
+            existing.add((r.from_member_id, r.to_member_id))
+            if _bio(r):
+                parents_of[r.to_member_id].add(r.from_member_id)
+        elif r.relation_type == RelationType.sibling and _bio(r) and not r.half:
+            full_siblings[r.from_member_id].add(r.to_member_id)
+            full_siblings[r.to_member_id].add(r.from_member_id)
+
     added: list[tuple[uuid.UUID, uuid.UUID]] = []
-    changed = True
-    while changed:
-        changed = False
-        for r in [
-            x for x in rels if x.relation_type in (RelationType.sibling, RelationType.parent)
-        ]:
-            others = [x for x in rels if x is not r]
-            for parent_id, child_id in shared_parent_edges(
-                others,
-                new_from=r.from_member_id,
-                new_to=r.to_member_id,
-                relation_type=r.relation_type,
-                new_is_half=bool(getattr(r, "half", False)),
-                new_is_biological=_bio(r),
-            ):
-                if (parent_id, child_id) not in existing:
-                    existing.add((parent_id, child_id))
-                    added.append((parent_id, child_id))
-                    rels.append(ParentEdge(parent_id, child_id))
-                    changed = True
+    done: set[uuid.UUID] = set()
+    for start in list(full_siblings):
+        if start in done:
+            continue
+        group = _reachable(start, full_siblings)
+        done |= group
+        parents = {p for child in group for p in parents_of.get(child, ())}
+        if len(parents) <= MAX_BLOOD_PARENTS:
+            added += [
+                (p, child)
+                for child in group
+                for p in parents
+                if p != child and (p, child) not in existing
+            ]
     return added
 
 
