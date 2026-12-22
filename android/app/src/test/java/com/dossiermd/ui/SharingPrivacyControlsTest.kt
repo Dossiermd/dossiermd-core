@@ -10,6 +10,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import com.dossiermd.data.UsageOut
+import com.dossiermd.ui.design.sectionReadError
 import com.google.gson.Gson
 import org.junit.After
 import org.junit.Assert.assertEquals

@@ -9,6 +9,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
@@ -120,6 +121,8 @@ class ConnectionsScreenTest {
         compose.awaitText("Nguyen household")
         compose.onNodeWithText("People and access").performScrollTo().performClick()
         compose.settleFakeApi()
+        compose.onNodeWithText("Manage links").performScrollTo().performClick()
+        compose.settleFakeApi()
     }
 
     private val linkNotice = connectionScopeText(ConnectionScopeStage.LINK, "Nguyen household")
@@ -128,7 +131,8 @@ class ConnectionsScreenTest {
         api.on("links/l1/confirm", "{}")
         openLinks("""[{"id":"l1","connection_id":"c1","status":"pending","a_family_id":"fam-2","a_member_id":"x1","a_member_name":"Linh Nguyen","b_family_id":"$FAMILY_ID","suggested_member_id":"mem-1"}]""")
         fun writes() = api.requestBodies.filter { it.first == "POST" }
-        compose.onNodeWithText("Maya Ellison").performScrollTo().performClick()
+        // The first is the incoming proposal's chip; the propose form below lists the same people.
+        compose.onAllNodesWithText("Maya Ellison").onFirst().performScrollTo().performClick()
         compose.waitForIdle()
         Assert.assertEquals("picking a person writes nothing", emptyList<Any>(), writes())
         compose.onNodeWithText("Confirm").performScrollTo().performClick()
