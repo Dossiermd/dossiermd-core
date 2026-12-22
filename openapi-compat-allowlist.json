@@ -106,6 +106,116 @@
       "change": "request-constraint-tightened POST /families/{family_id}/voice-intent/apply-batch body.actions[].dose_amount exclusiveMinimum none->0.0",
       "reason": "The same rule for a dose logged by voice. A released app sends zero or less only when the person confirms such an amount; it now gets a 422 and nothing is stored.",
       "added": "2026-12-22"
+    },
+    {
+      "change": "operation-removed POST /auth/email/verify-link",
+      "reason": "It only answered a fixed 410. Released clients open links through POST /capabilities/open.",
+      "added": "2026-12-22"
+    },
+    {
+      "change": "operation-removed POST /auth/email/verify-link/",
+      "reason": "It only answered a fixed 410. Released clients open links through POST /capabilities/open.",
+      "added": "2026-12-22"
+    },
+    {
+      "change": "operation-removed POST /inbound/confirm-sender",
+      "reason": "It only answered a fixed 410. Released clients open links through POST /capabilities/open.",
+      "added": "2026-12-22"
+    },
+    {
+      "change": "operation-removed POST /inbound/confirm-sender/",
+      "reason": "It only answered a fixed 410. Released clients open links through POST /capabilities/open.",
+      "added": "2026-12-22"
+    },
+    {
+      "change": "operation-removed POST /invitations/accept",
+      "reason": "It only answered a fixed 410. Released clients open links through POST /capabilities/open.",
+      "added": "2026-12-22"
+    },
+    {
+      "change": "operation-removed POST /invitations/accept/",
+      "reason": "It only answered a fixed 410. Released clients open links through POST /capabilities/open.",
+      "added": "2026-12-22"
+    },
+    {
+      "change": "operation-removed GET /invitations/lookup",
+      "reason": "It only answered a fixed 410. Released clients open links through POST /capabilities/open.",
+      "added": "2026-12-22"
+    },
+    {
+      "change": "operation-removed GET /invitations/lookup/",
+      "reason": "It only answered a fixed 410. Released clients open links through POST /capabilities/open.",
+      "added": "2026-12-22"
+    },
+    {
+      "change": "operation-removed GET /shared/intake/{token}",
+      "reason": "It only answered a fixed 410. Released clients open links through POST /capabilities/open.",
+      "added": "2026-12-22"
+    },
+    {
+      "change": "operation-removed POST /shared/intake/{token}",
+      "reason": "It only answered a fixed 410. Released clients open links through POST /capabilities/open.",
+      "added": "2026-12-22"
+    },
+    {
+      "change": "operation-removed GET /shared/intake/{token}/",
+      "reason": "It only answered a fixed 410. Released clients open links through POST /capabilities/open.",
+      "added": "2026-12-22"
+    },
+    {
+      "change": "operation-removed POST /shared/intake/{token}/",
+      "reason": "It only answered a fixed 410. Released clients open links through POST /capabilities/open.",
+      "added": "2026-12-22"
+    },
+    {
+      "change": "operation-removed GET /shared/intake/{token}/meta",
+      "reason": "It only answered a fixed 410. Released clients open links through POST /capabilities/open.",
+      "added": "2026-12-22"
+    },
+    {
+      "change": "operation-removed GET /shared/intake/{token}/meta/",
+      "reason": "It only answered a fixed 410. Released clients open links through POST /capabilities/open.",
+      "added": "2026-12-22"
+    },
+    {
+      "change": "operation-removed GET /shared/report/{token}",
+      "reason": "It only answered a fixed 410. Released clients open links through POST /capabilities/open.",
+      "added": "2026-12-22"
+    },
+    {
+      "change": "operation-removed GET /shared/report/{token}/",
+      "reason": "It only answered a fixed 410. Released clients open links through POST /capabilities/open.",
+      "added": "2026-12-22"
+    },
+    {
+      "change": "operation-removed GET /shared/report/{token}/meta",
+      "reason": "It only answered a fixed 410. Released clients open links through POST /capabilities/open.",
+      "added": "2026-12-22"
+    },
+    {
+      "change": "operation-removed GET /shared/report/{token}/meta/",
+      "reason": "It only answered a fixed 410. Released clients open links through POST /capabilities/open.",
+      "added": "2026-12-22"
+    },
+    {
+      "change": "operation-removed GET /shared/{token}",
+      "reason": "It only answered a fixed 410. Released clients open links through POST /capabilities/open.",
+      "added": "2026-12-22"
+    },
+    {
+      "change": "operation-removed GET /shared/{token}/",
+      "reason": "It only answered a fixed 410. Released clients open links through POST /capabilities/open.",
+      "added": "2026-12-22"
+    },
+    {
+      "change": "operation-removed GET /shared/{token}/meta",
+      "reason": "It only answered a fixed 410. Released clients open links through POST /capabilities/open.",
+      "added": "2026-12-22"
+    },
+    {
+      "change": "operation-removed GET /shared/{token}/meta/",
+      "reason": "It only answered a fixed 410. Released clients open links through POST /capabilities/open.",
+      "added": "2026-12-22"
     }
   ]
 }

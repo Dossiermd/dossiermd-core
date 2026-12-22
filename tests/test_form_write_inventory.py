@@ -153,8 +153,7 @@ def test_adopted_kinds_use_registered_receipts(include_deferred):
         kind = op["kind"]
         if kind == "intake_public":
             assert op["receiptScope"] == "link"
-            # The legacy token route and its handle twin share one receipt scope.
-            assert op["path"] in {"/shared/intake/{token}", "/capabilities/intake/submit"}
+            assert op["path"] == "/capabilities/intake/submit"
             assert any(
                 s["platform"] == "web" and s["adapter"] == "submitSharedIntake" and s["testCaseId"]
                 for s in manifest["sites"]

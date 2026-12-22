@@ -16,7 +16,6 @@ from sqlalchemy.orm import Session
 
 import app.db as db
 from app import deps
-from app.api.legacy_capabilities import retired_operation
 from app.config import get_settings
 from app.deps import ApiCaller, CurrentUser
 from app.main import app
@@ -31,7 +30,6 @@ from app.security.tokens import InvalidTokenBindingError, create_token, decode_t
 from app.services.ratelimit import ClientIdentity
 from app.services.secops import SignalKind, collector, flusher, pseudonym
 from app.services.security_alerts import touch_device_on_refresh
-from tests.edition import hosted
 from tests.secops_helpers import events
 from tests.test_api_v1 import _auth, _ctx, _FakeAsyncRedis, _mint
 
@@ -733,22 +731,12 @@ async def test_every_family_route_tells_the_detector(client, secops_on, monkeypa
     emitted = _spy_on_emit(monkeypatch)
     counts: dict[tuple[str, str], int] = {}
     statuses: dict[tuple[str, str], int] = {}
-    retired: dict[tuple[str, str], tuple[int, str]] = {}
     for method, path in _family_operations():
         url, args = _request_for(method, path, family_id)
         emitted.clear()
         reply = await client.request(method, url, headers=_auth(outsider), **args)
-        if retired_operation(method, path):
-            # A retired link route answers its fixed 410 before any family read, so
-            # it has no family refusal to report.
-            retired[method, path] = (reply.status_code, reply.json()["detail"]["code"])
-            assert SignalKind.ACCESS_FOREIGN_FAMILY not in emitted
-            continue
         statuses[method, path] = reply.status_code
         counts[method, path] = emitted.count(SignalKind.ACCESS_FOREIGN_FAMILY)
-
-    # The retired link routes are hosted operations; the core has none.
-    assert set(retired.values()) == ({(410, "legacy_link_retired")} if hosted() else set())
 
     # A 422 never reached the refusal, so its silence would prove nothing.
     assert {op: code for op, code in statuses.items() if code not in (403, 404)} == {}

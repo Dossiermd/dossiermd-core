@@ -329,8 +329,8 @@ class SigninLinkRequest(BaseModel):
 
 
 class SigninLinkExchangeRequest(BaseModel):
-    """The pasted sign-in code. The mailed raw ``token`` here is retired (410); a mailed
-    link opens through ``POST /capabilities/open`` and ``/capabilities/signin/exchange``."""
+    """The pasted sign-in code. A mailed link opens through ``POST /capabilities/open``
+    and ``/capabilities/signin/exchange``."""
 
     email: NormalizedEmail
     code: str = Field(min_length=1, max_length=64, repr=False)
@@ -1846,8 +1846,7 @@ class InvitationOut(BaseModel):
 
 
 class InvitationAcceptStartRequest(BaseModel):
-    """Empty: the X-Capability-Handle header carries the opened invitation offer (the raw
-    body ``token`` is retired)."""
+    """Empty: the X-Capability-Handle header carries the opened invitation offer."""
 
 
 class InvitationProofSentOut(VerificationSentOut):
@@ -1857,8 +1856,7 @@ class InvitationProofSentOut(VerificationSentOut):
 class InvitationVerifyRequest(BaseModel):
     """The X-Capability-Handle header names the offer. An offer handle needs the body's
     challenge and emailed code; a proof handle supplies both, so only the password (and an
-    optional matching ``challenge_id`` hint) remains. The raw body ``invite_token`` and
-    link ``proof_token`` are retired (410)."""
+    optional matching ``challenge_id`` hint) remains."""
 
     challenge_id: uuid.UUID | None = None
     password: str = Field(min_length=12, max_length=1024)
@@ -1889,7 +1887,7 @@ class InvitationVerifiedOut(
 
 class RegisterAndAcceptRequest(BaseModel):
     """Create a brand-new login from an emailed invite link and join in one step. The
-    X-Capability-Handle header carries the opened offer (the body ``token`` is retired)."""
+    X-Capability-Handle header carries the opened offer."""
 
     password: str = Field(
         description="12 to 256 Unicode code points; at most 1,024 UTF-8 bytes.",
@@ -1908,7 +1906,7 @@ class RegisterAndGraduateRequest(BaseModel):
     """Create a brand-new login from a *graduation* invite link and move the named person
     out into their own family in one step. The name always comes from the person record,
     so there is nothing else to supply. The X-Capability-Handle header carries the opened
-    offer (the body ``token`` is retired)."""
+    offer."""
 
     password: str = Field(
         description="12 to 256 Unicode code points; at most 1,024 UTF-8 bytes.",
@@ -2058,8 +2056,7 @@ class CapabilitySigninExchangeRequest(BaseModel):
 
 class CapabilityInvitationAcceptRequest(BaseModel):
     """An offer handle needs the challenge and the emailed code; a proof handle supplies
-    both (an optional ``challenge_id`` hint must match it). The raw body link
-    ``proof_token`` is retired (410)."""
+    both (an optional ``challenge_id`` hint must match it)."""
 
     model_config = ConfigDict(extra="forbid")
     challenge_id: uuid.UUID | None = None

@@ -860,28 +860,6 @@
     },
     {
       "platform": "backend",
-      "file": "app/api/auth_email.py",
-      "adapter": "verify_link",
-      "method": "POST",
-      "path": "/auth/email/verify-link",
-      "mode": "protocol",
-      "kind": null,
-      "reason": "X-capability: retired link format, fixed 410 legacy_link_retired",
-      "receiptScope": null
-    },
-    {
-      "platform": "backend",
-      "file": "app/api/auth_email.py",
-      "adapter": "verify_link",
-      "method": "POST",
-      "path": "/auth/email/verify-link/",
-      "mode": "protocol",
-      "kind": null,
-      "reason": "X-capability: retired link format, fixed 410 legacy_link_retired",
-      "receiptScope": null
-    },
-    {
-      "platform": "backend",
       "file": "app/api/breakglass.py",
       "adapter": "create_grant",
       "method": "POST",
@@ -1575,28 +1553,6 @@
     },
     {
       "platform": "backend",
-      "file": "app/api/inbound_senders.py",
-      "adapter": "confirm_trusted_sender",
-      "method": "POST",
-      "path": "/inbound/confirm-sender",
-      "mode": "protocol",
-      "kind": null,
-      "reason": "X-capability: retired link format, fixed 410 legacy_link_retired",
-      "receiptScope": null
-    },
-    {
-      "platform": "backend",
-      "file": "app/api/inbound_senders.py",
-      "adapter": "confirm_trusted_sender",
-      "method": "POST",
-      "path": "/inbound/confirm-sender/",
-      "mode": "protocol",
-      "kind": null,
-      "reason": "X-capability: retired link format, fixed 410 legacy_link_retired",
-      "receiptScope": null
-    },
-    {
-      "platform": "backend",
       "file": "app/api/inbound_webhook.py",
       "adapter": "postmark_inbound",
       "method": "POST",
@@ -2147,28 +2103,6 @@
     },
     {
       "platform": "backend",
-      "file": "app/api/public.py",
-      "adapter": "submit_shared_intake",
-      "method": "POST",
-      "path": "/shared/intake/{token}",
-      "mode": "protocol",
-      "kind": null,
-      "reason": "X-capability: retired link format, fixed 410 legacy_link_retired",
-      "receiptScope": null
-    },
-    {
-      "platform": "backend",
-      "file": "app/api/public.py",
-      "adapter": "submit_shared_intake",
-      "method": "POST",
-      "path": "/shared/intake/{token}/",
-      "mode": "protocol",
-      "kind": null,
-      "reason": "X-capability: retired link format, fixed 410 legacy_link_retired",
-      "receiptScope": null
-    },
-    {
-      "platform": "backend",
       "file": "app/api/record_explanations.py",
       "adapter": "create",
       "method": "POST",
@@ -2539,28 +2473,6 @@
       "mode": "protocol",
       "kind": null,
       "reason": "X-membership",
-      "receiptScope": null
-    },
-    {
-      "platform": "backend",
-      "file": "app/api/units.py",
-      "adapter": "accept_invitation",
-      "method": "POST",
-      "path": "/invitations/accept",
-      "mode": "protocol",
-      "kind": null,
-      "reason": "X-capability: retired link format, fixed 410 legacy_link_retired",
-      "receiptScope": null
-    },
-    {
-      "platform": "backend",
-      "file": "app/api/units.py",
-      "adapter": "accept_invitation",
-      "method": "POST",
-      "path": "/invitations/accept/",
-      "mode": "protocol",
-      "kind": null,
-      "reason": "X-capability: retired link format, fixed 410 legacy_link_retired",
       "receiptScope": null
     },
     {

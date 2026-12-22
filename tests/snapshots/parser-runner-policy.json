@@ -79,8 +79,7 @@
         "overlap_reasons": [],
         "payload_bounds": [],
         "realm": "service",
-        "session_adapter": null,
-        "terminal_refusal": null
+        "session_adapter": null
       }
     },
     {
@@ -201,8 +200,7 @@
           }
         ],
         "realm": "service",
-        "session_adapter": null,
-        "terminal_refusal": null
+        "session_adapter": null
       }
     },
     {
@@ -309,8 +307,7 @@
           }
         ],
         "realm": "service",
-        "session_adapter": null,
-        "terminal_refusal": null
+        "session_adapter": null
       }
     }
   ],

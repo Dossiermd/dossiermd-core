@@ -1735,13 +1735,6 @@ def test_measurement_reference_sealed_input_amendment():
     stock = "/families/{family_id}/supplements/{supplement_id}/stock"
     supply_operations = {("GET", stock), ("POST", stock), ("DELETE", stock + "/{event_id}")}
     assert supply_operations <= reviewed_keys
-    # Each retired capability operation also answers on its explicit trailing-slash
-    # alias, so Starlette never 307s an old token into Location.
-    from tests.capability_retirement_cases import RETIRED_TEMPLATES
-
-    retired_aliases = {(m, path) for m, path in RETIRED_TEMPLATES if path.endswith("/")}
-    assert len(retired_aliases) == (16 if hosted() else 11)  # 5 retired hosted aliases
-    assert retired_aliases <= reviewed_keys
     tno_auth_operations = {
         ("GET", "/auth/vault-epoch"),
         ("POST", "/auth/opaque/register/start"),
@@ -1800,6 +1793,17 @@ def test_measurement_reference_sealed_input_amendment():
         ("DELETE", family + "/daily-checkins/{checkin_id}"),
         ("POST", "/admin/measurement-compaction/run"),
         ("POST", "/admin/reindex"),
+        ("GET", "/invitations/lookup"),
+        ("POST", "/invitations/accept"),
+        ("POST", "/auth/email/verify-link"),
+        ("POST", "/inbound/confirm-sender"),
+        ("GET", "/shared/report/{token}"),
+        ("GET", "/shared/report/{token}/meta"),
+        ("GET", "/shared/intake/{token}"),
+        ("GET", "/shared/intake/{token}/meta"),
+        ("POST", "/shared/intake/{token}"),
+        ("GET", "/shared/{token}"),
+        ("GET", "/shared/{token}/meta"),
     }
     assert not retired_operations & reviewed_keys
     # A restored family's one-time claim link: the start closed-admitted, the finish under the
@@ -1832,7 +1836,6 @@ def test_measurement_reference_sealed_input_amendment():
         + len(takeover_operations)
         + len(intake_operations)
         + len(supply_operations)
-        + len(retired_aliases)
         + len(tno_auth_operations)
         + len(outward_operations)
         + len(client_policy_operations)

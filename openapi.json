@@ -3992,7 +3992,7 @@
       },
       "CapabilityInvitationAcceptRequest": {
         "additionalProperties": false,
-        "description": "An offer handle needs the challenge and the emailed code; a proof handle supplies\nboth (an optional ``challenge_id`` hint must match it). The raw body link\n``proof_token`` is retired (410).",
+        "description": "An offer handle needs the challenge and the emailed code; a proof handle supplies\nboth (an optional ``challenge_id`` hint must match it).",
         "properties": {
           "challenge_id": {
             "anyOf": [
@@ -20856,7 +20856,7 @@
         "type": "object"
       },
       "InvitationAcceptStartRequest": {
-        "description": "Empty: the X-Capability-Handle header carries the opened invitation offer (the raw\nbody ``token`` is retired).",
+        "description": "Empty: the X-Capability-Handle header carries the opened invitation offer.",
         "properties": {},
         "title": "InvitationAcceptStartRequest",
         "type": "object"
@@ -21192,7 +21192,7 @@
         "title": "InvitationVerifiedOut"
       },
       "InvitationVerifyRequest": {
-        "description": "The X-Capability-Handle header names the offer. An offer handle needs the body's\nchallenge and emailed code; a proof handle supplies both, so only the password (and an\noptional matching ``challenge_id`` hint) remains. The raw body ``invite_token`` and\nlink ``proof_token`` are retired (410).",
+        "description": "The X-Capability-Handle header names the offer. An offer handle needs the body's\nchallenge and emailed code; a proof handle supplies both, so only the password (and an\noptional matching ``challenge_id`` hint) remains.",
         "properties": {
           "challenge_id": {
             "anyOf": [
@@ -33457,7 +33457,7 @@
         "type": "object"
       },
       "RegisterAndAcceptRequest": {
-        "description": "Create a brand-new login from an emailed invite link and join in one step. The\nX-Capability-Handle header carries the opened offer (the body ``token`` is retired).",
+        "description": "Create a brand-new login from an emailed invite link and join in one step. The\nX-Capability-Handle header carries the opened offer.",
         "properties": {
           "acceptance": {
             "$ref": "#/components/schemas/AccountAcceptanceRequest"
@@ -33496,7 +33496,7 @@
         "type": "object"
       },
       "RegisterAndGraduateRequest": {
-        "description": "Create a brand-new login from a *graduation* invite link and move the named person\nout into their own family in one step. The name always comes from the person record,\nso there is nothing else to supply. The X-Capability-Handle header carries the opened\noffer (the body ``token`` is retired).",
+        "description": "Create a brand-new login from a *graduation* invite link and move the named person\nout into their own family in one step. The name always comes from the person record,\nso there is nothing else to supply. The X-Capability-Handle header carries the opened\noffer.",
         "properties": {
           "acceptance": {
             "$ref": "#/components/schemas/AccountAcceptanceRequest"
@@ -42064,7 +42064,7 @@
         "type": "object"
       },
       "SigninLinkExchangeRequest": {
-        "description": "The pasted sign-in code. The mailed raw ``token`` here is retired (410); a mailed\nlink opens through ``POST /capabilities/open`` and ``/capabilities/signin/exchange``.",
+        "description": "The pasted sign-in code. A mailed link opens through ``POST /capabilities/open``\nand ``/capabilities/signin/exchange``.",
         "properties": {
           "code": {
             "maxLength": 64,
@@ -59949,118 +59949,6 @@
         ]
       }
     },
-    "/auth/email/verify-link": {
-      "post": {
-        "deprecated": true,
-        "description": "The retired raw-token verification; use POST /capabilities/verify_email/confirm.\nThe body is never read.",
-        "operationId": "verify_link_auth_email_verify_link_post",
-        "responses": {
-          "400": {
-            "description": "The credential or ceremony could not be verified."
-          },
-          "410": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LegacyLinkRetiredResponse"
-                }
-              }
-            },
-            "description": "Legacy capability link format retired"
-          },
-          "413": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PayloadError"
-                }
-              }
-            },
-            "description": "The request or decoded credential exceeds its size limit."
-          },
-          "429": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RateLimitError"
-                }
-              }
-            },
-            "description": "Wait for Retry-After before retrying."
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SecurityStoreError"
-                }
-              }
-            },
-            "description": "Security admission is temporarily unavailable; retry after Retry-After."
-          }
-        },
-        "summary": "Verify Link",
-        "tags": [
-          "auth"
-        ]
-      }
-    },
-    "/auth/email/verify-link/": {
-      "post": {
-        "deprecated": true,
-        "description": "The retired raw-token verification; use POST /capabilities/verify_email/confirm.\nThe body is never read.",
-        "operationId": "verify_link_auth_email_verify_link__post",
-        "responses": {
-          "400": {
-            "description": "The credential or ceremony could not be verified."
-          },
-          "410": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LegacyLinkRetiredResponse"
-                }
-              }
-            },
-            "description": "Legacy capability link format retired"
-          },
-          "413": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PayloadError"
-                }
-              }
-            },
-            "description": "The request or decoded credential exceeds its size limit."
-          },
-          "429": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RateLimitError"
-                }
-              }
-            },
-            "description": "Wait for Retry-After before retrying."
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SecurityStoreError"
-                }
-              }
-            },
-            "description": "Security admission is temporarily unavailable; retry after Retry-After."
-          }
-        },
-        "summary": "Verify Link",
-        "tags": [
-          "auth"
-        ]
-      }
-    },
     "/auth/invitations/verify": {
       "post": {
         "operationId": "verify_invitation_auth_invitations_verify_post",
@@ -60176,16 +60064,6 @@
               }
             },
             "description": "Invitation cannot currently be completed"
-          },
-          "410": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LegacyLinkRetiredResponse"
-                }
-              }
-            },
-            "description": "Legacy capability link format retired"
           },
           "413": {
             "content": {
@@ -63608,16 +63486,6 @@
           "409": {
             "description": "Invitation cannot currently be completed"
           },
-          "410": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LegacyLinkRetiredResponse"
-                }
-              }
-            },
-            "description": "Legacy capability link format retired"
-          },
           "413": {
             "description": "Invitation request or record exceeds the size limit"
           },
@@ -63693,16 +63561,6 @@
           },
           "409": {
             "description": "Invitation cannot currently be completed"
-          },
-          "410": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LegacyLinkRetiredResponse"
-                }
-              }
-            },
-            "description": "Legacy capability link format retired"
           },
           "413": {
             "description": "Invitation request or record exceeds the size limit"
@@ -64320,16 +64178,6 @@
           },
           "400": {
             "description": "Sign-in proof unavailable."
-          },
-          "410": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LegacyLinkRetiredResponse"
-                }
-              }
-            },
-            "description": "Legacy capability link format retired"
           },
           "413": {
             "content": {
@@ -65627,16 +65475,6 @@
           "409": {
             "description": "Invitation cannot currently be completed"
           },
-          "410": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LegacyLinkRetiredResponse"
-                }
-              }
-            },
-            "description": "Legacy capability link format retired"
-          },
           "413": {
             "content": {
               "application/json": {
@@ -65816,16 +65654,6 @@
               }
             },
             "description": "Prepare mode: a reset link keeps its existing transport (POST /auth/reset-password)."
-          },
-          "410": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LegacyLinkRetiredResponse"
-                }
-              }
-            },
-            "description": "Legacy capability link format retired"
           },
           "413": {
             "content": {
@@ -95597,52 +95425,6 @@
         ]
       }
     },
-    "/inbound/confirm-sender": {
-      "post": {
-        "deprecated": true,
-        "description": "The retired raw-token confirmation; use POST\n/capabilities/sender_confirmation/confirm. The body is never read.",
-        "operationId": "confirm_trusted_sender_inbound_confirm_sender_post",
-        "responses": {
-          "410": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LegacyLinkRetiredResponse"
-                }
-              }
-            },
-            "description": "Legacy capability link format retired"
-          }
-        },
-        "summary": "Confirm Trusted Sender",
-        "tags": [
-          "email-in"
-        ]
-      }
-    },
-    "/inbound/confirm-sender/": {
-      "post": {
-        "deprecated": true,
-        "description": "The retired raw-token confirmation; use POST\n/capabilities/sender_confirmation/confirm. The body is never read.",
-        "operationId": "confirm_trusted_sender_inbound_confirm_sender__post",
-        "responses": {
-          "410": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LegacyLinkRetiredResponse"
-                }
-              }
-            },
-            "description": "Legacy capability link format retired"
-          }
-        },
-        "summary": "Confirm Trusted Sender",
-        "tags": [
-          "email-in"
-        ]
-      }
-    },
     "/instance-info": {
       "get": {
         "description": "Whether the demo entry should show: true only when demo mode is enabled AND\nthe demo dataset is seeded (the same check ``/auth/demo-session`` gates on).",
@@ -95662,118 +95444,6 @@
         "summary": "Instance Info",
         "tags": [
           "instance"
-        ]
-      }
-    },
-    "/invitations/accept": {
-      "post": {
-        "deprecated": true,
-        "description": "The retired raw-token accept; use POST /capabilities/invite/accept. The body is\nnever read.",
-        "operationId": "accept_invitation_invitations_accept_post",
-        "responses": {
-          "400": {
-            "description": "The credential or ceremony could not be verified."
-          },
-          "410": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LegacyLinkRetiredResponse"
-                }
-              }
-            },
-            "description": "Legacy capability link format retired"
-          },
-          "413": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PayloadError"
-                }
-              }
-            },
-            "description": "The request or decoded credential exceeds its size limit."
-          },
-          "429": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RateLimitError"
-                }
-              }
-            },
-            "description": "Wait for Retry-After before retrying."
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SecurityStoreError"
-                }
-              }
-            },
-            "description": "Security admission is temporarily unavailable; retry after Retry-After."
-          }
-        },
-        "summary": "Accept Invitation",
-        "tags": [
-          "units"
-        ]
-      }
-    },
-    "/invitations/accept/": {
-      "post": {
-        "deprecated": true,
-        "description": "The retired raw-token accept; use POST /capabilities/invite/accept. The body is\nnever read.",
-        "operationId": "accept_invitation_invitations_accept__post",
-        "responses": {
-          "400": {
-            "description": "The credential or ceremony could not be verified."
-          },
-          "410": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LegacyLinkRetiredResponse"
-                }
-              }
-            },
-            "description": "Legacy capability link format retired"
-          },
-          "413": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PayloadError"
-                }
-              }
-            },
-            "description": "The request or decoded credential exceeds its size limit."
-          },
-          "429": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RateLimitError"
-                }
-              }
-            },
-            "description": "Wait for Retry-After before retrying."
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SecurityStoreError"
-                }
-              }
-            },
-            "description": "Security admission is temporarily unavailable; retry after Retry-After."
-          }
-        },
-        "summary": "Accept Invitation",
-        "tags": [
-          "units"
         ]
       }
     },
@@ -95837,16 +95507,6 @@
           "409": {
             "description": "Invitation cannot currently be completed"
           },
-          "410": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LegacyLinkRetiredResponse"
-                }
-              }
-            },
-            "description": "Legacy capability link format retired"
-          },
           "413": {
             "description": "Invitation request or record exceeds the size limit"
           },
@@ -95861,118 +95521,6 @@
           }
         },
         "summary": "Start Accept Invitation",
-        "tags": [
-          "units"
-        ]
-      }
-    },
-    "/invitations/lookup": {
-      "get": {
-        "deprecated": true,
-        "description": "The retired query-token preview; use POST /capabilities/invite/preview.",
-        "operationId": "lookup_invitation_invitations_lookup_get",
-        "responses": {
-          "400": {
-            "description": "The credential or ceremony could not be verified."
-          },
-          "410": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LegacyLinkRetiredResponse"
-                }
-              }
-            },
-            "description": "Legacy capability link format retired"
-          },
-          "413": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PayloadError"
-                }
-              }
-            },
-            "description": "The request or decoded credential exceeds its size limit."
-          },
-          "429": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RateLimitError"
-                }
-              }
-            },
-            "description": "Wait for Retry-After before retrying."
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SecurityStoreError"
-                }
-              }
-            },
-            "description": "Security admission is temporarily unavailable; retry after Retry-After."
-          }
-        },
-        "summary": "Lookup Invitation",
-        "tags": [
-          "units"
-        ]
-      }
-    },
-    "/invitations/lookup/": {
-      "get": {
-        "deprecated": true,
-        "description": "The retired query-token preview; use POST /capabilities/invite/preview.",
-        "operationId": "lookup_invitation_invitations_lookup__get",
-        "responses": {
-          "400": {
-            "description": "The credential or ceremony could not be verified."
-          },
-          "410": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LegacyLinkRetiredResponse"
-                }
-              }
-            },
-            "description": "Legacy capability link format retired"
-          },
-          "413": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PayloadError"
-                }
-              }
-            },
-            "description": "The request or decoded credential exceeds its size limit."
-          },
-          "429": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RateLimitError"
-                }
-              }
-            },
-            "description": "Wait for Retry-After before retrying."
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SecurityStoreError"
-                }
-              }
-            },
-            "description": "Security admission is temporarily unavailable; retry after Retry-After."
-          }
-        },
-        "summary": "Lookup Invitation",
         "tags": [
           "units"
         ]
@@ -97728,478 +97276,6 @@
         "summary": "Readyz",
         "tags": [
           "health"
-        ]
-      }
-    },
-    "/shared/intake/{token}": {
-      "get": {
-        "deprecated": true,
-        "description": "The retired path-token intake link; use POST /capabilities/intake/catalog.",
-        "operationId": "shared_intake_form_shared_intake__token__get",
-        "parameters": [
-          {
-            "description": "Ignored: the retired link format is refused whatever it holds.",
-            "in": "path",
-            "name": "token",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "410": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LegacyLinkRetiredResponse"
-                }
-              }
-            },
-            "description": "Legacy capability link format retired"
-          }
-        },
-        "summary": "Shared Intake Form",
-        "tags": [
-          "public"
-        ]
-      },
-      "post": {
-        "deprecated": true,
-        "description": "The retired path-token intake link; use POST /capabilities/intake/submit.\nThe body is never read.",
-        "operationId": "submit_shared_intake_shared_intake__token__post",
-        "parameters": [
-          {
-            "description": "Ignored: the retired link format is refused whatever it holds.",
-            "in": "path",
-            "name": "token",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "410": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LegacyLinkRetiredResponse"
-                }
-              }
-            },
-            "description": "Legacy capability link format retired"
-          }
-        },
-        "summary": "Submit Shared Intake",
-        "tags": [
-          "public"
-        ]
-      }
-    },
-    "/shared/intake/{token}/": {
-      "get": {
-        "deprecated": true,
-        "description": "The retired path-token intake link; use POST /capabilities/intake/catalog.",
-        "operationId": "shared_intake_form_shared_intake__token___get",
-        "parameters": [
-          {
-            "description": "Ignored: the retired link format is refused whatever it holds.",
-            "in": "path",
-            "name": "token",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "410": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LegacyLinkRetiredResponse"
-                }
-              }
-            },
-            "description": "Legacy capability link format retired"
-          }
-        },
-        "summary": "Shared Intake Form",
-        "tags": [
-          "public"
-        ]
-      },
-      "post": {
-        "deprecated": true,
-        "description": "The retired path-token intake link; use POST /capabilities/intake/submit.\nThe body is never read.",
-        "operationId": "submit_shared_intake_shared_intake__token___post",
-        "parameters": [
-          {
-            "description": "Ignored: the retired link format is refused whatever it holds.",
-            "in": "path",
-            "name": "token",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "410": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LegacyLinkRetiredResponse"
-                }
-              }
-            },
-            "description": "Legacy capability link format retired"
-          }
-        },
-        "summary": "Submit Shared Intake",
-        "tags": [
-          "public"
-        ]
-      }
-    },
-    "/shared/intake/{token}/meta": {
-      "get": {
-        "deprecated": true,
-        "description": "The retired path-token intake link; use POST /capabilities/intake/meta.",
-        "operationId": "shared_intake_meta_shared_intake__token__meta_get",
-        "parameters": [
-          {
-            "description": "Ignored: the retired link format is refused whatever it holds.",
-            "in": "path",
-            "name": "token",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "410": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LegacyLinkRetiredResponse"
-                }
-              }
-            },
-            "description": "Legacy capability link format retired"
-          }
-        },
-        "summary": "Shared Intake Meta",
-        "tags": [
-          "public"
-        ]
-      }
-    },
-    "/shared/intake/{token}/meta/": {
-      "get": {
-        "deprecated": true,
-        "description": "The retired path-token intake link; use POST /capabilities/intake/meta.",
-        "operationId": "shared_intake_meta_shared_intake__token__meta__get",
-        "parameters": [
-          {
-            "description": "Ignored: the retired link format is refused whatever it holds.",
-            "in": "path",
-            "name": "token",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "410": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LegacyLinkRetiredResponse"
-                }
-              }
-            },
-            "description": "Legacy capability link format retired"
-          }
-        },
-        "summary": "Shared Intake Meta",
-        "tags": [
-          "public"
-        ]
-      }
-    },
-    "/shared/report/{token}": {
-      "get": {
-        "deprecated": true,
-        "description": "The retired path-token report link; use POST /capabilities/report/content.",
-        "operationId": "view_shared_report_shared_report__token__get",
-        "parameters": [
-          {
-            "description": "Ignored: the retired link format is refused whatever it holds.",
-            "in": "path",
-            "name": "token",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "410": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LegacyLinkRetiredResponse"
-                }
-              }
-            },
-            "description": "Legacy capability link format retired"
-          }
-        },
-        "summary": "View Shared Report",
-        "tags": [
-          "public"
-        ]
-      }
-    },
-    "/shared/report/{token}/": {
-      "get": {
-        "deprecated": true,
-        "description": "The retired path-token report link; use POST /capabilities/report/content.",
-        "operationId": "view_shared_report_shared_report__token___get",
-        "parameters": [
-          {
-            "description": "Ignored: the retired link format is refused whatever it holds.",
-            "in": "path",
-            "name": "token",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "410": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LegacyLinkRetiredResponse"
-                }
-              }
-            },
-            "description": "Legacy capability link format retired"
-          }
-        },
-        "summary": "View Shared Report",
-        "tags": [
-          "public"
-        ]
-      }
-    },
-    "/shared/report/{token}/meta": {
-      "get": {
-        "deprecated": true,
-        "description": "The retired path-token report link; use POST /capabilities/report/meta.",
-        "operationId": "shared_report_meta_shared_report__token__meta_get",
-        "parameters": [
-          {
-            "description": "Ignored: the retired link format is refused whatever it holds.",
-            "in": "path",
-            "name": "token",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "410": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LegacyLinkRetiredResponse"
-                }
-              }
-            },
-            "description": "Legacy capability link format retired"
-          }
-        },
-        "summary": "Shared Report Meta",
-        "tags": [
-          "public"
-        ]
-      }
-    },
-    "/shared/report/{token}/meta/": {
-      "get": {
-        "deprecated": true,
-        "description": "The retired path-token report link; use POST /capabilities/report/meta.",
-        "operationId": "shared_report_meta_shared_report__token__meta__get",
-        "parameters": [
-          {
-            "description": "Ignored: the retired link format is refused whatever it holds.",
-            "in": "path",
-            "name": "token",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "410": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LegacyLinkRetiredResponse"
-                }
-              }
-            },
-            "description": "Legacy capability link format retired"
-          }
-        },
-        "summary": "Shared Report Meta",
-        "tags": [
-          "public"
-        ]
-      }
-    },
-    "/shared/{token}": {
-      "get": {
-        "deprecated": true,
-        "description": "The retired path-token share link; use POST /capabilities/document/content.",
-        "operationId": "view_shared_document_shared__token__get",
-        "parameters": [
-          {
-            "description": "Ignored: the retired link format is refused whatever it holds.",
-            "in": "path",
-            "name": "token",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "410": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LegacyLinkRetiredResponse"
-                }
-              }
-            },
-            "description": "Legacy capability link format retired"
-          }
-        },
-        "summary": "View Shared Document",
-        "tags": [
-          "public"
-        ]
-      }
-    },
-    "/shared/{token}/": {
-      "get": {
-        "deprecated": true,
-        "description": "The retired path-token share link; use POST /capabilities/document/content.",
-        "operationId": "view_shared_document_shared__token___get",
-        "parameters": [
-          {
-            "description": "Ignored: the retired link format is refused whatever it holds.",
-            "in": "path",
-            "name": "token",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "410": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LegacyLinkRetiredResponse"
-                }
-              }
-            },
-            "description": "Legacy capability link format retired"
-          }
-        },
-        "summary": "View Shared Document",
-        "tags": [
-          "public"
-        ]
-      }
-    },
-    "/shared/{token}/meta": {
-      "get": {
-        "deprecated": true,
-        "description": "The retired path-token share link; use POST /capabilities/document/meta.",
-        "operationId": "shared_document_meta_shared__token__meta_get",
-        "parameters": [
-          {
-            "description": "Ignored: the retired link format is refused whatever it holds.",
-            "in": "path",
-            "name": "token",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "410": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LegacyLinkRetiredResponse"
-                }
-              }
-            },
-            "description": "Legacy capability link format retired"
-          }
-        },
-        "summary": "Shared Document Meta",
-        "tags": [
-          "public"
-        ]
-      }
-    },
-    "/shared/{token}/meta/": {
-      "get": {
-        "deprecated": true,
-        "description": "The retired path-token share link; use POST /capabilities/document/meta.",
-        "operationId": "shared_document_meta_shared__token__meta__get",
-        "parameters": [
-          {
-            "description": "Ignored: the retired link format is refused whatever it holds.",
-            "in": "path",
-            "name": "token",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "410": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/LegacyLinkRetiredResponse"
-                }
-              }
-            },
-            "description": "Legacy capability link format retired"
-          }
-        },
-        "summary": "Shared Document Meta",
-        "tags": [
-          "public"
         ]
       }
     },

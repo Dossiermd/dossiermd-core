@@ -135,8 +135,6 @@ class OperationPolicy:
     overlap_reasons: tuple[tuple[OperationKey, str], ...] = ()
     payload_bounds: tuple[PayloadBound, ...] = ()
     session_adapter: SessionAdapterPolicy | None = None
-    # A retired capability format whose handler only returns the fixed 410.
-    terminal_refusal: EnforcementRef | None = None
 
 
 @dataclass(frozen=True)
@@ -573,75 +571,6 @@ def enforcement_matches(
         return False
 
 
-TERMINAL_REFUSAL = "app.api.legacy_capabilities.legacy_link_retired"
-
-
-def _terminal_body(fn: Callable[..., Any]) -> bool:
-    """The handler, after an optional docstring, is exactly ``return legacy_link_retired()``
-    with no arguments, and that name resolves to the one constant refusal."""
-    try:
-        tree = ast.parse(textwrap.dedent(inspect.getsource(fn)))
-    except (OSError, TypeError, SyntaxError):
-        return False
-    node = tree.body[0] if tree.body else None
-    if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-        return False
-    body = list(node.body)
-    if (
-        body
-        and isinstance(body[0], ast.Expr)
-        and isinstance(body[0].value, ast.Constant)
-        and isinstance(body[0].value.value, str)
-    ):
-        body = body[1:]
-    if len(body) != 1 or not isinstance(body[0], ast.Return):
-        return False
-    call = body[0].value
-    if (
-        not isinstance(call, ast.Call)
-        or not isinstance(call.func, ast.Name)
-        or call.args
-        or call.keywords
-    ):
-        return False
-    target = getattr(fn, "__globals__", {}).get(call.func.id)
-    return target is not None and callable_marker(target).callable == TERMINAL_REFUSAL
-
-
-def terminal_refusal_holds(policy: OperationPolicy, observed: RouteObservation) -> bool:
-    """A retired operation grants nothing: no dependency, authority, capability, feature,
-    limiter or source cost, and its handler is the literal constant refusal."""
-    ref = policy.terminal_refusal
-    if ref is None:
-        return False
-    try:
-        endpoint = resolve_callable(observed.endpoint)
-    except (ImportError, AttributeError, ValueError):
-        return False
-    return (
-        ref.callable == TERMINAL_REFUSAL
-        and ref.kind == "service-call"
-        and ref.phase == "handler"
-        and ref.arguments == ()
-        and ref.call_chain == (observed.endpoint, TERMINAL_REFUSAL)
-        and _regression_exists(ref.regression_node)
-        and policy.realm == "anonymous"
-        and not policy.authentication
-        and not policy.authority.enforcement
-        and policy.capability is None
-        and policy.family_source == "none"
-        and not policy.feature_actions
-        and not policy.limiter_ids
-        and not policy.payload_bounds
-        and policy.legacy_cost_debt is None
-        and policy.session_adapter is None
-        and not observed.dependencies
-        and not observed.cost_evidence
-        and not observed.credential_response
-        and _terminal_body(endpoint)
-    )
-
-
 def _positive(value: int | float | None) -> bool:
     return (
         isinstance(value, (int, float))
@@ -932,8 +861,6 @@ def validate_policies(
             if missing:
                 required_absences.add(field)
         reasons = {field for field, reason in policy.absence_reasons if reason.strip()}
-        if policy.terminal_refusal is not None and not terminal_refusal_holds(policy, observation):
-            fail("invalid_terminal_refusal", key, "Retirement needs the literal constant refusal")
         if required_absences - reasons or (
             not policy.authority.enforcement and not policy.authority.reason.strip()
         ):
@@ -1139,10 +1066,7 @@ def validate_policies(
                     "Enabled debt or missing measured pre-work denial",
                 )
         expensive = bool(set(policy.cost) - {"cheap"})
-        # A proven terminal refusal performs none of its sealed historical work any more; the
-        # sealed cost label stays (never downgraded) and the refusal discharges it.
-        retired = terminal_refusal_holds(policy, observation)
-        if expensive and missing_controls and not valid_debt and not retired:
+        if expensive and missing_controls and not valid_debt:
             fail("expensive_without_budget", key, "Expensive work has no enforced resource budget")
             if policy.realm in ("anonymous", "capability", "signed-webhook"):
                 fail(
@@ -1279,7 +1203,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="DELETE", path="/admin/auth/passkeys/{passkey_id}"): OperationPolicy(
             key=OperationKey(method="DELETE", path="/admin/auth/passkeys/{passkey_id}"),
@@ -1373,7 +1296,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="DELETE", path="/admin/feature-flags/{flag_id}"): OperationPolicy(
             key=OperationKey(method="DELETE", path="/admin/feature-flags/{flag_id}"),
@@ -1494,7 +1416,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="DELETE", path="/admin/secops/blocks/{block_id}"): OperationPolicy(
             key=OperationKey(method="DELETE", path="/admin/secops/blocks/{block_id}"),
@@ -1599,7 +1520,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="DELETE", path="/admin/secops/mutes/{mute_id}"): OperationPolicy(
             key=OperationKey(method="DELETE", path="/admin/secops/mutes/{mute_id}"),
@@ -1704,7 +1624,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="DELETE", path="/api/v1/mcp"): OperationPolicy(
             key=OperationKey(method="DELETE", path="/api/v1/mcp"),
@@ -1777,7 +1696,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="DELETE", path="/auth/passkeys/{passkey_id}"): OperationPolicy(
             key=OperationKey(method="DELETE", path="/auth/passkeys/{passkey_id}"),
@@ -1876,7 +1794,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
                 ),
             ),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="DELETE", path="/auth/reset-hold"): OperationPolicy(
             key=OperationKey(method="DELETE", path="/auth/reset-hold"),
@@ -1978,7 +1895,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
                 ),
             ),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="DELETE", path="/families/{family_id}/assessments/{assessment_id}"
@@ -2067,7 +1983,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="DELETE", path="/families/{family_id}/assistant/threads/{thread_id}"
@@ -2199,7 +2114,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="DELETE", path="/families/{family_id}/break-glass-grants/{grant_id}"
@@ -2295,7 +2209,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="DELETE", path="/families/{family_id}/care-providers/{provider_id}"
@@ -2383,7 +2296,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="DELETE", path="/families/{family_id}/collections/{collection_id}"
@@ -2478,7 +2390,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="DELETE",
@@ -2575,7 +2486,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="DELETE", path="/families/{family_id}/cycle-logs/{entry_id}"
@@ -2661,7 +2571,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="DELETE", path="/families/{family_id}/document-share-links/{link_id}"
@@ -2755,7 +2664,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="DELETE", path="/families/{family_id}/documents/{document_id}"
@@ -2847,7 +2755,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="DELETE",
@@ -2944,7 +2851,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="DELETE", path="/families/{family_id}/doses/{dose_id}"
@@ -3027,7 +2933,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="DELETE", path="/families/{family_id}/episodes/{episode_id}"
@@ -3113,7 +3018,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="DELETE", path="/families/{family_id}/events/{event_id}"
@@ -3197,7 +3101,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="DELETE", path="/families/{family_id}/exports/{job_id}"
@@ -3313,7 +3216,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="DELETE", path="/families/{family_id}/food-entries/{entry_id}"
@@ -3400,7 +3302,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="DELETE", path="/families/{family_id}/food-estimate/consent"
@@ -3487,7 +3388,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="DELETE", path="/families/{family_id}/genetic-variants/{variant_id}"
@@ -3574,7 +3474,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="DELETE", path="/families/{family_id}/health-sources/{source_id}"
@@ -3661,7 +3560,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="DELETE", path="/families/{family_id}/hubs/{hub_id}"): OperationPolicy(
             key=OperationKey(method="DELETE", path="/families/{family_id}/hubs/{hub_id}"),
@@ -3749,7 +3647,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="DELETE", path="/families/{family_id}/immunizations/{imm_id}"
@@ -3834,7 +3731,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="DELETE", path="/families/{family_id}/insurance-claims/{claim_id}"
@@ -3921,7 +3817,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="DELETE", path="/families/{family_id}/insurance-policies/{policy_id}"
@@ -4008,7 +3903,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="DELETE", path="/families/{family_id}/intake-links/{link_id}"
@@ -4099,7 +3993,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="DELETE", path="/families/{family_id}/integrations/{integration_id}"
@@ -4199,7 +4092,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="DELETE", path="/families/{family_id}/journal-entries/{entry_id}"
@@ -4305,7 +4197,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="DELETE", path="/families/{family_id}/lab-panels/{panel_id}"
@@ -4397,7 +4288,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="DELETE", path="/families/{family_id}/meal-photos/{photo_id}"
@@ -4483,7 +4373,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="DELETE", path="/families/{family_id}/meal-presets/{preset_id}"
@@ -4570,7 +4459,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="DELETE", path=("/families/{family_id}/measurement-annotations/{annotation_id}")
@@ -4660,7 +4548,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="DELETE", path="/families/{family_id}/measurements"): OperationPolicy(
             key=OperationKey(method="DELETE", path="/families/{family_id}/measurements"),
@@ -4756,7 +4643,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="DELETE", path="/families/{family_id}/measurements/{measurement_id}"
@@ -4857,7 +4743,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="DELETE", path="/families/{family_id}/medical-expenses/{expense_id}"
@@ -4944,7 +4829,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="DELETE", path="/families/{family_id}/members/{member_id}"
@@ -5038,7 +4922,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="DELETE", path="/families/{family_id}/members/{member_id}/claim-grants"
@@ -5112,7 +4995,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="DELETE", path="/families/{family_id}/members/{member_id}/photo"
@@ -5267,7 +5149,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
                 ),
             ),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="DELETE", path="/families/{family_id}/members/{member_id}/weight-goal"
@@ -5355,7 +5236,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="DELETE", path="/families/{family_id}/memberships/{user_id}"
@@ -5453,7 +5333,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="DELETE", path="/families/{family_id}/metric-ranges/{range_id}"
@@ -5541,7 +5420,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="DELETE", path="/families/{family_id}/newborn-logs/{log_id}"
@@ -5626,7 +5504,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="DELETE", path="/families/{family_id}/pregnancies/{pregnancy_id}"
@@ -5713,7 +5590,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="DELETE", path="/families/{family_id}/pregnancy-logs/{log_id}"
@@ -5798,7 +5674,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="DELETE", path=("/families/{family_id}/record-explanations/{explanation_id}")
@@ -5885,7 +5760,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="DELETE", path="/families/{family_id}/records/{record_id}"
@@ -5993,7 +5867,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="DELETE", path="/families/{family_id}/relationships/{relationship_id}"
@@ -6086,7 +5959,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="DELETE", path="/families/{family_id}/report-links/{link_id}"
@@ -6178,7 +6050,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="DELETE", path="/families/{family_id}/report-schedules/{schedule_id}"
@@ -6273,7 +6144,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="DELETE", path="/families/{family_id}/report-templates/{template_id}"
@@ -6369,7 +6239,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="DELETE", path="/families/{family_id}/share-history/{link_id}"
@@ -6460,7 +6329,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="DELETE", path="/families/{family_id}/sleep-entries/{entry_id}"
@@ -6547,7 +6415,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="DELETE", path="/families/{family_id}/stand-tests/{test_id}"
@@ -6632,7 +6499,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="DELETE", path="/families/{family_id}/supplement-intakes/{intake_id}"
@@ -6719,7 +6585,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="DELETE", path="/families/{family_id}/supplements/{supplement_id}"
@@ -6814,7 +6679,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="DELETE",
@@ -6906,7 +6770,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="DELETE", path="/families/{family_id}/treatment-cycles/{cycle_id}"
@@ -6995,7 +6858,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="DELETE", path=("/families/{family_id}/treatment-cycles/{cycle_id}/reminders")
@@ -7086,7 +6948,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="DELETE", path="/families/{family_id}/workout-plans/{plan_id}"
@@ -7171,7 +7032,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="DELETE", path="/families/{family_id}/workout-routines/{routine_id}"
@@ -7258,7 +7118,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="DELETE", path="/families/{family_id}/workout-sessions/{session_id}"
@@ -7347,7 +7206,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="DELETE", path="/me/api-tokens"): OperationPolicy(
             key=OperationKey(method="DELETE", path="/me/api-tokens"),
@@ -7423,7 +7281,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="DELETE", path="/me/api-tokens/{token_id}"): OperationPolicy(
             key=OperationKey(method="DELETE", path="/me/api-tokens/{token_id}"),
@@ -7499,7 +7356,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="DELETE", path="/me/mcp/grants/{grant_id}"): OperationPolicy(
             key=OperationKey(method="DELETE", path="/me/mcp/grants/{grant_id}"),
@@ -7566,7 +7422,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="DELETE", path="/me/trusted-senders/{sender_id}"): OperationPolicy(
             key=OperationKey(method="DELETE", path="/me/trusted-senders/{sender_id}"),
@@ -7643,7 +7498,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="DELETE", path="/units/{family_id}/connection-code"): OperationPolicy(
             key=OperationKey(method="DELETE", path="/units/{family_id}/connection-code"),
@@ -7714,7 +7568,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="DELETE", path="/units/{family_id}/invitations/{invitation_id}"
@@ -7808,7 +7661,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/.well-known/oauth-authorization-server"): OperationPolicy(
             key=OperationKey(method="GET", path="/.well-known/oauth-authorization-server"),
@@ -7917,7 +7769,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="GET", path="/.well-known/oauth-authorization-server/api/v1/oauth"
@@ -8030,7 +7881,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/.well-known/oauth-protected-resource"): OperationPolicy(
             key=OperationKey(method="GET", path="/.well-known/oauth-protected-resource"),
@@ -8139,7 +7989,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="GET", path="/.well-known/oauth-protected-resource/api/v1/mcp"
@@ -8250,7 +8099,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/admin/admins"): OperationPolicy(
             key=OperationKey(method="GET", path="/admin/admins"),
@@ -8348,7 +8196,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/admin/ai-settings"): OperationPolicy(
             key=OperationKey(method="GET", path="/admin/ai-settings"),
@@ -8446,7 +8293,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/admin/api-usage"): OperationPolicy(
             key=OperationKey(method="GET", path="/admin/api-usage"),
@@ -8544,7 +8390,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/admin/audit"): OperationPolicy(
             key=OperationKey(method="GET", path="/admin/audit"),
@@ -8650,7 +8495,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/admin/audit-retention"): OperationPolicy(
             key=OperationKey(method="GET", path="/admin/audit-retention"),
@@ -8752,7 +8596,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/admin/auth/me"): OperationPolicy(
             key=OperationKey(method="GET", path="/admin/auth/me"),
@@ -8839,7 +8682,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/admin/auth/passkeys"): OperationPolicy(
             key=OperationKey(method="GET", path="/admin/auth/passkeys"),
@@ -8913,7 +8755,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/admin/auth/security-notices"): OperationPolicy(
             key=OperationKey(method="GET", path="/admin/auth/security-notices"),
@@ -8987,7 +8828,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/admin/code-sources"): OperationPolicy(
             key=OperationKey(method="GET", path="/admin/code-sources"),
@@ -9085,7 +8925,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/admin/erasure-requests"): OperationPolicy(
             key=OperationKey(method="GET", path="/admin/erasure-requests"),
@@ -9181,7 +9020,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/admin/feature-flags"): OperationPolicy(
             key=OperationKey(method="GET", path="/admin/feature-flags"),
@@ -9279,7 +9117,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/admin/food-sources"): OperationPolicy(
             key=OperationKey(method="GET", path="/admin/food-sources"),
@@ -9375,7 +9212,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/admin/integrations"): OperationPolicy(
             key=OperationKey(method="GET", path="/admin/integrations"),
@@ -9473,7 +9309,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/admin/observability"): OperationPolicy(
             key=OperationKey(method="GET", path="/admin/observability"),
@@ -9573,7 +9408,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/admin/observability/growth"): OperationPolicy(
             key=OperationKey(method="GET", path="/admin/observability/growth"),
@@ -9671,7 +9505,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/admin/observability/history"): OperationPolicy(
             key=OperationKey(method="GET", path="/admin/observability/history"),
@@ -9769,7 +9602,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/admin/ownerless-families"): OperationPolicy(
             key=OperationKey(method="GET", path="/admin/ownerless-families"),
@@ -9850,7 +9682,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/admin/secops/activity"): OperationPolicy(
             key=OperationKey(method="GET", path="/admin/secops/activity"),
@@ -9933,7 +9764,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/admin/secops/alerts"): OperationPolicy(
             key=OperationKey(method="GET", path="/admin/secops/alerts"),
@@ -10020,7 +9850,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/admin/secops/alerts/{alert_id}"): OperationPolicy(
             key=OperationKey(method="GET", path="/admin/secops/alerts/{alert_id}"),
@@ -10105,7 +9934,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/admin/secops/assignees"): OperationPolicy(
             key=OperationKey(method="GET", path="/admin/secops/assignees"),
@@ -10190,7 +10018,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/admin/secops/blocks"): OperationPolicy(
             key=OperationKey(method="GET", path="/admin/secops/blocks"),
@@ -10275,7 +10102,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/admin/secops/blocks/preview"): OperationPolicy(
             key=OperationKey(method="GET", path="/admin/secops/blocks/preview"),
@@ -10364,7 +10190,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="GET", path="/admin/secops/entities/{entity_type}/{entity_key}"
@@ -10457,7 +10282,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/admin/secops/events"): OperationPolicy(
             key=OperationKey(method="GET", path="/admin/secops/events"),
@@ -10542,7 +10366,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/admin/secops/health"): OperationPolicy(
             key=OperationKey(method="GET", path="/admin/secops/health"),
@@ -10627,7 +10450,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/admin/secops/overview"): OperationPolicy(
             key=OperationKey(method="GET", path="/admin/secops/overview"),
@@ -10712,7 +10534,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/admin/secops/posture"): OperationPolicy(
             key=OperationKey(method="GET", path="/admin/secops/posture"),
@@ -10801,7 +10622,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/admin/secops/rules"): OperationPolicy(
             key=OperationKey(method="GET", path="/admin/secops/rules"),
@@ -10886,7 +10706,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/admin/secops/sensors"): OperationPolicy(
             key=OperationKey(method="GET", path="/admin/secops/sensors"),
@@ -10969,7 +10788,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/admin/stats"): OperationPolicy(
             key=OperationKey(method="GET", path="/admin/stats"),
@@ -11065,7 +10883,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/admin/supplement-sources"): OperationPolicy(
             key=OperationKey(method="GET", path="/admin/supplement-sources"),
@@ -11161,7 +10978,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/admin/users"): OperationPolicy(
             key=OperationKey(method="GET", path="/admin/users"),
@@ -11259,7 +11075,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/api/v1/documents"): OperationPolicy(
             key=OperationKey(method="GET", path="/api/v1/documents"),
@@ -11354,7 +11169,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/api/v1/documents/{document_id}/content"): OperationPolicy(
             key=OperationKey(method="GET", path="/api/v1/documents/{document_id}/content"),
@@ -11456,7 +11270,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/api/v1/events"): OperationPolicy(
             key=OperationKey(method="GET", path="/api/v1/events"),
@@ -11550,7 +11363,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/api/v1/labs"): OperationPolicy(
             key=OperationKey(method="GET", path="/api/v1/labs"),
@@ -11643,7 +11455,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/api/v1/mcp"): OperationPolicy(
             key=OperationKey(method="GET", path="/api/v1/mcp"),
@@ -11716,7 +11527,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/api/v1/measurements"): OperationPolicy(
             key=OperationKey(method="GET", path="/api/v1/measurements"),
@@ -11810,7 +11620,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/api/v1/measurements/latest"): OperationPolicy(
             key=OperationKey(method="GET", path="/api/v1/measurements/latest"),
@@ -11902,7 +11711,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/api/v1/members"): OperationPolicy(
             key=OperationKey(method="GET", path="/api/v1/members"),
@@ -11984,7 +11792,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/api/v1/oauth/authorize"): OperationPolicy(
             key=OperationKey(method="GET", path="/api/v1/oauth/authorize"),
@@ -12131,7 +11938,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/api/v1/records"): OperationPolicy(
             key=OperationKey(method="GET", path="/api/v1/records"),
@@ -12225,7 +12031,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/api/v1/supplements"): OperationPolicy(
             key=OperationKey(method="GET", path="/api/v1/supplements"),
@@ -12356,7 +12161,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/api/v1/whoami"): OperationPolicy(
             key=OperationKey(method="GET", path="/api/v1/whoami"),
@@ -12438,7 +12242,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/auth/2fa/status"): OperationPolicy(
             key=OperationKey(method="GET", path="/auth/2fa/status"),
@@ -12519,7 +12322,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/auth/account-policy"): OperationPolicy(
             key=OperationKey(method="GET", path="/auth/account-policy"),
@@ -12595,7 +12397,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/auth/close-account/preview"): OperationPolicy(
             key=OperationKey(method="GET", path="/auth/close-account/preview"),
@@ -12675,7 +12476,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/auth/country-availability"): OperationPolicy(
             key=OperationKey(method="GET", path="/auth/country-availability"),
@@ -12747,7 +12547,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/auth/passkeys"): OperationPolicy(
             key=OperationKey(method="GET", path="/auth/passkeys"),
@@ -12820,7 +12619,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/auth/vault-epoch"): OperationPolicy(
             key=OperationKey(method="GET", path="/auth/vault-epoch"),
@@ -12865,7 +12663,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/auth/vault-keys"): OperationPolicy(
             key=OperationKey(method="GET", path="/auth/vault-keys"),
@@ -12912,7 +12709,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/client-policy"): OperationPolicy(
             key=OperationKey(method="GET", path="/client-policy"),
@@ -12978,7 +12774,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="GET", path="/connections/{connection_id}/break-glass"
@@ -13079,7 +12874,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="GET", path="/connections/{connection_id}/break-glass-grants"
@@ -13176,7 +12970,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="GET", path="/connections/{connection_id}/candidate-members"
@@ -13272,7 +13065,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/connections/{connection_id}/links"): OperationPolicy(
             key=OperationKey(method="GET", path="/connections/{connection_id}/links"),
@@ -13362,7 +13154,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="GET", path="/connections/{connection_id}/shared-routines"
@@ -13448,7 +13239,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/erasure-requests/{id}"): OperationPolicy(
             key=OperationKey(method="GET", path="/erasure-requests/{id}"),
@@ -13534,7 +13324,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/events"): OperationPolicy(
             key=OperationKey(method="GET", path="/events"),
@@ -13700,7 +13489,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/families/{family_id}/archive"): OperationPolicy(
             key=OperationKey(method="GET", path="/families/{family_id}/archive"),
@@ -13969,7 +13757,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
                 ),
             ),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/families/{family_id}/assessments"): OperationPolicy(
             key=OperationKey(method="GET", path="/families/{family_id}/assessments"),
@@ -14054,7 +13841,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/families/{family_id}/assistant/status"): OperationPolicy(
             key=OperationKey(method="GET", path="/families/{family_id}/assistant/status"),
@@ -14141,7 +13927,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/families/{family_id}/assistant/threads"): OperationPolicy(
             key=OperationKey(method="GET", path="/families/{family_id}/assistant/threads"),
@@ -14228,7 +14013,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="GET", path="/families/{family_id}/assistant/threads/{thread_id}"
@@ -14337,7 +14121,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/families/{family_id}/audit"): OperationPolicy(
             key=OperationKey(method="GET", path="/families/{family_id}/audit"),
@@ -14432,7 +14215,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/families/{family_id}/backup"): OperationPolicy(
             key=OperationKey(method="GET", path="/families/{family_id}/backup"),
@@ -14553,7 +14335,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="GET", path=("/families/{family_id}/break-glass-contacts/{connection_id}/key")
@@ -14619,7 +14400,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="GET", path="/families/{family_id}/break-glass-grants"
@@ -14709,7 +14489,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="GET", path="/families/{family_id}/break-glass-requests"
@@ -14800,7 +14579,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/families/{family_id}/care-providers"): OperationPolicy(
             key=OperationKey(method="GET", path="/families/{family_id}/care-providers"),
@@ -14883,7 +14661,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="GET", path="/families/{family_id}/caregiver/overview"
@@ -14961,7 +14738,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/families/{family_id}/catalog-repair"): OperationPolicy(
             key=OperationKey(method="GET", path="/families/{family_id}/catalog-repair"),
@@ -15029,7 +14805,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/families/{family_id}/collections"): OperationPolicy(
             key=OperationKey(method="GET", path="/families/{family_id}/collections"),
@@ -15113,7 +14888,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="GET", path="/families/{family_id}/collections/{collection_id}"
@@ -15203,7 +14977,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="GET", path=("/families/{family_id}/collections/{collection_id}/download")
@@ -15354,7 +15127,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
                 ),
             ),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="GET", path=("/families/{family_id}/collections/{collection_id}/share-links")
@@ -15448,7 +15220,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/families/{family_id}/condition-catalog"): OperationPolicy(
             key=OperationKey(method="GET", path="/families/{family_id}/condition-catalog"),
@@ -15535,7 +15306,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="GET", path="/families/{family_id}/condition-pack-catalog"
@@ -15620,7 +15390,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/families/{family_id}/cycle-logs"): OperationPolicy(
             key=OperationKey(method="GET", path="/families/{family_id}/cycle-logs"),
@@ -15706,7 +15475,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/families/{family_id}/cycle-preference"): OperationPolicy(
             key=OperationKey(method="GET", path="/families/{family_id}/cycle-preference"),
@@ -15788,7 +15556,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/families/{family_id}/daily-checkins"): OperationPolicy(
             key=OperationKey(method="GET", path="/families/{family_id}/daily-checkins"),
@@ -15871,7 +15638,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/families/{family_id}/data-quality"): OperationPolicy(
             key=OperationKey(method="GET", path="/families/{family_id}/data-quality"),
@@ -15959,7 +15725,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/families/{family_id}/documents"): OperationPolicy(
             key=OperationKey(method="GET", path="/families/{family_id}/documents"),
@@ -16046,7 +15811,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="GET", path="/families/{family_id}/documents/{document_id}"
@@ -16136,7 +15900,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="GET", path="/families/{family_id}/documents/{document_id}/content"
@@ -16290,7 +16053,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
                 ),
             ),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="GET", path=("/families/{family_id}/documents/{document_id}/share-links")
@@ -16383,7 +16145,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/families/{family_id}/doses"): OperationPolicy(
             key=OperationKey(method="GET", path="/families/{family_id}/doses"),
@@ -16468,7 +16229,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/families/{family_id}/episodes"): OperationPolicy(
             key=OperationKey(method="GET", path="/families/{family_id}/episodes"),
@@ -16552,7 +16312,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/families/{family_id}/erase-preview"): OperationPolicy(
             key=OperationKey(method="GET", path="/families/{family_id}/erase-preview"),
@@ -16639,7 +16398,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/families/{family_id}/events"): OperationPolicy(
             key=OperationKey(method="GET", path="/families/{family_id}/events"),
@@ -16725,7 +16483,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/families/{family_id}/exercise-catalog"): OperationPolicy(
             key=OperationKey(method="GET", path="/families/{family_id}/exercise-catalog"),
@@ -16810,7 +16567,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/families/{family_id}/export"): OperationPolicy(
             key=OperationKey(method="GET", path="/families/{family_id}/export"),
@@ -16916,7 +16672,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/families/{family_id}/exports"): OperationPolicy(
             key=OperationKey(method="GET", path="/families/{family_id}/exports"),
@@ -17007,7 +16762,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="GET", path="/families/{family_id}/exports/{job_id}/download"
@@ -17226,7 +16980,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/families/{family_id}/family-history"): OperationPolicy(
             key=OperationKey(method="GET", path="/families/{family_id}/family-history"),
@@ -17333,7 +17086,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="GET", path="/families/{family_id}/food-barcode/{barcode}"
@@ -17418,7 +17170,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/families/{family_id}/food-catalog"): OperationPolicy(
             key=OperationKey(method="GET", path="/families/{family_id}/food-catalog"),
@@ -17504,7 +17255,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="GET", path="/families/{family_id}/food-catalog/sources"
@@ -17590,7 +17340,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/families/{family_id}/food-entries"): OperationPolicy(
             key=OperationKey(method="GET", path="/families/{family_id}/food-entries"),
@@ -17675,7 +17424,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="GET", path="/families/{family_id}/food-estimate/status"
@@ -17763,7 +17511,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/families/{family_id}/genetic-variants"): OperationPolicy(
             key=OperationKey(method="GET", path="/families/{family_id}/genetic-variants"),
@@ -17852,7 +17599,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/families/{family_id}/health-sources"): OperationPolicy(
             key=OperationKey(method="GET", path="/families/{family_id}/health-sources"),
@@ -17935,7 +17681,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/families/{family_id}/hub-templates"): OperationPolicy(
             key=OperationKey(method="GET", path="/families/{family_id}/hub-templates"),
@@ -18012,7 +17757,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/families/{family_id}/hubs/{hub_id}"): OperationPolicy(
             key=OperationKey(method="GET", path="/families/{family_id}/hubs/{hub_id}"),
@@ -18087,7 +17831,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="GET", path="/families/{family_id}/hubs/{hub_id}/share-preview"
@@ -18179,7 +17922,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/families/{family_id}/immunizations"): OperationPolicy(
             key=OperationKey(method="GET", path="/families/{family_id}/immunizations"),
@@ -18261,7 +18003,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/families/{family_id}/import-runs"): OperationPolicy(
             key=OperationKey(method="GET", path="/families/{family_id}/import-runs"),
@@ -18350,7 +18091,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/families/{family_id}/inbox"): OperationPolicy(
             key=OperationKey(method="GET", path="/families/{family_id}/inbox"),
@@ -18438,7 +18178,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/families/{family_id}/inbox/counts"): OperationPolicy(
             key=OperationKey(method="GET", path="/families/{family_id}/inbox/counts"),
@@ -18528,7 +18267,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/families/{family_id}/inbox/{item_id}"): OperationPolicy(
             key=OperationKey(method="GET", path="/families/{family_id}/inbox/{item_id}"),
@@ -18628,7 +18366,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             ),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="GET", path="/families/{family_id}/inbox/{item_id}/parts/{part_id}"
@@ -18733,7 +18470,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/families/{family_id}/insurance-claims"): OperationPolicy(
             key=OperationKey(method="GET", path="/families/{family_id}/insurance-claims"),
@@ -18816,7 +18552,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="GET", path="/families/{family_id}/insurance-policies"
@@ -18899,7 +18634,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/families/{family_id}/intake-catalog"): OperationPolicy(
             key=OperationKey(method="GET", path="/families/{family_id}/intake-catalog"),
@@ -18985,7 +18719,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="GET", path="/families/{family_id}/intake-submissions"
@@ -19115,7 +18848,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="GET", path=("/families/{family_id}/intake-submissions/{submission_id}")
@@ -19225,7 +18957,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/families/{family_id}/integrations"): OperationPolicy(
             key=OperationKey(method="GET", path="/families/{family_id}/integrations"),
@@ -19317,7 +19048,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="GET", path=("/families/{family_id}/integrations/oauth/{provider}/authorize")
@@ -19421,7 +19151,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/families/{family_id}/journal-entries"): OperationPolicy(
             key=OperationKey(method="GET", path="/families/{family_id}/journal-entries"),
@@ -19522,7 +19251,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/families/{family_id}/lab-catalog"): OperationPolicy(
             key=OperationKey(method="GET", path="/families/{family_id}/lab-catalog"),
@@ -19604,7 +19332,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/families/{family_id}/lab-panels"): OperationPolicy(
             key=OperationKey(method="GET", path="/families/{family_id}/lab-panels"),
@@ -19688,7 +19415,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/families/{family_id}/lab-results"): OperationPolicy(
             key=OperationKey(method="GET", path="/families/{family_id}/lab-results"),
@@ -19771,7 +19497,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="GET", path="/families/{family_id}/meal-photos/{photo_id}"
@@ -19858,7 +19583,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/families/{family_id}/meal-presets"): OperationPolicy(
             key=OperationKey(method="GET", path="/families/{family_id}/meal-presets"),
@@ -19941,7 +19665,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="GET", path="/families/{family_id}/measurement-annotations"
@@ -20028,7 +19751,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/families/{family_id}/measurements"): OperationPolicy(
             key=OperationKey(method="GET", path="/families/{family_id}/measurements"),
@@ -20118,7 +19840,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="GET", path="/families/{family_id}/measurements/daily"
@@ -20208,7 +19929,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="GET", path="/families/{family_id}/measurements/export.csv"
@@ -20324,7 +20044,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="GET", path="/families/{family_id}/measurements/latest"
@@ -20395,7 +20114,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="GET", path="/families/{family_id}/measurements/outliers"
@@ -20483,7 +20201,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="GET", path="/families/{family_id}/measurements/summary"
@@ -20572,7 +20289,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/families/{family_id}/medical-expenses"): OperationPolicy(
             key=OperationKey(method="GET", path="/families/{family_id}/medical-expenses"),
@@ -20654,7 +20370,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/families/{family_id}/members"): OperationPolicy(
             key=OperationKey(method="GET", path="/families/{family_id}/members"),
@@ -20741,7 +20456,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="GET", path="/families/{family_id}/members/{member_id}"
@@ -20830,7 +20544,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="GET", path=("/families/{family_id}/members/{member_id}/biological-age")
@@ -20921,7 +20634,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="GET", path=("/families/{family_id}/members/{member_id}/hereditary-risk")
@@ -21012,7 +20724,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="GET", path="/families/{family_id}/members/{member_id}/hub-series"
@@ -21093,7 +20804,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="GET", path="/families/{family_id}/members/{member_id}/hubs"
@@ -21172,7 +20882,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="GET", path="/families/{family_id}/members/{member_id}/intake-links"
@@ -21264,7 +20973,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="GET", path=("/families/{family_id}/members/{member_id}/orthostatic-summary")
@@ -21354,7 +21062,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="GET", path="/families/{family_id}/members/{member_id}/photo"
@@ -21496,7 +21203,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
                 ),
             ),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="GET", path="/families/{family_id}/members/{member_id}/report"
@@ -21606,7 +21312,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="GET", path="/families/{family_id}/members/{member_id}/report-links"
@@ -21699,7 +21404,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="GET", path=("/families/{family_id}/members/{member_id}/social-history")
@@ -21788,7 +21492,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="GET", path=("/families/{family_id}/members/{member_id}/trigger-analysis")
@@ -21882,7 +21585,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="GET", path="/families/{family_id}/members/{member_id}/weight-goal"
@@ -21970,7 +21672,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/families/{family_id}/memberships"): OperationPolicy(
             key=OperationKey(method="GET", path="/families/{family_id}/memberships"),
@@ -22057,7 +21758,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/families/{family_id}/metric-ranges"): OperationPolicy(
             key=OperationKey(method="GET", path="/families/{family_id}/metric-ranges"),
@@ -22140,7 +21840,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/families/{family_id}/newborn-logs"): OperationPolicy(
             key=OperationKey(method="GET", path="/families/{family_id}/newborn-logs"),
@@ -22223,7 +21922,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/families/{family_id}/notifications"): OperationPolicy(
             key=OperationKey(method="GET", path="/families/{family_id}/notifications"),
@@ -22311,7 +22009,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="GET", path="/families/{family_id}/notifications/next-due"
@@ -22399,7 +22096,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/families/{family_id}/nutrition-goal"): OperationPolicy(
             key=OperationKey(method="GET", path="/families/{family_id}/nutrition-goal"),
@@ -22481,7 +22177,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/families/{family_id}/outward/pending"): OperationPolicy(
             key=OperationKey(method="GET", path="/families/{family_id}/outward/pending"),
@@ -22550,7 +22245,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/families/{family_id}/pregnancies"): OperationPolicy(
             key=OperationKey(method="GET", path="/families/{family_id}/pregnancies"),
@@ -22632,7 +22326,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/families/{family_id}/pregnancy-logs"): OperationPolicy(
             key=OperationKey(method="GET", path="/families/{family_id}/pregnancy-logs"),
@@ -22715,7 +22408,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="GET", path="/families/{family_id}/questionnaire-catalog"
@@ -22800,7 +22492,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="GET", path="/families/{family_id}/record-explanations/cache-status"
@@ -22895,7 +22586,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="GET", path="/families/{family_id}/record-explanations/capability"
@@ -22979,7 +22669,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="GET", path=("/families/{family_id}/record-explanations/saved-questions")
@@ -23077,7 +22766,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="GET",
@@ -23176,7 +22864,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="GET", path=("/families/{family_id}/record-explanations/{explanation_id}")
@@ -23314,7 +23001,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             ),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/families/{family_id}/records"): OperationPolicy(
             key=OperationKey(method="GET", path="/families/{family_id}/records"),
@@ -23400,7 +23086,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="GET", path="/families/{family_id}/records/{record_id}"
@@ -23489,7 +23174,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="GET", path=("/families/{family_id}/records/{record_id}/document-links")
@@ -23565,7 +23249,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/families/{family_id}/relationships"): OperationPolicy(
             key=OperationKey(method="GET", path="/families/{family_id}/relationships"),
@@ -23650,7 +23333,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/families/{family_id}/report-schedules"): OperationPolicy(
             key=OperationKey(method="GET", path="/families/{family_id}/report-schedules"),
@@ -23737,7 +23419,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/families/{family_id}/report-templates"): OperationPolicy(
             key=OperationKey(method="GET", path="/families/{family_id}/report-templates"),
@@ -23824,7 +23505,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/families/{family_id}/search"): OperationPolicy(
             key=OperationKey(method="GET", path="/families/{family_id}/search"),
@@ -23939,7 +23619,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/families/{family_id}/shares/overview"): OperationPolicy(
             key=OperationKey(method="GET", path="/families/{family_id}/shares/overview"),
@@ -24024,7 +23703,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/families/{family_id}/sharing-policy"): OperationPolicy(
             key=OperationKey(method="GET", path="/families/{family_id}/sharing-policy"),
@@ -24111,7 +23789,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/families/{family_id}/sleep-entries"): OperationPolicy(
             key=OperationKey(method="GET", path="/families/{family_id}/sleep-entries"),
@@ -24196,7 +23873,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/families/{family_id}/stand-tests"): OperationPolicy(
             key=OperationKey(method="GET", path="/families/{family_id}/stand-tests"),
@@ -24278,7 +23954,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="GET", path="/families/{family_id}/supplement-catalog"
@@ -24365,7 +24040,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="GET", path="/families/{family_id}/supplement-intakes"
@@ -24452,7 +24126,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/families/{family_id}/supplements"): OperationPolicy(
             key=OperationKey(method="GET", path="/families/{family_id}/supplements"),
@@ -24538,7 +24211,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="GET", path=("/families/{family_id}/supplements/{supplement_id}/stock")
@@ -24619,7 +24291,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/families/{family_id}/travel-catalog"): OperationPolicy(
             key=OperationKey(method="GET", path="/families/{family_id}/travel-catalog"),
@@ -24697,7 +24368,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/families/{family_id}/treatment-cycles"): OperationPolicy(
             key=OperationKey(method="GET", path="/families/{family_id}/treatment-cycles"),
@@ -24783,7 +24453,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/families/{family_id}/tree"): OperationPolicy(
             key=OperationKey(method="GET", path="/families/{family_id}/tree"),
@@ -24871,7 +24540,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/families/{family_id}/tree/connected"): OperationPolicy(
             key=OperationKey(method="GET", path="/families/{family_id}/tree/connected"),
@@ -24959,7 +24627,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/families/{family_id}/usage"): OperationPolicy(
             key=OperationKey(method="GET", path="/families/{family_id}/usage"),
@@ -25049,7 +24716,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/families/{family_id}/workout-goal"): OperationPolicy(
             key=OperationKey(method="GET", path="/families/{family_id}/workout-goal"),
@@ -25132,7 +24798,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/families/{family_id}/workout-plans"): OperationPolicy(
             key=OperationKey(method="GET", path="/families/{family_id}/workout-plans"),
@@ -25215,7 +24880,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/families/{family_id}/workout-routines"): OperationPolicy(
             key=OperationKey(method="GET", path="/families/{family_id}/workout-routines"),
@@ -25298,7 +24962,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/families/{family_id}/workout-sessions"): OperationPolicy(
             key=OperationKey(method="GET", path="/families/{family_id}/workout-sessions"),
@@ -25382,7 +25045,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="GET", path=("/families/{family_id}/workout-sessions/{session_id}/route")
@@ -25473,7 +25135,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/feature-flags"): OperationPolicy(
             key=OperationKey(method="GET", path="/feature-flags"),
@@ -25576,7 +25237,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/health"): OperationPolicy(
             key=OperationKey(method="GET", path="/health"),
@@ -25638,7 +25298,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/health/ready"): OperationPolicy(
             key=OperationKey(method="GET", path="/health/ready"),
@@ -25722,7 +25381,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/healthz"): OperationPolicy(
             key=OperationKey(method="GET", path="/healthz"),
@@ -25784,7 +25442,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/instance-info"): OperationPolicy(
             key=OperationKey(method="GET", path="/instance-info"),
@@ -25863,181 +25520,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
-        ),
-        OperationKey(method="GET", path="/invitations/lookup"): OperationPolicy(
-            key=OperationKey(method="GET", path="/invitations/lookup"),
-            realm="anonymous",
-            authentication=(),
-            authority=AuthorityPolicy(
-                role=None,
-                scope=None,
-                subject_rule=(
-                    "A retired capability-link format. The handler is only "
-                    "`return legacy_link_retired()`: a constant 410 legacy_"
-                    "link_retired with no-store, read before nothing — no b"
-                    "ody, query, header, session, store, lookup, decrypt, a"
-                    "udit, mail or redirect. It grants no authority and dis"
-                    "closes nothing."
-                ),
-                enforcement=(),
-                reason=(
-                    "A retired capability-link format. The handler is only "
-                    "`return legacy_link_retired()`: a constant 410 legacy_"
-                    "link_retired with no-store, read before nothing — no b"
-                    "ody, query, header, session, store, lookup, decrypt, a"
-                    "udit, mail or redirect. It grants no authority and dis"
-                    "closes nothing."
-                ),
-            ),
-            family_source="none",
-            capability=None,
-            feature_actions=(),
-            cost=("bounded-db",),
-            limiter_ids=(),
-            exposure="public",
-            absence_reasons=(
-                (
-                    "authentication",
-                    (
-                        "None: the retired format is refused without authentica"
-                        "ting anyone; no session or capability is read."
-                    ),
-                ),
-                (
-                    "family",
-                    (
-                        "None: no family is read or bound; a family path placeh"
-                        "older is ignored, never validated or resolved."
-                    ),
-                ),
-                (
-                    "capability",
-                    (
-                        "None: the retired token is never hashed, looked up or "
-                        "opened; the canonical handle route owns the capability"
-                        "."
-                    ),
-                ),
-                (
-                    "feature",
-                    (
-                        "None: the refusal is the same whatever any feature fla"
-                        "g says, so no flag is consulted."
-                    ),
-                ),
-                (
-                    "limiter",
-                    (
-                        "None: the constant refusal does no work to admit; seal"
-                        "ed historical work was removed, not budgeted."
-                    ),
-                ),
-            ),
-            legacy_cost_debt=None,
-            overlap_reasons=(),
-            payload_bounds=(),
-            session_adapter=None,
-            terminal_refusal=EnforcementRef(
-                callable="app.api.legacy_capabilities.legacy_link_retired",
-                arguments=(),
-                kind="service-call",
-                phase="handler",
-                call_chain=(
-                    "app.api.units.lookup_invitation",
-                    "app.api.legacy_capabilities.legacy_link_retired",
-                ),
-                regression_node=(
-                    "tests/test_capability_retirement.py::test_retired_formats_have_no_authority"
-                ),
-            ),
-        ),
-        OperationKey(method="GET", path="/invitations/lookup/"): OperationPolicy(
-            key=OperationKey(method="GET", path="/invitations/lookup/"),
-            realm="anonymous",
-            authentication=(),
-            authority=AuthorityPolicy(
-                role=None,
-                scope=None,
-                subject_rule=(
-                    "A retired capability-link format. The handler is only "
-                    "`return legacy_link_retired()`: a constant 410 legacy_"
-                    "link_retired with no-store, read before nothing — no b"
-                    "ody, query, header, session, store, lookup, decrypt, a"
-                    "udit, mail or redirect. It grants no authority and dis"
-                    "closes nothing."
-                ),
-                enforcement=(),
-                reason=(
-                    "A retired capability-link format. The handler is only "
-                    "`return legacy_link_retired()`: a constant 410 legacy_"
-                    "link_retired with no-store, read before nothing — no b"
-                    "ody, query, header, session, store, lookup, decrypt, a"
-                    "udit, mail or redirect. It grants no authority and dis"
-                    "closes nothing."
-                ),
-            ),
-            family_source="none",
-            capability=None,
-            feature_actions=(),
-            cost=("cheap",),
-            limiter_ids=(),
-            exposure="public",
-            absence_reasons=(
-                (
-                    "authentication",
-                    (
-                        "None: the retired format is refused without authentica"
-                        "ting anyone; no session or capability is read."
-                    ),
-                ),
-                (
-                    "family",
-                    (
-                        "None: no family is read or bound; a family path placeh"
-                        "older is ignored, never validated or resolved."
-                    ),
-                ),
-                (
-                    "capability",
-                    (
-                        "None: the retired token is never hashed, looked up or "
-                        "opened; the canonical handle route owns the capability"
-                        "."
-                    ),
-                ),
-                (
-                    "feature",
-                    (
-                        "None: the refusal is the same whatever any feature fla"
-                        "g says, so no flag is consulted."
-                    ),
-                ),
-                (
-                    "limiter",
-                    (
-                        "None: the constant refusal does no work to admit; seal"
-                        "ed historical work was removed, not budgeted."
-                    ),
-                ),
-            ),
-            legacy_cost_debt=None,
-            overlap_reasons=(),
-            payload_bounds=(),
-            session_adapter=None,
-            terminal_refusal=EnforcementRef(
-                callable="app.api.legacy_capabilities.legacy_link_retired",
-                arguments=(),
-                kind="service-call",
-                phase="handler",
-                call_chain=(
-                    "app.api.units.lookup_invitation",
-                    "app.api.legacy_capabilities.legacy_link_retired",
-                ),
-                regression_node=(
-                    "tests/test_capability_retirement.py::test_retired_formats_have_no_authority"
-                ),
-            ),
         ),
         OperationKey(method="GET", path="/me"): OperationPolicy(
             key=OperationKey(method="GET", path="/me"),
@@ -26113,7 +25595,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/me/api-tokens"): OperationPolicy(
             key=OperationKey(method="GET", path="/me/api-tokens"),
@@ -26189,7 +25670,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/me/api-tokens/scopes"): OperationPolicy(
             key=OperationKey(method="GET", path="/me/api-tokens/scopes"),
@@ -26273,7 +25753,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/me/api-tokens/{token_id}/usage"): OperationPolicy(
             key=OperationKey(method="GET", path="/me/api-tokens/{token_id}/usage"),
@@ -26351,7 +25830,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/me/devices"): OperationPolicy(
             key=OperationKey(method="GET", path="/me/devices"),
@@ -26437,7 +25915,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/me/inbound-address"): OperationPolicy(
             key=OperationKey(method="GET", path="/me/inbound-address"),
@@ -26516,7 +25993,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/me/mcp"): OperationPolicy(
             key=OperationKey(method="GET", path="/me/mcp"),
@@ -26585,7 +26061,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/me/mcp/authorize/{handle}"): OperationPolicy(
             key=OperationKey(method="GET", path="/me/mcp/authorize/{handle}"),
@@ -26660,7 +26135,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/me/security-activity"): OperationPolicy(
             key=OperationKey(method="GET", path="/me/security-activity"),
@@ -26735,7 +26209,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/me/trusted-senders"): OperationPolicy(
             key=OperationKey(method="GET", path="/me/trusted-senders"),
@@ -26820,7 +26293,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/measurement-bounds"): OperationPolicy(
             key=OperationKey(method="GET", path="/measurement-bounds"),
@@ -26902,7 +26374,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/measurement-reference"): OperationPolicy(
             key=OperationKey(method="GET", path="/measurement-reference"),
@@ -26985,7 +26456,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/readyz"): OperationPolicy(
             key=OperationKey(method="GET", path="/readyz"),
@@ -27069,1101 +26539,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
-        ),
-        OperationKey(method="GET", path="/shared/intake/{token}"): OperationPolicy(
-            key=OperationKey(method="GET", path="/shared/intake/{token}"),
-            realm="anonymous",
-            authentication=(),
-            authority=AuthorityPolicy(
-                role=None,
-                scope=None,
-                subject_rule=(
-                    "A retired capability-link format. The handler is only "
-                    "`return legacy_link_retired()`: a constant 410 legacy_"
-                    "link_retired with no-store, read before nothing — no b"
-                    "ody, query, header, session, store, lookup, decrypt, a"
-                    "udit, mail or redirect. It grants no authority and dis"
-                    "closes nothing."
-                ),
-                enforcement=(),
-                reason=(
-                    "A retired capability-link format. The handler is only "
-                    "`return legacy_link_retired()`: a constant 410 legacy_"
-                    "link_retired with no-store, read before nothing — no b"
-                    "ody, query, header, session, store, lookup, decrypt, a"
-                    "udit, mail or redirect. It grants no authority and dis"
-                    "closes nothing."
-                ),
-            ),
-            family_source="none",
-            capability=None,
-            feature_actions=(),
-            cost=("bounded-db", "kdf"),
-            limiter_ids=(),
-            exposure="public",
-            absence_reasons=(
-                (
-                    "authentication",
-                    (
-                        "None: the retired format is refused without authentica"
-                        "ting anyone; no session or capability is read."
-                    ),
-                ),
-                (
-                    "family",
-                    (
-                        "None: no family is read or bound; a family path placeh"
-                        "older is ignored, never validated or resolved."
-                    ),
-                ),
-                (
-                    "capability",
-                    (
-                        "None: the retired token is never hashed, looked up or "
-                        "opened; the canonical handle route owns the capability"
-                        "."
-                    ),
-                ),
-                (
-                    "feature",
-                    (
-                        "None: the refusal is the same whatever any feature fla"
-                        "g says, so no flag is consulted."
-                    ),
-                ),
-                (
-                    "limiter",
-                    (
-                        "None: the constant refusal does no work to admit; seal"
-                        "ed historical work was removed, not budgeted."
-                    ),
-                ),
-            ),
-            legacy_cost_debt=None,
-            overlap_reasons=(),
-            payload_bounds=(),
-            session_adapter=None,
-            terminal_refusal=EnforcementRef(
-                callable="app.api.legacy_capabilities.legacy_link_retired",
-                arguments=(),
-                kind="service-call",
-                phase="handler",
-                call_chain=(
-                    "app.api.public.shared_intake_form",
-                    "app.api.legacy_capabilities.legacy_link_retired",
-                ),
-                regression_node=(
-                    "tests/test_capability_retirement.py::test_retired_formats_have_no_authority"
-                ),
-            ),
-        ),
-        OperationKey(method="GET", path="/shared/intake/{token}/"): OperationPolicy(
-            key=OperationKey(method="GET", path="/shared/intake/{token}/"),
-            realm="anonymous",
-            authentication=(),
-            authority=AuthorityPolicy(
-                role=None,
-                scope=None,
-                subject_rule=(
-                    "A retired capability-link format. The handler is only "
-                    "`return legacy_link_retired()`: a constant 410 legacy_"
-                    "link_retired with no-store, read before nothing — no b"
-                    "ody, query, header, session, store, lookup, decrypt, a"
-                    "udit, mail or redirect. It grants no authority and dis"
-                    "closes nothing."
-                ),
-                enforcement=(),
-                reason=(
-                    "A retired capability-link format. The handler is only "
-                    "`return legacy_link_retired()`: a constant 410 legacy_"
-                    "link_retired with no-store, read before nothing — no b"
-                    "ody, query, header, session, store, lookup, decrypt, a"
-                    "udit, mail or redirect. It grants no authority and dis"
-                    "closes nothing."
-                ),
-            ),
-            family_source="none",
-            capability=None,
-            feature_actions=(),
-            cost=("cheap",),
-            limiter_ids=(),
-            exposure="public",
-            absence_reasons=(
-                (
-                    "authentication",
-                    (
-                        "None: the retired format is refused without authentica"
-                        "ting anyone; no session or capability is read."
-                    ),
-                ),
-                (
-                    "family",
-                    (
-                        "None: no family is read or bound; a family path placeh"
-                        "older is ignored, never validated or resolved."
-                    ),
-                ),
-                (
-                    "capability",
-                    (
-                        "None: the retired token is never hashed, looked up or "
-                        "opened; the canonical handle route owns the capability"
-                        "."
-                    ),
-                ),
-                (
-                    "feature",
-                    (
-                        "None: the refusal is the same whatever any feature fla"
-                        "g says, so no flag is consulted."
-                    ),
-                ),
-                (
-                    "limiter",
-                    (
-                        "None: the constant refusal does no work to admit; seal"
-                        "ed historical work was removed, not budgeted."
-                    ),
-                ),
-            ),
-            legacy_cost_debt=None,
-            overlap_reasons=(),
-            payload_bounds=(),
-            session_adapter=None,
-            terminal_refusal=EnforcementRef(
-                callable="app.api.legacy_capabilities.legacy_link_retired",
-                arguments=(),
-                kind="service-call",
-                phase="handler",
-                call_chain=(
-                    "app.api.public.shared_intake_form",
-                    "app.api.legacy_capabilities.legacy_link_retired",
-                ),
-                regression_node=(
-                    "tests/test_capability_retirement.py::test_retired_formats_have_no_authority"
-                ),
-            ),
-        ),
-        OperationKey(method="GET", path="/shared/intake/{token}/meta"): OperationPolicy(
-            key=OperationKey(method="GET", path="/shared/intake/{token}/meta"),
-            realm="anonymous",
-            authentication=(),
-            authority=AuthorityPolicy(
-                role=None,
-                scope=None,
-                subject_rule=(
-                    "A retired capability-link format. The handler is only "
-                    "`return legacy_link_retired()`: a constant 410 legacy_"
-                    "link_retired with no-store, read before nothing — no b"
-                    "ody, query, header, session, store, lookup, decrypt, a"
-                    "udit, mail or redirect. It grants no authority and dis"
-                    "closes nothing."
-                ),
-                enforcement=(),
-                reason=(
-                    "A retired capability-link format. The handler is only "
-                    "`return legacy_link_retired()`: a constant 410 legacy_"
-                    "link_retired with no-store, read before nothing — no b"
-                    "ody, query, header, session, store, lookup, decrypt, a"
-                    "udit, mail or redirect. It grants no authority and dis"
-                    "closes nothing."
-                ),
-            ),
-            family_source="none",
-            capability=None,
-            feature_actions=(),
-            cost=("bounded-db",),
-            limiter_ids=(),
-            exposure="public",
-            absence_reasons=(
-                (
-                    "authentication",
-                    (
-                        "None: the retired format is refused without authentica"
-                        "ting anyone; no session or capability is read."
-                    ),
-                ),
-                (
-                    "family",
-                    (
-                        "None: no family is read or bound; a family path placeh"
-                        "older is ignored, never validated or resolved."
-                    ),
-                ),
-                (
-                    "capability",
-                    (
-                        "None: the retired token is never hashed, looked up or "
-                        "opened; the canonical handle route owns the capability"
-                        "."
-                    ),
-                ),
-                (
-                    "feature",
-                    (
-                        "None: the refusal is the same whatever any feature fla"
-                        "g says, so no flag is consulted."
-                    ),
-                ),
-                (
-                    "limiter",
-                    (
-                        "None: the constant refusal does no work to admit; seal"
-                        "ed historical work was removed, not budgeted."
-                    ),
-                ),
-            ),
-            legacy_cost_debt=None,
-            overlap_reasons=(),
-            payload_bounds=(),
-            session_adapter=None,
-            terminal_refusal=EnforcementRef(
-                callable="app.api.legacy_capabilities.legacy_link_retired",
-                arguments=(),
-                kind="service-call",
-                phase="handler",
-                call_chain=(
-                    "app.api.public.shared_intake_meta",
-                    "app.api.legacy_capabilities.legacy_link_retired",
-                ),
-                regression_node=(
-                    "tests/test_capability_retirement.py::test_retired_formats_have_no_authority"
-                ),
-            ),
-        ),
-        OperationKey(method="GET", path="/shared/intake/{token}/meta/"): OperationPolicy(
-            key=OperationKey(method="GET", path="/shared/intake/{token}/meta/"),
-            realm="anonymous",
-            authentication=(),
-            authority=AuthorityPolicy(
-                role=None,
-                scope=None,
-                subject_rule=(
-                    "A retired capability-link format. The handler is only "
-                    "`return legacy_link_retired()`: a constant 410 legacy_"
-                    "link_retired with no-store, read before nothing — no b"
-                    "ody, query, header, session, store, lookup, decrypt, a"
-                    "udit, mail or redirect. It grants no authority and dis"
-                    "closes nothing."
-                ),
-                enforcement=(),
-                reason=(
-                    "A retired capability-link format. The handler is only "
-                    "`return legacy_link_retired()`: a constant 410 legacy_"
-                    "link_retired with no-store, read before nothing — no b"
-                    "ody, query, header, session, store, lookup, decrypt, a"
-                    "udit, mail or redirect. It grants no authority and dis"
-                    "closes nothing."
-                ),
-            ),
-            family_source="none",
-            capability=None,
-            feature_actions=(),
-            cost=("cheap",),
-            limiter_ids=(),
-            exposure="public",
-            absence_reasons=(
-                (
-                    "authentication",
-                    (
-                        "None: the retired format is refused without authentica"
-                        "ting anyone; no session or capability is read."
-                    ),
-                ),
-                (
-                    "family",
-                    (
-                        "None: no family is read or bound; a family path placeh"
-                        "older is ignored, never validated or resolved."
-                    ),
-                ),
-                (
-                    "capability",
-                    (
-                        "None: the retired token is never hashed, looked up or "
-                        "opened; the canonical handle route owns the capability"
-                        "."
-                    ),
-                ),
-                (
-                    "feature",
-                    (
-                        "None: the refusal is the same whatever any feature fla"
-                        "g says, so no flag is consulted."
-                    ),
-                ),
-                (
-                    "limiter",
-                    (
-                        "None: the constant refusal does no work to admit; seal"
-                        "ed historical work was removed, not budgeted."
-                    ),
-                ),
-            ),
-            legacy_cost_debt=None,
-            overlap_reasons=(),
-            payload_bounds=(),
-            session_adapter=None,
-            terminal_refusal=EnforcementRef(
-                callable="app.api.legacy_capabilities.legacy_link_retired",
-                arguments=(),
-                kind="service-call",
-                phase="handler",
-                call_chain=(
-                    "app.api.public.shared_intake_meta",
-                    "app.api.legacy_capabilities.legacy_link_retired",
-                ),
-                regression_node=(
-                    "tests/test_capability_retirement.py::test_retired_formats_have_no_authority"
-                ),
-            ),
-        ),
-        OperationKey(method="GET", path="/shared/report/{token}"): OperationPolicy(
-            key=OperationKey(method="GET", path="/shared/report/{token}"),
-            realm="anonymous",
-            authentication=(),
-            authority=AuthorityPolicy(
-                role=None,
-                scope=None,
-                subject_rule=(
-                    "A retired capability-link format. The handler is only "
-                    "`return legacy_link_retired()`: a constant 410 legacy_"
-                    "link_retired with no-store, read before nothing — no b"
-                    "ody, query, header, session, store, lookup, decrypt, a"
-                    "udit, mail or redirect. It grants no authority and dis"
-                    "closes nothing."
-                ),
-                enforcement=(),
-                reason=(
-                    "A retired capability-link format. The handler is only "
-                    "`return legacy_link_retired()`: a constant 410 legacy_"
-                    "link_retired with no-store, read before nothing — no b"
-                    "ody, query, header, session, store, lookup, decrypt, a"
-                    "udit, mail or redirect. It grants no authority and dis"
-                    "closes nothing."
-                ),
-            ),
-            family_source="none",
-            capability=None,
-            feature_actions=(),
-            cost=("bounded-db", "kdf", "decrypt", "vendor"),
-            limiter_ids=(),
-            exposure="public",
-            absence_reasons=(
-                (
-                    "authentication",
-                    (
-                        "None: the retired format is refused without authentica"
-                        "ting anyone; no session or capability is read."
-                    ),
-                ),
-                (
-                    "family",
-                    (
-                        "None: no family is read or bound; a family path placeh"
-                        "older is ignored, never validated or resolved."
-                    ),
-                ),
-                (
-                    "capability",
-                    (
-                        "None: the retired token is never hashed, looked up or "
-                        "opened; the canonical handle route owns the capability"
-                        "."
-                    ),
-                ),
-                (
-                    "feature",
-                    (
-                        "None: the refusal is the same whatever any feature fla"
-                        "g says, so no flag is consulted."
-                    ),
-                ),
-                (
-                    "limiter",
-                    (
-                        "None: the constant refusal does no work to admit; seal"
-                        "ed historical work was removed, not budgeted."
-                    ),
-                ),
-            ),
-            legacy_cost_debt=None,
-            overlap_reasons=(),
-            payload_bounds=(),
-            session_adapter=None,
-            terminal_refusal=EnforcementRef(
-                callable="app.api.legacy_capabilities.legacy_link_retired",
-                arguments=(),
-                kind="service-call",
-                phase="handler",
-                call_chain=(
-                    "app.api.public.view_shared_report",
-                    "app.api.legacy_capabilities.legacy_link_retired",
-                ),
-                regression_node=(
-                    "tests/test_capability_retirement.py::test_retired_formats_have_no_authority"
-                ),
-            ),
-        ),
-        OperationKey(method="GET", path="/shared/report/{token}/"): OperationPolicy(
-            key=OperationKey(method="GET", path="/shared/report/{token}/"),
-            realm="anonymous",
-            authentication=(),
-            authority=AuthorityPolicy(
-                role=None,
-                scope=None,
-                subject_rule=(
-                    "A retired capability-link format. The handler is only "
-                    "`return legacy_link_retired()`: a constant 410 legacy_"
-                    "link_retired with no-store, read before nothing — no b"
-                    "ody, query, header, session, store, lookup, decrypt, a"
-                    "udit, mail or redirect. It grants no authority and dis"
-                    "closes nothing."
-                ),
-                enforcement=(),
-                reason=(
-                    "A retired capability-link format. The handler is only "
-                    "`return legacy_link_retired()`: a constant 410 legacy_"
-                    "link_retired with no-store, read before nothing — no b"
-                    "ody, query, header, session, store, lookup, decrypt, a"
-                    "udit, mail or redirect. It grants no authority and dis"
-                    "closes nothing."
-                ),
-            ),
-            family_source="none",
-            capability=None,
-            feature_actions=(),
-            cost=("cheap",),
-            limiter_ids=(),
-            exposure="public",
-            absence_reasons=(
-                (
-                    "authentication",
-                    (
-                        "None: the retired format is refused without authentica"
-                        "ting anyone; no session or capability is read."
-                    ),
-                ),
-                (
-                    "family",
-                    (
-                        "None: no family is read or bound; a family path placeh"
-                        "older is ignored, never validated or resolved."
-                    ),
-                ),
-                (
-                    "capability",
-                    (
-                        "None: the retired token is never hashed, looked up or "
-                        "opened; the canonical handle route owns the capability"
-                        "."
-                    ),
-                ),
-                (
-                    "feature",
-                    (
-                        "None: the refusal is the same whatever any feature fla"
-                        "g says, so no flag is consulted."
-                    ),
-                ),
-                (
-                    "limiter",
-                    (
-                        "None: the constant refusal does no work to admit; seal"
-                        "ed historical work was removed, not budgeted."
-                    ),
-                ),
-            ),
-            legacy_cost_debt=None,
-            overlap_reasons=(),
-            payload_bounds=(),
-            session_adapter=None,
-            terminal_refusal=EnforcementRef(
-                callable="app.api.legacy_capabilities.legacy_link_retired",
-                arguments=(),
-                kind="service-call",
-                phase="handler",
-                call_chain=(
-                    "app.api.public.view_shared_report",
-                    "app.api.legacy_capabilities.legacy_link_retired",
-                ),
-                regression_node=(
-                    "tests/test_capability_retirement.py::test_retired_formats_have_no_authority"
-                ),
-            ),
-        ),
-        OperationKey(method="GET", path="/shared/report/{token}/meta"): OperationPolicy(
-            key=OperationKey(method="GET", path="/shared/report/{token}/meta"),
-            realm="anonymous",
-            authentication=(),
-            authority=AuthorityPolicy(
-                role=None,
-                scope=None,
-                subject_rule=(
-                    "A retired capability-link format. The handler is only "
-                    "`return legacy_link_retired()`: a constant 410 legacy_"
-                    "link_retired with no-store, read before nothing — no b"
-                    "ody, query, header, session, store, lookup, decrypt, a"
-                    "udit, mail or redirect. It grants no authority and dis"
-                    "closes nothing."
-                ),
-                enforcement=(),
-                reason=(
-                    "A retired capability-link format. The handler is only "
-                    "`return legacy_link_retired()`: a constant 410 legacy_"
-                    "link_retired with no-store, read before nothing — no b"
-                    "ody, query, header, session, store, lookup, decrypt, a"
-                    "udit, mail or redirect. It grants no authority and dis"
-                    "closes nothing."
-                ),
-            ),
-            family_source="none",
-            capability=None,
-            feature_actions=(),
-            cost=("bounded-db",),
-            limiter_ids=(),
-            exposure="public",
-            absence_reasons=(
-                (
-                    "authentication",
-                    (
-                        "None: the retired format is refused without authentica"
-                        "ting anyone; no session or capability is read."
-                    ),
-                ),
-                (
-                    "family",
-                    (
-                        "None: no family is read or bound; a family path placeh"
-                        "older is ignored, never validated or resolved."
-                    ),
-                ),
-                (
-                    "capability",
-                    (
-                        "None: the retired token is never hashed, looked up or "
-                        "opened; the canonical handle route owns the capability"
-                        "."
-                    ),
-                ),
-                (
-                    "feature",
-                    (
-                        "None: the refusal is the same whatever any feature fla"
-                        "g says, so no flag is consulted."
-                    ),
-                ),
-                (
-                    "limiter",
-                    (
-                        "None: the constant refusal does no work to admit; seal"
-                        "ed historical work was removed, not budgeted."
-                    ),
-                ),
-            ),
-            legacy_cost_debt=None,
-            overlap_reasons=(),
-            payload_bounds=(),
-            session_adapter=None,
-            terminal_refusal=EnforcementRef(
-                callable="app.api.legacy_capabilities.legacy_link_retired",
-                arguments=(),
-                kind="service-call",
-                phase="handler",
-                call_chain=(
-                    "app.api.public.shared_report_meta",
-                    "app.api.legacy_capabilities.legacy_link_retired",
-                ),
-                regression_node=(
-                    "tests/test_capability_retirement.py::test_retired_formats_have_no_authority"
-                ),
-            ),
-        ),
-        OperationKey(method="GET", path="/shared/report/{token}/meta/"): OperationPolicy(
-            key=OperationKey(method="GET", path="/shared/report/{token}/meta/"),
-            realm="anonymous",
-            authentication=(),
-            authority=AuthorityPolicy(
-                role=None,
-                scope=None,
-                subject_rule=(
-                    "A retired capability-link format. The handler is only "
-                    "`return legacy_link_retired()`: a constant 410 legacy_"
-                    "link_retired with no-store, read before nothing — no b"
-                    "ody, query, header, session, store, lookup, decrypt, a"
-                    "udit, mail or redirect. It grants no authority and dis"
-                    "closes nothing."
-                ),
-                enforcement=(),
-                reason=(
-                    "A retired capability-link format. The handler is only "
-                    "`return legacy_link_retired()`: a constant 410 legacy_"
-                    "link_retired with no-store, read before nothing — no b"
-                    "ody, query, header, session, store, lookup, decrypt, a"
-                    "udit, mail or redirect. It grants no authority and dis"
-                    "closes nothing."
-                ),
-            ),
-            family_source="none",
-            capability=None,
-            feature_actions=(),
-            cost=("cheap",),
-            limiter_ids=(),
-            exposure="public",
-            absence_reasons=(
-                (
-                    "authentication",
-                    (
-                        "None: the retired format is refused without authentica"
-                        "ting anyone; no session or capability is read."
-                    ),
-                ),
-                (
-                    "family",
-                    (
-                        "None: no family is read or bound; a family path placeh"
-                        "older is ignored, never validated or resolved."
-                    ),
-                ),
-                (
-                    "capability",
-                    (
-                        "None: the retired token is never hashed, looked up or "
-                        "opened; the canonical handle route owns the capability"
-                        "."
-                    ),
-                ),
-                (
-                    "feature",
-                    (
-                        "None: the refusal is the same whatever any feature fla"
-                        "g says, so no flag is consulted."
-                    ),
-                ),
-                (
-                    "limiter",
-                    (
-                        "None: the constant refusal does no work to admit; seal"
-                        "ed historical work was removed, not budgeted."
-                    ),
-                ),
-            ),
-            legacy_cost_debt=None,
-            overlap_reasons=(),
-            payload_bounds=(),
-            session_adapter=None,
-            terminal_refusal=EnforcementRef(
-                callable="app.api.legacy_capabilities.legacy_link_retired",
-                arguments=(),
-                kind="service-call",
-                phase="handler",
-                call_chain=(
-                    "app.api.public.shared_report_meta",
-                    "app.api.legacy_capabilities.legacy_link_retired",
-                ),
-                regression_node=(
-                    "tests/test_capability_retirement.py::test_retired_formats_have_no_authority"
-                ),
-            ),
-        ),
-        OperationKey(method="GET", path="/shared/{token}"): OperationPolicy(
-            key=OperationKey(method="GET", path="/shared/{token}"),
-            realm="anonymous",
-            authentication=(),
-            authority=AuthorityPolicy(
-                role=None,
-                scope=None,
-                subject_rule=(
-                    "A retired capability-link format. The handler is only "
-                    "`return legacy_link_retired()`: a constant 410 legacy_"
-                    "link_retired with no-store, read before nothing — no b"
-                    "ody, query, header, session, store, lookup, decrypt, a"
-                    "udit, mail or redirect. It grants no authority and dis"
-                    "closes nothing."
-                ),
-                enforcement=(),
-                reason=(
-                    "A retired capability-link format. The handler is only "
-                    "`return legacy_link_retired()`: a constant 410 legacy_"
-                    "link_retired with no-store, read before nothing — no b"
-                    "ody, query, header, session, store, lookup, decrypt, a"
-                    "udit, mail or redirect. It grants no authority and dis"
-                    "closes nothing."
-                ),
-            ),
-            family_source="none",
-            capability=None,
-            feature_actions=(),
-            cost=("bounded-db", "kdf", "decrypt", "zip", "vendor", "stream"),
-            limiter_ids=(),
-            exposure="public",
-            absence_reasons=(
-                (
-                    "authentication",
-                    (
-                        "None: the retired format is refused without authentica"
-                        "ting anyone; no session or capability is read."
-                    ),
-                ),
-                (
-                    "family",
-                    (
-                        "None: no family is read or bound; a family path placeh"
-                        "older is ignored, never validated or resolved."
-                    ),
-                ),
-                (
-                    "capability",
-                    (
-                        "None: the retired token is never hashed, looked up or "
-                        "opened; the canonical handle route owns the capability"
-                        "."
-                    ),
-                ),
-                (
-                    "feature",
-                    (
-                        "None: the refusal is the same whatever any feature fla"
-                        "g says, so no flag is consulted."
-                    ),
-                ),
-                (
-                    "limiter",
-                    (
-                        "None: the constant refusal does no work to admit; seal"
-                        "ed historical work was removed, not budgeted."
-                    ),
-                ),
-            ),
-            legacy_cost_debt=None,
-            overlap_reasons=(),
-            payload_bounds=(),
-            session_adapter=None,
-            terminal_refusal=EnforcementRef(
-                callable="app.api.legacy_capabilities.legacy_link_retired",
-                arguments=(),
-                kind="service-call",
-                phase="handler",
-                call_chain=(
-                    "app.api.public.view_shared_document",
-                    "app.api.legacy_capabilities.legacy_link_retired",
-                ),
-                regression_node=(
-                    "tests/test_capability_retirement.py::test_retired_formats_have_no_authority"
-                ),
-            ),
-        ),
-        OperationKey(method="GET", path="/shared/{token}/"): OperationPolicy(
-            key=OperationKey(method="GET", path="/shared/{token}/"),
-            realm="anonymous",
-            authentication=(),
-            authority=AuthorityPolicy(
-                role=None,
-                scope=None,
-                subject_rule=(
-                    "A retired capability-link format. The handler is only "
-                    "`return legacy_link_retired()`: a constant 410 legacy_"
-                    "link_retired with no-store, read before nothing — no b"
-                    "ody, query, header, session, store, lookup, decrypt, a"
-                    "udit, mail or redirect. It grants no authority and dis"
-                    "closes nothing."
-                ),
-                enforcement=(),
-                reason=(
-                    "A retired capability-link format. The handler is only "
-                    "`return legacy_link_retired()`: a constant 410 legacy_"
-                    "link_retired with no-store, read before nothing — no b"
-                    "ody, query, header, session, store, lookup, decrypt, a"
-                    "udit, mail or redirect. It grants no authority and dis"
-                    "closes nothing."
-                ),
-            ),
-            family_source="none",
-            capability=None,
-            feature_actions=(),
-            cost=("cheap",),
-            limiter_ids=(),
-            exposure="public",
-            absence_reasons=(
-                (
-                    "authentication",
-                    (
-                        "None: the retired format is refused without authentica"
-                        "ting anyone; no session or capability is read."
-                    ),
-                ),
-                (
-                    "family",
-                    (
-                        "None: no family is read or bound; a family path placeh"
-                        "older is ignored, never validated or resolved."
-                    ),
-                ),
-                (
-                    "capability",
-                    (
-                        "None: the retired token is never hashed, looked up or "
-                        "opened; the canonical handle route owns the capability"
-                        "."
-                    ),
-                ),
-                (
-                    "feature",
-                    (
-                        "None: the refusal is the same whatever any feature fla"
-                        "g says, so no flag is consulted."
-                    ),
-                ),
-                (
-                    "limiter",
-                    (
-                        "None: the constant refusal does no work to admit; seal"
-                        "ed historical work was removed, not budgeted."
-                    ),
-                ),
-            ),
-            legacy_cost_debt=None,
-            overlap_reasons=(),
-            payload_bounds=(),
-            session_adapter=None,
-            terminal_refusal=EnforcementRef(
-                callable="app.api.legacy_capabilities.legacy_link_retired",
-                arguments=(),
-                kind="service-call",
-                phase="handler",
-                call_chain=(
-                    "app.api.public.view_shared_document",
-                    "app.api.legacy_capabilities.legacy_link_retired",
-                ),
-                regression_node=(
-                    "tests/test_capability_retirement.py::test_retired_formats_have_no_authority"
-                ),
-            ),
-        ),
-        OperationKey(method="GET", path="/shared/{token}/meta"): OperationPolicy(
-            key=OperationKey(method="GET", path="/shared/{token}/meta"),
-            realm="anonymous",
-            authentication=(),
-            authority=AuthorityPolicy(
-                role=None,
-                scope=None,
-                subject_rule=(
-                    "A retired capability-link format. The handler is only "
-                    "`return legacy_link_retired()`: a constant 410 legacy_"
-                    "link_retired with no-store, read before nothing — no b"
-                    "ody, query, header, session, store, lookup, decrypt, a"
-                    "udit, mail or redirect. It grants no authority and dis"
-                    "closes nothing."
-                ),
-                enforcement=(),
-                reason=(
-                    "A retired capability-link format. The handler is only "
-                    "`return legacy_link_retired()`: a constant 410 legacy_"
-                    "link_retired with no-store, read before nothing — no b"
-                    "ody, query, header, session, store, lookup, decrypt, a"
-                    "udit, mail or redirect. It grants no authority and dis"
-                    "closes nothing."
-                ),
-            ),
-            family_source="none",
-            capability=None,
-            feature_actions=(),
-            cost=("bounded-db", "kdf"),
-            limiter_ids=(),
-            exposure="public",
-            absence_reasons=(
-                (
-                    "authentication",
-                    (
-                        "None: the retired format is refused without authentica"
-                        "ting anyone; no session or capability is read."
-                    ),
-                ),
-                (
-                    "family",
-                    (
-                        "None: no family is read or bound; a family path placeh"
-                        "older is ignored, never validated or resolved."
-                    ),
-                ),
-                (
-                    "capability",
-                    (
-                        "None: the retired token is never hashed, looked up or "
-                        "opened; the canonical handle route owns the capability"
-                        "."
-                    ),
-                ),
-                (
-                    "feature",
-                    (
-                        "None: the refusal is the same whatever any feature fla"
-                        "g says, so no flag is consulted."
-                    ),
-                ),
-                (
-                    "limiter",
-                    (
-                        "None: the constant refusal does no work to admit; seal"
-                        "ed historical work was removed, not budgeted."
-                    ),
-                ),
-            ),
-            legacy_cost_debt=None,
-            overlap_reasons=(
-                (
-                    OperationKey(method="GET", path="/shared/report/{token}"),
-                    (
-                        "At /shared/report/meta the earlier /shared/report/{tok"
-                        "en} handler receives token=meta and runs its own store"
-                        "d hash proof. It takes priority over the generic docum"
-                        "ent meta handler with token=report. This is the curren"
-                        "t registered literal-family/capability-template inters"
-                        "ection; no authority is borrowed from the later docume"
-                        "nt route."
-                    ),
-                ),
-                (
-                    OperationKey(method="GET", path="/shared/intake/{token}"),
-                    (
-                        "At /shared/intake/meta the earlier /shared/intake/{tok"
-                        "en} handler receives token=meta and runs its own store"
-                        "d hash proof. It takes priority over the generic docum"
-                        "ent meta handler with token=intake. This is the curren"
-                        "t registered literal-family/capability-template inters"
-                        "ection; no authority is borrowed from the later docume"
-                        "nt route."
-                    ),
-                ),
-            ),
-            payload_bounds=(),
-            session_adapter=None,
-            terminal_refusal=EnforcementRef(
-                callable="app.api.legacy_capabilities.legacy_link_retired",
-                arguments=(),
-                kind="service-call",
-                phase="handler",
-                call_chain=(
-                    "app.api.public.shared_document_meta",
-                    "app.api.legacy_capabilities.legacy_link_retired",
-                ),
-                regression_node=(
-                    "tests/test_capability_retirement.py::test_retired_formats_have_no_authority"
-                ),
-            ),
-        ),
-        OperationKey(method="GET", path="/shared/{token}/meta/"): OperationPolicy(
-            key=OperationKey(method="GET", path="/shared/{token}/meta/"),
-            realm="anonymous",
-            authentication=(),
-            authority=AuthorityPolicy(
-                role=None,
-                scope=None,
-                subject_rule=(
-                    "A retired capability-link format. The handler is only "
-                    "`return legacy_link_retired()`: a constant 410 legacy_"
-                    "link_retired with no-store, read before nothing — no b"
-                    "ody, query, header, session, store, lookup, decrypt, a"
-                    "udit, mail or redirect. It grants no authority and dis"
-                    "closes nothing."
-                ),
-                enforcement=(),
-                reason=(
-                    "A retired capability-link format. The handler is only "
-                    "`return legacy_link_retired()`: a constant 410 legacy_"
-                    "link_retired with no-store, read before nothing — no b"
-                    "ody, query, header, session, store, lookup, decrypt, a"
-                    "udit, mail or redirect. It grants no authority and dis"
-                    "closes nothing."
-                ),
-            ),
-            family_source="none",
-            capability=None,
-            feature_actions=(),
-            cost=("cheap",),
-            limiter_ids=(),
-            exposure="public",
-            absence_reasons=(
-                (
-                    "authentication",
-                    (
-                        "None: the retired format is refused without authentica"
-                        "ting anyone; no session or capability is read."
-                    ),
-                ),
-                (
-                    "family",
-                    (
-                        "None: no family is read or bound; a family path placeh"
-                        "older is ignored, never validated or resolved."
-                    ),
-                ),
-                (
-                    "capability",
-                    (
-                        "None: the retired token is never hashed, looked up or "
-                        "opened; the canonical handle route owns the capability"
-                        "."
-                    ),
-                ),
-                (
-                    "feature",
-                    (
-                        "None: the refusal is the same whatever any feature fla"
-                        "g says, so no flag is consulted."
-                    ),
-                ),
-                (
-                    "limiter",
-                    (
-                        "None: the constant refusal does no work to admit; seal"
-                        "ed historical work was removed, not budgeted."
-                    ),
-                ),
-            ),
-            legacy_cost_debt=None,
-            overlap_reasons=(
-                (
-                    OperationKey(method="GET", path="/shared/report/{token}/"),
-                    (
-                        "At /shared/report/meta the earlier /shared/report/{tok"
-                        "en} handler receives token=meta and runs its own store"
-                        "d hash proof. It takes priority over the generic docum"
-                        "ent meta handler with token=report. This is the curren"
-                        "t registered literal-family/capability-template inters"
-                        "ection; no authority is borrowed from the later docume"
-                        "nt route."
-                    ),
-                ),
-                (
-                    OperationKey(method="GET", path="/shared/intake/{token}/"),
-                    (
-                        "At /shared/intake/meta the earlier /shared/intake/{tok"
-                        "en} handler receives token=meta and runs its own store"
-                        "d hash proof. It takes priority over the generic docum"
-                        "ent meta handler with token=intake. This is the curren"
-                        "t registered literal-family/capability-template inters"
-                        "ection; no authority is borrowed from the later docume"
-                        "nt route."
-                    ),
-                ),
-            ),
-            payload_bounds=(),
-            session_adapter=None,
-            terminal_refusal=EnforcementRef(
-                callable="app.api.legacy_capabilities.legacy_link_retired",
-                arguments=(),
-                kind="service-call",
-                phase="handler",
-                call_chain=(
-                    "app.api.public.shared_document_meta",
-                    "app.api.legacy_capabilities.legacy_link_retired",
-                ),
-                regression_node=(
-                    "tests/test_capability_retirement.py::test_retired_formats_have_no_authority"
-                ),
-            ),
         ),
         OperationKey(method="GET", path="/units"): OperationPolicy(
             key=OperationKey(method="GET", path="/units"),
@@ -28244,7 +26619,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/units/{family_id}/connection-code"): OperationPolicy(
             key=OperationKey(method="GET", path="/units/{family_id}/connection-code"),
@@ -28315,7 +26689,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/units/{family_id}/connections"): OperationPolicy(
             key=OperationKey(method="GET", path="/units/{family_id}/connections"),
@@ -28408,7 +26781,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/units/{family_id}/invitations"): OperationPolicy(
             key=OperationKey(method="GET", path="/units/{family_id}/invitations"),
@@ -28494,7 +26866,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/units/{family_id}/member-keys/public"): OperationPolicy(
             key=OperationKey(method="GET", path="/units/{family_id}/member-keys/public"),
@@ -28543,7 +26914,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/units/{family_id}/recovery-phrase/wrap"): OperationPolicy(
             key=OperationKey(method="GET", path="/units/{family_id}/recovery-phrase/wrap"),
@@ -28595,7 +26965,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="GET", path="/voice/status"): OperationPolicy(
             key=OperationKey(method="GET", path="/voice/status"),
@@ -28675,7 +27044,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="PATCH", path="/admin/admins/{admin_id}"): OperationPolicy(
             key=OperationKey(method="PATCH", path="/admin/admins/{admin_id}"),
@@ -28802,7 +27170,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="PATCH", path="/admin/feature-flags/{flag_id}"): OperationPolicy(
             key=OperationKey(method="PATCH", path="/admin/feature-flags/{flag_id}"),
@@ -28898,7 +27265,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="PATCH", path="/admin/users/{user_id}"): OperationPolicy(
             key=OperationKey(method="PATCH", path="/admin/users/{user_id}"),
@@ -29023,7 +27389,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="PATCH", path="/families/{family_id}/assessments/{assessment_id}"
@@ -29112,7 +27477,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="PATCH", path="/families/{family_id}/assistant/threads/{thread_id}"
@@ -29241,7 +27605,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="PATCH", path="/families/{family_id}/break-glass-grants/{grant_id}"
@@ -29335,7 +27698,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="PATCH", path="/families/{family_id}/care-providers/{provider_id}"
@@ -29424,7 +27786,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="PATCH", path="/families/{family_id}/cycle-logs"): OperationPolicy(
             key=OperationKey(method="PATCH", path="/families/{family_id}/cycle-logs"),
@@ -29506,7 +27867,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="PATCH", path="/families/{family_id}/cycle-preference"
@@ -29590,7 +27950,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="PATCH", path="/families/{family_id}/documents/{document_id}"
@@ -29682,7 +28041,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="PATCH", path="/families/{family_id}/episodes/{episode_id}"
@@ -29768,7 +28126,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="PATCH", path="/families/{family_id}/events/{event_id}"
@@ -29862,7 +28219,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="PATCH", path="/families/{family_id}/genetic-variants/{variant_id}"
@@ -29949,7 +28305,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="PATCH", path="/families/{family_id}/insurance-claims/{claim_id}"
@@ -30037,7 +28392,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="PATCH", path="/families/{family_id}/insurance-policies/{policy_id}"
@@ -30125,7 +28479,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="PATCH", path="/families/{family_id}/lab-panels/{panel_id}"
@@ -30214,7 +28567,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="PATCH", path="/families/{family_id}/measurements/{measurement_id}"
@@ -30306,7 +28658,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="PATCH", path="/families/{family_id}/medical-expenses/{expense_id}"
@@ -30394,7 +28745,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="PATCH", path="/families/{family_id}/members/{member_id}"
@@ -30543,7 +28893,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
                 ),
             ),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="PATCH", path=("/families/{family_id}/members/{member_id}/journal-visibility")
@@ -30652,7 +29001,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="PATCH", path="/families/{family_id}/memberships/{user_id}"
@@ -30750,7 +29098,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="PATCH", path="/families/{family_id}/newborn-logs/{log_id}"
@@ -30836,7 +29183,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="PATCH", path="/families/{family_id}/pregnancies/{pregnancy_id}"
@@ -30924,7 +29270,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="PATCH", path="/families/{family_id}/records/{record_id}"
@@ -31084,7 +29429,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
                 ),
             ),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="PATCH", path="/families/{family_id}/report-schedules/{schedule_id}"
@@ -31186,7 +29530,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="PATCH", path="/families/{family_id}/report-templates/{template_id}"
@@ -31282,7 +29625,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="PATCH", path="/families/{family_id}/sleep-entries/{entry_id}"
@@ -31369,7 +29711,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="PATCH", path="/families/{family_id}/supplements/{supplement_id}"
@@ -31460,7 +29801,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="PATCH", path="/families/{family_id}/treatment-cycles/{cycle_id}"
@@ -31547,7 +29887,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="PATCH", path="/families/{family_id}/workout-routines/{routine_id}"
@@ -31636,7 +29975,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="PATCH", path="/me"): OperationPolicy(
             key=OperationKey(method="PATCH", path="/me"),
@@ -31716,7 +30054,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="PATCH", path="/units/{family_id}"): OperationPolicy(
             key=OperationKey(method="PATCH", path="/units/{family_id}"),
@@ -31803,7 +30140,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/admin/admins"): OperationPolicy(
             key=OperationKey(method="POST", path="/admin/admins"),
@@ -31928,7 +30264,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/admin/admins/{admin_id}/factor-reset"): OperationPolicy(
             key=OperationKey(method="POST", path="/admin/admins/{admin_id}/factor-reset"),
@@ -32032,7 +30367,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/admin/ai-settings/test"): OperationPolicy(
             key=OperationKey(method="POST", path="/admin/ai-settings/test"),
@@ -32136,7 +30470,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/admin/audit-retention/prune"): OperationPolicy(
             key=OperationKey(method="POST", path="/admin/audit-retention/prune"),
@@ -32266,7 +30599,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/admin/auth/browser-context"): OperationPolicy(
             key=OperationKey(method="POST", path="/admin/auth/browser-context"),
@@ -32321,7 +30653,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=SessionAdapterPolicy(realm="admin", operation="context"),
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/admin/auth/enrollment/complete"): OperationPolicy(
             key=OperationKey(method="POST", path="/admin/auth/enrollment/complete"),
@@ -32458,7 +30789,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=SessionAdapterPolicy(realm="admin", operation="issue"),
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/admin/auth/enrollment/options"): OperationPolicy(
             key=OperationKey(method="POST", path="/admin/auth/enrollment/options"),
@@ -32600,7 +30930,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=SessionAdapterPolicy(realm="admin", operation="issue"),
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/admin/auth/factor/complete"): OperationPolicy(
             key=OperationKey(method="POST", path="/admin/auth/factor/complete"),
@@ -32747,7 +31076,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=SessionAdapterPolicy(realm="admin", operation="issue"),
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/admin/auth/login"): OperationPolicy(
             key=OperationKey(method="POST", path="/admin/auth/login"),
@@ -32869,7 +31197,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=SessionAdapterPolicy(realm="admin", operation="issue"),
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/admin/auth/logout"): OperationPolicy(
             key=OperationKey(method="POST", path="/admin/auth/logout"),
@@ -32924,7 +31251,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=SessionAdapterPolicy(realm="admin", operation="logout"),
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/admin/auth/passkeys/complete"): OperationPolicy(
             key=OperationKey(method="POST", path="/admin/auth/passkeys/complete"),
@@ -33017,7 +31343,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/admin/auth/passkeys/options"): OperationPolicy(
             key=OperationKey(method="POST", path="/admin/auth/passkeys/options"),
@@ -33111,7 +31436,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/admin/auth/password"): OperationPolicy(
             key=OperationKey(method="POST", path="/admin/auth/password"),
@@ -33211,7 +31535,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/admin/auth/refresh"): OperationPolicy(
             key=OperationKey(method="POST", path="/admin/auth/refresh"),
@@ -33338,7 +31661,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=SessionAdapterPolicy(realm="admin", operation="refresh"),
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/admin/auth/step-up/complete"): OperationPolicy(
             key=OperationKey(method="POST", path="/admin/auth/step-up/complete"),
@@ -33433,7 +31755,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/admin/auth/step-up/options"): OperationPolicy(
             key=OperationKey(method="POST", path="/admin/auth/step-up/options"),
@@ -33528,7 +31849,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/admin/code-sources/{source}/import"): OperationPolicy(
             key=OperationKey(method="POST", path="/admin/code-sources/{source}/import"),
@@ -33636,7 +31956,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="POST", path="/admin/erasure-requests/{request_id}/retry"
@@ -33763,7 +32082,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="POST", path=("/admin/families/{family_id}/memberships/{membership_id}/owner")
@@ -33876,7 +32194,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/admin/feature-flags"): OperationPolicy(
             key=OperationKey(method="POST", path="/admin/feature-flags"),
@@ -33972,7 +32289,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/admin/food-sources/{source}/import"): OperationPolicy(
             key=OperationKey(method="POST", path="/admin/food-sources/{source}/import"),
@@ -34078,7 +32394,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/admin/food-sources/{source}/sync"): OperationPolicy(
             key=OperationKey(method="POST", path="/admin/food-sources/{source}/sync"),
@@ -34182,7 +32497,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="POST", path="/admin/secops/alerts/{alert_id}/transition"
@@ -34297,7 +32611,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/admin/secops/blocks"): OperationPolicy(
             key=OperationKey(method="POST", path="/admin/secops/blocks"),
@@ -34406,7 +32719,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/admin/secops/entities/lookup"): OperationPolicy(
             key=OperationKey(method="POST", path="/admin/secops/entities/lookup"),
@@ -34513,7 +32825,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/admin/secops/mutes"): OperationPolicy(
             key=OperationKey(method="POST", path="/admin/secops/mutes"),
@@ -34620,7 +32931,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/admin/secops/respond/revoke-token"): OperationPolicy(
             key=OperationKey(method="POST", path="/admin/secops/respond/revoke-token"),
@@ -34729,7 +33039,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/admin/secops/respond/secure-account"): OperationPolicy(
             key=OperationKey(method="POST", path="/admin/secops/respond/secure-account"),
@@ -34840,7 +33149,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="POST", path="/admin/supplement-sources/{source}/import"
@@ -34948,7 +33256,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/admin/users/{user_id}/erase"): OperationPolicy(
             key=OperationKey(method="POST", path="/admin/users/{user_id}/erase"),
@@ -35072,7 +33379,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/api/v1/documents"): OperationPolicy(
             key=OperationKey(method="POST", path="/api/v1/documents"),
@@ -35255,7 +33561,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
                 ),
             ),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/api/v1/events"): OperationPolicy(
             key=OperationKey(method="POST", path="/api/v1/events"),
@@ -35352,7 +33657,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/api/v1/mcp"): OperationPolicy(
             key=OperationKey(method="POST", path="/api/v1/mcp"),
@@ -35507,7 +33811,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/api/v1/measurements"): OperationPolicy(
             key=OperationKey(method="POST", path="/api/v1/measurements"),
@@ -35603,7 +33906,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/api/v1/measurements/batch"): OperationPolicy(
             key=OperationKey(method="POST", path="/api/v1/measurements/batch"),
@@ -35699,7 +34001,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/api/v1/oauth/register"): OperationPolicy(
             key=OperationKey(method="POST", path="/api/v1/oauth/register"),
@@ -35816,7 +34117,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/api/v1/oauth/revoke"): OperationPolicy(
             key=OperationKey(method="POST", path="/api/v1/oauth/revoke"),
@@ -35901,7 +34201,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/api/v1/oauth/token"): OperationPolicy(
             key=OperationKey(method="POST", path="/api/v1/oauth/token"),
@@ -36034,7 +34333,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="POST", path="/api/v1/supplements/{supplement_id}/log"
@@ -36149,7 +34447,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/auth/2fa/disable"): OperationPolicy(
             key=OperationKey(method="POST", path="/auth/2fa/disable"),
@@ -36267,7 +34564,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
                 ),
             ),
             session_adapter=SessionAdapterPolicy(realm="user", operation="replace"),
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/auth/2fa/enable"): OperationPolicy(
             key=OperationKey(method="POST", path="/auth/2fa/enable"),
@@ -36400,7 +34696,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
                 ),
             ),
             session_adapter=SessionAdapterPolicy(realm="user", operation="replace"),
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/auth/2fa/recovery/acknowledge"): OperationPolicy(
             key=OperationKey(method="POST", path="/auth/2fa/recovery/acknowledge"),
@@ -36508,7 +34803,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
                 ),
             ),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/auth/2fa/setup"): OperationPolicy(
             key=OperationKey(method="POST", path="/auth/2fa/setup"),
@@ -36610,7 +34904,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
                 ),
             ),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/auth/2fa/verify"): OperationPolicy(
             key=OperationKey(method="POST", path="/auth/2fa/verify"),
@@ -36744,7 +35037,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
                 ),
             ),
             session_adapter=SessionAdapterPolicy(realm="user", operation="issue"),
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/auth/browser-context"): OperationPolicy(
             key=OperationKey(method="POST", path="/auth/browser-context"),
@@ -36799,7 +35091,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=SessionAdapterPolicy(realm="user", operation="context"),
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/auth/change-email"): OperationPolicy(
             key=OperationKey(method="POST", path="/auth/change-email"),
@@ -36902,7 +35193,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
                 ),
             ),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/auth/change-password"): OperationPolicy(
             key=OperationKey(method="POST", path="/auth/change-password"),
@@ -37020,7 +35310,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
                 ),
             ),
             session_adapter=SessionAdapterPolicy(realm="user", operation="replace"),
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/auth/close-account"): OperationPolicy(
             key=OperationKey(method="POST", path="/auth/close-account"),
@@ -37126,7 +35415,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
                 ),
             ),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/auth/demo-session"): OperationPolicy(
             key=OperationKey(method="POST", path="/auth/demo-session"),
@@ -37243,7 +35531,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
                 ),
             ),
             session_adapter=SessionAdapterPolicy(realm="user", operation="issue"),
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/auth/email/confirm"): OperationPolicy(
             key=OperationKey(method="POST", path="/auth/email/confirm"),
@@ -37340,7 +35627,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
                 ),
             ),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/auth/email/resend"): OperationPolicy(
             key=OperationKey(method="POST", path="/auth/email/resend"),
@@ -37440,7 +35726,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
                 ),
             ),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/auth/email/verify"): OperationPolicy(
             key=OperationKey(method="POST", path="/auth/email/verify"),
@@ -37540,181 +35825,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
                 ),
             ),
             session_adapter=None,
-            terminal_refusal=None,
-        ),
-        OperationKey(method="POST", path="/auth/email/verify-link"): OperationPolicy(
-            key=OperationKey(method="POST", path="/auth/email/verify-link"),
-            realm="anonymous",
-            authentication=(),
-            authority=AuthorityPolicy(
-                role=None,
-                scope=None,
-                subject_rule=(
-                    "A retired capability-link format. The handler is only "
-                    "`return legacy_link_retired()`: a constant 410 legacy_"
-                    "link_retired with no-store, read before nothing — no b"
-                    "ody, query, header, session, store, lookup, decrypt, a"
-                    "udit, mail or redirect. It grants no authority and dis"
-                    "closes nothing."
-                ),
-                enforcement=(),
-                reason=(
-                    "A retired capability-link format. The handler is only "
-                    "`return legacy_link_retired()`: a constant 410 legacy_"
-                    "link_retired with no-store, read before nothing — no b"
-                    "ody, query, header, session, store, lookup, decrypt, a"
-                    "udit, mail or redirect. It grants no authority and dis"
-                    "closes nothing."
-                ),
-            ),
-            family_source="none",
-            capability=None,
-            feature_actions=(),
-            cost=("bounded-db", "kdf", "vendor", "email"),
-            limiter_ids=(),
-            exposure="public",
-            absence_reasons=(
-                (
-                    "authentication",
-                    (
-                        "None: the retired format is refused without authentica"
-                        "ting anyone; no session or capability is read."
-                    ),
-                ),
-                (
-                    "family",
-                    (
-                        "None: no family is read or bound; a family path placeh"
-                        "older is ignored, never validated or resolved."
-                    ),
-                ),
-                (
-                    "capability",
-                    (
-                        "None: the retired token is never hashed, looked up or "
-                        "opened; the canonical handle route owns the capability"
-                        "."
-                    ),
-                ),
-                (
-                    "feature",
-                    (
-                        "None: the refusal is the same whatever any feature fla"
-                        "g says, so no flag is consulted."
-                    ),
-                ),
-                (
-                    "limiter",
-                    (
-                        "None: the constant refusal does no work to admit; seal"
-                        "ed historical work was removed, not budgeted."
-                    ),
-                ),
-            ),
-            legacy_cost_debt=None,
-            overlap_reasons=(),
-            payload_bounds=(),
-            session_adapter=None,
-            terminal_refusal=EnforcementRef(
-                callable="app.api.legacy_capabilities.legacy_link_retired",
-                arguments=(),
-                kind="service-call",
-                phase="handler",
-                call_chain=(
-                    "app.api.auth_email.verify_link",
-                    "app.api.legacy_capabilities.legacy_link_retired",
-                ),
-                regression_node=(
-                    "tests/test_capability_retirement.py::test_retired_formats_have_no_authority"
-                ),
-            ),
-        ),
-        OperationKey(method="POST", path="/auth/email/verify-link/"): OperationPolicy(
-            key=OperationKey(method="POST", path="/auth/email/verify-link/"),
-            realm="anonymous",
-            authentication=(),
-            authority=AuthorityPolicy(
-                role=None,
-                scope=None,
-                subject_rule=(
-                    "A retired capability-link format. The handler is only "
-                    "`return legacy_link_retired()`: a constant 410 legacy_"
-                    "link_retired with no-store, read before nothing — no b"
-                    "ody, query, header, session, store, lookup, decrypt, a"
-                    "udit, mail or redirect. It grants no authority and dis"
-                    "closes nothing."
-                ),
-                enforcement=(),
-                reason=(
-                    "A retired capability-link format. The handler is only "
-                    "`return legacy_link_retired()`: a constant 410 legacy_"
-                    "link_retired with no-store, read before nothing — no b"
-                    "ody, query, header, session, store, lookup, decrypt, a"
-                    "udit, mail or redirect. It grants no authority and dis"
-                    "closes nothing."
-                ),
-            ),
-            family_source="none",
-            capability=None,
-            feature_actions=(),
-            cost=("cheap",),
-            limiter_ids=(),
-            exposure="public",
-            absence_reasons=(
-                (
-                    "authentication",
-                    (
-                        "None: the retired format is refused without authentica"
-                        "ting anyone; no session or capability is read."
-                    ),
-                ),
-                (
-                    "family",
-                    (
-                        "None: no family is read or bound; a family path placeh"
-                        "older is ignored, never validated or resolved."
-                    ),
-                ),
-                (
-                    "capability",
-                    (
-                        "None: the retired token is never hashed, looked up or "
-                        "opened; the canonical handle route owns the capability"
-                        "."
-                    ),
-                ),
-                (
-                    "feature",
-                    (
-                        "None: the refusal is the same whatever any feature fla"
-                        "g says, so no flag is consulted."
-                    ),
-                ),
-                (
-                    "limiter",
-                    (
-                        "None: the constant refusal does no work to admit; seal"
-                        "ed historical work was removed, not budgeted."
-                    ),
-                ),
-            ),
-            legacy_cost_debt=None,
-            overlap_reasons=(),
-            payload_bounds=(),
-            session_adapter=None,
-            terminal_refusal=EnforcementRef(
-                callable="app.api.legacy_capabilities.legacy_link_retired",
-                arguments=(),
-                kind="service-call",
-                phase="handler",
-                call_chain=(
-                    "app.api.auth_email.verify_link",
-                    "app.api.legacy_capabilities.legacy_link_retired",
-                ),
-                regression_node=(
-                    "tests/test_capability_retirement.py::test_retired_formats_have_no_authority"
-                ),
-            ),
         ),
         OperationKey(method="POST", path="/auth/invitations/verify"): OperationPolicy(
             key=OperationKey(method="POST", path="/auth/invitations/verify"),
@@ -37884,7 +35994,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
                 ),
             ),
             session_adapter=SessionAdapterPolicy(realm="user", operation="issue"),
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/auth/legacy-exchange"): OperationPolicy(
             key=OperationKey(method="POST", path="/auth/legacy-exchange"),
@@ -37939,7 +36048,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=SessionAdapterPolicy(realm="user", operation="legacy-exchange"),
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/auth/login"): OperationPolicy(
             key=OperationKey(method="POST", path="/auth/login"),
@@ -38064,7 +36172,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
                 ),
             ),
             session_adapter=SessionAdapterPolicy(realm="user", operation="issue"),
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/auth/logout"): OperationPolicy(
             key=OperationKey(method="POST", path="/auth/logout"),
@@ -38208,7 +36315,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
                 ),
             ),
             session_adapter=SessionAdapterPolicy(realm="user", operation="logout"),
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/auth/opaque/change-password/finish"): OperationPolicy(
             key=OperationKey(method="POST", path="/auth/opaque/change-password/finish"),
@@ -38302,7 +36408,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
                 ),
             ),
             session_adapter=SessionAdapterPolicy(realm="user", operation="replace"),
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/auth/opaque/change-password/start"): OperationPolicy(
             key=OperationKey(method="POST", path="/auth/opaque/change-password/start"),
@@ -38378,7 +36483,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
                 ),
             ),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/auth/opaque/invitations/finish"): OperationPolicy(
             key=OperationKey(method="POST", path="/auth/opaque/invitations/finish"),
@@ -38534,7 +36638,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
                 ),
             ),
             session_adapter=SessionAdapterPolicy(realm="user", operation="issue"),
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/auth/opaque/invitations/start"): OperationPolicy(
             key=OperationKey(method="POST", path="/auth/opaque/invitations/start"),
@@ -38643,7 +36746,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
                 ),
             ),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/auth/opaque/login/finish"): OperationPolicy(
             key=OperationKey(method="POST", path="/auth/opaque/login/finish"),
@@ -38723,7 +36825,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
                 ),
             ),
             session_adapter=SessionAdapterPolicy(realm="user", operation="issue"),
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/auth/opaque/login/start"): OperationPolicy(
             key=OperationKey(method="POST", path="/auth/opaque/login/start"),
@@ -38788,7 +36889,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
                 ),
             ),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/auth/opaque/reauth/finish"): OperationPolicy(
             key=OperationKey(method="POST", path="/auth/opaque/reauth/finish"),
@@ -38863,7 +36963,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
                 ),
             ),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/auth/opaque/reauth/start"): OperationPolicy(
             key=OperationKey(method="POST", path="/auth/opaque/reauth/start"),
@@ -38937,7 +37036,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
                 ),
             ),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/auth/opaque/register/finish"): OperationPolicy(
             key=OperationKey(method="POST", path="/auth/opaque/register/finish"),
@@ -39011,7 +37109,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
                 ),
             ),
             session_adapter=SessionAdapterPolicy(realm="user", operation="issue"),
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/auth/opaque/register/start"): OperationPolicy(
             key=OperationKey(method="POST", path="/auth/opaque/register/start"),
@@ -39074,7 +37171,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
                 ),
             ),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/auth/opaque/reset/finish"): OperationPolicy(
             key=OperationKey(method="POST", path="/auth/opaque/reset/finish"),
@@ -39149,7 +37245,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
                 ),
             ),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/auth/opaque/reset/start"): OperationPolicy(
             key=OperationKey(method="POST", path="/auth/opaque/reset/start"),
@@ -39220,7 +37315,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
                 ),
             ),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/auth/passkey-factor/begin"): OperationPolicy(
             key=OperationKey(method="POST", path="/auth/passkey-factor/begin"),
@@ -39333,7 +37427,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
                 ),
             ),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/auth/passkey-factor/complete"): OperationPolicy(
             key=OperationKey(method="POST", path="/auth/passkey-factor/complete"),
@@ -39511,7 +37604,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
                 ),
             ),
             session_adapter=SessionAdapterPolicy(realm="user", operation="issue"),
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/auth/passkeys/login/begin"): OperationPolicy(
             key=OperationKey(method="POST", path="/auth/passkeys/login/begin"),
@@ -39612,7 +37704,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
                 ),
             ),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/auth/passkeys/login/complete"): OperationPolicy(
             key=OperationKey(method="POST", path="/auth/passkeys/login/complete"),
@@ -39793,7 +37884,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
                 ),
             ),
             session_adapter=SessionAdapterPolicy(realm="user", operation="issue"),
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/auth/passkeys/register/begin"): OperationPolicy(
             key=OperationKey(method="POST", path="/auth/passkeys/register/begin"),
@@ -39893,7 +37983,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
                 ),
             ),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/auth/passkeys/register/complete"): OperationPolicy(
             key=OperationKey(method="POST", path="/auth/passkeys/register/complete"),
@@ -40040,7 +38129,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
                 ),
             ),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/auth/recover-account"): OperationPolicy(
             key=OperationKey(method="POST", path="/auth/recover-account"),
@@ -40158,7 +38246,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
                 ),
             ),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/auth/recovery-escrow/release"): OperationPolicy(
             key=OperationKey(method="POST", path="/auth/recovery-escrow/release"),
@@ -40224,7 +38311,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
                 ),
             ),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/auth/recovery-escrow/start"): OperationPolicy(
             key=OperationKey(method="POST", path="/auth/recovery-escrow/start"),
@@ -40289,7 +38375,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
                 ),
             ),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/auth/refresh"): OperationPolicy(
             key=OperationKey(method="POST", path="/auth/refresh"),
@@ -40443,7 +38528,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
                 ),
             ),
             session_adapter=SessionAdapterPolicy(realm="user", operation="refresh"),
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/auth/register"): OperationPolicy(
             key=OperationKey(method="POST", path="/auth/register"),
@@ -40565,7 +38649,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
                 ),
             ),
             session_adapter=SessionAdapterPolicy(realm="user", operation="issue"),
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/auth/register-and-accept"): OperationPolicy(
             key=OperationKey(method="POST", path="/auth/register-and-accept"),
@@ -40687,7 +38770,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
                 ),
             ),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/auth/register-and-graduate"): OperationPolicy(
             key=OperationKey(method="POST", path="/auth/register-and-graduate"),
@@ -40810,7 +38892,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
                 ),
             ),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/auth/register/resend"): OperationPolicy(
             key=OperationKey(method="POST", path="/auth/register/resend"),
@@ -40913,7 +38994,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
                 ),
             ),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/auth/register/verify"): OperationPolicy(
             key=OperationKey(method="POST", path="/auth/register/verify"),
@@ -41032,7 +39112,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
                 ),
             ),
             session_adapter=SessionAdapterPolicy(realm="user", operation="issue"),
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/auth/request-reset"): OperationPolicy(
             key=OperationKey(method="POST", path="/auth/request-reset"),
@@ -41136,7 +39215,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
                 ),
             ),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/auth/rescue"): OperationPolicy(
             key=OperationKey(method="POST", path="/auth/rescue"),
@@ -41251,7 +39329,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
                 ),
             ),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/auth/reset-password"): OperationPolicy(
             key=OperationKey(method="POST", path="/auth/reset-password"),
@@ -41374,7 +39451,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
                 ),
             ),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/auth/signin-link/exchange"): OperationPolicy(
             key=OperationKey(method="POST", path="/auth/signin-link/exchange"),
@@ -41469,7 +39545,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
                 ),
             ),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/auth/signin-link/request"): OperationPolicy(
             key=OperationKey(method="POST", path="/auth/signin-link/request"),
@@ -41557,7 +39632,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
                 ),
             ),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/auth/step-up"): OperationPolicy(
             key=OperationKey(method="POST", path="/auth/step-up"),
@@ -41693,7 +39767,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
                 ),
             ),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/auth/step-up/passkey/begin"): OperationPolicy(
             key=OperationKey(method="POST", path="/auth/step-up/passkey/begin"),
@@ -41781,7 +39854,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/auth/strict-tno"): OperationPolicy(
             key=OperationKey(method="POST", path="/auth/strict-tno"),
@@ -41854,7 +39926,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
                 ),
             ),
             session_adapter=SessionAdapterPolicy(realm="user", operation="replace"),
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/capabilities/document/content"): OperationPolicy(
             key=OperationKey(method="POST", path="/capabilities/document/content"),
@@ -42027,7 +40098,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
                 ),
             ),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/capabilities/document/meta"): OperationPolicy(
             key=OperationKey(method="POST", path="/capabilities/document/meta"),
@@ -42161,7 +40231,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
                 ),
             ),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/capabilities/document/sealed"): OperationPolicy(
             key=OperationKey(method="POST", path="/capabilities/document/sealed"),
@@ -42297,7 +40366,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
                 ),
             ),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/capabilities/intake/catalog"): OperationPolicy(
             key=OperationKey(method="POST", path="/capabilities/intake/catalog"),
@@ -42430,7 +40498,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
                 ),
             ),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/capabilities/intake/meta"): OperationPolicy(
             key=OperationKey(method="POST", path="/capabilities/intake/meta"),
@@ -42561,7 +40628,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
                 ),
             ),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/capabilities/intake/submit"): OperationPolicy(
             key=OperationKey(method="POST", path="/capabilities/intake/submit"),
@@ -42747,7 +40813,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
                 ),
             ),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/capabilities/invite/accept"): OperationPolicy(
             key=OperationKey(method="POST", path="/capabilities/invite/accept"),
@@ -42896,7 +40961,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
                 ),
             ),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/capabilities/invite/preview"): OperationPolicy(
             key=OperationKey(method="POST", path="/capabilities/invite/preview"),
@@ -43012,7 +41076,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
                 ),
             ),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/capabilities/open"): OperationPolicy(
             key=OperationKey(method="POST", path="/capabilities/open"),
@@ -43130,7 +41193,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
                 ),
             ),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/capabilities/report/content"): OperationPolicy(
             key=OperationKey(method="POST", path="/capabilities/report/content"),
@@ -43269,7 +41331,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
                 ),
             ),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/capabilities/report/meta"): OperationPolicy(
             key=OperationKey(method="POST", path="/capabilities/report/meta"),
@@ -43398,7 +41459,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
                 ),
             ),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/capabilities/report/sealed"): OperationPolicy(
             key=OperationKey(method="POST", path="/capabilities/report/sealed"),
@@ -43532,7 +41592,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
                 ),
             ),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/capabilities/reset/confirm"): OperationPolicy(
             key=OperationKey(method="POST", path="/capabilities/reset/confirm"),
@@ -43676,7 +41735,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
                 ),
             ),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="POST", path="/capabilities/sender_confirmation/confirm"
@@ -43792,7 +41850,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
                 ),
             ),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/capabilities/signin/exchange"): OperationPolicy(
             key=OperationKey(method="POST", path="/capabilities/signin/exchange"),
@@ -43913,7 +41970,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
                 ),
             ),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/capabilities/verify_email/confirm"): OperationPolicy(
             key=OperationKey(method="POST", path="/capabilities/verify_email/confirm"),
@@ -44045,7 +42101,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
                 ),
             ),
             session_adapter=SessionAdapterPolicy(realm="user", operation="issue"),
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/connections/{connection_id}/accept"): OperationPolicy(
             key=OperationKey(method="POST", path="/connections/{connection_id}/accept"),
@@ -44142,7 +42197,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="POST", path="/connections/{connection_id}/break-glass"
@@ -44241,7 +42295,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="POST", path=("/connections/{connection_id}/break-glass/{request_id}/reissue")
@@ -44339,7 +42392,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="POST", path="/connections/{connection_id}/copy-routine"
@@ -44426,7 +42478,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/connections/{connection_id}/links"): OperationPolicy(
             key=OperationKey(method="POST", path="/connections/{connection_id}/links"),
@@ -44525,7 +42576,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/connections/{connection_id}/reject"): OperationPolicy(
             key=OperationKey(method="POST", path="/connections/{connection_id}/reject"),
@@ -44624,7 +42674,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/connections/{connection_id}/revoke"): OperationPolicy(
             key=OperationKey(method="POST", path="/connections/{connection_id}/revoke"),
@@ -44721,7 +42770,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/events/ticket"): OperationPolicy(
             key=OperationKey(method="POST", path="/events/ticket"),
@@ -44836,7 +42884,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/families/{family_id}/archive/import"): OperationPolicy(
             key=OperationKey(method="POST", path="/families/{family_id}/archive/import"),
@@ -44967,7 +43014,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
                 ),
             ),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/families/{family_id}/assessments"): OperationPolicy(
             key=OperationKey(method="POST", path="/families/{family_id}/assessments"),
@@ -45052,7 +43098,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/families/{family_id}/assistant/chat"): OperationPolicy(
             key=OperationKey(method="POST", path="/families/{family_id}/assistant/chat"),
@@ -45222,7 +43267,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="POST", path="/families/{family_id}/assistant/chat/stream"
@@ -45397,7 +43441,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="POST", path="/families/{family_id}/assistant/threads"
@@ -45503,7 +43546,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="POST", path="/families/{family_id}/break-glass-grants"
@@ -45593,7 +43635,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="POST", path=("/families/{family_id}/break-glass-requests/{request_id}/veto")
@@ -45689,7 +43730,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="POST",
@@ -45776,7 +43816,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="POST",
@@ -45934,7 +43973,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
                 ),
             ),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/families/{family_id}/care-providers"): OperationPolicy(
             key=OperationKey(method="POST", path="/families/{family_id}/care-providers"),
@@ -46029,7 +44067,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/families/{family_id}/collections"): OperationPolicy(
             key=OperationKey(method="POST", path="/families/{family_id}/collections"),
@@ -46171,7 +44208,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
                 ),
             ),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="POST", path=("/families/{family_id}/collections/{collection_id}/links")
@@ -46266,7 +44302,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="POST", path=("/families/{family_id}/collections/{collection_id}/share-links")
@@ -46406,7 +44441,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="POST",
@@ -46485,7 +44519,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/families/{family_id}/cycle-logs"): OperationPolicy(
             key=OperationKey(method="POST", path="/families/{family_id}/cycle-logs"),
@@ -46568,7 +44601,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/families/{family_id}/daily-checkins"): OperationPolicy(
             key=OperationKey(method="POST", path="/families/{family_id}/daily-checkins"),
@@ -46650,7 +44682,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/families/{family_id}/documents"): OperationPolicy(
             key=OperationKey(method="POST", path="/families/{family_id}/documents"),
@@ -46818,7 +44849,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
                 ),
             ),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="POST", path="/families/{family_id}/documents/{document_id}/extract"
@@ -46969,7 +44999,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
                 ),
             ),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="POST", path=("/families/{family_id}/documents/{document_id}/lab-extract")
@@ -47118,7 +45147,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
                 ),
             ),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="POST", path="/families/{family_id}/documents/{document_id}/links"
@@ -47213,7 +45241,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="POST", path="/families/{family_id}/documents/{document_id}/reparse"
@@ -47313,7 +45340,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="POST", path=("/families/{family_id}/documents/{document_id}/share-links")
@@ -47452,7 +45478,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="POST",
@@ -47531,7 +45556,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/families/{family_id}/doses"): OperationPolicy(
             key=OperationKey(method="POST", path="/families/{family_id}/doses"),
@@ -47614,7 +45638,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/families/{family_id}/episodes"): OperationPolicy(
             key=OperationKey(method="POST", path="/families/{family_id}/episodes"),
@@ -47697,7 +45720,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/families/{family_id}/erase"): OperationPolicy(
             key=OperationKey(method="POST", path="/families/{family_id}/erase"),
@@ -47802,7 +45824,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
                 ),
             ),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/families/{family_id}/events"): OperationPolicy(
             key=OperationKey(method="POST", path="/families/{family_id}/events"),
@@ -47886,7 +45907,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="POST", path="/families/{family_id}/events/{event_id}/resolve"
@@ -47981,7 +46001,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/families/{family_id}/exercise-catalog"): OperationPolicy(
             key=OperationKey(method="POST", path="/families/{family_id}/exercise-catalog"),
@@ -48074,7 +46093,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/families/{family_id}/exports"): OperationPolicy(
             key=OperationKey(method="POST", path="/families/{family_id}/exports"),
@@ -48355,7 +46373,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
                 ),
             ),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/families/{family_id}/exports/import"): OperationPolicy(
             key=OperationKey(method="POST", path="/families/{family_id}/exports/import"),
@@ -48480,7 +46497,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
                 ),
             ),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/families/{family_id}/food-catalog"): OperationPolicy(
             key=OperationKey(method="POST", path="/families/{family_id}/food-catalog"),
@@ -48573,7 +46589,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/families/{family_id}/food-entries"): OperationPolicy(
             key=OperationKey(method="POST", path="/families/{family_id}/food-entries"),
@@ -48656,7 +46671,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="POST", path="/families/{family_id}/food-entries/batch"
@@ -48743,7 +46757,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/families/{family_id}/food-estimate"): OperationPolicy(
             key=OperationKey(method="POST", path="/families/{family_id}/food-estimate"),
@@ -48843,7 +46856,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="POST", path="/families/{family_id}/food-estimate/consent"
@@ -48928,7 +46940,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/families/{family_id}/genetic-variants"): OperationPolicy(
             key=OperationKey(method="POST", path="/families/{family_id}/genetic-variants"),
@@ -49027,7 +47038,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/families/{family_id}/health-sources"): OperationPolicy(
             key=OperationKey(method="POST", path="/families/{family_id}/health-sources"),
@@ -49109,7 +47119,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="POST", path="/families/{family_id}/hubs/{hub_id}/hide"
@@ -49199,7 +47208,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="POST", path="/families/{family_id}/hubs/{hub_id}/unhide"
@@ -49289,7 +47297,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/families/{family_id}/immunizations"): OperationPolicy(
             key=OperationKey(method="POST", path="/families/{family_id}/immunizations"),
@@ -49371,7 +47378,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/families/{family_id}/import"): OperationPolicy(
             key=OperationKey(method="POST", path="/families/{family_id}/import"),
@@ -49449,7 +47455,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="POST", path="/families/{family_id}/inbox/{item_id}/accept"
@@ -49562,7 +47567,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="POST", path="/families/{family_id}/inbox/{item_id}/discard"
@@ -49646,7 +47650,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="POST", path="/families/{family_id}/inbox/{item_id}/file"
@@ -49785,7 +47788,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
                 ),
             ),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="POST", path="/families/{family_id}/inbox/{item_id}/retry"
@@ -49867,7 +47869,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/families/{family_id}/insurance-claims"): OperationPolicy(
             key=OperationKey(method="POST", path="/families/{family_id}/insurance-claims"),
@@ -49960,7 +47961,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="POST", path="/families/{family_id}/insurance-policies"
@@ -50054,7 +48054,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="POST", path=("/families/{family_id}/intake-submissions/{submission_id}/apply")
@@ -50190,7 +48189,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="POST", path=("/families/{family_id}/intake-submissions/{submission_id}/reject")
@@ -50290,7 +48288,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="POST", path="/families/{family_id}/integrations/libreview"
@@ -50378,7 +48375,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="POST", path=("/families/{family_id}/integrations/oauth/{provider}/complete")
@@ -50481,7 +48477,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="POST", path=("/families/{family_id}/integrations/{integration_id}/sync")
@@ -50581,7 +48576,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/families/{family_id}/intimacy-log"): OperationPolicy(
             key=OperationKey(method="POST", path="/families/{family_id}/intimacy-log"),
@@ -50664,7 +48658,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/families/{family_id}/lab-panels"): OperationPolicy(
             key=OperationKey(method="POST", path="/families/{family_id}/lab-panels"),
@@ -50750,7 +48743,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/families/{family_id}/leave"): OperationPolicy(
             key=OperationKey(method="POST", path="/families/{family_id}/leave"),
@@ -50881,7 +48873,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
                 ),
             ),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/families/{family_id}/meal-photos"): OperationPolicy(
             key=OperationKey(method="POST", path="/families/{family_id}/meal-photos"),
@@ -51017,7 +49008,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
                 ),
             ),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/families/{family_id}/meal-presets"): OperationPolicy(
             key=OperationKey(method="POST", path="/families/{family_id}/meal-presets"),
@@ -51110,7 +49100,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="POST", path="/families/{family_id}/meal-presets/{preset_id}/log"
@@ -51200,7 +49189,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="POST", path="/families/{family_id}/measurement-annotations"
@@ -51297,7 +49285,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/families/{family_id}/measurements"): OperationPolicy(
             key=OperationKey(method="POST", path="/families/{family_id}/measurements"),
@@ -51430,7 +49417,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="POST", path="/families/{family_id}/measurements/batch"
@@ -51566,7 +49552,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="POST", path="/families/{family_id}/measurements/import"
@@ -51743,7 +49728,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
                 ),
             ),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="POST", path="/families/{family_id}/measurements/import/preview"
@@ -51890,7 +49874,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
                 ),
             ),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="POST", path=("/families/{family_id}/measurements/import/{run_id}/commit")
@@ -52031,7 +50014,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/families/{family_id}/medical-expenses"): OperationPolicy(
             key=OperationKey(method="POST", path="/families/{family_id}/medical-expenses"),
@@ -52124,7 +50106,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/families/{family_id}/members"): OperationPolicy(
             key=OperationKey(method="POST", path="/families/{family_id}/members"),
@@ -52263,7 +50244,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
                 ),
             ),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="POST", path="/families/{family_id}/members/{member_id}/claim-grants"
@@ -52341,7 +50321,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="POST", path="/families/{family_id}/members/{member_id}/claim-self"
@@ -52440,7 +50419,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="POST", path=("/families/{family_id}/members/{member_id}/graduation-invite")
@@ -52539,7 +50517,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="POST", path="/families/{family_id}/members/{member_id}/hub-data"
@@ -52623,7 +50600,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="POST", path="/families/{family_id}/members/{member_id}/hubs"
@@ -52718,7 +50694,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="POST", path="/families/{family_id}/members/{member_id}/intake-links"
@@ -52821,7 +50796,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="POST", path=("/families/{family_id}/members/{member_id}/intake-submissions")
@@ -52957,7 +50931,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="POST", path="/families/{family_id}/members/{member_id}/move-out"
@@ -53088,7 +51061,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="POST", path="/families/{family_id}/members/{member_id}/report-links"
@@ -53280,7 +51252,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
                 ),
             ),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="POST", path=("/families/{family_id}/members/{member_id}/report-links/prepare")
@@ -53431,7 +51402,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
                 ),
             ),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="POST", path=("/families/{family_id}/members/{member_id}/report-preview")
@@ -53534,7 +51504,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="POST", path=("/families/{family_id}/memberships/{user_id}/confirm-role")
@@ -53633,7 +51602,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="POST", path=("/families/{family_id}/memberships/{user_id}/decline-role")
@@ -53732,7 +51700,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/families/{family_id}/newborn-logs"): OperationPolicy(
             key=OperationKey(method="POST", path="/families/{family_id}/newborn-logs"),
@@ -53815,7 +51782,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="POST", path=("/families/{family_id}/notifications/{notification_id}/read")
@@ -53906,7 +51872,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="POST", path=("/families/{family_id}/notifications/{notification_id}/snooze")
@@ -53997,7 +51962,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/families/{family_id}/pregnancies"): OperationPolicy(
             key=OperationKey(method="POST", path="/families/{family_id}/pregnancies"),
@@ -54090,7 +52054,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/families/{family_id}/pregnancy-logs"): OperationPolicy(
             key=OperationKey(method="POST", path="/families/{family_id}/pregnancy-logs"),
@@ -54172,7 +52135,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/families/{family_id}/profile-sync"): OperationPolicy(
             key=OperationKey(method="POST", path="/families/{family_id}/profile-sync"),
@@ -54272,7 +52234,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="POST", path="/families/{family_id}/record-explanations"
@@ -54359,7 +52320,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/families/{family_id}/records"): OperationPolicy(
             key=OperationKey(method="POST", path="/families/{family_id}/records"),
@@ -54515,7 +52475,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
                 ),
             ),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="POST", path=("/families/{family_id}/records/{record_id}/repair-catalog")
@@ -54590,7 +52549,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/families/{family_id}/relationships"): OperationPolicy(
             key=OperationKey(method="POST", path="/families/{family_id}/relationships"),
@@ -54679,7 +52637,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="POST", path="/families/{family_id}/report-links/{link_id}/activate"
@@ -54754,7 +52711,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/families/{family_id}/report-schedules"): OperationPolicy(
             key=OperationKey(method="POST", path="/families/{family_id}/report-schedules"),
@@ -54853,7 +52809,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="POST", path=("/families/{family_id}/report-schedules/{schedule_id}/password")
@@ -54959,7 +52914,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="POST",
@@ -55100,7 +53054,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
                 ),
             ),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="POST",
@@ -55177,7 +53130,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/families/{family_id}/report-templates"): OperationPolicy(
             key=OperationKey(method="POST", path="/families/{family_id}/report-templates"),
@@ -55259,7 +53211,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="POST", path="/families/{family_id}/share-history/clear"
@@ -55348,7 +53299,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="POST", path="/families/{family_id}/share-links/{link_id}/activate"
@@ -55423,7 +53373,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="POST", path="/families/{family_id}/shares/{shared_id}/revoke"
@@ -55514,7 +53463,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/families/{family_id}/sleep-entries"): OperationPolicy(
             key=OperationKey(method="POST", path="/families/{family_id}/sleep-entries"),
@@ -55598,7 +53546,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/families/{family_id}/stand-tests"): OperationPolicy(
             key=OperationKey(method="POST", path="/families/{family_id}/stand-tests"),
@@ -55680,7 +53627,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="POST", path="/families/{family_id}/supplement-catalog"
@@ -55776,7 +53722,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/families/{family_id}/supplements"): OperationPolicy(
             key=OperationKey(method="POST", path="/families/{family_id}/supplements"),
@@ -55881,7 +53826,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="POST", path="/families/{family_id}/supplements/{supplement_id}/log"
@@ -55971,7 +53915,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="POST", path=("/families/{family_id}/supplements/{supplement_id}/stock")
@@ -56055,7 +53998,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/families/{family_id}/treatment-cycles"): OperationPolicy(
             key=OperationKey(method="POST", path="/families/{family_id}/treatment-cycles"),
@@ -56130,7 +54072,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="POST", path=("/families/{family_id}/treatment-cycles/{cycle_id}/reminders")
@@ -56227,7 +54168,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/families/{family_id}/voice-intent"): OperationPolicy(
             key=OperationKey(method="POST", path="/families/{family_id}/voice-intent"),
@@ -56366,7 +54306,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
                 ),
             ),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="POST", path="/families/{family_id}/voice-intent/apply"
@@ -56487,7 +54426,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="POST", path="/families/{family_id}/voice-intent/apply-batch"
@@ -56593,7 +54531,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/families/{family_id}/workout-plans"): OperationPolicy(
             key=OperationKey(method="POST", path="/families/{family_id}/workout-plans"),
@@ -56686,7 +54623,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/families/{family_id}/workout-routines"): OperationPolicy(
             key=OperationKey(method="POST", path="/families/{family_id}/workout-routines"),
@@ -56779,7 +54715,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/families/{family_id}/workout-sessions"): OperationPolicy(
             key=OperationKey(method="POST", path="/families/{family_id}/workout-sessions"),
@@ -56867,7 +54802,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="POST", path="/families/{family_id}/workout-sessions/import"
@@ -57001,7 +54935,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
                 ),
             ),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/family-claims/finish"): OperationPolicy(
             key=OperationKey(method="POST", path="/family-claims/finish"),
@@ -57077,7 +55010,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/family-claims/start"): OperationPolicy(
             key=OperationKey(method="POST", path="/family-claims/start"),
@@ -57144,355 +55076,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
-        ),
-        OperationKey(method="POST", path="/inbound/confirm-sender"): OperationPolicy(
-            key=OperationKey(method="POST", path="/inbound/confirm-sender"),
-            realm="anonymous",
-            authentication=(),
-            authority=AuthorityPolicy(
-                role=None,
-                scope=None,
-                subject_rule=(
-                    "A retired capability-link format. The handler is only "
-                    "`return legacy_link_retired()`: a constant 410 legacy_"
-                    "link_retired with no-store, read before nothing — no b"
-                    "ody, query, header, session, store, lookup, decrypt, a"
-                    "udit, mail or redirect. It grants no authority and dis"
-                    "closes nothing."
-                ),
-                enforcement=(),
-                reason=(
-                    "A retired capability-link format. The handler is only "
-                    "`return legacy_link_retired()`: a constant 410 legacy_"
-                    "link_retired with no-store, read before nothing — no b"
-                    "ody, query, header, session, store, lookup, decrypt, a"
-                    "udit, mail or redirect. It grants no authority and dis"
-                    "closes nothing."
-                ),
-            ),
-            family_source="none",
-            capability=None,
-            feature_actions=(),
-            cost=("bounded-db",),
-            limiter_ids=(),
-            exposure="public",
-            absence_reasons=(
-                (
-                    "authentication",
-                    (
-                        "None: the retired format is refused without authentica"
-                        "ting anyone; no session or capability is read."
-                    ),
-                ),
-                (
-                    "family",
-                    (
-                        "None: no family is read or bound; a family path placeh"
-                        "older is ignored, never validated or resolved."
-                    ),
-                ),
-                (
-                    "capability",
-                    (
-                        "None: the retired token is never hashed, looked up or "
-                        "opened; the canonical handle route owns the capability"
-                        "."
-                    ),
-                ),
-                (
-                    "feature",
-                    (
-                        "None: the refusal is the same whatever any feature fla"
-                        "g says, so no flag is consulted."
-                    ),
-                ),
-                (
-                    "limiter",
-                    (
-                        "None: the constant refusal does no work to admit; seal"
-                        "ed historical work was removed, not budgeted."
-                    ),
-                ),
-            ),
-            legacy_cost_debt=None,
-            overlap_reasons=(),
-            payload_bounds=(),
-            session_adapter=None,
-            terminal_refusal=EnforcementRef(
-                callable="app.api.legacy_capabilities.legacy_link_retired",
-                arguments=(),
-                kind="service-call",
-                phase="handler",
-                call_chain=(
-                    "app.api.inbound_senders.confirm_trusted_sender",
-                    "app.api.legacy_capabilities.legacy_link_retired",
-                ),
-                regression_node=(
-                    "tests/test_capability_retirement.py::test_retired_formats_have_no_authority"
-                ),
-            ),
-        ),
-        OperationKey(method="POST", path="/inbound/confirm-sender/"): OperationPolicy(
-            key=OperationKey(method="POST", path="/inbound/confirm-sender/"),
-            realm="anonymous",
-            authentication=(),
-            authority=AuthorityPolicy(
-                role=None,
-                scope=None,
-                subject_rule=(
-                    "A retired capability-link format. The handler is only "
-                    "`return legacy_link_retired()`: a constant 410 legacy_"
-                    "link_retired with no-store, read before nothing — no b"
-                    "ody, query, header, session, store, lookup, decrypt, a"
-                    "udit, mail or redirect. It grants no authority and dis"
-                    "closes nothing."
-                ),
-                enforcement=(),
-                reason=(
-                    "A retired capability-link format. The handler is only "
-                    "`return legacy_link_retired()`: a constant 410 legacy_"
-                    "link_retired with no-store, read before nothing — no b"
-                    "ody, query, header, session, store, lookup, decrypt, a"
-                    "udit, mail or redirect. It grants no authority and dis"
-                    "closes nothing."
-                ),
-            ),
-            family_source="none",
-            capability=None,
-            feature_actions=(),
-            cost=("cheap",),
-            limiter_ids=(),
-            exposure="public",
-            absence_reasons=(
-                (
-                    "authentication",
-                    (
-                        "None: the retired format is refused without authentica"
-                        "ting anyone; no session or capability is read."
-                    ),
-                ),
-                (
-                    "family",
-                    (
-                        "None: no family is read or bound; a family path placeh"
-                        "older is ignored, never validated or resolved."
-                    ),
-                ),
-                (
-                    "capability",
-                    (
-                        "None: the retired token is never hashed, looked up or "
-                        "opened; the canonical handle route owns the capability"
-                        "."
-                    ),
-                ),
-                (
-                    "feature",
-                    (
-                        "None: the refusal is the same whatever any feature fla"
-                        "g says, so no flag is consulted."
-                    ),
-                ),
-                (
-                    "limiter",
-                    (
-                        "None: the constant refusal does no work to admit; seal"
-                        "ed historical work was removed, not budgeted."
-                    ),
-                ),
-            ),
-            legacy_cost_debt=None,
-            overlap_reasons=(),
-            payload_bounds=(),
-            session_adapter=None,
-            terminal_refusal=EnforcementRef(
-                callable="app.api.legacy_capabilities.legacy_link_retired",
-                arguments=(),
-                kind="service-call",
-                phase="handler",
-                call_chain=(
-                    "app.api.inbound_senders.confirm_trusted_sender",
-                    "app.api.legacy_capabilities.legacy_link_retired",
-                ),
-                regression_node=(
-                    "tests/test_capability_retirement.py::test_retired_formats_have_no_authority"
-                ),
-            ),
-        ),
-        OperationKey(method="POST", path="/invitations/accept"): OperationPolicy(
-            key=OperationKey(method="POST", path="/invitations/accept"),
-            realm="anonymous",
-            authentication=(),
-            authority=AuthorityPolicy(
-                role=None,
-                scope=None,
-                subject_rule=(
-                    "A retired capability-link format. The handler is only "
-                    "`return legacy_link_retired()`: a constant 410 legacy_"
-                    "link_retired with no-store, read before nothing — no b"
-                    "ody, query, header, session, store, lookup, decrypt, a"
-                    "udit, mail or redirect. It grants no authority and dis"
-                    "closes nothing."
-                ),
-                enforcement=(),
-                reason=(
-                    "A retired capability-link format. The handler is only "
-                    "`return legacy_link_retired()`: a constant 410 legacy_"
-                    "link_retired with no-store, read before nothing — no b"
-                    "ody, query, header, session, store, lookup, decrypt, a"
-                    "udit, mail or redirect. It grants no authority and dis"
-                    "closes nothing."
-                ),
-            ),
-            family_source="none",
-            capability=None,
-            feature_actions=(),
-            cost=("bounded-db", "decrypt"),
-            limiter_ids=(),
-            exposure="public",
-            absence_reasons=(
-                (
-                    "authentication",
-                    (
-                        "None: the retired format is refused without authentica"
-                        "ting anyone; no session or capability is read."
-                    ),
-                ),
-                (
-                    "family",
-                    (
-                        "None: no family is read or bound; a family path placeh"
-                        "older is ignored, never validated or resolved."
-                    ),
-                ),
-                (
-                    "capability",
-                    (
-                        "None: the retired token is never hashed, looked up or "
-                        "opened; the canonical handle route owns the capability"
-                        "."
-                    ),
-                ),
-                (
-                    "feature",
-                    (
-                        "None: the refusal is the same whatever any feature fla"
-                        "g says, so no flag is consulted."
-                    ),
-                ),
-                (
-                    "limiter",
-                    (
-                        "None: the constant refusal does no work to admit; seal"
-                        "ed historical work was removed, not budgeted."
-                    ),
-                ),
-            ),
-            legacy_cost_debt=None,
-            overlap_reasons=(),
-            payload_bounds=(),
-            session_adapter=None,
-            terminal_refusal=EnforcementRef(
-                callable="app.api.legacy_capabilities.legacy_link_retired",
-                arguments=(),
-                kind="service-call",
-                phase="handler",
-                call_chain=(
-                    "app.api.units.accept_invitation",
-                    "app.api.legacy_capabilities.legacy_link_retired",
-                ),
-                regression_node=(
-                    "tests/test_capability_retirement.py::test_retired_formats_have_no_authority"
-                ),
-            ),
-        ),
-        OperationKey(method="POST", path="/invitations/accept/"): OperationPolicy(
-            key=OperationKey(method="POST", path="/invitations/accept/"),
-            realm="anonymous",
-            authentication=(),
-            authority=AuthorityPolicy(
-                role=None,
-                scope=None,
-                subject_rule=(
-                    "A retired capability-link format. The handler is only "
-                    "`return legacy_link_retired()`: a constant 410 legacy_"
-                    "link_retired with no-store, read before nothing — no b"
-                    "ody, query, header, session, store, lookup, decrypt, a"
-                    "udit, mail or redirect. It grants no authority and dis"
-                    "closes nothing."
-                ),
-                enforcement=(),
-                reason=(
-                    "A retired capability-link format. The handler is only "
-                    "`return legacy_link_retired()`: a constant 410 legacy_"
-                    "link_retired with no-store, read before nothing — no b"
-                    "ody, query, header, session, store, lookup, decrypt, a"
-                    "udit, mail or redirect. It grants no authority and dis"
-                    "closes nothing."
-                ),
-            ),
-            family_source="none",
-            capability=None,
-            feature_actions=(),
-            cost=("cheap",),
-            limiter_ids=(),
-            exposure="public",
-            absence_reasons=(
-                (
-                    "authentication",
-                    (
-                        "None: the retired format is refused without authentica"
-                        "ting anyone; no session or capability is read."
-                    ),
-                ),
-                (
-                    "family",
-                    (
-                        "None: no family is read or bound; a family path placeh"
-                        "older is ignored, never validated or resolved."
-                    ),
-                ),
-                (
-                    "capability",
-                    (
-                        "None: the retired token is never hashed, looked up or "
-                        "opened; the canonical handle route owns the capability"
-                        "."
-                    ),
-                ),
-                (
-                    "feature",
-                    (
-                        "None: the refusal is the same whatever any feature fla"
-                        "g says, so no flag is consulted."
-                    ),
-                ),
-                (
-                    "limiter",
-                    (
-                        "None: the constant refusal does no work to admit; seal"
-                        "ed historical work was removed, not budgeted."
-                    ),
-                ),
-            ),
-            legacy_cost_debt=None,
-            overlap_reasons=(),
-            payload_bounds=(),
-            session_adapter=None,
-            terminal_refusal=EnforcementRef(
-                callable="app.api.legacy_capabilities.legacy_link_retired",
-                arguments=(),
-                kind="service-call",
-                phase="handler",
-                call_chain=(
-                    "app.api.units.accept_invitation",
-                    "app.api.legacy_capabilities.legacy_link_retired",
-                ),
-                regression_node=(
-                    "tests/test_capability_retirement.py::test_retired_formats_have_no_authority"
-                ),
-            ),
         ),
         OperationKey(method="POST", path="/invitations/accept/start"): OperationPolicy(
             key=OperationKey(method="POST", path="/invitations/accept/start"),
@@ -57598,7 +55181,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
                 ),
             ),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/links/{link_id}/confirm"): OperationPolicy(
             key=OperationKey(method="POST", path="/links/{link_id}/confirm"),
@@ -57695,7 +55277,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/links/{link_id}/remove"): OperationPolicy(
             key=OperationKey(method="POST", path="/links/{link_id}/remove"),
@@ -57788,7 +55369,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/me/api-tokens"): OperationPolicy(
             key=OperationKey(method="POST", path="/me/api-tokens"),
@@ -57893,7 +55473,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
                 ),
             ),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/me/devices/revoke-all"): OperationPolicy(
             key=OperationKey(method="POST", path="/me/devices/revoke-all"),
@@ -57983,7 +55562,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/me/devices/{device_id}/revoke"): OperationPolicy(
             key=OperationKey(method="POST", path="/me/devices/{device_id}/revoke"),
@@ -58073,7 +55651,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/me/inbound-address"): OperationPolicy(
             key=OperationKey(method="POST", path="/me/inbound-address"),
@@ -58154,7 +55731,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/me/mcp/authorize/{handle}"): OperationPolicy(
             key=OperationKey(method="POST", path="/me/mcp/authorize/{handle}"),
@@ -58252,7 +55828,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/me/mcp/tokens"): OperationPolicy(
             key=OperationKey(method="POST", path="/me/mcp/tokens"),
@@ -58342,7 +55917,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/me/trusted-senders"): OperationPolicy(
             key=OperationKey(method="POST", path="/me/trusted-senders"),
@@ -58426,181 +56000,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
-        ),
-        OperationKey(method="POST", path="/shared/intake/{token}"): OperationPolicy(
-            key=OperationKey(method="POST", path="/shared/intake/{token}"),
-            realm="anonymous",
-            authentication=(),
-            authority=AuthorityPolicy(
-                role=None,
-                scope=None,
-                subject_rule=(
-                    "A retired capability-link format. The handler is only "
-                    "`return legacy_link_retired()`: a constant 410 legacy_"
-                    "link_retired with no-store, read before nothing — no b"
-                    "ody, query, header, session, store, lookup, decrypt, a"
-                    "udit, mail or redirect. It grants no authority and dis"
-                    "closes nothing."
-                ),
-                enforcement=(),
-                reason=(
-                    "A retired capability-link format. The handler is only "
-                    "`return legacy_link_retired()`: a constant 410 legacy_"
-                    "link_retired with no-store, read before nothing — no b"
-                    "ody, query, header, session, store, lookup, decrypt, a"
-                    "udit, mail or redirect. It grants no authority and dis"
-                    "closes nothing."
-                ),
-            ),
-            family_source="none",
-            capability=None,
-            feature_actions=(),
-            cost=("bounded-db", "kdf", "decrypt", "parser", "vendor"),
-            limiter_ids=(),
-            exposure="public",
-            absence_reasons=(
-                (
-                    "authentication",
-                    (
-                        "None: the retired format is refused without authentica"
-                        "ting anyone; no session or capability is read."
-                    ),
-                ),
-                (
-                    "family",
-                    (
-                        "None: no family is read or bound; a family path placeh"
-                        "older is ignored, never validated or resolved."
-                    ),
-                ),
-                (
-                    "capability",
-                    (
-                        "None: the retired token is never hashed, looked up or "
-                        "opened; the canonical handle route owns the capability"
-                        "."
-                    ),
-                ),
-                (
-                    "feature",
-                    (
-                        "None: the refusal is the same whatever any feature fla"
-                        "g says, so no flag is consulted."
-                    ),
-                ),
-                (
-                    "limiter",
-                    (
-                        "None: the constant refusal does no work to admit; seal"
-                        "ed historical work was removed, not budgeted."
-                    ),
-                ),
-            ),
-            legacy_cost_debt=None,
-            overlap_reasons=(),
-            payload_bounds=(),
-            session_adapter=None,
-            terminal_refusal=EnforcementRef(
-                callable="app.api.legacy_capabilities.legacy_link_retired",
-                arguments=(),
-                kind="service-call",
-                phase="handler",
-                call_chain=(
-                    "app.api.public.submit_shared_intake",
-                    "app.api.legacy_capabilities.legacy_link_retired",
-                ),
-                regression_node=(
-                    "tests/test_capability_retirement.py::test_retired_formats_have_no_authority"
-                ),
-            ),
-        ),
-        OperationKey(method="POST", path="/shared/intake/{token}/"): OperationPolicy(
-            key=OperationKey(method="POST", path="/shared/intake/{token}/"),
-            realm="anonymous",
-            authentication=(),
-            authority=AuthorityPolicy(
-                role=None,
-                scope=None,
-                subject_rule=(
-                    "A retired capability-link format. The handler is only "
-                    "`return legacy_link_retired()`: a constant 410 legacy_"
-                    "link_retired with no-store, read before nothing — no b"
-                    "ody, query, header, session, store, lookup, decrypt, a"
-                    "udit, mail or redirect. It grants no authority and dis"
-                    "closes nothing."
-                ),
-                enforcement=(),
-                reason=(
-                    "A retired capability-link format. The handler is only "
-                    "`return legacy_link_retired()`: a constant 410 legacy_"
-                    "link_retired with no-store, read before nothing — no b"
-                    "ody, query, header, session, store, lookup, decrypt, a"
-                    "udit, mail or redirect. It grants no authority and dis"
-                    "closes nothing."
-                ),
-            ),
-            family_source="none",
-            capability=None,
-            feature_actions=(),
-            cost=("cheap",),
-            limiter_ids=(),
-            exposure="public",
-            absence_reasons=(
-                (
-                    "authentication",
-                    (
-                        "None: the retired format is refused without authentica"
-                        "ting anyone; no session or capability is read."
-                    ),
-                ),
-                (
-                    "family",
-                    (
-                        "None: no family is read or bound; a family path placeh"
-                        "older is ignored, never validated or resolved."
-                    ),
-                ),
-                (
-                    "capability",
-                    (
-                        "None: the retired token is never hashed, looked up or "
-                        "opened; the canonical handle route owns the capability"
-                        "."
-                    ),
-                ),
-                (
-                    "feature",
-                    (
-                        "None: the refusal is the same whatever any feature fla"
-                        "g says, so no flag is consulted."
-                    ),
-                ),
-                (
-                    "limiter",
-                    (
-                        "None: the constant refusal does no work to admit; seal"
-                        "ed historical work was removed, not budgeted."
-                    ),
-                ),
-            ),
-            legacy_cost_debt=None,
-            overlap_reasons=(),
-            payload_bounds=(),
-            session_adapter=None,
-            terminal_refusal=EnforcementRef(
-                callable="app.api.legacy_capabilities.legacy_link_retired",
-                arguments=(),
-                kind="service-call",
-                phase="handler",
-                call_chain=(
-                    "app.api.public.submit_shared_intake",
-                    "app.api.legacy_capabilities.legacy_link_retired",
-                ),
-                regression_node=(
-                    "tests/test_capability_retirement.py::test_retired_formats_have_no_authority"
-                ),
-            ),
         ),
         OperationKey(method="POST", path="/units"): OperationPolicy(
             key=OperationKey(method="POST", path="/units"),
@@ -58694,7 +56093,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/units/{family_id}/connection-code"): OperationPolicy(
             key=OperationKey(method="POST", path="/units/{family_id}/connection-code"),
@@ -58765,7 +56163,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/units/{family_id}/connections"): OperationPolicy(
             key=OperationKey(method="POST", path="/units/{family_id}/connections"),
@@ -58876,7 +56273,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/units/{family_id}/invitations"): OperationPolicy(
             key=OperationKey(method="POST", path="/units/{family_id}/invitations"),
@@ -58967,7 +56363,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="POST", path="/units/{family_id}/invitations/{invitation_id}/resend"
@@ -59064,7 +56459,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/units/{family_id}/member-keys"): OperationPolicy(
             key=OperationKey(method="POST", path="/units/{family_id}/member-keys"),
@@ -59120,7 +56514,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/units/{family_id}/recovery-phrase"): OperationPolicy(
             key=OperationKey(method="POST", path="/units/{family_id}/recovery-phrase"),
@@ -59254,7 +56647,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
                 ),
             ),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="POST", path="/units/{family_id}/recovery-phrase/verify"
@@ -59338,7 +56730,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/voice/transcribe"): OperationPolicy(
             key=OperationKey(method="POST", path="/voice/transcribe"),
@@ -59434,7 +56825,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="POST", path="/webhooks/inbound-mail/postmark"): OperationPolicy(
             key=OperationKey(method="POST", path="/webhooks/inbound-mail/postmark"),
@@ -59576,7 +56966,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
                 ),
             ),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="PUT", path="/admin/ai-settings"): OperationPolicy(
             key=OperationKey(method="PUT", path="/admin/ai-settings"),
@@ -59699,7 +57088,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="PUT", path="/admin/audit-retention"): OperationPolicy(
             key=OperationKey(method="PUT", path="/admin/audit-retention"),
@@ -59827,7 +57215,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="PUT", path="/admin/integrations/{key}"): OperationPolicy(
             key=OperationKey(method="PUT", path="/admin/integrations/{key}"),
@@ -59927,7 +57314,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="PUT", path="/families/{family_id}/cycle-preference"): OperationPolicy(
             key=OperationKey(method="PUT", path="/families/{family_id}/cycle-preference"),
@@ -60008,7 +57394,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="PUT", path="/families/{family_id}/hubs/{hub_id}"): OperationPolicy(
             key=OperationKey(method="PUT", path="/families/{family_id}/hubs/{hub_id}"),
@@ -60099,7 +57484,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="PUT", path="/families/{family_id}/journal-entries"): OperationPolicy(
             key=OperationKey(method="PUT", path="/families/{family_id}/journal-entries"),
@@ -60199,7 +57583,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="PUT", path="/families/{family_id}/members/{member_id}/photo"
@@ -60345,7 +57728,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
                 ),
             ),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="PUT", path=("/families/{family_id}/members/{member_id}/social-history")
@@ -60434,7 +57816,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="PUT", path="/families/{family_id}/members/{member_id}/weight-goal"
@@ -60522,7 +57903,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="PUT", path="/families/{family_id}/metric-ranges"): OperationPolicy(
             key=OperationKey(method="PUT", path="/families/{family_id}/metric-ranges"),
@@ -60605,7 +57985,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="PUT", path="/families/{family_id}/metric-ranges/favorite"
@@ -60690,7 +58069,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="PUT", path="/families/{family_id}/nutrition-goal"): OperationPolicy(
             key=OperationKey(method="PUT", path="/families/{family_id}/nutrition-goal"),
@@ -60772,7 +58150,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="PUT", path="/families/{family_id}/outward-blobs/{blob_id}"
@@ -60845,7 +58222,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="PUT",
@@ -60947,7 +58323,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="PUT", path="/families/{family_id}/sharing-policy"): OperationPolicy(
             key=OperationKey(method="PUT", path="/families/{family_id}/sharing-policy"),
@@ -61034,7 +58409,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(method="PUT", path="/families/{family_id}/workout-goal"): OperationPolicy(
             key=OperationKey(method="PUT", path="/families/{family_id}/workout-goal"),
@@ -61116,7 +58490,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
         OperationKey(
             method="PUT", path="/families/{family_id}/workout-sessions/{session_id}"
@@ -61208,7 +58581,6 @@ OPERATION_POLICIES: Mapping[OperationKey, OperationPolicy] = MappingProxyType(
             overlap_reasons=(),
             payload_bounds=(),
             session_adapter=None,
-            terminal_refusal=None,
         ),
     }
 )

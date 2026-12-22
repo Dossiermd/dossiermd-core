@@ -60,7 +60,7 @@ raise SystemExit(pytest.main([
         if "::test_every_adopted_operation_declares_key_and_real_responses[" in node
     }
     # 54 since the capability intake submit (/capabilities/intake/submit) was added;
-    # 53 since its token-URL twin POST /shared/intake/{token} was retired (a fixed 410);
+    # 53 since its token-URL twin POST /shared/intake/{token} was removed;
     # 54 since medication supply added the stock write (POST …/supplements/{id}/stock);
     # 53 since POST …/events/{id}/complete was removed (…/resolve names its day).
     assert len(contracts) == 53

@@ -4665,7 +4665,7 @@ class MeasurementUpdateAdapter : com.google.gson.TypeAdapterFactory {
 // named by the group key), "conditions" (a body-system checklist → conditions[]), "list" (a
 // repeatable entry built from `entry_fields` → the answers list named by the group key).
 //
-// NOTE: the public unauthenticated fill flow (IntakeShareMeta / the /shared/intake endpoints)
+// NOTE: the public unauthenticated fill flow (IntakeShareMeta / the /capabilities/intake endpoints)
 // is a browser-only surface — Android mints + shares the link instead, so those DTOs
 // (IntakeShareMeta, IntakePublicSubmitResult) are intentionally omitted here.
 

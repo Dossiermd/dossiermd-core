@@ -1731,24 +1731,6 @@
     "reason": "JSON/status metadata only; no file response. Exact resolved edges are sealed for this operation.",
     "regression": "tests/test_file_egress_inventory.py::test_non_file_exclusions_reject_new_byte_sinks"
   },
-  "GET /invitations/lookup": {
-    "edges": [
-      "app.api.legacy_capabilities.legacy_link_retired -> JSONResponse",
-      "app.api.legacy_capabilities.legacy_link_retired -> response-shape:JSONResponse:857ef73d5038f18a"
-    ],
-    "endpoint": "app.api.units.lookup_invitation",
-    "reason": "Retired capability link format: the handler only returns the fixed 410 legacy_link_retired JSON refusal; no file response.",
-    "regression": "tests/test_capability_retirement.py::test_retired_formats_have_no_authority"
-  },
-  "GET /invitations/lookup/": {
-    "edges": [
-      "app.api.legacy_capabilities.legacy_link_retired -> JSONResponse",
-      "app.api.legacy_capabilities.legacy_link_retired -> response-shape:JSONResponse:857ef73d5038f18a"
-    ],
-    "endpoint": "app.api.units.lookup_invitation",
-    "reason": "Retired capability link format: the handler only returns the fixed 410 legacy_link_retired JSON refusal; no file response.",
-    "regression": "tests/test_capability_retirement.py::test_retired_formats_have_no_authority"
-  },
   "GET /me": {
     "edges": [],
     "endpoint": "app.api.users.me",
@@ -1826,114 +1808,6 @@
     "endpoint": "app.api.health.readyz",
     "reason": "JSON/status metadata only; no file response. Exact resolved edges are sealed for this operation.",
     "regression": "tests/test_file_egress_inventory.py::test_non_file_exclusions_reject_new_byte_sinks"
-  },
-  "GET /shared/intake/{token}": {
-    "edges": [
-      "app.api.legacy_capabilities.legacy_link_retired -> JSONResponse",
-      "app.api.legacy_capabilities.legacy_link_retired -> response-shape:JSONResponse:857ef73d5038f18a"
-    ],
-    "endpoint": "app.api.public.shared_intake_form",
-    "reason": "Retired capability link format: the handler only returns the fixed 410 legacy_link_retired JSON refusal; no file response.",
-    "regression": "tests/test_capability_retirement.py::test_retired_formats_have_no_authority"
-  },
-  "GET /shared/intake/{token}/": {
-    "edges": [
-      "app.api.legacy_capabilities.legacy_link_retired -> JSONResponse",
-      "app.api.legacy_capabilities.legacy_link_retired -> response-shape:JSONResponse:857ef73d5038f18a"
-    ],
-    "endpoint": "app.api.public.shared_intake_form",
-    "reason": "Retired capability link format: the handler only returns the fixed 410 legacy_link_retired JSON refusal; no file response.",
-    "regression": "tests/test_capability_retirement.py::test_retired_formats_have_no_authority"
-  },
-  "GET /shared/intake/{token}/meta": {
-    "edges": [
-      "app.api.legacy_capabilities.legacy_link_retired -> JSONResponse",
-      "app.api.legacy_capabilities.legacy_link_retired -> response-shape:JSONResponse:857ef73d5038f18a"
-    ],
-    "endpoint": "app.api.public.shared_intake_meta",
-    "reason": "Retired capability link format: the handler only returns the fixed 410 legacy_link_retired JSON refusal; no file response.",
-    "regression": "tests/test_capability_retirement.py::test_retired_formats_have_no_authority"
-  },
-  "GET /shared/intake/{token}/meta/": {
-    "edges": [
-      "app.api.legacy_capabilities.legacy_link_retired -> JSONResponse",
-      "app.api.legacy_capabilities.legacy_link_retired -> response-shape:JSONResponse:857ef73d5038f18a"
-    ],
-    "endpoint": "app.api.public.shared_intake_meta",
-    "reason": "Retired capability link format: the handler only returns the fixed 410 legacy_link_retired JSON refusal; no file response.",
-    "regression": "tests/test_capability_retirement.py::test_retired_formats_have_no_authority"
-  },
-  "GET /shared/report/{token}": {
-    "edges": [
-      "app.api.legacy_capabilities.legacy_link_retired -> JSONResponse",
-      "app.api.legacy_capabilities.legacy_link_retired -> response-shape:JSONResponse:857ef73d5038f18a"
-    ],
-    "endpoint": "app.api.public.view_shared_report",
-    "reason": "Retired capability link format: the handler only returns the fixed 410 legacy_link_retired JSON refusal; no file response.",
-    "regression": "tests/test_capability_retirement.py::test_retired_formats_have_no_authority"
-  },
-  "GET /shared/report/{token}/": {
-    "edges": [
-      "app.api.legacy_capabilities.legacy_link_retired -> JSONResponse",
-      "app.api.legacy_capabilities.legacy_link_retired -> response-shape:JSONResponse:857ef73d5038f18a"
-    ],
-    "endpoint": "app.api.public.view_shared_report",
-    "reason": "Retired capability link format: the handler only returns the fixed 410 legacy_link_retired JSON refusal; no file response.",
-    "regression": "tests/test_capability_retirement.py::test_retired_formats_have_no_authority"
-  },
-  "GET /shared/report/{token}/meta": {
-    "edges": [
-      "app.api.legacy_capabilities.legacy_link_retired -> JSONResponse",
-      "app.api.legacy_capabilities.legacy_link_retired -> response-shape:JSONResponse:857ef73d5038f18a"
-    ],
-    "endpoint": "app.api.public.shared_report_meta",
-    "reason": "Retired capability link format: the handler only returns the fixed 410 legacy_link_retired JSON refusal; no file response.",
-    "regression": "tests/test_capability_retirement.py::test_retired_formats_have_no_authority"
-  },
-  "GET /shared/report/{token}/meta/": {
-    "edges": [
-      "app.api.legacy_capabilities.legacy_link_retired -> JSONResponse",
-      "app.api.legacy_capabilities.legacy_link_retired -> response-shape:JSONResponse:857ef73d5038f18a"
-    ],
-    "endpoint": "app.api.public.shared_report_meta",
-    "reason": "Retired capability link format: the handler only returns the fixed 410 legacy_link_retired JSON refusal; no file response.",
-    "regression": "tests/test_capability_retirement.py::test_retired_formats_have_no_authority"
-  },
-  "GET /shared/{token}": {
-    "edges": [
-      "app.api.legacy_capabilities.legacy_link_retired -> JSONResponse",
-      "app.api.legacy_capabilities.legacy_link_retired -> response-shape:JSONResponse:857ef73d5038f18a"
-    ],
-    "endpoint": "app.api.public.view_shared_document",
-    "reason": "Retired capability link format: the handler only returns the fixed 410 legacy_link_retired JSON refusal; no file response.",
-    "regression": "tests/test_capability_retirement.py::test_retired_formats_have_no_authority"
-  },
-  "GET /shared/{token}/": {
-    "edges": [
-      "app.api.legacy_capabilities.legacy_link_retired -> JSONResponse",
-      "app.api.legacy_capabilities.legacy_link_retired -> response-shape:JSONResponse:857ef73d5038f18a"
-    ],
-    "endpoint": "app.api.public.view_shared_document",
-    "reason": "Retired capability link format: the handler only returns the fixed 410 legacy_link_retired JSON refusal; no file response.",
-    "regression": "tests/test_capability_retirement.py::test_retired_formats_have_no_authority"
-  },
-  "GET /shared/{token}/meta": {
-    "edges": [
-      "app.api.legacy_capabilities.legacy_link_retired -> JSONResponse",
-      "app.api.legacy_capabilities.legacy_link_retired -> response-shape:JSONResponse:857ef73d5038f18a"
-    ],
-    "endpoint": "app.api.public.shared_document_meta",
-    "reason": "Retired capability link format: the handler only returns the fixed 410 legacy_link_retired JSON refusal; no file response.",
-    "regression": "tests/test_capability_retirement.py::test_retired_formats_have_no_authority"
-  },
-  "GET /shared/{token}/meta/": {
-    "edges": [
-      "app.api.legacy_capabilities.legacy_link_retired -> JSONResponse",
-      "app.api.legacy_capabilities.legacy_link_retired -> response-shape:JSONResponse:857ef73d5038f18a"
-    ],
-    "endpoint": "app.api.public.shared_document_meta",
-    "reason": "Retired capability link format: the handler only returns the fixed 410 legacy_link_retired JSON refusal; no file response.",
-    "regression": "tests/test_capability_retirement.py::test_retired_formats_have_no_authority"
   },
   "GET /units": {
     "edges": [],
@@ -2536,24 +2410,6 @@
     "endpoint": "app.api.auth_email.start_email_verify",
     "reason": "JSON/status metadata only; no file response. Exact resolved edges are sealed for this operation.",
     "regression": "tests/test_file_egress_inventory.py::test_non_file_exclusions_reject_new_byte_sinks"
-  },
-  "POST /auth/email/verify-link": {
-    "edges": [
-      "app.api.legacy_capabilities.legacy_link_retired -> JSONResponse",
-      "app.api.legacy_capabilities.legacy_link_retired -> response-shape:JSONResponse:857ef73d5038f18a"
-    ],
-    "endpoint": "app.api.auth_email.verify_link",
-    "reason": "Retired capability link format: the handler only returns the fixed 410 legacy_link_retired JSON refusal; no file response.",
-    "regression": "tests/test_capability_retirement.py::test_retired_formats_have_no_authority"
-  },
-  "POST /auth/email/verify-link/": {
-    "edges": [
-      "app.api.legacy_capabilities.legacy_link_retired -> JSONResponse",
-      "app.api.legacy_capabilities.legacy_link_retired -> response-shape:JSONResponse:857ef73d5038f18a"
-    ],
-    "endpoint": "app.api.auth_email.verify_link",
-    "reason": "Retired capability link format: the handler only returns the fixed 410 legacy_link_retired JSON refusal; no file response.",
-    "regression": "tests/test_capability_retirement.py::test_retired_formats_have_no_authority"
   },
   "POST /auth/invitations/verify": {
     "edges": [
@@ -3857,42 +3713,6 @@
     "reason": "JSON/status metadata only; no file response. Exact resolved edges are sealed for this operation.",
     "regression": "tests/test_file_egress_inventory.py::test_non_file_exclusions_reject_new_byte_sinks"
   },
-  "POST /inbound/confirm-sender": {
-    "edges": [
-      "app.api.legacy_capabilities.legacy_link_retired -> JSONResponse",
-      "app.api.legacy_capabilities.legacy_link_retired -> response-shape:JSONResponse:857ef73d5038f18a"
-    ],
-    "endpoint": "app.api.inbound_senders.confirm_trusted_sender",
-    "reason": "Retired capability link format: the handler only returns the fixed 410 legacy_link_retired JSON refusal; no file response.",
-    "regression": "tests/test_capability_retirement.py::test_retired_formats_have_no_authority"
-  },
-  "POST /inbound/confirm-sender/": {
-    "edges": [
-      "app.api.legacy_capabilities.legacy_link_retired -> JSONResponse",
-      "app.api.legacy_capabilities.legacy_link_retired -> response-shape:JSONResponse:857ef73d5038f18a"
-    ],
-    "endpoint": "app.api.inbound_senders.confirm_trusted_sender",
-    "reason": "Retired capability link format: the handler only returns the fixed 410 legacy_link_retired JSON refusal; no file response.",
-    "regression": "tests/test_capability_retirement.py::test_retired_formats_have_no_authority"
-  },
-  "POST /invitations/accept": {
-    "edges": [
-      "app.api.legacy_capabilities.legacy_link_retired -> JSONResponse",
-      "app.api.legacy_capabilities.legacy_link_retired -> response-shape:JSONResponse:857ef73d5038f18a"
-    ],
-    "endpoint": "app.api.units.accept_invitation",
-    "reason": "Retired capability link format: the handler only returns the fixed 410 legacy_link_retired JSON refusal; no file response.",
-    "regression": "tests/test_capability_retirement.py::test_retired_formats_have_no_authority"
-  },
-  "POST /invitations/accept/": {
-    "edges": [
-      "app.api.legacy_capabilities.legacy_link_retired -> JSONResponse",
-      "app.api.legacy_capabilities.legacy_link_retired -> response-shape:JSONResponse:857ef73d5038f18a"
-    ],
-    "endpoint": "app.api.units.accept_invitation",
-    "reason": "Retired capability link format: the handler only returns the fixed 410 legacy_link_retired JSON refusal; no file response.",
-    "regression": "tests/test_capability_retirement.py::test_retired_formats_have_no_authority"
-  },
   "POST /invitations/accept/start": {
     "edges": [],
     "endpoint": "app.api.units.start_accept_invitation",
@@ -3952,24 +3772,6 @@
     "endpoint": "app.api.inbound_senders.add_trusted_sender",
     "reason": "JSON/status metadata only; no file response. Exact resolved edges are sealed for this operation.",
     "regression": "tests/test_file_egress_inventory.py::test_non_file_exclusions_reject_new_byte_sinks"
-  },
-  "POST /shared/intake/{token}": {
-    "edges": [
-      "app.api.legacy_capabilities.legacy_link_retired -> JSONResponse",
-      "app.api.legacy_capabilities.legacy_link_retired -> response-shape:JSONResponse:857ef73d5038f18a"
-    ],
-    "endpoint": "app.api.public.submit_shared_intake",
-    "reason": "Retired capability link format: the handler only returns the fixed 410 legacy_link_retired JSON refusal; no file response.",
-    "regression": "tests/test_capability_retirement.py::test_retired_formats_have_no_authority"
-  },
-  "POST /shared/intake/{token}/": {
-    "edges": [
-      "app.api.legacy_capabilities.legacy_link_retired -> JSONResponse",
-      "app.api.legacy_capabilities.legacy_link_retired -> response-shape:JSONResponse:857ef73d5038f18a"
-    ],
-    "endpoint": "app.api.public.submit_shared_intake",
-    "reason": "Retired capability link format: the handler only returns the fixed 410 legacy_link_retired JSON refusal; no file response.",
-    "regression": "tests/test_capability_retirement.py::test_retired_formats_have_no_authority"
   },
   "POST /units": {
     "edges": [],

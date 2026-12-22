@@ -56,7 +56,6 @@ from app.api import (
     outward,
     passkeys,
     pregnancy,
-    public,
     records,
     reports,
     schedule,
@@ -142,10 +141,7 @@ api_router.include_router(admin_auth.router)
 api_router.include_router(admin.router)
 api_router.include_router(observability.router)
 api_router.include_router(admin_secops.router)
-# Routers of the extensions named in DM_EXTENSIONS (app/extensions.py). Before the wildcard
-# routes below, like every other router.
+# Routers of the extensions named in DM_EXTENSIONS (app/extensions.py).
 for _extension_router in extension_routers():
     api_router.include_router(_extension_router)
-# Explicitly before the /shared wildcard routes (tests/test_capability_transport.py).
 api_router.include_router(capabilities.router)
-api_router.include_router(public.router)

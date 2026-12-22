@@ -225,12 +225,6 @@ class Extension:
     # ``AdminRole`` value (``app/services/admin_factors.py``). The stored CHECK constraint
     # (``app/models/admin_security.py``) must already admit the purpose.
     step_up_purposes: Mapping[str, str] = field(default_factory=dict)
-    # Retired capability-link operations whose tombstone routes the extension registers:
-    # (method, path template). Each answers the core's fixed 410 in every spelling
-    # (``app/api/legacy_capabilities.py``).
-    retired_links: tuple[tuple[str, str], ...] = ()
-    # Live paths of the extension that a retired template also matches once normalised.
-    retired_link_exceptions: tuple[str, ...] = ()
     # On-demand OCR capacity. The first extension that provides one is used.
     ocr_burst: OcrBurst | None = None
     # The Email-in processor disclosure this deployment shows, from the checked processor
@@ -354,16 +348,6 @@ def extension_audit_actions(core: set[str]) -> tuple[tuple[str, bool], ...]:
             seen.add(value)
             actions.append((value, security))
     return tuple(actions)
-
-
-def extension_retired_links() -> tuple[frozenset[tuple[str, str]], frozenset[str]]:
-    """Every extension's retired capability-link operations and the live paths they spare."""
-    operations: set[tuple[str, str]] = set()
-    live: set[str] = set()
-    for _, extension in loaded_extensions():
-        operations.update(extension.retired_links)
-        live.update(extension.retired_link_exceptions)
-    return frozenset(operations), frozenset(live)
 
 
 def extension_names(raw: str) -> tuple[str, ...]:

@@ -1,17 +1,15 @@
-"""Unauthenticated public endpoints: temporary document + report share links.
+"""The public actions behind document, report and intake links.
 
-No login — the unguessable token in the path is the primary credential. A link may
+No login — the unguessable link token is the primary credential. A link may
 *also* carry an optional password (on by default at creation), a required second
 factor checked here with per-token attempt rate-limiting. Links are inert once
 expired or revoked; access is audited and responses are never cached.
 
-The token endpoints serve content; the ``/meta`` endpoints let the SPA viewer page
+The content actions serve a link; the ``meta`` actions let the SPA viewer page
 show a gate (is a password needed? what's the file?) before pulling anything.
 
-Every domain action below takes an already-resolved link and is shared by the
-``/capabilities/*`` handle adapters (``app/api/capabilities.py``). The former token-URL
-adapters here are retired: each answers the fixed 410 ``legacy_link_retired``
-(``app/api/legacy_capabilities.py``) and reads nothing.
+Every action takes an already-resolved link. The routes are the ``/capabilities/*`` handle
+adapters (``app/api/capabilities.py``).
 """
 
 from __future__ import annotations
@@ -23,14 +21,13 @@ from dataclasses import replace
 from functools import partial
 from typing import Any, Protocol
 
-from fastapi import APIRouter, HTTPException, Request, Response, status
+from fastapi import HTTPException, Request, Response, status
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.background import BackgroundTask, BackgroundTasks
 
-from app.api.legacy_capabilities import RETIRED_RESPONSES, legacy_link_retired, retired_path
 from app.audit.log import record_audit
 from app.models.audit import AuditAction
 from app.models.document import Document, DocumentCollection, DocumentShareLink
@@ -72,8 +69,6 @@ from app.services.share_link import (
     require_link_servable,
     uniform_link_refusal,
 )
-
-router = APIRouter(prefix="/shared", tags=["public"])
 
 # Hard byte cap on the unauthenticated intake body, enforced by streaming the raw body
 # (before JSON parsing / model validation) so a huge upload can't exhaust the shared
@@ -271,48 +266,6 @@ _REPORT_LINK_UNAVAILABLE: dict[int | str, dict[str, Any]] = {
 }
 
 
-@router.get(
-    "/report/{token}/meta",
-    status_code=410,
-    response_model=None,
-    openapi_extra=retired_path("token"),
-    responses=RETIRED_RESPONSES,
-    deprecated=True,
-)
-@router.get(
-    "/report/{token}/meta/",
-    status_code=410,
-    response_model=None,
-    openapi_extra=retired_path("token"),
-    responses=RETIRED_RESPONSES,
-    deprecated=True,
-)
-async def shared_report_meta() -> JSONResponse:
-    """The retired path-token report link; use POST /capabilities/report/meta."""
-    return legacy_link_retired()
-
-
-@router.get(
-    "/report/{token}",
-    status_code=410,
-    response_model=None,
-    openapi_extra=retired_path("token"),
-    responses=RETIRED_RESPONSES,
-    deprecated=True,
-)
-@router.get(
-    "/report/{token}/",
-    status_code=410,
-    response_model=None,
-    openapi_extra=retired_path("token"),
-    responses=RETIRED_RESPONSES,
-    deprecated=True,
-)
-async def view_shared_report() -> JSONResponse:
-    """The retired path-token report link; use POST /capabilities/report/content."""
-    return legacy_link_retired()
-
-
 # --- health-history intake (UNAUTHENTICATED inbound WRITE) --------------------
 #
 # The token binds family_id + member_id SERVER-SIDE — the filler never supplies (or can
@@ -472,70 +425,6 @@ async def intake_submit_action(
     return JSONResponse(content=jsonable_encoder(IntakePublicSubmitResult()), headers=_NO_STORE)
 
 
-@router.get(
-    "/intake/{token}/meta",
-    status_code=410,
-    response_model=None,
-    openapi_extra=retired_path("token"),
-    responses=RETIRED_RESPONSES,
-    deprecated=True,
-)
-@router.get(
-    "/intake/{token}/meta/",
-    status_code=410,
-    response_model=None,
-    openapi_extra=retired_path("token"),
-    responses=RETIRED_RESPONSES,
-    deprecated=True,
-)
-async def shared_intake_meta() -> JSONResponse:
-    """The retired path-token intake link; use POST /capabilities/intake/meta."""
-    return legacy_link_retired()
-
-
-@router.get(
-    "/intake/{token}",
-    status_code=410,
-    response_model=None,
-    openapi_extra=retired_path("token"),
-    responses=RETIRED_RESPONSES,
-    deprecated=True,
-)
-@router.get(
-    "/intake/{token}/",
-    status_code=410,
-    response_model=None,
-    openapi_extra=retired_path("token"),
-    responses=RETIRED_RESPONSES,
-    deprecated=True,
-)
-async def shared_intake_form() -> JSONResponse:
-    """The retired path-token intake link; use POST /capabilities/intake/catalog."""
-    return legacy_link_retired()
-
-
-@router.post(
-    "/intake/{token}",
-    status_code=410,
-    response_model=None,
-    openapi_extra=retired_path("token"),
-    responses=RETIRED_RESPONSES,
-    deprecated=True,
-)
-@router.post(
-    "/intake/{token}/",
-    status_code=410,
-    response_model=None,
-    openapi_extra=retired_path("token"),
-    responses=RETIRED_RESPONSES,
-    deprecated=True,
-)
-async def submit_shared_intake() -> JSONResponse:
-    """The retired path-token intake link; use POST /capabilities/intake/submit.
-    The body is never read."""
-    return legacy_link_retired()
-
-
 # --- document / collection ---------------------------------------------------
 
 
@@ -671,45 +560,3 @@ def _metadata_refusal() -> Iterator[None]:
         yield
     except ImageNotCleanable as exc:
         raise (work_busy() if exc.busy else link_unavailable()) from None
-
-
-@router.get(
-    "/{token}/meta",
-    status_code=410,
-    response_model=None,
-    openapi_extra=retired_path("token"),
-    responses=RETIRED_RESPONSES,
-    deprecated=True,
-)
-@router.get(
-    "/{token}/meta/",
-    status_code=410,
-    response_model=None,
-    openapi_extra=retired_path("token"),
-    responses=RETIRED_RESPONSES,
-    deprecated=True,
-)
-async def shared_document_meta() -> JSONResponse:
-    """The retired path-token share link; use POST /capabilities/document/meta."""
-    return legacy_link_retired()
-
-
-@router.get(
-    "/{token}",
-    status_code=410,
-    response_model=None,
-    openapi_extra=retired_path("token"),
-    responses=RETIRED_RESPONSES,
-    deprecated=True,
-)
-@router.get(
-    "/{token}/",
-    status_code=410,
-    response_model=None,
-    openapi_extra=retired_path("token"),
-    responses=RETIRED_RESPONSES,
-    deprecated=True,
-)
-async def view_shared_document() -> JSONResponse:
-    """The retired path-token share link; use POST /capabilities/document/content."""
-    return legacy_link_retired()

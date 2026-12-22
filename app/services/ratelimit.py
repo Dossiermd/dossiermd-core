@@ -2261,8 +2261,6 @@ def limiter_registry(settings: Settings) -> Mapping[str, LimiterDefinition]:
             "tests/test_invitation_proof.py::test_pg_invitation_admission[existing]"
         ),
     }
-    # The retired GET /invitations/lookup and POST /invitations/accept bind nothing;
-    # their handle successors are bound in _capability_bindings.
     anonymous = (
         "register_and_accept",
         "register_and_graduate",
@@ -2948,7 +2946,7 @@ def limiter_registry(settings: Settings) -> Mapping[str, LimiterDefinition]:
                 public_node if purpose in ("register_accept", "register_graduate") else regression,
             )
     # The invitation preview's only route is /capabilities/invite/preview (bound in
-    # _capability_bindings); the retired GET /invitations/lookup no longer binds it.
+    # _capability_bindings).
     lookup_network = cast(tuple[int, int], AUTH_POLICIES["invitation_lookup"].network)
     definitions["auth.invitation_lookup.network"] = LimiterDefinition(
         "auth.invitation_lookup.network",

@@ -1678,50 +1678,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/auth/email/verify-link": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Verify Link
-         * @deprecated
-         * @description The retired raw-token verification; use POST /capabilities/verify_email/confirm.
-         *     The body is never read.
-         */
-        post: operations["verify_link_auth_email_verify_link_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/auth/email/verify-link/": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Verify Link
-         * @deprecated
-         * @description The retired raw-token verification; use POST /capabilities/verify_email/confirm.
-         *     The body is never read.
-         */
-        post: operations["verify_link_auth_email_verify_link__post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/auth/invitations/verify": {
         parameters: {
             query?: never;
@@ -8321,50 +8277,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/inbound/confirm-sender": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Confirm Trusted Sender
-         * @deprecated
-         * @description The retired raw-token confirmation; use POST
-         *     /capabilities/sender_confirmation/confirm. The body is never read.
-         */
-        post: operations["confirm_trusted_sender_inbound_confirm_sender_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/inbound/confirm-sender/": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Confirm Trusted Sender
-         * @deprecated
-         * @description The retired raw-token confirmation; use POST
-         *     /capabilities/sender_confirmation/confirm. The body is never read.
-         */
-        post: operations["confirm_trusted_sender_inbound_confirm_sender__post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/instance-info": {
         parameters: {
             query?: never;
@@ -8386,50 +8298,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/invitations/accept": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Accept Invitation
-         * @deprecated
-         * @description The retired raw-token accept; use POST /capabilities/invite/accept. The body is
-         *     never read.
-         */
-        post: operations["accept_invitation_invitations_accept_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/invitations/accept/": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Accept Invitation
-         * @deprecated
-         * @description The retired raw-token accept; use POST /capabilities/invite/accept. The body is
-         *     never read.
-         */
-        post: operations["accept_invitation_invitations_accept__post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/invitations/accept/start": {
         parameters: {
             query?: never;
@@ -8441,48 +8309,6 @@ export interface paths {
         put?: never;
         /** Start Accept Invitation */
         post: operations["start_accept_invitation_invitations_accept_start_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/invitations/lookup": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Lookup Invitation
-         * @deprecated
-         * @description The retired query-token preview; use POST /capabilities/invite/preview.
-         */
-        get: operations["lookup_invitation_invitations_lookup_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/invitations/lookup/": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Lookup Invitation
-         * @deprecated
-         * @description The retired query-token preview; use POST /capabilities/invite/preview.
-         */
-        get: operations["lookup_invitation_invitations_lookup__get"];
-        put?: never;
-        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -8915,270 +8741,6 @@ export interface paths {
          *     (no live updates, background work inline, most rate limits open), so it only shows here.
          */
         get: operations["readyz_readyz_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/shared/intake/{token}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Shared Intake Form
-         * @deprecated
-         * @description The retired path-token intake link; use POST /capabilities/intake/catalog.
-         */
-        get: operations["shared_intake_form_shared_intake__token__get"];
-        put?: never;
-        /**
-         * Submit Shared Intake
-         * @deprecated
-         * @description The retired path-token intake link; use POST /capabilities/intake/submit.
-         *     The body is never read.
-         */
-        post: operations["submit_shared_intake_shared_intake__token__post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/shared/intake/{token}/": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Shared Intake Form
-         * @deprecated
-         * @description The retired path-token intake link; use POST /capabilities/intake/catalog.
-         */
-        get: operations["shared_intake_form_shared_intake__token___get"];
-        put?: never;
-        /**
-         * Submit Shared Intake
-         * @deprecated
-         * @description The retired path-token intake link; use POST /capabilities/intake/submit.
-         *     The body is never read.
-         */
-        post: operations["submit_shared_intake_shared_intake__token___post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/shared/intake/{token}/meta": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Shared Intake Meta
-         * @deprecated
-         * @description The retired path-token intake link; use POST /capabilities/intake/meta.
-         */
-        get: operations["shared_intake_meta_shared_intake__token__meta_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/shared/intake/{token}/meta/": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Shared Intake Meta
-         * @deprecated
-         * @description The retired path-token intake link; use POST /capabilities/intake/meta.
-         */
-        get: operations["shared_intake_meta_shared_intake__token__meta__get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/shared/report/{token}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * View Shared Report
-         * @deprecated
-         * @description The retired path-token report link; use POST /capabilities/report/content.
-         */
-        get: operations["view_shared_report_shared_report__token__get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/shared/report/{token}/": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * View Shared Report
-         * @deprecated
-         * @description The retired path-token report link; use POST /capabilities/report/content.
-         */
-        get: operations["view_shared_report_shared_report__token___get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/shared/report/{token}/meta": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Shared Report Meta
-         * @deprecated
-         * @description The retired path-token report link; use POST /capabilities/report/meta.
-         */
-        get: operations["shared_report_meta_shared_report__token__meta_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/shared/report/{token}/meta/": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Shared Report Meta
-         * @deprecated
-         * @description The retired path-token report link; use POST /capabilities/report/meta.
-         */
-        get: operations["shared_report_meta_shared_report__token__meta__get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/shared/{token}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * View Shared Document
-         * @deprecated
-         * @description The retired path-token share link; use POST /capabilities/document/content.
-         */
-        get: operations["view_shared_document_shared__token__get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/shared/{token}/": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * View Shared Document
-         * @deprecated
-         * @description The retired path-token share link; use POST /capabilities/document/content.
-         */
-        get: operations["view_shared_document_shared__token___get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/shared/{token}/meta": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Shared Document Meta
-         * @deprecated
-         * @description The retired path-token share link; use POST /capabilities/document/meta.
-         */
-        get: operations["shared_document_meta_shared__token__meta_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/shared/{token}/meta/": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Shared Document Meta
-         * @deprecated
-         * @description The retired path-token share link; use POST /capabilities/document/meta.
-         */
-        get: operations["shared_document_meta_shared__token__meta__get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -11404,8 +10966,7 @@ export interface components {
         /**
          * CapabilityInvitationAcceptRequest
          * @description An offer handle needs the challenge and the emailed code; a proof handle supplies
-         *     both (an optional ``challenge_id`` hint must match it). The raw body link
-         *     ``proof_token`` is retired (410).
+         *     both (an optional ``challenge_id`` hint must match it).
          */
         CapabilityInvitationAcceptRequest: {
             /** Challenge Id */
@@ -17546,8 +17107,7 @@ export interface components {
         };
         /**
          * InvitationAcceptStartRequest
-         * @description Empty: the X-Capability-Handle header carries the opened invitation offer (the raw
-         *     body ``token`` is retired).
+         * @description Empty: the X-Capability-Handle header carries the opened invitation offer.
          */
         InvitationAcceptStartRequest: Record<string, never>;
         /** InvitationAcceptedOut */
@@ -17704,8 +17264,7 @@ export interface components {
          * InvitationVerifyRequest
          * @description The X-Capability-Handle header names the offer. An offer handle needs the body's
          *     challenge and emailed code; a proof handle supplies both, so only the password (and an
-         *     optional matching ``challenge_id`` hint) remains. The raw body ``invite_token`` and
-         *     link ``proof_token`` are retired (410).
+         *     optional matching ``challenge_id`` hint) remains.
          */
         InvitationVerifyRequest: {
             /** Challenge Id */
@@ -22515,7 +22074,7 @@ export interface components {
         /**
          * RegisterAndAcceptRequest
          * @description Create a brand-new login from an emailed invite link and join in one step. The
-         *     X-Capability-Handle header carries the opened offer (the body ``token`` is retired).
+         *     X-Capability-Handle header carries the opened offer.
          */
         RegisterAndAcceptRequest: {
             acceptance: components["schemas"]["AccountAcceptanceRequest"];
@@ -22537,7 +22096,7 @@ export interface components {
          * @description Create a brand-new login from a *graduation* invite link and move the named person
          *     out into their own family in one step. The name always comes from the person record,
          *     so there is nothing else to supply. The X-Capability-Handle header carries the opened
-         *     offer (the body ``token`` is retired).
+         *     offer.
          */
         RegisterAndGraduateRequest: {
             acceptance: components["schemas"]["AccountAcceptanceRequest"];
@@ -25860,8 +25419,8 @@ export interface components {
         };
         /**
          * SigninLinkExchangeRequest
-         * @description The pasted sign-in code. The mailed raw ``token`` here is retired (410); a mailed
-         *     link opens through ``POST /capabilities/open`` and ``/capabilities/signin/exchange``.
+         * @description The pasted sign-in code. A mailed link opens through ``POST /capabilities/open``
+         *     and ``/capabilities/signin/exchange``.
          */
         SigninLinkExchangeRequest: {
             /** Code */
@@ -33914,114 +33473,6 @@ export interface operations {
             };
         };
     };
-    verify_link_auth_email_verify_link_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The credential or ceremony could not be verified. */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Legacy capability link format retired */
-            410: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LegacyLinkRetiredResponse"];
-                };
-            };
-            /** @description The request or decoded credential exceeds its size limit. */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PayloadError"];
-                };
-            };
-            /** @description Wait for Retry-After before retrying. */
-            429: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RateLimitError"];
-                };
-            };
-            /** @description Security admission is temporarily unavailable; retry after Retry-After. */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SecurityStoreError"];
-                };
-            };
-        };
-    };
-    verify_link_auth_email_verify_link__post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The credential or ceremony could not be verified. */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Legacy capability link format retired */
-            410: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LegacyLinkRetiredResponse"];
-                };
-            };
-            /** @description The request or decoded credential exceeds its size limit. */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PayloadError"];
-                };
-            };
-            /** @description Wait for Retry-After before retrying. */
-            429: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RateLimitError"];
-                };
-            };
-            /** @description Security admission is temporarily unavailable; retry after Retry-After. */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SecurityStoreError"];
-                };
-            };
-        };
-    };
     verify_invitation_auth_invitations_verify_post: {
         parameters: {
             query?: never;
@@ -34081,15 +33532,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SessionErrorOut"];
-                };
-            };
-            /** @description Legacy capability link format retired */
-            410: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LegacyLinkRetiredResponse"];
                 };
             };
             /** @description Invitation request or record exceeds the size limit */
@@ -36504,15 +35946,6 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Legacy capability link format retired */
-            410: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LegacyLinkRetiredResponse"];
-                };
-            };
             /** @description Invitation request or record exceeds the size limit */
             413: {
                 headers: {
@@ -36583,15 +36016,6 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
-            };
-            /** @description Legacy capability link format retired */
-            410: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LegacyLinkRetiredResponse"];
-                };
             };
             /** @description Invitation request or record exceeds the size limit */
             413: {
@@ -37114,15 +36538,6 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
-            };
-            /** @description Legacy capability link format retired */
-            410: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LegacyLinkRetiredResponse"];
-                };
             };
             /** @description The request or decoded credential exceeds its size limit. */
             413: {
@@ -38086,15 +37501,6 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Legacy capability link format retired */
-            410: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LegacyLinkRetiredResponse"];
-                };
-            };
             /** @description The request or decoded credential exceeds its size limit. */
             413: {
                 headers: {
@@ -38239,15 +37645,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CapabilityResetTransportOut"];
-                };
-            };
-            /** @description Legacy capability link format retired */
-            410: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LegacyLinkRetiredResponse"];
                 };
             };
             /** @description The request or decoded credential exceeds its size limit. */
@@ -54144,46 +53541,6 @@ export interface operations {
             };
         };
     };
-    confirm_trusted_sender_inbound_confirm_sender_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Legacy capability link format retired */
-            410: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LegacyLinkRetiredResponse"];
-                };
-            };
-        };
-    };
-    confirm_trusted_sender_inbound_confirm_sender__post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Legacy capability link format retired */
-            410: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LegacyLinkRetiredResponse"];
-                };
-            };
-        };
-    };
     instance_info_instance_info_get: {
         parameters: {
             query?: never;
@@ -54200,114 +53557,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["InstanceInfoOut"];
-                };
-            };
-        };
-    };
-    accept_invitation_invitations_accept_post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The credential or ceremony could not be verified. */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Legacy capability link format retired */
-            410: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LegacyLinkRetiredResponse"];
-                };
-            };
-            /** @description The request or decoded credential exceeds its size limit. */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PayloadError"];
-                };
-            };
-            /** @description Wait for Retry-After before retrying. */
-            429: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RateLimitError"];
-                };
-            };
-            /** @description Security admission is temporarily unavailable; retry after Retry-After. */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SecurityStoreError"];
-                };
-            };
-        };
-    };
-    accept_invitation_invitations_accept__post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The credential or ceremony could not be verified. */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Legacy capability link format retired */
-            410: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LegacyLinkRetiredResponse"];
-                };
-            };
-            /** @description The request or decoded credential exceeds its size limit. */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PayloadError"];
-                };
-            };
-            /** @description Wait for Retry-After before retrying. */
-            429: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RateLimitError"];
-                };
-            };
-            /** @description Security admission is temporarily unavailable; retry after Retry-After. */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SecurityStoreError"];
                 };
             };
         };
@@ -54352,15 +53601,6 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Legacy capability link format retired */
-            410: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LegacyLinkRetiredResponse"];
-                };
-            };
             /** @description Invitation request or record exceeds the size limit */
             413: {
                 headers: {
@@ -54388,114 +53628,6 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
-            };
-        };
-    };
-    lookup_invitation_invitations_lookup_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The credential or ceremony could not be verified. */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Legacy capability link format retired */
-            410: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LegacyLinkRetiredResponse"];
-                };
-            };
-            /** @description The request or decoded credential exceeds its size limit. */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PayloadError"];
-                };
-            };
-            /** @description Wait for Retry-After before retrying. */
-            429: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RateLimitError"];
-                };
-            };
-            /** @description Security admission is temporarily unavailable; retry after Retry-After. */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SecurityStoreError"];
-                };
-            };
-        };
-    };
-    lookup_invitation_invitations_lookup__get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The credential or ceremony could not be verified. */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Legacy capability link format retired */
-            410: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LegacyLinkRetiredResponse"];
-                };
-            };
-            /** @description The request or decoded credential exceeds its size limit. */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PayloadError"];
-                };
-            };
-            /** @description Wait for Retry-After before retrying. */
-            429: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RateLimitError"];
-                };
-            };
-            /** @description Security admission is temporarily unavailable; retry after Retry-After. */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SecurityStoreError"];
-                };
             };
         };
     };
@@ -55841,328 +54973,6 @@ export interface operations {
                     "application/json": {
                         [key: string]: string;
                     };
-                };
-            };
-        };
-    };
-    shared_intake_form_shared_intake__token__get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Ignored: the retired link format is refused whatever it holds. */
-                token: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Legacy capability link format retired */
-            410: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LegacyLinkRetiredResponse"];
-                };
-            };
-        };
-    };
-    submit_shared_intake_shared_intake__token__post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Ignored: the retired link format is refused whatever it holds. */
-                token: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Legacy capability link format retired */
-            410: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LegacyLinkRetiredResponse"];
-                };
-            };
-        };
-    };
-    shared_intake_form_shared_intake__token___get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Ignored: the retired link format is refused whatever it holds. */
-                token: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Legacy capability link format retired */
-            410: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LegacyLinkRetiredResponse"];
-                };
-            };
-        };
-    };
-    submit_shared_intake_shared_intake__token___post: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Ignored: the retired link format is refused whatever it holds. */
-                token: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Legacy capability link format retired */
-            410: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LegacyLinkRetiredResponse"];
-                };
-            };
-        };
-    };
-    shared_intake_meta_shared_intake__token__meta_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Ignored: the retired link format is refused whatever it holds. */
-                token: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Legacy capability link format retired */
-            410: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LegacyLinkRetiredResponse"];
-                };
-            };
-        };
-    };
-    shared_intake_meta_shared_intake__token__meta__get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Ignored: the retired link format is refused whatever it holds. */
-                token: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Legacy capability link format retired */
-            410: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LegacyLinkRetiredResponse"];
-                };
-            };
-        };
-    };
-    view_shared_report_shared_report__token__get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Ignored: the retired link format is refused whatever it holds. */
-                token: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Legacy capability link format retired */
-            410: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LegacyLinkRetiredResponse"];
-                };
-            };
-        };
-    };
-    view_shared_report_shared_report__token___get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Ignored: the retired link format is refused whatever it holds. */
-                token: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Legacy capability link format retired */
-            410: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LegacyLinkRetiredResponse"];
-                };
-            };
-        };
-    };
-    shared_report_meta_shared_report__token__meta_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Ignored: the retired link format is refused whatever it holds. */
-                token: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Legacy capability link format retired */
-            410: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LegacyLinkRetiredResponse"];
-                };
-            };
-        };
-    };
-    shared_report_meta_shared_report__token__meta__get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Ignored: the retired link format is refused whatever it holds. */
-                token: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Legacy capability link format retired */
-            410: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LegacyLinkRetiredResponse"];
-                };
-            };
-        };
-    };
-    view_shared_document_shared__token__get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Ignored: the retired link format is refused whatever it holds. */
-                token: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Legacy capability link format retired */
-            410: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LegacyLinkRetiredResponse"];
-                };
-            };
-        };
-    };
-    view_shared_document_shared__token___get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Ignored: the retired link format is refused whatever it holds. */
-                token: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Legacy capability link format retired */
-            410: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LegacyLinkRetiredResponse"];
-                };
-            };
-        };
-    };
-    shared_document_meta_shared__token__meta_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Ignored: the retired link format is refused whatever it holds. */
-                token: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Legacy capability link format retired */
-            410: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LegacyLinkRetiredResponse"];
-                };
-            };
-        };
-    };
-    shared_document_meta_shared__token__meta__get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Ignored: the retired link format is refused whatever it holds. */
-                token: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Legacy capability link format retired */
-            410: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LegacyLinkRetiredResponse"];
                 };
             };
         };
