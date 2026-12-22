@@ -43,6 +43,7 @@ from app.services.connector_activity import (
     deleted_night,
     remember_deleted,
     settle_live_night,
+    vendor_night_is_live,
 )
 from app.services.device_precedence import (
     CLOUD_PRECEDENCE_DETAIL,
@@ -340,7 +341,8 @@ async def delete_sleep(
     entry = await session.get(SleepEntry, entry_id, populate_existing=True)
     if entry is None or entry.family_id != family_id:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "sleep entry not found")
-    await remember_deleted(session, connector_identity(entry))
+    if not await vendor_night_is_live(session, entry):
+        await remember_deleted(session, connector_identity(entry))
     await session.delete(entry)
     await record_audit(
         session,

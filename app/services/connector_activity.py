@@ -355,12 +355,29 @@ async def deleted_night(
     )
 
 
+async def vendor_night_is_live(session: AsyncSession, entry: SleepEntry) -> bool:
+    """Whether a sync wrote the vendor's own row beside this moved night (an archive import can
+    bring in a moved one). Its date is then not deleted, and corrections must keep reaching it."""
+    if entry.synced_night_of is None:
+        return False
+    other = await find_night(
+        session, entry.family_id, entry.member_id, entry.synced_night_of, exclude_id=entry.id
+    )
+    return (
+        other is not None
+        and other.source == entry.source
+        and other.source_app == entry.source_app
+        and other.synced_night_of is None
+    )
+
+
 async def settle_live_night(session: AsyncSession, entry: SleepEntry) -> None:
     """Called when a night is written by hand (Undo recreates one under its original source). On
     the vendor's date, syncs own it again; moved to another, the vendor's date stays empty."""
     identity = connector_identity(entry)
     if entry.synced_night_of is not None:
-        await remember_deleted(session, identity)
+        if not await vendor_night_is_live(session, entry):
+            await remember_deleted(session, identity)
     elif identity is not None:
         await session.execute(delete(ConnectorDeletion).filter_by(**identity))
 
@@ -374,7 +391,7 @@ async def drop_deleted(
     nights: list[PulledNight],
     workouts: list[PulledWorkout],
 ) -> tuple[list[PulledNight], list[PulledWorkout]]:
-    """Drop pulled items the person deleted (``remember_deleted``). Tier-0 queries only."""
+    """Drop pulled items the person deleted (``remember_deleted``). One Tier-0 query."""
     if not nights and not workouts:
         return nights, workouts
     deleted = set(
@@ -388,20 +405,6 @@ async def drop_deleted(
             )
         ).all()
     )
-    days = [night_of(n) for n in nights if _night_key(night_of(n)) in deleted]
-    if days:
-        # An imported moved night can record a date on which the vendor's own row is live.
-        live = await session.scalars(
-            select(SleepEntry.night_of).where(
-                SleepEntry.family_id == family_id,
-                SleepEntry.member_id == member_id,
-                SleepEntry.night_of.in_(days),
-                SleepEntry.source == ObservationSource.device,
-                SleepEntry.source_app == _provider_label(provider),
-                SleepEntry.synced_night_of.is_(None),
-            )
-        )
-        deleted -= {_night_key(day) for day in live}
     return (
         [n for n in nights if _night_key(night_of(n)) not in deleted],
         [w for w in workouts if w.external_id not in deleted],

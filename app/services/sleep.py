@@ -399,8 +399,7 @@ async def create_sleep_entry(
     # Undo, an archive import or a move-out recreates a synced night the person had moved: its
     # own times still tell the vendor's date. (A sync's own write carries vendor_sha256.)
     if source == ObservationSource.device and not payload.get("vendor_sha256"):
-        woke = _woke_on(prepared)
-        entry.synced_night_of = woke if woke != night_of else None
+        entry.synced_night_of = _moved_from(prepared, night_of)
     session.add(entry)
     if origin != "archive":
         await session.flush()
@@ -425,17 +424,19 @@ async def create_sleep_entry(
     return entry
 
 
-def _woke_on(payload: dict) -> datetime.date | None:
-    """A night's wake date by its own times. The wake clock's own offset wins (travel, DST);
-    ``tz_offset_min`` is the bedtime's, for a time stored in UTC or without an offset."""
-    start, end = _coerce_dt(payload.get("sleep_start")), _coerce_dt(payload.get("sleep_end"))
+def _moved_from(payload: dict, night_of: datetime.date) -> datetime.date | None:
+    """The wake date of a night filed under another date, by its own times; None when they fit
+    ``night_of``. A wake time in UTC is either a real UTC wake-up or a normalised local one
+    (``tz_offset_min``), so a night counts as moved only when neither reading fits."""
+    end = _coerce_dt(payload.get("sleep_end"))
+    if end is None:
+        return None
+    readings = [end.date()]
     offset = payload.get("tz_offset_min")
-    # Both times in UTC: normalised. UTC only at the end: they woke up in that zone.
-    in_utc = end is not None and not end.utcoffset() and not (start and start.utcoffset())
-    if end is not None and offset is not None and in_utc:
-        zone = datetime.timezone(datetime.timedelta(minutes=offset))
-        end = end.astimezone(zone) if end.tzinfo else end.replace(tzinfo=zone)
-    return end.date() if end is not None else None
+    if offset is not None and end.tzinfo is not None and not end.utcoffset():
+        local = end.astimezone(datetime.timezone(datetime.timedelta(minutes=offset)))
+        readings.insert(0, local.date())
+    return None if night_of in readings else readings[0]
 
 
 def _coerce_dt(v: object) -> datetime.datetime | None:

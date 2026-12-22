@@ -247,24 +247,32 @@ async def test_the_phone_does_not_bring_a_deleted_night_back(client, monkeypatch
     assert (await upload("Garmin", stored.night_of)).status_code == 201
 
 
-async def test_a_record_does_not_stop_corrections_to_a_live_night(client, monkeypatch):
-    """An imported moved night records the vendor's date, where a sync may already have written
-    the vendor's own row."""
-    token, unit, member = await _ctx(client, "deleted-live@example.com")
+async def test_deleting_an_imported_moved_night_spares_the_live_one(client, monkeypatch):
+    """An import can bring in a moved night beside the vendor's own row: deleting the moved one
+    must not stop corrections to the other."""
+    token, unit, member = await _ctx(client, "moved-beside-live@example.com")
     row_id = await connection(unit, member, "oura")
     await sync(monkeypatch, row_id, nights=[recent_night()])
+    day = night_of(recent_night())
     async with db.SessionLocal() as session:
-        session.add(
-            ConnectorDeletion(
-                family_id=uuid.UUID(unit),
-                member_id=uuid.UUID(member),
-                provider="oura",
-                item_key=f"night:{night_of(recent_night()).isoformat()}",
-            )
+        moved = SleepEntry(
+            family_id=uuid.UUID(unit),
+            member_id=uuid.UUID(member),
+            night_of=day - dt.timedelta(days=1),
+            synced_night_of=day,
+            source="device",
+            source_app="Oura",
+            payload_ciphertext=b"",
         )
+        session.add(moved)
         await session.commit()
+        moved_id = moved.id
+    path = f"/families/{unit}/sleep-entries"
+    gone = await client.delete(f"{path}/{moved_id}", headers=_auth(token))
+    assert gone.status_code == 204, gone.text
+    assert await rows(ConnectorDeletion) == []
     await sync(monkeypatch, row_id, nights=[replace(recent_night(), duration_min=450)])
-    listed = await client.get(f"/families/{unit}/sleep-entries", headers=_auth(token))
+    listed = await client.get(path, headers=_auth(token))
     assert [n["duration_min"] for n in listed.json()] == [450]
 
 
@@ -385,6 +393,8 @@ async def test_undoing_a_moved_night_keeps_it_from_the_vendors_night_of_that_dat
 @pytest.mark.parametrize(
     "start,end,offset,moved",
     [
+        # The web editor writes a corrected wake time in UTC beside the vendor's own start.
+        ("2026-10-09T23:00:00+10:00", "2026-10-09T21:30:00+00:00", 600, False),
         # Bed in New York, awake in London: the wake clock's date, not the bedtime offset's.
         ("2026-10-09T18:00:00-04:00", "2026-10-10T04:00:00+01:00", -240, False),
         ("2026-10-09T20:00:00-05:00", "2026-10-10T04:30:00+00:00", -300, False),
