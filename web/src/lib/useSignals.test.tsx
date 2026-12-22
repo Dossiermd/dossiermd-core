@@ -12,7 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "@/lib/api";
 import type { CalendarEvent, SeriesSummary } from "@/lib/types";
 import { summaryCase } from "@/test/measurementSummaryFixtures";
-import { useSignalInput, useSignals, windowStart } from "./useSignals";
+import { useSignalInput, useSignals } from "./useSignals";
 
 
 
@@ -25,6 +25,7 @@ vi.mock("@/lib/api", async (original) => {
       listMembers: vi.fn(),
       listEvents: vi.fn(),
       listMeasurements: vi.fn(),
+      getMeasurementsDaily: vi.fn(),
       getMeasurementsSummary: vi.fn(),
       listSupplements: vi.fn(),
       listLabPanels: vi.fn(),
@@ -32,6 +33,8 @@ vi.mock("@/lib/api", async (original) => {
     },
   };
 });
+
+const daily = (days: unknown[], coverage = { complete: true, rebuilding: false }) => ({ days, coverage }) as never;
 
 const MEMBERS = [{ id: "p1", display_name: "Ada", is_self: true }];
 
@@ -45,7 +48,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(api.listMembers).mockResolvedValue(MEMBERS as never);
   vi.mocked(api.listEvents).mockResolvedValue([]);
-  vi.mocked(api.listMeasurements).mockResolvedValue([]);
+  vi.mocked(api.getMeasurementsDaily).mockResolvedValue(daily([]));
   vi.mocked(api.getMeasurementsSummary).mockResolvedValue([]);
   vi.mocked(api.listSupplements).mockResolvedValue([]);
   vi.mocked(api.listLabPanels).mockResolvedValue(historyPageOf([]));
@@ -109,7 +112,7 @@ describe("useSignalInput", () => {
   it("lists every failure in query order with the plain-language labels", async () => {
     const boom = new Error("boom");
     vi.mocked(api.listEvents).mockRejectedValue(boom);
-    vi.mocked(api.listMeasurements).mockRejectedValue(boom);
+    vi.mocked(api.getMeasurementsDaily).mockRejectedValue(boom);
     vi.mocked(api.getMeasurementsSummary).mockRejectedValue(boom);
     vi.mocked(api.listSupplements).mockRejectedValue(boom);
     vi.mocked(api.listLabPanels).mockRejectedValue(boom);
@@ -159,9 +162,32 @@ describe("useSignals", () => {
   });
 });
 
+describe("useSignals sparklines", () => {
+  const glucose = (day: string, mean: number) => ({ member_id: "p1", metric_type: "blood_glucose", custom_metric: null, unit: "mmol/L",
+    day, grain: "day", hour: -1, count: 288, mean, min: mean, max: mean, total: mean * 288 });
+  const line = (signals: { id: string; spark?: number[] }[]) => signals.find((s) => s.id.startsWith("oor:p1:blood_glucose"))?.spark;
+
+  it("draws them from the day buckets and never reads the raw readings again", async () => {
+    vi.mocked(api.getMeasurementsSummary).mockResolvedValue([highGlucose] as never);
+    vi.mocked(api.getMeasurementsDaily).mockResolvedValue(daily([glucose(daysAgo(1), 12), glucose(daysAgo(2), 11)]));
+    const { result } = sweep();
+    await waitFor(() => expect(result.current.isReady).toBe(true));
+    expect(line(result.current.signals)).toEqual([11, 12]);
+    expect(api.listMeasurements).not.toHaveBeenCalled();
+  });
+
+  it("draws nothing from buckets that are still being built", async () => {
+    vi.mocked(api.getMeasurementsSummary).mockResolvedValue([highGlucose] as never);
+    vi.mocked(api.getMeasurementsDaily).mockResolvedValue(daily([glucose(daysAgo(1), 12), glucose(daysAgo(2), 11)], { complete: false, rebuilding: true }));
+    const { result } = sweep();
+    await waitFor(() => expect(result.current.isReady).toBe(true));
+    expect(line(result.current.signals)).toEqual([]);
+  });
+});
+
 describe("useSignals over a failed read", () => {
   it("is not ready when the measurements read failed, and names it", async () => {
-    vi.mocked(api.listMeasurements).mockRejectedValue(new Error("network unavailable"));
+    vi.mocked(api.getMeasurementsDaily).mockRejectedValue(new Error("network unavailable"));
     const { result } = sweep();
     await waitFor(() => expect(result.current.isLoading).toBe(false));
     // The old gate read `!isLoading` here, which is exactly what let the all-clear through.
@@ -220,9 +246,9 @@ it("captures the signal calendar floor without a device-to-UTC date shift", asyn
   vi.useFakeTimers({toFake: ["Date"]}); vi.setSystemTime(new Date("2026-10-15T12:00:00Z"));
   setUserTimeZone("Pacific/Auckland");
   try {
-    expect(windowStart(7)).toBe("2026-10-09");
     renderHook(() => useSignalInput("f1"), {wrapper});
-    await waitFor(() => expect(api.listMeasurements).toHaveBeenCalledWith("f1", expect.objectContaining({tz: "Pacific/Auckland", start: "2026-10-01T11:00:00.000Z"})));
+    // Day buckets are UTC days: one further than the account's today reaches every zone.
+    await waitFor(() => expect(api.getMeasurementsDaily).toHaveBeenCalledWith("f1", { grain: "day", start: "2026-10-02", end: "2026-10-17" }));
     // The summaries cover the current and the preceding fourteen Auckland account days.
     await waitFor(() => expect(api.getMeasurementsSummary).toHaveBeenCalledWith("f1", expect.objectContaining({
       tz: "Pacific/Auckland", start: "2026-10-02T11:00:00.000Z", end: "2026-10-16T11:00:00.000Z", hist_bins: 12, agp_slots: 0 })));

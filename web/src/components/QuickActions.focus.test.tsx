@@ -112,10 +112,13 @@ beforeEach(() => {
 it.each(["/help", "/help/welcome", "/help/missing-article"])("signed-in %s registers its only h1", async path => {
   setup(path === "/help" ? "/help/welcome" : "/help");
   await user().click(screen.getByRole("link", { name: path }));
-  const headings = screen.getAllByRole("heading", { level: 1 });
-  expect(headings).toHaveLength(1);
-  expect(headings[0].textContent).not.toBe("Health record");
-  await waitFor(() => expect(document.activeElement).toBe(headings[0]));
+  // The articles load when the help center is first opened.
+  await waitFor(() => {
+    const headings = screen.getAllByRole("heading", { level: 1 });
+    expect(headings).toHaveLength(1);
+    expect(headings[0].textContent).not.toBe("Health record");
+    expect(document.activeElement).toBe(headings[0]);
+  }, { timeout: 5000 });
 });
 
 it("the compact Search target declares a 44 px floor and cannot flex-shrink", async () => {

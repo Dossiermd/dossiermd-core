@@ -8,7 +8,7 @@ import shutil
 import subprocess
 import sys
 import tomllib
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from threading import Thread
@@ -257,8 +257,8 @@ def test_check_detects_dependency_changes_without_modifying_locks(
     _copy_inputs(tmp_path)
     path, old, new = {
         "remove-runtime": ("pyproject.toml", '    "mnemonic>=0.21",\n', ""),
-        "change-build-backend": ("pyproject.toml", '"hatchling==1.32.4"', '"hatchling==1.26.3"'),
-        "change-sidecar": ("kms/pyproject.toml", '"cryptography==50.0.2"', '"cryptography>=42"'),
+        "change-build-backend": ("pyproject.toml", '"hatchling==1.33.0"', '"hatchling==1.26.3"'),
+        "change-sidecar": ("kms/pyproject.toml", '"cryptography==51.0.1"', '"cryptography>=42"'),
     }[change]
     original = (tmp_path / path).read_text()
     assert old in original
@@ -338,6 +338,7 @@ import scripts.check_catalog_releases
             ["--upgrade", "--upgrade-package", "httpx"],
             "--upgrade and --upgrade-package cannot be combined",
         ),
+        (["--check-age", "--upgrade"], "--check-age cannot be combined with other options"),
     ],
 )
 def test_generator_rejects_conflicting_upgrade_modes(monkeypatch, capsys, arguments, message):
@@ -465,6 +466,35 @@ def test_generator_runs_uv_lock_per_project_and_keeps_the_cutoff(tmp_path, monke
             datetime.fromisoformat(stamp) > datetime.fromisoformat(cutoff)
             for stamp in packages.values()
         )
+
+
+def test_check_age_reports_each_overdue_cutoff(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(lock_python, "ROOT", tmp_path)
+    monkeypatch.setattr(sys, "argv", ["lock_python.py", "--check-age"])
+
+    def write(project, age):
+        (tmp_path / project).mkdir(parents=True, exist_ok=True)
+        cutoff = lock_python.stamp(datetime.now(UTC) - age)
+        (tmp_path / project / "pyproject.toml").write_text(
+            f'[tool.uv]\nexclude-newer = "{cutoff}"\n'
+        )
+
+    limit = lock_python.MAX_CUTOFF_AGE
+    write(".", limit - timedelta(hours=1))
+    write("scripts/sast", limit - timedelta(hours=1))
+    assert lock_python.main() == 0
+    write("scripts/sast", limit + timedelta(hours=1))
+    assert lock_python.main() == 1
+    output = capsys.readouterr().out
+    assert "scripts/sast/pyproject.toml: exclude-newer is 45 days old\n" in output
+    assert "run python scripts/lock_python.py --upgrade" in output
+
+
+def test_the_lock_age_check_runs_weekly():
+    workflow = yaml.safe_load((ROOT / ".github/workflows/security.yml").read_text())
+    assert workflow[True]["schedule"]  # YAML reads the bare key `on` as true
+    steps = workflow["jobs"]["python-lock-age"]["steps"]
+    assert steps[-1]["run"] == "python3 scripts/lock_python.py --check-age"
 
 
 def test_check_reports_each_stale_lock(tmp_path, monkeypatch, capsys):

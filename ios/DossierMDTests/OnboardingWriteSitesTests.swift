@@ -85,13 +85,16 @@ final class OnboardingWriteSitesTests: XCTestCase {
             XCTAssertTrue(form.contains("@ObservedObject var draft: \(draftName)"), "\(name) must use the retained draft")
             XCTAssertTrue(form.contains("runFormWrite("), "\(name)'s save is not bounded")
             XCTAssertTrue(form.contains("FormActionMessage("), "\(name) no longer shows why a save failed")
-            // The person step also needs the created id for its recap, so it checks that too.
-            let advance = name == "OnboardMemberForm"
-                ? "if result.outcome != nil && result.error == nil, let id = createdId {"
-                : "if failure == nil { onSaved() }"
-            XCTAssertTrue(form.contains(advance), "\(name) advances on a failed save")
         }
-        guard let member = Self.form("OnboardMemberForm", in: source) else { return }
+        guard let member = Self.form("OnboardMemberForm", in: source),
+              let record = Self.form("OnboardRecordForm", in: source) else { return }
+        // Each form advances from one place, and only once the save is acknowledged.
+        let created = try XCTUnwrap(member.range(of: "if result.outcome != nil && result.error == nil, let id = createdId {"))
+        XCTAssertTrue(member[created.upperBound...].contains("onSaved()"), "the person's step no longer advances")
+        XCTAssertFalse(member[..<created.lowerBound].contains("onSaved()"), "the person's step advances on a failed save")
+        XCTAssertTrue(record.contains("guard result.outcome != nil else { return }"), "the record step advances without an answer")
+        XCTAssertTrue(record.contains("if failure == nil { onSaved() }"), "the record step advances on a failed save")
+        for form in [member, record] { XCTAssertEqual(form.components(separatedBy: "onSaved()").count - 1, 1) }
         XCTAssertTrue(member.contains("relationship: memberRelationship("), "the person's create lost its relationship")
     }
 

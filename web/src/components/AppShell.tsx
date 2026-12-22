@@ -29,7 +29,7 @@ import {
   X,
 } from "lucide-react";
 import { useQueries, useQuery } from "@tanstack/react-query";
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { Fragment, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { DisclaimerGate } from "@/components/DisclaimerGate";
 import { useSettingsDraftGuard } from "@/components/settings/SettingsDraftGuard";
@@ -46,7 +46,7 @@ import { NotificationsBell } from "@/components/NotificationsBell";
 import { QuickActionsProvider, useQuickActions, type QuickAction } from "@/components/QuickActions";
 import { VoiceAssistantDialog } from "@/components/VoiceAssistantDialog";
 import { Button } from "@/components/ui/button";
-import { LoadError } from "@/components/ui/feedback";
+import { LoadError, PageSkeleton } from "@/components/ui/feedback";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -1089,7 +1089,7 @@ function AppShellContent({ children }: { children?: ReactNode }) {
             )}
             {/* Keyed by route so navigating away clears a crashed page. */}
             <ErrorBoundary key={pathname}>
-              <FamilyKeyGate familyId={familyId}>{children ?? <Outlet />}</FamilyKeyGate>
+              <FamilyKeyGate familyId={familyId}><Suspense fallback={<PageSkeleton />}>{children ?? <Outlet />}</Suspense></FamilyKeyGate>
             </ErrorBoundary>
           </main>
         </OnboardingProvider>
