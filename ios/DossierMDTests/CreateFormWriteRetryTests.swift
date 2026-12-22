@@ -1082,7 +1082,9 @@ final class CreateFormWriteRetryTests: XCTestCase {
             await withCheckedContinuation { done in presented.presentingViewController?.dismiss(animated: false) { done.resume() } ?? done.resume() }
             try await Task.sleep(nanoseconds: 300_000_000)
             try await activate(menu, in: root)
+            for _ in 0..<50 where !shown() { try await Task.sleep(nanoseconds: 20_000_000) }
         }
+        if !shown() { XCTFail("\(launcher) is not in the \(menu) menu. Shown menus: \(menuInventory(in: root.window ?? root))") }
         try await activate(launcher, in: root)
     }
     @MainActor private func activate(_ label: String, in root: UIView) async throws {

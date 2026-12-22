@@ -103,6 +103,8 @@ import SwiftUI
             group: "people", endpoint: "/members", response: newMember,
             // Nothing is preselected; the relationship is a deliberate choice.
             fill: [.text("Their name", "Fixture relative"), .tap("Mother")], submit: "Save",
+            // The step finishes by offering the next relative.
+            successLabel: "Add another",
             view: { c in AnyView(FollowUpRetryHost(context: c, key: FollowUpKey.relatives)) }),
         Spec(ids: ["ios:ios/DossierMD/Screens/Onboarding/InviteStep.swift:dispatch:inviteMember:1"],
             group: "people", endpoint: "/units/family-1/invitations", response: invitation,
@@ -697,7 +699,9 @@ import SwiftUI
             view: { c in AnyView(IntakeRetryHost(context: c)) }),
         Spec(ids: ["ios:ios/DossierMD/Screens/WorkoutEditor.swift:AddWorkoutDialog:saveSession:2"],
             group: "exercise_uploads", endpoint: "/workout-sessions", response: marker, responseStatus: 200,
-            initialRejections: 1, prepare: [.tap("Log")], submit: "Retry save",
+            // The alert's Retry follows a capture this device could not keep.
+            prepare: [.blockWorkoutDraft(true), .tap("Log")], submit: "Retry save",
+            submitActions: [.blockWorkoutDraft(false), .tap("Retry save")],
             view: { workoutWithExercise($0, historyAvailable: false) }),
     ] }
 

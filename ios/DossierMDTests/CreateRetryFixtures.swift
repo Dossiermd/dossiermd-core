@@ -29,6 +29,9 @@ enum CreateRetryFixtures {
         case toggle(String)
         case date(String)
         case file(String, Data)
+        /// A folder where the workout draft file goes, so this device cannot keep the capture
+        /// (true); removed again once the editor shows its "Retry captured workout" alert (false).
+        case blockWorkoutDraft(Bool)
     }
 
     struct Spec {
@@ -347,6 +350,16 @@ enum CreateRetryFixtures {
                     if let control = control as? UISwitch {
                         control.setOn(!control.isOn, animated: false); control.sendActions(for: .valueChanged)
                     } else if !control.accessibilityActivate() { throw Failure.activation(label) }
+                case let .blockWorkoutDraft(block):
+                    let draft = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+                        .appendingPathComponent("workout-draft.json")
+                    if block {
+                        try? FileManager.default.removeItem(at: draft)
+                        try FileManager.default.createDirectory(at: draft, withIntermediateDirectories: true)
+                    } else {
+                        try await wait("the captured-workout alert") { AlertActions.presentedAlert() != nil }
+                        try FileManager.default.removeItem(at: draft)
+                    }
                 case let .file(name, bytes):
                     // Deliver the native picker delegate event to the ACTUAL mounted coordinator.
                     // This crosses only the OS file-provider boundary; Save remains a UI action.
