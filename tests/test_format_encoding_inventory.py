@@ -358,7 +358,8 @@ STATIC_MARKUP_MODULES = frozenset({"scripts/build_brand.py"})
 CSV_PRODUCERS = frozenset({("app/services/measurement_export.py", "build_measurements_csv")})
 # The one response that serves CSV bytes (its body comes from the CSV producer above).
 CSV_RESPONDERS = frozenset({("app/api/measurement.py", "export_measurements_csv")})
-_TAG = re.compile(r"<[A-Za-z/]|<!--")
+# A regular expression's "(?P<name>" is a group, not a tag.
+_TAG = re.compile(r"(?<!\(\?P)<[A-Za-z/]|<!--")
 
 
 def _calls(node: ast.expr, name: str) -> bool:
@@ -1009,6 +1010,10 @@ def test_static_build_exceptions_keep_fixed_zip_timestamps():
             ["UNENCODED_MARKUP"],
         ),
         (
+            'def emit(low):\n    return f"(?P<low>)<b>{low}</b>"\n',
+            ["UNENCODED_MARKUP"],
+        ),
+        (
             'def emit(title):\n    return "<title>" + title + "</title>"\n',
             ["UNENCODED_MARKUP"],
         ),
@@ -1046,6 +1051,7 @@ def test_header_markup_and_csv_bypasses_carry_their_reason(source, codes):
         "from app.services.output_encoding import csv_cell\n"
         "def emit(w, line):\n    w.writerow([csv_cell(c) for c in line])\n",
         'def emit(name):\n    return f"Hello {name}, <3 from us"\n',
+        'def pattern(number):\n    return rf"(?P<low>{number})"\n',
     ],
 )
 def test_encoded_header_markup_and_csv_are_not_violations(source):
