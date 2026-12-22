@@ -760,7 +760,9 @@ are ordinary `FamilyMember` rows with optional demographics (`sex`, `birth_year`
   unit's DEK via the boundary, so the recipient reads with *its own* key, never
   the owner's. Revoke nulls `cek_wrapped_recipient`. `app/api/sharing.py`.
 - **Revoke-vs-keep** on disconnect: `POST /connections/{id}/revoke?mode=&revoke_shares=`
-  — two INDEPENDENT choices. `mode=preserve` copies the other family's people the tree
+  — two INDEPENDENT choices. Send `expected_status` (the status on screen): anything else by
+  then is a 409 `connection_changed` and nothing changes. A received pending request is
+  declined (`/reject`), never revoked. `mode=preserve` copies the other family's people the tree
   shows into the caller's family as managed members (`remove`, the default, just
   severs); `revoke_shares=true` revokes only the records the CALLER's family shared with
   the other (`sharing.revoke_outgoing_shares`) — incoming shares stay until their owner

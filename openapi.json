@@ -41700,7 +41700,7 @@
         "type": "object"
       },
       "ShareOverviewItem": {
-        "description": "One active outbound share/grant, for the central \"Sharing & access\" dashboard.\n\n`kind` tells the client which revoke endpoint to call with `id`:\ndocument_link \u2192 DELETE /document-share-links/{id}; report_link \u2192\nDELETE /report-links/{id}; connection \u2192 POST /connections/{id}/revoke;\nrecord_share \u2192 POST /shares/{id}/revoke. All fields are Tier-0 (no decryption).",
+        "description": "One active outbound share/grant, for the central \"Sharing & access\" dashboard.\n\n`kind` tells the client which revoke endpoint to call with `id`:\ndocument_link \u2192 DELETE /document-share-links/{id}; report_link \u2192\nDELETE /report-links/{id}; connection \u2192 POST /connections/{id}/revoke\n(a pending request the other unit sent \u2192 POST /connections/{id}/reject);\nrecord_share \u2192 POST /shares/{id}/revoke. All fields are Tier-0 (no decryption).",
         "properties": {
           "access_count": {
             "anyOf": [
@@ -67563,6 +67563,28 @@
               "description": "True: also permanently revoke every record YOUR unit shared with the other unit (outgoing only). Records the other unit shared with you are never touched here; only their owner can revoke them. False (default): leave shared copies in place. Works with either mode.",
               "title": "Revoke Shares",
               "type": "boolean"
+            }
+          },
+          {
+            "description": "The status the caller saw when it asked. If the connection has another status by now, the answer is 409 `connection_changed` and nothing changes, so cancelling a request can't end a connection that was just accepted.",
+            "in": "query",
+            "name": "expected_status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "pending",
+                    "accepted"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The status the caller saw when it asked. If the connection has another status by now, the answer is 409 `connection_changed` and nothing changes, so cancelling a request can't end a connection that was just accepted.",
+              "title": "Expected Status"
             }
           },
           {

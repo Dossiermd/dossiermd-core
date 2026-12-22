@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import datetime
 import uuid
-from typing import Any, cast
+from typing import Any, Literal, cast
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy import or_, select
@@ -130,6 +130,15 @@ async def _require_admin(session: AsyncSession, user_id: uuid.UUID, family_id: u
     except HTTPException:
         await note_foreign_refusal(session, user_id, family_id)
         raise
+
+
+def _connection_changed() -> HTTPException:
+    """The connection is no longer in the state the caller acted on. The code tells it apart
+    from the other 409s on these routes (a busy lock, a quota refusal)."""
+    return HTTPException(
+        status.HTTP_409_CONFLICT,
+        {"code": "connection_changed", "message": "This connection changed. Review it again."},
+    )
 
 
 async def _load(session: AsyncSession, connection_id: uuid.UUID) -> UnitConnection:
@@ -342,7 +351,7 @@ async def accept_connection(
     # Only the addressee unit can accept.
     await _require_admin(session, current.user.id, conn.addressee_family_id)
     if conn.status != ConnectionStatus.pending:
-        raise HTTPException(status.HTTP_409_CONFLICT, f"connection is {conn.status.value}")
+        raise _connection_changed()
     conn.status = ConnectionStatus.accepted
     conn.responded_by_user_id = current.user.id
     await record_audit(
@@ -375,7 +384,7 @@ async def reject_connection(
     conn = await lock_connection_sides(session, connection_id)
     await _require_admin(session, current.user.id, conn.addressee_family_id)
     if conn.status != ConnectionStatus.pending:
-        raise HTTPException(status.HTTP_409_CONFLICT, f"connection is {conn.status.value}")
+        raise _connection_changed()
     conn.status = ConnectionStatus.rejected
     conn.responded_by_user_id = current.user.id
     await sever_connection_links(session, conn)
@@ -545,6 +554,12 @@ async def revoke_connection(
         "touched here; only their owner can revoke them. False (default): leave shared "
         "copies in place. Works with either mode.",
     ),
+    expected_status: Literal["pending", "accepted"] | None = Query(
+        default=None,
+        description="The status the caller saw when it asked. If the connection has another "
+        "status by now, the answer is 409 `connection_changed` and nothing changes, so "
+        "cancelling a request can't end a connection that was just accepted.",
+    ),
     current: CurrentUser = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
     redis=Depends(get_redis),
@@ -575,8 +590,10 @@ async def revoke_connection(
     )
     if not (admin_requester or admin_addressee):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "connection not found")
-    if conn.status not in ACTIVE_CONNECTION_STATUSES:
-        raise HTTPException(status.HTTP_409_CONFLICT, f"connection is {conn.status.value}")
+    if conn.status not in ACTIVE_CONNECTION_STATUSES or (
+        expected_status is not None and conn.status.value != expected_status
+    ):
+        raise _connection_changed()
     perspective = conn.requester_family_id if admin_requester else conn.addressee_family_id
 
     # Preserve BEFORE severing — assemble_connected_tree only traverses accepted
