@@ -381,15 +381,27 @@ export const containers = [
   {
     id: "restore",
     name: "Restore runner",
-    zone: "apart",
+    compose: "restore-runner",
     shape: "service",
     tech: "Python standard library only",
     optional: true,
     summary:
-      "Checks a backup file before a restore writes any of it. Started on demand, with no credentials, database or network.",
+      "Checks a backup file before a restore writes any of it, with no credentials, database or network. The compose file starts a fresh one for each restore; elsewhere the restore command starts it as a container of its own.",
     code: ["restore_runner/"],
     docs: "/explanation/architecture/sidecars#the-restore-runner",
-    evidence: ["app/backup/runner.py::DM_RESTORE_RUNNER_IMAGE"],
+    evidence: ["app/backup/runner.py::DM_RESTORE_RUNNER_IMAGE", "app/backup/runner.py::DM_RESTORE_RUNNER_SOCKET"],
+  },
+  {
+    id: "restore-job",
+    name: "Restore job",
+    compose: "restore",
+    shape: "service",
+    tech: "Python, run once",
+    optional: true,
+    summary:
+      "An operator job. Restores one family from its encrypted backup and recovery phrase, after the restore runner has checked the file, then exits.",
+    docs: "/how-to/self-hosting/back-up-and-restore#restore-a-family-from-an-encrypted-backup",
+    evidence: ["app/cli.py::_restore"],
   },
 ];
 
@@ -588,7 +600,6 @@ export const relations = [
   { from: "api", to: "recovery", label: "starts and ends holds" },
   { from: "api", to: "clamav", label: "sends file bytes to scan" },
   { from: "api", to: "parser", label: "sends files to parse" },
-  { from: "api", to: "restore", label: "the command line starts it" },
   { from: "worker", to: "db", label: "reads and writes" },
   { from: "worker", to: "redis", label: "takes jobs" },
   { from: "worker", to: "kms", label: "wrap, unwrap, job tickets" },
@@ -599,6 +610,9 @@ export const relations = [
   { from: "ai", to: "ollama", label: "prompts" },
   { from: "ollama-pull", to: "ollama", label: "fills the model volume", via: "volume" },
   { from: "clamav-update", to: "clamav", label: "fills the signature volume", via: "volume" },
+  { from: "restore-job", to: "restore", label: "streams the backup to check", via: "volume" },
+  { from: "restore-job", to: "db", label: "writes the restored family" },
+  { from: "restore-job", to: "kms", label: "wraps an older family's key" },
 
   // Out of the server.
   { from: "worker", to: "wearables", label: "pulls readings" },
@@ -670,5 +684,7 @@ export const unmapped = {
   // Compose `depends_on` pairs with no relation above.
   dependsOn: {
     "worker>api": "start order only: the worker waits until the api has created the tables",
+    "restore>api": "start order only, as the worker it extends",
+    "restore>redis": "start order only, as the worker it extends",
   },
 };

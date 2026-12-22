@@ -303,7 +303,12 @@ async def store_documents(
                 from app.services.blob_mutation import stage_blob
 
                 ref = await stage_blob(
-                    session, store=store, ref=new_ref(family_id), data=ciphertext
+                    session,
+                    store=store,
+                    ref=new_ref(family_id),
+                    data=ciphertext,
+                    family_id=family_id,
+                    column=Document.storage_ref,
                 )
                 document.storage_ref = ref
                 document.content_ciphertext = b""

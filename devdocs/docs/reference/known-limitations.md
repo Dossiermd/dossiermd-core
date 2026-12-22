@@ -714,7 +714,14 @@ item says what does not work or is simplified and, where there is one, the worka
   sources are not de-duplicated. The connection card lists every kind it might cover. Daily totals
   that mix sources, LibreLinkUp pulls on the phone and glucose broadcasts are never skipped. A
   connection revoked after a successful pull can keep phone readings of its kinds skipped for up to
-  the 90-day window.
+  the 90-day window. When a pull skips a malformed row, phone copies of that kind are accepted until
+  a pull that reads every row. Later pulls read only recent days, so phone copies from the rest of
+  the period the first pull read, up to 90 days, are still accepted until you reconnect.
+- A night or workout from a cloud connection stays deleted once you delete it, including after you
+  reconnect. DossierMD keeps the night's date or the provider's workout ID, and nothing else from
+  the entry, so it can skip that item. The encrypted backup carries this list; the portable archive
+  does not. Entries that the phone uploads have no such list, so a phone re-import can bring a
+  deleted one back, including its own copy of a workout you deleted.
 - Readings imported before sources were recorded cannot be attributed to a provider, and readings
   from a file imported before then show the generic "Health app" label. Newer file imports show the
   file format as their source. Unattributed readings can overlap newer readings from the same

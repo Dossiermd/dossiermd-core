@@ -60,8 +60,7 @@ def _reading(mid: uuid.UUID, at: str, **extra) -> dict:
         "value": 68.0,
         "unit": "bpm",
         "measured_at": at,
-        **extra,
-    }
+    } | extra
 
 
 async def _rows(fid: uuid.UUID) -> list[Measurement]:
@@ -121,6 +120,109 @@ async def test_mirror_into_a_second_tno_family_stays_one_way_under_the_first_fam
     assert mirror[0].origin_id == primary[0].id
     # The sibling's keys were never presented: its copy is sealed one-way to its pub_vault.
     assert envelope_version(mirror[0].value_ciphertext) == ENVELOPE_V3
+
+
+@pytest.mark.asyncio
+async def test_an_overwrite_of_a_mirrored_copy_never_files_a_second_reading(client):
+    """The reading was logged in the other family. Without keys a re-import finds the copy
+    stored and adds nothing; with keys it leaves the equal copy alone."""
+    uid, fid, mid, tv, dk_std, _dkp, vault_kp, _vpkp = await _seed_tno_family(
+        email="mirrored-overwrite@example.com"
+    )
+    other_fid, other_mid = await _second_tno_family(uid)
+    token = create_token(str(uid), "access", token_version=tv)
+    auth = {"Authorization": f"Bearer {token}"}
+    at = "2026-06-01T10:00:00Z"
+    other = f"/families/{other_fid}/measurements/batch"
+    r = await client.post(
+        other, headers={**auth, **MARKER}, json={"measurements": [_reading(other_mid, at)]}
+    )
+    assert r.status_code == 201, r.text
+    [primary] = await _rows(other_fid)
+    [mirror] = await _rows(fid)
+    assert mirror.origin_id == primary.id
+
+    batch = f"/families/{fid}/measurements/batch"
+    single = f"/families/{fid}/measurements"
+    r = await client.post(
+        batch,
+        headers={**auth, **MARKER},
+        json={"measurements": [_reading(mid, at, overwrite=True)]},
+    )
+    assert (r.status_code, r.json()) == (201, [])
+    r = await client.post(
+        single, headers={**auth, **MARKER}, json=_reading(mid, at, overwrite=True, source="device")
+    )
+    assert r.json() == {"id": str(mirror.id), "idempotent_replay": True}
+
+    # The first request with keys folds the waiting batch, which re-seals its rows once.
+    previous = None
+    for _ in range(2):
+        r = await client.post(
+            batch,
+            headers={
+                **auth,
+                "X-Vault-Grant": _grant(fid, dk_std, token, "POST", batch, seed=vault_kp.seed),
+            },
+            json={"measurements": [_reading(mid, at, overwrite=True)]},
+        )
+        assert r.status_code == 201, r.text
+        assert [(m["id"], m["value"]) for m in r.json()] == [(str(mirror.id), 68.0)]
+        [stored] = await _rows(fid)
+        assert previous in (None, stored.value_ciphertext)
+        previous = stored.value_ciphertext
+        assert stored.origin_id == primary.id
+        [kept] = await _rows(other_fid)
+        assert (kept.id, kept.value_ciphertext) == (primary.id, primary.value_ciphertext)
+
+    # The original loses its writer (as when a connector or an erased login wrote it): the
+    # keyed overwrite above stamped the copy, so a keyless re-import still finds it.
+    async with _db.SessionLocal() as session:
+        (await session.get(Measurement, primary.id)).written_by_user_id = None
+        await session.commit()
+    r = await client.post(
+        batch,
+        headers={**auth, **MARKER},
+        json={"measurements": [_reading(mid, at, overwrite=True)]},
+    )
+    assert (r.status_code, r.json()) == (201, [])
+    assert [m.id for m in await _rows(fid)] == [mirror.id]
+
+
+@pytest.mark.asyncio
+async def test_a_mixed_overwrite_batch_keeps_a_new_custom_readings_name(client):
+    """One item lands on a mirrored copy, the other is new: refreshing the copy's day must not
+    turn the new reading's name into its blind token for the answer and the mirrors."""
+    uid, fid, mid, tv, dk_std, _dkp, vault_kp, _vpkp = await _seed_tno_family(
+        email="mixed-custom@example.com"
+    )
+    other_fid, other_mid = await _second_tno_family(uid)
+    token = create_token(str(uid), "access", token_version=tv)
+    auth = {"Authorization": f"Bearer {token}"}
+    mood = {"metric_type": "other", "custom_metric": "mood", "unit": None, "value": 5.0}
+    r = await client.post(
+        f"/families/{other_fid}/measurements/batch",
+        headers={**auth, **MARKER},
+        json={"measurements": [_reading(other_mid, "2026-06-01T10:00:00Z", **mood)]},
+    )
+    assert r.status_code == 201, r.text
+    batch = f"/families/{fid}/measurements/batch"
+    r = await client.post(
+        batch,
+        headers={
+            **auth,
+            "X-Vault-Grant": _grant(fid, dk_std, token, "POST", batch, seed=vault_kp.seed),
+        },
+        json={
+            "measurements": [
+                _reading(mid, f"2026-06-01T{hour}:00:00Z", overwrite=True, **mood)
+                for hour in (10, 11)
+            ]
+        },
+    )
+    assert r.status_code == 201, r.text
+    assert [m["custom_metric"] for m in r.json()] == ["mood", "mood"]
+    assert len(await _rows(fid)) == 2
 
 
 def test_the_key_check_is_family_specific():
