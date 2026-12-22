@@ -132,8 +132,8 @@ class JournalOfflineCaptureTest {
 
         // And it is the day's entry in the history list too, not only in the editor.
         compose.onNodeWithText("History & mood insights", substring = true).performScrollTo().performClick()
-        compose.awaitText("Slept badly, headache all afternoon.")
-        assertEquals(2, compose.onAllNodesWithText("Queued", substring = false).fetchSemanticsNodes().size)
+        // The editor already holds the words, so wait for the list's own row.
+        compose.waitUntil(20_000) { compose.onAllNodesWithText("Queued", substring = false).fetchSemanticsNodes().size == 2 }
     }
 
     @Test fun aDayCapturedEarlierIsTheDaysEntryWhenTheScreenOpensOffline() {

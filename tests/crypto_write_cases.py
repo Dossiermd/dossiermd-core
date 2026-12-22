@@ -617,14 +617,27 @@ async def prepare_journal(session, seed):
 
 
 async def write_journal_edit(session, seed):
-    from app.services.journal import journal_day_revision, upsert_journal_entry
+    from app.services.journal import (
+        JournalEntryConflictError,
+        journal_day_revision,
+        upsert_journal_entry,
+    )
 
     payload = {"mood": 3, "text": "Edited journal", "factors": ["walk"]}
     base = _base(seed)
-    saved = await journal_day_revision(session, base["family_id"], base["member_id"], DAY)
-    row = await upsert_journal_entry(
-        session, **base, entry_date=DAY, payload=payload, expected_updated_at=saved
-    )
+
+    async def save():
+        saved = await journal_day_revision(session, base["family_id"], base["member_id"], DAY)
+        return await upsert_journal_entry(
+            session, **base, entry_date=DAY, payload=payload, expected_updated_at=saved
+        )
+
+    try:
+        row = await save()
+    except JournalEntryConflictError:
+        # A key rotation that lands while this waits for the lock rewrites the day, so its revision
+        # moves and the save is refused. Read the day again, as every client does.
+        row = await save()
     return [_cell(row, payload)]
 
 
