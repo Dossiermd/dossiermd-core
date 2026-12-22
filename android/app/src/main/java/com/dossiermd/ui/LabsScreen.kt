@@ -872,7 +872,7 @@ private data class LabRow(
     /** A typed range is the person's own; an edit that changes nothing keeps the source. */
     fun withRange(low: String = refLow, high: String = refHigh, text: String = refText): LabRow =
         if (low == refLow && high == refHigh && text == refText) this
-        else copy(refLow = low, refHigh = high, refText = text, refSource = "user")
+        else copy(refLow = low, refHigh = high, refText = text, refSource = "user", rangeUnread = false)
 
     /** A suggestion holds only in a unit it can be stated in: while the range is still ours, a unit
      *  edit re-derives it from the row's catalogue entry ([suggestedRangeIn]); in a unit it can't be
@@ -976,7 +976,7 @@ const val LAB_DISCLAIMER =
 /** The report-flag choices after a leading "Not marked" (= null), labelled by [flagLabel]. */
 val REPORT_FLAG_OPTIONS: List<String> = listOf("low", "high", "critical_low", "critical_high", "abnormal")
 
-/** On a review row whose range or flag the parser couldn't read, until the person fills one in. */
+/** On a review row whose range or flag the parser couldn't read, until the person edits either. */
 const val RANGE_UNREAD_NOTE = "The report prints a range or flag we couldn't read. Check the report."
 
 /** " (suggested)" after a suggested range; a report's, a typed or an unknown source shows nothing. */
@@ -1474,10 +1474,10 @@ private fun LabRowEditor(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.clearAndSetSemantics {})
         }
-        if (row.rangeUnread && row.refLow.isBlank() && row.refHigh.isBlank()) {
+        if (row.rangeUnread) {
             Text(RANGE_UNREAD_NOTE, style = MaterialTheme.typography.bodySmall)
         }
-        ReportFlagChoice(row.label, row.reportFlag, enabled) { onChange(row.copy(reportFlag = it)) }
+        ReportFlagChoice(row.label, row.reportFlag, enabled) { onChange(row.copy(reportFlag = it, rangeUnread = false)) }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
     }
 }

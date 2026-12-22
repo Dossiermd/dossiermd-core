@@ -977,7 +977,10 @@ def lab_marker(text: str) -> str | None:
 _LAB_NUM = r"(?<![\d.,])-?\d+(?:\.\d+)?(?![.,]?\d)"
 # A marker letter counts only on its own; single letters only in capitals.
 _LAB_LETTER_FLAG = r"(?-i:HH|LL|H|L)(?=$|[\s()\[\]*!,;<>≤≥])"
-_LAB_MONTH = r"(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b\.?"
+_LAB_MONTH = (
+    r"(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?"
+    r"|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b\.?"
+)
 _LAB_DATE = (
     r"(?:\b\d{1,4}(?P<sep>[/.\-])\d{1,2}(?P=sep)\d{2,4}\b"
     rf"|\b\d{{1,2}}(?:st|nd|rd|th)?[\s\-]?{_LAB_MONTH},?[\s\-]?(?:\d{{4}}|\d{{2}})\b"
@@ -1003,7 +1006,8 @@ _LAB_TOKEN_RE = re.compile(
     rf"|(?P<range>{_LAB_RANGE})|(?P<one_sided>{_LAB_BOUND})"
     rf"|(?P<comparison>{_LAB_COMPARATOR})|(?P<number>{_LAB_NUM}(?![^\s()\[\],;:]))"
     rf"|(?P<ignored>\b(?:reference|ref)\b\.?(?:\s?(?:range|interval|limits)\b)?"
-    r"|\bnormal(?:\s(?:range|limits))?\b|\b(?:range|interval|flag)\b|(?-i:\bN\b)|[\s/()\[\],;:=\-–—.])"
+    r"|\bnormal(?:\s(?:range|limits))?\b|\b(?:range|interval|flag)\b|(?-i:\bN\b)"
+    r"|\b(?:serum|plasma|blood|fasting|final)\b|[\s/()\[\],;:=\-–—.])"
     rf"|(?P<flag>{_LAB_LETTER_FLAG}|↑+|↓+"
     r"|\b(?:critical(?:ly)?|crit|panic)\b(?:\s(?:(?:high|low)\b|(?-i:[HL])\b))?"
     r"|\b(?:high|low|hi|lo|abnormal|abn)\b)"
@@ -1025,8 +1029,10 @@ _LAB_VALUE_RE = re.compile(
 )
 
 
-# A number that belongs to the analyte's name: "Vitamin D 25(OH)", "Glucose 2 (h)".
-_LAB_NAME_NUMBER_RE = re.compile(r"[\s(\[\-]*(?:OH|hydroxy\w*|(?-i:h)|hrs?|hours?|min)\b", re.I)
+# A number that belongs to the analyte's name: "Vitamin D 25(OH)", "Glucose 2 (h)", "24H".
+_LAB_NAME_NUMBER_RE = re.compile(
+    r"\d+[\s(\[\-]*(?:OH|hydroxy\w*|(?-i:h)|hrs?|hours?)\b|(?:[123]|24)\s?H\b", re.I
+)
 _LAB_SPACED_UNIT_RE = re.compile(
     r"(?<![/\w])([a-zµμ]{1,5}) ?/ ?(?=(?:[duµμ]?L|mol|min|hr)\b)|(?<=min) ?/ ?(?=1\.73)",
     re.I,
@@ -1048,7 +1054,7 @@ class _LabTail:
     unit: str | None = None
     ref_low: float | None = None
     ref_high: float | None = None
-    report_flag: str | None = None
+    report_flag: str | None = None  # as `lab_marker` reads it: "critical" can still lack a side
     unread: bool = False
 
 
@@ -1109,6 +1115,10 @@ def _read_lab_tail(value: float, tail: str) -> _LabTail:
     elif "number" in kinds:
         return unread  # another bare number: a range without its dash, or an earlier result
 
+    # "<25 deficient" and "25-50 insufficient" are cut-offs, not what is usual: words after a
+    # range need a marker that confirms it.
+    explained = bool(ranges) and "word" in kinds[ranges[0] :]
+
     markers = set()
     for i, (kind, m) in enumerate(tokens):
         if kind != "flag":
@@ -1127,21 +1137,17 @@ def _read_lab_tail(value: float, tail: str) -> _LabTail:
         return unread
     flag = markers.pop() if markers else None
 
-    below = low is not None and value < low
-    above = high is not None and value > high
-    if flag == "critical":
-        flag = "critical_low" if below else "critical_high" if above else "abnormal"
     if not ranges:
         # "2.5L" with nothing to check it against may be litres.
         if marked and flag is None or flag in ("low", "critical_low") and tail[:1] == "L":
             return unread
         return _LabTail(unit, report_flag=flag)
-    # A marker we couldn't read never stands beside a range that calls the value normal.
-    if flag is None and marked and not (below or above):
-        return unread
-    # "41" against "< 41" is outside, but our bounds are inclusive and would call it normal.
-    if flag is None and strict and value in (low, high):
-        return unread
+    if flag is None:
+        # A marker we couldn't read never stands beside a range that calls the value normal.
+        outside = (low is not None and value < low) or (high is not None and value > high)
+        # "41" against "< 41" is outside, but our bounds are inclusive and would call it normal.
+        if explained or (marked and not outside) or (strict and value in (low, high)):
+            return unread
     if not _lab_flag_agrees(value, low, high, flag):
         return unread
     return _LabTail(unit, low, high, flag)
@@ -1154,34 +1160,47 @@ def _lab_flag_agrees(value: float, low: float | None, high: float | None, flag: 
         return low is not None and value <= low
     if flag in ("high", "critical_high"):
         return high is not None and value >= high
-    if flag == "abnormal":
+    if flag in ("abnormal", "critical"):
         return (low is not None and value < low) or (high is not None and value > high)
     return True
 
 
-def _add_repeated_lab(kept: LabCandidate, tail: _LabTail, line: str) -> None:
-    """A report can print a result twice, in a summary and in its table: keep what either line
-    says about it, and neither range nor marker when the two lines disagree."""
-    if (kept.ref_low, kept.ref_high) == (None, None) and (tail.ref_low, tail.ref_high) != (
-        None,
-        None,
+def _settle_lab(c: LabCandidate, lines: list[tuple[_LabTail, str, str | None]]) -> None:
+    """Fill a candidate from every line that prints this result. A report can print it twice, in
+    a summary and in its table: keep what any line says about it, and neither range nor marker
+    when two lines disagree. A line with another date is another visit's."""
+    date = next((d for _, _, d in lines if d), None)
+    lines = [ln for ln in lines if ln[2] in (None, date)]
+    tails = [t for t, _, _ in lines]
+    units = list(dict.fromkeys(t.unit for t in tails if t.unit))
+    ranges = {(t.ref_low, t.ref_high) for t in tails} - {(None, None)}
+    flags = {t.report_flag for t in tails} - {None}
+    if flags & {"critical_low", "critical_high"}:
+        flags.discard("critical")
+    low, high = next(iter(ranges), (None, None))
+    flag = next(iter(flags), None)
+    if units:
+        c.unit = units[0]
+    c.context = max(
+        lines,
+        key=lambda ln: (
+            ln[0].ref_low is not None or ln[0].ref_high is not None,
+            bool(ln[0].report_flag or ln[0].unread),
+        ),
+    )[1][:300]
+    if (
+        len(ranges) > 1
+        or len(flags) > 1
+        or len({u.lower() for u in units}) > 1
+        or (ranges and not _lab_flag_agrees(c.value, low, high, flag))
     ):
-        kept.ref_low, kept.ref_high = tail.ref_low, tail.ref_high
-        kept.range_unread = False
-        kept.context = line[:300]
-    elif (kept.ref_low, kept.ref_high) == (None, None):
-        if (tail.report_flag or tail.unread) and not (kept.report_flag or kept.range_unread):
-            kept.context = line[:300]
-        kept.range_unread = kept.range_unread or tail.unread
-    kept.unit = tail.unit or kept.unit
-    printed = (kept.ref_low, kept.ref_high)
-    flags = {kept.report_flag, tail.report_flag} - {None}
-    kept.report_flag = next(iter(flags), None)
-    if len(flags) > 1 or (
-        printed != (None, None) and not _lab_flag_agrees(kept.value, *printed, kept.report_flag)
-    ):
-        kept.ref_low = kept.ref_high = kept.report_flag = None
-        kept.range_unread = True
+        c.range_unread = True
+        return
+    if flag == "critical":
+        below, above = low is not None and c.value < low, high is not None and c.value > high
+        flag = "critical_low" if below else "critical_high" if above else "abnormal"
+    c.ref_low, c.ref_high, c.report_flag = low, high, flag
+    c.range_unread = not ranges and any(t.unread for t in tails)
 
 
 def _extract_lab_results(
@@ -1198,7 +1217,7 @@ def _extract_lab_results(
     from app.services import lab_catalog
 
     out: list[LabCandidate] = []
-    seen: dict[tuple[str, float], LabCandidate] = {}
+    seen: dict[tuple[str, float], list[tuple[_LabTail, str, str | None]]] = {}
     for raw in index.lines():
         line = re.sub(r"\s+", " ", raw).strip()
         if not line or len(line) > 200:
@@ -1224,13 +1243,23 @@ def _extract_lab_results(
         if key is None:
             continue
         # The VALUE is the first number after the name, and a name can hold a number itself
-        # ("Vitamin D 25-OH 45 nmol/L", or "Vitamin D 25 45 nmol/L" with the OH left out).
+        # ("Vitamin D 25-OH 45 nmol/L", "Vitamin D 25 45 nmol/L", "Glucose 75 g 7.4 mmol/L").
         mval = nums[0]
-        if len(nums) > 1 and (
-            _LAB_NAME_NUMBER_RE.match(text, mval.end(1))
-            or (key == "vitamin_d" and mval[1] == "25" and nums[1].start() == mval.end())
-        ):
-            mval = nums[1]
+        if len(nums) > 1:
+            follows = [_LAB_TOKEN_RE.match(text, m.end(1) + 1) for m in nums]
+            word, later = follows[0], follows[1]
+            if (
+                _LAB_NAME_NUMBER_RE.match(text, mval.start(1))
+                or (key == "vitamin_d" and mval[1] == "25" and nums[1].start() == mval.end())
+                or (
+                    word
+                    and word["word"]
+                    and not re.match(r"prev|prior|last|was", word[0], re.I)
+                    and later
+                    and later["unit"]
+                )
+            ):
+                mval = nums[1]
         value = float(mval.group(1))
         if not math.isfinite(value):
             continue
@@ -1245,27 +1274,26 @@ def _extract_lab_results(
         collected = (found_at[:10] if found_at else None) or (
             doc_date.isoformat() if doc_date else None
         )
-        dedup = (key, value)
-        kept = seen.get(dedup)
-        if kept is not None:
-            _add_repeated_lab(kept, tail, line)
+        printed_line = (tail, line, found_at[:10] if found_at else None)
+        repeated = seen.get((key, value))
+        if repeated is not None:
+            repeated.append(printed_line)
             continue
         if len(out) + existing >= CANDIDATE_MAX:
             limit()
-        seen[dedup] = candidate = LabCandidate(
-            analyte=key,
-            analyte_label=str(cat.get("label") or name),
-            value=value,
-            unit=tail.unit or cat.get("unit") or "",
-            ref_low=tail.ref_low,
-            ref_high=tail.ref_high,
-            report_flag=tail.report_flag,
-            range_unread=tail.unread,
-            label=name[:80],
-            context=line[:300],
-            collected_on=collected,
+        seen[(key, value)] = [printed_line]
+        out.append(
+            LabCandidate(
+                analyte=key,
+                analyte_label=str(cat.get("label") or name),
+                value=value,
+                unit=cat.get("unit") or "",
+                label=name[:80],
+                collected_on=collected,
+            )
         )
-        out.append(candidate)
+    for candidate in out:
+        _settle_lab(candidate, seen[(candidate.analyte, candidate.value)])
     return out
 
 

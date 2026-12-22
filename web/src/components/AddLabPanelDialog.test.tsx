@@ -9,7 +9,7 @@ import { createQueryClient } from "@/lib/queryClient";
 import { AddLabPanelDialog } from "./AddLabPanelDialog";
 import { MemoryRouter } from "react-router-dom";
 import type { LabCatalog, LabPanel, Member } from "@/lib/types";
-import { FLAG_LABEL, LAB_DIALOG_INTRO, RANGE_UNREAD_NOTE, REPORT_FLAG_NOT_MARKED, REPORT_FLAG_OPTIONS } from "@/lib/labs";
+import { FLAG_LABEL, LAB_DIALOG_INTRO, RANGE_UNREAD_NOTE, REPORT_FLAG_LABEL, REPORT_FLAG_NOT_MARKED, REPORT_FLAG_OPTIONS } from "@/lib/labs";
 import { DECIMAL_HINT, formatDecimalInput } from "@/lib/utils";
 import { INVALID_DECIMAL_FORMS, VALID_DECIMAL_FORMS } from "@/test/decimalForms";
 
@@ -512,6 +512,11 @@ describe("lab review range sources", () => {
     expect((screen.getByLabelText("ALT reference low") as HTMLInputElement).value).toBe("");
     expect((screen.getByLabelText("ALT reference high") as HTMLInputElement).value).toBe(high);
     expect(screen.queryAllByText(RANGE_UNREAD_NOTE)).toHaveLength(extra.range_unread ? 1 : 0);
+    if (extra.range_unread) {
+      fireEvent.change(screen.getByLabelText(`ALT: ${REPORT_FLAG_LABEL}`), { target: { value: "low" } });
+      expect(screen.queryByText(RANGE_UNREAD_NOTE)).toBeNull();
+      fireEvent.change(screen.getByLabelText(`ALT: ${REPORT_FLAG_LABEL}`), { target: { value: "" } });
+    }
     fireEvent.click(screen.getByRole("button", { name: "Save results" }));
     await waitFor(() => expect(create).toHaveBeenCalledTimes(1));
     const [row] = JSON.parse(JSON.stringify(create.mock.calls[0][1])).results;

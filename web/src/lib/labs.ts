@@ -150,7 +150,7 @@ export const REPORT_FLAG_LABEL = "Flag on the report";
 export const REPORT_FLAG_NOT_MARKED = "Not marked";
 /** The flags a person can record from the report, in order, after a leading "Not marked". */
 export const REPORT_FLAG_OPTIONS: readonly ResultFlag[] = ["low", "high", "critical_low", "critical_high", "abnormal"];
-/** On a review row whose range or flag the parser couldn't read, until the person fills one in. */
+/** On a review row whose range or flag the parser couldn't read, until the person edits either. */
 export const RANGE_UNREAD_NOTE = "The report prints a range or flag we couldn't read. Check the report.";
 /** Kept beside every verdict sentence: the band is the top of the page and a reader may never
  *  scroll to the disclaimer. */

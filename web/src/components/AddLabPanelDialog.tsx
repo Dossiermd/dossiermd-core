@@ -78,7 +78,8 @@ interface Row {
   /** The flag printed on the report, recorded by the person; null = "Not marked".
    *  Sent as `flag`. TWIN: Android/iOS AddLabPanelDialog row `reportFlag`. */
   reportFlag: ResultFlag | null;
-  /** A review row only: the report prints a range or flag the parser couldn't read. */
+  /** A review row only: the report prints a range or flag the parser couldn't read. Any edit to
+   *  either clears it. TWIN: Android/iOS row `rangeUnread`. */
   rangeUnread: boolean;
 }
 
@@ -577,7 +578,7 @@ export function AddLabPanelDialog({
                           showHint={false} hintId={`${decimalHintId}-${i}`}
                           placeholder="lo"
                           value={r.refLow}
-                          onChange={(raw) => updateRow(i, { refLow: raw, refSource: "user" })}
+                          onChange={(raw) => updateRow(i, { refLow: raw, refSource: "user", rangeUnread: false })}
                           error={numberError(r.refLow, refLow)}
                         />
                         <DecimalInput
@@ -585,7 +586,7 @@ export function AddLabPanelDialog({
                           showHint={false} hintId={`${decimalHintId}-${i}`}
                           placeholder="hi"
                           value={r.refHigh}
-                          onChange={(raw) => updateRow(i, { refHigh: raw, refSource: "user" })}
+                          onChange={(raw) => updateRow(i, { refHigh: raw, refSource: "user", rangeUnread: false })}
                           error={numberError(r.refHigh, refHigh)}
                         />
                       </div>
@@ -593,7 +594,7 @@ export function AddLabPanelDialog({
                       <p id={`${decimalHintId}-${i}`} className="col-span-2 text-xs text-muted-foreground">{DECIMAL_HINT}</p>
                       </>
                       )}
-                      {r.rangeUnread && !r.refLow.trim() && !r.refHigh.trim() && (
+                      {r.rangeUnread && (
                         <p className="col-span-2 text-xs text-foreground">{RANGE_UNREAD_NOTE}</p>
                       )}
                       {/* The report's own flag: "critical" comes only from
@@ -605,7 +606,7 @@ export function AddLabPanelDialog({
                           id={`lab-report-flag-${i}`}
                           aria-label={`${r.label || "Analyte"}: ${REPORT_FLAG_LABEL}`}
                           value={r.reportFlag ?? ""}
-                          onChange={(e) => updateRow(i, { reportFlag: reportFlagChoice(e.target.value as ResultFlag) })}
+                          onChange={(e) => updateRow(i, { reportFlag: reportFlagChoice(e.target.value as ResultFlag), rangeUnread: false })}
                         >
                           <option value="">{REPORT_FLAG_NOT_MARKED}</option>
                           {REPORT_FLAG_OPTIONS.map((f) => (

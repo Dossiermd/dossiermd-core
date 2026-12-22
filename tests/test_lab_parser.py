@@ -128,8 +128,13 @@ def test_report_flags_and_one_sided_ranges_are_read():
         ("Potassium 5.6 mmol/L 3.5-5.1 H Serum", 5.6, 3.5, 5.1, "high", False),
         ("Potassium 5.6 mmol/L 3.5-5.1 H 5 Jun 2025", 5.6, 3.5, 5.1, "high", False),
         ("ALT 52 U/L 10-40 H 48", 52, 10, 40, "high", False),
-        # A marker we can't read: the range stays only when it already puts the value outside.
-        ("CRP 10 mg/L <5 HIGH see comment 3", 10, None, 5, None, False),
+        # Words after a range can make it a cut-off for something else.
+        ("Vitamin D 20 nmol/L <25 deficient", 20, None, None, None, True),
+        ("eGFR 55 mL/min/1.73m2 <60 suggests kidney disease", 55, None, None, None, True),
+        ("HbA1c 45 mmol/mol >48 diabetes", 45, None, None, None, True),
+        ("Vitamin D 72 nmol/L 25-50 insufficient", 72, None, None, None, True),
+        ("TSH 2.1 mIU/L 0.4-4.0 Serum", 2.1, 0.4, 4.0, None, False),
+        ("CRP 10 mg/L <5 HIGH see comment 3", 10, None, None, None, True),
         ("CRP 4 mg/L <5 HIGH see comment 3", 4, None, None, None, True),
         # A number in the name is not the result, and neither is a previous one.
         ("Vitamin D 25(OH) 45 nmol/L 50-125", 45, 50, 125, None, False),
@@ -138,6 +143,12 @@ def test_report_flags_and_one_sided_ranges_are_read():
         ("Vitamin D 25 nmol/L 50-125 L", 25, 50, 125, "low", False),
         ("Glucose 2 (h) 7.4 mmol/L", 7.4, None, None, None, False),
         ("Potassium 5.6 (prev 4.1 mmol/L)", 5.6, None, None, None, True),
+        ("Glucose 75 g 7.4 mmol/L <7.8", 7.4, None, 7.8, None, False),
+        ("GLUCOSE 2H 7.4 mmol/L 3.9-7.8", 7.4, 3.9, 7.8, None, False),
+        ("CREATININE 24H 8.2 mmol/L", 8.2, None, None, None, False),
+        ("Potassium 5.6 min 3.5 max 5.1", 5.6, None, None, None, True),
+        ("Potassium 5.6 prev 4.1 mmol/L", 5.6, None, None, None, True),
+        ("Ferritin 12 Decreased 30-300", 12, None, None, None, True),
         # A dash or a slash between the result and what follows.
         ("TSH 2.1 - 0.4 - 4.0", 2.1, 0.4, 4.0, None, False),
         ("| TSH | 2.1 | - | 0.4 - 4.0 | mIU/L |", 2.1, 0.4, 4.0, None, False),
@@ -192,9 +203,28 @@ def test_a_result_we_cannot_read_is_not_a_number(line):
         ("ALT 52 H", "ALT 52 U/L LL", None, None, None, True),
         ("ALT 52 H", "ALT 52 U/L 10 40", None, None, "high", True),
         ("ALT 52 U/L 7 9", "ALT 52 U/L 10-40", 10, 40, None, False),
+        ("ALT 52 U/L 0-60", "ALT 52 U/L 10-40", None, None, None, True),
+        ("ALT 52 U/L 10-60\nALT 52 U/L 10-60", "ALT 52 H", None, None, None, True),
+        ("Potassium 6.9 CRITICAL", "Potassium 6.9 3.5-5.1 HH", 3.5, 5.1, "critical_high", False),
+        (
+            "Potassium 6.9 CRITICAL",
+            "Potassium 6.9 3.5-5.1 CRITICAL",
+            3.5,
+            5.1,
+            "critical_high",
+            False,
+        ),
+        ("Potassium 6.9 CRITICAL", "Potassium 6.9 3.5-5.1", 3.5, 5.1, "critical_high", False),
+        ("Lymphocytes 2.1 10^9/L 1.0-4.0", "Lymphocytes 2.1 %", None, None, None, True),
     ],
 )
 def test_a_repeated_value_keeps_what_either_line_prints(first, second, low, high, flag, unread):
     for text in (f"{first}\n{second}", f"{second}\n{first}"):
         (c,) = extract_lab_results(text)
         assert (c.ref_low, c.ref_high, c.report_flag, c.range_unread) == (low, high, flag, unread)
+
+
+def test_a_repeated_value_from_another_visit_changes_nothing():
+    (c,) = extract_lab_results("ALT 52 U/L 01/06/2025\nALT 52 U/L 10-60 01/02/2024 H")
+    assert (c.ref_low, c.ref_high, c.report_flag, c.range_unread) == (None, None, None, False)
+    assert (c.collected_on, c.context) == ("2025-06-01", "ALT 52 U/L 01/06/2025")

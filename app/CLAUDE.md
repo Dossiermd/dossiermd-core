@@ -2492,7 +2492,7 @@ changes, or blanks its bounds (it stays ours, so restoring the unit restores it)
 unit, one range ("3.5 - 5.1") or one-sided bound ("< 41", "≥ 90", "up to 5"), and the report's
 marker ("H", "LL", "CRITICAL", "↑") as `ExtractedLabResult.report_flag`, which seeds "Flag on the
 report". It never returns "normal". Two ranges, a second bare number, a marker that contradicts
-the range, or a value equal to an exclusive bound return neither, with `range_unread: true`: the
+the range, words that make it a cut-off ("<25 deficient"), or a value equal to an exclusive bound return neither, with `range_unread: true`: the
 seeded row then shows `RANGE_UNREAD_NOTE` and keeps a BLANK range on every client, because a suggested one could call the value
 normal against the report. A result printed only as a limit ("< 0.5") is not a candidate. **The report's own flag** is recorded per
 result ("Flag on the report": low/high/critical low/critical high/abnormal) through the
@@ -3466,7 +3466,7 @@ regex+OCR result):
   schema-constrained model reads the same text and its candidates are MERGED with the regexes,
   stamping `source` (`regex`/`llm`/`both`) + `confidence` + `conflict`. **It can never drop or
   demote a regex candidate** (unit-tested invariant); for labs it also never supplies or removes a
-  range or flag: one that only it saw becomes a `conflict` note plus `range_unread`; every field is re-validated locally
+  range or flag: one it saw differently becomes a `conflict` note plus `range_unread`; every field is re-validated locally
   against `MetricType`/`lab_catalog`, and `context` is located in the document rather than
   taken from the model. Stored encrypted (`llm_candidates_ciphertext`,
   rotation-registered, rides backup) because the pass is far too slow for the interactive

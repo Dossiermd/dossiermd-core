@@ -117,8 +117,11 @@ def test_second_reader_only_annotates_a_lab_range_or_flag():
     assert (row.ref_high, row.report_flag, row.range_unread) == (41, "high", False)
     assert row.conflict is None
 
+    (row,) = merge_labs([seen], [_l("alt", 52.0, "U/L", report_flag="abnormal")])
+    assert (row.range_unread, row.conflict) == (False, None)
+
     (row,) = merge_labs([seen], [_l("alt", 52.0, "U/L", ref_high=40.0, report_flag="low")])
-    assert (row.ref_high, row.report_flag, row.range_unread) == (41, "high", False)
+    assert (row.ref_high, row.report_flag, row.range_unread) == (41, "high", True)
     assert row.conflict == "second reader read range high 40 and marker low"
 
 
