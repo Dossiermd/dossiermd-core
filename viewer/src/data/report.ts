@@ -604,12 +604,13 @@ function documentsOf(rows: LoadedRows, ids: Set<string>): ReportDocument[] {
     .filter((d) => d.scan_status !== "blocked")
     .sort(byDesc((d) => d.document_date ?? ""));
   for (const d of kept) {
-    // One line per scan study, not one per image slice; a letter filed with the scan,
-    // an image the person named, and every other folder's files, stay apart. TWIN: the server's report
-    // (`app/services/report_share.py`).
+    // One line per scan study, not one per image slice. A letter filed with the scan, an image
+    // the person named, images dated differently and every other folder's files stay apart.
+    // TWIN: the server's report (`app/services/report_share.py`).
     const groups = d.document_type === "imaging" && !d.display_name;
     const study = groups && d.collection_id ? collections.get(d.collection_id) : undefined;
-    const listed = study && studies.get(study.id);
+    const key = `${study?.id}|${d.document_date}`;
+    const listed = study && studies.get(key);
     if (listed) {
       listed.size_bytes += d.size_bytes;
       continue;
@@ -623,7 +624,7 @@ function documentsOf(rows: LoadedRows, ids: Set<string>): ReportDocument[] {
       size_bytes: d.size_bytes,
     };
     out.push(item);
-    if (study) studies.set(study.id, item);
+    if (study) studies.set(key, item);
   }
   return out;
 }

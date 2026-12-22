@@ -1743,11 +1743,11 @@ async def assemble_report(
                     )
                 ).scalars()
             }
-        studies: dict[uuid.UUID, ReportDocumentItem] = {}
+        studies: dict[tuple[uuid.UUID, datetime.date | None], ReportDocumentItem] = {}
         for d in drows:
             # One line per scan study, not one per image slice. A letter filed with the scan, an
-            # image the person named, and every other folder's files stay apart. TWIN: the
-            # offline viewer's `documentsOf` (viewer/src/data/report.ts).
+            # image the person named, images dated differently and every other folder's files stay
+            # apart. TWIN: the offline viewer's `documentsOf` (viewer/src/data/report.ts).
             study = (
                 collections.get(d.collection_id)
                 if d.collection_id
@@ -1755,8 +1755,8 @@ async def assemble_report(
                 and not d.display_name
                 else None
             )
-            if study is not None and study.id in studies:
-                studies[study.id].size_bytes += d.size_bytes
+            if study is not None and (study.id, d.document_date) in studies:
+                studies[study.id, d.document_date].size_bytes += d.size_bytes
                 continue
             item = ReportDocumentItem(
                 filename=d.filename,
@@ -1767,10 +1767,10 @@ async def assemble_report(
             )
             documents.append(item)
             if study is not None:
-                studies[study.id] = item
+                studies[study.id, d.document_date] = item
         if studies:
             # A sealed copy prints these names, so it goes when a study does.
-            note_refs(SourceRef("document_collections", sid, member_id) for sid in studies)
+            note_refs(SourceRef("document_collections", sid, member_id) for sid, _ in studies)
 
     profile = None
     if "profile" in want:

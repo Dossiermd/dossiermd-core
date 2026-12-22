@@ -253,6 +253,25 @@ async def test_report_lists_same_day_documents_in_a_fixed_order(client):
 
 
 @pytest.mark.asyncio
+async def test_a_study_line_never_shows_another_images_date(client):
+    token, unit_id, self_id = await _ctx(client, "report-study-dates@example.com")
+    slices = await _folder(client, token, unit_id, self_id, "Knee MRI", "imaging")
+    dated = await client.patch(
+        f"/families/{unit_id}/documents/{slices[0]['id']}",
+        json={"document_date": "2025-02-03"},
+        headers=_auth(token),
+    )
+    assert dated.status_code == 200, dated.text
+
+    documents = await _shared_documents(client, token, unit_id, self_id)
+    size = slices[0]["size_bytes"]
+    assert [(d["display_name"], d["document_date"], d["size_bytes"]) for d in documents] == [
+        ("Knee MRI", "2025-02-03", size),
+        ("Knee MRI", None, 2 * size),
+    ]
+
+
+@pytest.mark.asyncio
 async def test_a_condition_report_names_the_linked_slice_not_its_study(client):
     token, unit_id, self_id = await _ctx(client, "report-condition-study@example.com")
     knee = await _record(client, token, unit_id, self_id, "Knee pain")

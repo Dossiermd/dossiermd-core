@@ -572,6 +572,15 @@ describe("a study or link that touches something private", () => {
       .toEqual([[study.name, slice.document_date], ["Best view", "2025-02-03"]]);
   });
 
+  it("gives images dated differently a line of their own, so no line shows a wrong date", () => {
+    const later = { ...two, document_date: "2027-02-03" };
+    const r = buildReport({ ...FIXTURES, documents: [slice, { ...slice, id: "slice-3" }, later], collections: [study] },
+      { memberIds: [MAYA], sections: ["documents"] });
+    expect(r.documents.map((d) => [d.display_name, d.document_date, d.size_bytes])).toEqual([
+      [study.name, "2027-02-03", later.size_bytes], [study.name, slice.document_date, 2 * slice.size_bytes],
+    ]);
+  });
+
   it("keeps the files of an ordinary folder apart", () => {
     expect(listed({ documents: [slice, two], collections: [{ ...study, document_type: "letter" }] })).toHaveLength(2);
   });
