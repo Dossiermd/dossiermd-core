@@ -1283,22 +1283,26 @@ async def test_stale_jobs_are_ended_before_their_files_are_deleted(client, monke
 @pytest.mark.asyncio
 async def test_a_running_job_records_a_sign_of_life(client, monkeypatch):
     import asyncio
+    from types import SimpleNamespace
 
     _, family_id, _ = await _ctx(client, "alive-job@example.com")
     job_id = await _job_silent_for(family_id, 16, kind="archive")
-    monkeypatch.setattr(export_jobs, "_BEAT_SECONDS", 0.01)
+    waits, beaten = [], asyncio.Event()
 
-    async def end_stale() -> int:
-        async with db.SessionLocal() as session:
-            return await export_jobs.end_stale_exports(
-                session, now=datetime.datetime.now(datetime.UTC)
-            )
+    async def sleep(seconds):
+        waits.append(seconds)
+        if len(waits) == 2:  # The first beat is stored, and no query is running.
+            beaten.set()
+            await asyncio.Event().wait()
 
+    fake = SimpleNamespace(create_task=asyncio.create_task, sleep=sleep)
+    monkeypatch.setattr(export_jobs, "asyncio", fake)
     with export_jobs._sign_of_life(job_id):
-        await asyncio.sleep(0.3)
-    await asyncio.sleep(0.05)
-    assert await end_stale() == 0
+        await asyncio.wait_for(beaten.wait(), 30)
+    assert waits == [60, 60]
     async with db.SessionLocal() as session:
+        now = datetime.datetime.now(datetime.UTC)
+        assert await export_jobs.end_stale_exports(session, now=now) == 0
         assert (await session.get(ExportJob, job_id)).status == "running"
 
 
