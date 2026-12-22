@@ -100,7 +100,7 @@ The table describes a legacy family, apart from the field and subkey rows, which
 | --- | --- | --- | --- |
 | Field and file encryption | AES-256-GCM | 96-bit random nonce, 128-bit tag | [`FamilyCipher.encrypt`](gh:app/security/envelope.py#L111-L119) |
 | Per-record subkey | HKDF-SHA256 | 32-byte output, no salt, `info` = `dossiermd/envelope/v2\|` + AAD | [`FamilyCipher._subkey`](gh:app/security/envelope.py#L170-L177) |
-| Wrapping a DEK under the master key | AES-256-GCM | 96-bit random nonce, AAD `family:<id>` | [`LocalKMS`](gh:app/security/kms.py#L130-L144) |
+| Wrapping a DEK under the master key | AES-256-GCM | 96-bit random nonce, AAD `family:<id>` | [`LocalKMS`](gh:app/security/kms.py#L134-L148) |
 | Recovery key from the phrase | Argon2id | time cost 3, 64 MiB memory, parallelism 4, 32-byte output, 16-byte random salt | [`_KDF_PROFILES`](gh:app/security/recovery.py#L55-L60) |
 | Wrapping a DEK under the recovery key | AES-256-GCM | 96-bit random nonce, AAD `recovery:family:<id>` | [`app/security/recovery.py`](gh:app/security/recovery.py) |
 | Recovery phrase | BIP39 mnemonic (legacy and reissued); a 64-word list (made on the device at zero-standing-key sign-up) | 24 words: 256 bits of entropy, checksummed; or 144 bits | [`generate_recovery_code`](gh:app/security/recovery.py#L71-L73) |

@@ -19,6 +19,7 @@ from app.rag.indexer import reindex_family
 from app.rag.retrieval import retrieve
 from app.security.principal import Principal
 from tests.account_acceptance import valid_acceptance
+from tests.event_helpers import resolve_body
 
 pytestmark = pytest.mark.pg
 
@@ -152,7 +153,7 @@ async def test_native_enum_missed_event_status(pg_client):
     event_id = ev.json()["id"]
     resolved = await pg_client.post(
         f"/families/{unit_id}/events/{event_id}/resolve",
-        json={"status": "missed"},
+        json=await resolve_body(event_id, "missed"),
         headers=_auth(token),
     )
     assert resolved.status_code == 200, resolved.text

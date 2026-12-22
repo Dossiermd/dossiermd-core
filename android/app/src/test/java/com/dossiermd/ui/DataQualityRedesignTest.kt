@@ -71,6 +71,18 @@ class DataQualityRedesignTest {
         compose.onNodeWithText("No duplicates found", substring = true).assertDoesNotExist()
         compose.capture("data-quality-clear")
     }
+    @Test fun impossibleDatesAndParentLoopsOpenThePersonDeceasedOrNot() {
+        api.on("families/$FAMILY_ID/data-quality", """{"members":[
+          {"member_id":"mem-1","missing_demographics":[],"problems":["ancestry_loop"],"domains":{}},
+          {"member_id":"mem-2","is_deceased":true,"missing_demographics":[],"problems":["impossible_dates"],"domains":{}}]}""")
+        open()
+        compose.awaitText("Maya · impossible dates")
+        compose.onNodeWithText("Profile details").assertDoesNotExist()
+        compose.onNodeWithText("Maya · impossible dates").performClick()
+        Assert.assertEquals("mem-2", destination)
+        compose.onNodeWithText("Robert · recorded as their own ancestor").performClick()
+        Assert.assertEquals("mem-1", destination)
+    }
     @Test fun failedPeopleDoesNotPresentProfileAsClearAndCanRetry() {
         api.on("families/$FAMILY_ID/members", "{}", statusCode = 503)
         open()

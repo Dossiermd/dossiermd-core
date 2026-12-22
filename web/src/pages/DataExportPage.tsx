@@ -18,6 +18,7 @@ import { Input } from "@/components/ui/input";
 import { Field } from "@/components/ui/label";
 import { SectionCard, SectionLabel } from "@/components/ui/section";
 import { api, ApiError } from "@/lib/api";
+import { importLeftOut } from "@/lib/archiveImport";
 import { RecentAuthBoundary, useRecentAuth } from "@/lib/useRecentAuth";
 import { RecentAuthCancelled, publishRecentDownload } from "@/lib/recentAuth";
 import { cn } from "@/lib/utils";
@@ -142,6 +143,7 @@ function DataExportContent() {
       const { counts } = r;
       toast.success(
         `Imported ${counts.members ?? 0} people, ${counts.records ?? 0} records, ${counts.measurements ?? 0} measurements, ${counts.documents ?? 0} documents.`,
+        { description: importLeftOut(counts) },
       );
       if (r.suggested_self_member_id) setClaimMemberId(r.suggested_self_member_id);
     },

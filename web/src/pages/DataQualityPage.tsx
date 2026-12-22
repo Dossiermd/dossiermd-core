@@ -109,7 +109,18 @@ export function DataQualityPage() {
     });
   for (const m of data.members) {
     const person = memberById.get(m.member_id);
-    if (!person || m.is_deceased) continue;
+    if (!person) continue;
+    if (m.problems.includes("impossible_dates"))
+      issues.push({
+        text: `${person.display_name} has dates of birth or passing that can't be right`,
+        to: `/people/${m.member_id}`,
+      });
+    if (m.problems.includes("ancestry_loop"))
+      issues.push({
+        text: `${person.display_name} is recorded as their own ancestor`,
+        to: `/people/${m.member_id}`,
+      });
+    if (m.is_deceased) continue;
     if (m.missing_demographics.length > 0) {
       const what = m.missing_demographics
         .map((f) => (f === "sex" ? "sex at birth" : "birth year"))
