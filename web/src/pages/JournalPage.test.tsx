@@ -414,7 +414,7 @@ describe("JournalPage account reminder clocks", () => {
 
 it("starts a reviewed new journal reminder without sending until the next save", async () => {
   state.listJournalEntries.mockResolvedValue([]);
-  state.createEvent.mockRejectedValueOnce({ status: 409 }).mockResolvedValue({ id: "reviewed-event" });
+  state.createEvent.mockRejectedValueOnce({ status: 409, isApiResponse: true }).mockResolvedValue({ id: "reviewed-event" });
   renderPage();
   fireEvent.click(await screen.findByRole("button", { name: /remind me daily/i }));
   await screen.findByRole("alert");

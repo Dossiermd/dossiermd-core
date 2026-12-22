@@ -201,6 +201,7 @@ private fun FamilyHistoryContent(
     var sharedOpen by remember { mutableStateOf(false) }
     val loading = history == null || records == null || members == null || tree == null
     val partial = listOf(history, records, members, tree).any { it?.isFailure == true }
+    // Read-safe: a failed read marks the summary as partial.
     val rows = hereditaryRows(fid, history?.getOrNull().orEmpty(), records?.getOrNull().orEmpty(),
         members?.getOrNull().orEmpty(), tree?.getOrNull())
     val conditionGroups = rows.groupBy { conditionGroupKey(it.title) }

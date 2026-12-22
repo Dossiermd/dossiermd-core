@@ -72,6 +72,8 @@ def test_an_image_is_pushed_by_digest_with_an_sbom_and_scanned_before_it_is_sign
     assert build["with"]["provenance"] == "mode=max"
     scan = steps[_index(steps, "--release-json")]
     assert scan["if"] == PUBLISH
+    # Each leg reads its own architecture from the pushed index, never Trivy's amd64 default.
+    assert '--platform "linux/$ARCH"' in scan["run"]
     assert not any("cosign" in step.get("run", "") for step in steps)
 
 

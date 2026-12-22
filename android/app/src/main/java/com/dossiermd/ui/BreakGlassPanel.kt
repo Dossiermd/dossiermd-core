@@ -405,6 +405,7 @@ private fun GrantDialog(
     val freshGrants by load(fid to grantsRetry) { repo.api.breakGlassGrants(fid) }
     var membersRetry by remember { mutableStateOf(0) }
     val membersState by load(fid to membersRetry) { repo.api.members(fid) }
+    // Read-safe: the dialog shows a failed people read and keeps Save off.
     val members = membersState?.getOrNull().orEmpty()
     var memberId by remember(members) {
         mutableStateOf(existing?.member_id ?: members.firstOrNull { it.is_self }?.id ?: members.firstOrNull()?.id ?: "")

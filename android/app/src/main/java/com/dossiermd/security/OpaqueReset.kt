@@ -44,8 +44,12 @@ class OpaqueResetCeremony internal constructor(
 class ResetBundleMismatchException(message: String) : SecurityException(message)
 
 /** Whether a recovered bundle's vault seed is the one behind the family's published vault key. */
-fun bundleMatchesVault(bundle: ByteArray, family: ResetFamilyOut): Boolean {
-    val pub = family.pub_vault ?: return false
+fun bundleMatchesVault(bundle: ByteArray, family: ResetFamilyOut): Boolean =
+    vaultSeedMatches(bundle, family.pub_vault)
+
+/** Whether a bundle's vault seed derives [pubVault] (base64url); false when there is none. */
+fun vaultSeedMatches(bundle: ByteArray, pubVault: String?): Boolean {
+    val pub = pubVault ?: return false
     if (bundle.size != 64 && bundle.size != 128) return false
     val seed = bundle.copyOfRange(32, 64)
     return try {
