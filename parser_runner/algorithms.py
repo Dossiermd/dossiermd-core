@@ -780,6 +780,7 @@ def _candidate(value: object, lab: bool) -> Candidate | LabCandidate:
 _NOT_PRINTED = frozenset(
     ("", "-", "–", "—", "n", "normal", "none", "null", "n/a", "na", "f", "final", "ok", "wnl")
     + ("in range", "within range", "within limits", "within normal limits", "false")
+    + ("no", "normal range", "within normal range")
 )
 
 
@@ -803,10 +804,14 @@ def _coerce_optional(data: dict[str, Any], index: SourceContextIndex) -> Candida
         # A bound copied as "< 41 U/L" is 41. Other text must not cost every reading in the answer.
         if value is None or isinstance(value, bool):
             return None
-        text = str(value).strip().lstrip(comparators)
+        text = str(value).strip(" ()[]").lstrip(comparators)
         if len(text) > NUMERIC_CHARS:
             return None
-        return finite_number(re.sub(r"(?<=\d)\s*[a-zµμ%][\w./µμ%]*$", "", text, flags=re.I).strip())
+        return finite_number(
+            re.sub(
+                r"(?<=\d)(?:\s+[x×]?10\^?\d{1,2}/L|\s*[a-zµμ%][\w./µμ%]*)$", "", text, flags=re.I
+            ).strip()
+        )
 
     def marker(value: object) -> str | None:
         return lab_marker(value.strip(" ()[]*!")) if isinstance(value, str) else None
@@ -850,7 +855,7 @@ def _coerce_optional(data: dict[str, Any], index: SourceContextIndex) -> Candida
         ref_low, ref_high = bound(row.get("ref_low"), ">≥="), bound(row.get("ref_high"), "<≤=")
         flag = marker(row.get("flag"))
         printed_flag, printed_low, printed_high = (
-            str(row.get(k) or "").strip().lower() for k in ("flag", "ref_low", "ref_high")
+            str(row.get(k) or "").strip(" ()[].").lower() for k in ("flag", "ref_low", "ref_high")
         )
         labs.append(
             LabCandidate(

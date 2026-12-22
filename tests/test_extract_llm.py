@@ -382,6 +382,8 @@ async def test_second_read_compression_and_runner_failure(monkeypatch, compresse
         ({"ref_low": "N/A", "ref_high": "none"}, None, None, False),
         ({"ref_high": "< 41"}, 41, None, False),
         ({"ref_high": "41 U/L"}, 41, None, False),
+        ({"ref_high": "(41 10^9/L)"}, 41, None, False),
+        ({"flag": "(N)"}, None, None, False),
         ({"ref_high": "41 to 50"}, None, None, True),
         pytest.param({"ref_high": "1a" * 32_000 + "!"}, None, None, True, id="long bound"),
         ({"ref_high": "> 41"}, None, None, True),

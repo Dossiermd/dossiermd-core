@@ -1061,13 +1061,20 @@ _LAB_NORMAL_SIDE_RE = re.compile(
 )
 # A marker printed before the value: "Potassium ↑ 5.0". The star of "eGFR* 85" is a footnote.
 _LAB_LEAD_MARKER_RE = re.compile(r"(?:[↑↓▲▼△▽⬆⬇!]|[\s(\[]\*+)[)\]]*$")
-_LAB_SPACED_PAIR_RE = re.compile(rf"(?<=\s)({_LAB_NUM})(?=\s+(?:[-–—]|to)\s+{_LAB_NUM})", re.I)
+_LAB_SPACED_PAIR_RE = re.compile(
+    rf"(?<=\s)({_LAB_NUM})(?=\s+(?:(?:[-–—]|to)\s+{_LAB_NUM}|{_LAB_MONTH},?\s\d))", re.I
+)
 _LAB_SPACED_UNIT_RE = re.compile(
     r"(?<![/\w])([a-zµμ]{1,5}) ?/ ?(?=(?:[duµμ]?L|mol|min|hr)\b)|(?<=min) ?/ ?(?=1\.73)",
     re.I,
 )
 
 
+_LAB_OTHER_UNIT_RE = re.compile(r"[a-zµμ]+/(?:[dcmuµμnpf]?L|m?mol|k?g|hr?)", re.I)
+# Other names of the catalogue's own units.
+_LAB_SAME_UNITS = frozenset(
+    ("k/ul", "m/ul", "ug/g", "mcg/g", "mcg/l", "uiu/ml", "miu/l", "mu/l", "meq/l", "mm/h")
+)
 # "5.4 % (36 mmol/mol)": the same result again in another unit.
 _LAB_RESTATED_RE = re.compile(rf"\(\s?({_LAB_NUM})\s?((?:{_LAB_UNIT_PATTERN}))\s?\)", re.I)
 
@@ -1116,6 +1123,9 @@ def _read_lab_tail(key: str, value: float, tail: str) -> _LabTail:
         # "10^3/uL" keeps the catalogue's equal "10^9/L", like "K/uL".
         printed = _LAB_UNIT_RE.match(units[0])
         unit = printed[0] if printed else None
+        # "pg/mL" and "cells/uL" are not the catalogue's unit under another name: keep them.
+        if unit is None and _LAB_OTHER_UNIT_RE.fullmatch(units[0]):
+            unit = None if _lab_unit_key(units[0]) in _LAB_SAME_UNITS else units[0]
     marked = any(kind == "mark" for kind, _ in tokens)
     tokens = [t for t in tokens if t[0] != "mark"]
     kinds = [kind for kind, _ in tokens]
@@ -1266,8 +1276,8 @@ def _lab_cut_off(key: str, tail: _LabTail) -> bool:
         return (low is None) != (high is None) and (low is None) == (tail.ref_low is not None)
     printed = tail.ref_low if tail.ref_high is None else tail.ref_high
     bound = _lab_in_usual_unit(key, printed or 0, tail.unit)
-    if bound is None:
-        return False
+    if bound is None:  # which end it is at can't be told
+        return True
     middle = math.sqrt(low * high) if low > 0 else high / 2
     return bound > middle if tail.ref_high is None else bound < middle
 
@@ -1343,7 +1353,11 @@ def _settle_lab(c: LabCandidate, lines: list[tuple[_LabTail, str, str | None, bo
     elsewhere = not any(ln[3] for ln in lines) and any(
         t.unread or t.report_flag or t.ref_low or t.ref_high for t in others
     )
-    c.range_unread = not ranges and (any(t.unread for t in tails) or (not flag and elsewhere))
+    # A "CRITICAL" whose side we don't know says more than "abnormal".
+    unsided = "critical" in {t.report_flag for t in tails} and flag == "abnormal"
+    c.range_unread = (
+        unsided or not ranges and (any(t.unread for t in tails) or (not flag and elsewhere))
+    )
 
 
 def _extract_lab_results(
@@ -1375,7 +1389,8 @@ def _extract_lab_results(
         ]
         unsure = False
         if not nums and (pair := _LAB_SPACED_PAIR_RE.search(text)):
-            # "Sodium 142 - 140": more likely two results than a range with no result.
+            # "Sodium 142 - 140": more likely two results than a range with no result. The 20 of
+            # "Ferritin 20 Mar 2025" can be one too.
             nums = [pair]
             printed = [p for p in printed if p.start() != pair.start(1)]
             unsure = True

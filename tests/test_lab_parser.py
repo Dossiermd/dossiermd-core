@@ -88,7 +88,7 @@ def test_report_flags_and_one_sided_ranges_are_read():
         ("ALT 52 U/L 0-41 ↑", 52, 0, 41, "high", False),
         ("Potassium 6.9 mmol/L (3.5 - 5.1) HIGH", 6.9, 3.5, 5.1, "high", False),
         ("Potassium 6.9 CRITICAL 3.5-5.1", 6.9, 3.5, 5.1, "critical_high", False),
-        ("Potassium 6.9 CRITICAL", 6.9, None, None, "abnormal", False),
+        ("Potassium 6.9 CRITICAL", 6.9, None, None, "abnormal", True),
         ("Potassium 6.9 mmol/L H", 6.9, None, None, "high", False),
         ("Sodium 151* mmol/L 135-145", 151, 135, 145, None, False),
         ("Vitamin D 25 OH 45 nmol/L 50-125 L", 45, 50, 125, "low", False),
@@ -217,6 +217,8 @@ def test_report_flags_and_one_sided_ranges_are_read():
         # Words after a range the value is clearly outside of.
         ("Potassium 6.9 mmol/L 3.5-5.1 Comment: repeat", 6.9, 3.5, 5.1, None, False),
         ("HbA1c 5.0 % 5.7-6.4 prediabetes", 5, None, None, None, True),
+        ("Vitamin D 12 ng/mL <20", 12, None, None, None, True),
+        ("Ferritin 20 Mar 2025", 20, None, None, None, True),
         # A marker before the value.
         ("Potassium ↑ 5.0 mmol/L", 5.0, None, None, None, True),
         ("Potassium ↓↓ 5.0 mmol/L 3.5-5.1", 5.0, None, None, None, True),
@@ -358,3 +360,18 @@ def test_a_range_on_a_line_with_another_date_is_not_silently_lost():
     text = "Reported: 06/06/2025\nALT 52 U/L\nALT 52 U/L < 41 H 05/06/2025"
     (c,) = extract_lab_results(text)
     assert (c.ref_high, c.report_flag, c.range_unread) == (None, None, True)
+
+
+@pytest.mark.parametrize(
+    ("line", "unit"),
+    [
+        ("Vitamin B12 180 pg/mL", "pg/mL"),
+        ("WBC 6100 cells/uL 4000-11000", "cells/uL"),
+        ("WBC 6.1 K/uL 4-11", "10^9/L"),
+        ("Potassium 4.2 mEq/L 3.5-5.1", "mmol/L"),
+        ("TSH 2.1 uIU/mL 0.4-4.0", "mIU/L"),
+    ],
+)
+def test_a_unit_that_is_not_the_catalogues_is_kept(line, unit):
+    (c,) = extract_lab_results(line)
+    assert (c.unit, c.range_unread) == (unit, False)
