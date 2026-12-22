@@ -527,6 +527,12 @@ struct CycleScreen: View {
     // as saved now. A conflict also re-seeds at once, in case that read is already on screen.
     @State private var dayReseedOnRead = false
     @State private var dayReseed = 0
+    // The shown day's revision as the last landed read had it: a re-seed waits for a read that
+    // shows the day changed, so typing is never thrown away for the same day.
+    @State private var lastLandedDay: String?
+    // Cycle-day captures this screen has seen waiting to be sent: only these, once sent,
+    // re-seed the editor. A receipt the queue already held when the screen opened is not news.
+    @State private var seenUnsentDays: Set<String> = []
     @State private var refresh = 0
     // Reminders reuse the calendar/events infra; bump to refetch after create/clear.
     @State private var reminderRefresh = 0
@@ -773,9 +779,14 @@ struct CycleScreen: View {
                     .id("editor|\(memberId ?? "")|\(date)|\(reviewDay?.idempotencyKey ?? "")|\(dayReseed)")
                     .onChange(of: memberId) { _, _ in dayReseedOnRead = false }
                     .onChange(of: dayLanded) { _, landed in
-                        guard dayReseedOnRead, landed != nil else { return }
+                        guard let landed else { return }
+                        let previous = lastLandedDay
+                        lastLandedDay = landed
+                        guard dayReseedOnRead else { return }
                         dayReseedOnRead = false
-                        dayReseed += 1
+                        // The same revision changes nothing; rebuilding would drop what the
+                        // person typed. TWIN: Android re-seeds only for a newer revision.
+                        if landed != previous { dayReseed += 1 }
                     }
                 }
 
@@ -865,13 +876,17 @@ struct CycleScreen: View {
                 dayError = nil
             }
         }
+        .onChange(of: Set(captures.writes.filter { $0.kind == "cycle_log" && $0.confirmedId == nil }.map(\.idempotencyKey)), initial: true) { _, unsent in
+            seenUnsentDays.formUnion(unsent)
+        }
         .onChange(of: captures.confirmations) { before, after in
             if captures.writes.contains(where: { $0.familyId == fid && ["cycle_log"].contains($0.kind) && $0.confirmedId != nil }) {
                 // A save of the shown day captured offline has just been sent: the open editor
                 // adopts the day's new revision from the next read, or its next save would name
-                // the old one and be refused. Only a newly confirmed capture counts. TWIN: Android
-                // CycleScreen `shownDayCaptures`.
+                // the old one and be refused. Only a capture seen unsent here and now confirmed
+                // counts. TWIN: Android CycleScreen `shownDayCaptures`.
                 let sent = Set(after.subtracting(before).compactMap { $0.split(separator: "|").first.map(String.init) })
+                    .intersection(seenUnsentDays)
                 if captures.writes.contains(where: { write in
                     sent.contains(write.idempotencyKey) && write.familyId == fid && write.kind == "cycle_log" &&
                         (try? JSONDecoder().decode(CycleLogCreate.self, from: Data(write.bodyJson.utf8)))
