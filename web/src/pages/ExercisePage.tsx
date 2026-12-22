@@ -487,6 +487,10 @@ export function ExercisePage({ view = "overview" }: { view?: ExerciseView } = {}
       // quietly restore a lesser workout. Say what happened instead of half-recovering it.
       if (s.has_route) {
         toast.success("Workout removed — the GPS track can't be restored");
+      } else if (s.external_id) {
+        // Nor for a synced one: create takes no heart rate, calories or vendor id, and later
+        // syncs leave a deleted workout out.
+        toast.success("Workout removed — a synced workout can't be restored");
       } else {
         toast.success("Workout removed", {
           action: { label: "Undo", onClick: () => restoreSession(s) },
@@ -883,7 +887,9 @@ export function ExercisePage({ view = "overview" }: { view?: ExerciseView } = {}
               `Delete “${pendingSession.title || activityLabel(pendingSession.activity_type)}”?` +
               (pendingSession.has_route
                 ? " Its GPS track is deleted with it and can't be restored."
-                : "")
+                : pendingSession.external_id
+                  ? " It came from a connected account and can't be restored."
+                  : "")
             : undefined
         }
         confirmLabel="Delete"

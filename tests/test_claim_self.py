@@ -117,6 +117,24 @@ async def test_import_suggests_a_self_and_claiming_it_retires_the_placeholder(cl
     assert adult.status_code == 200, adult.text
     legacy = await client.post(f"/families/{unit_id}/members/{suggested}/claim-self", headers=h)
     assert legacy.status_code == 409 and legacy.json()["detail"]["code"] == "claim_unavailable"
+    # A remembered connector deletion is not data the placeholder has.
+    import uuid
+
+    from sqlalchemy import select
+
+    from app import db
+    from app.models.integration import ConnectorDeletion
+
+    async with db.SessionLocal() as session:
+        session.add(
+            ConnectorDeletion(
+                family_id=uuid.UUID(unit_id),
+                member_id=uuid.UUID(placeholder_id),
+                provider="oura",
+                item_key="oura:1",
+            )
+        )
+        await session.commit()
     grant = await authorize_claim(client, mail, token, unit_id, suggested, adult_year=1990)
     claimed = await client.post(
         f"/families/{unit_id}/members/{suggested}/claim-self",
@@ -126,6 +144,10 @@ async def test_import_suggests_a_self_and_claiming_it_retires_the_placeholder(cl
     assert claimed.status_code == 200, claimed.text
     assert claimed.json()["id"] == suggested
     assert claimed.json()["is_self"] is True
+    # It follows the login to the claimed person, so a reconnect does not bring the item back.
+    async with db.SessionLocal() as session:
+        kept = (await session.scalars(select(ConnectorDeletion))).all()
+    assert [(str(k.member_id), k.item_key) for k in kept] == [(suggested, "oura:1")]
 
     after = (await client.get(f"/families/{unit_id}/members", headers=h)).json()
     assert {m["id"] for m in after} == {m["id"] for m in before} - {placeholder_id}

@@ -15436,6 +15436,8 @@
           "app.audit.log.record_audit",
           "app.realtime.publish_change",
           "app.security.locks.acquire_family_crypto_lock",
+          "app.services.connector_activity.connector_identity",
+          "app.services.connector_activity.remember_deleted",
           "app.services.measurement.require_keys_to_replace"
         ],
         "endpoint": "app.api.sleep.delete_sleep",
@@ -17906,6 +17908,9 @@
         "direct_calls": [
           "app.audit.log.record_audit",
           "app.realtime.publish_change",
+          "app.security.locks.acquire_family_crypto_lock",
+          "app.services.connector_activity.connector_identity",
+          "app.services.connector_activity.remember_deleted",
           "app.services.exercise.delete_route_blob",
           "app.services.exercise.get_workout_session",
           "app.services.measurement.require_keys_to_replace"
@@ -83841,6 +83846,9 @@
           "app.api.sleep._out",
           "app.realtime.publish_change",
           "app.security.locks.acquire_family_crypto_lock",
+          "app.services.connector_activity.connector_identity",
+          "app.services.connector_activity.remember_deleted",
+          "app.services.connector_activity.settle_live_night",
           "app.services.sleep.find_night",
           "app.services.sleep.update_sleep_entry"
         ],
@@ -151348,6 +151356,8 @@
           "app.realtime.publish_change",
           "app.security.boundary.open_family_cipher",
           "app.security.locks.acquire_family_crypto_lock",
+          "app.services.connector_activity.deleted_night",
+          "app.services.connector_activity.settle_live_night",
           "app.services.device_precedence.upload_is_cloud_covered",
           "app.services.idempotency.queue_endpoint",
           "app.services.idempotency.reserve_idempotent",
