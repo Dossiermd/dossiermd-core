@@ -4061,6 +4061,7 @@ internal fun LogDoseDialog(
                         modifier = Modifier.weight(1f),
                     )
                 }
+                MutedText("Leave the amount blank for the usual dose.")
                 OutlinedTextField(
                     value = notes,
                     onValueChange = { notes = it },

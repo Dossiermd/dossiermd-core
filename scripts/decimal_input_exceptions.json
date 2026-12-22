@@ -1571,7 +1571,7 @@
     "path": "android/app/src/main/java/com/dossiermd/ui/VoiceAssistant.kt",
     "symbol": "VoiceRowEditor",
     "expression": "KeyboardType . Decimal",
-    "count": 3,
+    "count": 2,
     "reason": "E08: VField decimal discriminator delegates to canonical DecimalField before the ordinary text branch; not a bare decimal keyboard."
   },
   {

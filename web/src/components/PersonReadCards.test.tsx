@@ -292,6 +292,39 @@ describe("DosesCard", () => {
   });
 });
 
+describe("LogDoseDialog amount", () => {
+  const openForm = async () => {
+    renderUi(<DosesCard familyId="f1" member={member} />);
+    await userEvent.click(await screen.findByRole("button", { name: /log dose/i }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText("Name"), { target: { value: "Ibuprofen" } });
+    return dialog;
+  };
+
+  it("refuses zero and below without sending", async () => {
+    const dialog = await openForm();
+    const amount = within(dialog).getByLabelText("Amount");
+    for (const raw of ["0", "0,0", "-6"]) {
+      fireEvent.change(amount, { target: { value: raw } });
+      expect(within(dialog).getByRole("alert").textContent).toBe("Enter a positive amount.");
+      fireEvent.submit(dialog.querySelector("form")!);
+    }
+    expect(api.createDose).not.toHaveBeenCalled();
+  });
+
+  it("sends a blank amount as no amount, and says what blank means", async () => {
+    vi.mocked(api.createDose).mockResolvedValue({ id: "d1" } as never);
+    const dialog = await openForm();
+    const description = within(dialog).getByLabelText("Amount").getAttribute("aria-describedby") ?? "";
+    expect(description.split(" ").map((id) => document.getElementById(id)?.textContent)).toContain(
+      "Leave the amount blank for the usual dose.",
+    );
+    fireEvent.submit(dialog.querySelector("form")!);
+    await waitFor(() => expect(api.createDose).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(api.createDose).mock.calls[0][1].amount).toBeNull();
+  });
+});
+
 describe("LogDoseDialog idempotency", () => {
   type Call = [string, Record<string, unknown>, { idempotencyKey?: string } | undefined];
   const keys = () =>

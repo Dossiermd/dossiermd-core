@@ -1716,7 +1716,8 @@ class VoiceApplyRequest(BaseModel):
     night_of: datetime.date | None = None
     dose_kind: str | None = Field(default=None, max_length=20)
     dose_name: str | None = Field(default=None, max_length=120)
-    dose_amount: float | None = None
+    # The same rule as ``DoseLogCreate.amount``.
+    dose_amount: float | None = Field(default=None, gt=0, allow_inf_nan=False)
     dose_unit: str | None = Field(default=None, max_length=20)
     taken_on: datetime.date | None = None
     notes: str | None = Field(default=None, max_length=500)
@@ -4760,7 +4761,8 @@ class DoseLogCreate(BaseModel):
 
     member_id: uuid.UUID
     name: str = Field(min_length=1, max_length=120)
-    amount: float | None = None
+    # Blank means the usual dose, never zero.
+    amount: float | None = Field(default=None, gt=0, allow_inf_nan=False)
     unit: str | None = Field(default=None, max_length=20)
     kind: str = Field(default="other", max_length=20)  # insulin | medication | other
     notes: str | None = Field(default=None, max_length=1000)
