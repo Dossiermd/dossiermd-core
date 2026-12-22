@@ -1172,7 +1172,7 @@ function PersonProfile({ historySubject }: { historySubject: Member | null }) {
               title="Measurements" defaultOpen anchored={isAnchored("measurements")}
               className="lg:col-span-2 space-y-3"
             >
-              <MeasurementSparklines familyId={activeUnit.id} memberId={m.id} index />
+              <MeasurementSparklines familyId={activeUnit.id} memberId={m.id} />
               <MeasurementsCard familyId={activeUnit.id} member={m} />
             </CollapsedSection>
 

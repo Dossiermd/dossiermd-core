@@ -9,8 +9,8 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MeasurementSparklines } from "./MeasurementSparklines";
 import { api } from "@/lib/api";
-import { measurementReadsKey } from "@/lib/tileSeries";
-import type { Me, Measurement, MeasurementDaily, MetricRange, SeriesSummary } from "@/lib/types";
+import { tileBucketsKey, tileFetchWindow, tileLatestKey } from "@/lib/tileSeries";
+import type { Me, Measurement, MeasurementDaily, MeasurementDailyResponse, MetricRange, SeriesSummary } from "@/lib/types";
 import type { ResolvedRange } from "@/lib/measurementSummary";
 import { resolvedBand, seedReadingPolicy, summaryCase } from "@/test/measurementSummaryFixtures";
 import { AuthContext } from "@/providers/AuthProvider";
@@ -71,7 +71,7 @@ function renderWith(ranges: MetricRange[], rows: Measurement[] = readings, user:
   const qc = new QueryClient({
     defaultOptions: { queries: { staleTime: Infinity, retry: false } },
   });
-  qc.setQueryData(measurementReadsKey(FAM, MEM, false), { days: [], latest: null, raw: rows });
+  qc.setQueryData(["measurements", FAM, MEM], rows);
   qc.setQueryData(["metric-ranges", FAM, MEM], ranges);
   for (const [row, range] of policies) seedReadingPolicy(qc, FAM, [row], range);
   const tree = (account: Me | null) => (
@@ -321,6 +321,8 @@ it("updates a mounted short-day tile across account order and year", () => {
 describe("MeasurementSparklines over rollup buckets", () => {
   afterEach(() => { vi.restoreAllMocks(); });
 
+  const covered: MeasurementDailyResponse["coverage"] = { version: 3, complete: true, rebuilding: false, truncated: false,
+    built_through: null, built_at: null };
   const bucket = (metric: string, unit: string, over: Partial<MeasurementDaily> = {}) => ({
     member_id: MEM, metric_type: metric, custom_metric: null, day: new Date().toISOString().slice(0, 10), grain: "day",
     hour: -1, count: 2000, n_total: 2000, excluded_unconvertible: 0, mean: 150, min: 120, max: 180, total: 300000, unit,
@@ -331,15 +333,23 @@ describe("MeasurementSparklines over rollup buckets", () => {
     measured_at: new Date().toISOString(), ...over,
   }) as Measurement;
 
-  function renderBuckets({ days, latest = [], raw = null, policy }: {
+  function renderBuckets({ days, latest = [], latestRefused = false, coverage = covered, raw, policy }: {
     days: MeasurementDaily[];
-    /** null: the read was refused. */
+    /** null: the read has not landed yet. */
     latest?: Measurement[] | null;
-    raw?: Measurement[] | null;
+    latestRefused?: boolean;
+    coverage?: MeasurementDailyResponse["coverage"];
+    raw?: Measurement[];
     policy?: [Measurement, Partial<SeriesSummary>];
   }) {
+    const listRaw = vi.spyOn(api, "listMeasurements");
+    const listLatest = vi.spyOn(api, "listLatestMeasurements");
     const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-    qc.setQueryData(measurementReadsKey(FAM, MEM, false), { days, latest, raw });
+    qc.setQueryData(tileBucketsKey(FAM, MEM, tileFetchWindow()), { coverage, days });
+    if (latest) qc.setQueryData(tileLatestKey(FAM, MEM), latest);
+    else if (latestRefused) listLatest.mockRejectedValue(new Error("refused"));
+    else listLatest.mockReturnValue(new Promise(() => {}));
+    if (raw) qc.setQueryData(["measurements", FAM, MEM], raw);
     qc.setQueryData(["metric-ranges", FAM, MEM], []);
     if (policy) seedReadingPolicy(qc, FAM, [policy[0]], null, policy[1]);
     render(
@@ -351,49 +361,55 @@ describe("MeasurementSparklines over rollup buckets", () => {
         </MemoryRouter>
       </QueryClientProvider>,
     );
+    return { qc, listRaw, listLatest };
   }
 
-  it("heads a dense tile with the newest reading's own pair", () => {
-    renderBuckets({
+  it("heads a dense tile with the newest reading's own pair and skips the raw read", () => {
+    const { listRaw } = renderBuckets({
       days: [bucket("blood_pressure", "mmHg")],
       latest: [reading("blood_pressure", "mmHg", 118, { value2: 76, canonical_value2: 76 })],
     });
 
     expect(screen.getByText("118/76")).toBeTruthy();
     expect(screen.queryByText(/^150/)).toBeNull();
+    expect(listRaw).not.toHaveBeenCalled();
   });
 
-  it("keeps the line and says the figure is unavailable when the newest readings are refused", () => {
+  it("keeps the line, and never reads raw, when the newest readings are refused", async () => {
     const summary = vi.spyOn(api, "getMeasurementsSummary");
     const day = (ago: number) => new Date(Date.now() - ago * 86_400_000).toISOString().slice(0, 10);
-    renderBuckets({
+    const { qc, listRaw, listLatest } = renderBuckets({
       days: [bucket("weight", "kg", { day: day(1) }), bucket("weight", "kg", { mean: 151 })],
       latest: null,
+      latestRefused: true,
     });
 
-    expect(screen.getByText("Latest reading unavailable")).toBeTruthy();
+    expect(await screen.findByText("Latest reading unavailable")).toBeTruthy();
     expect(screen.getByText("Weight")).toBeTruthy();
     expect(document.querySelector("svg polyline, svg path[d]")).toBeTruthy();
     expect(screen.queryByText(/15[01]/)).toBeNull();
     expect(summary).not.toHaveBeenCalled();
+
+    // Asking again keeps the tiles, and the figure appears once it lands.
+    let land = (_: Measurement[]) => {};
+    listLatest.mockReturnValue(new Promise((resolve) => { land = resolve; }));
+    act(() => { void qc.invalidateQueries({ queryKey: tileLatestKey(FAM, MEM) }); });
+    await waitFor(() => expect(listLatest).toHaveBeenCalledTimes(2));
+    expect(screen.getByText("Latest reading unavailable")).toBeTruthy();
+    land([reading("weight", "kg", 71.5)]);
+    expect(await screen.findByText("71.5")).toBeTruthy();
+    expect(listRaw).not.toHaveBeenCalled();
   });
 
-  it("shows the figures of the raw rows a page read when the newest readings were refused", () => {
-    renderBuckets({ days: [bucket("weight", "kg")], latest: null, raw: [reading("weight", "kg", 71.5)] });
-
-    expect(screen.getByText("71.5")).toBeTruthy();
-    expect(screen.queryByText("Latest reading unavailable")).toBeNull();
-  });
-
-  it("keeps every line when those raw rows are only the newest 50", () => {
-    renderBuckets({
-      days: [bucket("weight", "kg"), bucket("heart_rate", "bpm")],
-      latest: null,
-      raw: Array.from({ length: 50 }, (_, i) => reading("heart_rate", "bpm", 60, { id: `h${i}` })),
+  it("keeps the raw tiles and skips the latest read while the cache is incomplete", () => {
+    const { listLatest } = renderBuckets({
+      days: [],
+      coverage: { ...covered, complete: false },
+      raw: [reading("weight", "kg", 71.5)],
     });
 
-    expect(screen.getByText("Weight")).toBeTruthy();
-    expect(screen.getAllByText("Latest reading unavailable")).toHaveLength(2);
+    expect(screen.getByText("71.5")).toBeTruthy();
+    expect(listLatest).not.toHaveBeenCalled();
   });
 
   it("shows a daily total from the account-day summary, never the UTC bucket", () => {
@@ -437,10 +453,17 @@ describe("MeasurementSparklines over rollup buckets", () => {
     expect(screen.queryByText(/9,?000/)).toBeNull();
   });
 
+  it("keeps cached raw tiles on screen until the latest read lands", () => {
+    renderBuckets({ days: [bucket("weight", "kg")], latest: null, raw: [reading("weight", "kg", 71.5)] });
+
+    expect(screen.getByText("71.5")).toBeTruthy();
+  });
+
   it("takes a raw tile's daily total from the summary, since a decimated payload undercounts it", () => {
     const steps = reading("steps", "steps", 200);
     renderBuckets({
       days: [],
+      coverage: { ...covered, complete: false },
       raw: [steps],
       policy: [steps, { daily_totals: { total: 7254 } as SeriesSummary["daily_totals"] }],
     });
@@ -449,17 +472,9 @@ describe("MeasurementSparklines over rollup buckets", () => {
     expect(screen.queryByText(/^200/)).toBeNull();
   });
 
-  it("never totals a day from the newest-50 fallback", async () => {
-    const raw = Array.from({ length: 50 }, (_, i) => reading("steps", "steps", 10, { id: `s${i}` }));
-    vi.spyOn(api, "getMeasurementsSummary").mockRejectedValue(new Error("refused"));
-    renderBuckets({ days: [], raw });
-    expect(await screen.findByText("Latest total unavailable in this window")).toBeTruthy();
-    expect(screen.queryByText("500")).toBeNull();
-  });
-
   it("keeps a raw tile's own daily total when no summary answers", () => {
     vi.spyOn(api, "getMeasurementsSummary").mockRejectedValue(new Error("summary failed"));
-    renderBuckets({ days: [], raw: [reading("steps", "steps", 200)] });
+    renderBuckets({ days: [], coverage: { ...covered, complete: false }, raw: [reading("steps", "steps", 200)] });
 
     expect(screen.getByText(/^200/)).toBeTruthy();
   });

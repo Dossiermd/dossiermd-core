@@ -1,7 +1,6 @@
 import type { Meta, StoryObj, Decorator } from "@storybook/react";
 import { expect, userEvent, within } from "storybook/test";
 import { demoFeatureFlags, demoMeasurements, demoMembers, pageParameters, withApp } from "../../.storybook/withApp";
-import { measurementReadsKey } from "@/lib/tileSeries";
 import { measurementContains, measurementFetchBounds, rangeFetchBounds } from "@/lib/timeRange";
 import { rawSeriesQuery } from "@/lib/useMeasurementSeries";
 import { effectiveTimeZone } from "@/lib/utils";
@@ -30,7 +29,7 @@ const meta = {
       const window = measurementFetchBounds(range, effectiveTimeZone());
       qc.setQueryData(["feature-flags"], { ...demoFeatureFlags, medications: true, supplements: true });
       qc.setQueryData(["members", "fam_demo"], demoMembers);
-      qc.setQueryData(measurementReadsKey("fam_demo", "mem_self", true), { days: [], latest: null, raw: demoMeasurements });
+      qc.setQueryData(["measurements", "fam_demo", "mem_self"], demoMeasurements);
       qc.setQueryData(["measurements", "fam_demo", "mem_self", "recent", "weight", ""], demoMeasurements);
       qc.setQueryData(
         rawSeriesQuery("fam_demo", "mem_self", "weight", null, window).queryKey,

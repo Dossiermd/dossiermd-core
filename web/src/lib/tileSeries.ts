@@ -28,19 +28,12 @@ export function tileSeriesKey(m: Pick<MeasurementDaily, "metric_type" | "custom_
 }
 
 /** Under `["measurements", familyId]`, so every measurement write refreshes the tiles. */
-export function measurementReadsKey(familyId: string, memberId: string, index: boolean) {
-  return ["measurements", familyId, memberId, index ? "index" : "tiles"] as const;
+export function tileBucketsKey(familyId: string, memberId: string, window: { start: string; end: string }) {
+  return ["measurements", familyId, memberId, "tile-buckets", window.start, window.end] as const;
 }
 
-export interface MeasurementReads {
-  /** Day buckets, empty when they cannot carry the tiles. */
-  days: MeasurementDaily[];
-  /** The newest reading of each series, null when it was refused or not needed. */
-  latest: Measurement[] | null;
-  /** The raw 90-day rows, null when the two above answered. */
-  raw: Measurement[] | null;
-  /** Why the raw rows an index needs are missing. The tiles do not need them. */
-  rawError?: unknown;
+export function tileLatestKey(familyId: string, memberId: string) {
+  return ["measurements", familyId, memberId, "tile-latest", TILE_WINDOW_DAYS] as const;
 }
 
 export function tileFetchWindow(now: Date = new Date()): { start: string; end: string } {
@@ -95,30 +88,6 @@ export function bucketTileLine(days: MeasurementDaily[], latest: Measurement, { 
     if (point) values.push(point.value);
   }
   return { values, count, excluded };
-}
-
-/** What `BodyComposition` counts as excluded over every row, not over the newest one. */
-const BODY_METRICS = ["weight", "height", "waist", "hip"];
-
-/**
- * The newest reading of each series as a page's measurement index, or null when only the raw
- * readings can answer: a series the buckets hold is missing, a body measurement was excluded, or a
- * custom series is shown under the built-in metric it became (one series read asks for one name).
- * Series come in the order they were first logged, as the raw rows list them.
- */
-export function indexFromLatest(days: MeasurementDaily[], latest: Measurement[]): Measurement[] | null {
-  const held = new Set(latest.map(tileSeriesKey));
-  const firstDay = new Map<string, string>();
-  if ([...days, ...latest].some(r => r.metric_type === "other" && !tileSeriesKey(r).startsWith("other:"))) return null;
-  for (const d of days) {
-    if ((d.n_total ?? d.count) === 0) continue;
-    const key = tileSeriesKey(d);
-    if (!held.has(key)) return null;
-    if (BODY_METRICS.includes(d.metric_type) && (d.excluded_unconvertible ?? 0) > 0) return null;
-    if (d.day < (firstDay.get(key) ?? "9999")) firstDay.set(key, d.day);
-  }
-  const first = (m: Measurement) => firstDay.get(tileSeriesKey(m)) ?? m.measured_at.slice(0, 10);
-  return [...latest].sort((a, b) => first(a).localeCompare(first(b)) || a.measured_at.localeCompare(b.measured_at));
 }
 
 /**

@@ -16,7 +16,6 @@ import { demoMe, demoMembers, demoUnit } from "../../.storybook/withApp";
 import { AuthContext } from "@/providers/AuthProvider";
 import { UnitContext } from "@/providers/UnitProvider";
 import { handleFamilyEvent, setRealtimeStreamLive } from "@/lib/realtime";
-import { measurementReadsKey } from "@/lib/tileSeries";
 import type { Me, Measurement } from "@/lib/types";
 import { formatDate, formatDateTime, setUserTimeZone } from "@/lib/utils";
 import { MeasurementsCard } from "./MeasurementsCard";
@@ -111,11 +110,11 @@ const selected = (name: string) =>
 
 /** Mounts the card for `user` (the signed-in account); `rerenderAs` swaps the account in place,
  *  as a Settings change to the account's /me does. */
-function renderCard(index: Measurement[] | null, user: Me = demoMe) {
+function renderCard(index: Measurement[], user: Me = demoMe) {
   const qc = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity, gcTime: Infinity } },
   });
-  if (index) qc.setQueryData(measurementReadsKey("fam_demo", self.id, true), { days: [], latest: null, raw: index });
+  qc.setQueryData(["measurements", "fam_demo", self.id], index);
   qc.setQueryData(["metric-ranges", "fam_demo", self.id], []);
   qc.setQueryData(["feature-flags", demoMe.id, sessionEpoch(), demoUnit.id], {});
   const tree = (account: Me) => (
@@ -188,7 +187,7 @@ describe("MeasurementsCard sparse series", () => {
     // Logging today's reading refreshes the index; the fit already happened for this series, so
     // the older reading the window was widened for stays in view.
     act(() => {
-      qc.setQueryData(measurementReadsKey("fam_demo", self.id, true), { days: [], latest: null, raw: [reading(2, 0), reading(1, 32)] });
+      qc.setQueryData(["measurements", "fam_demo", self.id], [reading(2, 0), reading(1, 32)]);
     });
     expect(await screen.findByText("Recent readings (2)")).toBeTruthy();
     expect(rangeTab("90D").getAttribute("aria-selected")).toBe("true");
@@ -342,66 +341,6 @@ describe("MeasurementsCard one refetch per write", () => {
     await new Promise((r) => setTimeout(r, 50));
     expect(urls.filter(isIndex)).toHaveLength(1);
   });
-});
-
-it("lists a dense series' own newest readings, without reading 90 days of every reading", async () => {
-  const rows = Array.from({ length: 10 }, (_, i) => reading(i, i));
-  const urls = serve(rows, { count: 2000 });
-  const served = vi.mocked(globalThis.fetch).getMockImplementation()!;
-  vi.mocked(globalThis.fetch).mockImplementation(async (input, init) =>
-    fetchUrl(input).pathname.endsWith("/measurements/latest")
-      ? ({ ok: true, status: 200, json: async () => [rows[0]] }) as unknown as Response
-      : served(input, init));
-  renderCard(null);
-
-  expect(await screen.findByRole("button", { name: "Recent readings (8)" })).toBeTruthy();
-  const raw = urls.filter((u) => u.pathname.endsWith("/measurements"));
-  expect(raw.filter((u) => !u.searchParams.has("metric_type"))).toEqual([]);
-  expect(raw.some((u) => u.searchParams.get("limit") === "50")).toBe(true);
-});
-
-it("drops a deleted reading from the list although the refresh of the newest readings failed", async () => {
-  const rows = Array.from({ length: 4 }, (_, i) => reading(i, i));
-  let deleted = false;
-  serve(rows, { count: 2000 });
-  const served = vi.mocked(globalThis.fetch).getMockImplementation()!;
-  vi.mocked(globalThis.fetch).mockImplementation(async (input, init) => {
-    const url = fetchUrl(input);
-    if (url.pathname.endsWith("/measurements/latest")) {
-      if (deleted) throw new TypeError("offline");
-      return ({ ok: true, status: 200, json: async () => [rows[0]] }) as unknown as Response;
-    }
-    return served(input, init);
-  });
-  const { qc } = renderCard(null);
-  expect(await screen.findByRole("button", { name: "Recent readings (4)" })).toBeTruthy();
-
-  deleted = true;
-  rows.shift();
-  await qc.invalidateQueries({ queryKey: ["measurements", "fam_demo"] });
-  expect(await screen.findByRole("button", { name: "Recent readings (3)" })).toBeTruthy();
-});
-
-it("shows a corrected newest reading although the refresh of the recent list failed", async () => {
-  const rows = [810, 80, 79].map((value, i) => ({ ...reading(i, i), value }));
-  let corrected = false;
-  serve(rows, { count: 2000 });
-  const served = vi.mocked(globalThis.fetch).getMockImplementation()!;
-  vi.mocked(globalThis.fetch).mockImplementation(async (input, init) => {
-    const url = fetchUrl(input);
-    if (url.pathname.endsWith("/measurements/latest"))
-      return ({ ok: true, status: 200, json: async () => [rows[0]] }) as unknown as Response;
-    if (corrected && url.searchParams.get("limit") === "50") throw new TypeError("offline");
-    return served(input, init);
-  });
-  const { qc } = renderCard(null);
-  await waitFor(() => expect(document.body.textContent).toContain("810"));
-
-  corrected = true;
-  rows[0] = { ...rows[0], value: 81 };
-  await qc.invalidateQueries({ queryKey: ["measurements", "fam_demo"] });
-  await waitFor(() => expect(document.body.textContent).not.toContain("810"));
-  expect(document.body.textContent).toContain("81");
 });
 
 it("retains all-excluded observations without claiming no readings", async () => {

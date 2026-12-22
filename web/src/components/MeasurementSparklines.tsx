@@ -19,8 +19,16 @@ import {
 } from "@/lib/schedule";
 import { classifyRange, readingStatus } from "@/lib/measurementSummary";
 import { useReadingPolicies } from "@/lib/useMeasurementSummary";
-import { bucketTileLine, lastBucketPerSeries, tileSeriesKey } from "@/lib/tileSeries";
-import { isNewestOnlyFallback, useMeasurementReads } from "@/lib/useMeasurementIndex";
+import {
+  TILE_WINDOW_DAYS,
+  bucketTileLine,
+  lastBucketPerSeries,
+  tileBucketsKey,
+  tileFetchWindow,
+  tileLatestKey,
+  tileReadSource,
+  tileSeriesKey,
+} from "@/lib/tileSeries";
 import type { Measurement } from "@/lib/types";
 import { useAuth } from "@/providers/AuthProvider";
 import { Sparkline } from "@/components/ui/sparkline";
@@ -29,6 +37,8 @@ import { rangeVerdictLabel } from "@/lib/ranges";
 
 const tileLabel = (key: string, latest: Measurement) =>
   `${seriesLabel(key.split("|")[0])}${latest.metric_type === "other" ? ` (${latest.unit || "no unit"})` : ""}`;
+
+const LATEST_RETRY_MS = 60_000;
 
 /** A tiny dependency-free sparkline of a metric series' recent values. */
 
@@ -41,7 +51,6 @@ const tileLabel = (key: string, latest: Measurement) =>
 export function MeasurementSparklines({
   familyId,
   memberId,
-  index = false,
   onPick,
   className,
   cols,
@@ -49,8 +58,6 @@ export function MeasurementSparklines({
 }: {
   familyId: string;
   memberId: string;
-  /** Set on a page that also uses `useMeasurementIndex`, so the two share one read. */
-  index?: boolean;
   onPick?: (seriesKey: string, unit?: string) => void;
   className?: string;
   /** Fixed column count (e.g. 3 for the Me vitals card so tiles are wide enough for the
@@ -63,9 +70,29 @@ export function MeasurementSparklines({
   // The signed-in account's /me: its unit system re-renders the tiles when Settings changes it.
   const { user } = useAuth();
   useFormatPreferences();
-  // lib/tileSeries.ts decides whether the day buckets can carry these tiles.
-  const { data: reads } = useMeasurementReads(familyId, memberId, index);
-  const { days: buckets, latest: newestReadings, raw } = reads ?? { days: [], latest: null, raw: null };
+  const on = !!familyId && !!memberId;
+  // Buckets answer first; lib/tileSeries.ts decides whether they can carry these tiles. Until
+  // they land, any raw readings another card already holds show straight away.
+  const fetchWindow = tileFetchWindow();
+  const buckets = useQuery({
+    queryKey: tileBucketsKey(familyId, memberId, fetchWindow),
+    queryFn: () => api.getMeasurementsDaily(familyId, { member_id: memberId, grain: "day", ...fetchWindow }),
+    enabled: on,
+  });
+  const source = buckets.isError ? "raw"
+    : buckets.data ? tileReadSource({ coverage: buckets.data.coverage, days: buckets.data.days ?? [] }) : null;
+  const latestReadings = useQuery({
+    queryKey: tileLatestKey(familyId, memberId),
+    queryFn: () => api.listLatestMeasurements(familyId, { member_id: memberId, active_days: TILE_WINDOW_DAYS }),
+    enabled: on && source === "buckets",
+    // No raw read stands behind a refusal, so ask again until the figures land.
+    refetchInterval: ({ state }) => !state.data && state.errorUpdateCount > 0 ? LATEST_RETRY_MS : false,
+  });
+  const measurements = useQuery({
+    queryKey: ["measurements", familyId, memberId],
+    queryFn: () => api.listMeasurements(familyId, { member_id: memberId, max_points: 1000 }),
+    enabled: on && source === "raw",
+  });
   // Favourited metrics (starred) are pinned into the snapshot regardless of recency.
   const ranges = useQuery({
     queryKey: ["metric-ranges", familyId, memberId],
@@ -87,12 +114,11 @@ export function MeasurementSparklines({
   }, []);
   const cutoff = days > 0 ? Date.now() - days * 86_400_000 : 0;
 
-  // Rows that may be only the newest 50 cannot say a series has a single reading, nor total a day.
-  const wholeWindow = !isNewestOnlyFallback(raw ?? undefined);
-  const fromBuckets = buckets.length > 0 && (!!newestReadings || !raw || !wholeWindow);
-  // Refused newest readings keep the lines, and each figure says it is unavailable.
-  const headlineRefused = fromBuckets && !newestReadings;
-  const all = fromBuckets ? [] : raw ?? [];
+  // Refused newest readings keep the lines, and each figure says it is unavailable. A refetch
+  // clears the read's error, so the refusal stands until an answer lands.
+  const headlineRefused = source === "buckets" && !latestReadings.data && latestReadings.errorUpdateCount > 0;
+  const fromBuckets = source === "buckets" && (!!latestReadings.data || headlineRefused);
+  const all = fromBuckets ? [] : measurements.data ?? [];
   const groups = new Map<string, Measurement[]>();
   for (const m of all) {
     const k = tileSeriesKey(m);
@@ -100,13 +126,13 @@ export function MeasurementSparklines({
     if (arr) arr.push(m);
     else groups.set(k, [m]);
   }
-  const newest = new Map((fromBuckets ? newestReadings ?? lastBucketPerSeries(buckets) : []).map(m => [tileSeriesKey(m), m]));
+  const newest = new Map((fromBuckets ? latestReadings.data ?? lastBucketPerSeries(buckets.data?.days ?? []) : []).map(m => [tileSeriesKey(m), m]));
   const bucketSeries = [...newest.entries()].map(([key, row]) => {
     const unit = accountDisplayUnit(row.metric_type, user);
     const checkedLatest = headlineRefused ? null
       : unit === null ? measurementForComputation(row) : measurementForDisplay(row, unit);
     const latest = checkedLatest ?? row;
-    const { values, count, excluded } = bucketTileLine(buckets, row, { cutoffMs: cutoff, unit });
+    const { values, count, excluded } = bucketTileLine(buckets.data?.days ?? [], row, { cutoffMs: cutoff, unit });
     // A UTC bucket is not the person's day, so the headline waits for the account-day summary.
     const accountDayTotal = isCumulativeMetric(latest.metric_type, latest.custom_metric);
     return {
@@ -157,7 +183,7 @@ export function MeasurementSparklines({
           original: originalLatest,
           latest: { ...latest, value: totals[totals.length - 1] ?? latest.value },
           latestT: new Date(latest.measured_at).getTime(),
-          accountDayTotal: !wholeWindow,
+          accountDayTotal: false,
         };
       }
       // The trend line covers only the configured window; the headline value stays the
@@ -284,7 +310,7 @@ export function MeasurementSparklines({
           // what left the series short. The year only when it isn't this year (in the
           // account's zone) — TWIN: Android/iOS `fmtShortDay`.
           <p className="h-8 truncate text-[10px] leading-8 text-muted-foreground">
-            {`${s.count === 1 && (fromBuckets || wholeWindow) ? "1 reading" : "Latest"} · ${formatShortDay(s.latestT, Date.now())}`}          </p>
+            {`${s.count === 1 ? "1 reading" : "Latest"} · ${formatShortDay(s.latestT, Date.now())}`}          </p>
         ) : panel ? (
           <Sparkline
             values={s.values}

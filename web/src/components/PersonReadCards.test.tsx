@@ -63,7 +63,7 @@ vi.mock("@/components/DicomSeriesViewer", () => ({ DicomSeriesViewer: () => null
 vi.mock("@/components/AddMeasurementDialog", () => ({ AddMeasurementDialog: () => null }));
 vi.mock("@/components/TakeAssessmentDialog", () => ({ TakeAssessmentDialog: () => null }));
 vi.mock("@/components/AddSleepDialog", () => ({ AddSleepDialog: () => null }));
-// The chart's series hook is stubbed; the card's index read (useMeasurementIndex) stays real,
+// The chart's series hook is stubbed; the card's index read (listMeasurementIndex) stays real,
 // so it reads through the mocked api.listMeasurements below.
 vi.mock("@/lib/useMeasurementSeries", async (original) => ({
   ...await original<typeof import("@/lib/useMeasurementSeries")>(),
