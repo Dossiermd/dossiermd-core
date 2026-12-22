@@ -1,6 +1,8 @@
 import { MeasurementChart } from "@/components/MeasurementChart";
+import { useFormatPreferences } from "@/lib/formatPreferences";
 import type { OrthostaticSummary } from "@/lib/triggers";
 import type { Measurement } from "@/lib/types";
+import { civilNoonIso } from "@/lib/utils";
 
 function Tile({ label, value, unit }: { label: string; value: string; unit?: string }) {
   return (
@@ -27,6 +29,7 @@ export function OrthostaticSummaryView({
   showControls?: boolean;
   emptyText?: string;
 }) {
+  useFormatPreferences();
   if (!s || s.count === 0) {
     return <p className="rounded-xl border border-border bg-muted/40 p-3 text-sm text-muted-foreground">{emptyText}</p>;
   }
@@ -36,7 +39,7 @@ export function OrthostaticSummaryView({
     metric_type: "other" as const,
     custom_metric: "Orthostatic ΔHR",
     unit: "bpm",
-    measured_at: `${t.date}T12:00:00`,
+    measured_at: civilNoonIso(t.date),
     value: t.peak_delta,
     value2: null,
     notes: null,

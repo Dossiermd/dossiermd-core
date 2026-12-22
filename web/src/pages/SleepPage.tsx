@@ -439,7 +439,7 @@ export function SleepPage() {
   const excludedSensors = sensorRows.filter((m) => !measurementForComputation(m)).length;
   const metric = trendMetric === "duration" ? sleepDurationMetric(windowEntries) :
     SLEEP_METRICS.find((m) => m.key === trendMetric) ?? SLEEP_METRICS[0];
-  const chartData = useMemo(() => sleepChartData(windowEntries, metric), [windowEntries, metric]);
+  const chartData = useMemo(() => sleepChartData(windowEntries, metric), [windowEntries, metric, formatContext]);
   const chartAvg = useMemo(() => avgMetric(windowEntries, metric), [windowEntries, metric]);
 
   const memberName = members.data?.find((m) => m.id === activeMember)?.display_name ?? "this person";

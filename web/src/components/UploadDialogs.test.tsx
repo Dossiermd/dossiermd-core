@@ -82,6 +82,26 @@ beforeEach(() => {
   vi.mocked(toast.error).mockClear();
 });
 
+describe("UploadDocumentDialog cached lists", () => {
+  it("adds the document to plain and paginated lists once and confirms the upload", async () => {
+    const row = (id: string) => ({ id, filename: `${id}.pdf`, scan_status: "clean" }) as DocumentMeta;
+    const plain = ["documents", "fam"];
+    const picker = ["documents", "fam", "person-1", "explanation-picker"];
+    const qc = new QueryClient();
+    qc.setQueryData(plain, [row("old")]);
+    qc.setQueryData(picker, { pages: [[row("old")], [row("replayed")]], pageParams: [0, 200] });
+    state.uploadDocument.mockResolvedValue([row("new"), row("replayed")]);
+    renderWith(<UploadDocumentDialog familyId="fam" members={members} />, qc);
+    const dialog = openDocument();
+    pick(dialog, 'input[type="file"]', [fileOf("new.pdf", 10)]);
+    await settle();
+    uploadDocument(dialog);
+    await waitFor(() => expect(toast.success).toHaveBeenCalled());
+    expect(qc.getQueryData(plain)).toEqual([row("new"), row("replayed"), row("old")]);
+    expect(qc.getQueryData(picker)).toEqual({ pages: [[row("new"), row("old")], [row("replayed")]], pageParams: [0, 200] });
+  });
+});
+
 describe("UploadDocumentDialog create key (canonical attempt)", () => {
   const retry = () => fireEvent.click(screen.getByRole("button", { name: "Retry" }));
 

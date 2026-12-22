@@ -242,7 +242,7 @@ struct CdaViewer: View {
             // by the long-request deadline (a whole document); nil when the sheet left.
             guard let step = await loadDocumentPreview(
                 read: { [repo, familyId, doc] in try await documentBytes(repo: repo, familyId: familyId, doc: doc) },
-                decode: { bytes in
+                decode: { (bytes: Data) -> String? in
                     guard classifyStoredFile(filename: doc.filename, declaredType: doc.content_type, head: Data(bytes.prefix(FILE_SIGNATURE_BYTES))).previewKind == "cda" else { return nil }
                     return cdaToText(bytes)
                 }

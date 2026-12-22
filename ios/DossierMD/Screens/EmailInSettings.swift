@@ -88,7 +88,7 @@ private struct EmailInSettingsContent: View {
                 case .loaded(let a):
                     if let disclosure = policy?.disclosure, !disclosure.isEmpty { MutedText(disclosure) }
                     if a.attachments_scanned == false { MutedText(attachmentsUnscannedNote) }
-                    if let link = policy?.privacy_url.flatMap(safeAuthorizeUrl), let url = URL(string: link) { Link("Email-processing policy", destination: url) }
+                    if let link = (policy?.privacy_url).flatMap(safeAuthorizeUrl), let url = URL(string: link) { Link("Email-processing policy", destination: url) }
                     if !setupAvailable {
                         MutedText(EMAIL_IN_UNAVAILABLE_NOTE)
                         Button("Retry") { retryRead { refresh += 1 } }.disabled(busy)
