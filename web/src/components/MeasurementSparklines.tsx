@@ -125,12 +125,13 @@ export function MeasurementSparklines({
   }, []);
   const cutoff = days > 0 ? Date.now() - days * 86_400_000 : 0;
 
-  // While the server is too busy, raw rows keep heading the tiles if the page itself reads them,
-  // or if they are recent and no write has replaced them. Without them the lines stay and each
-  // figure says it is unavailable.
+  // While the server is too busy, raw rows keep heading the tiles if the page itself reads them or
+  // they are recent, but never once a write has replaced them. Without them the lines stay and
+  // each figure says it is unavailable.
   const rawQuery = queryClient.getQueryCache().find({ queryKey: ["measurements", familyId, memberId], exact: true });
-  const rawHeld = !!measurements.data?.length && (latestReadings.isError || !!rawQuery?.isActive()
-    || (latestReadings.dataUpdatedAt - measurements.dataUpdatedAt < RAW_HELD_MS && !rawQuery?.state.isInvalidated));
+  const rawHeld = !!measurements.data?.length && (measurements.isFetching || !rawQuery?.state.isInvalidated)
+    && (latestReadings.isError || !!rawQuery?.isActive()
+      || latestReadings.dataUpdatedAt - measurements.dataUpdatedAt < RAW_HELD_MS);
   const headlineRefused = source === "buckets" && latestReadings.data === null && !rawHeld;
   const fromBuckets = source === "buckets" && (!!latestReadings.data || headlineRefused);
   const all = fromBuckets ? [] : measurements.data ?? [];

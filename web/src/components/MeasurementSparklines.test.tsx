@@ -422,6 +422,14 @@ describe("MeasurementSparklines over rollup buckets", () => {
     expect(await screen.findByText("Latest reading unavailable")).toBeTruthy();
     expect(screen.queryByText("71.5")).toBeNull();
     expect(listRaw).not.toHaveBeenCalled();
+
+    // Nor when the next try and the raw read behind it are both lost.
+    listLatest.mockRejectedValue(new NetworkError("timed out"));
+    listRaw.mockRejectedValue(new NetworkError("timed out"));
+    act(() => { void qc.invalidateQueries({ queryKey: tileLatestKey(FAM, MEM) }); });
+    await waitFor(() => expect(qc.getQueryState(["measurements", FAM, MEM])?.status).toBe("error"));
+    expect(await screen.findByText("Latest reading unavailable")).toBeTruthy();
+    expect(screen.queryByText("71.5")).toBeNull();
   });
 
   it("asks again after a minute when the server refused", async () => {
