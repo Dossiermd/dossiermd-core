@@ -910,7 +910,7 @@ let LAB_DISCLAIMER =
 let REPORT_FLAG_OPTIONS: [String] = ["low", "high", "critical_low", "critical_high", "abnormal"]
 
 /// On a review row whose range or flag the parser couldn't read, until the person edits either.
-let RANGE_UNREAD_NOTE = "The report prints a range or flag we couldn't read. Check the report."
+let RANGE_UNREAD_NOTE = "We couldn't read this line in full. Check the value, unit, range and flag against the report."
 
 /// " (suggested)" after a suggested range; a report's, a typed or an unknown source shows nothing.
 func refSourceSuffix(_ source: String?) -> String {

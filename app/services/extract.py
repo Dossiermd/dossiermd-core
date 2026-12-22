@@ -1010,7 +1010,9 @@ _LAB_TOKEN_RE = re.compile(
     rf"(?P<date>{_LAB_DATE}|\b\d{{1,2}}:\d{{2}}(?::\d{{2}})?(?:\s?[ap]m)?\b)"
     rf"|(?P<unit>(?:x\s?10[\s^*e]?\d{{1,2}}|10[\^*e]\d{{1,2}}"
     r"|x?\s?10\(\d{1,2}\))(?:\s?/?\s?(?:[uµμ]?L|mm\^?[3³]|cu?mm))?(?![\w/])"
-    rf"|(?:mL/min/1\.73\s?m(?:2|²|\^2)|{_LAB_UNIT_PATTERN})(?![^\W\d]|/)|%"
+    rf"|(?:mL/min/1\.73\s?m(?:2|²|\^2)|{_LAB_UNIT_PATTERN})(?:(?![^\W\d]|/)|(?={_LAB_LETTER_FLAG}))|%"
+    # "g%" is g/dL, and "6100 /uL" counts cells.
+    r"|\bm?gm?s?%|/\s?(?:[uµμ]L|mm\^?[3³]|cu?mm)(?![\w/])"
     r"|\bL/L(?![\w/])|(?!(?:h|l|hh|ll|hi|lo|high|low|n|abn\w*|crit\w*|panic|above|below|out|pos\w*|neg\w*)/)"
     r"[a-zµμ][\wµμ.^*]*(?:/[\wµμ.^*]+)+)"
     rf"|(?P<range>{_LAB_RANGE})|(?P<one_sided>{_LAB_BOUND})"
@@ -1050,12 +1052,14 @@ _LAB_VALUE_RE = re.compile(
 
 
 # A number that belongs to the analyte's name: "Vitamin D 25(OH)", "Glucose 2 (h)", "24H".
-_LAB_NAME_NUMBER_RE = re.compile(r"\d+[\s(\[\-]*(?:OH|hydroxy\w*|(?-i:h)|hrs?|hours?)\b", re.I)
+_LAB_NAME_NUMBER_RE = re.compile(
+    r"\d+[\s(\[\-]*(?:OH|hydroxy\w*|hrs?|hours?)\b|(?:[123]|24)\s?(?-i:\(h\))", re.I
+)
 _LAB_TIMED = {
     "glucose_random": ("1", "2", "3"),
     "creatinine": ("24",),
 }  # hours these tests are run over
-_LAB_HOURS_RE = re.compile(r"(?:[123]|24|(?:8|10|12|14)(?=H))( ?)H\b")
+_LAB_HOURS_RE = re.compile(r"(?:[123]|24|(?:8|10|12|14)(?=H))( ?)[Hh]\b")
 # "high normal" is a normal result, whichever way round it is printed.
 _LAB_NORMAL_SIDE_RE = re.compile(
     r"\b(?:high|low|hi|lo)[\s\-]+normal\b(?!\s(?:range|limits))|\bnormal[\s\-]+(?:high|low)\b"
@@ -1074,7 +1078,7 @@ _LAB_SPACED_UNIT_RE = re.compile(
 
 
 _LAB_OTHER_UNIT_RE = re.compile(
-    r"[a-zµμ]{1,12}/(?:[dcmuµμnpf]?L|m?mol|k?g|hr?|mm3|cu?mm|100mL|[HL]PF)", re.I
+    r"m?gm?s?%|[a-zµμ]{0,12}/(?:[dcmuµμnpf]?L|m?mol|k?g|hr?|mm3|cu?mm|100mL|[HL]PF)", re.I
 )
 # One name for each unit with several, as `_lab_unit_key` compares them.
 _LAB_UNIT_NAMES = {
@@ -1135,7 +1139,7 @@ def _read_lab_tail(key: str, value: float, tail: str) -> _LabTail:
     unit_read = True
     if units:
         same, own = _lab_unit_key(units[0]), _lab_unit_key(lab_catalog.CATALOG[key]["unit"] or "")
-        known = _LAB_UNIT_RE.match(units[0])
+        known = _LAB_UNIT_RE.fullmatch(units[0])
         if re.fullmatch(r"10\^\d+/l", same):
             unit = same.replace("l", "L")
         elif known and not re.match(r"x?\s?10", units[0], re.I):
@@ -1143,7 +1147,7 @@ def _read_lab_tail(key: str, value: float, tail: str) -> _LabTail:
         # "pg/mL" and "cells/uL" are not the catalogue's unit under another name: keep them.
         elif same != own:
             unit_read = _LAB_OTHER_UNIT_RE.fullmatch(units[0]) is not None
-            unit = units[0] if unit_read else None
+            unit = units[0] if len(units[0]) <= 30 else None
     marked = any(kind == "mark" for kind, _ in tokens)
     tokens = [t for t in tokens if t[0] != "mark"]
     kinds = [kind for kind, _ in tokens]
@@ -1481,7 +1485,13 @@ def _extract_lab_results(
                 # the review asks the person to check.
                 unsure = True
                 direct = after[i + 1]
-                if direct and direct["unit"] and "." not in mval[1]:
+                # With no unit to show which it is, a range says it only for one digit or for a
+                # number of the name: "Glucose 1 95 70-99". 142 before "140 135-145" is a result.
+                small = len(mval[1]) == 1 or (key == "vitamin_d" and mval[1] == "25")
+                shown = direct and (
+                    direct["unit"] or (small and (direct["range"] or direct["one_sided"]))
+                )
+                if shown and "." not in mval[1]:
                     mval = later
             break
         value = float(mval.group(1))
@@ -1496,7 +1506,8 @@ def _extract_lab_results(
                 tail = _LabTail(tail.unit, unread=True, doubt=True)
         if (
             unsure
-            or _lab_cut_off(key, tail)
+            # A limit with the report's own side beside it is no cut-off.
+            or (tail.report_flag in (None, "abnormal", "critical") and _lab_cut_off(key, tail))
             or any((p["low"] or p["comparator"]) and p.start() < mval.start(1) for p in printed)
         ):
             doubt = tail.doubt or tail.report_flag is not None

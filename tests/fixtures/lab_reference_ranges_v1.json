@@ -8,7 +8,7 @@
     "ranges_differ_note": "These results have different reference ranges, so each one is shown with its own.",
     "per_point_ranges_spoken": "Each result is shown with its own reference range.",
     "no_range_yet": "No range set yet",
-    "range_unread_note": "The report prints a range or flag we couldn't read. Check the report.",
+    "range_unread_note": "We couldn't read this line in full. Check the value, unit, range and flag against the report.",
     "range_caveat": "Flags compare each value with the reference range recorded for that result. They are not a diagnosis.",
     "lab_dialog_intro": "Pick a panel to pre-fill analytes and units with suggested reference ranges. Change each range to match the report.",
     "reference_band_label": "reference range",

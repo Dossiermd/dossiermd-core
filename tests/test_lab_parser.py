@@ -243,6 +243,16 @@ def test_report_flags_and_one_sided_ranges_are_read():
         ("Platelets 250 10^3/mm3 150-400", 250, 150, 400, None, False),
         ("Platelets 250 x10(9)/L 150-400", 250, 150, 400, None, False),
         ("Platelets 250 10(3)/uL 150-400", 250, 150, 400, None, False),
+        ("Glucose 1 95 70-99", 95, None, None, None, True),
+        ("Vitamin D 25 45 30-100", 45, None, None, None, True),
+        ("Sodium 150 140 135-145", 150, None, None, None, True),
+        ("Sodium 150 h 135 145", 150, None, None, None, True),
+        ("Glucose 2 h 7.4 mmol/L 3.9-7.8", 7.4, 3.9, 7.8, None, False),
+        ("Sodium 150 (h) 135 145", 150, None, None, None, True),
+        ("ALT 50 U/LH", 50, None, None, "high", False),
+        ("Potassium 5.6 mmol/LH 3.5-5.1", 5.6, 3.5, 5.1, "high", False),
+        ("Vitamin D 18 ng/mL >30 L", 18, 30, None, "low", False),
+        ("HbA1c 7.0 % >6.5 H", 7, None, None, None, True),
         # A marker before the value.
         ("Potassium ↑ 5.0 mmol/L", 5.0, None, None, None, True),
         ("Potassium ↓↓ 5.0 mmol/L 3.5-5.1", 5.0, None, None, None, True),
@@ -396,6 +406,8 @@ def test_a_range_on_a_line_with_another_date_is_not_silently_lost():
         ("WBC 6.1 x1000/uL", "10^9/L"),
         ("WBC 6.1 x10^3", "10^9/L"),
         ("WBC 6100 cells/mm3 4000-11000", "cells/mm3"),
+        ("WBC 6100 /uL 4000-11000", "/uL"),
+        ("Hemoglobin 13.5 g% 12-16", "g%"),
         ("Creatinine 1.2 mg/100mL 0.7-1.3", "mg/100mL"),
         ("Haematocrit 0.38 L/L", "L/L"),
         ("WBC 6.1 x10E3/uL", "10^9/L"),
@@ -411,9 +423,10 @@ def test_a_unit_that_is_not_the_catalogues_is_kept(line, unit):
 
 
 def test_a_unit_that_cannot_be_read_marks_the_row() -> None:
-    for unit in ("lakh/zzz", "x" * 60 + "/L"):
+    # The printed text stays, unless it is too long to save.
+    for unit, kept in (("lakh/zzz", "lakh/zzz"), ("x" * 60 + "/L", "10^9/L")):
         (lab,) = extract_lab_results(f"WBC 6 {unit} 4-11")
-        assert (lab.unit, lab.ref_low, lab.ref_high) == ("10^9/L", None, None)
+        assert (lab.unit, lab.ref_low, lab.ref_high) == (kept, None, None)
         assert lab.range_unread
 
 
