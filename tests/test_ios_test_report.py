@@ -82,7 +82,7 @@ def test_the_list_reads_comments_and_refuses_duplicates(tmp_path) -> None:
 def test_the_ios_lane_reports_through_the_script_and_the_list_exists() -> None:
     import yaml
 
-    jobs = yaml.safe_load((ROOT / ".github/workflows/ios.yml").read_text())["jobs"]
+    jobs = yaml.safe_load((ROOT / ".github/workflows/ios-tests.yml").read_text())["jobs"]
     step = next(s for s in jobs["unit-tests"]["steps"] if s.get("name") == "Check the test counts and summarise")
     assert "scripts/ios_test_report.py" in step["run"] and "known-test-failures.txt" in step["run"]
     assert (ROOT / "ios" / "known-test-failures.txt").is_file()

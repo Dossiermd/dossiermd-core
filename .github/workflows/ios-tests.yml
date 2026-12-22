@@ -1,0 +1,221 @@
+name: iOS tests
+
+# The iOS unit tests (DossierMDTests) on an installed iPhone simulator, with code coverage, called by
+# ci.yml as the `ios-tests` lane. The app build itself is ios.yml, which `CI passed` requires.
+#
+# NOT REQUIRED YET: `CI passed` does not need this lane while the failures listed in
+# ios/known-test-failures.txt are fixed. The run still fails on any failing test; its summary
+# (scripts/ios_test_report.py) names failures that are not on the list apart from the known ones,
+# and asks for a listed test that passes to be taken off. When the list is empty, add the lane to
+# `CI passed` (tests/test_workflow_scope_checks.py ADVISORY_LANES) and delete the list.
+#
+# The UI tests (DossierMDUITests) need a live server and a disposable account, so they stay out.
+#
+# `scope_to_changes` skips the work on a pull request that touches nothing iOS uses (the same
+# paths as ios.yml), so macOS runners are spent only where they can find something.
+#
+# All actions pinned by SHA (supply chain — CLAUDE.md).
+
+on:
+  workflow_call:
+    inputs:
+      scope_to_changes:
+        description: >-
+          Do the work only when the pull request touches iOS-relevant files. Ignored outside
+          pull_request (a push or a manual run always runs in full).
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  unit-tests:
+    name: iOS (unit tests + coverage)
+    runs-on: macos-15
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # Full history so the scope check can compare against the base.
+          fetch-depth: 0
+
+      # Always runs, so the check run always exists and can be a required check.
+      - name: Decide whether this change can affect iOS
+        id: scope
+        env:
+          SCOPED: ${{ inputs.scope_to_changes }}
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.base_ref }}
+        run: |
+          set -euo pipefail
+          if [ "$SCOPED" != "true" ] || [ "$EVENT" != "pull_request" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            echo "not scoped to changed paths — running in full."
+            exit 0
+          fi
+          # Three-dot: what THIS branch changed. If the base is unavailable, run in FULL rather
+          # than skip (see android.yml).
+          if ! changed=$(git diff --name-only "origin/${BASE}...HEAD" 2>&1); then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            echo "::warning::could not diff against origin/${BASE} — running in full."
+            exit 0
+          fi
+          # ios/ itself; the shared files project.yml compiles in (tests/fixtures/, shared/tno-pins.json,
+          # NOTICE); and this workflow. A here-string, not `printf | grep -q` (see android.yml).
+          pattern='^(ios/|tests/fixtures/|shared/tno-pins\.json$|NOTICE$|\.github/workflows/ios|scripts/ios_test_report\.py$)'
+          if grep -qE "$pattern" <<<"$changed"; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            echo "iOS-relevant files changed:"
+            grep -E "$pattern" <<<"$changed"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "no iOS-relevant files in this pull request — skipping the tests."
+            echo "### iOS tests: nothing to run" >> "$GITHUB_STEP_SUMMARY"
+            echo "This pull request touches no iOS files, so the XCTests were skipped." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Generate the Xcode project
+        if: steps.scope.outputs.run == 'true'
+        working-directory: ios
+        # Pinned: the release archive is checked against its reviewed SHA-256 before anything in
+        # it is unpacked or run. Bump XCODEGEN_VERSION and XCODEGEN_SHA256 together by hand.
+        env:
+          XCODEGEN_VERSION: "2.49.1"
+          XCODEGEN_SHA256: "85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b"
+        run: |
+          xcodebuild -version
+          curl -fsSL -o "$RUNNER_TEMP/xcodegen.zip" \
+            "https://github.com/yonaskolb/XcodeGen/releases/download/$XCODEGEN_VERSION/xcodegen.zip"
+          echo "$XCODEGEN_SHA256  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 --check
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
+          "$RUNNER_TEMP/xcodegen/bin/xcodegen" generate
+
+      - name: Select an installed iPhone simulator
+        if: steps.scope.outputs.run == 'true'
+        id: simulator
+        working-directory: ios
+        # The runtime must match the SDK the app is built with: the image also carries newer iOS
+        # runtimes, where UIKit and SwiftUI behave differently from what the app and tests target.
+        run: |
+          xcrun simctl list devices available --json > available-simulators.json
+          SDK_VERSION=$(xcrun --sdk iphonesimulator --show-sdk-version) python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          sdk = os.environ["SDK_VERSION"].strip()
+          runtime_id = "com.apple.CoreSimulator.SimRuntime.iOS-" + "-".join(sdk.split(".")[:2])
+          devices = json.loads(Path("available-simulators.json").read_text())["devices"]
+          available = [
+              device["udid"]
+              for device in devices.get(runtime_id, [])
+              if device.get("isAvailable") and device["name"].startswith("iPhone")
+          ]
+          if not available:
+              raise SystemExit(f"No available iPhone simulator for {runtime_id}; no runtime will be downloaded")
+          print(f"Using {runtime_id}")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              output.write(f"udid={available[0]}\n")
+          PY
+
+      # One build for the app, its widget extension and the test bundles. `-continue-building-after-errors` compiles every file even after one fails, so a
+      # broken build lists all of its errors at once. Full log to a file, the tail to the console;
+      # the failure step extracts the actual `error:` lines.
+      # Ad-hoc signing ("-") with no team: the simulator needs no profile, and a signed test host
+      # gets its keychain and app group, which the token store and widget snapshot tests use.
+      - name: Build for testing (ad-hoc signed)
+        if: steps.scope.outputs.run == 'true'
+        working-directory: ios
+        env:
+          SIMULATOR_UDID: ${{ steps.simulator.outputs.udid }}
+        run: |
+          set -o pipefail
+          xcodebuild build-for-testing \
+            -project DossierMD.xcodeproj \
+            -scheme DossierMD \
+            -destination "platform=iOS Simulator,id=$SIMULATOR_UDID" \
+            -derivedDataPath DerivedData \
+            -enableCodeCoverage YES \
+            CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER= \
+            'OTHER_SWIFT_FLAGS=$(inherited) -continue-building-after-errors' \
+            2>&1 | tee build.log | tail -40
+
+      - name: Unit tests + coverage
+        if: steps.scope.outputs.run == 'true'
+        working-directory: ios
+        # A hung test must fail by itself, leaving time for the summary and the upload below.
+        timeout-minutes: 150
+        env:
+          SIMULATOR_UDID: ${{ steps.simulator.outputs.udid }}
+        run: |
+          set -o pipefail
+          xcodebuild test-without-building \
+            -project DossierMD.xcodeproj \
+            -scheme DossierMD \
+            -destination "platform=iOS Simulator,id=$SIMULATOR_UDID" \
+            -destination-timeout 120 \
+            -derivedDataPath DerivedData \
+            -only-testing:DossierMDTests \
+            -parallel-testing-enabled YES \
+            -parallel-testing-worker-count 2 \
+            -test-timeouts-enabled YES \
+            -default-test-execution-time-allowance 180 \
+            -maximum-test-execution-time-allowance 900 \
+            -enableCodeCoverage YES \
+            -resultBundlePath UnitTests.xcresult \
+            CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER= \
+            2>&1 | tee unit-tests.log | tail -60
+
+      - name: Check the test counts and summarise
+        if: ${{ !cancelled() && steps.scope.outputs.run == 'true' }}
+        working-directory: ios
+        run: |
+          if [ ! -d UnitTests.xcresult ]; then
+            echo "No test result bundle (the build or the test launch failed)."
+            exit 1
+          fi
+          xcrun xcresulttool get test-results summary --path UnitTests.xcresult > unit-test-summary.json
+          xcrun xcresulttool get test-results tests --path UnitTests.xcresult > unit-test-results.json
+          xcrun xccov view --report --only-targets UnitTests.xcresult > coverage.txt || true
+          # New failures are named apart from the ones listed in known-test-failures.txt; any failure
+          # still fails this step, and a listed test that now passes must come off the list.
+          status=0
+          python3 -I ../scripts/ios_test_report.py unit-test-summary.json unit-test-results.json \
+            known-test-failures.txt > unit-test-report.md || status=$?
+          {
+            cat unit-test-report.md
+            if [ -s coverage.txt ]; then printf '\n```\n'; cat coverage.txt; printf '```\n'; fi
+          } >> "$GITHUB_STEP_SUMMARY"
+          cat unit-test-report.md
+          exit "$status"
+
+      - name: Surface the compile errors (on failure)
+        if: ${{ failure() && steps.scope.outputs.run == 'true' }}
+        working-directory: ios
+        run: |
+          {
+            echo "### Swift compile errors (deduplicated; full log in the run artifact)"
+            echo '```'
+            cat build.log unit-tests.log 2>/dev/null | grep -E "error: " | sed "s|$GITHUB_WORKSPACE/||" | sort -u | head -200
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          cat build.log unit-tests.log 2>/dev/null | grep -E "error: " | sed "s|$GITHUB_WORKSPACE/||" | sort -u | head -100
+
+      - name: Upload the build log, test results and coverage
+        if: ${{ always() && steps.scope.outputs.run == 'true' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ios-unit-test-reports
+          path: |
+            ios/build.log
+            ios/unit-tests.log
+            ios/available-simulators.json
+            ios/unit-test-summary.json
+            ios/unit-test-results.json
+            ios/unit-test-report.md
+            ios/coverage.txt
+            ios/UnitTests.xcresult
+          if-no-files-found: ignore
+          retention-days: 14

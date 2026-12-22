@@ -84,8 +84,8 @@ def test_npm_installs_run_no_package_scripts() -> None:
 
 
 def test_xcodegen_is_pinned() -> None:
-    jobs = yaml.safe_load((WORKFLOWS / "ios.yml").read_text())["jobs"]
-    pinned = [next(s for s in job["steps"] if 'xcodegen" generate' in s.get("run", "")) for job in jobs.values()]
+    jobs = [job for name in ("ios.yml", "ios-tests.yml") for job in yaml.safe_load((WORKFLOWS / name).read_text())["jobs"].values()]
+    pinned = [next(s for s in job["steps"] if 'xcodegen" generate' in s.get("run", "")) for job in jobs]
     assert len(pinned) == 2 and pinned[0] == pinned[1]
     step = pinned[0]
     assert re.fullmatch(r"\d+\.\d+\.\d+", step["env"]["XCODEGEN_VERSION"])
@@ -98,7 +98,7 @@ def test_xcodegen_is_pinned() -> None:
 
 def test_ios_tests_are_ad_hoc_signed() -> None:
     """An unsigned simulator app has no keychain access, so every TokenStore write in a test fails."""
-    jobs = yaml.safe_load((WORKFLOWS / "ios.yml").read_text())["jobs"].values()
+    jobs = yaml.safe_load((WORKFLOWS / "ios-tests.yml").read_text())["jobs"].values()
     tests = [s["run"] for job in jobs for s in job.get("steps", []) if "xcodebuild test" in s.get("run", "")]
     assert tests
     for run in tests:

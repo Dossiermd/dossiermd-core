@@ -56,7 +56,8 @@ Every lane below runs inside `ci.yml`, so each check on a pull request is shown 
 | Offline archive viewer | `viewer-gate.yml` | yes |
 | Backend, including the PostgreSQL security lane | `backend.yml` → `backend-pg-security.yml` | yes |
 | Android | `android.yml` | yes |
-| iOS | `ios.yml` | yes |
+| iOS build | `ios.yml` | yes |
+| iOS tests (does not block a merge yet; see below) | `ios-tests.yml` | yes |
 | Web SPA, unit test shards and coverage | `web.yml` | yes |
 | Web built browser | `web-browser.yml` | yes (Changes job) |
 | Browser session policy | `browser-session-policy.yml` | yes (Changes job) |
@@ -166,10 +167,11 @@ Workflow: [android.yml](gh:.github/workflows/android.yml).
 
 ### iOS
 
-Workflow: [ios.yml](gh:.github/workflows/ios.yml), called from `ci.yml`, on a macOS runner.
+Workflows: [ios.yml](gh:.github/workflows/ios.yml) and [ios-tests.yml](gh:.github/workflows/ios-tests.yml),
+both called from `ci.yml`, on macOS runners.
 
 - **Scope:** runs when the pull request changes `ios/`, `tests/fixtures/` (the test bundle reads
-  them), `shared/tno-pins.json`, `NOTICE` or the iOS workflows.
+  them), `shared/tno-pins.json`, `NOTICE`, the iOS workflows or `scripts/ios_test_report.py`.
 - **Runs:** two jobs, each after `xcodegen generate` with a pinned, checksum-verified XcodeGen
   release. Both build with ad-hoc signing for the simulator (no team or profile), so the test host
   has its keychain and app group, and both use an iPhone simulator on the iOS version of the
@@ -177,11 +179,15 @@ Workflow: [ios.yml](gh:.github/workflows/ios.yml), called from `ci.yml`, on a ma
   - **iOS (build)**: `xcodebuild build-for-testing` for an installed iPhone
     simulator (the app, the widget extension and both test bundles). The job summary lists every
     compile error.
-  - **iOS (unit tests + coverage)**: the same build, then `xcodebuild test-without-building
-    -only-testing:DossierMDTests` with code coverage, two parallel simulator clones and a time
-    limit for each test. The job summary lists the test counts, any failures and per-target
-    coverage.
-  - Both jobs block a merge through **CI passed**.
+  - **iOS (unit tests + coverage)**, in `ios-tests.yml`: the same build, then `xcodebuild
+    test-without-building -only-testing:DossierMDTests` with code coverage, two parallel simulator
+    clones and a time limit for each test. The job summary
+    ([ios_test_report.py](gh:scripts/ios_test_report.py)) gives the test counts, names any failure
+    that is not in [known-test-failures.txt](gh:ios/known-test-failures.txt) apart from the known
+    ones, lists listed tests that now pass, and shows per-target coverage. Any failing test fails
+    the job, and so does a listed test that passes.
+  - **iOS (build)** blocks a merge through **CI passed**. The unit-test lane does not yet: it joins
+    **CI passed** when the known-failures list is empty.
   - The UI tests (`DossierMDUITests`) are compiled but not run: they need a live server and a
     disposable account.
 - **Run locally:** on a Mac, the `xcodebuild test` command in

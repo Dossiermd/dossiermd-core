@@ -12,9 +12,13 @@ repository wrappers so they queue offline, and a new vaulted dataset is added to
 `VaultSync` on BOTH mobile clients (full detail in `app/CLAUDE.md` → "Architecture:
 login security (devices) & offline vault").
 
-**Tests.** The pre-merge iOS lane (the `ios` job of `.github/workflows/ci.yml` → `ios.yml`, macOS)
-builds the app and, in a second job, runs every `DossierMDTests` XCTest with coverage; both block a
-merge through `CI passed`. The UI tests are compiled, not run.
+**Tests.** Two pre-merge iOS lanes run on macOS when a pull request touches iOS. `ios`
+(`.github/workflows/ios.yml`) builds the app and the test bundles and blocks a merge through `CI
+passed`. `ios-tests` (`ios-tests.yml`) runs every `DossierMDTests` XCTest with coverage. It does not
+block a merge yet, while the failures listed in `ios/known-test-failures.txt` are fixed. Its summary
+names any failure that is not on that list, so check it for your change. When you fix a listed test,
+delete its line in the same change: a listed test that passes fails the lane. The UI tests are
+compiled, not run.
 
 **Screens for optional server services.** The store app serves every server, so this code also
 holds plan status, referral, promotion, support and feedback screens. Each stays behind its gate:

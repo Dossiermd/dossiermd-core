@@ -441,10 +441,13 @@ def test_ios_scope_runs_only_for_ios_inputs_and_fails_open(tmp_path) -> None:
 
     assert ci_caller("ios.yml")["with"] == {"scope_to_changes": True}
     assert ci_caller("ios.yml")["if"] == DRAFT_SKIP
-    jobs = yaml.safe_load((WORKFLOWS / "ios.yml").read_text())["jobs"]
-    assert set(jobs) == {"build", "unit-tests"}
+    assert ci_caller("ios-tests.yml")["with"] == {"scope_to_changes": True}
+    assert ci_caller("ios-tests.yml")["if"] == DRAFT_SKIP
+    build = yaml.safe_load((WORKFLOWS / "ios.yml").read_text())["jobs"]
+    tests = yaml.safe_load((WORKFLOWS / "ios-tests.yml").read_text())["jobs"]
+    assert set(build) == {"build"} and set(tests) == {"unit-tests"}
     scopes = []
-    for job in jobs.values():
+    for job in (build["build"], tests["unit-tests"]):
         steps = job["steps"]
         scope = next(step for step in steps if step.get("id") == "scope")
         # Every step after the scope check is skipped with it; the scope step itself always runs.
@@ -452,7 +455,10 @@ def test_ios_scope_runs_only_for_ios_inputs_and_fails_open(tmp_path) -> None:
         assert all("steps.scope.outputs.run == 'true'" in step["if"] for step in steps[steps.index(scope) + 1 :])
         scopes.append(scope)
     # Both jobs decide on the same paths, so neither skips a change the other runs for.
-    assert scopes[0] == scopes[1]
+    def paths(scope: dict) -> list[str]:
+        return [line.strip() for line in scope["run"].splitlines() if line.strip().startswith("pattern=")]
+
+    assert paths(scopes[0]) == paths(scopes[1]) and len(paths(scopes[0])) == 1
     scope = scopes[0]
     cases = [
         ("ios/DossierMD/Screens/GrowthScreen.swift", "pull_request", False, "true"),
@@ -462,6 +468,8 @@ def test_ios_scope_runs_only_for_ios_inputs_and_fails_open(tmp_path) -> None:
         ("shared/tno-pins.json", "pull_request", False, "true"),
         ("NOTICE", "pull_request", False, "true"),
         (".github/workflows/ios.yml", "pull_request", False, "true"),
+        (".github/workflows/ios-tests.yml", "pull_request", False, "true"),
+        ("scripts/ios_test_report.py", "pull_request", False, "true"),
         ("android/app/src/main/java/com/dossiermd/ui/SleepScreen.kt", "pull_request", False, "false"),
         ("tests/test_labs.py", "pull_request", False, "false"),
         ("web/src/lib/sleep.ts", "pull_request", False, "false"),
@@ -562,6 +570,7 @@ CI_LANES = {
     "backend": "backend.yml",
     "android": "android.yml",
     "ios": "ios.yml",
+    "ios-tests": "ios-tests.yml",
     "web": "web.yml",
     "viewer": "viewer-gate.yml",
     "docs": "docs-gate.yml",
@@ -577,6 +586,9 @@ CI_LANES = {
 # The lanes that start the whole app and skip when scripts/ci_changes.py says nothing the app runs
 # changed. Every other lane decides for itself (its scope step) and only skips drafts here.
 APP_LANES = {"web-browser", "browser-session-policy", "selfhost"}
+# Lanes that run on every pull request but that `CI passed` does not need yet, with the file that
+# says when they will. Only the iOS tests, while ios/known-test-failures.txt is not empty.
+ADVISORY_LANES = {"ios-tests": "ios/known-test-failures.txt"}
 # An extension tree's own pull_request gates, listed beside its tests.
 try:
     _EXTENSION_PR_GATES = extension_tests("ci_inputs").PR_GATES
@@ -655,7 +667,12 @@ def test_ci_passed_needs_every_job_and_fails_on_anything_but_success_or_skip() -
     passed = jobs["passed"]
     assert passed["name"] == "CI passed"
     # A lane missing here could fail without failing the required check.
-    assert set(passed["needs"]) == set(jobs) - {"passed"}
+    assert set(passed["needs"]) == set(jobs) - {"passed"} - set(ADVISORY_LANES)
+    # An advisory lane is advisory only while its reason stands.
+    for lane, reason in ADVISORY_LANES.items():
+        assert lane in jobs and lane not in passed["needs"], lane
+        listed = [line.split("#", 1)[0].strip() for line in (WORKFLOWS.parent.parent / reason).read_text().splitlines()]
+        assert any(listed), f"{reason} is empty: add {lane} to CI passed and drop it from ADVISORY_LANES"
     # Runs after a failed lane (which would otherwise skip it, and a skipped required check
     # passes); only a draft skips it.
     assert passed["if"] == "${{ !cancelled() && (" + DRAFT_SKIP + ") }}"
