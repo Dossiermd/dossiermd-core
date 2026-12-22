@@ -45,6 +45,7 @@ from app.security.boundary import open_family_cipher
 from app.security.locks import acquire_family_crypto_lock
 from app.security.principal import Principal
 from app.services.archive_import import UnsupportedArchive, record_archive_import
+from app.services.blob_mutation import stage_blob
 from app.services.blobstore import BACKEND_DB, BlobNotFound, blob_store_for, get_blob_store, new_ref
 from app.services.cost_admission import family_kdf_engine, thread_work_to_completion
 from app.services.feature_flags import (
@@ -315,8 +316,7 @@ async def store_artifact(
     job.storage_backend = store.backend
     if store.backend != BACKEND_DB:
         ref = new_ref(job.family_id, suffix=suffix)
-        job.artifact_ref = ref
-        await store.put(ref, sealed)
+        job.artifact_ref = await stage_blob(session, store=store, ref=ref, data=sealed)
         job.artifact_bytes = None
     else:
         job.artifact_bytes = sealed

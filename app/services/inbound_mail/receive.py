@@ -50,7 +50,7 @@ from app.services.inbound_mail.constants import (
     PENDING_CAP_PER_ADDRESS,
     PENDING_CAP_PER_FAMILY,
 )
-from app.services.inbound_mail.storage import delete_blob_ref, put_raw
+from app.services.inbound_mail.storage import put_raw
 from app.services.ratelimit import rate_limit
 
 logger = logging.getLogger("mm.inbound_mail")
@@ -128,27 +128,6 @@ async def _owner_accepts(session: AsyncSession, target: _Target, via: InboundVia
     )
 
 
-async def _cleanup_uncertain_commit(ref: str | None) -> None:
-    """Delete only after an independent read proves no committed row references the blob."""
-    if not ref:
-        return
-    import app.db as _db
-
-    try:
-        async with asyncio.timeout(_COMMIT_CHECK_TIMEOUT_S):
-            async with _db.SessionLocal() as fresh:
-                referenced = await fresh.scalar(
-                    select(InboundMessage.id).where(InboundMessage.raw_storage_ref == ref).limit(1)
-                )
-    except (Exception, asyncio.CancelledError):
-        # A lost acknowledgement is not proof of rollback. Keep ciphertext on an
-        # unavailable/uncertain outcome rather than break a committed Inbox item.
-        logger.warning("could not establish inbound-mail commit outcome; blob kept")
-        return
-    if referenced is None:
-        await delete_blob_ref(ref)
-
-
 def _subject_indicates_private(raw: bytes) -> bool:
     """Conservatively detect ``#private`` or undecodable RFC2047 subjects at keyless receive."""
     from email.header import decode_header
@@ -201,8 +180,6 @@ async def _store(
         expires_at=now + datetime.timedelta(days=EXPIRY_DAYS),
     )
     session.add(msg)
-    stored_ref = None
-    commit_started = False
     try:
         await session.flush()  # the unique constraint arbitrates concurrent deliveries
         principal = INBOUND_PRINCIPAL
@@ -250,8 +227,7 @@ async def _store(
                         compress_blob(raw), context=msg.aad_context("raw_ciphertext")
                     )
                 )
-        await put_raw(msg, ciphertext)
-        stored_ref = msg.raw_storage_ref
+        await put_raw(session, msg, ciphertext)
         await ai_queue.enqueue_ai_job(
             session,
             family_id=target.family_id,
@@ -267,7 +243,6 @@ async def _store(
             resource=str(msg.id),
             reason=via.value,
         )
-        commit_started = True
         commit = asyncio.create_task(session.commit())
         try:
             await asyncio.shield(commit)
@@ -276,17 +251,7 @@ async def _store(
             await commit
             raise
     except BaseException as exc:
-        # Capture before rollback expires ORM state; includes put/queue/audit/commit
-        # failures and cancellation, not just a duplicate IntegrityError.
-        if not commit_started:
-            stored_ref = msg.raw_storage_ref
-        try:
-            await session.rollback()
-        finally:
-            if commit_started:
-                await _cleanup_uncertain_commit(stored_ref)
-            else:
-                await delete_blob_ref(stored_ref)
+        await session.rollback()
         if isinstance(exc, IntegrityError):
             # Only a real winning delivery is a duplicate; other constraint failures
             # must reach the adapter so it can retry instead of acknowledging a loss.

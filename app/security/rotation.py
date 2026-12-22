@@ -123,7 +123,7 @@ from app.security.opaque import wrap_recovery_v4
 from app.security.principal import Principal
 from app.security.vault_grant import VaultKeyBundle
 from app.security.xwing import XWING_PK_LEN, xwing_keygen_derand
-from app.services.blob_mutation import defer_blob_delete, run_due_blob_deletes
+from app.services.blob_mutation import defer_blob_delete, run_due_blob_deletes, stage_blob
 from app.services.blobstore import BACKEND_DB, get_blob_store, new_ref
 from app.services.inbound_mail.addresses import InvalidTokenFrame, token_from_frame
 
@@ -427,8 +427,6 @@ async def _reencrypt_model(
     family_id: uuid.UUID,
     old: FamilyCipher,
     new: FamilyCipher,
-    *,
-    new_refs: list[str],
 ) -> int:
     """Re-encrypt one model's ciphertext columns old→new. Reads via a column select
     (never touches deferred attributes on a loaded instance, which would trigger a
@@ -443,7 +441,8 @@ async def _reencrypt_model(
     re-encrypted, and WRITTEN TO A NEW ref (never overwriting the old — fs writes aren't
     transactional, so a rollback must leave the old bytes intact). The row's ref column is
     swapped to the new ref; the old file is queued for deletion in the same transaction
-    (``defer_blob_delete``), and the new ref in ``new_refs`` so a failed rotation can clean it up.
+    (``defer_blob_delete``), and a rotation that fails leaves the new one to the worker
+    (``stage_blob``).
     """
     store = get_blob_store()
     # Build the select: id, then each field's ciphertext column, plus backend+ref columns
@@ -524,14 +523,14 @@ async def _reencrypt_model(
                         plaintext = decrypt_with_file_dek(
                             old_file_dek, raw_ct, family_id=str(family_id), doc_id=rid
                         )
-                        fresh_ref = new_ref(family_id)
-                        await store.put(
-                            fresh_ref,
-                            encrypt_with_file_dek(
+                        fresh_ref = await stage_blob(
+                            session,
+                            store=store,
+                            ref=new_ref(family_id),
+                            data=encrypt_with_file_dek(
                                 fresh_file_dek, plaintext, family_id=str(family_id), doc_id=rid
                             ),
                         )
-                        new_refs.append(fresh_ref)
                         defer_blob_delete(session, backend=row[backend_idx], ref=old_ref)
                         values[f.ref_col] = fresh_ref
                         changed += 1
@@ -553,12 +552,14 @@ async def _reencrypt_model(
                         continue
                     raw_blob = await store.get(old_ref)
                     plaintext = old.decrypt(raw_blob, context=aad)
-                    fresh_ref = new_ref(family_id)
-                    await store.put(
-                        fresh_ref,
-                        new.encrypt(plaintext, context=aad, private=_is_private_slot(raw_blob)),
+                    fresh_ref = await stage_blob(
+                        session,
+                        store=store,
+                        ref=new_ref(family_id),
+                        data=new.encrypt(
+                            plaintext, context=aad, private=_is_private_slot(raw_blob)
+                        ),
                     )
-                    new_refs.append(fresh_ref)
                     defer_blob_delete(session, backend=row[backend_idx], ref=old_ref)
                     values[f.ref_col] = fresh_ref
                     changed += 1
@@ -682,8 +683,8 @@ async def rotate_family_dek(
     re-encrypted to NEW blob-store refs (the old bytes are left untouched until commit).
     The superseded OLD files — ciphertext under the now-retired DEK — are queued for deletion
     in this transaction. The worker deletes them after the commit; a caller that wants them
-    gone at once calls :func:`purge_rotation_blobs` then. On a
-    rollback the new refs are best-effort cleaned up here and the old blobs remain valid.
+    gone at once calls :func:`purge_rotation_blobs` then. After a
+    rollback the old files are still in place, and the worker deletes the new ones.
     """
     # Blocking acquisition uses the configured bounded DB lock timeout.
     try:
@@ -750,37 +751,28 @@ async def rotate_family_dek(
 
         try:
             fields_reencrypted = 0
-            new_refs: list[str] = []  # NEW blob refs written — cleaned up here if rotation aborts
-            try:
-                async with open_family_cipher(
-                    session,
-                    family_id,
-                    principal,
-                    reason="rotate family DEK (re-encrypt all fields)",
-                ) as old_cipher:
-                    for spec in ENCRYPTED_MODELS:
-                        if spec.model.__tablename__ not in existing:
-                            continue  # unmigrated table / no pgvector
-                        fields_reencrypted += await _reencrypt_model(
-                            session,
-                            spec,
-                            family_id,
-                            old_cipher,
-                            new_cipher,
-                            new_refs=new_refs,
-                        )
-                    fields_reencrypted += await _rewrap_shared_ceks(
-                        session, family_id, old_cipher, new_cipher
+            async with open_family_cipher(
+                session,
+                family_id,
+                principal,
+                reason="rotate family DEK (re-encrypt all fields)",
+            ) as old_cipher:
+                for spec in ENCRYPTED_MODELS:
+                    if spec.model.__tablename__ not in existing:
+                        continue  # unmigrated table / no pgvector
+                    fields_reencrypted += await _reencrypt_model(
+                        session,
+                        spec,
+                        family_id,
+                        old_cipher,
+                        new_cipher,
                     )
-                    chunks_dropped = await _drop_rag_chunks(session, family_id, existing)
-                    if "export_jobs" in existing:
-                        await _retire_export_artifacts(session, family_id)
-            except BaseException:
-                # Rotation aborted → the DB will roll back to the old refs. Best-effort delete the
-                # new-DEK blobs we already wrote so they don't linger as orphans (they're
-                # undecryptable garbage once the new DEK is discarded).
-                await _delete_blob_refs(new_refs)
-                raise
+                fields_reencrypted += await _rewrap_shared_ceks(
+                    session, family_id, old_cipher, new_cipher
+                )
+                chunks_dropped = await _drop_rag_chunks(session, family_id, existing)
+                if "export_jobs" in existing:
+                    await _retire_export_artifacts(session, family_id)
 
             old_version = key_row.key_version or 0
             new_version = old_version + 1
@@ -819,19 +811,6 @@ async def rotate_family_dek(
             new_cipher.close()
             leases = session.info.get(_LEASES, [])
             leases[:] = [cipher for cipher in leases if cipher is not new_cipher]
-
-
-async def _delete_blob_refs(refs: list[str]) -> None:
-    """Best-effort delete of the new files an aborted rotation wrote. Failures are swallowed:
-    their key is discarded, so nothing can read them."""
-    if not refs:
-        return
-    store = get_blob_store()
-    for ref in refs:
-        try:
-            await store.delete(ref)
-        except Exception:  # noqa: BLE001, S110 - best-effort cleanup, must not raise
-            pass
 
 
 async def purge_rotation_blobs(session: AsyncSession) -> int:
@@ -1069,36 +1048,30 @@ async def rotate_tno_family_keys(
 
     try:
         fields_reencrypted = 0
-        new_refs: list[str] = []
-        try:
-            async with open_family_cipher(
-                session,
-                family_id,
-                principal,
-                reason="rotate TNO family keys (re-encrypt all fields)",
-            ) as old_cipher:
-                if not old_cipher.has_private_key:
-                    raise PrivateSlotUnavailableError(
-                        "full vault unlock (DK_Standard + DK_Private) is required for TNO rotation"
-                    )
-                for spec in ENCRYPTED_MODELS:
-                    if spec.model.__tablename__ not in existing:
-                        continue
-                    fields_reencrypted += await _reencrypt_model(
-                        session,
-                        spec,
-                        family_id,
-                        old_cipher,
-                        new_cipher,
-                        new_refs=new_refs,
-                    )
-                fields_reencrypted += await _rewrap_shared_ceks(
-                    session, family_id, old_cipher, new_cipher
+        async with open_family_cipher(
+            session,
+            family_id,
+            principal,
+            reason="rotate TNO family keys (re-encrypt all fields)",
+        ) as old_cipher:
+            if not old_cipher.has_private_key:
+                raise PrivateSlotUnavailableError(
+                    "full vault unlock (DK_Standard + DK_Private) is required for TNO rotation"
                 )
-                chunks_dropped = await _drop_rag_chunks(session, family_id, existing)
-        except BaseException:
-            await _delete_blob_refs(new_refs)
-            raise
+            for spec in ENCRYPTED_MODELS:
+                if spec.model.__tablename__ not in existing:
+                    continue
+                fields_reencrypted += await _reencrypt_model(
+                    session,
+                    spec,
+                    family_id,
+                    old_cipher,
+                    new_cipher,
+                )
+            fields_reencrypted += await _rewrap_shared_ceks(
+                session, family_id, old_cipher, new_cipher
+            )
+            chunks_dropped = await _drop_rag_chunks(session, family_id, existing)
 
         now = datetime.now(UTC)
 
