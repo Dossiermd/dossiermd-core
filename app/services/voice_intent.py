@@ -347,19 +347,34 @@ def _read_decimal_tail(tokens: list[str], j: int, value: float) -> tuple[float, 
         if digits:
             value = float(f"{int(value)}.{digits}")
             j = k
-    if (
-        j + 2 < n
-        and tokens[j] == "and"
-        and tokens[j + 1] in ("a", "one")
-        and tokens[j + 2] == "half"
-    ):
-        value += 0.5
+    part = _mixed_part_at(tokens, j)
+    if part is not None:
+        value += part
         j += 3
     return value, j
 
 
+_MIXED_PARTS = {"half": 0.5, "quarter": 0.25}
+
+
+def _mixed_part_at(tokens: list[str], j: int) -> float | None:
+    """The "and a half" / "and a quarter" that completes a spoken number at ``tokens[j]``."""
+    if j + 2 < len(tokens) and tokens[j] == "and" and tokens[j + 1] in ("a", "one"):
+        return _MIXED_PARTS.get(tokens[j + 2])
+    return None
+
+
 class _SpokenHalf(str):
     """A numeric half from speech, preserving provenance through token-list slicing."""
+
+
+class _SpokenMixed(str):
+    """A mixed number spoken as words ("one and a half"), so a dose factor needs no unit or
+    count after it, unlike a typed decimal ("1.5 metformin" stays an unknown amount)."""
+
+
+def _mixed_token(text: str, tokens: list[str], at: int) -> str:
+    return _SpokenMixed(text) if _mixed_part_at(tokens, at) is not None else text
 
 
 def _numbers_to_digits(tokens: list[str]) -> list[str]:
@@ -390,15 +405,17 @@ def _numbers_to_digits(tokens: list[str]) -> list[str]:
                 value, j = value * 1000, j + 1
             elif j < n and tokens[j] == "hundred":
                 value, j = value * 100, j + 1
+            tail_at = j
             value, j = _read_decimal_tail(tokens, j, value)
-            out.append(_fmt(value))
+            out.append(_mixed_token(_fmt(value), tokens, tail_at))
             i = j
             continue
         read = _read_words(tokens, i)
         if read is not None:
             value, j = read
+            tail_at = j
             value, j = _read_decimal_tail(tokens, j, value)
-            out.append(_fmt(value))
+            out.append(_mixed_token(_fmt(value), tokens, tail_at))
             i = j
             continue
         out.append(t)
@@ -641,6 +658,7 @@ class IntakeQuantity:
     amount: float | None = None
     unit: str | None = None
     count: int | None = None
+    factor: float | None = None  # a mixed number of doses: "one and a half", "1,5 tablets"
 
 
 FRACTIONS: tuple[float, ...] = (0.25, 1 / 3, 0.5, 2 / 3, 0.75)
@@ -653,10 +671,30 @@ FRACTION_LABELS: dict[float, str] = {
 }
 _COUNT_UNITS = {"tablet", "tablets", "tab", "tabs", "capsule", "capsules", "pill", "pills"}
 _FRACTION_WORDS = {"half", "quarter", "quarters", "third", "thirds"}
+# dose_unit values (as _DOSE_UNITS normalises them) that state a dose per tablet or capsule.
+_PER_ITEM_UNITS = {"tablets", "capsules", "pills"}
+# Words that make "one and a half" a duration or a clock time, not a dose factor.
+_TIME_TAIL_WORDS = {
+    "hour", "hours", "hr", "hrs", "min", "mins", "minute", "minutes", "sec", "secs", "second",
+    "seconds", "day", "days", "week", "weeks", "month", "months", "year", "years", "ago", "past",
+    "to", "after", "before", "o'clock",
+}  # fmt: skip
+
+
+def _dose_factor(q: IntakeQuantity, dose_unit: str | None) -> float | None:
+    """How many usual doses the intake is, or None when the quantity is not a dose factor."""
+    if q.fraction is not None:
+        return (q.count or 1) * q.fraction
+    if q.factor is not None:
+        return q.factor
+    if q.count is not None and dose_unit in _PER_ITEM_UNITS:
+        return float(q.count)  # "two tablets" of a dose stated per tablet
+    return None
 
 
 def intake_dose_text(q: IntakeQuantity, dose: float | None, dose_unit: str | None) -> str | None:
-    """Actual dose text; a count scales fractions, while whole-item counts keep the usual dose."""
+    """Actual dose text. A factor scales the usual dose; a whole-item count only does so when
+    the dose is stated per tablet or capsule, otherwise the usual dose stands."""
     if q.amount is not None:
         unit = f" {q.unit}" if q.unit else ""
         amount = _fmt(round(_finite(q.amount), 2))
@@ -672,14 +710,15 @@ def intake_dose_text(q: IntakeQuantity, dose: float | None, dose_unit: str | Non
                 f"{_fmt(round(_finite(q.amount * q.fraction), 2))}{unit} ({word} of {amount}{unit})"
             )
         return f"{amount}{unit}"
-    if q.fraction is None:
+    factor = _dose_factor(q, dose_unit)
+    if factor is None or math.isclose(factor, 1):
         return None
-    factor = (q.count or 1) * q.fraction
-    if math.isclose(factor, 1):
-        return None
-    label = FRACTION_LABELS[q.fraction]
-    if q.count is not None:
-        label = f"{q.count} × {label}"
+    if q.fraction is not None:
+        label = FRACTION_LABELS[q.fraction]
+        if q.count is not None:
+            label = f"{q.count} × {label}"
+    else:
+        label = f"{_fmt(round(_finite(factor), 2))} × dose"
     if dose is None:
         return label
     unit = f" {dose_unit}" if dose_unit else ""
@@ -687,8 +726,9 @@ def intake_dose_text(q: IntakeQuantity, dose: float | None, dose_unit: str | Non
 
 
 def intake_summary_suffix(q: IntakeQuantity) -> str:
-    """The shared grammar/LLM summary of a fractional intake."""
-    text = intake_dose_text(q, None, None) if q.fraction is not None else None
+    """The shared grammar/LLM summary of a dose-factor intake."""
+    has_factor = q.fraction is not None or q.factor is not None
+    text = intake_dose_text(q, None, None) if has_factor else None
     return f" · {text}" if text else ""
 
 
@@ -726,6 +766,24 @@ def read_intake_quantity(tokens: list[str], *, consumed: set[int] | None = None)
         ):
             q.amount, q.unit = float(t), _DOSE_UNITS[nxt]
             break
+    # A mixed number is the whole quantity: "one and a half metformin" (spoken, so marked by
+    # _numbers_to_digits) or a typed "1,5 tablets" before a count unit. Not a duration ("two
+    # and a half hours") or an absolute amount ("one and a half mg"), which keep their readings.
+    for i, t in enumerate(words):
+        nxt = words[i + 1] if i + 1 < len(words) else ""
+        if isinstance(t, _SpokenMixed) and (
+            nxt in _COUNT_UNITS or (nxt not in _DOSE_UNITS and nxt not in _TIME_TAIL_WORDS)
+        ):
+            q.factor = float(t)
+            return q
+        if (
+            _is_num(t)
+            and not isinstance(t, _SpokenHalf)
+            and nxt in _COUNT_UNITS
+            and not float(t).is_integer()
+        ):
+            q.factor = float(t)
+            return q
     fraction_tokens: set[int] = set()
     for i, t in enumerate(words):
         nxt = words[i + 1] if i + 1 < len(words) else ""
@@ -1148,8 +1206,9 @@ def _dose_action(tokens: list[str], ctx: _Ctx) -> ParsedIntent | None:
     """Ad-hoc dose: insulin (by word or brand), "<n> <unit> of <name>", "<name> <n> <unit>",
     or a counted known product ("took two paracetamol"). A name that IS a tracked regimen item
     returns None so the intake path logs a proper, adherence-counting SupplementIntake."""
-    if read_intake_quantity(tokens, consumed=set()).fraction is not None:
-        return None  # Fractions belong to the intake path, including NEW regimen items.
+    quantity = read_intake_quantity(tokens, consumed=set())
+    if quantity.fraction is not None or quantity.factor is not None:
+        return None  # Fractions and dose factors belong to the intake path, incl. NEW items.
     nums = _numbers(tokens)
     brand = next((t for t in tokens if t in _INSULIN_BRANDS), None)
     if brand or "insulin" in tokens:

@@ -17,6 +17,7 @@ from app.services.voice_intent import (
     IntakeQuantity,
     SupplementVocab,
     intake_dose_text,
+    intake_summary_suffix,
     parse_intent,
     read_intake_quantity,
     tokens_for,
@@ -1430,6 +1431,39 @@ def test_both_in_a_coordination_is_not_an_intake_count():
 )
 def test_intake_dose_text_count_of_fractions(count, dose, unit, want):
     assert intake_dose_text(IntakeQuantity(fraction=0.5, count=count), dose, unit) == want
+
+
+def test_read_intake_quantity_mixed_numbers_and_counts():
+    # A mixed number is a dose factor: spoken ("one and a half"), or typed before a count unit.
+    for text, factor, want in [
+        ("took one and a half metformin", 1.5, "750 mg (1.5 × dose)"),
+        ("took two and a quarter metformin", 2.25, "1125 mg (2.25 × dose)"),
+        ("took 1,5 tablets of vitamin d", 1.5, "750 mg (1.5 × dose)"),
+        ("took 1.5 tablets of vitamin d", 1.5, "750 mg (1.5 × dose)"),
+    ]:
+        q = read_intake_quantity(tokens_for(text))
+        assert (q.factor, q.fraction, q.amount, q.count) == (factor, None, None, None), text
+        assert intake_dose_text(q, 500, "mg") == want, text
+
+    # A whole count is a factor only when the usual dose is stated per tablet or capsule.
+    q = read_intake_quantity(tokens_for("took two tablets of vitamin d"))
+    assert (q.count, q.factor) == (2, None)
+    assert intake_dose_text(q, 1, "tablets") == "2 tablets (2 × dose)"
+    assert intake_dose_text(q, 500, "mg") is None
+
+    # Near-misses keep their own readings and never become a dose factor.
+    q = read_intake_quantity(tokens_for("took one and a half mg of metformin"))
+    assert (q.factor, q.fraction, q.amount, q.unit) == (None, None, 1.5, "mg")
+    q = read_intake_quantity(tokens_for("took two and a half hours ago"))
+    assert (q.factor, q.fraction) == (None, None)
+    q = read_intake_quantity(tokens_for("took 1.5 metformin"))
+    assert (q.factor, q.fraction, q.amount) == (None, None, None)
+
+    # With no regimen dose the summary still says what the factor is.
+    q = read_intake_quantity(tokens_for("took one and a half metformin"))
+    assert intake_summary_suffix(q) == " · 1.5 × dose"
+    r = parse_intent("took one and a half metformin", supplements=_vocab("Metformin"))
+    assert r.kind == "supplement" and r.intake_quantity.factor == 1.5
 
 
 @pytest.mark.asyncio
