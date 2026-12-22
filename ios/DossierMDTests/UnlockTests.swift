@@ -415,6 +415,8 @@ final class UnlockTests: XCTestCase {
         try await unlock()
         guard case .LoggedIn(let session) = vm.auth else { return XCTFail("initial unlock failed") }
         XCTAssertFalse(vm.locked)
+        // The live unlock also saves an offline copy in the background, which reads /me once more.
+        try await waitUntil { RecoveryURLProtocol.count("/me") == 2 }
         vm.setLockTimeout(0)
         vm.onAppBackgrounded()
         vm.setLockTimeout(1)

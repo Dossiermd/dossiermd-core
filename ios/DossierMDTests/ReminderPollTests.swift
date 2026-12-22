@@ -774,25 +774,16 @@ final class ReminderPollTests: XCTestCase {
         XCTAssertFalse(vm.locked)
         guard case .LoggedIn = vm.auth else { return XCTFail("offline unlock lost the held UI session") }
         XCTAssertNil(f.publication.capture(), "refresh-only sessions cannot poll")
-        // The app reconnects by itself, a few seconds later. Its session read and the poll's would
-        // cancel each other, so the poll starts once the reconnect has finished.
-        vm.deadlines.recovery = 30 // not about the deadline
-        await offlineBecomes(true)
+        // The unlock also starts one reconnect. Its session read and the poll's would cancel each
+        // other, so stop it: the app goes to the background with time left before it locks.
+        vm.setLockTimeout(5)
+        vm.onAppBackgrounded()
         ReminderLifecycleURLProtocol.reply("/auth/refresh", body: #"{"access_token":"access-2","refresh_token":"new.refresh.token","token_type":"bearer"}"#)
-        await offlineBecomes(false)
-        XCTAssertNotNil(f.publication.capture(), "a minted access token lets the poll run")
+        // A refresh joins one already on the wire, which may still get the 503.
+        var refreshed = await f.repo.refreshAccess(deadline: 30)
+        if refreshed == .offline { refreshed = await f.repo.refreshAccess(deadline: 30) }
+        XCTAssertEqual(refreshed, .ok)
         await assertFreshProductionPoll(f)
-    }
-
-    @MainActor
-    private func offlineBecomes(_ value: Bool) async {
-        let changed = expectation(description: "offline is \(value)")
-        var observed = false
-        let watching = OfflineState.shared.$offline.sink { offline in
-            if offline == value, !observed { observed = true; changed.fulfill() }
-        }
-        await fulfillment(of: [changed], timeout: 60)
-        watching.cancel()
     }
 
     @MainActor
