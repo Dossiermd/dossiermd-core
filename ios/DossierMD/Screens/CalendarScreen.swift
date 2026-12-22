@@ -417,7 +417,7 @@ struct EventAgenda<HeaderAction: View, TopContent: View>: View {
             if let topContent, let ev = events.value, let mem = members.value {
                 topContent(ev, mem, hidePast, { openDetail($0) }, monthRead(monthIdentity))
             }
-            ListState(state: events, empty: emptyText) { all in
+            ListState(state: events, empty: emptyText, onRetry: { refresh += 1 }) { all in
                 let list = all.filter(filter)
                 if list.isEmpty {
                     MutedText(emptyText)

@@ -42,7 +42,7 @@ from app.schemas import (
 )
 from app.schemas.read_budgets import HISTORY_RESPONSES
 from app.security.boundary import open_family_cipher
-from app.security.locks import acquire_family_crypto_lock
+from app.security.locks import FamilyBusy, acquire_family_crypto_lock, lock_clash_as
 from app.services.feature_flags import PolicyAction
 from app.services.history_pages import (
     CURSOR_MAX_CHARS,
@@ -287,21 +287,26 @@ async def delete_insurance_policy(
     session: AsyncSession = Depends(get_session),
     redis=Depends(get_redis),
 ) -> None:
-    # Without this family's keys a stored row is never deleted (428 ``vault_locked``).
-    await require_keys_to_replace(session, family_id)
-    policy = await session.get(InsurancePolicy, policy_id)
-    if policy is None or policy.family_id != family_id:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "insurance policy not found")
-    await session.delete(policy)
-    await record_audit(
-        session,
-        actor_type=ActorType.user,
-        actor_id=str(current.user.id),
-        action=AuditAction.insurance_delete,
-        family_id=family_id,
-        resource=str(policy_id),
-    )
-    await session.commit()
+    async with lock_clash_as(session, FamilyBusy()):
+        # Filing an email holds this lock while it locks claims, expenses and the policy or claim
+        # they reference. A DELETE locks its own row and then, by ON DELETE SET NULL, the rows
+        # that reference it, in the other order: without this lock the two can deadlock.
+        await acquire_family_crypto_lock(session, family_id, blocking=True)
+        # Without this family's keys a stored row is never deleted (428 ``vault_locked``).
+        await require_keys_to_replace(session, family_id)
+        policy = await session.get(InsurancePolicy, policy_id)
+        if policy is None or policy.family_id != family_id:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "insurance policy not found")
+        await session.delete(policy)
+        await record_audit(
+            session,
+            actor_type=ActorType.user,
+            actor_id=str(current.user.id),
+            action=AuditAction.insurance_delete,
+            family_id=family_id,
+            resource=str(policy_id),
+        )
+        await session.commit()
     await publish_change(redis, family_id, "insurance")
 
 
@@ -484,21 +489,24 @@ async def delete_insurance_claim(
     session: AsyncSession = Depends(get_session),
     redis=Depends(get_redis),
 ) -> None:
-    # Without this family's keys a stored row is never deleted (428 ``vault_locked``).
-    await require_keys_to_replace(session, family_id)
-    claim = await session.get(InsuranceClaim, claim_id)
-    if claim is None or claim.family_id != family_id:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "insurance claim not found")
-    await session.delete(claim)
-    await record_audit(
-        session,
-        actor_type=ActorType.user,
-        actor_id=str(current.user.id),
-        action=AuditAction.insurance_claim_delete,
-        family_id=family_id,
-        resource=str(claim_id),
-    )
-    await session.commit()
+    async with lock_clash_as(session, FamilyBusy()):
+        # The same lock as filing an email: see delete_insurance_policy.
+        await acquire_family_crypto_lock(session, family_id, blocking=True)
+        # Without this family's keys a stored row is never deleted (428 ``vault_locked``).
+        await require_keys_to_replace(session, family_id)
+        claim = await session.get(InsuranceClaim, claim_id)
+        if claim is None or claim.family_id != family_id:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "insurance claim not found")
+        await session.delete(claim)
+        await record_audit(
+            session,
+            actor_type=ActorType.user,
+            actor_id=str(current.user.id),
+            action=AuditAction.insurance_claim_delete,
+            family_id=family_id,
+            resource=str(claim_id),
+        )
+        await session.commit()
     await publish_change(redis, family_id, "insurance-claims")
 
 
@@ -678,19 +686,22 @@ async def delete_medical_expense(
     session: AsyncSession = Depends(get_session),
     redis=Depends(get_redis),
 ) -> None:
-    # Without this family's keys a stored row is never deleted (428 ``vault_locked``).
-    await require_keys_to_replace(session, family_id)
-    expense = await session.get(MedicalExpense, expense_id)
-    if expense is None or expense.family_id != family_id:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "medical expense not found")
-    await session.delete(expense)
-    await record_audit(
-        session,
-        actor_type=ActorType.user,
-        actor_id=str(current.user.id),
-        action=AuditAction.medical_expense_delete,
-        family_id=family_id,
-        resource=str(expense_id),
-    )
-    await session.commit()
+    async with lock_clash_as(session, FamilyBusy()):
+        # The same lock as filing an email: see delete_insurance_policy.
+        await acquire_family_crypto_lock(session, family_id, blocking=True)
+        # Without this family's keys a stored row is never deleted (428 ``vault_locked``).
+        await require_keys_to_replace(session, family_id)
+        expense = await session.get(MedicalExpense, expense_id)
+        if expense is None or expense.family_id != family_id:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "medical expense not found")
+        await session.delete(expense)
+        await record_audit(
+            session,
+            actor_type=ActorType.user,
+            actor_id=str(current.user.id),
+            action=AuditAction.medical_expense_delete,
+            family_id=family_id,
+            resource=str(expense_id),
+        )
+        await session.commit()
     await publish_change(redis, family_id, "medical-expenses")
