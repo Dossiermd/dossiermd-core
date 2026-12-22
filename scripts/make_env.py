@@ -291,7 +291,9 @@ def main(argv: list[str] | None = None, *, interactive: bool | None = None) -> i
         "Next:\n"
         "  docker compose build\n"
         "  docker compose up -d --wait\n"
-        f"  docker compose exec {owner}"
+        f"  docker compose exec {owner}\n"
+        f"The operator console is at https://{answers.admin_host}:7402, and only this server can\n"
+        "open it until you choose who else can: see the guide Create an operator account."
     )
     return 0
 

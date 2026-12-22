@@ -284,9 +284,10 @@ final class MainViewModel: ObservableObject {
     private var reminderLifecycleEpoch: UInt64 = 0
     private var reminderTeardown: ReminderRetirement?
 
-    private func beginReminderTeardown() {
+    /// [locking]: the app lock, not the end of the session (see ReminderPublication.retire).
+    private func beginReminderTeardown(locking: Bool = false) {
         reminderLifecycleEpoch &+= 1
-        reminderTeardown = Reminders.beginTeardown(repo.tokens)
+        reminderTeardown = Reminders.beginTeardown(repo.tokens, keepingNeutralDoses: locking)
     }
 
     /// A synchronous lock/ending hook starts retirement; only this join proves it completed.
@@ -793,7 +794,7 @@ final class MainViewModel: ObservableObject {
         if case .locked = credentials {
             // A prior process may have died before replacing its rich shade. No usable lease
             // exists here, so clear through the sole retirement owner before adopting the lock.
-            beginReminderTeardown()
+            beginReminderTeardown(locking: true)
             let epoch = reminderLifecycleEpoch
             await awaitReminderTeardown()
             guard !Task.isCancelled, epoch == reminderLifecycleEpoch,
@@ -1817,7 +1818,7 @@ final class MainViewModel: ObservableObject {
         unlockLifecycle.lock()
         pauseLeaveRecovery()
         stopRecovery()
-        beginReminderTeardown()
+        beginReminderTeardown(locking: true)
         repo.tokens.clearMemory()
         unlocking = false // start each lock from a clean state so the prompt/button work
         pinError = nil
@@ -2865,7 +2866,7 @@ final class MainViewModel: ObservableObject {
                 if Task.isCancelled { return }
                 if healthSyncHasFigure(r) {
                     syncMessage = "Synced \(healthSyncFigure(r)) from Apple Health."
-                } else if r.incremental {
+                } else if r.incremental || r.sleepFound {
                     syncMessage = "Up to date — no new readings since your last sync."
                 } else {
                     syncMessage = "Apple Health has no data yet for the selected types. " +
@@ -2990,6 +2991,10 @@ func mimeType(for url: URL) -> String? {
 /// same clauses, same order, same "; ". iOS reports no submitted count or workout uploads.
 func healthSyncFigure(_ result: HealthSyncResult) -> String {
     let readings = "\(result.count) \(result.count == 1 ? "reading" : "readings")"
+    // A night is stored only as a sleep entry, so new nights are named beside the readings, or alone.
+    let nights = "\(result.sleepImported) \(result.sleepImported == 1 ? "sleep session" : "sleep sessions")"
+    let synced = result.sleepImported == 0 ? readings
+        : result.count == 0 ? nights : "\(readings) and \(nights)"
     var clauses: [String] = []
     if result.sleepFailed > 0 {
         clauses.append("\(result.sleepFailed) \(result.sleepFailed == 1 ? "sleep session" : "sleep sessions") did not upload")
@@ -2997,12 +3002,12 @@ func healthSyncFigure(_ result: HealthSyncResult) -> String {
     if result.skippedCloud > 0 {
         clauses.append("\(result.skippedCloud) skipped — a cloud connection supplies them")
     }
-    return clauses.isEmpty ? readings : "\(readings) (\(clauses.joined(separator: "; ")))"
+    return clauses.isEmpty ? synced : "\(synced) (\(clauses.joined(separator: "; ")))"
 }
 
 /// True when a sync has something for ``healthSyncFigure(_:)`` to report. Keyed on the reading
 /// count alone, a sync that stored nothing but lost a night said "Up to date". Twin of Android
 /// `healthSyncHasFigure`.
 func healthSyncHasFigure(_ result: HealthSyncResult) -> Bool {
-    result.count > 0 || result.sleepFailed > 0 || result.skippedCloud > 0
+    result.count > 0 || result.sleepImported > 0 || result.sleepFailed > 0 || result.skippedCloud > 0
 }

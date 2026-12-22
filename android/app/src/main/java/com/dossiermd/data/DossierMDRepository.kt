@@ -118,15 +118,18 @@ private fun legacyOfflineFeatureFlags(flags: Map<String, Boolean>): Map<String, 
  * device-side figure, so a partial import read as a complete one and the user had no reason to
  * re-run it.
  *
- * [sleepFailed] / [workoutsFailed] count the sleep sessions and workouts that did not upload — sent
- * one item at a time, so each fails on its own. A night already on the record (the server's 409)
- * is not a failure.
+ * [sleepImported] counts the nights this sync added. [sleepFailed] / [workoutsFailed] count the
+ * sleep sessions and workouts that did not upload — sent one item at a time, so each fails on its
+ * own. A night already on the record (the server's 409) is neither new nor a failure.
  */
 data class HealthSyncResult(
     val count: Int,
     val incremental: Boolean,
     val submitted: Int = count,
+    val sleepImported: Int = 0,
     val sleepFailed: Int = 0,
+    /** The health store held sleep in this window, whether or not any of it was new. */
+    val sleepFound: Boolean = false,
     val workoutsFailed: Int = 0,
     val skippedCloud: Int = 0,
     /** Readings left on the phone because replacing them needs the family's keys and this device
@@ -2633,6 +2636,14 @@ class DossierMDRepository(
         memberId: String,
         since: Instant,
         until: Instant,
+    ): CycleImportResult =
+        tokens.duringLogin { importCycleFromHealthConnectNow(familyId, memberId, since, until) }
+
+    private suspend fun importCycleFromHealthConnectNow(
+        familyId: String,
+        memberId: String,
+        since: Instant,
+        until: Instant,
     ): CycleImportResult {
         val days = health.readCycleDays(since, until)
         if (days.isEmpty()) return CycleImportResult(found = 0, imported = 0)
@@ -2686,7 +2697,10 @@ class DossierMDRepository(
     /** Clear all previously-synced Health Connect readings + reset the cursor, then sync
      *  afresh — so inflated/duplicated history (from before the de-dup fix) is replaced with
      *  correct de-duplicated daily totals. */
-    suspend fun resyncHealthFromScratch(session: Session): HealthSyncResult {
+    suspend fun resyncHealthFromScratch(session: Session): HealthSyncResult =
+        tokens.duringLogin { resyncHealthFromScratchNow(session) }
+
+    private suspend fun resyncHealthFromScratchNow(session: Session): HealthSyncResult {
         val memberId = session.selfMemberId ?: error("no personal record to sync into")
         // Scope the wipe to the registered Health Connect source so FILE imports (which also carry
         // source='health_app' but a different/absent source_id) are NOT destroyed by "Re-import".
@@ -2702,7 +2716,10 @@ class DossierMDRepository(
         return syncHealth(session)
     }
 
-    suspend fun syncHealth(session: Session): HealthSyncResult {
+    suspend fun syncHealth(session: Session): HealthSyncResult =
+        tokens.duringLogin { syncHealthNow(session) }
+
+    private suspend fun syncHealthNow(session: Session): HealthSyncResult {
         val memberId = session.selfMemberId ?: error("no personal record to sync into")
         val familyId = session.activeFamilyId
         val sourceId = ensureSource(familyId, memberId)
@@ -2816,13 +2833,26 @@ class DossierMDRepository(
         // alone — BACKFILL_LOOKBACK_DAYS behind it, a night that failed a week ago was never re-read.
         // So both loops count what did not upload, and any item a later sync could still send holds
         // the cursor (UNSENT, below).
+        var sleepImported = 0
         var sleepFailed = 0
         var workoutsFailed = 0
         var unsent = 0
         // Import sleep sessions with their stage segments (powers the hypnogram). Dedup by
         // night_of so re-syncs don't create duplicate health_app entries.
         val zone = java.time.ZoneId.systemDefault()
+        fun asleepMinutes(s: com.dossiermd.health.HcSleepSession): Double? = com.dossiermd.ui.deviceStageMinutes(SleepEntryOut(
+            id = "", member_id = memberId, night_of = "",
+            sleep_start = DateTimeFormatter.ISO_INSTANT.format(s.start),
+            sleep_end = DateTimeFormatter.ISO_INSTANT.format(s.end),
+            stages = s.stages.map {
+                SleepStage(it.stage, DateTimeFormatter.ISO_INSTANT.format(it.start), DateTimeFormatter.ISO_INSTANT.format(it.end))
+            },
+        ))
+        // The server keeps one entry per night, so of several sessions ending on one day the most
+        // sleep is offered first. A session without stages counts for half its length: a similar one
+        // with stages wins over it, a nap with stages does not.
         val sessions = health.readSleepSessions(since, until, grantedPermissions)
+            .sortedByDescending { asleepMinutes(it) ?: (java.time.Duration.between(it.start, it.end).seconds / 120.0) }
         if (sessions.isNotEmpty()) {
             // A failed duplicate check sends no night: read as "none on the server yet" it
             // re-POSTed every night in the window (a whole year on a first sync) as a burst of
@@ -2851,11 +2881,7 @@ class DossierMDRepository(
                 val stages = s.stages.map {
                     SleepStage(it.stage, DateTimeFormatter.ISO_INSTANT.format(it.start), DateTimeFormatter.ISO_INSTANT.format(it.end))
                 }.ifEmpty { null }
-                val asleep = com.dossiermd.ui.deviceStageMinutes(SleepEntryOut(
-                    id = "", member_id = memberId, night_of = night,
-                    sleep_start = DateTimeFormatter.ISO_INSTANT.format(s.start),
-                    sleep_end = DateTimeFormatter.ISO_INSTANT.format(s.end), stages = stages,
-                ))
+                val asleep = asleepMinutes(s)
                 val upload = uploadHealthItem {
                     api.createSleep(
                         familyId,
@@ -2874,10 +2900,12 @@ class DossierMDRepository(
                     )
                 }
                 when (upload) {
-                    HealthItemUpload.STORED -> existingNights += night
+                    HealthItemUpload.STORED -> { existingNights += night; sleepImported++ }
+                    HealthItemUpload.ALREADY_STORED -> existingNights += night
                     HealthItemUpload.SKIPPED_CLOUD -> skippedCloud++
                     HealthItemUpload.REFUSED -> sleepFailed++
-                    HealthItemUpload.UNSENT -> { sleepFailed++; unsent++ }
+                    // The next sync sends it. Another session of that night must not take its place now.
+                    HealthItemUpload.UNSENT -> { existingNights += night; sleepFailed++; unsent++ }
                 }
             }
         }
@@ -2947,7 +2975,7 @@ class DossierMDRepository(
                     )
                 }
                 when (upload) {
-                    HealthItemUpload.STORED -> existing += k
+                    HealthItemUpload.STORED, HealthItemUpload.ALREADY_STORED -> existing += k
                     HealthItemUpload.SKIPPED_CLOUD -> skippedCloud++
                     HealthItemUpload.REFUSED -> workoutsFailed++
                     HealthItemUpload.UNSENT -> { workoutsFailed++; unsent++ }
@@ -2956,13 +2984,23 @@ class DossierMDRepository(
         }
         // Only advance the cursor once we've actually imported something. An empty sync
         // must NOT pin the window to "now", or backfilled history (older timestamps) is
-        // never seen on later syncs.
+        // never seen on later syncs. Nights count: a phone that shares only sleep has no readings.
         // A successful batch commits every valid row; omitted rows are permanent validation
         // skips or validated duplicate merges (app/api/measurement.py), not transient failures.
         // Failed uploads throw; incomplete Health Connect reads, unsent sleep/workouts and
         // readings held for the family's keys keep the window open, so the cursor never moves
         // past data still eligible for retry.
-        if (measurements.isNotEmpty() && read.complete && unsent == 0 && heldForKeys == 0) {
+        if ((measurements.isNotEmpty() || sessions.isNotEmpty()) && read.complete && unsent == 0 && heldForKeys == 0) {
+            // Nights alone post no readings, and only the batch records the sync on the source. The
+            // nights are stored already, so a failure here only leaves "last synced" behind.
+            if (measurements.isEmpty()) {
+                try {
+                    upload(emptyList(), Network.BACKGROUND_WRITE_VALUE)
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                }
+            }
             tokens.setLastSync(DateTimeFormatter.ISO_INSTANT.format(until))
             // The cursor now covers this window, so a later run is incremental by definition and
             // the resume flag has done its job.
@@ -2972,7 +3010,9 @@ class DossierMDRepository(
             count = accepted,
             incremental = incremental,
             submitted = measurements.size - readingsSkippedCloud - heldForKeys,
+            sleepImported = sleepImported,
             sleepFailed = sleepFailed,
+            sleepFound = sessions.isNotEmpty(),
             workoutsFailed = workoutsFailed,
             skippedCloud = skippedCloud + readingsSkippedCloud,
             heldForKeys = heldForKeys,
@@ -2981,10 +3021,13 @@ class DossierMDRepository(
 
     /** How one Health Connect sleep session's or workout's POST ended. */
     private enum class HealthItemUpload {
-        /** On the server: created, or a 409 — the night was already on the record (the documented
-         *  case is a connector re-syncing a night the user typed in, app/api/sleep.py). A
-         *  cloud-precedence 409 is SKIPPED_CLOUD instead. */
+        /** Created on the server by this request. */
         STORED,
+
+        /** A 409: the night was already on the record (the documented case is a connector
+         *  re-syncing a night the user typed in, app/api/sleep.py), so nothing new was stored. A
+         *  cloud-precedence 409 is SKIPPED_CLOUD instead. */
+        ALREADY_STORED,
 
         /** A connected cloud account supplies this item for this period (409 cloud_precedence).
          *  Terminal for this attempt: neither failed nor unsent. */
@@ -2997,7 +3040,8 @@ class DossierMDRepository(
         REFUSED,
 
         /** It never got there — a transport failure, a 5xx, an appliance's or an expired session's
-         *  401/403, a timeout or a rate limit. A later sync could still send it. */
+         *  401/403, a timeout, a rate limit, or a 428 (this device holds no family keys right
+         *  now). A later sync could still send it. */
         UNSENT,
     }
 
@@ -3013,9 +3057,9 @@ class DossierMDRepository(
                     com.google.gson.JsonParser.parseString(e.response()?.errorBody()?.string())
                         .asJsonObject.getAsJsonObject("detail")?.get("code")?.asString == "cloud_precedence"
                 }.getOrDefault(false)
-                if (cloud) HealthItemUpload.SKIPPED_CLOUD else HealthItemUpload.STORED
+                if (cloud) HealthItemUpload.SKIPPED_CLOUD else HealthItemUpload.ALREADY_STORED
             }
-            401, 403, 408, 429 -> HealthItemUpload.UNSENT
+            401, 403, 408, 428, 429 -> HealthItemUpload.UNSENT
             in 400..499 -> HealthItemUpload.REFUSED
             else -> HealthItemUpload.UNSENT
         }
@@ -3100,6 +3144,15 @@ class DossierMDRepository(
         email: String,
         password: String,
         region: String?,
+    ): CgmSyncResult =
+        tokens.duringLogin { connectCgmNow(session, memberId, email, password, region) }
+
+    private suspend fun connectCgmNow(
+        session: Session,
+        memberId: String,
+        email: String,
+        password: String,
+        region: String?,
     ): CgmSyncResult {
         val store = cgmCreds ?: return CgmSyncResult(0, "CGM storage unavailable")
         val familyId = session.activeFamilyId
@@ -3134,7 +3187,10 @@ class DossierMDRepository(
 
     /** Pull new glucose since the watermark and push it. Swallows its own errors onto the stored
      *  status (called from the background worker + a manual "Sync now"), never throws. */
-    suspend fun syncCgm(session: Session): CgmSyncResult {
+    suspend fun syncCgm(session: Session): CgmSyncResult =
+        tokens.duringLogin { syncCgmNow(session) }
+
+    private suspend fun syncCgmNow(session: Session): CgmSyncResult {
         val store = cgmCreds ?: return CgmSyncResult(0, "CGM storage unavailable")
         val familyId = session.activeFamilyId
         val memberId = tokens.cgmMemberId() ?: return CgmSyncResult(0, "Not connected")
@@ -3192,6 +3248,14 @@ class DossierMDRepository(
         memberId: String,
         readings: List<GlucoseReading>,
         sourceApp: String?,
+    ): CgmSyncResult =
+        tokens.duringLogin { ingestBroadcastGlucoseNow(familyId, memberId, readings, sourceApp) }
+
+    private suspend fun ingestBroadcastGlucoseNow(
+        familyId: String,
+        memberId: String,
+        readings: List<GlucoseReading>,
+        sourceApp: String?,
     ): CgmSyncResult {
         if (readings.isEmpty()) return CgmSyncResult(0, null)
         return try {
@@ -3224,6 +3288,7 @@ class DossierMDRepository(
     private suspend fun ensureCgmSource(familyId: String, memberId: String): String {
         tokens.cgmSourceId()?.let { return it }
         val existing = runCatching { rawApi.healthSources(familyId, memberId) }
+            .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
             .getOrDefault(emptyList())
             .firstOrNull { it.kind == "device" && it.label == CGM_SOURCE_LABEL }
         val id = existing?.id ?: rawApi.registerHealthSource(
@@ -3254,7 +3319,10 @@ class DossierMDRepository(
     }
 
     /** Turn on screen-time sync for [memberId] and run an initial sync. Requires usage access. */
-    suspend fun enableScreenTime(session: Session, memberId: String): ScreenTimeSyncResult {
+    suspend fun enableScreenTime(session: Session, memberId: String): ScreenTimeSyncResult =
+        tokens.duringLogin { enableScreenTimeNow(session, memberId) }
+
+    private suspend fun enableScreenTimeNow(session: Session, memberId: String): ScreenTimeSyncResult {
         val ctx = appContext ?: return ScreenTimeSyncResult(0, "Screen time unavailable on this device")
         if (!ScreenTimeManager.hasUsageAccess(ctx)) {
             return ScreenTimeSyncResult(0, "Usage access isn't granted yet")
@@ -3271,7 +3339,10 @@ class DossierMDRepository(
 
     /** Read daily screen time and push it as `screen_time` measurements. Swallows its own errors
      *  onto the stored status (called from the worker + a manual "Sync now"), never throws. */
-    suspend fun syncScreenTime(session: Session): ScreenTimeSyncResult {
+    suspend fun syncScreenTime(session: Session): ScreenTimeSyncResult =
+        tokens.duringLogin { syncScreenTimeNow(session) }
+
+    private suspend fun syncScreenTimeNow(session: Session): ScreenTimeSyncResult {
         val ctx = appContext ?: return ScreenTimeSyncResult(0, "Screen time unavailable on this device")
         if (!ScreenTimeManager.hasUsageAccess(ctx)) {
             val m = "Usage access isn't granted — turn it on in Settings."

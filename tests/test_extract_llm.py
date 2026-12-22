@@ -105,6 +105,48 @@ def test_labs_merge_mirrors_measurements():
     assert by["ferritin"].confidence == LLM_ONLY_CONFIDENCE
 
 
+def test_second_reader_only_annotates_a_lab_range_or_flag():
+    """What only the second reader saw never becomes the row's range or flag, but it does stop
+    the review filling in a suggested range against the report."""
+    seen = _l("alt", 52.0, "U/L", ref_high=41.0, report_flag="high")
+    (row,) = merge_labs([_l("alt", 52.0, "U/L")], [seen])
+    assert (row.ref_high, row.report_flag, row.range_unread) == (None, None, True)
+    assert row.conflict == "second reader read range high 41 and marker high"
+
+    (row,) = merge_labs([seen], [_l("alt", 52.0, "U/L")])
+    assert (row.ref_high, row.report_flag, row.range_unread) == (41, "high", False)
+    assert row.conflict is None
+
+    (row,) = merge_labs([seen], [_l("alt", 52.0, "U/L", report_flag="abnormal")])
+    assert (row.range_unread, row.conflict) == (False, None)
+
+    (row,) = merge_labs([seen], [_l("alt", 52.0, "U/L", ref_high=40.0, report_flag="low")])
+    assert (row.ref_high, row.report_flag, row.range_unread) == (41, "high", True)
+    assert row.conflict == "second reader read range high 40 and marker low"
+
+
+def test_a_range_only_the_second_reader_saw_survives_a_disagreement_or_an_odd_bound():
+    regex = _l("alt", 52.0, "U/L")
+    (row,) = merge_labs([regex], [_l("alt", 62.0, "U/L", ref_high=41.0)])
+    assert (row.value, row.ref_high, row.range_unread) == (52, None, True)
+    assert row.conflict == "second reader read 62 U/L"
+
+    normal = _l("alt", 30.0, "U/L", ref_low=10, ref_high=40)
+    (row,) = merge_labs([normal], [_l("alt", 30.0, "U/L", report_flag="high")])
+    assert (row.ref_low, row.ref_high, row.range_unread) == (None, None, True)
+
+    # The other value's marker says nothing about this one.
+    (row,) = merge_labs([normal], [_l("alt", 62.0, "U/L", report_flag="high")])
+    assert (row.ref_low, row.ref_high, row.range_unread) == (10, 40, False)
+
+    twice = [_l("alt", 52.0, "U/L", report_flag="high"), _l("alt", 52.0, "U/L")]
+    (row,) = merge_labs([regex], twice)
+    assert (row.range_unread, row.conflict) == (True, "second reader read marker high")
+
+    (row,) = merge_labs([regex], _coerce_labs([{"name": "ALT", "value": 52, "ref_high": "< 41"}]))
+    assert (row.ref_high, row.range_unread) == (None, True)
+
+
 # --- the model is not trusted -----------------------------------------------------------------
 
 
@@ -129,6 +171,31 @@ def test_model_cannot_invent_a_lab_analyte():
         ]
     )
     assert [c.analyte for c in got] == ["vitamin_d"]
+
+
+def test_model_lab_flag_and_one_sided_range_are_mapped_not_trusted():
+    got = _coerce_labs(
+        [
+            {"name": "ALT", "value": 52, "ref_low": None, "ref_high": 41, "flag": "H"},
+            {
+                "name": "Ferritin",
+                "value": 5,
+                "ref_low": "15",
+                "ref_high": "see below",
+                "flag": "LL",
+            },
+            {"name": "Sodium", "value": 142, "flag": "normal"},
+            {"name": "Potassium", "value": 6.9, "flag": "CRITICAL"},
+            {"name": "Creatinine", "value": 82, "flag": 1},
+        ]
+    )
+    assert [(c.ref_low, c.ref_high, c.report_flag) for c in got] == [
+        (None, 41, "high"),
+        (None, None, "critical_low"),  # half a range could call a value normal
+        (None, None, None),
+        (None, None, "abnormal"),
+        (None, None, None),
+    ]
 
 
 def test_malformed_model_output_is_survivable():
@@ -301,3 +368,60 @@ async def test_second_read_compression_and_runner_failure(monkeypatch, compresse
         with pytest.raises(ParserFailure, match="parser_unavailable"):
             await extract_llm.second_read("Weight 82 kg", family_id=UUID(int=1))
         assert reads == [True]
+
+
+@pytest.mark.parametrize(
+    ("seen", "ref_high", "flag", "unread"),
+    [
+        ({"flag": "(H)"}, None, "high", False),
+        ({"flag": "H*"}, None, "high", False),
+        ({"flag": "*"}, None, None, True),
+        ({"flag": "Normal"}, None, None, False),
+        ({"flag": "-"}, None, None, False),
+        ({"flag": "Within range"}, None, None, False),
+        ({"ref_low": "N/A", "ref_high": "none"}, None, None, False),
+        ({"ref_high": "< 41"}, 41, None, False),
+        ({"ref_high": "41 U/L"}, 41, None, False),
+        ({"unit": "10^9/L", "ref_high": "(41 x10^3/uL)"}, 41, None, False),
+        ({"unit": "mL/min/1.73m2", "ref_high": "41 mL/min/1.73 m2"}, 41, None, False),
+        ({"ref_high": "5,1"}, 5.1, None, False),
+        ({"ref_high": "1,234"}, None, None, True),
+        ({"ref_low": "3.5-5.1"}, 5.1, None, False),
+        ({"ref_low": "3.5 to 5.1 IU/L", "ref_high": "3.5 to 5.1 IU/L"}, 5.1, None, False),
+        # A cut-off's name, another unit or a marker is not part of a usual range.
+        ({"ref_low": "50-60 borderline"}, None, None, True),
+        ({"ref_low": 50, "ref_high": "60 borderline"}, None, None, True),
+        ({"ref_low": "7 mg/dL", "ref_high": "60 mg/dL"}, None, None, True),
+        ({"ref_low": "10-52 H"}, None, None, True),
+        ({"flag": "Within reference range"}, None, None, False),
+        ({"flag": "(N)"}, None, None, False),
+        ({"ref_high": "41 to 50"}, 50, None, False),
+        pytest.param({"ref_high": "1a" * 32_000 + "!"}, None, None, True, id="long bound"),
+        pytest.param({"ref_low": "1-1" + "." * 60_000 + "\n1"}, None, None, True, id="long range"),
+        ({"ref_high": "> 41"}, None, None, True),
+    ],
+)
+def test_the_second_reader_copies_markers_and_bounds_as_printed(seen, ref_high, flag, unread):
+    (c,) = _coerce_labs([{"name": "ALT", "value": 52, **seen}])
+    assert (c.ref_high, c.report_flag, c.range_unread) == (ref_high, flag, unread)
+    assert not unread or c.ref_low is None
+    normal = _l("alt", 52.0, "U/L", ref_low=10, ref_high=60)
+    (row,) = merge_labs([normal], [c])
+    kept = (ref_high, flag, unread) == (None, None, False)
+    assert (row.ref_high, row.range_unread) == ((60, False) if kept else (None, True))
+
+
+def test_a_lower_limit_of_zero_is_no_disagreement():
+    (row,) = merge_labs(
+        [_l("alt", 30.0, "U/L", ref_high=41.0)],
+        [_l("alt", 30.0, "U/L", ref_low=0.0, ref_high=41.0)],
+    )
+    assert (row.ref_high, row.range_unread, row.conflict) == (41, False, None)
+
+
+def test_a_critical_marker_only_the_second_reader_saw_is_raised():
+    seen = _coerce_labs([{"name": "Potassium", "value": 6.9, "flag": "CRITICAL"}])
+    high = _l("potassium", 6.9, "mmol/L", ref_low=3.5, ref_high=5.1, report_flag="high")
+    (row,) = merge_labs([high], seen)
+    assert (row.ref_high, row.report_flag, row.range_unread) == (5.1, "high", True)
+    assert row.conflict == "second reader read marker abnormal"

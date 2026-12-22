@@ -62,10 +62,19 @@ Degraded-network rules (twin: Android `widget/WidgetRefresh.kt`, same rules):
   `OfflinePolicy.readDeadline`. A failed day read (events or medications) publishes nothing: the
   last good snapshot, stamps and all, stands. A failed readings read keeps this person's cached
   readings, their stamps and today's readiness.
-- **Tap settle.** A tap leaves the App Group (`WidgetActionQueue.remove`) only on `.SYNCED` /
-  `.SAVED_OFFLINE`, on DossierMD's own JSON 4xx (`isRefused`: not 401/408/429, not an appliance's
-  non-JSON page), or on an undecodable 2xx; the last two toast (`WATER_NOT_LOGGED` /
-  `DOSE_NOT_LOGGED`). Anything else stays queued for the next run. A captured tap keeps its
+- **Tap settle.** A tap carries one `idempotencyKey` from the moment it is made, through every send
+  and the offline queue. It leaves the App Group (`WidgetActionQueue.remove`) only on `.SYNCED` /
+  `.CAPTURED` / `.SAVED_OFFLINE`, on DossierMD's own JSON 4xx (`isRefused`: not 401/408/429, not an
+  appliance's non-JSON page; toasts `WATER_NOT_LOGGED` / `DOSE_NOT_LOGGED`), or when the user discards
+  it. Anything else, an undecodable 2xx included, stays queued for the next run. A tap whose send
+  was answered without a verdict (a sign-in page, a proxy's page, a 5xx), or that could not be saved on
+  the device, `STUCK_AFTER` (3) times is shown in the shell (`StuckWidgetTapsNotice`).
+- **Drain and rebuild.** Overlapping refreshes share one drain. Only a tap just handed to the offline
+  queue, a lock or a session change skips the rebuild; a tap still held is counted into the rebuilt
+  figures (`withHeldTaps`), in the same transaction as the write. A refresh never publishes over a
+  later one's figures (`isNewer`), and a tap saved during its reads keeps the larger of the two counts
+  (`keepingTapCounts`). Discarding a stuck dose withholds the day's figures, and a glass the water
+  total, until their next read. A captured tap keeps its
   tap-time `measured_at`/`taken_at`. Widget writes are headless (`headless: true`, no known-offline
   latch). A dose tap is guarded against repeats (`WidgetActionQueue.enqueueDoseIfNotRepeat`,
   10 s) and bumps the tile only by `withDoseLogged` (`dosesToday`/`perDay`, counted as the rebuild
@@ -94,7 +103,21 @@ changed delivered and pending server notices passively, with no sound/banner. It
 use neutral copy; fixed notices retain their titles, and support/security/API-token/file-blocked
 bodies stay fixed. Family-history/adherence/inbox member-name bodies become "Open DossierMD to see it."
 Requests already matching armed copy and local notifications are untouched. Disarming leaves
-neutral copy neutral.
+neutral copy neutral. A dose still waiting for its time keeps its sound and banner, with neutral copy.
+
+- **Doses scheduled ahead.** `Notify/DoseNotices.swift` (pure, `DoseNoticesTests`): after each feed
+  read, `Reminders.poll` reads the regimen and `reconcileDoses` schedules the next 7 days of timed doses
+  (at most 48, soonest first) and removes the ones no longer due. The id is item + day + time, so
+  scheduling again replaces. The text is fixed when scheduled, so only doses in the next 24 hours name
+  the item (`DOSE_NAMED_AHEAD`); later ones read as a "Keep private" item's. `TokenStore.scheduledDoses`
+  records what was handed over: when the feed later lists a dose that was already shown, it is not shown
+  twice. The feed stays the authority on what is on screen. The days come from the item's calendar
+  reminders, so one cancelled or moved there follows. A dose logged on this phone and not sent yet takes
+  its notice down through the offline queue (`doseCovered`, `takenDown`), and a log that is undone or
+  refused brings it back; every send of a dose ends in a poll. A failed regimen read leaves what is
+  waiting. Sign-out, a family switch and a session end remove everything; an app lock keeps the waiting
+  doses only when all of them carry the neutral copy, and those have no "✓ Taken". Every add goes
+  through `ReminderPublication`.
 
 - **Refusal codes.** `Data/SessionEnd.swift` `RefreshRefusal` ↔ Android `data/SessionEnd.kt`: the
   `detail.code` of `/auth/refresh`'s JSON 401/403 (`refresh_expired`, `revoked`,

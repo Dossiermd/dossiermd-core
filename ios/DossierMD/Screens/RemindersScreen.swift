@@ -28,7 +28,7 @@ struct RemindersScreen: View {
     @ObservedObject private var activePerson = ActivePerson.shared
 
     var body: some View {
-        VStack(alignment: .leading) {
+        NotificationsOffScreen {
             if canEdit(session), let person = activePerson.memberId ?? session.selfMemberId {
                 if let onOpenCalendar { Button { onOpenCalendar(person) } label: {
                     Label("Go to calendar to add an event", systemImage: "arrow.right")

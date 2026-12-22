@@ -29,7 +29,8 @@ differently.
 | The offline vault (a snapshot of the family's recent data) | App-private files, excluded from OS backup (on Android also from device-to-device transfer) | AES-256-GCM under a device key, per file |
 | The offline queue (entries made without a signal) | A file in the vault | The same encryption as the vault |
 | Unsaved journal words | Files in the vault, one per person and day | The same encryption as the vault; the text of a private journal is also sealed with its author's journal key. Removed when the entry is saved or discarded, and whenever the vault is wiped |
-| Coming dose times (Android only) | App-private DataStore, excluded from OS backup and device transfer | For the next 24 hours: times, dates, time zones, item ids and how many doses are left, with no names or amounts. Cleared on sign-out and when the app locks; if Android ended the app before it could lock, when the lock screen next opens |
+| Coming dose times (Android) | App-private DataStore, excluded from OS backup and device transfer | For the next 24 hours: times, dates, time zones, item ids and how many doses are left, with no names or amounts. Cleared on sign-out and when the app locks; if Android ended the app before it could lock, when the lock screen next opens |
+| Coming dose notifications (iOS) | The system's notification store, and the app's preferences for the times | For the next 7 days. The preferences hold times, dates, time zones, item ids and how many doses are left, with no names or amounts. The notification text names the person, and the medication only for the next 24 hours; with an app lock on it names neither. Cleared on sign-out |
 | Family keys (zero-standing-key families only) | Android: app-private preferences. iOS: Keychain | See [Family keys on the device](#family-keys-on-the-device) |
 
 The Android exclusions are in

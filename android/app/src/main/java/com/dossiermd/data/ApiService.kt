@@ -1132,10 +1132,10 @@ interface ApiService {
     @GET("families/{familyId}/notifications")
     suspend fun notifications(@Path("familyId") familyId: String): List<NotificationOut>
 
-    // When the next timed reminder falls due (null = none) — the reminder poller arms a one-shot
-    // wake for it (notify/ReminderWake.kt).
+    // When the next timed reminder or refill alert falls due (null = none) — the reminder poller arms
+    // a one-shot wake for it, on the answer's `Date` (notify/ReminderWake.kt).
     @GET("families/{familyId}/notifications/next-due")
-    suspend fun nextDue(@Path("familyId") familyId: String): NextDueOut
+    suspend fun nextDue(@Path("familyId") familyId: String): retrofit2.Response<NextDueOut>
 
     @GET("families/{familyId}/caregiver/overview")
     suspend fun caregiverOverview(@Path("familyId") familyId: String): CaregiverOverviewOut

@@ -3837,11 +3837,13 @@ data class SharingPolicyOut(
     val receive_history_alerts: Boolean = true,
 )
 
+/** A partial update: set only what changed. Resending the other fields from a stale read could undo
+ *  another admin's narrowing. An omitted field must stay out of the body (null is refused). */
 data class SharingPolicyUpdate(
-    val enabled: Boolean,
-    val max_degree: Int,
-    val only_hereditary: Boolean,
-    val receive_history_alerts: Boolean,
+    val enabled: Boolean? = null,
+    val max_degree: Int? = null,
+    val only_hereditary: Boolean? = null,
+    val receive_history_alerts: Boolean? = null,
 )
 
 // --- temporary document share links ---------------------------------------
@@ -4044,6 +4046,10 @@ data class ExtractedLabResult(
     val source: String = "regex",
     val confidence: Double = 1.0,
     val conflict: String? = null,
+    // The report's own marker (null when none could be read).
+    val report_flag: String? = null,
+    // The report prints a range or marker the parser couldn't read: suggest no range.
+    val range_unread: Boolean = false,
 )
 
 data class DocumentLabExtract(

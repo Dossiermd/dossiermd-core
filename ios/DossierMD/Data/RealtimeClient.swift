@@ -87,13 +87,44 @@ final class RealtimeClient: @unchecked Sendable {
         self.sleep = sleep
     }
 
+    /// The next stream to open re-announces every resource, as after a drop. Cleared only once one
+    /// has, so an attempt replaced before it opened leaves it set. Guarded by [resyncLock].
+    private var resyncNext = false
+    private let resyncLock = NSLock()
+
+    /// A cancelled attempt clears nothing: the pause that cancelled it asked for the next resync.
+    private func resynced() {
+        resyncLock.lock()
+        defer { resyncLock.unlock() }
+        if !Task.isCancelled { resyncNext = false }
+    }
+
+    /// The shell left the screen: close the stream. A full-screen cover makes the shell disappear and
+    /// reappear with no scene-phase change, so whichever connect comes next resyncs — what is
+    /// published until then is gone.
+    func pause() {
+        close()
+        resyncLock.lock()
+        resyncNext = true
+        resyncLock.unlock()
+    }
+
+    /// The shell is on screen again: reopen the stream unless it is already running.
+    func resume(active: Bool, onResource: @escaping (String) -> Void) {
+        guard active, task == nil else { return }
+        connect(onResource: onResource)
+    }
+
     func connect(onResource: @escaping (String) -> Void) {
         close()
-        task = Task { [api, client, sleep] in
+        resyncLock.lock()
+        let resync = resyncNext
+        resyncLock.unlock()
+        task = Task { [weak self, api, client, sleep] in
             // Consecutive failed attempts in this connection — the backoff step.
             var failures = 0
             // The stream was down (a drop, or an attempt that failed) since it was last up.
-            var missed = false
+            var missed = resync
             while !Task.isCancelled {
                 // The server's restore/replay floor for the next reconnect, in seconds.
                 var floorSeconds = 0
@@ -163,9 +194,10 @@ final class RealtimeClient: @unchecked Sendable {
                         openedAt = .now
                         // The server keeps no event ids, so whatever it published between the
                         // drop and this reopen is gone: re-announce every resource instead. The
-                        // first open of a connect never resyncs.
+                        // first open of a connect resyncs only after a `pause`.
                         if missed {
                             missed = false
+                            self?.resynced()
                             RealtimeClient.RESYNC_RESOURCES.forEach(onResource)
                         }
                         // SSE frames are `event:`/`data:` lines separated by blank lines; only the

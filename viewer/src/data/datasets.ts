@@ -94,6 +94,8 @@ export type DocumentRow = Omit<
  *  archives; an older archive omits it, which reads as "no links", never a guess. */
 export type CollectionRow = Omit<Schemas["CollectionOut"], "linked_record_ids" | "size_bytes"> & {
   linked_record_ids?: string[];
+  /** Additive archive-only: a private file of this study was left out of the export. */
+  files_left_out?: boolean;
 };
 
 /** A per-metric reference range. Whether the metric is starred is a nav preference. */

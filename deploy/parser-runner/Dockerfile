@@ -34,7 +34,7 @@ COPY app/export/dicom_preview_worker.py app/export/
 COPY app/services/image_worker.py app/services/
 COPY app/services/voice_intent.py app/services/voice_time.py app/services/supplement_classify.py app/services/
 COPY app/services/health_import.py app/services/import_issues.py app/services/route_import.py app/services/parser_limits.py app/services/
-COPY app/services/extract.py app/services/lab_catalog.py app/services/sandbox_worker.py app/services/zip_decode.py app/services/decrypt.py app/services/
+COPY app/services/extract.py app/services/lab_catalog.py app/services/lab_units.py app/services/sandbox_worker.py app/services/zip_decode.py app/services/decrypt.py app/services/
 # The licence and its notices travel with the image (pyproject.toml's license-files).
 COPY LICENSE NOTICE /usr/share/doc/dossiermd/
 LABEL org.opencontainers.image.licenses="LicenseRef-PolyForm-Shield-1.0.0"
