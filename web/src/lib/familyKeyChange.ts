@@ -125,6 +125,11 @@ export interface EndedKeyChange {
 export const KEY_CHANGE_POLL_MS = 3000;
 /** A request whose answer was lost may still arrive at the server. */
 const LOST_ANSWER_GRACE_MS = 60_000;
+/**
+ * The server refuses the status read (the role or the feature is gone), but the change may still
+ * be running.
+ */
+const REFUSED_READS_MS = 60 * 60_000;
 
 let held: Held | null = null;
 let ended: EndedKeyChange | null = null;
@@ -160,11 +165,19 @@ export function forgetKeyChange(): void {
 }
 if (typeof window !== "undefined") window.addEventListener(LOCAL_PHI_CLEARED_EVENT, forgetKeyChange);
 
+/** Whether the family's keys are the ones this page made. */
+async function usesNewKeys(mine: Held): Promise<boolean> {
+  const family = ((await api.vaultKeys()).family_keys ?? []).find((k) => k.family_id === mine.familyId);
+  return family?.pub_vault === b64uEncode(vaultPublicKeyFromSeed(mine.bundle.privVaultSeed!));
+}
+
 /**
  * Follow the attempt to its end, whichever page is showing. The phrase is dropped only on the
- * server's word: the attempt failed, or a read that began after `knownBy` doesn't know it.
+ * server's word: the attempt failed, or the server no longer tells about it and the family's keys
+ * are not the ones made here. `knownBy` is set when the request's answer was lost.
  */
-async function follow(mine: Held, knownBy: number): Promise<void> {
+async function follow(mine: Held, knownBy: number | null): Promise<void> {
+  let refusedSince: number | null = null;
   while (held === mine) {
     await new Promise((resolve) => setTimeout(resolve, KEY_CHANGE_POLL_MS));
     if (held !== mine) return;
@@ -172,24 +185,39 @@ async function follow(mine: Held, knownBy: number): Promise<void> {
     let attempt: Schemas["FamilyKeyChangeAttempt"] | null | undefined;
     try {
       attempt = (await api.familyKeyChange(mine.familyId)).attempt;
-    } catch {
-      continue;
+      refusedSince = null;
+    } catch (err) {
+      if (!(err instanceof ApiError && (err.status === 403 || err.status === 404))) continue;
+      refusedSince ??= readAt;
     }
     if (held !== mine) return;
     const end = (message: string) => publish(null, { familyId: mine.familyId, message });
-    if (attempt?.attempt_id !== mine.attemptId) {
-      if (readAt >= knownBy) end(KEY_CHANGE_COPY.not_received);
-    } else if (attempt.status === "failed") {
-      end(keyChangeFailure(attempt.error));
-    } else if (attempt.status === "done") {
+    const own = attempt?.attempt_id === mine.attemptId ? attempt : null;
+    if (own?.status === "failed") return end(keyChangeFailure(own.error));
+    if (!own) {
+      // Another attempt may have replaced a finished one: the keys themselves tell.
+      let used: boolean;
       try {
-        // This page then doesn't ask for the password again.
-        await adoptChangedFamilyKeys(mine.userId, mine.bundle);
+        used = await usesNewKeys(mine);
       } catch {
-        /* the unlock prompt opens them */
+        continue;
       }
-      if (held === mine) publish({ ...mine, done: true });
+      if (held !== mine) return;
+      if (!used) {
+        if (refusedSince !== null) {
+          if (readAt - refusedSince >= REFUSED_READS_MS) end(keyChangeFailure("owner_changed"));
+        } else if (knownBy === null) end(keyChangeFailure(null));
+        else if (readAt >= knownBy) end(KEY_CHANGE_COPY.not_received);
+        continue;
+      }
+    } else if (own.status !== "done") continue;
+    try {
+      // This page then doesn't ask for the password again.
+      await adoptChangedFamilyKeys(mine.userId, mine.bundle);
+    } catch {
+      /* the unlock prompt opens them */
     }
+    if (held === mine) publish({ ...mine, done: true });
   }
 }
 
@@ -398,7 +426,7 @@ export async function requestKeyChange(params: {
     bundle: made.bundle,
   };
   publish(mine);
-  let knownBy = 0;
+  let knownBy: number | null = null;
   try {
     await api.requestFamilyKeyChange(
       familyId,
