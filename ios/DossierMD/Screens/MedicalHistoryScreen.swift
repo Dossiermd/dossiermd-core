@@ -135,7 +135,7 @@ struct MedicalHistoryScreen: View {
             // Recurring self-log nudges (supplement doses, measurement/sleep/cycle/check-in/
             // assessment reminders — e.g. "Take Vitamin C") are a living schedule, not medical
             // history — they belong in the Reminders tab, never the history timeline.
-            if !e.scheduled_for.isEmpty && !REMINDER_EVENT_TYPES.contains(e.event_type) {
+            if !e.scheduled_for.isEmpty && !isReminderEvent(e) {
                 let kind = prettyType(e.event_type) + (e.status != "scheduled" ? " · \(prettyType(e.status))" : "")
                 items.append(
                     HistoryItem(

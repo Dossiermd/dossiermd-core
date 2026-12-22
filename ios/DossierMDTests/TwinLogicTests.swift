@@ -1687,8 +1687,8 @@ final class TwinLogicTests: XCTestCase {
     private var bpV5: [MeasurementOut] { bpSeries([(118, nil), (125, nil)]) }
     private var bpSplit: [MeasurementOut] { bpSeries([(118, 95), (85, 70), (130, 55), (110, 55), (110, 70)]) }
 
-    private func bpInsightTiles(_ s: [MeasurementOut]) -> [(String, String)] {
-        metricInsightTiles("blood_pressure", s, analyzeSeries(s, false)!, "mmHg", 90, 120, false)
+    private func bpInsightTiles(_ s: [MeasurementOut], minor: Bool = false) -> [(String, String)] {
+        metricInsightTiles("blood_pressure", s, analyzeSeries(s, false)!, "mmHg", 90, 120, false, nil, minor)
     }
 
     func testDiastolicSeriesIsTheSecondValueAsItsOwnSeries() {
@@ -1885,11 +1885,30 @@ final class TwinLogicTests: XCTestCase {
         XCTAssertEqual(0, week[1].count) // Tuesday's reading had no diastolic
     }
 
+    // The same people as tests/test_report_builder.py and viewer report.test.ts.
+    func testAKnownMinorIsUnder18ByEitherBirthField() {
+        let today = LocalDate.parse("2026-07-01")!
+        XCTAssertFalse(isKnownMinor("2008-07-01", 2008, false, nil, today))
+        XCTAssertTrue(isKnownMinor("2008-07-02", 2008, false, nil, today))
+        XCTAssertTrue(isKnownMinor(nil, 2009, false, nil, today))
+        XCTAssertFalse(isKnownMinor(nil, 2008, false, nil, today))
+        XCTAssertTrue(isKnownMinor("1988-07-02", 2016, false, nil, today))
+        XCTAssertFalse(isKnownMinor(nil, nil, false, nil, today))
+        XCTAssertTrue(isKnownMinor("1980-01-01", 1980, true, "1990-01-01", today))
+        XCTAssertTrue(isKnownMinor("2016-01-01", 2016, true, nil, today))
+        // The people list hasn't loaded or failed to load.
+        XCTAssertTrue(mayBeMinor(nil))
+    }
+
     func testBpInsightTilesRoundTheAverageAndLabelTheStage1Share() {
         // A mean of 119.5 is 120 — "Elevated" — not a truncated 119 "Normal".
         let tiles = bpInsightTiles(bpSeries([(119, 79), (120, 79), (119, 79), (120, 79), (119.5, 79)]))
         XCTAssertEqual(["Average BP", "Category", "Below 130/80"], tiles.map { $0.0 })
         XCTAssertEqual(["120/79", "Elevated", "100%"], tiles.map { $0.1 })
+        // The stages are adults' cut-points: a known child gets the average alone.
+        let five = bpSeries([(119, 79), (120, 79), (119, 79), (120, 79), (119.5, 79)])
+        XCTAssertEqual(["Average BP"], bpInsightTiles(five, minor: true).map { $0.0 })
+        XCTAssertEqual(["120/79"], bpInsightTiles(five, minor: true).map { $0.1 })
         // Fewer than five of each component: no mean category (bpMeanSufficient).
         let two = bpInsightTiles(bpSeries([(119, 79), (120, 79)]))
         XCTAssertEqual(["Average BP", "Below 130/80"], two.map { $0.0 })

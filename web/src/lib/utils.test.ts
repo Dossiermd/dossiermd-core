@@ -3,6 +3,7 @@ import {
   addDaysIso,
   formatClock,
   formatClockMinutes,
+  formatDateTime,
   getDateStyle,
   listOf,
   localDaysAgo,
@@ -218,4 +219,29 @@ it.each(["constructor", "__proto__", "us", ""])("formats malformed offline count
   expect(context.hourCycle).toBe("h24");
   expect(formatDate("2026-06-22", undefined, context)).toBe("22/06/2026");
   expect(formatClock("08:05", context)).toBe("08:05");
+});
+
+describe("one date formatter per time zone", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    clearUserFormatPreferences();
+  });
+
+  it("builds a formatter once for each zone, and each zone keeps its own time", () => {
+    // Zones no other test in this file uses, so neither has a formatter yet.
+    const zones = ["Pacific/Chatham", "America/St_Johns"];
+    const instant = "2026-06-15T12:00:00Z";
+    const build = vi.spyOn(Intl, "DateTimeFormat");
+    const show = (timezone: string) => {
+      setUserFormatPreferences({ country: "GB", date_style: null, time_style: null, timezone });
+      return formatDateTime(instant);
+    };
+    const first = zones.map(show);
+    expect(first[0]).toContain("00:45");
+    expect(first[1]).toContain("09:30");
+    build.mockClear();
+    for (let i = 0; i < 20; i++) expect(zones.map(show)).toEqual(first);
+    const parts = build.mock.calls.filter(([, options]) => options?.hour !== undefined);
+    expect(parts).toHaveLength(0);
+  });
 });

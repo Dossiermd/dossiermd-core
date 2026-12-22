@@ -691,7 +691,6 @@ def tick_reminders():
         from app.models.family import Family
         from app.security.principal import Principal
         from app.services.schedule import (
-            SELF_LOG_REMINDER_TYPES,
             advance_due_reminders,
             generate_due_reminders,
             generate_teen_handover_nudges,
@@ -703,7 +702,7 @@ def tick_reminders():
             family_ids = list((await session.execute(select(Family.id))).scalars())
         for fid in family_ids:
             async with _db.SessionLocal() as session:
-                await advance_due_reminders(session, fid, today, SELF_LOG_REMINDER_TYPES, now=now)
+                await advance_due_reminders(session, fid, today, now=now)
                 await generate_due_reminders(
                     session, fid, today, Principal.worker("reminders"), now=now
                 )

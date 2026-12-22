@@ -513,3 +513,38 @@ async def test_mixed_collision_preserves_row_identity_and_charges_both_candidate
     monkeypatch.setattr("app.services.measurement.explode_chunk", forbidden)
     monkeypatch.setattr("app.services.measurement.decrypt_measurement", forbidden)
     assert (await summary(rclient, token, fid, member)).status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_a_childs_blood_pressure_is_not_staged_as_an_adults(rclient):
+    token, fid, adult = await _ctx(rclient, "child-bp@example.com")
+    now = dt.datetime.now(dt.UTC)
+    made = await rclient.post(
+        f"/families/{fid}/members",
+        headers=_auth(token),
+        json={"display_name": "Robin", "birth_year": now.year - 6},
+    )
+    assert made.status_code == 201, made.text
+    for person in (adult, made.json()["id"]):
+        saved = await rclient.post(
+            f"/families/{fid}/measurements",
+            headers=_auth(token),
+            json={
+                "member_id": person,
+                "metric_type": "blood_pressure",
+                "value": 132,
+                "value2": 84,
+                "unit": "mmHg",
+                "measured_at": (now - dt.timedelta(hours=1)).isoformat(),
+            },
+        )
+        assert saved.status_code == 201, saved.text
+    # One read of the whole family judges each person by their own age.
+    response = await rclient.get(f"/families/{fid}/measurements/summary", headers=_auth(token))
+    assert response.status_code == 200, response.text
+    by_person = {s["member_id"]: s for s in response.json()}
+    assert by_person[adult]["bp_below_stage1"] is not None
+    assert [v["code"] for v in by_person[adult]["verdicts"]] == ["stage_1_range"]
+    child = by_person[made.json()["id"]]
+    assert child["bp_below_stage1"] is None and child["verdicts"] == []
+    assert (child["latest"]["value"], child["latest"]["value2"]) == (132, 84)

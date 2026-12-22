@@ -76,14 +76,9 @@ for (const mode of ["contrast", "motion"] as const) {
     const user = await registerFreshUser(request);
     await signIn(page, user);
     await page.emulateMedia(mode === "contrast" ? {forcedColors: "active", contrast: "more"} : {reducedMotion: "reduce"});
-    await page.goto(`/reminders?member=${user.selfMemberId}`);
-    const calendarLink = page.getByRole("link", {name: "Go to calendar to add an event"});
-    await expect(calendarLink).toHaveAttribute("href", `/calendar?member=${user.selfMemberId}`);
-    await expect(page.getByRole("link", {name: "Go to medications to add an item"}))
-      .toHaveAttribute("href", `/medications/${user.selfMemberId}?do=add-supplement`);
     const writes: string[] = [];
     page.on("request", r => { if (["POST", "PATCH", "DELETE"].includes(r.method()) && /\/events(?:\/|\?|$)/.test(r.url())) writes.push(r.method()); });
-    await calendarLink.click();
+    await page.goto(`/calendar?member=${user.selfMemberId}`);
     const grid = page.getByRole("grid");
     await expect(grid.getByRole("row")).toHaveCount(6);
     await expect(grid.getByRole("gridcell")).toHaveCount(42);

@@ -158,6 +158,8 @@ async def test_archive_paths_are_inert_and_original_metadata_survives(file_world
         "session", "pending.pdf", "application/pdf", (CORPUS / "control.pdf").read_bytes()
     )
     csv = await world.store("session", "labs.csv", "text/csv", b"analyte,value\nLDL,2.1\n")
+    photo = (CORPUS.parent / "phone_photo_gps.heic").read_bytes()
+    heic = await world.store("session", "IMG_0001.HEIC", "image/heic", photo)
     async with db.SessionLocal() as session:
         await session.execute(
             update(Document).where(Document.id == pending.id).values(scan_status=ScanStatus.pending)
@@ -193,6 +195,10 @@ async def test_archive_paths_are_inert_and_original_metadata_survives(file_world
         assert legacy["file_path"] == f"documents/{world.member}/{csv.id}.txt"
         assert legacy["file_content_type"] == "text/plain"
         assert legacy["preview_kind"] == "text"
+        phone = rows[str(heic.id)]
+        assert phone["file_path"] == f"documents/{world.member}/{heic.id}.heic"
+        assert phone["file_content_type"] == phone["content_type"] == "image/heic"
+        assert archive.read(phone["file_path"]) == photo
         assert rows[str(pending.id)]["file_path"] is None
         assert rows[str(pending.id)]["file_content_type"] is None
         member = next(

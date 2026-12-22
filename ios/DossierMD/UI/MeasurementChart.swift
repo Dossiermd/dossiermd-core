@@ -799,9 +799,11 @@ struct MeasurementChart: View {
         }
         var order: [String] = []
         var byDay: [String: ChartPt] = [:]
-        for m in memberPoints {
+        let zone = hardWindow.flatMap { TimeZone(identifier: $0.tz) } ?? labelZone ?? .current
+        let dayOf = { (m: MeasurementOut) in measuredDay(m, in: zone) }
+        for m in countedInDayTotal(memberPoints, dayOf) {
             let t = measuredMillis(m.measured_at)
-            let day = isoDate(Date(timeIntervalSince1970: Double(t) / 1000.0), in: hardWindow.flatMap { TimeZone(identifier: $0.tz) } ?? labelZone ?? .current)
+            let day = dayOf(m)
             if let ex = byDay[day] {
                 byDay[day] = ChartPt(
                     t: ex.t, value: ex.value + m.value, value2: nil, unit: ex.unit, metric_type: ex.metric_type

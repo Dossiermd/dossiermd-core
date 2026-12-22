@@ -394,8 +394,8 @@ def local_today(tz: str | None, now: datetime.datetime) -> datetime.date:
     return now.astimezone(_zone(tz)).date()
 
 
-def due_at(day: datetime.date, hhmm: str, tz: str) -> datetime.datetime:
-    """``day`` at ``hhmm`` wall-clock in ``tz`` (UTC when unknown), as a UTC instant.
+def due_at(day: datetime.date, hhmm: str, tz: str | None) -> datetime.datetime:
+    """``day`` at ``hhmm`` wall-clock in ``tz`` (UTC when unset or unknown), as a UTC instant.
     Non-existent/ambiguous DST times resolve with fold=0 (the pre-transition offset)."""
     h, m = hhmm.split(":")
     local = datetime.datetime.combine(day, datetime.time(int(h), int(m)), tzinfo=_zone(tz))

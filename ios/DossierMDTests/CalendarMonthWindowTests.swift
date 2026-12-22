@@ -46,8 +46,8 @@ import XCTest
             onOpenReminders: {}, today: try XCTUnwrap(LocalDate.parse("2026-09-09"))))
         defer { host.close(); tokens.clear(); RepoStubURLProtocol.reset() }
         try await host.waitFor { self.has("September 2026", in: host) }
-        XCTAssertNil(RepoStubURLProtocol.requests(pathSuffix: "/events").first?.request.url?.query,
-                     "the agenda's read keeps the default window")
+        let agendaQuery = try XCTUnwrap(RepoStubURLProtocol.requests(pathSuffix: "/events").first?.request.url?.query)
+        XCTAssertFalse(agendaQuery.contains("start="), "the agenda's read keeps the default window")
         for _ in 0..<24 { try await host.activate("Previous month") }
         try await host.waitFor { self.has("Couldn't load this month. Try again.", in: host) }
         XCTAssertTrue(has("\(fmtDate("2024-09-10")) — Couldn't load this month. Try again.", in: host),

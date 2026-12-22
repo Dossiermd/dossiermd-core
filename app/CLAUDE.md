@@ -1403,9 +1403,12 @@ manual dismissal. **Snooze:**
 `POST /notifications/{id}/snooze?minutes=` sets `Notification.snoozed_until`; the list
 hides a notification until that time, then it re-surfaces (snooze action in the web bell +
 Android notifications). **Timed delivery:**
-`CalendarEvent.timezone` (Tier-0 IANA zone, copied from a supplement schedule's `tz`) makes the
-event's `scheduled_time` a wall-clock time in that zone; an event without one keeps the old
-day-granular path exactly (the UTC day). For a timezone event "today" is its zone's date
+`CalendarEvent.timezone` (Tier-0 IANA zone) makes the event's `scheduled_time` a wall-clock time in
+that zone. It is a supplement schedule's `tz`, a forwarded invitation's zone, or what the client
+sent with the time: every form sends the account zone for a new time and an existing event's own
+zone on edit and reschedule (`eventTimezone`), `EventOut` returns it, and an unknown zone is a 422.
+Clients never convert the time; `eventTimeLabel` adds "Tokyo time" when the zone is not the
+account's. An event without a zone keeps the day-granular path exactly (the UTC day). For a timezone event "today" is its zone's date
 (`dose_schedule.local_today`): it rolls forward when `scheduled_for` is before that LOCAL today,
 it is generated when `scheduled_for − reminder_days_before` ≤ local today, and a same-day timed
 reminder gets **`Notification.due_at`** (Tier-0, `ix_notifications_due_at`) = the slot's instant in
@@ -1419,6 +1422,10 @@ reads the distinct zones in play and bounds each at its own local date), and aft
 (`families_with_newly_due_reminders`), so a hidden 08:00 dose appears at ~08:00 on open clients.
 The same publish covers `supply_low`/`supply_out` refill alerts (also `due_at`-gated, see "supplements"),
 so an overnight alert appears at 09:00 on open clients.
+**`EventOut.reminder_due_at` / `reminder_due_on`** come from the same resolver (`reminder_due`): the
+clock time on the day itself, else local midnight (untimed, or days before), in the event's zone,
+else the account's, else the client's `viewer_tz`, else UTC; null once the event is resolved. The
+clients' Reminders pages bucket and sort by it and never work a due time out themselves.
 **`GET /families/{id}/notifications/next-due`** → `NextDueOut {next_due_at}`: the earliest
 `due_at > now` among reminders and refill alerts the bell would show once due (same user scoping,
 snooze and inactive/satisfied/deceased and non-null unknown/unavailable questionnaire filters — both
@@ -1429,8 +1436,7 @@ reminder poll finishes
 answer's own `Date` header so a phone clock that runs ahead can't lose it; `Reminders.pollAfter`,
 unique work `reminder-next-due`) with the periodic poll's CONNECTED constraint — deliberately not
 Wi-Fi-gated, the reminder poll's medical-safety exemption. iOS has no background poll (so no
-wake), and measurement reminders carry no timezone (still day-granular) — both
-tracked as issues. For a **supplement**
+wake; tracked as an issue). For a **supplement**
 reminder, `NotificationOut` carries `supplement_id` so the client shows the exact
 regimen/dose and offers "taken as prescribed" or "taken (adjust)" — the latter logs
 an intake with an overridden `dose` (Tier-1 `SupplementIntake.dose_ciphertext`) and/or `taken_at`. A **`sleep`** event type
@@ -1486,10 +1492,11 @@ with `event_type=measurement` + a `metric_type` (and the `day` recurrence unit f
 daily). Logging a reading **never** completes/advances the reminder; instead a
 measurement reminder's per-day doneness is computed from the readings
 (`satisfied_measurement_days` — any reading of that metric for that member on the
-day), `list_notifications` suppresses it once satisfied (or past), and the recurring
+day, cut in the reminder's own `timezone`, else the UTC day), `list_notifications` suppresses it once satisfied (or past), and the recurring
 row rolls itself forward via `app.services.schedule.advance_due_reminders`
 (`SELF_LOG_REMINDER_TYPES` = measurement + supplement + sleep + cycle + assessment +
-checkin) from the cron + lazy gen. The "log your sleep" reminder (`event_type=sleep`)
+checkin + journal, plus a custom reminder: an `other` event with `is_reminder`; ask
+`is_reminder_event` / `reminder_event_sql`) from the cron + lazy gen. The "log your sleep" reminder (`event_type=sleep`)
 is decoupled the same way
 (`satisfied_sleep_days` — a sleep entry whose `night_of` == the reminder day).
 Completing a measurement reminder from the calendar (`_resolve`) just rolls the row
@@ -1679,7 +1686,11 @@ one daily mean per day. Android and iOS still read raw (tracked as an issue).
 **Per-metric analytics panel (built).** Below the chart on the Measurements page each metric shows an
 analytics panel: **blood_glucose** renders the richer `GlucoseAnalyticsCard` (Time-in-Range/eA1c); every
 other **preset** gets a bespoke insight block (blood_pressure → paired avg + ACC/AHA category +
-"Below 130/80", the stage-1 share of readings with BOTH values;
+"Below 130/80", the stage-1 share of readings with BOTH values, both adults' cut-points: someone known
+to be under 18 (at death for the deceased) gets the average alone. The server summary withholds them
+(`is_known_minor`: `bp_below_stage1` null, no stage verdict, only the person's own range judges;
+twin `isKnownMinor` in the viewer and both phone apps), so web, shared reports and the AI connector
+follow it, and the phones pass `minor` to `metricInsightTiles`;
 heart_rate → resting/peak/% in 60–100; weight → net change + lowest; bmi → category (adult cut-points, so only for an adult or an unknown age —
 a known child under 18 — aged at death for the deceased — gets `BMI_CHILD_NOTE` pointing to Growth instead, here and on the body-composition
 tile; `bmiCategory(bmi, ageYears)` twin in `web/src/lib/analytics.ts` ↔ Android `ui/Analytics.kt` ↔ iOS
@@ -1716,6 +1727,13 @@ CLAUDE.md twins.
 between clusters — dots still render. `MeasurementSparklines` (all three clients) is **cumulative-aware**:
 for steps/distance/calories the tile headline + sparkline use **daily totals** (matching the chart's daily
 bars), not the last partial reading.
+
+**One source per day (ADR-0076).** The phone's merged total and a cloud wearable's report the same day,
+so every sum of a cumulative day goes through `day_total_sources.counted_in_day_total` (twins in the root
+CLAUDE.md list): the summary's `daily_totals`, rollup buckets (chosen per UTC day before the hours are
+cut, so hour totals add up to the day), hub tiles, triggers, the doctor report's rows, the archive's
+buckets and the viewer. A bucket whose readings were all left out has `total: null` while its count and
+extremes stay.
 
 **Sparse series (built 2026-09-26).** One mood reading logged 32 days ago rendered as a broken
 dashboard: a "Latest" headline over an empty 14-day plot, a lone dot in a ±12-hour void at 30D,
