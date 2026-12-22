@@ -318,8 +318,8 @@ struct LiveSettingsShell: View {
     }
     return nil
 }
-/// The UIAction titled [title] in a menu a button carries (a SwiftUI Menu), read from the button's
-/// current menu rather than a menu already on screen, whose rows were fixed when it opened.
+/// The UIAction titled [title] in the menu a context menu on screen is showing (built when it
+/// opened, so it holds the rows the page has now); with none on screen, in a menu a button carries.
 @MainActor func buttonMenuAction(_ title: String, in root: UIView) -> UIAction? {
     func find(_ elements: [UIMenuElement]) -> UIAction? {
         for element in elements {
@@ -328,25 +328,30 @@ struct LiveSettingsShell: View {
         }
         return nil
     }
-    // A menu built by its interaction's delegate when it opens (a SwiftUI Menu): ask the delegate
-    // for the configuration and run its action provider, as UIKit does on a tap.
-    typealias Provider = @convention(block) (NSArray) -> UIMenu?
-    func provided(_ interaction: UIContextMenuInteraction, in view: UIView) -> UIMenu? {
-        let center = CGPoint(x: view.bounds.midX, y: view.bounds.midY)
-        guard let configuration = interaction.delegate?.contextMenuInteraction(interaction, configurationForMenuAtLocation: center),
-              configuration.responds(to: NSSelectorFromString("actionProvider")),
-              let block = configuration.value(forKey: "actionProvider") else { return nil }
-        return unsafeBitCast(block as AnyObject, to: Provider.self)([])
-    }
+    let shown = shownMenus()
+    if !shown.isEmpty { return shown.lazy.compactMap { find($0.children) }.first }
     func walk(_ view: UIView) -> UIAction? {
         if let button = view as? UIButton, let menu = button.menu, let found = find(menu.children) { return found }
-        for case let interaction as UIContextMenuInteraction in view.interactions {
-            if let menu = provided(interaction, in: view), let found = find(menu.children) { return found }
-        }
         for child in view.subviews { if let found = walk(child) { return found } }
         return nil
     }
     return walk(root)
+}
+/// The menus the context-menu views on screen are showing, read through their own properties.
+@MainActor func shownMenus() -> [UIMenu] {
+    var menus: [UIMenu] = []
+    func walk(_ view: UIView) {
+        if NSStringFromClass(type(of: view)).contains("ContextMenu") {
+            for key in ["displayedMenu", "menu"] where view.responds(to: NSSelectorFromString(key)) {
+                if let menu = view.value(forKey: key) as? UIMenu { menus.append(menu) }
+            }
+        }
+        view.subviews.forEach(walk)
+    }
+    for scene in UIApplication.shared.connectedScenes {
+        for window in (scene as? UIWindowScene)?.windows ?? [] { walk(window) }
+    }
+    return menus
 }
 /// What menus the page's buttons and interactions carry, for a failure text.
 @MainActor func menuInventory(in root: UIView) -> String {
@@ -359,12 +364,10 @@ struct LiveSettingsShell: View {
     }
     func walk(_ view: UIView) {
         if let button = view as? UIButton, let menu = button.menu { notes.append("\(type(of: button)) menu \(titles(menu.children))") }
-        for case let interaction as UIContextMenuInteraction in view.interactions {
-            notes.append("\(type(of: view)) interaction delegate \(interaction.delegate.map { String(describing: type(of: $0)) } ?? "none")")
-        }
         view.subviews.forEach(walk)
     }
     walk(root)
+    for menu in shownMenus() { notes.append("shown menu \(titles(menu.children))") }
     return notes.prefix(12).joined(separator: "; ")
 }
 /// Runs [action] as its menu row would: after any menu on screen has gone.

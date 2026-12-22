@@ -196,8 +196,8 @@ enum CreateRetryFixtures {
                 elements().filter { ($0.accessibilityLabel == label || $0.accessibilityLabel?.hasPrefix(label + ", ") == true) &&
                     ($0.accessibilityTraits.contains(.button) || $0 is UISwitch) && !$0.accessibilityTraits.contains(.notEnabled) }
             }
-            // A row of a SwiftUI Menu runs from the button's current menu: a menu opened before a
-            // read landed shows the rows it had then, and its rows do not run when activated in place.
+            // A row of a SwiftUI Menu runs from the menu on screen: its rows do not run when
+            // activated in place, and a button's own menu can still hold the rows of a first render.
             func menuAction() -> UIAction? { index == 0 ? buttonMenuAction(label, in: window) : nil }
             try await wait("enabled button \(label) [\(index)]") { controls().count > index || menuAction() != nil }
             // A plain control on the page wins over a menu row of the same name.

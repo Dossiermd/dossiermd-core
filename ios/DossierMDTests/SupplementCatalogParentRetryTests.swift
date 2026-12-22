@@ -120,9 +120,14 @@ import XCTest
         throw NSError(domain: "SupplementCatalogParentRetryTests", code: 1,
             userInfo: [NSLocalizedDescriptionKey: "Timed out waiting for the real dialog"])
     }
+    /// The enabled ELEMENT so named: a toolbar button's host view shares its label but does not
+    /// activate.
     private func activate(_ label: String) async throws {
-        try await waitFor { self.accessible(self.window).contains { $0.accessibilityLabel == label && !$0.accessibilityTraits.contains(.notEnabled) } }
-        let control = try XCTUnwrap(accessible(window).first { $0.accessibilityLabel == label && !$0.accessibilityTraits.contains(.notEnabled) })
+        func controls() -> [NSObject] {
+            accessible(window).filter { $0.accessibilityLabel == label && $0.isAccessibilityElement && !$0.accessibilityTraits.contains(.notEnabled) }
+        }
+        try await waitFor { !controls().isEmpty }
+        let control = try XCTUnwrap(controls().first)
         XCTAssertTrue(control.accessibilityActivate(), label)
     }
     private func accessible(_ root: NSObject) -> [NSObject] {
