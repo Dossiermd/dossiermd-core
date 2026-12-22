@@ -772,6 +772,13 @@ def _candidate(value: object, lab: bool) -> Candidate | LabCandidate:
     return cls(**value)
 
 
+# What the second reader writes for a result that the report doesn't mark.
+_NO_MARKER = frozenset(
+    ("", "-", "–", "—", "n", "normal", "none", "null", "n/a", "na", "f", "final", "ok", "wnl")
+    + ("in range", "within range", "within limits", "within normal limits", "false")
+)
+
+
 def _coerce_optional(data: dict[str, Any], index: SourceContextIndex) -> CandidateResult:
     from app.services import lab_catalog
     from app.services.parser_limits import finite_number
@@ -847,7 +854,7 @@ def _coerce_optional(data: dict[str, Any], index: SourceContextIndex) -> Candida
                 ref_high,
                 report_flag=flag,
                 # A bound or marker we can't use still says that the report prints one.
-                range_unread=(flag is None and printed_flag not in ("", "n", "normal"))
+                range_unread=(flag is None and printed_flag not in _NO_MARKER)
                 or (ref_low is None and bool(row.get("ref_low")))
                 or (ref_high is None and bool(row.get("ref_high"))),
                 label=name,

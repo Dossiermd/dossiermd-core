@@ -1050,6 +1050,8 @@ _LAB_NORMAL_SIDE_RE = re.compile(
     r"|(?-i:(?<![\w/])[HL]\s+N\b|\bN\s+[HL]\b)",
     re.I,
 )
+# A marker printed before the value: "Potassium ↑ 5.0". The star of "eGFR* 85" is a footnote.
+_LAB_LEAD_MARKER_RE = re.compile(r"[↑↓!]$|\s\*+$")
 _LAB_SPACED_PAIR_RE = re.compile(rf"(?<=\s)({_LAB_NUM})(?=\s+(?:[-–—]|to)\s+{_LAB_NUM})", re.I)
 _LAB_SPACED_UNIT_RE = re.compile(
     r"(?<![/\w])([a-zµμ]{1,5}) ?/ ?(?=(?:[duµμ]?L|mol|min|hr)\b)|(?<=min) ?/ ?(?=1\.73)",
@@ -1350,18 +1352,12 @@ def _extract_lab_results(
                 # "Glucose 2 H 7.4 mmol/L" is hours; "CRP 24 H 5 mg/L" could be a marker.
                 mval, unsure = later, True
             elif adjacent:
-                # Two bare numbers. The second is usually the previous result, but not when it has
-                # the unit and the first looks like a year or a footnote number. Either way the
-                # review asks the person to check.
+                # Two bare numbers. The second is usually the previous result, but a whole number
+                # before the one with the unit can be a footnote, a code or a year. Either way
+                # the review asks the person to check.
                 unsure = True
                 direct = after[i + 1]
-                if (direct and direct["unit"]) and (
-                    re.fullmatch(r"(?:19|20)\d\d", mval[1])
-                    or (
-                        re.fullmatch(r"[1-9]", mval[1])
-                        and ("." in later[1] or float(later[1]) >= 10 * float(mval[1]))
-                    )
-                ):
+                if direct and direct["unit"] and "." not in mval[1]:
                     mval = later
             break
         value = float(mval.group(1))
@@ -1373,7 +1369,11 @@ def _extract_lab_results(
         usual = (cat.get("ref_low") is not None, cat.get("ref_high") is not None)
         sides = (tail.ref_low is not None, tail.ref_high is not None)
         cut_off = sides in ((True, False), (False, True)) and usual == sides[::-1]
-        # A range printed before the value is a layout we don't read.
+        # A range printed before the value is a layout we don't read, and so is a marker, unless
+        # the range shows on its own that the value is outside it.
+        if tail.report_flag is None and _LAB_LEAD_MARKER_RE.search(name):
+            if not _lab_flag_agrees(value, tail.ref_low, tail.ref_high, "abnormal"):
+                tail = _LabTail(tail.unit, unread=True, doubt=True)
         if unsure or cut_off or any(p["low"] for p in before):
             doubt = tail.doubt or tail.report_flag is not None
             tail = _LabTail(tail.unit, unread=True, doubt=doubt)

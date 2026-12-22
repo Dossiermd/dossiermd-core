@@ -377,6 +377,8 @@ async def test_second_read_compression_and_runner_failure(monkeypatch, compresse
         ({"flag": "H*"}, None, "high", False),
         ({"flag": "*"}, None, None, True),
         ({"flag": "Normal"}, None, None, False),
+        ({"flag": "-"}, None, None, False),
+        ({"flag": "Within range"}, None, None, False),
         ({"ref_high": "< 41"}, 41, None, False),
         ({"ref_high": "> 41"}, None, None, True),
     ],
@@ -386,5 +388,5 @@ def test_the_second_reader_copies_markers_and_bounds_as_printed(seen, ref_high, 
     assert (c.ref_high, c.report_flag, c.range_unread) == (ref_high, flag, unread)
     normal = _l("alt", 52.0, "U/L", ref_low=10, ref_high=60)
     (row,) = merge_labs([normal], [c])
-    kept = seen == {"flag": "Normal"}
+    kept = (ref_high, flag, unread) == (None, None, False)
     assert (row.ref_high, row.range_unread) == ((60, False) if kept else (None, True))

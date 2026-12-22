@@ -184,6 +184,14 @@ def test_report_flags_and_one_sided_ranges_are_read():
         ("Sodium 142 mmol/L N 135-145", 142, 135, 145, None, False),
         ("Haemoglobin 140 g/L F 120-150", 140, None, None, None, True),
         ("Ferritin 2000 ug/L 30-300 27/05/2025 H", 2000, 30, 300, "high", False),
+        ("Glucose 01 95 mg/dL 70-99", 95, None, None, None, True),
+        ("eGFR 10 85 mL/min/1.73m2 >60", 85, None, None, None, True),
+        ("Potassium 5.6 4.1 mmol/L 3.5-5.1", 5.6, None, None, None, True),
+        # A marker before the value.
+        ("Potassium ↑ 5.0 mmol/L", 5.0, None, None, None, True),
+        ("Potassium ↓↓ 5.0 mmol/L 3.5-5.1", 5.0, None, None, None, True),
+        ("Potassium * 5.6 mmol/L 3.5-5.1", 5.6, 3.5, 5.1, None, False),
+        ("eGFR* 85 mL/min/1.73m2 60-120", 85, 60, 120, None, False),
         # Only a number with the unit can take the place of the first one.
         ("Ferritin 3 30 300", 3, None, None, None, True),
         ("CRP 1 12", 1, None, None, None, True),
