@@ -809,7 +809,10 @@ def _coerce_optional(data: dict[str, Any], index: SourceContextIndex) -> Candida
             return None
         return finite_number(
             re.sub(
-                r"(?<=\d)(?:\s+[x×]?10\^?\d{1,2}/L|\s*[a-zµμ%][\w./µμ%]*)$", "", text, flags=re.I
+                r"(?<=\d)(?:\s+[x×]?10\^?\d{1,2}/L|\s*[a-zµμ%][\w./µμ%]*(?:\s?m(?:2|²|\^2))?)$",
+                "",
+                text,
+                flags=re.I,
             ).strip()
         )
 

@@ -1021,7 +1021,8 @@ _LAB_TOKEN_RE = re.compile(
     rf"|(?-i:\bF\b)(?!\s?:?[\s(\[]*(?:{_LAB_RANGE_START}))"
     r"|\b(?:mon|tue|tues|wed|wednes|thu|thurs?|fri|sat|satur|sun)(?:day)?\b(?=[,.]?\s?\d)"
     r"|\b(?:adults?|ok|in range|within (?:normal )?(?:range|limits)|jaffe|enzymatic"
-    r"|calc(?:ulated)?)\b"
+    r"|calc(?:ulated)?|method|collected|ISE|HPLC|ELISA|E?CLIA|CMIA|immunoassay|photometr\w+"
+    r"|colou?rimetr\w+|turbidimetr\w+|nephelometr\w+)\b"
     r"|[\s/()\[\],;:=\-–—.])"
     r"|(?P<flag>\b(?:(?:high|low|(?-i:[HL]))\s)?(?:critical(?:ly)?|crit|panic)\b"
     r"(?:\s(?:(?:high|low)\b|(?-i:[HL])\b))?"
@@ -1070,10 +1071,11 @@ _LAB_SPACED_UNIT_RE = re.compile(
 )
 
 
-_LAB_OTHER_UNIT_RE = re.compile(r"[a-zµμ]+/(?:[dcmuµμnpf]?L|m?mol|k?g|hr?)", re.I)
+_LAB_OTHER_UNIT_RE = re.compile(r"[a-zµμ]{1,12}/(?:[dcmuµμnpf]?L|m?mol|k?g|hr?)", re.I)
 # Other names of the catalogue's own units.
 _LAB_SAME_UNITS = frozenset(
-    ("k/ul", "m/ul", "ug/g", "mcg/g", "mcg/l", "uiu/ml", "miu/l", "mu/l", "meq/l", "mm/h")
+    ("k/ul", "thou/ul", "thousand/ul", "m/ul", "mil/ul", "million/ul", "ug/g", "mcg/g", "mcg/l")
+    + ("uiu/ml", "mciu/ml", "miu/l", "mu/l", "meq/l", "mcmol/l", "unit/l", "units/l", "mm/h")
 )
 # "5.4 % (36 mmol/mol)": the same result again in another unit.
 _LAB_RESTATED_RE = re.compile(rf"\(\s?({_LAB_NUM})\s?((?:{_LAB_UNIT_PATTERN}))\s?\)", re.I)
@@ -1419,10 +1421,11 @@ def _extract_lab_results(
             adjacent = later.start() == mval.end()
             unit_later = any(t and t["unit"] for t in after[i + 1 :])
             hours = _LAB_HOURS_RE.match(text, mval.start(1))
+            timed = bool(hours and not hours[1]) and mval[1] in _LAB_TIMED.get(key, ())
             if _LAB_NAME_NUMBER_RE.match(text, mval.start(1)) or (
                 unit_later
                 and (
-                    (hours and not hours[1])
+                    timed
                     or (key == "vitamin_d" and mval[1] in ("2", "3", "25") and adjacent)
                     or (
                         word
@@ -1433,8 +1436,7 @@ def _extract_lab_results(
             ):
                 mval = later
                 continue
-            timed = hours and not hours[1] and mval[1] in _LAB_TIMED.get(key, ())
-            if hours and (unit_later or timed):
+            if hours and ((unit_later and hours[1]) or timed):
                 # "Glucose 2 H 7.4 mmol/L" is hours; "CRP 24 H 5 mg/L" could be a marker.
                 mval, unsure = later, True
             elif adjacent:
