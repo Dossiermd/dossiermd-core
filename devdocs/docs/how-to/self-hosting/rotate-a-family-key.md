@@ -14,11 +14,11 @@ recovery phrase, or when you suspect the key was exposed.
 The `rotate-dek` command makes a new data key, re-encrypts every encrypted field of the family
 under it, wraps the new key with the master key and with a new recovery phrase, and voids the old
 phrase for this family. It is all or nothing: if anything fails, the family stays readable under
-its old key. The code is [`rotate_family_dek`](gh:app/security/rotation.py#L523).
+its old key. The code is [`rotate_family_dek`](gh:app/security/rotation.py#L672).
 
 This works only for a family in the legacy custody mode. A family created under
 `DM_TNO_MODE=enforce` has no key on the server to rotate, and the command refuses it
-([`app/security/rotation.py`](gh:app/security/rotation.py#L653-L656)). There is no rotation for
+([`app/security/rotation.py`](gh:app/security/rotation.py#L735-L738)). There is no rotation for
 such a family yet: a member removed from it keeps the keys their devices already hold.
 
 To replace the master key that protects every family, see [Rotate the master
@@ -42,7 +42,8 @@ key](rotate-the-master-key.md) instead.
    prepares the export, or uploads the archive, again afterwards.
 
 The command re-encrypts the whole family in one transaction, so it can take a while for a family
-with a lot of data. People in that family may have to wait while it runs.
+with a lot of data. People in that family may have to wait while it runs. It reads the data in
+batches, so the memory it needs does not grow with the family.
 
 ## 1. Rotate the key
 
@@ -67,6 +68,9 @@ do not run it from a script that saves its output.
 
 3. If the command says the family is busy, wait a minute and run it again. A measurement
    compaction or another rotation was holding the family's lock.
+
+4. If the command stops before it shows a phrase, run it again. The family's data stays readable,
+   and the new run shows a new phrase.
 
 ## 2. Rebuild the search index
 
