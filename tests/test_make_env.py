@@ -197,7 +197,7 @@ def test_without_a_terminal_a_missing_answer_is_named(tmp_path, monkeypatch, cap
 
 def test_the_server_is_private_unless_the_internet_is_chosen(tmp_path, monkeypatch, capsys):
     base = [*FLAGS[:6], "--no-email"]
-    for address in ("", "0.0.0.0", "203.0.113.7", "::", "home", "100.128.0.1"):
+    for address in ("", "0.0.0.0", "203.0.113.7", "::", "home", "100.128.0.1"):  # noqa: S104
         assert _write(tmp_path, monkeypatch, [*base, "--private-address", address]) == 2, address
         assert not (tmp_path / ".env").exists()
     both = [*base, "--private-address", "10.0.0.5", "--internet"]
