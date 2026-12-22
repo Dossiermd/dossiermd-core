@@ -838,6 +838,7 @@ async def batch_log_measurements(
         raw_overwrites=[
             d for d in raw_overwrites if held_ids.isdisjoint(m.id for m in matches[id(d)])
         ],
+        held=[d for d, m in zip(drafts, held, strict=True) if m is not None],
         principal=current.principal,
     ) as cipher:
         rows = await create_measurements_bulk(

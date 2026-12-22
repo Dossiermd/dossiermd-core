@@ -417,6 +417,64 @@ async def test_an_own_row_beside_a_mirrored_copy_is_replaced_as_usual(mirror_cli
 
 
 @pytest.mark.asyncio
+async def test_a_kept_copy_still_replaces_the_units_own_packed_reading(client):
+    token, (unit_id, member_id), (second_id, sibling_id), day, *_ = await _two_units(
+        client, packed=True
+    )
+    source = await client.post(
+        f"/families/{unit_id}/health-sources",
+        headers=_auth(token),
+        json={"member_id": member_id, "label": "Phone"},
+    )
+    assert source.status_code == 201, source.text
+    async with _db.SessionLocal() as session:
+        # A packed reading of a named source is listed beside a copy, which never has one.
+        chunk = await session.scalar(select(MeasurementChunk))
+        chunk.source_id = uuid.UUID(source.json()["id"])
+        await session.commit()
+    at = _at(day, 7)  # the packed reading at 07:00 differs from the one the other unit logs
+    [primary] = await _post(
+        client,
+        token,
+        second_id,
+        [_item(sibling_id, day, overwrite=False, value=9.5, measured_at=at)],
+    )
+    item = _item(member_id, day, value=9.5, measured_at=at)
+    await _post(client, token, unit_id, [item])
+    readings = await _fetch_all(client, token, unit_id, member_id)
+    assert [r["value"] for r in readings if _norm_ts(r["measured_at"]) == _norm_ts(at)] == [9.5]
+    assert (await _daily(client, token, unit_id, member_id, day))["count"] == len(readings)
+    siblings = await _fetch_all(client, token, second_id, sibling_id)
+    assert [r["id"] for r in siblings if r["value"] == 9.5] == [primary["id"]]
+
+
+@pytest.mark.asyncio
+async def test_an_overwrite_collapses_two_equal_mirrored_copies(mirror_client):
+    client = mirror_client
+    token, (unit_id, member_id), (second_id, sibling_id), day, *_ = await _two_units(client)
+    await _post(client, token, second_id, [_item(sibling_id, day, overwrite=False)])
+    assert len(await _fetch_all(client, token, unit_id, member_id)) == 2
+    [result] = await _post(client, token, unit_id, [_item(member_id, day)])
+    assert [r["id"] for r in await _fetch_all(client, token, unit_id, member_id)] == [result["id"]]
+
+
+@pytest.mark.asyncio
+async def test_a_batch_cannot_test_guesses_of_a_mirrored_value(mirror_client):
+    """Drafts told apart only by an ignored label all match one copy: answering the right guess
+    with the copy's id would tell a caller that may only write what is stored."""
+    client = mirror_client
+    token, (unit_id, member_id), _, day, _, mirror_id = await _two_units(client)
+    guesses = [
+        _item(member_id, day, value=value, custom_metric=f"{value}-{n}")
+        for value in (4.0, 5.0, 6.0)
+        for n in range(2)
+    ]
+    result = await _post(client, token, unit_id, guesses)
+    assert mirror_id not in {r["id"] for r in result}
+    assert len({r["id"] for r in result}) == len(guesses)
+
+
+@pytest.mark.asyncio
 async def test_overwrite_replaces_a_damaged_mirrored_copy(client):
     token, (unit_id, member_id), _, day, _, mirror_id = await _two_units(client)
     async with _db.SessionLocal() as session:

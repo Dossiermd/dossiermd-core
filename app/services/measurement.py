@@ -17,6 +17,7 @@ import json
 import logging
 import math
 import uuid
+from collections import Counter
 from collections.abc import AsyncIterator, Callable, Iterable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, replace
@@ -1442,44 +1443,46 @@ async def find_held_copies(
     that already holds the incoming reading, or None when the overwrite must go ahead.
 
     Replacing such a copy with a reading of this unit would mirror it back beside the original.
-    It counts only when every match is a mirrored copy of the same writer's reading with equal
-    values. It is stamped with the login that sent the reading, so that login's later keyless
-    re-import finds it (``find_keyless_duplicate``)."""
-    same_writer = [
-        bool(matches)
-        and all(
-            m.origin_id is not None
-            and measurement_writer_source(m.source) == measurement_writer_source(d.source)
-            and m.source_app == d.source_app
-            for m in matches
-        )
+    It counts only when that copy, of the same writer's reading and with equal values, is the
+    draft's one match, and no other draft matches it: several drafts for one copy would let a
+    caller that may only write test guesses of the stored value. It is stamped with the login
+    that sent the reading, so that login's later keyless re-import finds it
+    (``find_keyless_duplicate``)."""
+    claims = Counter(m.id for matches, _ in items for m in matches)
+    comparable = [
+        len(matches) == 1
+        and claims[matches[0].id] == 1
+        and matches[0].origin_id is not None
+        and measurement_writer_source(matches[0].source) == measurement_writer_source(d.source)
+        and matches[0].source_app == d.source_app
         for matches, d in items
     ]
     held: list[Measurement | None] = [None] * len(items)
-    if not any(same_writer):
+    if not any(comparable):
         return held
 
     def _compare(cipher: FamilyCipher) -> None:
         for i, (matches, d) in enumerate(items):
-            if not same_writer[i]:
+            if not comparable[i]:
                 continue
+            [m] = matches
             unit, _ = measurement_units.measurement_storage_unit(d.metric_type, d.unit)
             try:
-                stored = [decrypt_measurement(cipher, m) for m in matches]
+                v = decrypt_measurement(cipher, m)
             except MeasurementDataUnreadable:
                 continue  # the overwrite replaces a damaged copy
-            if all(
-                (v.value, v.value2, m.unit) == (d.reading.value, d.reading.value2, unit)
-                and d.reading.notes in (None, v.notes)
-                for m, v in zip(matches, stored, strict=True)
-            ):
-                held[i] = matches[0]
+            if (v.value, v.value2, m.unit) == (
+                d.reading.value,
+                d.reading.value2,
+                unit,
+            ) and d.reading.notes in (None, v.notes):
+                held[i] = m
                 # The answer shows the reading as sent, never the stored note.
-                d.reading.canonical_value = stored[0].canonical_value
-                d.reading.canonical_value2 = stored[0].canonical_value2
-                d.reading.canonical_unit = stored[0].canonical_unit
-                d.reading.canonical_status = stored[0].canonical_status
-                d.reading.canonical_version = stored[0].canonical_version
+                d.reading.canonical_value = v.canonical_value
+                d.reading.canonical_value2 = v.canonical_value2
+                d.reading.canonical_unit = v.canonical_unit
+                d.reading.canonical_status = v.canonical_status
+                d.reading.canonical_version = v.canonical_version
 
     async with open_family_cipher(
         session, family_id, principal, reason="compare mirrored measurements"
@@ -1606,13 +1609,16 @@ async def overwrite_chunk_readings(
     drafts: list[MeasurementDraft],
     overwrites: list[bool],
     raw_overwrites: list[MeasurementDraft],
+    held: list[MeasurementDraft],
     principal: Principal,
 ) -> AsyncIterator[FamilyCipher | None]:
     """Apply same-writer (source family + origin) overwrite to raw and packed samples.
     Query only the overwrite members/metrics/UTC days, never history; refresh any
-    touched days not covered by the caller's inserted drafts."""
+    touched days not covered by the caller's inserted drafts. ``held`` drafts are not inserted
+    (``find_held_copies``), but still replace this unit's own packed sample."""
     from app.services.measurement_compaction import _cutoffs
 
+    replacing = [d for d, overwrite in zip(drafts, overwrites, strict=True) if overwrite] + held
     targets = {
         (
             d.member_id,
@@ -1622,8 +1628,7 @@ async def overwrite_chunk_readings(
             measurement_writer_source(d.source),
             d.source_app,
         )
-        for d, overwrite in zip(drafts, overwrites, strict=True)
-        if overwrite
+        for d in replacing
     }
     if targets or raw_overwrites:
         # Every caller, not only the batch endpoint: no chunk or row replacement without keys.
@@ -1641,11 +1646,7 @@ async def overwrite_chunk_readings(
         await acquire_family_crypto_lock(session, family_id, blocking=True)
     stmt = None
     if targets and await _chunks_available(session):
-        slots = {
-            (d.member_id, d.metric_type, _rollup_day(d.measured_at))
-            for i, d in enumerate(drafts)
-            if overwrites[i]
-        }
+        slots = {(d.member_id, d.metric_type, _rollup_day(d.measured_at)) for d in replacing}
         stmt = select(MeasurementChunk).where(
             MeasurementChunk.family_id == family_id,
             tuple_(
