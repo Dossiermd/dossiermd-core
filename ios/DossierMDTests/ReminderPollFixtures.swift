@@ -188,6 +188,8 @@ final class ReminderPollFixture {
     var notes = [ReminderPollFixture.note("old-1"), ReminderPollFixture.note("old-2")]
     /// nil: the regimen read fails.
     var regimen: DoseRegimen?
+    /// Runs while the regimen is being read, after the server answered.
+    var duringRegimen: (() async throws -> Void)?
     var clock = Date() { didSet { let clock = clock; publication.clock = { clock } } }
     private(set) var feedFamilies: [String] = []
     private(set) var preferredFamilies: [String?] = []
@@ -274,8 +276,9 @@ final class ReminderPollFixture {
     }
 
     private struct Unreadable: Error {}
-    private func readRegimen() throws -> DoseRegimen {
+    private func readRegimen() async throws -> DoseRegimen {
         guard let regimen else { throw Unreadable() }
+        try await duringRegimen?()
         return regimen
     }
 

@@ -76,7 +76,9 @@ struct NotificationsScreen: View {
     private func snooze(_ n: NotificationOut) {
         guard currentReady else { return }
         Task { @MainActor in
-            try? await repo.api.snoozeNotification(session.activeFamilyId, n.id, minutes: 60)
+            if (try? await repo.api.snoozeNotification(session.activeFamilyId, n.id, minutes: 60)) != nil {
+                Reminders.snoozed(repo, n)
+            }
             refresh += 1
             onChanged()
         }

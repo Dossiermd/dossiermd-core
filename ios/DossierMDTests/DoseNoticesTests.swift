@@ -252,6 +252,38 @@ final class DoseNoticesTests: XCTestCase {
         XCTAssertTrue(f.pendingIds.contains("dose:s:2026-12-22:20:00"))
     }
 
+    /// The queue sends the dose after this poll read the regimen: neither read has it, yet it is logged.
+    @MainActor
+    func testADoseSentWhileThePollReadsIsNotRemindedAgain() async throws {
+        let f = fixture([item()])
+        await f.start().value
+        let queue = try XCTUnwrap(f.repo.offlineQueue())
+        let log = queuedDose(#"{"taken_at":"2026-12-22T06:30:00Z"}"#)
+        try await queue.enqueue(log)
+        await Reminders.doseLogged(f.repo)
+        f.clock = Self.at("2026-12-22T07:06:00Z")
+        f.notes = [row("n1")]
+        f.duringRegimen = { try await queue.acknowledge(log.idempotencyKey, "intake-1") }
+        await f.start().value
+        XCTAssertTrue(f.deliveredIds.isEmpty)
+    }
+
+    /// Snoozed minutes after it went out, while a poll still expects the feed to list it.
+    @MainActor
+    func testADoseSnoozedAtOnceComesBack() async {
+        let f = fixture([item()])
+        await f.start().value
+        f.fake.fire(first)
+        Reminders.snoozed(f.repo, row("n1"))
+        f.clock = Self.at("2026-12-22T07:03:00Z")
+        await f.start().value
+        XCTAssertTrue(f.deliveredIds.isEmpty)
+        f.clock = Self.at("2026-12-22T08:05:00Z")
+        f.notes = [row("n1")]
+        await f.start().value
+        XCTAssertEqual(f.deliveredIds, ["n1"])
+    }
+
     /// Logged by mistake and removed again, or refused by the server: the system never showed that dose.
     @MainActor
     func testADoseTakenDownForALogThatFellThroughStillReminds() async throws {

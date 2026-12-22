@@ -205,7 +205,7 @@ enum Reminders {
         let regimen = try? await io.regimen(lease.scope.familyId)
         // Read after the regimen: a dose sent in between must not count twice.
         let queued = await repo.offlineQueue()?.snapshot() ?? []
-        await reconcileDoses(repo, lease: lease, feed: notes, regimen: regimen, queued: queued, clock: now)
+        await reconcileDoses(repo, lease: lease, feed: notes, regimen: regimen, queued: queued, queuedBefore: queuedBefore, clock: now)
     }
 
     private static func postRow(_ repo: DossierMDRepository, _ n: NotificationOut, lease: ReminderLease) async {
@@ -219,7 +219,7 @@ enum Reminders {
     /// regimen: logged, paused, ended, deleted or retimed ones go, the coming ones are scheduled.
     private static func reconcileDoses(_ repo: DossierMDRepository, lease: ReminderLease, feed: [NotificationOut],
                                        regimen: DoseRegimen?, queued: [OfflineQueue.PendingWrite],
-                                       clock: @Sendable () -> Date) async {
+                                       queuedBefore: [OfflineQueue.PendingWrite], clock: @Sendable () -> Date) async {
         let now = clock()
         let publication = repo.tokens.reminderPublication
         publication.forgetDoses(before: now.addingTimeInterval(-2 * 86400), lease: lease)
@@ -240,10 +240,12 @@ enum Reminders {
 
         guard let due, let slots else { return }
         let lockArmed = repo.tokens.biometricEnabled() || repo.tokens.pinLockEnabled()
-        // Taken down for a log that was undone or refused: still due, so it reminds again.
+        // Taken down for a log that was undone or refused: still due, so it reminds again. One sent while
+        // this poll read the server may be missing from both; the poll after that send decides.
+        let sent = queuedBefore.filter { old in !queued.contains { $0.idempotencyKey == old.idempotencyKey && $0.confirmedId == nil } }
         let undone = Set(due.filter {
             scheduled[$0.id]?.takenDown == true
-                && !doseCovered($0.id, $0.scheduled(neutral: lockArmed), by: queued, familyId: lease.scope.familyId)
+                && !doseCovered($0.id, $0.scheduled(neutral: lockArmed), by: queued + sent, familyId: lease.scope.familyId)
         }.map(\.id))
         publication.forget(Array(undone), lease: lease)
         for row in feed where !row.read && doseNoticeId(row).map(undone.contains) == true {
@@ -280,6 +282,13 @@ enum Reminders {
         publication.takeDown(scheduled.filter {
             doseCovered($0.key, $0.value, by: queued, familyId: lease.scope.familyId)
         }.map { $0.key }, lease: lease)
+    }
+
+    /// Snoozed on this phone: its notice goes now, and the feed's is posted when the snooze ends.
+    static func snoozed(_ repo: DossierMDRepository, _ n: NotificationOut) {
+        let publication = repo.tokens.reminderPublication
+        guard let lease = publication.capture() else { return }
+        publication.remove([n.id] + [doseNoticeId(n)].compactMap { $0 }, lease: lease)
     }
 
     /// The notice the feed would post for this dose, handed to the system for its time. With an app
