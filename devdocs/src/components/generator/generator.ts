@@ -11,6 +11,8 @@ export interface Option {
   value: string;
   label: string;
   hint: string;
+  /** Shown under the question while this option is chosen. */
+  warning?: string;
 }
 export interface Question {
   id: string;

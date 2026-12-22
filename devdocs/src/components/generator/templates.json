@@ -21,17 +21,18 @@
     {
       "id": "exposure",
       "legend": "Who can reach it",
-      "default": "internet",
+      "default": "private",
       "options": [
+        {
+          "value": "private",
+          "label": "Only my home network or VPN",
+          "hint": "Recommended. The proxy listens on one private address and signs its own certificates. Each device must trust its root certificate."
+        },
         {
           "value": "internet",
           "label": "Anyone on the internet",
-          "hint": "The proxy listens on ports 80 and 443 of every network interface and gets its certificates from Let's Encrypt."
-        },
-        {
-          "value": "private",
-          "label": "Only my home network or a private tunnel",
-          "hint": "The proxy listens on one private address and signs its own certificates. Each device must trust its root certificate."
+          "hint": "Not recommended. The proxy listens on ports 80 and 443 of every network interface and gets its certificates from Let's Encrypt.",
+          "warning": "We strongly advise against this. Anyone can then try the sign-in page of a server that holds your family's health records, and use any fault found in it. A VPN such as Tailscale or WireGuard gives your family the same access from anywhere, without that risk."
         }
       ]
     },

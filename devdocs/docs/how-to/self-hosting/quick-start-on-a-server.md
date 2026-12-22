@@ -17,14 +17,19 @@ part. Use it instead if you want AI features, malware scanning or the 72-hour re
 or if you want the key service in a container of its own. Both setups read the same `.env`, so
 you can move from this one to the full setup later by changing one line.
 
+:::danger[Never put DossierMD on the public internet]
+We strongly advise you to keep it on your home network, and to use a VPN such as Tailscale or
+WireGuard when you are away. It holds your family's health records, and on the internet anyone can
+try its sign-in page and use any fault found in it. [Keep your installation
+private](keep-your-installation-private.md) explains how, and what works differently.
+:::
+
 ## Before you start
 
 You need the same things as the full install: a Linux server with Docker Engine 28.3.3 or later
 and Docker Compose 2.24 or later, two DNS names for the server (this guide uses `app.example.com` and
-`admin.example.com`), ports 80 and 443 open for an installation on the internet, and an SMTP
-account if you want email. [Install DossierMD on a
-server](install-on-a-server.md#before-you-start) explains each, and [Keep your installation
-private](keep-your-installation-private.md) explains what changes for a private installation.
+`admin.example.com`), a fixed private address for the server, and an SMTP account if you want email. [Install DossierMD on a
+server](install-on-a-server.md#before-you-start) explains each.
 
 ## 1. Get the code and write `.env`
 
@@ -44,6 +49,16 @@ server, then writes `.env` with fresh secrets, readable only by you. `--quick-st
 `COMPOSE_FILE=compose.quickstart.yml`, so every `docker compose` command in this directory uses
 the quick start. [Step 2 of the full install](install-on-a-server.md#2-write-the-production-settings)
 describes every answer and line.
+
+Then add these lines to `.env`, with the server's own private address in place of
+`<private address>`. They keep the server off the internet, as [step 2 of the full
+install](install-on-a-server.md#2-write-the-production-settings) explains:
+
+```ini
+DM_EDGE_BIND=<private address>
+DM_ADMIN_BIND=<private address>
+DM_EDGE_GLOBAL_OPTIONS=local_certs
+```
 
 :::danger[Keep a copy of the master key away from the server]
 `DM_MASTER_KEY` in `.env` wraps the keys every account signs in with. Store a copy in a
@@ -66,10 +81,16 @@ migrations run inside it before the API starts. The second makes you the owner o
 installation, as [step 5 of the full
 install](install-on-a-server.md#5-create-the-first-accounts) describes.
 
+Copy out Caddy's root certificate, and [install it on each device that will use
+DossierMD](keep-your-installation-private.md#3-get-a-certificate-without-opening-a-port):
+
+```bash
+docker compose cp server:/data/caddy/pki/authorities/local/root.crt dossiermd-root.crt
+```
+
 Open `https://app.example.com` and sign up.
 
-The operator console, where you run the installation, is at `https://admin.example.com:7402`. At
-first only the server itself can open it. [Create an operator account](create-an-operator-account.md)
+The operator console, where you run the installation, is at `https://admin.example.com:7402`. [Create an operator account](create-an-operator-account.md)
 shows how to reach it and how to add the first operator.
 
 ## Read uploaded documents

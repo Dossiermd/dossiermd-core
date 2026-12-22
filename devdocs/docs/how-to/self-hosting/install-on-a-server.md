@@ -2,7 +2,7 @@
 title: "Install DossierMD on a server"
 sidebar_label: "Install on a server"
 sidebar_position: 1
-description: "Run DossierMD for your family on a Linux server, behind HTTPS, with production settings."
+description: "Run DossierMD for your family on a Linux server, on your home network or a VPN, behind HTTPS, with production settings."
 ---
 
 # Install DossierMD on a server
@@ -11,11 +11,13 @@ This guide puts DossierMD on a Linux server that your family reaches over HTTPS.
 have done [Run DossierMD on your computer](../../tutorials/run-locally.md) once, so the services
 and the operator commands are familiar.
 
-:::warning[Decide who can reach the server first]
-We recommend a private installation: one your family reaches on your home network or through a
-private tunnel, with no port open to the internet. The steps below are written for a server on
-the internet. [Keep your installation private](keep-your-installation-private.md) lists the
-three things that change for a private one. Read it before you start.
+:::danger[Never put DossierMD on the public internet]
+We strongly advise you to keep it on your home network, and to use a VPN such as Tailscale or
+WireGuard when you are away. It holds your family's health records, and on the internet anyone can
+try its sign-in page and use any fault found in it. The steps below set up a private server.
+Read [Keep your installation private](keep-your-installation-private.md) before you start: it
+explains the names, the address and the certificate, and [what works
+differently](keep-your-installation-private.md#what-works-differently-on-a-private-installation).
 :::
 
 DossierMD ships a production Compose file, [`compose.selfhost.yml`](gh:compose.selfhost.yml),
@@ -67,13 +69,11 @@ You need:
 - A Linux server with Docker Engine 28.3.3 or later and Docker Compose 2.24 or later. Earlier
   versions of Docker Engine let other computers on the server's network reach a port meant for the
   server only, such as the operator console's.
-- Two DNS names that point at the server, one for the web app and one for the operator console.
+- A fixed private address for the server: its address on your home network or in your VPN.
+- Two DNS names that point at that address, one for the web app and one for the operator console,
+  as [Keep your installation
+  private](keep-your-installation-private.md#1-point-the-names-at-the-private-address) describes.
   This guide uses `app.example.com` and `admin.example.com`.
-- For an installation on the internet only: ports 80 and 443 open to the internet, so Caddy can
-  get certificates from Let's Encrypt. A private installation opens neither, and gets its
-  certificates as [Keep your installation
-  private](keep-your-installation-private.md#3-get-a-certificate-without-opening-a-port)
-  describes.
 - An SMTP account that can send mail from your domain. DossierMD sends sign-up codes, invitations
   and password resets. You can run without one, as described in step 2.
 
@@ -209,7 +209,26 @@ You need:
    server, and do not ship it to a log service.
    :::
 
-4. Check the configuration:
+4. Keep the server private. Add these lines to `.env`, with the server's own private address, such
+   as `192.168.1.20`, in place of `<private address>`:
+
+   ```ini
+   DM_EDGE_BIND=<private address>
+   DM_ADMIN_BIND=<private address>
+   DM_EDGE_GLOBAL_OPTIONS=local_certs
+   ```
+
+   The first two publish the web app and the operator console on that address only. Leave out
+   `DM_ADMIN_BIND` to reach the console only [through an SSH
+   tunnel](create-an-operator-account.md#open-the-console-on-a-server). The third makes Caddy sign
+   the certificates itself, so the server needs no open port.
+
+   Without these lines, Docker publishes the web app on every network interface, which on a server
+   with a public address is the internet. We strongly advise against that. If you must do it, read
+   [If you must put it on the internet](keep-your-installation-private.md#if-you-must-put-it-on-the-internet)
+   first.
+
+5. Check the configuration:
 
    ```bash
    docker compose config --quiet
@@ -291,14 +310,6 @@ checkout.
 
 ## 4. Start DossierMD
 
-:::warning[The proxy is published on every network interface]
-On a server with a public address, that is the internet. For a private installation, set
-`DM_EDGE_BIND` in `.env` to the server's private address before you start anything. [Keep your
-installation
-private](keep-your-installation-private.md#2-publish-the-proxy-on-the-private-address-only)
-explains this.
-:::
-
 1. Start every service:
 
    ```bash
@@ -309,16 +320,21 @@ explains this.
    then starts the API, the worker, the parser runner and the proxy. The command returns when
    every service is healthy.
 
-2. Check the API through the proxy:
+2. Copy out Caddy's root certificate, and check the API through the proxy with it:
+
+   ```bash
+   docker compose cp edge:/data/caddy/pki/authorities/local/root.crt dossiermd-root.crt
+   curl --cacert dossiermd-root.crt -fsS https://app.example.com/api/readyz
+   ```
+
+   You see `{"status":"ready","redis":"ok"}`. This answer means the API can reach the database and the key
+   service. Install `dossiermd-root.crt` on each device that will use DossierMD, as [Keep your
+   installation private](keep-your-installation-private.md#3-get-a-certificate-without-opening-a-port)
+   describes. With a certificate from a public authority, one command does the check:
 
    ```bash
    curl -fsS https://app.example.com/api/readyz
    ```
-
-   You see `{"status":"ready","redis":"ok"}`. This answer means the API can reach the database and the key
-   service. With Caddy's own certificate authority, `curl` needs the root certificate: see [Keep
-   your installation
-   private](keep-your-installation-private.md#3-get-a-certificate-without-opening-a-port).
 
 3. Check the whole installation:
 

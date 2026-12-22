@@ -288,6 +288,9 @@ def main(argv: list[str] | None = None, *, interactive: bool | None = None) -> i
         else "api python -m app.cli bootstrap-owner"
     )
     print(
+        "Never put DossierMD on the public internet. Before you start it, set DM_EDGE_BIND in\n"
+        ".env to the server's address on your home network or VPN: see the guide Keep your\n"
+        "installation private.\n"
         "Next:\n"
         "  docker compose build\n"
         "  docker compose up -d --wait\n"

@@ -7,12 +7,13 @@ description: "Decide who can reach your DossierMD before you install it, and set
 
 # Keep your installation private
 
-This guide helps you decide who can reach your DossierMD, and shows how to keep it off the
-internet. Read it before you install, because the choice changes three things in the install.
+This guide shows how to keep your DossierMD off the internet, and says what works differently when
+you do. Read it before you install.
 
-We recommend a private installation. DossierMD holds health records. Its sign-in and sign-up
-pages are open to anyone who can reach its address, so on the internet every stranger and every
-scanner can try them. On a private installation, only people already on your network can.
+**We strongly advise you never to put DossierMD, or any part of it, on the public internet.** It
+holds health records. Its sign-in and sign-up pages answer anyone who can reach its address, so on
+the internet every stranger and every scanner can try them, and use any fault found in them before
+you have updated. On a private installation, only devices already on your network can.
 
 A private installation still needs the rest of the care: real secrets, backups and updates.
 
@@ -21,12 +22,29 @@ A private installation still needs the rest of the care: real secrets, backups a
 | Choice | Who can reach it | Use it when |
 | --- | --- | --- |
 | This computer only | The computer that runs it | You are trying DossierMD, or one person uses it on that computer |
-| Your home network or a private tunnel | Devices on your home network, or devices you added to the tunnel | A family uses it. **This is the choice we recommend.** |
-| The internet | Anyone | Someone must reach it from a device you cannot add to a tunnel |
+| Your home network or a private tunnel | Devices on your home network, or devices you added to the tunnel | A family uses it, at home and away. **This is the choice we recommend.** |
+| The internet | Anyone | **We strongly advise against it** |
 
 A **private tunnel** is software that joins your own devices into one network over an encrypted
-connection, for example a VPN built on WireGuard. Only devices you add can reach the server, from
-home or away. The server opens no port to the internet.
+connection: a VPN such as Tailscale or WireGuard. Only devices you add can reach the server, from
+home or away. DossierMD opens no port to the internet.
+
+## What works differently on a private installation
+
+Most of DossierMD works the same, because it only needs your own devices to reach the server and the
+server to reach out. These parts need someone else to reach it, or a public certificate:
+
+| Part | On a private installation | A private way to do it |
+| --- | --- | --- |
+| Links for people outside your network: a doctor's report link, a shared document, an intake form, an emergency access link | The link opens only on a device that can reach the server | Print the report or save it as a PDF, and download a document, then hand it over yourself. Give an emergency contact access to your VPN in advance. |
+| Invitations, sign-in links and password resets | The email arrives, but its link opens only on a device that can reach the server | Add the person's device to your VPN first |
+| Let's Encrypt certificates | The usual check needs port 80 open to the internet | [Caddy's own certificate authority](#3-get-a-certificate-without-opening-a-port), or a certificate checked through DNS |
+| The Android and iOS apps | They connect at home or through the VPN, but they refuse a certificate from Caddy's own authority | A certificate checked through DNS, or the web app in the phone's browser |
+| AI assistants that run at a provider, such as Claude on the web | The provider cannot connect to the server | An assistant that runs [on your own computer](../integrating/connect-an-ai-assistant.md) |
+
+These keep working, because the server or your browser starts the connection: health device
+connections such as Withings and Oura, [Email in](enable-email-in.md) from your own mailbox, emails
+the server sends, and downloading updates.
 
 ## What the Compose files publish
 
@@ -76,8 +94,8 @@ a family's real records, use the next section.
 
 ## Reach it from your home network or a private tunnel
 
-Follow [Install DossierMD on a server](install-on-a-server.md), with the three differences below.
-The server can be a small computer at home, or a rented server that you reach only through the
+Follow [Install DossierMD on a server](install-on-a-server.md). This section explains the three
+choices in it that keep the server private. The server can be a small computer at home, or a rented server that you reach only through the
 tunnel.
 
 Do these two things first:
@@ -102,8 +120,8 @@ that holds a private address. If the name does not resolve at home, set it in th
 ### 2. Publish the proxy on the private address only
 
 In `compose.selfhost.yml`, the `edge` service publishes ports 80 and 443 on every interface
-unless `DM_EDGE_BIND` names one address. Before [step 4 of the install
-guide](install-on-a-server.md#4-start-dossiermd), add it to `.env`:
+unless `DM_EDGE_BIND` names one address. [Step 2 of the install
+guide](install-on-a-server.md#2-write-the-production-settings) adds it to `.env`:
 
 ```ini
 DM_EDGE_BIND=192.168.1.20
@@ -114,8 +132,8 @@ connections to the proxy only on that address. Give the server a fixed address, 
 an address reservation in the router. If the address changes, the `edge` container fails to
 start.
 
-The operator console stays on the server's own `127.0.0.1`, and you reach it through an SSH tunnel.
-To open it to your home network or VPN too, add `DM_ADMIN_BIND` with the same private address. [Open
+The operator console stays on the server's own `127.0.0.1`, where you reach it through an SSH tunnel,
+unless `DM_ADMIN_BIND` names an address too. The install guide gives it the same private address. [Open
 the console on a server](create-an-operator-account.md#open-the-console-on-a-server) describes both.
 
 :::warning[The address must exist when Docker starts]
@@ -126,11 +144,11 @@ reboot, check `docker compose ps`. If `edge` is not up, run `docker compose up -
 
 ### 3. Get a certificate without opening a port
 
-The install guide lets Caddy fetch certificates from Let's Encrypt, which connects to the server
-from the internet to check the name. A private server does not answer that connection, so choose
+Unless you tell it otherwise, Caddy fetches certificates from Let's Encrypt, which connects to the
+server from the internet to check the name. A private server does not answer that connection, so choose
 one of these instead.
 
-**Caddy's own certificate authority.** Add one line to `.env`:
+**Caddy's own certificate authority.** The install guide uses this one, with one line in `.env`:
 
 ```ini
 DM_EDGE_GLOBAL_OPTIONS=local_certs
@@ -197,10 +215,15 @@ Do this once after the install, and again after you change the network.
    starts with the private address, except the console's port 7402, which starts with `127.0.0.1`
    unless you set `DM_ADMIN_BIND`. An entry without `->`, such as `5432/tcp`, is not published.
 
-## If you need it on the internet
+## If you must put it on the internet
 
-Follow [Install DossierMD on a server](install-on-a-server.md) as written. Then:
+We strongly advise against this. First check whether a VPN does what you need: it works from
+anywhere, on phones too, and the table above gives a private way to do most of the rest.
 
+If nothing else works, follow [Install DossierMD on a server](install-on-a-server.md) without the
+three private lines in step 2, with both names in public DNS and ports 80 and 443 open. Then:
+
+- close sign-up with `DM_SIGNUP_MODE=invite` as soon as your own account exists
 - work through [Check your installation before real data goes in](go-to-production-checklist.md)
   before anyone enters a record
 - leave the operator console off the internet, as it is by default, and [open it through an SSH
