@@ -51,6 +51,7 @@ data class DoseSlot(val atMs: Long, val supplementId: String, val day: String, v
 /** The server adds a day's reminders to the feed on a five-minute tick once that day has begun, so an
  *  alarm for a dose just after midnight waits until they are there. */
 private const val REMINDERS_READY = "00:06"
+private const val SERVER_TICK_MS = 6 * 60 * 1000L
 
 /** Every timed dose in the 24 hours after [now], earliest first, by the server's own rules: an
  *  active item with reminders on and a zoned schedule, for a living person, inside its course, on a
@@ -193,6 +194,10 @@ internal suspend fun runDoseAlarm(
             // A session read the app itself overtook; only this run's own cancellation ends it.
             currentCoroutineContext().ensureActive()
             null
+        }
+        if (feed is FeedRun.Published && due.any { it.supplementId !in feed.reminded }) {
+            // Logged already, or a schedule so new that the server hasn't listed it yet: look once more.
+            publication.withLease(feed.lease) { Reminders.pollAfter(context, SERVER_TICK_MS) }
         }
         if (feed is FeedRun.Published || feed is FeedRun.Superseded) return
         // Unreachable: say only that something is due, unless its day is over (the phone was off; the

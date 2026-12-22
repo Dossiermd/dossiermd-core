@@ -189,6 +189,8 @@ class DoseAlarmsTest {
             f.runLive()
             f.fireAt(evening)
             assertEquals(emptySet<Int>(), f.shadeIds())
+            // The feed also says nothing when the server hasn't listed a new schedule's dose yet.
+            assertEquals("one more look after the server's next tick", listOf(360_000L), f.armedWakeDelays())
         }
     }
 

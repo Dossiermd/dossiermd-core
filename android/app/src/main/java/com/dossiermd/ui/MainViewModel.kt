@@ -770,7 +770,7 @@ class MainViewModel(
             viewModelScope.launch(start = CoroutineStart.UNDISPATCHED) {
                 withContext(NonCancellable + Dispatchers.IO) {
                     repo.forgetOfflineVaultPlaintext()
-                    repo.tokens.clearDoseSlots() // the lock that should have cleared them never ran
+                    runCatching { repo.tokens.clearDoseSlots() } // the lock that should have cleared them never ran
                 }
             }
             val epoch = reminderLifecycleEpoch
