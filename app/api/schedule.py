@@ -740,8 +740,9 @@ async def _resolve(
                 earlier_dose.reminder_on = None
                 await session.flush()
                 earlier_dose = None
-            # A late answer adds nothing to a day whose doses are already recorded, wherever
-            # they were logged.
+            # A late answer adds nothing to a day whose doses are all recorded, wherever they
+            # were logged. While one is still unrecorded it is taken at its word: a dose logged
+            # from the medication names no slot, so it can't be matched to this one.
             day_met = not is_open and bool(
                 await satisfied_supplement_days(session, {(event.supplement_id, occurrence_day)})
             )
