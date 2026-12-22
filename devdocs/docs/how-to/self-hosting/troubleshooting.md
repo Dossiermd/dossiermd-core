@@ -235,12 +235,14 @@ The command never overwrites a file. Delete the old file or use a new name.
 
 `restore` needs an isolated restore runner, which the Compose containers do not provide. See
 [Back up and restore](back-up-and-restore.md#restore-a-family-from-an-encrypted-backup). The same
-message also covers a damaged backup, a backup over the size limits, and a wrong recovery phrase
-that passes the checksum.
+message also covers a damaged backup, a backup over the size limits, and a wrong recovery phrase:
+any wrong phrase for a zero-standing-key family, which has no checksum, and one that passes the
+checksum for a legacy family.
 
 ### `that doesn't look like a valid recovery phrase`
 
-A word of the recovery phrase is mistyped, missing or out of order. Check it against your copy.
+A word of a legacy family's recovery phrase is mistyped, missing or out of order. Check it
+against your copy.
 
 ## Checking health
 

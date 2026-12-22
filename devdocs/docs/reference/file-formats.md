@@ -90,11 +90,11 @@ The phrase itself is never stored. The code is in [`app/security/recovery.py`](g
 
 `python -m app.cli restore --in <file> --recovery-code '<phrase>'` reads either format; it tells them apart by the ZIP signature. The file is admitted in a separate restore-runner container (built from [`restore_runner/`](gh:restore_runner/)), with no in-process fallback, so the command needs that image and access to a container engine; [Back up and restore](../how-to/self-hosting/back-up-and-restore.md) has the set-up. Restore:
 
-1. checks the phrase's BIP39 checksum before anything else
-2. admits the file through fixed limits: at most 100,000 ZIP members including the manifest, a 64 MiB manifest, 256 MiB per document member, 10 GiB decoded in total, JSON depth 64, stored or deflate compression only (see [`app/backup/limits.py`](gh:app/backup/limits.py))
+1. admits the file through fixed limits: at most 100,000 ZIP members including the manifest, a 64 MiB manifest, 256 MiB per document member, 10 GiB decoded in total, JSON depth 64, stored or deflate compression only (see [`app/backup/limits.py`](gh:app/backup/limits.py))
+2. for a legacy family's backup, checks the phrase's BIP39 checksum before any key work (a zero-standing-key family's phrase has none)
 3. validates every row against a per-table, per-column policy, and refuses unknown fields, foreign keys that point outside the family and ids that already exist on the target
 4. refuses a family that the target's erasure ledger records as erased
-5. derives the key from the phrase, unwraps the data key and wraps it again under the target installation's master key
+5. derives the key from the phrase and unwraps the data key; for a legacy family it wraps the key again under the target installation's master key, and a zero-standing-key family keeps only its phrase-wrapped copy
 6. writes every row in one transaction with its original id, because each ciphertext's associated data names its row id
 
 The family must not already exist on the target. A restored family has no logins. Integrations come back disconnected with no credentials, and must be reconnected. Files restore into database storage. Restored rollups are marked stale and rebuilt. For the safeguards around restore and erasure, see [Backups, restore and erasure](../explanation/security/backup-and-erasure-safeguards.md).
