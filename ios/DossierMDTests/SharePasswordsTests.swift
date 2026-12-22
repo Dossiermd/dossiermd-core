@@ -95,6 +95,19 @@ final class SharePasswordsTests: XCTestCase {
         }
     }
 
+    func testClaimAndConnectionCodesAreCopiedOnlyByTheirSensitiveCopyButton() throws {
+        let screens = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("DossierMD/Screens")
+        for (file, copy) in [
+            ("ClaimGrantDialog", "copyShareText(result.token, sensitive: true)"),
+            ("ConnectionsScreen", "copyShareText(issued.code, sensitive: true)"),
+        ] {
+            let source = try String(contentsOf: screens.appendingPathComponent("\(file).swift"), encoding: .utf8)
+            XCTAssertFalse(source.contains(".textSelection(.enabled)"), file)
+            XCTAssertTrue(source.contains(copy), file)
+        }
+    }
+
 #if canImport(UIKit)
     @MainActor
     func testACreatedLinkRowGrowsToShowTheWholeLink() {
