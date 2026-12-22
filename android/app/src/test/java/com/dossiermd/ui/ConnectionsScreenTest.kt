@@ -1,5 +1,7 @@
 package com.dossiermd.ui
 
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertWidthIsEqualTo
@@ -112,6 +114,21 @@ class ConnectionsScreenTest {
         compose.onNodeWithText("Accept & connect").performClick()
         compose.waitUntil(20_000) { compose.countOf(UNCONFIRMED_WRITE_MESSAGE) > 0 }
         compose.onNodeWithText("Connect with Nguyen household?").assertIsDisplayed()
+        // Closing reads the list again, because the accept may have landed.
+        val reads = api.requests.count { it == "GET $path" }
+        compose.onNode(hasText("Cancel") and hasAnyAncestor(isDialog())).performClick()
+        compose.waitUntil(20_000) { api.requests.count { it == "GET $path" } > reads }
+    }
+
+    @Test fun aBusyRefusalIsNotReadAsALostAnswer() {
+        api.onMethod("connections/c1/accept", "POST", """{"detail":{"code":"restore_gate_busy","message":"Busy"}}""", 503)
+        val repo = api.repository()
+        compose.renderScreen { ConnectionsScreen(repo, testSession()) }
+        compose.awaitText("Nguyen household")
+        compose.onNodeWithText("Accept").performClick()
+        compose.onNodeWithText("Accept & connect").performClick()
+        compose.waitUntil(20_000) { compose.countOf(RESTORE_GATE_BUSY_MESSAGE) > 0 }
+        Assert.assertEquals(0, compose.countOf(UNCONFIRMED_WRITE_MESSAGE))
     }
 
     @Test fun sendingARequestShowsTheNoticeBesideTheCodeField() {

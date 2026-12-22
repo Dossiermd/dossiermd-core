@@ -1048,6 +1048,8 @@ private fun PrivateByDefaultSetting(vm: MainViewModel, session: Session, managea
     }
     if (usage == null) return
     val control = rememberSettingsSave(vm, usage.default_private, family = true) { value ->
+        // Also stops the receipt's "Try again" from writing over a value that could not be read.
+        if (planRead.usageRefreshFailed) throw LocalWriteRefusal(sectionReadError("“Private by default”"))
         vm.saveFamilySetting(session.activeFamilyId, UnitUpdate(default_private = value), value) { it.default_private }.also {
             (vm.auth as? AuthState.LoggedIn)?.session?.takeIf { it.activeFamilyId == session.activeFamilyId }?.usage?.let(planRead::publishConfirmedUsage)
         }

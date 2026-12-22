@@ -419,6 +419,8 @@ struct PrivateByDefaultSetting: View {
         if let usage = read.value {
             SettingsToggle(vm: vm, label: "Private by default", confirmed: usage.default_private, family: true,
                            enabled: canManage(session) && !saving && !planRead.usageRefreshFailed && !offlineState.offline) { value in
+                // Also stops the receipt's "Try again" from writing over a value that could not be read.
+                if planRead.usageRefreshFailed { throw LocalWriteRefusal(message: emergencySectionError("“Private by default”")) }
                 saving = true
                 defer { saving = false }
                 let receipt = try await vm.saveFamilySetting(session.activeFamilyId, patch: UnitUpdate(default_private: value), expected: value) { $0.default_private }

@@ -38,6 +38,8 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import com.dossiermd.data.RefreshDeferredIOException
+import com.dossiermd.data.ClientUpgradeRequiredException
 import com.dossiermd.data.ConnectionCodeStatus
 import com.dossiermd.data.offline.OfflinePolicy
 import kotlinx.coroutines.withTimeout
@@ -81,16 +83,19 @@ private fun connectionAdmissionRefused(error: Throwable): Boolean {
     return runCatching {
         val raw = http.response()?.errorBody()?.source()?.peek()?.readUtf8() ?: return false
         val detail = org.json.JSONObject(raw).optJSONObject("detail") ?: return false
-        detail.opt("message") is String && detail.optString("code") in setOf("security_store_unavailable", "resource_busy", "kdf_busy")
+        detail.opt("message") is String && detail.optString("code") in setOf("security_store_unavailable", "resource_busy", "kdf_busy", "restore_replay_pending")
     }.getOrDefault(false)
 }
 
-/** An answer that never came may still have saved, so it never reads as a plain failure. TWIN: iOS `ConnectionScopeConfirm`. */
-private fun connectionWriteFailure(error: Exception): String {
-    val sent = error is java.io.IOException || error is retrofit2.HttpException
-    if (sent && passwordWriteOutcomeUnknown(error) && !connectionAdmissionRefused(error)) return UNCONFIRMED_WRITE_MESSAGE
-    return friendlyWriteError(error, "Couldn't save this change. Try again.")
-}
+/** Whether a connection write may have been saved. A refusal DossierMD made before the write, and a request
+ *  that never left the phone, are definite. TWIN: iOS `connectionOutcomeUnknown`. */
+private fun connectionOutcomeUnknown(error: Throwable): Boolean =
+    passwordWriteOutcomeUnknown(error) && !connectionAdmissionRefused(error) &&
+        error !is RefreshDeferredIOException && error !is ClientUpgradeRequiredException &&
+        foregroundRetryMessage(error, System.currentTimeMillis() / 1000.0) == null
+
+private fun connectionWriteFailure(error: Exception): String =
+    if (connectionOutcomeUnknown(error)) UNCONFIRMED_WRITE_MESSAGE else friendlyWriteError(error, "Couldn't save this change. Try again.")
 
 // ↔ web ConnectionLinks.tsx / iOS Screens/ConnectionsScreen.swift.
 internal fun bridgeLinkStatus(status: String, bFamilyId: String, familyId: String): String =
@@ -175,7 +180,7 @@ private fun ConnectionsContent(repo: DossierMDRepository, session: Session, onBa
                 if (e is CancellationException && e !is TimeoutCancellationException) throw e
                 if (current(op)) {
                     val status = (e as? retrofit2.HttpException)?.code()
-                    if (passwordWriteOutcomeUnknown(e) && !connectionAdmissionRefused(e)) {
+                    if (connectionOutcomeUnknown(e)) {
                         issue.expire(); showQr = false; unknownMint = !stop; codeConfirm = null
                         codeError = UNCONFIRMED_WRITE_MESSAGE; needsStatus = true; metadataRefresh++
                     } else codeError = if (status == 410) CONNECTION_COPY.getValue("upgrade") else friendlyWriteError(e, "Couldn't save this change.")
@@ -189,15 +194,22 @@ private fun ConnectionsContent(repo: DossierMDRepository, session: Session, onBa
 
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    // The write may have been saved, so closing its dialog reads the list again.
+    var recheck by remember { mutableStateOf(false) }
+    fun dismiss(hide: () -> Unit) {
+        if (busy) return
+        hide()
+        if (recheck) { recheck = false; refresh++ }
+    }
     fun act(onSuccess: () -> Unit = {}, block: suspend () -> Unit) {
         if (busy) return
         busy = true
         error = null
         scope.launch {
             try { block(); onSuccess(); refresh++ }
-            catch (e: TimeoutCancellationException) { error = UNCONFIRMED_WRITE_MESSAGE }
+            catch (e: TimeoutCancellationException) { error = UNCONFIRMED_WRITE_MESSAGE; recheck = true }
             catch (e: CancellationException) { throw e }
-            catch (e: Exception) { error = connectionWriteFailure(e) }
+            catch (e: Exception) { error = connectionWriteFailure(e); recheck = connectionOutcomeUnknown(e) }
             finally { busy = false }
         }
     }
@@ -212,8 +224,8 @@ private fun ConnectionsContent(repo: DossierMDRepository, session: Session, onBa
             catch (e: Exception) {
                 if (e is CancellationException) throw e
                 val status = (e as? retrofit2.HttpException)?.code()
-                if (status == 410) throw IllegalStateException(CONNECTION_COPY.getValue("upgrade"))
-                if (status == 404) throw IllegalStateException(CONNECTION_COPY.getValue("invalid"))
+                if (status == 410) throw LocalWriteRefusal(CONNECTION_COPY.getValue("upgrade"))
+                if (status == 404) throw LocalWriteRefusal(CONNECTION_COPY.getValue("invalid"))
                 throw e
             }
         }
@@ -253,7 +265,7 @@ private fun ConnectionsContent(repo: DossierMDRepository, session: Session, onBa
                                     busy = busy,
                                     error = error,
                                     onConfirm = { act(onSuccess = { confirmAccept = false }) { sharing.runSharing { stepUp -> repo.api.acceptConnection(c.id, stepUp) } } },
-                                    onDismiss = { if (!busy) confirmAccept = false },
+                                    onDismiss = { dismiss { confirmAccept = false } },
                                 )
                             }
                             if (confirmReject) {
@@ -265,7 +277,7 @@ private fun ConnectionsContent(repo: DossierMDRepository, session: Session, onBa
                                     busy = busy,
                                     error = error,
                                     onConfirm = { act(onSuccess = { confirmReject = false }) { repo.api.rejectConnection(c.id) } },
-                                    onDismiss = { if (!busy) confirmReject = false },
+                                    onDismiss = { dismiss { confirmReject = false } },
                                 )
                             }
                         } else {
@@ -288,7 +300,7 @@ private fun ConnectionsContent(repo: DossierMDRepository, session: Session, onBa
                             if (showDisconnect) {
                                 DisconnectDialog(
                                     connection = c,
-                                    onDismiss = { if (!busy) showDisconnect = false },
+                                    onDismiss = { dismiss { showDisconnect = false } },
                                     busy = busy, error = error,
                                     onConfirm = { mode, revokeShares ->
                                         act(onSuccess = { showDisconnect = false }) { repo.api.revokeConnection(c.id, mode, revokeShares) }
@@ -324,7 +336,7 @@ private fun ConnectionsContent(repo: DossierMDRepository, session: Session, onBa
                                     busy = busy,
                                     error = error,
                                     onConfirm = { act(onSuccess = { confirmCancel = false }) { repo.api.revokeConnection(c.id) } },
-                                    onDismiss = { if (!busy) confirmCancel = false },
+                                    onDismiss = { dismiss { confirmCancel = false } },
                                 )
                             }
                         }
@@ -446,6 +458,13 @@ private fun ConnectionLinksPanel(
 
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    // The write may have been saved, so closing its dialog reads the list again.
+    var recheck by remember { mutableStateOf(false) }
+    fun dismiss(hide: () -> Unit) {
+        if (busy) return
+        hide()
+        if (recheck) { recheck = false; refresh++ }
+    }
     fun act(onSuccess: () -> Unit = {}, block: suspend () -> Unit) {
         if (busy) return
         busy = true
@@ -453,7 +472,7 @@ private fun ConnectionLinksPanel(
         scope.launch {
             try { block(); onSuccess(); refresh++ }
             catch (e: CancellationException) { throw e }
-            catch (e: Exception) { error = connectionWriteFailure(e) }
+            catch (e: Exception) { error = connectionWriteFailure(e); recheck = connectionOutcomeUnknown(e) }
             finally { busy = false }
         }
     }
@@ -541,7 +560,7 @@ private fun ConnectionLinksPanel(
                             busy = busy,
                             error = error,
                             onConfirm = { act(onSuccess = { confirmRemove = false }) { repo.api.removeLink(link.id) } },
-                            onDismiss = { if (!busy) confirmRemove = false },
+                            onDismiss = { dismiss { confirmRemove = false } },
                         )
                     }
                 }
@@ -564,7 +583,7 @@ private fun ConnectionLinksPanel(
                                     busy = busy,
                                     error = error,
                                     onConfirm = { act(onSuccess = { confirmLink = false }) { repo.api.confirmLink(link.id, MemberLinkConfirm(person.id)) } },
-                                    onDismiss = { if (!busy) confirmLink = false },
+                                    onDismiss = { dismiss { confirmLink = false } },
                                 )
                             }
                         }
@@ -581,7 +600,7 @@ private fun ConnectionLinksPanel(
                             busy = busy,
                             error = error,
                             onConfirm = { act(onSuccess = { confirmDismiss = false }) { repo.api.removeLink(link.id) } },
-                            onDismiss = { if (!busy) confirmDismiss = false },
+                            onDismiss = { dismiss { confirmDismiss = false } },
                         )
                     }
                 }
@@ -607,7 +626,7 @@ private fun ConnectionLinksPanel(
                             busy = busy,
                             error = error,
                             onConfirm = { act(onSuccess = { confirmCancelLink = false }) { repo.api.removeLink(link.id) } },
-                            onDismiss = { if (!busy) confirmCancelLink = false },
+                            onDismiss = { dismiss { confirmCancelLink = false } },
                         )
                     }
                 }
@@ -641,7 +660,7 @@ private fun ConnectionLinksPanel(
                             val request = MemberLinkPropose(mineRow.id, theirsRow.id)
                             act(onSuccess = { confirmPropose = false; mine = null; theirs = null }) { repo.api.proposeLink(connectionId, request) }
                         },
-                        onDismiss = { if (!busy) confirmPropose = false },
+                        onDismiss = { dismiss { confirmPropose = false } },
                     )
                 }
             }

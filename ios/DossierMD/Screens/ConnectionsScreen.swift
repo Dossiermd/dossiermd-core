@@ -7,7 +7,14 @@ private func connectionAdmissionRefused(_ error: Error) -> Bool {
           let body = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
           let detail = body["detail"] as? [String: Any], detail["message"] is String,
           let code = detail["code"] as? String else { return false }
-    return ["security_store_unavailable", "resource_busy", "kdf_busy"].contains(code)
+    return ["security_store_unavailable", "resource_busy", "kdf_busy", "restore_replay_pending"].contains(code)
+}
+
+/// Whether a connection write may have been saved. A refusal DossierMD made before the write, and a request
+/// that never left the phone, are definite. TWIN: Android `connectionOutcomeUnknown`.
+private func connectionOutcomeUnknown(_ error: Error) -> Bool {
+    formWriteOutcomeUnknown(error) && !connectionAdmissionRefused(error)
+        && !(error is ClientUpgradeRequiredError) && foregroundRetryMessage(error) == nil
 }
 
 // Port of android ui/ConnectionsScreen.kt. Kotlin names verbatim (ios/PORTING.md).
@@ -287,7 +294,7 @@ private struct ConnectionsContent: View {
                 showQr = false; unknownMint = false; codeConfirm = nil; metadataRefresh += 1
             } catch {
                 guard currentSession, issue.isCurrent(owner: captured, generation: generation), !Task.isCancelled else { return }
-                if formWriteOutcomeUnknown(error) && !connectionAdmissionRefused(error) {
+                if connectionOutcomeUnknown(error) {
                     issue.expire(); showQr = false; unknownMint = !stop; codeConfirm = nil
                     self.error = UNCONFIRMED_WRITE_MESSAGE; needsStatus = true; metadataRefresh += 1
                 } else { self.error = connectionFailure(error) }
@@ -297,7 +304,7 @@ private struct ConnectionsContent: View {
     private func connectionFailure(_ error: Error) -> String {
         if (error as? ApiError)?.status == 410 { return CONNECTION_COPY["upgrade"]! }
         if (error as? ApiError)?.status == 404 { return CONNECTION_COPY["invalid"]! }
-        if formWriteOutcomeUnknown(error), !connectionAdmissionRefused(error) { return UNCONFIRMED_WRITE_MESSAGE }
+        if connectionOutcomeUnknown(error) { return UNCONFIRMED_WRITE_MESSAGE }
         return formWriteFailureMessage(error, "Couldn't save this change.")
     }
     private func sendCode(_ raw: String) {
@@ -398,7 +405,7 @@ struct ConnectionScopeConfirm: View {
             } catch is CancellationError {
             } catch {
                 // An answer that never came may still have saved: never say it plainly failed.
-                self.error = formWriteOutcomeUnknown(error) && !connectionAdmissionRefused(error)
+                self.error = connectionOutcomeUnknown(error)
                     ? UNCONFIRMED_WRITE_MESSAGE
                     : (error as? LocalWriteRefusal)?.message
                         ?? formWriteFailureMessage(error, "Couldn't save this change. Try again.")

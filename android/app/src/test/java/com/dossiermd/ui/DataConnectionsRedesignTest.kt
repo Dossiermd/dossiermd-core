@@ -160,7 +160,7 @@ class DataConnectionsRedesignTest {
         connections(null)
         compose.onNodeWithText("Accept").performClick()
         compose.onNodeWithText("Accept & connect").performClick()
-        compose.awaitText("Couldn't save this change. Try again.")
+        compose.awaitText(UNCONFIRMED_WRITE_MESSAGE)
         api.on(path, incoming)
         compose.onNodeWithText("Accept & connect").performClick()
         compose.waitUntil(20_000) { api.requests.count { it == "POST $path" } == 2 }
@@ -171,7 +171,7 @@ class DataConnectionsRedesignTest {
         connections(null)
         compose.onNodeWithText("Disconnect").performScrollTo().performClick()
         compose.onNodeWithText("Keep & disconnect").performClick()
-        compose.awaitText("Couldn't save this change. Try again.")
+        compose.awaitText(UNCONFIRMED_WRITE_MESSAGE)
         compose.onNodeWithText("Keep & disconnect").assertExists()
         api.on(path, accepted)
         compose.onNodeWithText("Keep & disconnect").performClick()
