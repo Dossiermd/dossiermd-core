@@ -54,6 +54,8 @@ REVIEWED_UNBOUNDED: dict[str, str] = {
     "DailyCheckinCreate.toggles.<key>": _TOK,
     "EpisodesTileConfig.kinds[]": _TOK,
     "ExplanationCreate.block_ids[]": _TOK,
+    "FamilyClaimFinishIn.confirm": _AUTH,
+    "FamilyClaimFinishIn.passkey_assertion.<key>": _AUTH,
     "FamilyEraseRequest.confirm": _AUTH,
     "FamilyEraseRequest.passkey_assertion.<key>": _AUTH,
     "FamilyEraseRequest.password": _AUTH,
