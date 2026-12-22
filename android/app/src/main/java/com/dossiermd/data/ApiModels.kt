@@ -4145,6 +4145,9 @@ data class SupplementOut(
     // The server's supply projection; null when the
     // item does not track supply, from an older server, and in snapshots cached before it existed.
     val supply: SupplyOut? = null,
+    // The first day the current schedule set the doses (YYYY-MM-DD); null = since the start.
+    // Adherence leaves earlier days out, because an older schedule set their doses.
+    val schedule_from: String? = null,
 )
 
 /**

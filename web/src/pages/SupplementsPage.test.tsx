@@ -413,7 +413,7 @@ describe("SupplementsPage stack card", () => {
       name: name => name.startsWith(`${formatDate(day, { weekday: "long", month: "long", day: "numeric" })} — 1 taken · 2 expected`),
     });
     expect(cell.className).toContain("bg-muted");
-    expect(screen.getByText("not yet complete today / not scheduled / outside active period")).toBeTruthy();
+    expect(screen.getByText("not yet complete today / not scheduled / earlier schedule / outside active period")).toBeTruthy();
     expect(screen.queryByText("not scheduled / outside active period")).toBeNull();
   });
 

@@ -1285,6 +1285,36 @@ func intakeDayLevel(
 }
 
 
+/// Whether `day` is inside a recorded period (a pause between two periods expects nothing; a row
+/// without periods has only its dates) and under the current schedule (`schedule_from`). Any other
+/// day has no dose target. TWIN: `app/services/supplement.py` `_in_force`, web
+/// `lib/supplements.ts`, android `ui/RegimenPresentation.kt`.
+func inForce(_ supplement: SupplementOut, _ day: String) -> Bool {
+    if underEarlierSchedule(supplement, day) { return false }
+    guard let spans = supplement.spans, !spans.isEmpty else { return true }
+    return spans.contains { span in span.started_on <= day && (span.ended_on.map { day <= $0 } ?? true) }
+}
+
+/// The doses `supplement` has as its target on `day`: nil for as-needed, 0 on a day not `inForce`.
+/// TWIN: web `lib/supplements.ts`, android `ui/RegimenPresentation.kt` `doseTarget`.
+func doseTarget(_ supplement: SupplementOut, _ schedule: DoseScheduleDto, _ day: String) -> Int? {
+    expectedDoses(schedule, day).map { inForce(supplement, day) ? $0 : 0 }
+}
+
+/// Whether an older schedule set `day`'s doses. Its target is not kept, so such a day is neither
+/// full nor missed. TWIN: web `lib/supplements.ts`, android `ui/RegimenPresentation.kt`.
+func underEarlierSchedule(_ supplement: SupplementOut, _ day: String) -> Bool {
+    supplement.schedule_from.map { day < $0 } ?? false
+}
+
+/// What a day of the intake history expected, in words. TWIN: web `lib/supplements.ts`, android
+/// `ui/RegimenPresentation.kt` `doseTargetLabel`.
+func doseTargetLabel(_ supplement: SupplementOut, _ schedule: DoseScheduleDto, _ day: String) -> String {
+    guard let due = doseTarget(supplement, schedule, day) else { return "as needed" }
+    if underEarlierSchedule(supplement, day) { return "earlier schedule" }
+    return due == 0 ? "not scheduled" : "\(due) expected"
+}
+
 /// The heatmap level (0/1/2) of any ISO day for one item, from its intakes — `intakeDayLevel` over
 /// the item's own schedule and regimen window. Shared by the intake-history dialog and the hub
 /// adherence tile so both colour a day identically. TWIN: android `intakeLevelOf`.
@@ -1296,8 +1326,9 @@ func intakeLevelOf(_ supplement: SupplementOut, _ intakes: [SupplementIntakeOut]
     let effStart = supplement.started_on ?? intakes.map(\.taken_on).min() ?? today
     return { day in
         guard dayKnown(day) else { return -1 }
+        if underEarlierSchedule(supplement, day), schedule.pattern != "as_needed" { return 0 }
         return intakeDayLevel(
-            day, countByDay[day] ?? 0, expectedDoses(schedule, day),
+            day, countByDay[day] ?? 0, doseTarget(supplement, schedule, day),
             effStart: effStart, endedOn: supplement.ended_on, today: today
         )
     }
@@ -1376,7 +1407,7 @@ struct IntakeHeatmap: View {
                 }
             }
             // TWIN: web SupplementsPage IntakeHistory ↔ Android SupplementsScreen IntakeHeatmap.
-            MutedText("Full · Incomplete · Not yet complete today / not scheduled / outside active period · Unknown")
+            MutedText("Full · Incomplete · Not yet complete today / not scheduled / earlier schedule / outside active period · Unknown")
                 .fixedSize(horizontal: false, vertical: true)
         }
         .onAppear { activeDate = dateGridFallback(today, min(windowStart, today), today) }
@@ -1397,11 +1428,11 @@ struct IntakeHeatmap: View {
             let lvl = levelOf(date)
             let color = lvl < 0 ? Self.none.opacity(0.3) : (lvl == 2 ? Self.full : (lvl == 1 ? Self.partial : Self.none))
             let entries = intakes.filter { $0.taken_on == date }
-            let expected = expectedDoses(scheduleOf(supplement, statusToday ?? today), date)
+            let expected = doseTargetLabel(supplement, scheduleOf(supplement, statusToday ?? today), date)
             let first = supplement.started_on ?? intakes.map(\.taken_on).min() ?? (statusToday ?? today)
             let outside = date < first || supplement.ended_on.map { date > $0 } == true
             let status = lvl < 0 ? "Dose history unavailable" : "\(entries.count) taken · " +
-                (outside ? "outside active period" : expected.map { $0 == 0 ? "not scheduled" : "\($0) expected" } ?? "as needed")
+                (outside ? "outside active period" : expected)
             let description = "\(fmtDate(date)) — \(status) · \(personName) · \(supplement.name)" +
                 entries.map { " · " + ($0.taken_at == nil ? "time not recorded" : regimenInspectionTime($0.taken_at)) }.joined()
             if let onDayTap {

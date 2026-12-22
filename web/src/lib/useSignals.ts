@@ -1,4 +1,4 @@
-import { measurementFetchBounds, measurementRequestBounds } from "@/lib/timeRange";
+import { measurementFetchBounds } from "@/lib/timeRange";
 import { useFeatureQuery } from "@/lib/useFeatureQuery";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
@@ -6,6 +6,7 @@ import { api } from "@/lib/api";
 import { historyWindow } from "@/lib/historyPage";
 import { useFeatureFlagState } from "@/lib/featureFlags";
 import { allKnown, readState } from "@/lib/readState";
+import { canRenderBuckets } from "@/lib/rollup";
 import {
   MEASUREMENT_WINDOW_DAYS,
   signalCoverage,
@@ -18,7 +19,6 @@ import type {
   CalendarEvent,
   DocumentMeta,
   LabPanel,
-  Measurement,
   Member,
   SeriesSummary,
   Supplement,
@@ -34,17 +34,13 @@ import { addDaysIso, effectiveTimeZone, today } from "@/lib/utils";
  * not themselves. Signals carry the member name so the UI can attribute them; for a solo unit
  * that degrades to a single unnamed person with no extra chrome.
  *
- * Cost note: this fetches a bounded 90-day measurement window across all members, which is the
- * same decrypt cost the Measurements page already pays for one person's chart. `max_points`
- * downsamples per series server-side after decryption. If this becomes hot on large families,
- * the scale path is the daily-rollup endpoint (getMeasurementsDaily, Tier-0 aggregates) for the
- * trend detectors (tracked as an issue).
+ * Cost note: the two summaries decrypt every reading of their window, so nothing else here may
+ * ask for raw readings: the sparklines draw the day buckets.
  */
 
-/** Start of a window `days` back from today (account timezone). Exported so stories and tests
- *  can seed the exact measurement query key: `windowStart(MEASUREMENT_WINDOW_DAYS)`. */
-export function windowStart(days: number): string {
-  return addDaysIso(today(), -days);
+/** Under `["measurements", familyId]`, so every measurement write refreshes the sparklines. */
+export function signalDailyKey(familyId: string | undefined, window: { start: string; end: string }) {
+  return ["measurements", familyId, "signals", window.start, window.end] as const;
 }
 
 /** What each sweep query holds, in plain words and in query order — shown when a read fails,
@@ -67,6 +63,11 @@ export function signalSummaryWindows(todayIso: string, tz: string) {
   const previous = measurementFetchBounds(
     { preset: "custom", start: addDaysIso(todayIso, -(2 * MEASUREMENT_WINDOW_DAYS - 1)), end: addDaysIso(todayIso, -MEASUREMENT_WINDOW_DAYS) }, tz);
   return { current, previous };
+}
+
+/** The UTC day buckets behind the sparklines. A bucket's day can be one ahead of the account's. */
+export function signalDailyWindow(todayIso: string) {
+  return { start: addDaysIso(todayIso, -MEASUREMENT_WINDOW_DAYS), end: addDaysIso(todayIso, 1) };
 }
 
 const NO_COVERAGE: SignalCoverage = { sources: [], byMember: {} };
@@ -120,8 +121,7 @@ export function useSignalInput(familyId: string | undefined): UseSignalInputResu
   const extractionAvailable = flags.flag("lab_extraction");
   const zone = effectiveTimeZone();
   const accountDate = today();
-  const start = useMemo(() => windowStart(MEASUREMENT_WINDOW_DAYS), [accountDate]);
-  const measurementBounds = useMemo(() => measurementRequestBounds({start, tz: zone}), [start, zone]);
+  const dailyWindow = signalDailyWindow(accountDate);
   const summaryWindows = useMemo(() => signalSummaryWindows(accountDate, zone), [accountDate, zone]);
   // One family-wide, label/analytics summary per window: every person and series, complete
   // inputs, the server's policy. No max_points on a summary.
@@ -146,8 +146,8 @@ export function useSignalInput(familyId: string | undefined): UseSignalInputResu
         enabled,
       }),
       useQuery({
-        queryKey: ["measurements", familyId, "signals", measurementBounds.start, measurementBounds.tz],
-        queryFn: () => api.listMeasurements(familyId!, { ...measurementBounds, max_points: 200 }),
+        queryKey: signalDailyKey(familyId, dailyWindow),
+        queryFn: () => api.getMeasurementsDaily(familyId!, { grain: "day", ...dailyWindow }),
         enabled,
       }),
       useQuery(summaryQuery(summaryWindows.current, "current")),
@@ -170,10 +170,10 @@ export function useSignalInput(familyId: string | undefined): UseSignalInputResu
       useQuery(summaryQuery(summaryWindows.previous, "previous")),
   ] as const;
 
-  const [membersQ, eventsQ, measurementsQ, summariesQ, supplementsQ, labsQ, docsQ, previousQ] = results;
+  const [membersQ, eventsQ, dailyQ, summariesQ, supplementsQ, labsQ, docsQ, previousQ] = results;
 
   const members = (membersQ.data as Member[] | undefined) ?? [];
-  // Measurement findings come only from landed complete summaries; readings are
+  // Measurement findings come only from landed complete summaries; day buckets are
   // drawing input. Every other detector reads only its own list.
   const summariesKnown = readState(summariesQ).state === "known";
 
@@ -182,7 +182,7 @@ export function useSignalInput(familyId: string | undefined): UseSignalInputResu
     return {
       members,
       events: (eventsQ.data as CalendarEvent[] | undefined) ?? [],
-      measurements: (measurementsQ.data as Measurement[] | undefined) ?? [],
+      dailyReadings: canRenderBuckets(dailyQ.data?.coverage) ? (dailyQ.data?.days ?? []) : [],
       measurementSummaries: summariesKnown ? ((summariesQ.data as SeriesSummary[] | undefined) ?? []) : [],
       previousMeasurementSummaries: (previousQ.data as SeriesSummary[] | undefined) ?? [],
       supplements: (supplementsQ.data as Supplement[] | undefined) ?? [],
@@ -193,7 +193,7 @@ export function useSignalInput(familyId: string | undefined): UseSignalInputResu
   }, [
     members,
     eventsQ.data,
-    measurementsQ.data,
+    dailyQ.data,
     summariesKnown,
     summariesQ.data,
     previousQ.data,

@@ -48,7 +48,7 @@ from app.services import questionnaire_catalog as qcatalog
 from app.services.assessment import satisfied_assessment_days
 from app.services.checkin import satisfied_checkin_days
 from app.services.cycle import satisfied_cycle_days
-from app.services.dose_schedule import local_today
+from app.services.dose_schedule import effective_schedule, local_today
 from app.services.idempotency import Replayed, form_endpoint, reserve
 from app.services.journal import satisfied_journal_days
 from app.services.measurement import require_keys_to_replace, satisfied_measurement_days
@@ -78,6 +78,7 @@ from app.services.supplement import (
     decrypt_payload,
     log_intake,
     satisfied_supplement_days,
+    schedule_today,
 )
 from app.services.supply import SUPPLY_ALERT_KINDS
 from app.services.treatment import LIVE_STATUSES, find_reminder, next_unresolved_infusion
@@ -1461,11 +1462,11 @@ async def _surfacing_supply_alerts(
     supply to alert on: tracked, active, not a completed course (paused, never alerted) and not
     private, for a living person. Deleting an item or a stock write clears its alerts already;
     this covers a row raised before the item changed, or a course that ended since. A course is
-    judged on the day the regimen list judges it on (GET /supplements)."""
+    judged on its schedule's own day, like the regimen list and the alert scan."""
     ids = {n.source_record_id for n in alerts if n.source_record_id}
     if not ids:
         return []
-    regimen_day = account_day(account_tz, now, datetime.date.today())
+    regimen_day = account_day(account_tz, now)
     items = {
         s.id: s
         for s in (
@@ -1483,7 +1484,10 @@ async def _surfacing_supply_alerts(
             item is not None
             and item.active
             and item.tracks_supply
-            and not course_complete(item, regimen_day)
+            and not course_complete(
+                item,
+                schedule_today(effective_schedule(item, today=regimen_day), now, regimen_day),
+            )
             and not item.exclude_from_processing
             and n.member_id not in deceased
         ):

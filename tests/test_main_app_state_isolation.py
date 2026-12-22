@@ -7,6 +7,7 @@ dead ``ArqDispatcher`` on ``app.main.app.state`` and the next PAT upload on that
 
 from __future__ import annotations
 
+from app import db
 from app.api.v1.state import get_v1_dispatcher
 from app.main import app
 from app.tasks import InlineDispatcher
@@ -28,6 +29,15 @@ def test_state_attributes_that_did_not_exist_are_removed_again():
         for name in LEAKABLE:
             setattr(app.state, name, object())
     assert {n for n in LEAKABLE if hasattr(app.state, n)} == before
+
+
+def test_a_session_factory_put_back_too_late_is_undone_on_exit():
+    """``pg_client`` ends before the ``monkeypatch`` that wrapped its session factory, so the undo
+    leaves that client's factory behind, and with it an engine tied to a finished event loop."""
+    original = db.SessionLocal
+    with preserved_main_app_state():
+        db.SessionLocal = object()
+    assert db.SessionLocal is original
 
 
 def test_a_harness_patch_with_raising_false_undoes_cleanly(monkeypatch):

@@ -57,7 +57,6 @@ import { api, ApiError, sessionEpoch, SESSION_ENDED_EVENT } from "@/lib/api";
 import {
   regimenNextDueLabel,
   todayIn,
-  expectedDoses,
   isDueToday,
   scheduleOf,
   slotsCarryWhen,
@@ -81,6 +80,9 @@ import {
   adherenceDayLevel,
   doseChipLabel,
   doseLabel,
+  doseTarget,
+  doseTargetLabel,
+  underEarlierSchedule,
   removeDoseLabel,
   safeHttpUrl,
   regimenClassLabel,
@@ -637,10 +639,8 @@ function SupplementRow({
 
   const setActive = useMutation({
     mutationFn: (active: boolean) =>
-      api.updateSupplement(familyId, supplement.id, {
-        active,
-        ...(active ? {} : { ended_on: today }),
-      }),
+      // No `ended_on`: the server ends the period on the schedule's own day.
+      api.updateSupplement(familyId, supplement.id, { active }),
     onSuccess: () => {
       invalidate();
       toast.success(supplement.active ? vocabulary.stopped : vocabulary.start);
@@ -1024,9 +1024,10 @@ function IntakeHistory({ familyId, supplement, personName }: { familyId: string;
   // Doses per dose day (the legend's partial/missed wording).
   const target = supplement.target_per_day ?? 1;
   // Each day's OWN target from the schedule: 0 on a non-dose day (a weekly item's other six
-  // days, a cycle's off week), which adherenceDayLevel never counts as a miss.
+  // days, a cycle's off week, a pause, a day under an older schedule), which adherenceDayLevel
+  // never counts as a miss.
   const schedule = scheduleOf(supplement, today);
-  const dayTarget = (d: string) => expectedDoses(schedule, d) ?? 0;
+  const dayTarget = (d: string) => doseTarget(supplement, schedule, d) ?? 0;
   // The regimen's active window: don't count days before it started (or after it ended) as
   // missed. Fall back to the earliest logged intake, else today, so a supplement with no
   // start date never paints its whole pre-history orange.
@@ -1054,7 +1055,7 @@ function IntakeHistory({ familyId, supplement, personName }: { familyId: string;
   }
   const inWindow = (d: string) => d >= windowStart && d <= today;
   const level = (d: string) =>
-    adherenceDayLevel(d, byDay.get(d)?.count ?? 0, {
+    underEarlierSchedule(supplement, d) && !asNeeded ? "off" : adherenceDayLevel(d, byDay.get(d)?.count ?? 0, {
       asNeeded,
       target: dayTarget(d),
       effStart,
@@ -1136,8 +1137,7 @@ function IntakeHistory({ familyId, supplement, personName }: { familyId: string;
                         if (!inWindow(d)) return <div role="gridcell" aria-rowindex={row + 1} aria-colindex={ci + 1} key={d} className="size-3" />;
                         const e = byDay.get(d);
                         const n = e?.count ?? 0;
-                        const t = dayTarget(d);
-                        const status = `${n} taken · ${!inSpan(d) ? "outside active period" : asNeeded ? "as needed" : t === 0 ? "not scheduled" : `${t} expected`}`;
+                        const status = `${n} taken · ${!inSpan(d) ? "outside active period" : asNeeded ? "as needed" : doseTargetLabel(supplement, schedule, d)}`;
                         const unknownTime = (intakes.data?.rows ?? []).some(i => i.taken_on === d && !i.taken_at);
                         const times = [...(e?.times ?? []), ...(unknownTime ? ["time not recorded"] : [])].join(", ");
                         const description = `${formatDate(d, { weekday: "long", month: "long", day: "numeric" })} — ${status} · ${personName} · ${supplement.name}${times ? ` · ${times}` : ""}`;
@@ -1158,7 +1158,7 @@ function IntakeHistory({ familyId, supplement, personName }: { familyId: string;
             {/* TWIN: Android SupplementsScreen IntakeHeatmap ↔ iOS SupplementDialogs IntakeHeatmap. */}
             <div className="flex flex-wrap items-center gap-3 text-[11px] text-muted-foreground">
               <span className="flex items-center gap-1">
-                <span className="size-3 shrink-0 rounded-[2px] bg-muted" /> not yet complete today / not scheduled / outside active period
+                <span className="size-3 shrink-0 rounded-[2px] bg-muted" /> not yet complete today / not scheduled / earlier schedule / outside active period
               </span>
               {!asNeeded && (
                 <span className="flex items-center gap-1">
