@@ -152,7 +152,7 @@ Workflow: [android.yml](gh:.github/workflows/android.yml).
   `viewer/src/`, `shared/src/`, the iOS app sources, `openapi.json`, the country format data or
   the Android workflows. The decimal-input and formatting checks always run.
 - **Runs:** [scripts/check_kotlin_sources.py](gh:scripts/check_kotlin_sources.py) (package matches folder,
-  no binary bytes, no logcat in shipped code),
+  no binary bytes, no logcat in shipped code, no default lambda that uses another parameter),
   [scripts/check_android_dtos.py](gh:scripts/check_android_dtos.py) (no hand-written DTO field the
   contract dropped), then parallel Gradle jobs on JDK 21: `lintDebug`, `assembleDebug` (the
   debug build of the phone and watch apps), and the JVM unit tests (including `TwinLogicTest`)

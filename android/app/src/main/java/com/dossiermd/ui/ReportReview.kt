@@ -259,13 +259,14 @@ class ReportReviewModel internal constructor(
 fun rememberReportReview(
     repo: DossierMDRepository,
     userId: String,
-    send: suspend (ReviewScope, ReportPreviewRequest) -> ReportPreviewOut =
-        { s, request -> repo.api.previewReport(s.familyId, s.memberId, request) },
+    send: (suspend (ReviewScope, ReportPreviewRequest) -> ReportPreviewOut)? = null,
 ): ReportReviewModel {
     val scope = rememberCoroutineScope()
     val latest by rememberUpdatedState(send)
     return remember(repo, userId) {
-        ReportReviewModel(scope, { reviewOwnerNow(repo, userId) }) { s, r -> latest(s, r) }
+        ReportReviewModel(scope, { reviewOwnerNow(repo, userId) }) { s, r ->
+            latest?.invoke(s, r) ?: repo.api.previewReport(s.familyId, s.memberId, r)
+        }
     }
 }
 
